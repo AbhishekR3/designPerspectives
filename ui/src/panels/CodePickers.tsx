@@ -252,7 +252,7 @@ export function FileEditor({
         setError(e instanceof Error ? e.message : String(e));
       }
     });
-  const confirmLeave = useUnsavedGuard(dirty, "This file has changes that are not saved.");
+  const confirmLeave = useUnsavedGuard(dirty, { message: "This file has changes that are not saved.", onDiscard: onClose });
   return (
     <Modal title={path} onClose={onClose} guard={confirmLeave} wide>
       {readOnly && (

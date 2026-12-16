@@ -1,31 +1,53 @@
 import { useEffect, useRef } from "react";
-import { confirmDialog } from "./dialogs";
-import { registerGuard, type GuardEntry } from "./unsavedRegistry";
+import { askDiscard, registerGuard, type GuardEntry } from "./unsavedRegistry";
+
+interface GuardOptions {
+  /** The line under "Discard your unsaved changes?". */
+  message?: string;
+  /**
+   * Called when the person discards the changes to move elsewhere (the navigation gate), so a form that stays on
+   * screen does not keep the discarded text: a dialog closes, a form resets to its saved values. Not called by the
+   * form's own `confirmLeave`, whose caller closes the form itself.
+   */
+  onDiscard?(): void;
+}
 
 /**
- * One guard for every form with a Save button (CAN-11): while `dirty`, the browser warns before a reload, closing
- * the tab or Back, and dp asks before moving elsewhere in the app (another diagram or page, closing the dialog the
- * form is in). Returns `confirmLeave()` for the form's own Cancel and close buttons: true at once when nothing is
- * unsaved, else the answer to "Discard your unsaved changes?".
+ * One guard for every form with a Save button (CAN-11): while `dirty`, the browser warns before a reload or closing
+ * the tab, and every move the person starts in the app (another diagram or page, Back, closing the dialog the form
+ * is in) asks first, through the navigation gate in `unsavedRegistry`. Returns `confirmLeave()` for the form's own
+ * Cancel and close buttons: true at once when nothing is unsaved, else the answer to "Discard your unsaved changes?".
+ * Once discarded, the form no longer counts as unsaved until it is clean again (saved or reset) and changes anew.
  */
-export function useUnsavedGuard(dirty: boolean, message = "This form has changes that are not saved."): () => Promise<boolean> {
-  const state = useRef({ dirty, message });
-  state.current = { dirty, message };
-  const asking = useRef<Promise<boolean> | null>(null);
-  const entry = useRef<GuardEntry | null>(null);
+export function useUnsavedGuard(dirty: boolean, { message = "This form has changes that are not saved.", onDiscard }: GuardOptions = {}): () => Promise<boolean> {
+  const state = useRef({ dirty, message, onDiscard });
+  state.current = { dirty, message, onDiscard };
+  const discarded = useRef(false);
+  const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
-    isDirty: () => state.current.dirty,
-    confirmLeave: () => {
-      if (!state.current.dirty) return Promise.resolve(true);
-      // A second Escape or click while the question is open gets the same answer.
-      asking.current ??= confirmDialog({ title: "Discard your unsaved changes?", message: state.current.message, confirmLabel: "Discard", danger: true }).finally(() => (asking.current = null));
-      return asking.current;
+    isDirty: () => state.current.dirty && !discarded.current,
+    message: () => state.current.message,
+    discard: () => {
+      discarded.current = true;
+      state.current.onDiscard?.();
+    },
+    confirmLeave: async () => {
+      if (!entry.current!.isDirty()) return true;
+      const ok = await askDiscard(state.current.message);
+      if (ok) discarded.current = true;
+      return ok;
     },
   };
   useEffect(() => registerGuard(entry.current!), []);
+  // Clean again (saved, or reset after a Discard): its next change counts as unsaved again.
+  useEffect(() => {
+    if (!dirty) discarded.current = false;
+  }, [dirty]);
   useEffect(() => {
     if (!dirty) return;
-    const on = (e: BeforeUnloadEvent) => e.preventDefault();
+    const on = (e: BeforeUnloadEvent) => {
+      if (entry.current!.isDirty()) e.preventDefault();
+    };
     window.addEventListener("beforeunload", on);
     return () => window.removeEventListener("beforeunload", on);
   }, [dirty]);

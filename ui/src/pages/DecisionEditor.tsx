@@ -1,9 +1,9 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
-import { useState } from "react";
+import { useImperativeHandle, useState, type RefObject } from "react";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
-import { useUnsavedGuard } from "../common/useUnsavedGuard";
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { objectName } from "./DecisionsPage";
 import {
   DECISION_KIND_INFO,
@@ -33,17 +33,19 @@ interface Props {
   all: Decision[];
   onCancel(): void;
   onSave(body: Partial<Decision>): Promise<boolean>;
-  /** Told whenever the form starts or stops differing from the stored decision (the page asks before dropping changes). */
+  /** Given this editor's own `confirmLeave`: the page asks about this editor only (not other forms) before it leaves it. */
+  leaveRef: RefObject<(() => Promise<boolean>) | null>;
+  /** The changes were discarded to move elsewhere in the app: close the editor. */
+  onDiscard(): void;
 }
 
-export function DecisionEditor({ d, state, all, onCancel, onSave }: Props) {
+export function DecisionEditor({ d, state, all, onCancel, onSave, leaveRef, onDiscard }: Props) {
   const [f, setF] = useState<Decision>(() => structuredClone(d));
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
   const [busy, setBusy] = useState(false);
-  const [first] = useState(() => JSON.stringify([f, conds]));
-  const dirty = JSON.stringify([f, conds]) !== first;
-  useUnsavedGuard(dirty, "This decision has changes that are not saved.");
+  const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { message: "This decision has changes that are not saved.", onDiscard });
+  useImperativeHandle(leaveRef, () => confirmLeave, [confirmLeave]);
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
     set(

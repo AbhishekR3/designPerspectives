@@ -4,10 +4,9 @@
  * edits the draft's decisions.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
-import { confirmLeaveAll } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
@@ -46,9 +45,14 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   const setEditing = (on: boolean) => setEditingId(on ? selected : null);
   const [creating, setCreating] = useState(false);
   const canEdit = !state.readOnly;
-  // Leaving with unsaved text in the editor (another decision, the diagram, Cancel) asks first (useUnsavedGuard).
+  // Leaving the editor (another decision, the diagram, Cancel) asks about its unsaved changes first, and only about
+  // those: other forms are asked about by the navigation gate when the move leaves them too.
+  const editorLeave = useRef<(() => Promise<boolean>) | null>(null);
   const leaving = async (then: () => void) => {
-    if (editing && !(await confirmLeaveAll())) return;
+    if (editing) {
+      if (editorLeave.current && !(await editorLeave.current())) return;
+      setEditingId(null);
+    }
     then();
   };
 
@@ -229,7 +233,16 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
             />
           )}
           {!creating && current && !current.error && editing && (
-            <DecisionEditor key={current.id} d={current} state={state} all={all ?? []} onCancel={() => void leaving(() => setEditing(false))} onSave={(body) => save(current.id, body)} />
+            <DecisionEditor
+              key={current.id}
+              d={current}
+              state={state}
+              all={all ?? []}
+              onCancel={() => void leaving(() => undefined)}
+              onSave={(body) => save(current.id, body)}
+              leaveRef={editorLeave}
+              onDiscard={() => setEditingId(null)}
+            />
           )}
         </section>
       </div>

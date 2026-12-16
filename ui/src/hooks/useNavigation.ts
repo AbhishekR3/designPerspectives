@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { homeDiagramOf } from "../types";
-import { anyUnsaved, confirmLeaveAll } from "../common/unsavedRegistry";
+import { navigate } from "../common/unsavedRegistry";
 import type { AppState, Diagram, Selection } from "../types";
 
 /**
@@ -151,30 +151,34 @@ export function useTestingParam(keyRef: RefObject<string | null>) {
   return { testing, setTesting };
 }
 
-/** The diagram on screen (its key, also in a ref for async code) and opening another one. */
+/**
+ * The diagram on screen (its key, also in a ref for async code) and opening another one. `setKey` is the plain setter,
+ * for moves the app makes itself (first load, a version switch, Back once the gate let it through); `open` and
+ * `pickChange` are moves the person starts, so they ask about unsaved forms first (CAN-11) and change nothing on Cancel.
+ */
 export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>) {
-  const [key, setKeyNow] = useState<string | null>(keyFromHash());
+  const [key, setKey] = useState<string | null>(keyFromHash());
   const keyRef = useRef(key);
   keyRef.current = key;
-  // Another diagram with unsaved text open (a form, the import answers, a decision being edited): ask first (CAN-11).
-  const setKey = useCallback((v: SetStateAction<string | null>) => {
-    if (!anyUnsaved()) return setKeyNow(v);
-    void confirmLeaveAll().then((ok) => ok && setKeyNow(v));
-  }, []);
 
   const open = useCallback((k: string) => {
-    setSelection(null);
-    setKey(k);
+    navigate(() => {
+      setSelection(null);
+      setKey(k);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
   }, []);
 
   /** A change picked in the change list: open the diagram it is drawn on and select it. */
   const pickChange = (c: { id: string; type: string; homeKey: string | null }) => {
     if (!c.homeKey) return;
-    if (c.homeKey !== key) setKey(c.homeKey);
-    if (c.type === "element") setSelection({ type: "node", id: c.id });
-    else if (c.type === "relationship") setSelection({ type: "edge", id: c.id });
-    else setSelection(null);
+    const home = c.homeKey;
+    navigate(() => {
+      if (home !== keyRef.current) setKey(home);
+      if (c.type === "element") setSelection({ type: "node", id: c.id });
+      else if (c.type === "relationship") setSelection({ type: "edge", id: c.id });
+      else setSelection(null);
+    });
   };
 
   return { key, setKey, keyRef, open, pickChange };
@@ -182,7 +186,8 @@ export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>)
 
 /**
  * Keeps the URL hash and the browser history in step with the diagram and the model version:
- * a new diagram is a new history entry, and Back/Forward (or an edited hash) switch back.
+ * a new diagram is a new history entry, and Back/Forward (or an edited hash) switch back. Those reach this hook only
+ * once the navigation gate (`installNavigationGate`) let them through, so it uses the plain setters.
  */
 export function useHashSync(p: {
   key: string | null;
@@ -241,7 +246,8 @@ export function useHashSync(p: {
 
 /**
  * Show an element: select it on this diagram, or open the diagram it belongs to. With `home` it always opens
- * the diagram it belongs to (after a move, to see the element in its new place).
+ * the diagram it belongs to (after a move, to see the element in its new place). Takes the plain setters: the caller
+ * asks the navigation gate first.
  */
 export function useReveal(state: AppState | null, diagram: Diagram | null, setKey: Dispatch<SetStateAction<string | null>>, setSelection: Dispatch<SetStateAction<Selection>>) {
   return useCallback(

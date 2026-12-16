@@ -16,7 +16,7 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
   const [values, setValues] = useState(group ? group.values.map((v) => ({ ...v, previousName: v.name })) : [{ name: "", color: PALETTE[0], previousName: null as string | null }]);
   const set = (i: number, patch: object) => setValues(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const [busy, guard] = useBusy();
-  const confirmLeave = useUnsavedGuard(useChanged([name, values]));
+  const confirmLeave = useUnsavedGuard(useChanged([name, values]), { onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
@@ -86,7 +86,7 @@ export function LensEditor({
   );
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const [busy, guard] = useBusy();
-  const confirmLeave = useUnsavedGuard(useChanged(draft));
+  const confirmLeave = useUnsavedGuard(useChanged(draft), { onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
@@ -210,7 +210,7 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
   const [rows, setRows] = useState(items.map((c) => ({ ...c, previousName: c.name as string | null })));
   const set = (i: number, patch: object) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const [busy, guard] = useBusy();
-  const confirmLeave = useUnsavedGuard(useChanged(rows));
+  const confirmLeave = useUnsavedGuard(useChanged(rows), { onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
@@ -251,7 +251,7 @@ export function CostSettingsEditor({ settings, onClose, mutate }: { settings: Co
   const [draft, setDraft] = useState<CostSettings>(structuredClone(settings));
   const setBand = (i: number, patch: object) => setDraft({ ...draft, bands: draft.bands.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
   const [busy, guard] = useBusy();
-  const confirmLeave = useUnsavedGuard(useChanged(draft));
+  const confirmLeave = useUnsavedGuard(useChanged(draft), { onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {

@@ -397,7 +397,7 @@ export function DraftDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canSubmit = title.trim() !== "" && !busy;
-  const confirmLeave = useUnsavedGuard(useChanged([title, description]));
+  const confirmLeave = useUnsavedGuard(useChanged([title, description]), { onDiscard: onClose });
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);

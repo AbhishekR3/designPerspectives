@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDismiss } from "./common/useDismiss";
+import { navigate } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
@@ -107,14 +108,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const { key, setKey, keyRef, open: openKey, pickChange } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
-  /** Open a diagram. Asking for the one already open under a page closes the page (another diagram closes it by the effect below). */
+  /**
+   * Open a diagram. Asking for the one already open under a page closes the page (another diagram closes it by the effect below).
+   * Like every move the person starts (another page, the testing mode), it asks about unsaved forms first (`navigate`, CAN-11).
+   */
   const open = useCallback(
-    (k: string) => {
-      if (k === keyRef.current) setPage(null, { replace: true });
-      openKey(k);
-    },
+    (k: string) =>
+      navigate(() => {
+        if (k === keyRef.current) setPage(null, { replace: true });
+        openKey(k);
+      }),
     [keyRef, setPage, openKey],
   );
+  /** Close the page over the diagram (its own close button, or the button that opened it). */
+  const closePage = () => navigate(() => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
@@ -188,10 +195,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const revealOnDiagram = useReveal(state, diagram, setKey, setSelection);
   /** Show an element on its diagram; a page over the diagram closes, or the element would be selected unseen. */
   const reveal = useCallback(
-    (id: string, opts: { home?: boolean } = {}) => {
-      setPage(null, { replace: true });
-      revealOnDiagram(id, opts);
-    },
+    (id: string, opts: { home?: boolean } = {}) =>
+      navigate(() => {
+        setPage(null, { replace: true });
+        revealOnDiagram(id, opts);
+      }),
     [revealOnDiagram, setPage],
   );
 
@@ -242,23 +250,25 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
   /** Open the decisions page (at one decision); the selection goes, so diagram keys cannot act on it unseen. */
-  const openDecision = (id: string | null) => {
-    setSelection(null);
-    setPage(id ? `decisions/${id}` : "decisions", { replace: decisionsOpen });
-  };
+  const openDecision = (id: string | null) =>
+    navigate(() => {
+      setSelection(null);
+      setPage(id ? `decisions/${id}` : "decisions", { replace: decisionsOpen });
+    });
   /** Open the import page (closes the decisions page; the selection goes). */
-  const openImport = () => {
-    setSelection(null);
-    setPage("import", { replace: decisionsOpen });
-  };
+  const openImport = () =>
+    navigate(() => {
+      setSelection(null);
+      setPage("import", { replace: decisionsOpen });
+    });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
-  const openImportDraft = async (id: string) => {
-    setPage(null, { replace: true });
-    await switchVersion(`draft:${id}`, "base");
-  };
+  const openImportDraft = (id: string) =>
+    navigate(() => {
+      setPage(null, { replace: true });
+      void switchVersion(`draft:${id}`, "base");
+    });
   /** From the decisions page: show an element or relationship (by its source) on its diagram. */
   const revealFromPage = (id: string) => {
-    setPage(null, { replace: true });
     const rel = state?.relationships.find((r) => r.id === id);
     reveal(rel ? rel.sourceId : id);
   };
@@ -278,10 +288,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The checklist card and the BMO chat take the same place: opening one closes the other.
   const checklist = useChecklist(state);
   const [checklistOpen, setChecklistOpen] = useState(false);
+  /** Open the checklist card; it closes a page over the diagram, which asks first. */
   const openChecklist = () => {
-    setChatOpen(false);
-    setPage(null, { replace: true });
-    setChecklistOpen(true);
+    const show = () => {
+      setChatOpen(false);
+      setPage(null, { replace: true });
+      setChecklistOpen(true);
+    };
+    if (page) navigate(show);
+    else show();
   };
   const openChat = () => {
     setChecklistOpen(false);
@@ -658,7 +673,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       )}
       <button
         className={`ghost testing-btn${testingOn ? " on" : ""}`}
-        onClick={() => setTesting(!testingOn)}
+        onClick={() => navigate(() => setTesting(!testingOn))}
         disabled={!canTestHere && !testingOn}
         aria-pressed={testingOn}
         title={canTestHere ? "System testing: watch real calls between services and pause them at a breakpoint" : "System testing works on the main model, without a comparison"}
@@ -851,7 +866,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             onPickTrace={setTraceId}
             onRefreshTraces={recentTraces.refresh}
             onOpenPoints={() => setPointsOpen(true)}
-            onExit={() => setTesting(false)}
+            onExit={() => navigate(() => setTesting(false))}
           />
         )}
         <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">
@@ -927,7 +942,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   </button>
                   <button
                     className={`ghost diagrams-btn decisions-btn${decisionsOpen ? " on" : ""}`}
-                    onClick={() => (decisionsOpen ? setPage(null) : openDecision(null))}
+                    onClick={() => (decisionsOpen ? closePage() : openDecision(null))}
                     title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
                     aria-label="Decisions"
                     aria-pressed={decisionsOpen}
@@ -939,7 +954,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   {state.can.import && (
                     <button
                       className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
-                      onClick={() => (importOpen ? setPage(null) : openImport())}
+                      onClick={() => (importOpen ? closePage() : openImport())}
                       title="Import code: scan a codebase and bring it into the model as a draft"
                       aria-label="Import code"
                       aria-pressed={importOpen}
@@ -1061,10 +1076,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             </Toasts>
           </div>
 
-          {importOpen && (
-            <ImportPage state={panelState} refresh={refresh} onClose={() => setPage(null)} onOpenDraft={(id) => void openImportDraft(id)} checklist={checklist} onOpenChecklist={openChecklist} />
-          )}
-          {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id) => openDecision(id)} onClose={() => setPage(null)} onReveal={revealFromPage} mutate={mutate} />}
+          {importOpen && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+          {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id) => openDecision(id)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
           {diagram && diagram.nodes.length === 0 && (
             <div className="free-area">
               {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (

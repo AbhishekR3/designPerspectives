@@ -170,7 +170,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   // One save at a time: a second Enter or click while the first is on its way would store the credential twice (or fail as a duplicate).
   const [busy, setBusy] = useState(false);
-  const confirmLeave = useUnsavedGuard(useChanged(f), "This credential is not saved.");
+  const confirmLeave = useUnsavedGuard(useChanged(f), { message: "This credential is not saved.", onDiscard: onCancel });
   return (
     <form
       className="home-box cred-form"
@@ -233,7 +233,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
 function RotateForm({ onCancel, onSave }: { onCancel(): void; onSave(v: string): Promise<unknown> }) {
   const [v, setV] = useState("");
   const [busy, setBusy] = useState(false);
-  const confirmLeave = useUnsavedGuard(v !== "", "The new value is not saved.");
+  const confirmLeave = useUnsavedGuard(v !== "", { message: "The new value is not saved.", onDiscard: onCancel });
   return (
     <form
       className="row"
