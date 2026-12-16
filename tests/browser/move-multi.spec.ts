@@ -205,3 +205,45 @@ test.describe("read-only", () => {
     await expect(page.getByTestId("ctx-move")).toHaveCount(0);
   });
 });
+
+test("colours of several boxes: Mixed, one change sets all, one undo restores all", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const ids = ["web-application", "mobile-app"];
+  const styles = async () => (await api(server, "/state")).styles as Record<string, { fill?: string }>;
+  const put = (id: string, fill: string) => fetch(server.url + "api/styles/" + id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fill }) });
+  await put(ids[0]!, "#ff0000");
+  await put(ids[1]!, "#00ff00");
+  await page.reload();
+  await openDiagram(page, "containers-internet-banking-system");
+  await node(page, ids[0]!).click();
+  await node(page, ids[1]!).click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("multi-style-fill-mixed")).toBeVisible();
+  await page.getByRole("button", { name: "Fill #1168bd" }).click();
+  await waitUntil(async () => {
+    const s = await styles();
+    return ids.every((i) => s[i]?.fill === "#1168bd") || null;
+  });
+  await expect(page.getByTestId("multi-style-fill-mixed")).toHaveCount(0);
+  // One undo puts both boxes back to their own colours.
+  await page.getByTestId("undo").click();
+  await waitUntil(async () => {
+    const s = await styles();
+    return s[ids[0]!]?.fill === "#ff0000" && s[ids[1]!]?.fill === "#00ff00" ? true : null;
+  });
+  // Focusing the Mixed colour input and tabbing away changes nothing (no request, colours kept).
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() !== "GET" && posts.push(r.url()));
+  await page.getByTestId("multi-style-fill").focus();
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(300);
+  expect(posts).toEqual([]);
+  const kept = await styles();
+  expect(kept[ids[0]!]?.fill).toBe("#ff0000");
+  expect(kept[ids[1]!]?.fill).toBe("#00ff00");
+  // Reset clears both.
+  await page.getByTestId("multi-style-reset").click();
+  await waitUntil(async () => {
+    const s = await styles();
+    return !s[ids[0]!] && !s[ids[1]!] ? true : null;
+  });
+});

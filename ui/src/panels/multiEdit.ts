@@ -3,7 +3,7 @@
  * and the rules can be tested: what value the selection shares, which chips are on all or only some, and which elements
  * need a patch for a change (an element that already has the value gets none, so one click is one small edit).
  */
-import type { ElementSummary } from "../../../src/shared/types.js";
+import type { ElementSummary, Style } from "../../../src/shared/types.js";
 
 export interface ElementPatch {
   id: string;
@@ -59,4 +59,33 @@ export function technologyEditable(els: Pick<ElementSummary, "kind" | "catalogId
 /** The symbol (box shape) exists for everything but people. */
 export function symbolEditable(els: Pick<ElementSummary, "kind">[]): boolean {
   return els.length > 0 && els.every((e) => e.kind !== "person");
+}
+
+export type StyleColourKey = "fill" | "stroke" | "text";
+
+/** A style patch for POST /api/styles: a colour with a value sets it, null removes it, a colour not named stays as stored. */
+export type ColourPatch = Partial<Record<StyleColourKey, string | null>>;
+
+/**
+ * The style patch for each element when one colour changes (null clears that colour). Only that colour is sent, so the rest of an
+ * element's style is not touched; an element that already has the value gets none, so one click is one small edit.
+ */
+export function colourUpdates(ids: string[], styles: Record<string, Style>, key: StyleColourKey, value: string | null): { target: string; patch: ColourPatch }[] {
+  const out: { target: string; patch: ColourPatch }[] = [];
+  for (const target of ids) {
+    if ((styles[target]?.[key] ?? null) === value) continue;
+    out.push({ target, patch: { [key]: value } });
+  }
+  return out;
+}
+
+/** Patches that clear the fill, border and text colours of every element that has one (its other style fields stay). */
+export function resetColourUpdates(ids: string[], styles: Record<string, Style>): { target: string; patch: ColourPatch }[] {
+  const out: { target: string; patch: ColourPatch }[] = [];
+  for (const target of ids) {
+    const s = styles[target];
+    if (s?.fill === undefined && s?.stroke === undefined && s?.text === undefined) continue;
+    out.push({ target, patch: { fill: null, stroke: null, text: null } });
+  }
+  return out;
 }

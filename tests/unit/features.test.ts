@@ -141,6 +141,66 @@ describe("features", () => {
     expect((await ok(c.get("/api/state"))).styles).not.toHaveProperty("atm");
   });
 
+  test("POST /api/styles colours several objects as one edit, one undo, all or nothing", async () => {
+    const c = client();
+    const styles = async () => (await ok(c.get("/api/state"))).styles;
+    const before = await styles();
+    await ok(
+      c.post("/api/styles", {
+        updates: [
+          { target: "atm", patch: { fill: "#ff0000" } },
+          { target: "mainframe-banking-system", patch: { fill: "#00ff00", fontSize: 18 } },
+        ],
+      }),
+    );
+    // The patch is merged: the demo's own style of "atm" (a dashed line) stays.
+    expect((await styles()).atm).toEqual({ ...before.atm, fill: "#ff0000" });
+    expect((await styles())["mainframe-banking-system"]).toEqual({ ...before["mainframe-banking-system"], fill: "#00ff00", fontSize: 18 });
+    // A null patch clears the whole style; one undo restores both boxes.
+    await ok(c.post("/api/styles", { updates: [{ target: "atm", patch: null }] }));
+    expect(await styles()).not.toHaveProperty("atm");
+    await ok(c.post("/api/undo"));
+    expect((await styles()).atm).toEqual({ ...before.atm, fill: "#ff0000" });
+    await ok(c.post("/api/undo"));
+    expect(await styles()).toEqual(before);
+    // A bad target or a bad colour changes nothing and adds no undo step.
+    const undoBefore = (await ok(c.get("/api/state"))).canUndo;
+    const bad = [
+      [
+        { target: "atm", patch: { fill: "#ff0000" } },
+        { target: "nothing", patch: { fill: "#ffffff" } },
+      ],
+      [
+        { target: "atm", patch: { fill: "#ff0000" } },
+        { target: "mainframe-banking-system", patch: { fill: "red" } },
+      ],
+    ];
+    for (const updates of bad) {
+      expect((await c.post("/api/styles", { updates })).status).toBe(422);
+      expect(await styles()).toEqual(before);
+      expect((await ok(c.get("/api/state"))).canUndo).toBe(undoBefore);
+    }
+    expect((await c.post("/api/styles", { updates: [] })).status).toBe(422);
+  });
+
+  test("POST /api/styles merges a patch: a key sets, null removes, other keys stay as stored", async () => {
+    const c = client();
+    const styles = async () => (await ok(c.get("/api/state"))).styles;
+    await ok(c.put("/api/styles/atm", null));
+    await ok(c.put("/api/styles/atm", { fill: "#ff0000", stroke: "#0000ff" }));
+    // Another tab sets the font size after this one loaded; a colour patch must not undo it.
+    await ok(c.put("/api/styles/atm", { fill: "#ff0000", stroke: "#0000ff", fontSize: 20 }));
+    await ok(c.post("/api/styles", { updates: [{ target: "atm", patch: { fill: "#00ff00" } }] }));
+    expect((await styles()).atm).toEqual({ fill: "#00ff00", stroke: "#0000ff", fontSize: 20 });
+    await ok(c.post("/api/styles", { updates: [{ target: "atm", patch: { stroke: null } }] }));
+    expect((await styles()).atm).toEqual({ fill: "#00ff00", fontSize: 20 });
+    // Removing the last keys drops the entry; a bad value in a merged patch refuses everything.
+    await ok(c.post("/api/styles", { updates: [{ target: "atm", patch: { fill: null, fontSize: null } }] }));
+    expect(await styles()).not.toHaveProperty("atm");
+    expect((await c.post("/api/styles", { updates: [{ target: "atm", patch: { fill: "red" } }] })).status).toBe(422);
+    expect(await styles()).not.toHaveProperty("atm");
+  });
+
   test("styles on synthetic IDs with slashes", async () => {
     const c = client();
     await ok(c.put("/api/styles/file:sample_code/api/store.py", { fill: "#123456" }));

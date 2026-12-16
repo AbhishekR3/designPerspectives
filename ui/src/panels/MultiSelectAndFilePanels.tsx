@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
 import { Fields, Section } from "./formParts";
-import { commonValue, fieldPatches, listChips, listPatches, symbolEditable, tagPatches, technologyEditable, type ElementPatch, type ListChip } from "./multiEdit";
-import { StylePanel } from "./StylePanel";
+import { colourUpdates, commonValue, fieldPatches, resetColourUpdates, listChips, listPatches, symbolEditable, tagPatches, technologyEditable, type ElementPatch, type ListChip } from "./multiEdit";
+import { ColorField, StylePanel } from "./StylePanel";
 import type { AppState, DiagramNode, ElementSummary, Lens } from "../types";
 import type { Common } from "./panelProps";
 
@@ -151,6 +151,24 @@ export function MultiPanel({
   const owner = commonValue(els.map((e) => e.owner));
   const arch = commonValue(els.map((e) => e.archType || "box"));
   const groups = state.tagGroups.filter((g) => !lens.hiddenTagGroups.includes(g.name));
+  const colours = (["fill", "stroke", "text"] as const).map((key) => commonValue(els.map((e) => state.styles[e.id]?.[key] ?? "")));
+  const setColour = (key: "fill" | "stroke" | "text", value: string | null) => {
+    const updates = colourUpdates(
+      els.map((e) => e.id),
+      state.styles,
+      key,
+      value,
+    );
+    return updates.length ? mutate(() => api.styles(updates)) : Promise.resolve(true);
+  };
+  const resetColours = () => {
+    const updates = resetColourUpdates(
+      els.map((e) => e.id),
+      state.styles,
+    );
+    return updates.length ? mutate(() => api.styles(updates)) : Promise.resolve(true);
+  };
+  const canReset = els.some((e) => state.styles[e.id]?.fill !== undefined || state.styles[e.id]?.stroke !== undefined || state.styles[e.id]?.text !== undefined);
   const withTech = canEdit && lens.visibleSections.includes("technology") && technologyEditable(els);
   const withSymbol = canEdit && symbolEditable(els);
   return (
@@ -266,6 +284,22 @@ export function MultiPanel({
               </div>
             )}
           </Fields>
+          <div data-testid="multi-colours">
+            <h4>Colours</h4>
+            {(["fill", "stroke", "text"] as const).map((key, i) => (
+              <ColorField
+                key={key}
+                label={key === "fill" ? "Fill" : key === "stroke" ? "Border" : "Text"}
+                value={colours[i]!.mixed ? undefined : colours[i]!.value || undefined}
+                mixed={colours[i]!.mixed}
+                onCommit={(v) => void setColour(key, v)}
+                testId={`multi-style-${key}`}
+              />
+            ))}
+            <button onClick={() => void resetColours()} disabled={!canReset} data-testid="multi-style-reset">
+              Reset
+            </button>
+          </div>
           {!(technologyEditable(els) && symbolEditable(els)) && (
             <p className="muted small">Technology and Symbol are shown when every selected object can have them: containers and components for Technology, anything but people for Symbol.</p>
           )}

@@ -7,7 +7,7 @@ import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
 import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
 import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
-import { body, HttpError, needStr, num, objBody, optStr, point, strList, type Ctx } from "../routeContext.js";
+import { body, HttpError, needStr, num, objBody, optStr, point, strList, updateList, type Ctx } from "../routeContext.js";
 
 const ROUTINGS: readonly string[] = LINE_SHAPES;
 /** Most corners a line may have set by hand. */
@@ -250,6 +250,17 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       }
     }, !auto);
     return ok(c);
+  });
+
+  /** Change the style of several objects as one edit (one undo step): each patch sets a key, removes it (null) or leaves it, and a null patch clears the style. Any bad target or value refuses the whole request. */
+  app.post("/api/styles", async (c) => {
+    const b = await objBody(c);
+    const updates = updateList(b, { idKey: "target", idWhat: "an ID", patchWhat: "a style object or null", nullPatch: true, listedTwice: (id) => `"${id}" is listed twice.` }).map((u) => ({
+      target: u.id,
+      patch: u.patch,
+    }));
+    edit((ws, sc) => ops.setStyles(ws, sc, updates));
+    return c.json({ ok: true, updated: updates.map((u) => u.target) });
   });
 
   app.put("/api/styles/:target{.+}", async (c) => {
