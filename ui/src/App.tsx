@@ -31,7 +31,7 @@ import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { UserChip } from "./common/UserChip";
 import type { LineShape } from "./canvas/lineShapes";
-import { canSpread, diagramEditable, menuItems, spreadLabels, useContextMenu } from "./contextMenus";
+import { canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
 import { canMove, MoveDialog } from "./common/MoveDialog";
 import { Backtrack } from "./inspect/Backtrack";
 import type { BacktrackQuery } from "./api";
@@ -192,8 +192,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     (target, at, keyboard) => {
       if (target.type === "pane") return openMenu(target, at, keyboard);
       const cur = selectionRef.current;
-      const next = cur?.type === "nodes" && target.type === "node" && cur.ids.includes(target.id) ? cur : target;
-      void move({ selection: selectionKey(next) }, () => openMenu(target, at, keyboard));
+      void move({ selection: selectionKey(menuSelection(cur, target)) }, () => openMenu(target, at, keyboard));
     },
     [openMenu],
   );
@@ -245,11 +244,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const revealNow = useCallback(
     (id: string, opts: { home?: boolean } = {}) => {
       // On another diagram the page goes with the new entry, so Back returns to it (as with `open`).
-      const other = !!state && revealTarget(state, diagram, id, opts) !== null;
+      const target = state ? revealTarget(state, diagram, id, opts) : null;
+      const other = !!target && target !== keyRef.current;
       setPage(null, other ? { withNextEntry: true } : { replace: true });
       revealOnDiagram(id, opts);
     },
-    [revealOnDiagram, setPage, state, diagram],
+    [revealOnDiagram, setPage, state, diagram, keyRef],
   );
   /** Show an element on its diagram, started by the person; a page over the diagram closes, or the element would be selected unseen. */
   const reveal = useCallback((id: string, opts: { home?: boolean } = {}) => void move(revealPlace(id, opts), () => revealNow(id, opts)), [revealPlace, revealNow]);
@@ -550,6 +550,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const canDeleteHere = !!nodeActions && canEditHere;
   /** The panels see a read-only model while testing. */
   const panelState = viewState!;
+  /** The panels that belong to a diagram that is gone show it read-only: nothing is sent for its key. */
+  const diagramPanelState = diagramGone ? { ...panelState, readOnly: true } : panelState;
   const canTest = state.can.test;
   const testingUsable = testingOn && canTest && !tx.denied && !!tx.state?.available;
   const callSel = testingUsable ? tx.state!.calls.find((c) => c.id === tx.selectedCall) : undefined;
@@ -630,6 +632,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     lens,
     mutate,
     onSelect: select,
+    onDeleteElement: (id: string) => nodeActions?.remove(id),
+    onDeleteRelationship: deleteRelationship,
     onOpen: open,
     onReveal: reveal,
     onOpenFile: setOpenFile,
@@ -1310,13 +1314,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             )}
             {!showGhost && selectedChange && selectedChange.change !== "added" && <ChangeDetails change={selectedChange} against={againstLabel} />}
             {!showGhost && selectedElement && diagram && <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />}
-            {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} />}
-            {!showGhost && !selectedElement && selectedNode?.kind === "file" && diagram && <FilePanel key={selectedNode.id} node={selectedNode} {...panelProps} />}
+            {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
+            {!showGhost && !selectedElement && selectedNode?.kind === "file" && diagram && <FilePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
             {!showGhost && selection?.type === "edge" && diagram && <EdgePanel key={selection.id} edgeId={selection.id} {...panelProps} />}
             {!selection && flow && (
               <FlowPanel
                 flow={flow}
-                state={panelState}
+                state={diagramPanelState}
                 mutate={mutate}
                 onDeleted={() => open("landscape")}
                 flowStep={flowStep}
@@ -1326,8 +1330,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 testing={flowTesting}
               />
             )}
-            {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} />}
-            {!selection && diagram?.level === "code" && <CodeDiagramPanel {...panelProps} />}
+            {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
+            {!selection && diagram?.level === "code" && <CodeDiagramPanel {...panelProps} state={diagramPanelState} />}
             {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
               <div className="panel-body">
                 <div className="panel-kind">

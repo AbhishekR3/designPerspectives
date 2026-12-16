@@ -11,7 +11,6 @@ import { StylePanel } from "./StylePanel";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
-import { confirmDeleteElement } from "../common/dialogs";
 
 export function ObjectPanel({ element, ...p }: Common & { element: ElementSummary }) {
   const { state, lens, mutate, diagram } = p;
@@ -242,13 +241,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
           </button>
         )}
         {!state.readOnly && (
-          <button
-            className="danger"
-            data-testid="delete-element"
-            onClick={() => {
-              void confirmDeleteElement(element, { connections: true }).then((yes) => yes && mutate(() => api.deleteElement(element.id)).then((ok) => ok && p.onSelect(null)));
-            }}
-          >
+          <button className="danger" data-testid="delete-element" onClick={() => p.onDeleteElement(element.id)}>
             Delete
           </button>
         )}

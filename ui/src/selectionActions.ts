@@ -31,11 +31,11 @@ export function useElementActions(p: {
   fresh: RefObject<Set<string>>;
 }) {
   const { state, mutate, pasteFrom, open, setSelection, confirmLeaveSelection, selectionBusy, setRenameId, fresh } = p;
-  /** Unsaved work in the selected object's panel first, then the delete's own question. */
-  const askDelete = (question: () => Promise<boolean>) => confirmLeaveSelection().then((ok) => ok && question());
+  /** The delete's own question first; only after a yes, the unsaved work in the selected object's panel (it goes with it). A Cancel at either deletes and discards nothing. */
+  const askDelete = (question: () => Promise<boolean>) => question().then((yes) => yes && confirmLeaveSelection());
   const deleteRelationship = useCallback(
     (relId: string) => {
-      void askDelete(confirmDeleteRelationship).then((yes) => yes && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
+      void askDelete(confirmDeleteRelationship).then((go) => go && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [mutate],
@@ -53,7 +53,8 @@ export function useElementActions(p: {
         newId = (await api.updateElement(id, reslug ? { name, reslug: true } : { name })).id ?? id;
       });
       if (!ok) return false;
-      fresh.current.delete(id);
+      // A rename that kept the ID (a note was being edited) leaves the box fresh: a later rename can still make the ID readable.
+      if (reslug) fresh.current.delete(id);
       if (newId !== id) {
         setSelection((cur) => (cur?.type === "node" && cur.id === id ? { type: "node", id: newId } : cur?.type === "nodes" ? { type: "nodes", ids: cur.ids.map((x) => (x === id ? newId : x)) } : cur));
         setRenameId((cur) => (cur === id ? newId : cur));
@@ -77,7 +78,7 @@ export function useElementActions(p: {
           confirmLabel: "Delete",
           danger: true,
         }),
-      ).then((yes) => yes && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
+      ).then((go) => go && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [state, mutate],
@@ -94,7 +95,7 @@ export function useElementActions(p: {
             duplicate: (id) => void pasteFrom(id),
             remove: (id) => {
               const el = state?.elements.find((x) => x.id === id);
-              if (el) void askDelete(() => confirmDeleteElement(el, { connections: true })).then((yes) => yes && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
+              if (el) void askDelete(() => confirmDeleteElement(el, { connections: true })).then((go) => go && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
             },
             removeMany: deleteMany,
             open: (k) => open(k),

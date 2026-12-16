@@ -502,17 +502,99 @@ test.describe("unsaved-work guard", () => {
     await expect(text).toHaveValue("Who owns the loans?");
   });
 
-  test("deleting a box whose note is being edited asks first; Cancel deletes nothing", async ({ page, server }) => {
+  test("deleting a box whose note is being edited asks Delete first; Cancel at it asks nothing more and deletes nothing", async ({ page, server }) => {
     const text = await editNote(await writeNote(page));
     await text.fill("Is this behind the load balancer?");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Delete");
-    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await expect(page.getByTestId("dialog")).toContainText("Delete");
+    await expect(page.getByTestId("dialog")).not.toContainText("not saved");
     await page.getByTestId("dialog-cancel").click();
     await expect(page.getByTestId("dialog")).toHaveCount(0);
     await expect(node(page, API)).toBeVisible();
     await expect(text).toHaveValue("Is this behind the load balancer?");
     expect(((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === API)).toBe(true);
+    // After a yes, the unsaved note is asked about; Cancel there deletes nothing either.
+    await page.keyboard.press("Delete");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(text).toHaveValue("Is this behind the load balancer?");
+    expect(((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === API)).toBe(true);
+  });
+
+  test("the panel's Delete button asks before anything happens; Cancel deletes nothing", async ({ page, server }) => {
+    const text = await editNote(await writeNote(page));
+    await text.fill("Is this behind the load balancer?");
+    await page.getByTestId("delete-element").click();
+    await expect(page.getByTestId("dialog")).toContainText("Delete");
+    await expect(page.getByTestId("dialog")).not.toContainText("not saved");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(text).toHaveValue("Is this behind the load balancer?");
+    expect(((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === API)).toBe(true);
+  });
+
+  test("a diagram that is gone shows its flow panel without edit controls", async ({ page, server }) => {
+    await page.getByTestId("breadcrumb").waitFor();
+    const r = await fetch(`${server.url}api/flows`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Gone flow" }) });
+    const { key } = (await r.json()) as { key: string };
+    await openDiagram(page, key);
+    await expect(page.getByTestId("add-step")).toBeVisible();
+    // A note on the diagram being edited keeps it shown as gone (as in the test above).
+    const canvas = (await page.getByTestId("canvas").boundingBox())!;
+    await page.mouse.click(canvas.x + canvas.width - 30, canvas.y + canvas.height / 2, { button: "right" });
+    await page.getByTestId("ctx-comment").click();
+    await page.getByTestId("new-comment-text").fill("Who owns this?");
+    const name = page.getByTestId("new-comment-name");
+    if (await name.count()) await name.fill("Sam");
+    await page.getByTestId("new-comment-submit").click();
+    const text = await editNote(page.locator("[data-testid^=thread-]").first());
+    await text.fill("Who owns this flow?");
+    const sent: string[] = [];
+    page.on("request", (q) => q.method() !== "GET" && sent.push(q.url()));
+    for (let i = 0; i < 5 && ((await api(server, "/state")).flows as { key: string }[]).some((f) => f.key === key); i++)
+      await fetch(`${server.url}api/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.getByTestId("diagram-gone")).toBeVisible();
+    await expect(page.getByTestId("add-step")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete flow" })).toHaveCount(0);
+    expect(sent.filter((u) => u.includes("/api/flows"))).toEqual([]);
+  });
+
+  test("a rename kept the ID while a note was edited: after the note is saved, the next rename asks for a readable ID", async ({ page, server }) => {
+    await openDiagram(page, "landscape");
+    const before = new Set(((await api(server, "/state")).elements as { id: string }[]).map((e) => e.id));
+    await page.getByTestId("add-softwareSystem").click();
+    await page.getByTestId("inline-name").fill("Internet Banking System");
+    await page.getByTestId("inline-name").press("Enter");
+    await expect(page.getByTestId("error")).toBeVisible();
+    const made = await waitUntil(async () => ((await api(server, "/state")).elements as { id: string }[]).find((e) => !before.has(e.id)));
+    await node(page, made.id).click({ button: "right" });
+    await page.getByTestId("ctx-comment").click();
+    await page.getByTestId("new-comment-text").fill("Who owns this?");
+    const name = page.getByTestId("new-comment-name");
+    if (await name.count()) await name.fill("Sam");
+    await page.getByTestId("new-comment-submit").click();
+    const thread = page.locator("[data-testid^=thread-]").first();
+    const text = await editNote(thread);
+    await text.fill("Who owns the loans?");
+    const field = page.getByTestId("field-name");
+    await field.fill("Loans");
+    await field.press("Enter");
+    await expect(node(page, made.id)).toContainText("Loans");
+    const renames: string[] = [];
+    page.on("request", (q) => q.method() !== "GET" && q.url().includes("/api/elements/") && renames.push(q.postData() ?? ""));
+    await thread.getByRole("button", { name: "Save" }).click();
+    await expect(text).toHaveCount(0);
+    await field.fill("Loans Ledger");
+    await field.press("Enter");
+    // The box is still new to the app: the rename asks for a readable ID (the server decides whether it can give one).
+    await waitUntil(async () => ((await api(server, "/state")).elements as { id: string; name: string }[]).find((e) => e.name === "Loans Ledger"));
+    expect(renames).toEqual([expect.stringContaining('"reslug":true')]);
   });
 
   test("a right-click on another box asks about a note being edited; Cancel opens no menu", async ({ page }) => {
