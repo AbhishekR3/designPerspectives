@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { UnreadableFiles } from "./comments";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { plural } from "./plural";
@@ -180,6 +181,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
       )}
 
       <div className="bmo-chat-log cl-list" data-testid="checklist-list">
+        <UnreadableFiles files={data?.unreadable ?? []} noun="checklist" testId="checklist-unreadable" />
         {!data && <p className="muted small">Loading…</p>}
         {empty && (
           <div data-testid="checklist-empty">

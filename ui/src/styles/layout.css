@@ -211,6 +211,17 @@ button.link.tree-link .tree-mark {
   margin: 4px 0 0;
   padding-left: 18px;
 }
+/* Comment or checklist files the server could not read: a line that opens to the list. */
+.unreadable-files > summary {
+  cursor: pointer;
+}
+.unreadable-files ul,
+.unreadable-files p {
+  overflow-wrap: anywhere;
+}
+.unreadable-files p {
+  margin: 4px 0 0;
+}
 .empty-hint {
   max-width: min(460px, 100%);
   color: var(--muted);

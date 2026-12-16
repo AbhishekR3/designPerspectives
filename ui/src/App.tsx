@@ -576,6 +576,23 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     ...(bmoWaiting
       ? [{ id: "checklist-bmo", tone: "info" as const, text: `${plural(bmoWaiting, "question")} from BMO ${bmoWaiting === 1 ? "waits" : "wait"} for an answer.`, onOpen: openChecklist }]
       : []),
+    // Comment or checklist files the server could not read (it does not write over them): the list shows which.
+    ...(comments.unreadable.length
+      ? [
+          {
+            id: "comments-unreadable",
+            tone: "warn" as const,
+            text: `${plural(comments.unreadable.length, "comment file")} could not be read.`,
+            onOpen: () => {
+              select(null);
+              if (!rightOpen) toggleRight();
+            },
+          },
+        ]
+      : []),
+    ...(checklist.data?.unreadable?.length
+      ? [{ id: "checklist-unreadable", tone: "warn" as const, text: `${plural(checklist.data.unreadable.length, "checklist file")} could not be read.`, onOpen: openChecklist }]
+      : []),
   ];
   const multiIds = selection?.type === "nodes" ? selection.ids : null;
   const movingEl = moveId ? state.elements.find((e) => e.id === moveId) : undefined;
