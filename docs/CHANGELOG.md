@@ -43,6 +43,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
   - **Other.** Deleting a lens that is not in use keeps the lens in use. Clearing a draft's branch resets what the coding plan is checked against. A step added to a flow clears the pick. Credential forms cannot be sent twice. The rail shows "viewer" on a read-only hub. The tab title names the diagram and the project. A broken `%` in the address no longer stops the app. Counts read "1 step", "1 day ago", "1 level".
 
 ### Changed
+- **macOS and Linux only** (STK-01). dp runs on macOS and Linux; the Windows code paths are removed (the browser opener uses `open` or `xdg-open`, and the CI script no longer sets a Windows shell).
 - **A diagram's cost is the cost of what it is about** (MOD-09). A container diagram shows the system's own monthly cost (for example $8,690 for Internet Banking System, not the $33K of everything drawn), with costly boxes around it in an "Outside this system" row.
 - **Comment kinds have their own colours:** comment blue, idea green, question amber, on the canvas pins as well.
 - **Near-straight lines are straight** (CAN-08). A jog of a few pixels in a planned line is removed, and a line dragged to within a few pixels (or 2°) of straight snaps straight.
