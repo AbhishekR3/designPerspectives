@@ -8,8 +8,8 @@
  * it. Each file is plain JSON with a stable layout, so it reads well in `git diff`; threads are listed in the
  * order they were started (by time, then ID: a new ID sorts after one made at the same moment).
  *
- * A thread file dp cannot read is listed by `problems()` and never written over; the single `comments.json` of
- * an earlier dp is split once into thread files (recordFiles.ts).
+ * A thread file dp cannot read is listed by `problems()` and never written over. The single `comments.json` of
+ * an earlier dp is read as it is until the first change, which splits it into thread files (recordFiles.ts).
  *
  * A thread about a diagram may also carry `position: {x, y}`: where its note sits on that diagram. These are
  * canvas units (the flow coordinates the UI draws in, the same as `x`/`y` of a box on screen), not Structurizr
@@ -157,6 +157,7 @@ export class CommentStore {
       parse: parseThread,
       data: threadData,
       idOf: (t) => t.id,
+      atOf: (t) => t.at,
       readOnly: opts.readOnly,
     });
     this.files.load();
@@ -188,22 +189,21 @@ export class CommentStore {
     return this.files.problems();
   }
 
-  /** Throws when thread `id` may not be written: its file could not be read, or an earlier dp's file blocks every write. */
-  checkWritable(id: string): void {
-    this.files.load();
-    this.files.refuse(id);
-  }
-
   get(id: string): CommentThread | undefined {
     this.files.load();
-    const t = this.files.records().find((x) => x.id === id);
+    const t = this.files.find(id);
     return t ? structuredClone(t) : undefined;
   }
 
-  /** A copy of thread `id` to change and `save()`, or a "not found" error; refused when it may not be written. */
+  /**
+   * A copy of thread `id` to change and `save()`, from one read of the folder. Refused (by the file's name) when
+   * the thread may not be written: its file could not be read, or an earlier dp's file blocks every write; else a
+   * "not found" error when there is no such thread.
+   */
   private need(id: string): CommentThread {
-    this.checkWritable(id);
-    const t = this.files.records().find((x) => x.id === id);
+    this.files.load();
+    this.files.refuse(id);
+    const t = this.files.find(id);
     if (!t) throw new NotFound(GONE);
     return structuredClone(t);
   }
@@ -229,12 +229,7 @@ export class CommentStore {
       if (t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
       t.position = position;
     }
-    const same = this.files
-      .records()
-      .filter((x) => Date.parse(x.at) === Date.parse(at))
-      .map((x) => x.id)
-      .sort();
-    t.id = this.files.freshIds(1, same.at(-1))[0]!;
+    t.id = this.files.freshIds(1, at)[0]!;
     this.save(t);
     return structuredClone(t);
   }
@@ -247,52 +242,63 @@ export class CommentStore {
     return structuredClone(t);
   }
 
-  /** Resolve or reopen. `by` is the person doing it. */
-  setStatus(id: string, status: "open" | "resolved", by: string): CommentThread {
+  /**
+   * Change a thread in one step: the wording or kind (`text`, `kind`), where its note sits (`position`, null takes
+   * it off the diagram; author and time stay), and resolve or reopen it (`status`, `by` is the person doing it).
+   * `allow` sees the thread before anything changes and throws to refuse (callers check who may change what).
+   */
+  update(id: string, p: { text?: unknown; kind?: unknown; position?: unknown; status?: "open" | "resolved"; by?: string }, allow?: (t: CommentThread) => void): CommentThread {
     const t = this.need(id);
-    t.status = status;
-    if (status === "resolved") {
-      t.resolvedBy = by;
-      t.resolvedAt = this.time();
-    } else {
-      delete t.resolvedBy;
-      delete t.resolvedAt;
+    allow?.(t);
+    if (p.text !== undefined) t.text = cleanText(p.text);
+    if (p.kind !== undefined) t.kind = cleanKind(p.kind);
+    if (p.position !== undefined) {
+      const pos = cleanPosition(p.position);
+      if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
+      if (pos) t.position = pos;
+      else delete t.position;
+    }
+    if (p.status !== undefined) {
+      t.status = p.status;
+      if (p.status === "resolved") {
+        t.resolvedBy = p.by ?? "Anonymous";
+        t.resolvedAt = this.time();
+      } else {
+        delete t.resolvedBy;
+        delete t.resolvedAt;
+      }
     }
     this.save(t);
     return structuredClone(t);
   }
 
+  /** Resolve or reopen. `by` is the person doing it. */
+  setStatus(id: string, status: "open" | "resolved", by: string): CommentThread {
+    return this.update(id, { status, by });
+  }
+
   /** Change the wording or the kind (callers check who may). */
   edit(id: string, p: { text?: unknown; kind?: unknown }): CommentThread {
-    const t = this.need(id);
-    const text = p.text === undefined ? t.text : cleanText(p.text);
-    const kind = p.kind === undefined ? t.kind : cleanKind(p.kind);
-    t.text = text;
-    t.kind = kind;
-    this.save(t);
-    return structuredClone(t);
+    return this.update(id, { text: p.text, kind: p.kind });
   }
 
   /** Place the note of a diagram thread (or take it off the diagram with null). Author and time stay. */
   setPosition(id: string, position: unknown): CommentThread {
-    const t = this.need(id);
-    const pos = cleanPosition(position);
-    if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
-    if (pos) t.position = pos;
-    else delete t.position;
-    this.save(t);
-    return structuredClone(t);
+    return this.update(id, { position });
   }
 
-  remove(id: string): void {
-    this.need(id);
+  /** Delete a thread. `allow` sees it first and throws to refuse. */
+  remove(id: string, allow?: (t: CommentThread) => void): void {
+    allow?.(this.need(id));
     this.files.delete(id);
   }
 
-  removeReply(id: string, replyId: string): CommentThread {
+  /** Delete a reply. `allow` sees the thread and the reply first and throws to refuse. */
+  removeReply(id: string, replyId: string, allow?: (t: CommentThread, r: CommentReply) => void): CommentThread {
     const t = this.need(id);
     const i = t.replies.findIndex((r) => r.id === replyId);
     if (i < 0) throw new NotFound("That reply no longer exists. It may have been deleted by someone else.");
+    allow?.(t, t.replies[i]!);
     t.replies.splice(i, 1);
     this.save(t, true);
     return structuredClone(t);

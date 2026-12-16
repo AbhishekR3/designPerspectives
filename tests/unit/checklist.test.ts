@@ -143,7 +143,7 @@ describe("checklist items", () => {
     expect((await ok(c.get("/api/checklist"))).items.map((i: any) => i.text)).toEqual(["A new item still works"]);
   });
 
-  it("splits the checklist.json of an earlier dp once into item files, in the order they were listed", () => {
+  it("reads the checklist.json of an earlier dp as it is and splits it into item files on the first write; starter items keep their list's order", () => {
     const dir = tmpDir();
     const legacy = path.join(dir, "architecture", "checklist.json");
     fs.mkdirSync(path.dirname(legacy));
@@ -166,22 +166,31 @@ describe("checklist items", () => {
     const store = new ChecklistStore(checklistPath(dir));
     expect(store.list().map((i) => i.text)).toEqual([...start.map((x) => x.text), "By hand"]);
     expect(store.list().at(-1)!.id).toMatch(/^k-[0-9a-f]{10}$/);
-    expect(fs.readdirSync(checklistPath(dir))).toHaveLength(start.length + 1);
+    expect(fs.existsSync(checklistPath(dir))).toBe(false);
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
+    // The first write splits it, then makes the change.
+    store.add({ text: "New", author: "A" });
+    expect(fs.readdirSync(checklistPath(dir))).toHaveLength(start.length + 2);
     expect(fs.existsSync(legacy)).toBe(false);
     expect(fs.readFileSync(`${legacy}.migrated`, "utf-8")).toBe(text);
-    // Safe to run twice: nothing is written over or added.
+    expect(store.list().map((i) => i.text)).toEqual([...start.map((x) => x.text), "By hand", "New"]);
+    // The old file is back beside the split folder: never split again, ignored and listed.
     fs.writeFileSync(legacy, text);
-    expect(new ChecklistStore(checklistPath(dir)).list()).toHaveLength(start.length + 1);
+    const again = new ChecklistStore(checklistPath(dir));
+    expect(again.list()).toHaveLength(start.length + 2);
+    expect(again.problems()).toEqual([
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+    ]);
   });
 
   it("an earlier checklist.json that cannot be read is left as it is, and every write is refused until it is fixed", async () => {
     const dir = demoDir();
     const c = client(dir);
-    const item = await ok(c.post("/api/checklist", { text: "Kept" }));
+    const item = { id: "k-0000000001" };
     const legacy = path.join(dir, "architecture", "checklist.json");
     fs.writeFileSync(legacy, "not json");
     const list = await ok(c.get("/api/checklist"));
-    expect(list.items.map((i: any) => i.text)).toEqual(["Kept"]);
+    expect(list.items).toEqual([]);
     expect(list.unreadable).toEqual([{ file: "architecture/checklist.json", reason: "it is not valid JSON" }]);
     const message = "architecture/checklist.json (from an earlier dp) could not be read (it is not valid JSON), so dp will not write any checklist items until it is fixed or removed.";
     for (const r of [
@@ -201,6 +210,12 @@ describe("checklist items", () => {
     fs.rmSync(legacy);
     await ok(c.post("/api/checklist", { text: "New" }));
     expect((await ok(c.get("/api/checklist"))).unreadable).toBeUndefined();
+    // Beside the folder of item files it is listed and ignored, and writes go on.
+    fs.writeFileSync(legacy, "not json");
+    expect((await ok(c.get("/api/checklist"))).unreadable).toEqual([
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+    ]);
+    await ok(c.post("/api/checklist", { text: "Another" }));
   });
 
   it("the answers are read from an earlier checklist.json without splitting it", () => {

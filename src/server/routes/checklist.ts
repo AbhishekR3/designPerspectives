@@ -102,8 +102,8 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     if (b.status !== "done" && b.status !== "skipped") throw new ModelError('Send {"status": "done"} or {"status": "skipped"}.');
     // By the status shown, so an item dp ticked goes with the ones people ticked.
-    checklist.removeMany(
-      annotate(checklist.list())
+    checklist.removeMany((items) =>
+      annotate(items)
         .filter((i) => i.status === b.status)
         .map((i) => i.id),
     );

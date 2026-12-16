@@ -7,7 +7,8 @@
  * plain JSON with a stable layout, so it reads well in `git diff` and the team shares it through git without
  * conflicts when two people add items on different branches. Items are listed in the order they were added (by
  * time, then ID: the items added together get IDs in their order). An item file dp cannot read is listed by
- * `problems()` and never written over; the single `checklist.json` of an earlier dp is split once into item files.
+ * `problems()` and never written over. The single `checklist.json` of an earlier dp is read as it is until the
+ * first change, which splits it into item files (recordFiles.ts).
  *
  * An item comes from a person, from a starter list (`STARTERS`, shipped here) or from the `questions` and
  * `assumptions` of an import file (`addFromImport`, called by the importer). A starter item may carry a rule
@@ -250,21 +251,43 @@ function itemData(i: ChecklistItem): Obj {
 }
 
 /**
+ * Each starter key's place in one order that keeps the order of every starter list (the lists share some items,
+ * so a key's index in one list would not do). Built once: each key goes as early as the keys before it in every
+ * list allow.
+ */
+const STARTER_RANK: ReadonlyMap<string, number> = (() => {
+  const before = new Map<string, Set<string>>();
+  for (const s of STARTERS) {
+    s.items.forEach((x, n) => {
+      if (!before.has(x.key)) before.set(x.key, new Set());
+      if (n) before.get(x.key)!.add(s.items[n - 1]!.key);
+    });
+  }
+  const keys = [...before.keys()];
+  const rank = new Map<string, number>();
+  while (rank.size < keys.length) {
+    const next = keys.find((k) => !rank.has(k) && [...before.get(k)!].every((p) => rank.has(p))) ?? keys.find((k) => !rank.has(k))!;
+    rank.set(next, rank.size);
+  }
+  return rank;
+})();
+const KIND_RANK: Record<ChecklistKind, number> = { question: 0, assumption: 1, task: 2 };
+const starterRank = (i: ChecklistItem): number => (i.starter !== undefined ? (STARTER_RANK.get(i.starter) ?? Infinity) : Infinity);
+
+/**
  * Items in the order they were added: by time, then by ID (the items added together get IDs in their order).
- * Starter items added together by an earlier dp (one file, random IDs) keep the order of their starter list, and
- * BMO's questions come before its assumptions.
+ * Before the ID: starter items in the order of their lists, then the rest; BMO's questions before its assumptions
+ * (and both before tasks). Those keys matter only for items added at the same time with IDs not made in order
+ * (the single file of an earlier dp gave random IDs). A total order, so a list always sorts the same way.
  */
 function byAdded(a: ChecklistItem, b: ChecklistItem): number {
   const t = Date.parse(a.at) - Date.parse(b.at);
   if (t) return t;
-  if (a.starter && b.starter) {
-    const list = STARTERS.find((s) => s.items.some((x) => x.key === a.starter) && s.items.some((x) => x.key === b.starter));
-    if (list) {
-      const d = list.items.findIndex((x) => x.key === a.starter) - list.items.findIndex((x) => x.key === b.starter);
-      if (d) return d;
-    }
-  }
-  if (a.source === "bmo" && b.source === "bmo" && a.kind !== b.kind) return a.kind === "question" ? -1 : b.kind === "question" ? 1 : 0;
+  const ra = starterRank(a);
+  const rb = starterRank(b);
+  if (ra !== rb) return ra < rb ? -1 : 1;
+  const k = KIND_RANK[a.kind] - KIND_RANK[b.kind];
+  if (k) return k;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
@@ -297,6 +320,7 @@ export class ChecklistStore {
       parse: parseItem,
       data: itemData,
       idOf: (i) => i.id,
+      atOf: (i) => i.at,
       readOnly: opts.readOnly,
     });
     this.files.load();
@@ -308,16 +332,6 @@ export class ChecklistStore {
 
   private room(n = 1): void {
     if (this.files.count() + n > MAX_ITEMS) throw new ModelError(`The checklist can hold at most ${MAX_ITEMS} items. Delete the done and skipped ones first.`);
-  }
-
-  /** `n` new item IDs in order, after those of the items made at the same time `at`. */
-  private freshIds(n: number, at: string): string[] {
-    const same = this.files
-      .records()
-      .filter((x) => Date.parse(x.at) === Date.parse(at))
-      .map((x) => x.id)
-      .sort();
-    return this.files.freshIds(n, same.at(-1));
   }
 
   list(): ChecklistItem[] {
@@ -333,15 +347,18 @@ export class ChecklistStore {
 
   get(id: string): ChecklistItem | undefined {
     this.files.load();
-    const i = this.files.records().find((x) => x.id === id);
+    const i = this.files.find(id);
     return i ? structuredClone(i) : undefined;
   }
 
-  /** A copy of item `id` to change, or a "not found" error; refused when its file could not be read or every write is blocked. */
+  /**
+   * A copy of item `id` to change, from one read of the folder. Refused (by the file's name) when its file could
+   * not be read or every write is blocked; else a "not found" error when there is no such item.
+   */
   private need(id: string): ChecklistItem {
     this.files.load();
     this.files.refuse(id);
-    const i = this.files.records().find((x) => x.id === id);
+    const i = this.files.find(id);
     if (!i) throw new NotFound(GONE);
     return structuredClone(i);
   }
@@ -363,7 +380,7 @@ export class ChecklistStore {
       at,
     };
     if (p.target !== undefined && p.target !== null) item.target = cleanTarget(p.target);
-    item.id = this.freshIds(1, at)[0]!;
+    item.id = this.files.freshIds(1, at)[0]!;
     this.files.put(item);
     return structuredClone(item);
   }
@@ -382,7 +399,7 @@ export class ChecklistStore {
     const fresh = s.items.filter((x) => !have.has(x.key));
     this.room(fresh.length);
     const at = this.time();
-    const ids = this.freshIds(fresh.length, at);
+    const ids = this.files.freshIds(fresh.length, at);
     fresh.forEach((x, n) => {
       const item: ChecklistItem = {
         id: ids[n]!,
@@ -425,7 +442,7 @@ export class ChecklistStore {
     };
     pick("question", questions);
     pick("assumption", assumptions);
-    const ids = this.freshIds(take.length, at);
+    const ids = this.files.freshIds(take.length, at);
     take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", draft: draftId, author: "BMO", at }));
     return take.length;
   }
@@ -477,13 +494,14 @@ export class ChecklistStore {
     this.files.delete(id);
   }
 
-  /** Delete these items (the ones not there any more are passed over); returns how many went. */
-  removeMany(ids: readonly string[]): number {
+  /** Delete the items `pick` chooses from the list (in order, as `list()` gives it), from one read of the folder; returns how many went. */
+  removeMany(pick: (items: ChecklistItem[]) => readonly string[]): number {
     this.files.load();
     this.files.refuse();
-    const have = new Set(this.files.records().map((i) => i.id));
+    const items = this.files.records().sort(byAdded);
+    const have = new Set(items.map((i) => i.id));
     let n = 0;
-    for (const id of new Set(ids)) {
+    for (const id of new Set(pick(structuredClone(items)))) {
       if (!have.has(id)) continue;
       this.files.delete(id);
       n++;
