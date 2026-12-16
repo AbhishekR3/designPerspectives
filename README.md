@@ -367,7 +367,7 @@ connector and code diagrams).
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
   text badge.
-- Architecture characteristics ("-ilities"): rate an object 1–5 on scalability, deployability,
+- Architecture characteristics ("-ilities"): rate an object 1–5 (in steps of 0.25) on scalability, deployability,
   testability and others (the 1–5 scale Richards & Ford use for architecture styles), mark the
   _driving_ ones, and note why. The list is editable.
 - Cost: monthly cost lines per object; systems and containers show the total of everything inside them.
@@ -413,7 +413,8 @@ hub, and not against a draft.
   request really took through the model, element by element, marking steps and services the model does not have.
 - **Backtrack**: from any pipeline stage or flow step, go back through the earlier steps: each step's
   sample data, one field's value through every step, the code behind each step with its functions, and
-  the git commits that changed that code or that part of the model. Recent changes are marked.
+  the git commits that changed that code (the last 3 within the window: 7, 14, 30 or a chosen number of
+  days, 7 by default) or that part of the model. Recent changes are marked.
 
 ### Drafts and review
 
@@ -444,7 +445,10 @@ hub, and not against a draft.
   as superseded). A decision can be watched through its revisit triggers. Accepted decisions stay editable.
 - **Comments, ideas and questions**: right-click a box, a line or empty space and choose **Comment…**.
   Threads can be replied to and resolved. Comments are stored separately from the model, in
-  `architecture/comments/` (one file per thread), with no undo step and no place in drafts.
+  `architecture/comments/` (one file per thread), with no undo step and no place in drafts. A comment
+  can be up to 6,000 characters.
+- **Unsaved work is not lost by accident**: every form with a Save button asks before its changes are
+  dropped, when you move to another diagram, page or selection, press Back, or reload the page.
 - **Checklist**: **Checklist** in the top bar, or press **L**. Start from a list (_Starting a project_,
   _Importing a codebase_) or add your own items. Tick, skip, answer, edit in place, link an item to the
   selected box or line, and clear done items. Items that dp checks itself (no line says "Uses", every
