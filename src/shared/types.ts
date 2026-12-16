@@ -870,6 +870,8 @@ export interface BacktrackFile {
   functions: FunctionInfo[];
   /** Newest first. */
   commits: CommitInfo[];
+  /** How many commits of the file are inside the window (more than the ones listed when above 3). */
+  commitsInWindow: number;
   /** The file differs from its last commit. */
   uncommitted: boolean;
 }

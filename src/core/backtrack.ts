@@ -121,14 +121,15 @@ function stepsOf(idx: Index, ws: Workspace, q: BacktrackQuery): { title: string;
 
 function fileInfo(code: CodeSource, codeDir: string | null, file: string, since: number): BacktrackFile {
   const text = code.read(file);
-  // Only the window is read (at most LOG_LIMIT commits); the author date decides, as git's own filter uses the commit date.
-  const recent: LogEntry[] = codeDir ? logFor(codeDir, [file], LOG_LIMIT, since).filter((c) => Date.parse(c.date) >= since) : [];
+  // The newest LOG_LIMIT commits are read and the window is cut here by author date (git's own --since stops at the first old commit date, which can hide newer ones).
+  const log: LogEntry[] = codeDir ? logFor(codeDir, [file], LOG_LIMIT) : [];
+  const recent = log.filter((c) => Date.parse(c.date) >= since);
   const dirty = codeDir ? uncommitted(codeDir, file) : false;
   // Lines changed since just before the oldest recent commit (or since the last commit, for edits not committed yet).
   let changed: Set<number> | "all" = new Set();
   if (codeDir && (recent.length || dirty)) {
     const oldest = recent[recent.length - 1];
-    const base = oldest ? parentOf(codeDir, oldest.sha) : (logFor(codeDir, [file], 1)[0]?.sha ?? null);
+    const base = oldest ? parentOf(codeDir, oldest.sha) : (log[0]?.sha ?? null);
     const lines = changedLinesSince(codeDir, base, file);
     // A changed blank line (the gap before a new function) says nothing about the function above it.
     const rows = text?.split("\n") ?? [];
@@ -144,6 +145,7 @@ function fileInfo(code: CodeSource, codeDir: string | null, file: string, since:
       return { name: f.name, kind: f.kind, line: f.line, changed: hit };
     }),
     commits: recent.slice(0, FILE_COMMITS),
+    commitsInWindow: recent.length,
     uncommitted: dirty,
   };
 }
@@ -231,7 +233,7 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
       return info;
     });
     const modelChanges = changes.get(s.index) ?? [];
-    const recent = infos.some((f) => f.uncommitted || f.commits.some((c) => Date.parse(c.date) >= since)) || modelChanges.some((c) => Date.parse(c.date) >= since);
+    const recent = infos.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
     const { paths: _p, ...rest } = s;
     return { ...rest, files: infos, modelChanges, recent };
   });

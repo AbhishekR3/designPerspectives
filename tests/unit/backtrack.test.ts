@@ -132,10 +132,31 @@ describe("GET /api/backtrack", () => {
     // Five commits are inside the 7 days (the demo's own one, two days ago, and these four): the newest three.
     expect(commitsOf(r)).toEqual(["edit 4", "edit 3", expect.any(String)]);
     expect(commitsOf(r)).toHaveLength(3);
+    expect(r.steps[5].files.find((f: any) => f.path.endsWith("convert_currency.ts")).commitsInWindow).toBe(5);
     // Commits older than the window are not returned (the demo's first one is 40 days old; a 1-day window keeps only the newest).
     const wide = await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8&days=1`));
     expect(commitsOf(wide)).toEqual(["edit 4"]);
     expect((await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8&days=365`))).recentDays).toBe(365);
+  });
+
+  test("a commit with an old committer date between two recent ones does not hide the recent ones", async () => {
+    const dir = demoDir();
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(4);
+    const file = "sample_code/statements/convert_currency.ts";
+    const commitAt = (n: number, authorDaysAgo: number, committerDaysAgo: number) => {
+      fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
+      const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+      const env = { ...process.env, GIT_AUTHOR_DATE: day(authorDaysAgo), GIT_COMMITTER_DATE: day(committerDaysAgo) };
+      execFileSync("git", ["add", file], { cwd: dir, env });
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", `edit ${n}`], { cwd: dir, env });
+    };
+    commitAt(1, 3, 3);
+    commitAt(2, 2, 90);
+    commitAt(3, 1, 1);
+    const r = await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8`));
+    const f = r.steps[5].files.find((x: any) => x.path.endsWith("convert_currency.ts"));
+    expect(f.commits.map((x: any) => x.subject).slice(0, 3)).toEqual(["edit 3", "edit 2", "edit 1"]);
+    expect(f.commitsInWindow).toBe(4);
   });
 
   test("days must be a whole number from 1 to 365", async () => {

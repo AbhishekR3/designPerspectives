@@ -63,7 +63,22 @@ test("backtrack window: Custom shows a number field and its value is what the re
   expect(asked.at(-1)).toBe("7");
   await page.getByTestId("backtrack-days").selectOption("custom");
   const field = page.getByLabel("Days counted as recent (1 to 365)");
+  const before = asked.length;
   await field.fill("30");
+  // Typing sends nothing; Enter applies the value, in one request.
+  await page.waitForTimeout(300);
+  expect(asked.length).toBe(before);
+  await field.press("Enter");
   await expect(page.getByTestId("backtrack")).toContainText("Changed in the last 30 days");
   expect(asked.at(-1)).toBe("30");
+  expect(asked.length).toBe(before + 1);
+
+  // A value outside 1 to 365 shows a message and keeps the window as it was.
+  await field.fill("400");
+  await field.press("Enter");
+  await expect(page.getByTestId("backtrack-days-error")).toHaveText("Type a whole number of days from 1 to 365.");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await page.waitForTimeout(300);
+  expect(asked.length).toBe(before + 1);
+  await expect(page.getByTestId("backtrack")).toContainText("Changed in the last 30 days");
 });

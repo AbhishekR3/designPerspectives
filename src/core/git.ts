@@ -249,14 +249,13 @@ export interface LogEntry {
 
 /**
  * The newest commits (at most `limit`) that touch any of `paths` (relative to `cwd`), newest first.
- * Empty when `cwd` is not in a repository or the paths have no history. With `since` (epoch ms), only
- * commits from then on are read.
+ * Empty when `cwd` is not in a repository or the paths have no history.
  */
-export function logFor(cwd: string, paths: string[], limit = 20, since?: number): LogEntry[] {
+export function logFor(cwd: string, paths: string[], limit = 20): LogEntry[] {
   if (!paths.length) return [];
   let out: string;
   try {
-    out = git(cwd, ["log", `-n${limit}`, ...(since === undefined ? [] : [`--since=${new Date(since).toISOString()}`]), "--format=%H%x1f%aI%x1f%an%x1f%s", "--", ...paths]);
+    out = git(cwd, ["log", `-n${limit}`, "--format=%H%x1f%aI%x1f%an%x1f%s", "--", ...paths]);
   } catch {
     return [];
   }
