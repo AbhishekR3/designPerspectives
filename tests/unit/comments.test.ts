@@ -76,6 +76,15 @@ describe("comment threads", () => {
     expect(threads.map((t: any) => !!t.missing)).toEqual([true, true, true, false]);
   });
 
+  it("takes a comment of 6,000 characters and refuses one of 6,001", async () => {
+    const c = client(demoDir());
+    expect(COMMENT_MAX).toBe(6000);
+    await ok(post(c, { kind: "comment", target, text: "x".repeat(6000) }));
+    const r = await post(c, { kind: "comment", target, text: "x".repeat(6001) });
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toMatch(/at most 6000/);
+  });
+
   it("refuses bad input with a message", async () => {
     const c = client(demoDir());
     for (const [body, msg] of [
@@ -410,6 +419,33 @@ describe("comments and roles", () => {
     expect((await ok(eng.patch(`/api/comments/${t.id}`, { text: "mine, edited" }))).text).toBe("mine, edited");
     await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
     await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("an engineer and a viewer delete their own thread and reply; an engineer cannot delete another person's; an architect can", async () => {
+    const c = client(demoDir(), { users });
+    const [arch, eng, view] = [await c.as("architect"), await c.as("engineer"), await c.as("viewer")];
+    for (const me of [eng, view]) {
+      const t = await ok(post(me, { kind: "comment", target, text: "own" }));
+      const r = (await ok(me.post(`/api/comments/${t.id}/replies`, { text: "own reply" }))).replies[0];
+      await ok(me.delete(`/api/comments/${t.id}/replies/${r.id}`));
+      await ok(me.delete(`/api/comments/${t.id}`));
+    }
+    const t = await ok(post(view, { kind: "comment", target, text: "viewer's" }));
+    const r = (await ok(view.post(`/api/comments/${t.id}/replies`, { text: "viewer's reply" }))).replies[0];
+    expect((await eng.delete(`/api/comments/${t.id}/replies/${r.id}`)).status).toBe(403);
+    expect((await eng.delete(`/api/comments/${t.id}`)).status).toBe(403);
+    await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("with sign-in off, the typed name can delete its own thread and reply", async () => {
+    const c = client(demoDir());
+    const t = await ok(post(c, { kind: "comment", target, text: "mine", author: "Sam" }));
+    const r = (await ok(c.post(`/api/comments/${t.id}/replies`, { text: "mine too", author: "Sam" }))).replies[0];
+    expect(r.author).toBe("Sam");
+    await ok(c.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(c.delete(`/api/comments/${t.id}`));
+    expect((await ok(c.get("/api/comments"))).threads).toHaveLength(0);
   });
 
   it("a --read-only server takes no comments but still shows them", async () => {

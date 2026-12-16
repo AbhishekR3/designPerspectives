@@ -14,7 +14,20 @@ import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
 import { run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
-import { COMMENT_KIND_LABEL, COMMENT_KINDS, type AppState, type CommentKind, type CommentTarget, type CommentThread, type Diagram, type Pt, type Selection, type UnreadableFile } from "../types";
+import {
+  COMMENT_HINT_LEFT,
+  COMMENT_KIND_LABEL,
+  COMMENT_KINDS,
+  COMMENT_MAX,
+  type AppState,
+  type CommentKind,
+  type CommentTarget,
+  type CommentThread,
+  type Diagram,
+  type Pt,
+  type Selection,
+  type UnreadableFile,
+} from "../types";
 
 export interface CommentCount {
   open: number;
@@ -262,7 +275,7 @@ export function Composer({
         ref={el}
         value={text}
         rows={3}
-        maxLength={4000}
+        maxLength={COMMENT_MAX}
         placeholder={placeholder ?? PLACEHOLDER[kind]}
         aria-label={placeholder ?? PLACEHOLDER[kind]}
         onChange={(e) => setText(e.target.value)}
@@ -278,6 +291,9 @@ export function Composer({
         }}
         data-testid={`${testId}-text`}
       />
+      <div className="composer-left muted" aria-live="polite" data-testid={`${testId}-left`}>
+        {COMMENT_MAX - text.length < COMMENT_HINT_LEFT ? `${plural(COMMENT_MAX - text.length, "character")} left` : ""}
+      </div>
       {askName && (
         <input
           className="composer-name"

@@ -785,6 +785,12 @@ button.change-item:disabled {
   min-height: 64px;
   resize: vertical;
 }
+.composer-left {
+  font-size: 11px;
+}
+.composer-left:empty {
+  display: none;
+}
 .composer-actions,
 .kind-pick,
 .discussion .filters {

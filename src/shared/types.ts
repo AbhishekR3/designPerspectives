@@ -510,6 +510,9 @@ export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "su
 
 // ------------------------------------------------------------------ comments (REC-01)
 
+/** Longest text of a comment or reply (REC-01); the composer shows a hint when fewer than `COMMENT_HINT_LEFT` remain. */
+export const COMMENT_MAX = 6000;
+export const COMMENT_HINT_LEFT = 100;
 export const COMMENT_KINDS = ["comment", "idea", "question"] as const;
 /** A note on the model: a remark, a suggestion for a change, or something to be answered. */
 export type CommentKind = (typeof COMMENT_KINDS)[number];
