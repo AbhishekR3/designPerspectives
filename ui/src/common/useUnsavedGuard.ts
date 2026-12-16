@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
-import { askDiscard, registerGuard, type GuardEntry } from "./unsavedRegistry";
+import { askDiscard, registerGuard, type GuardEntry, type GuardScope } from "./unsavedRegistry";
 
 interface GuardOptions {
+  /** Where the form lives: which moves leave it (see `GuardScope`). */
+  scope: GuardScope;
   /** The line under "Discard your unsaved changes?". */
   message?: string;
   /**
@@ -14,17 +16,18 @@ interface GuardOptions {
 
 /**
  * One guard for every form with a Save button (CAN-11): while `dirty`, the browser warns before a reload or closing
- * the tab, and every move the person starts in the app (another diagram or page, Back, closing the dialog the form
- * is in) asks first, through the navigation gate in `unsavedRegistry`. Returns `confirmLeave()` for the form's own
+ * the tab, and every move the person starts that leaves the form's scope (another diagram or page, Back, closing the
+ * dialog the form is in) asks first, through the navigation gate in `unsavedRegistry`. Returns `confirmLeave()` for the form's own
  * Cancel and close buttons: true at once when nothing is unsaved, else the answer to "Discard your unsaved changes?".
  * Once discarded, the form no longer counts as unsaved until it is clean again (saved or reset) and changes anew.
  */
-export function useUnsavedGuard(dirty: boolean, { message = "This form has changes that are not saved.", onDiscard }: GuardOptions = {}): () => Promise<boolean> {
+export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", onDiscard }: GuardOptions): () => Promise<boolean> {
   const state = useRef({ dirty, message, onDiscard });
   state.current = { dirty, message, onDiscard };
   const discarded = useRef(false);
   const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
+    scope,
     isDirty: () => state.current.dirty && !discarded.current,
     message: () => state.current.message,
     discard: () => {

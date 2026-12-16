@@ -78,7 +78,7 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
   const dirty = JSON.stringify(form) !== saved;
-  useUnsavedGuard(dirty, { message: "The answers about this system are not saved.", onDiscard: () => setForm(JSON.parse(saved) as Form) });
+  useUnsavedGuard(dirty, { scope: "page:import", message: "The answers about this system are not saved.", onDiscard: () => setForm(JSON.parse(saved) as Form) });
   /** The errors of a field (its path, or an entry in it) as text lines. */
   const at = (...prefixes: string[]) => errors.filter((e) => prefixes.some((p) => e.path === p || e.path.startsWith(`${p}[`) || e.path.startsWith(`${p}.`)));
   const Err = ({ prefix, id }: { prefix: string; id: string }) => {

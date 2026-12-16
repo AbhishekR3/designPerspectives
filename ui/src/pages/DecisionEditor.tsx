@@ -1,6 +1,6 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
-import { useImperativeHandle, useState, type RefObject } from "react";
+import { useState } from "react";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
@@ -33,19 +33,16 @@ interface Props {
   all: Decision[];
   onCancel(): void;
   onSave(body: Partial<Decision>): Promise<boolean>;
-  /** Given this editor's own `confirmLeave`: the page asks about this editor only (not other forms) before it leaves it. */
-  leaveRef: RefObject<(() => Promise<boolean>) | null>;
   /** The changes were discarded to move elsewhere in the app: close the editor. */
   onDiscard(): void;
 }
 
-export function DecisionEditor({ d, state, all, onCancel, onSave, leaveRef, onDiscard }: Props) {
+export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: Props) {
   const [f, setF] = useState<Decision>(() => structuredClone(d));
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
   const [busy, setBusy] = useState(false);
-  const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { message: "This decision has changes that are not saved.", onDiscard });
-  useImperativeHandle(leaveRef, () => confirmLeave, [confirmLeave]);
+  useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
     set(

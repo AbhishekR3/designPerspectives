@@ -43,14 +43,21 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const adopt = useCallback((s: BmoStatus) => {
-    setStatus(s);
-    if (s.settings) {
-      setForm(s.settings);
-      setSaved(JSON.stringify(s.settings));
-      setPrice({ input: s.settings.pricePerMTok ? String(s.settings.pricePerMTok.input) : "", output: s.settings.pricePerMTok ? String(s.settings.pricePerMTok.output) : "" });
-    }
+  /** Show these settings in the form, as saved. */
+  const show = useCallback((settings: BmoSettingsData) => {
+    setForm(settings);
+    setPrice({ input: settings.pricePerMTok ? String(settings.pricePerMTok.input) : "", output: settings.pricePerMTok ? String(settings.pricePerMTok.output) : "" });
   }, []);
+  const adopt = useCallback(
+    (s: BmoStatus) => {
+      setStatus(s);
+      if (s.settings) {
+        show(s.settings);
+        setSaved(JSON.stringify(s.settings));
+      }
+    },
+    [show],
+  );
   useEffect(() => {
     api.bmoHub().then(adopt, (e) => setLoadError(errorMessage(e)));
   }, [adopt]);
@@ -121,7 +128,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       }}
       data-testid="bmo-settings"
     >
-      <UnsavedGuard dirty={dirty} message="The BMO settings are not saved." />
+      <UnsavedGuard dirty={dirty} scope="page:credentials" message="The BMO settings are not saved." onDiscard={() => show(JSON.parse(saved) as BmoSettingsData)} />
       <div>
         <h2>BMO</h2>
         <p className="muted small">

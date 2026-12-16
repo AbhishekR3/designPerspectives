@@ -245,7 +245,7 @@ export function Composer({
   const [cut, setCut] = useState(false);
   // A changed kind is an unsaved change too. Discarding to move elsewhere ends the edit.
   const changed = useChanged([text, kind]);
-  const confirmLeave = useUnsavedGuard(guard && changed, { message: "This note has changes that are not saved.", onDiscard: onCancel });
+  const confirmLeave = useUnsavedGuard(guard && changed, { scope: "diagram", message: "This note has changes that are not saved.", onDiscard: onCancel });
   const cancel = async () => {
     if (await confirmLeave()) onCancel?.();
   };

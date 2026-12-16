@@ -4,9 +4,10 @@
  * edits the draft's decisions.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
+import { confirmLeave } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
@@ -45,12 +46,11 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   const setEditing = (on: boolean) => setEditingId(on ? selected : null);
   const [creating, setCreating] = useState(false);
   const canEdit = !state.readOnly;
-  // Leaving the editor (another decision, the diagram, Cancel) asks about its unsaved changes first, and only about
-  // those: other forms are asked about by the navigation gate when the move leaves them too.
-  const editorLeave = useRef<(() => Promise<boolean>) | null>(null);
+  // Leaving the editor (another decision, Cancel) asks about its unsaved changes first: the only form in this page's
+  // scope. Closing the page asks the same through the navigation gate.
   const leaving = async (then: () => void) => {
     if (editing) {
-      if (editorLeave.current && !(await editorLeave.current())) return;
+      if (!(await confirmLeave(["page:decisions"]))) return;
       setEditingId(null);
     }
     then();
@@ -101,7 +101,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   return (
     <div className="page" data-testid="decisions-page">
       <header className="page-head">
-        <button className="ghost" onClick={() => void leaving(onClose)} title="Back to the diagram" data-testid="decisions-close">
+        <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="decisions-close">
           <Icon name="back" size={14} /> Diagram
         </button>
         <h1>
@@ -192,8 +192,8 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
                 });
                 if (ok && id) {
                   setCreating(false);
-                  setEditingId(id);
                   onSelect(id);
+                  setEditingId(id);
                 }
               }}
             />
@@ -240,7 +240,6 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
               all={all ?? []}
               onCancel={() => void leaving(() => undefined)}
               onSave={(body) => save(current.id, body)}
-              leaveRef={editorLeave}
               onDiscard={() => setEditingId(null)}
             />
           )}
