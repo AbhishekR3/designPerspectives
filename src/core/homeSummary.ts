@@ -214,11 +214,16 @@ export function homeSummary(
     }
     for (const d of decs) {
       decisions.push({ ...d, project: p.id });
+      // One line per decision that needs a look (the rule behind the top-bar badge, CAN-10), naming all its flags.
       const flags = decisionFlags(d, today);
-      for (const f of flags) {
-        if (f.kind === "proposed" && flags.some((x) => x.tone === "warn")) continue; // one line per decision is enough
-        attention.push({ kind: "decision", severity: f.tone === "warn" ? "warn" : "info", project: p.id, text: `${d.id} ${d.title}: ${f.text.toLowerCase()}`, target: { type: "decision", id: d.id } });
-      }
+      if (flags.length)
+        attention.push({
+          kind: "decision",
+          severity: flags.some((f) => f.tone === "warn") ? "warn" : "info",
+          project: p.id,
+          text: `${d.id} ${d.title}: ${flags.map((f) => f.text.toLowerCase()).join(", ")}`,
+          target: { type: "decision", id: d.id },
+        });
       if (d.status !== "accepted" && d.status !== "proposed") continue;
       if (d.reviewBy > today && d.reviewBy <= soon) watch.push({ project: p.id, decision: d.id, title: d.title, kind: "review", text: "Review", date: d.reviewBy });
       if (d.kind === "deferred" && d.decideBy > today && d.decideBy <= soon) watch.push({ project: p.id, decision: d.id, title: d.title, kind: "decide", text: "Decide by", date: d.decideBy });

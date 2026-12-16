@@ -102,7 +102,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const q = query.trim().toLowerCase();
   const cards = home.projects.filter((p) => !q || `${p.name} ${p.description} ${p.id}`.toLowerCase().includes(q));
   const setV = (v: "grid" | "list") => (storage.set(HOME_VIEW_KEY, v), setView(v));
-  const problems = home.attention.filter((a) => a.severity !== "info").length;
+  const problems = home.attention.filter((a) => a.severity !== "info" || a.kind === "decision").length;
 
   return (
     <div className="home" data-testid="home-page">
@@ -201,6 +201,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
                 })}
               </ul>
             )}
+            {home.attention.length > 30 && <p className="muted small">and {home.attention.length - 30} more</p>}
           </section>
 
           {home.shared && (
