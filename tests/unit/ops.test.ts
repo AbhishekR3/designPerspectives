@@ -111,21 +111,19 @@ describe("ops", () => {
     for (const bad of ["../x", "/etc", "C:/x", "a/../../x"]) expect(() => ops.cleanPaths([bad])).toThrow(ModelError);
   });
 
-  test("duplicate drops code paths and work items but keeps cost", () => {
+  test("duplicate drops code paths but keeps cost", () => {
     const w = ws();
     const a = el(w, "softwareSystem", "Shop");
     const sc = emptySidecar();
     const cost = [{ item: "Hosting", monthly: 50, note: "" }];
     ops.updateElement(w, sc, a, {
       codePaths: ["src/shop"],
-      work: [{ type: "issue", title: "Fix it", url: "", status: "open", severity: "", note: "" }],
       cost,
     } as never);
     const copyId = ops.duplicateElement(w, sc, a);
     const copy = buildIndex(w).el(copyId);
     const props = ops.getProps(copy);
     expect(props).not.toHaveProperty(ops.CODE_KEY);
-    expect(props).not.toHaveProperty(ops.WORK_KEY);
     expect(ops.getJson(copy, ops.COST_KEY)).toHaveLength(1);
   });
 

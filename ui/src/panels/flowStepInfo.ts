@@ -1,4 +1,4 @@
-import type { AppState, ElementSummary, Flow, FlowStep, Relationship, WorkItem } from "../../../src/shared/types.js";
+import type { AppState, ElementSummary, Flow, FlowStep, Relationship } from "../../../src/shared/types.js";
 
 /** What one flow step means for a reader: who sends and receives, what data moves, from and to which files, and the details of the connection. Pure, so the panel, the step list and the player card agree. */
 
@@ -51,7 +51,6 @@ export interface StepInfo {
   dataAccess: { asset: string; mode: "read" | "write"; owner: string }[];
   stages: { count: number; names: string[] };
   sensitive: { item: string; level: string }[];
-  openWork: WorkItem[];
   notes: string;
 }
 
@@ -172,7 +171,6 @@ export function stepInfo(state: Pick<AppState, "elements" | "relationships">, fl
     dataAccess: rel.dataAccess.map((a) => ({ asset: a.asset, mode: a.mode, owner: ownerOf(a.asset) })),
     stages: { count: rel.stages.length, names: rel.stages.map((s) => s.name) },
     sensitive: rel.sensitive,
-    openWork: rel.work.filter((w) => w.status !== "done"),
     notes: rel.notes,
   };
 }

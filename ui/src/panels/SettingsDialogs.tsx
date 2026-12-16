@@ -134,13 +134,6 @@ export function LensEditor({
               </option>
             ))}
           </optgroup>
-          <optgroup label="Linked work">
-            <option value="@work:all">All open work</option>
-            <option value="@work:security">Security issues</option>
-            <option value="@work:pr">Pull requests</option>
-            <option value="@work:backlog">Backlog</option>
-            <option value="@work:update">Required updates</option>
-          </optgroup>
           <option value="@cost">Cost</option>
           <option value="@tech">Technology</option>
         </select>

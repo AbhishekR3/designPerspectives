@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../common/icons";
-import { NONE, bandRange, counts, encodeSpec, formatMoney, legendItems, overlayable, sameSpec, specLabel, techColors, type Filter, type OverlaySpec, WORK_LABEL, openWork } from "../colourOverlays";
+import { NONE, bandRange, counts, encodeSpec, formatMoney, legendItems, overlayable, sameSpec, specLabel, techColors, type Filter, type OverlaySpec } from "../colourOverlays";
 import type { AppState, Diagram, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 
-type Tab = "tags" | "tech" | "char" | "cost" | "work" | "changes";
+type Tab = "tags" | "tech" | "char" | "cost" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "tags", label: "Tags", icon: "tag" },
   { id: "tech", label: "Technology", icon: "code" },
   { id: "char", label: "Characteristics", icon: "gauge" },
   { id: "cost", label: "Cost", icon: "coin" },
-  { id: "work", label: "Work", icon: "warning" },
 ];
 /** What each tab does, for the hover text. */
 const TAB_HINT: Record<Tab, string> = {
@@ -18,7 +17,6 @@ const TAB_HINT: Record<Tab, string> = {
   tech: "Technology: colour the objects by the technology they use",
   char: "Characteristics: colour the objects by a rating such as scalability or security",
   cost: "Cost: colour the objects by monthly cost, and see the total of this diagram",
-  work: "Work: colour the objects by open work (security issues, updates, pull requests)",
   changes: "Changes: colour the objects by what changed against the version you compare with",
 };
 const CHANGES_TAB = { id: "changes" as Tab, label: "Changes", icon: "layers" };
@@ -100,11 +98,9 @@ export function Dock({
             }))
           : tab === "cost"
             ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]
-            : tab === "work"
-              ? Object.keys(WORK_LABEL).map((t) => ({ spec: { kind: "work", type: t } as OverlaySpec, label: WORK_LABEL[t], count: els.filter((n) => openWork(n, t).length).length }))
-              : tab === "tech"
-                ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
-                : [];
+            : tab === "tech"
+              ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
+              : [];
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
   const c = active ? counts(active, diagram, state, techs) : null;
@@ -226,12 +222,7 @@ export function Dock({
           {active && c && (
             <div className="dock-values">
               {items.map((it, i) => chip(it.key, it.label, it.color, c.byKey.get(it.key) ?? 0, active.kind === "cost" ? bandRange(i, state.costSettings) : undefined))}
-              {chip(
-                NONE,
-                active.kind === "char" ? "Not rated" : active.kind === "cost" ? "No cost" : active.kind === "work" ? "Nothing open" : active.kind === "changes" ? "Unchanged" : "No value",
-                null,
-                c.none,
-              )}
+              {chip(NONE, active.kind === "char" ? "Not rated" : active.kind === "cost" ? "No cost" : active.kind === "changes" ? "Unchanged" : "No value", null, c.none)}
             </div>
           )}
           {!active && tab && subTabs.length > 0 && <div className="dock-note muted small">Choose one above to colour the objects.</div>}

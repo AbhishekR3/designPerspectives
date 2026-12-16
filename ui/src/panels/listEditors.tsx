@@ -1,12 +1,9 @@
 /** The shared list editors of the property panels: rows edited in place (notes, details, trade-offs,
- *  usage, sensitive data, connections, examples) and the value lists (characteristics, cost, linked work). */
+ *  usage, sensitive data, connections, examples) and the value lists (characteristics, cost). */
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { Icon } from "../common/icons";
-import { knownLinkCount, refreshWorkStatus } from "../common/workRefresh";
-import { ago } from "../pages/HomePage";
-import { connectionFor } from "../../../src/shared/workLinks";
 import { RATING_COLORS, formatMoney } from "../colourOverlays";
 import { TagInput, TextField, useBusy } from "./formParts";
 import {
@@ -21,9 +18,6 @@ import {
   type SensitiveItem,
   type Tradeoff,
   type Usage,
-  type WorkConnectionInfo,
-  type WorkItem,
-  WORK_TOOL_LABEL,
 } from "../types";
 import { sameKeys, type Common } from "./panelProps";
 
@@ -530,7 +524,7 @@ function AddConnection({ direction, self, state, mutate }: { direction: "incomin
   );
 }
 
-// ------------------------------------------------------------------ value lists (characteristics, cost, linked work)
+// ------------------------------------------------------------------ value lists (characteristics, cost)
 
 export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; defs: CharacteristicDef[]; onSave(r: Rating[]): void }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -655,79 +649,6 @@ export function CostEditor({ element, currency, onSave }: { element: ElementSumm
   );
 }
 
-/** Under a work row: the tool its link belongs to, and the status that tool reported last. */
-function WorkRemote({ item, connections }: { item: WorkItem; connections: WorkConnectionInfo[] }) {
-  const tool = connectionFor(item.url, connections)?.tool;
-  if (!tool && !item.remote) return null;
-  return (
-    <div className="work-remote small" data-testid="work-remote">
-      {tool && <span className="work-tool">{WORK_TOOL_LABEL[tool]}</span>}
-      {item.remote && (
-        <span className="muted">
-          {tool ? " " : ""}remote: {item.remote}
-          {item.checked ? ` · checked ${ago(item.checked)}` : ""}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Security issues, pull requests, issues, backlog items and required updates linked to an object or line. */
-export function WorkEditor({ rows, enums, connections = [], onSave }: { rows: WorkItem[]; enums: AppState["enums"]; connections?: WorkConnectionInfo[]; onSave(r: WorkItem[]): void }) {
-  return (
-    <Rows<WorkItem>
-      rows={rows}
-      blank={{ type: "issue", title: "", url: "", status: "open", severity: "" }}
-      onSave={(r) =>
-        !sameKeys(
-          r.filter((x) => x.title.trim() || x.url?.trim()),
-          rows,
-        ) && onSave(r)
-      }
-      addLabel="+ Link work"
-      testId="work"
-      render={(r, set, commit) => (
-        <div className="stack work-row">
-          <div className="row">
-            <select value={r.type} onChange={(e) => set({ type: e.target.value }, true)} aria-label="Type" data-testid="work-type">
-              {enums.workTypes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            <select value={r.status} onChange={(e) => set({ status: e.target.value }, true)} aria-label="Status" className={`status-${r.status}`}>
-              {enums.workStatuses.map((st) => (
-                <option key={st} value={st}>
-                  {st.replace("-", " ")}
-                </option>
-              ))}
-            </select>
-            <select value={r.severity ?? ""} onChange={(e) => set({ severity: e.target.value || undefined }, true)} aria-label="Severity">
-              <option value="">No severity</option>
-              {enums.severities.map((sv) => (
-                <option key={sv} value={sv}>
-                  {sv}
-                </option>
-              ))}
-            </select>
-          </div>
-          <input value={r.title} placeholder="Title, e.g. CVE-2026-1234 in TLS library" onChange={(e) => set({ title: e.target.value })} onBlur={commit} data-testid="work-title" />
-          <div className="row">
-            <input value={r.url ?? ""} placeholder="https:// link to the issue, PR or ticket" onChange={(e) => set({ url: e.target.value })} onBlur={commit} />
-            {r.url && /^https?:\/\//i.test(r.url) && (
-              <a href={r.url} target="_blank" rel="noreferrer noopener" title="Open the link" className="ext-link">
-                ↗
-              </a>
-            )}
-          </div>
-          <WorkRemote item={r} connections={connections} />
-        </div>
-      )}
-    />
-  );
-}
-
 /** Editors for a sample payload and its format (relationship or stage). */
 export function ExampleFields({
   example,
@@ -747,30 +668,5 @@ export function ExampleFields({
       <TextField label="Data format" value={format} placeholder="e.g. JSON event, CSV row, SQL" onCommit={(v) => onSave({ format: v })} testId={testId && `${testId}-format`} />
       <TextField label={label} value={example} multiline rows={6} placeholder='e.g. {"user_id": 42, "event": "login"}' onCommit={(v) => onSave({ example: v })} testId={testId} />
     </>
-  );
-}
-
-/** "Refresh status" under Linked work (WRK-01, WRK-02): reads the status of every link in the model that a known tool (GitHub, GitLab, SonarQube, Jira) serves. */
-export function WorkRefreshButton({ state, mutate, extra }: { state: AppState; mutate: Common["mutate"]; extra?: WorkItem[] }) {
-  const [busy, setBusy] = useState(false);
-  if (state.readOnly || knownLinkCount(state, extra) === 0) return null;
-  const run = async () => {
-    setBusy(true);
-    try {
-      await refreshWorkStatus(mutate);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <button
-      className="add"
-      onClick={() => void run()}
-      disabled={busy}
-      title="Read the status of every linked issue, pull request, finding and ticket in this model from its tool"
-      data-testid="work-refresh"
-    >
-      {busy ? "Asking the tools…" : "↻ Refresh status"}
-    </button>
   );
 }

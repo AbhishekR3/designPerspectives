@@ -133,3 +133,10 @@ export function str(v: unknown): string {
 export function deepEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+/** The `fetch` the server uses for outside calls (injectable for tests; default: the global `fetch`).
+ *  `method`, `body` and `text()` are for the LLM backends (POST with a JSON body, error text). */
+export type Fetch = (
+  url: string,
+  init: { method?: string; headers: Record<string, string>; body?: string; signal: AbortSignal; redirect?: "error" | "manual" | "follow" },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text?(): Promise<string> }>;

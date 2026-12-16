@@ -4,12 +4,11 @@ import { DecisionSection } from "./DecisionSection";
 import { DataAccessSection } from "./DataSections";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
-import { openWork } from "../colourOverlays";
 import { StylePanel } from "./StylePanel";
 import { automaticLabel } from "../canvas/lineShapes";
 import { type EdgeLayout, type Relationship } from "../types";
 import type { Common } from "./panelProps";
-import { ExampleFields, NotesEditor, SensitiveEditor, WorkEditor, WorkRefreshButton } from "./listEditors";
+import { ExampleFields, NotesEditor, SensitiveEditor } from "./listEditors";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { PipelineData } from "../inspect/SamplePayload";
 
@@ -210,16 +209,6 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         <p className="small">
           Endpoints: <code>{r.endpoints.map((e) => `${e.method === "*" ? "" : e.method + " "}${e.path}`).join(", ")}</code>
         </p>
-      )}
-      {has("work") && (
-        <Section
-          title={`Linked work${openWork(r).length ? ` · ${openWork(r).length} open` : ""}`}
-          count={r.work.length}
-          testId="sec-rel-work"
-          footer={<WorkRefreshButton state={state} mutate={p.mutate} />}
-        >
-          <WorkEditor rows={r.work} enums={p.state.enums} connections={state.workConnections} onSave={(rows) => save({ work: rows })} />
-        </Section>
       )}
       {has("notes") && (
         <Section title="Notes" count={r.notes ? 1 : 0}>

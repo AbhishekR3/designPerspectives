@@ -16,7 +16,6 @@ import os from "node:os";
 import path from "node:path";
 import { syncViews } from "../src/core/diagrams.js";
 import * as flows from "../src/core/flows.js";
-import * as workOps from "../src/core/work.js";
 import { atomicWrite, stableJson } from "../src/core/util.js";
 import * as ops from "../src/core/modelEdits.js";
 import { emptySidecar, makeLens, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
@@ -33,7 +32,7 @@ import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Workspace } from ".
 export function build(): [Workspace, Sidecar] {
   const ws = emptyWorkspace("Big Bank plc");
   ws.description =
-    "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, linked work, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in docs/demo-tour.md. Names, numbers, ratings, costs, links and work items are made-up examples.";
+    "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in docs/demo-tour.md. Names, numbers, ratings, costs, and links are made-up examples.";
   const sc = emptySidecar();
 
   const E = (kind: string, name: string, parentId: string | null = null, description: string | null = null, technology: string | null = null, extra: Partial<ops.NewElement> = {}) =>
@@ -389,24 +388,6 @@ export function build(): [Workspace, Sidecar] {
   ];
   for (const [el, c, k] of ratings) U(el, { characteristics: c, cost: k });
 
-  // Linked work: security issues, pull requests, issues, backlog items, required updates (examples).
-  const work: [string, Record<string, string>[]][] = [
-    [security, [{ type: "security", title: "Password hashing uses SHA-1; move to bcrypt", status: "in-progress", severity: "critical", url: "https://example.com/security/101" }]],
-    [
-      api,
-      [
-        { type: "pr", title: "Add rate limiting to the accounts API", status: "open", url: "https://example.com/pulls/42" },
-        { type: "security", title: "Upgrade the JSON library (known deserialisation issue)", status: "open", severity: "high" },
-      ],
-    ],
-    [mobile, [{ type: "update", title: "Migrate off the current mobile framework", status: "open", severity: "medium" }]],
-    [facade, [{ type: "backlog", title: "Add a circuit breaker around mainframe calls", status: "open", severity: "medium" }]],
-    [worker, [{ type: "issue", title: "Nightly job retries forever on bad events", status: "blocked", severity: "low" }]],
-    [db, [{ type: "backlog", title: "Partition the audit table", status: "open", severity: "low" }]],
-  ];
-  for (const [el, w] of work) U(el, { work: w });
-  ops.updateRelationship(ws, spaSignin, { work: [{ type: "update", title: "Move to TLS 1.3 only", status: "open", severity: "medium" }] });
-
   // Styling examples
   ops.setStyle(ws, sc, atm, { fill: "#33293f", strokeStyle: "dashed" });
   ops.setStyle(ws, sc, pipe, { stroke: "#9467bd", strokeWidth: 3 });
@@ -592,20 +573,16 @@ export function build(): [Workspace, Sidecar] {
   for (const c of [api, payments, notifications]) R(c, monitoring, "Sends metrics, logs and traces to", "OpenTelemetry");
 
   ops.updateRelationship(ws, stmtJob, {
+    description: "Delivers month-end statements to (known issue: the printed closing balance is a cent off for foreign-currency accounts)",
     notes: "Runs on the first working day of each month at 01:00 UTC. Takes about three hours for all customers.",
     sensitive: [{ item: "Account numbers and transactions in the statements", level: "confidential" }],
     stages: stmtStages,
     format: "Fixed-width batch file",
     example: "HDR TXN 20261031 018240\n0001029 20261031 D 000004599 USD COFFEE ROASTERS NYC\nTRL 018240",
-    work: [
-      { type: "issue", title: "Statement run overruns the batch window at year end", status: "open", severity: "medium" },
-      { type: "issue", title: "Printed closing balance a cent off for foreign-currency accounts (reported 2026-11-13)", status: "open", severity: "high" },
-    ],
   });
   ops.updateRelationship(ws, mainNet, { notes: "Payments are cleared in seconds, settled between banks several times a day." });
   ops.updateRelationship(ws, fraudScore, {
     notes: "If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.",
-    work: [{ type: "backlog", title: "Move the fraud score call to mutual TLS", status: "open", severity: "medium" }],
   });
 
   for (const [el, arch] of [
@@ -820,7 +797,6 @@ export function build(): [Workspace, Sidecar] {
   });
   U(emailC, {
     notes: "Being replaced by the Notification Service; new e-mails should not be added here.",
-    work: [{ type: "backlog", title: "Move password-reset e-mails to the Notification Service", status: "open", severity: "low" }],
   });
 
   // Code mapped to the new components (TypeScript; imports between the files are scanned)
@@ -871,22 +847,6 @@ export function build(): [Workspace, Sidecar] {
     [fraudClient, chars(["Fault tolerance", 3, false, "Timeout and fallback score, no retry"]), []],
   ];
   for (const [el, c, k] of ratings2) U(el, { characteristics: c, cost: k });
-
-  // Linked work on the new parts
-  const work2: [string, Record<string, string>[]][] = [
-    [
-      payments,
-      [
-        { type: "pr", title: "Confirmation of payee check before the first payment to a new payee", status: "open", url: "https://example.com/pulls/118" },
-        { type: "security", title: "Rotate the mainframe MQ client certificate before it expires", status: "in-progress", severity: "high" },
-      ],
-    ],
-    [notifications, [{ type: "issue", title: "Duplicate push notifications after a consumer restart", status: "in-progress", severity: "medium", url: "https://example.com/issues/233" }]],
-    [sessionCache, [{ type: "update", title: "Upgrade Redis to a supported version", status: "open", severity: "high" }]],
-    [fraudClient, [{ type: "backlog", title: "Retry once before using the fallback score", status: "open", severity: "medium" }]],
-    [monitoring, [{ type: "backlog", title: "Add an alert for the statement run overrunning", status: "done" }]],
-  ];
-  for (const [el, w] of work2) U(el, { work: w });
 
   // Tags for the new tag groups: service tier and where each part runs.
   const tierHosting: [string, string, string][] = [
@@ -956,7 +916,7 @@ export function build(): [Workspace, Sidecar] {
       name: "Security review",
       visibleLevels: ["context", "container", "component"],
       defaultOverlay: "Risk",
-      visibleSections: ["technology", "characteristics", "work", "details", "notes", "sensitive", "tradeoffs"],
+      visibleSections: ["technology", "characteristics", "details", "notes", "sensitive", "tradeoffs"],
     }),
     makeLens({
       id: "product-owner",
@@ -964,7 +924,7 @@ export function build(): [Workspace, Sidecar] {
       visibleLevels: ["landscape", "context", "container"],
       defaultOverlay: "Lifecycle",
       hiddenTagGroups: ["Risk"],
-      visibleSections: ["cost", "work", "notes", "usage"],
+      visibleSections: ["cost", "notes", "usage"],
       showTechnology: false,
     }),
     makeLens({
@@ -972,7 +932,7 @@ export function build(): [Workspace, Sidecar] {
       name: "Operations",
       visibleLevels: ["landscape", "context", "container", "component"],
       defaultOverlay: "Tier",
-      visibleSections: ["technology", "characteristics", "work", "details", "notes", "usage"],
+      visibleSections: ["technology", "characteristics", "details", "notes", "usage"],
     }),
     makeLens({
       id: "finance",
@@ -1066,22 +1026,7 @@ export function build(): [Workspace, Sidecar] {
     ],
   });
 
-  // Linked work on the project, a diagram and a flow (WRK-02), and a scan's quality gate as the tool last reported it.
   syncViews(ws);
-  workOps.setWork(ws, { type: "project" }, [
-    {
-      type: "quality",
-      title: "Quality gate of the banking repositories",
-      status: "open",
-      severity: "high",
-      url: "https://example.com/quality/banking",
-      remote: "Quality gate failed · 2 vulnerabilities, 5 hotspots",
-      checked: "2026-11-16T09:00:00Z",
-    },
-    { type: "backlog", title: "Write the disaster recovery runbook for the whole bank", status: "open", severity: "medium" },
-  ]);
-  workOps.setWork(ws, { type: "diagram", id: "landscape" }, [{ type: "backlog", title: "Add the card processor to the landscape once its contract is signed", status: "open" }]);
-  workOps.setWork(ws, { type: "diagram", id: key3 }, [{ type: "issue", title: "Show the fraud fallback path in this flow", status: "open", severity: "low", url: "https://example.com/issues/301" }]);
 
   syncViews(ws);
   flows.syncFlows(ws);
@@ -1116,7 +1061,7 @@ function history(ws: Workspace): DemoHistory {
   // The model before the fees stage: the stage and its component removed.
   const v1 = parseWorkspace(dumpWorkspace(ws));
   const idx = ops.buildIndex(v1);
-  const job = [...idx.relationships.values()].find((r) => r.description === "Delivers month-end statements to")!;
+  const job = [...idx.relationships.values()].find((r) => (r.description ?? "").startsWith("Delivers month-end statements to"))!;
   const stages = ops.getJson<{ name: string }>(job, ops.STAGES_KEY).filter((st) => st.name !== "Apply fees and interest");
   ops.updateRelationship(v1, job.id, { stages });
   ops.deleteElement(v1, [...idx.elements.values()].find((e) => e.name === "Fee Calculator")!.id);

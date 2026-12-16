@@ -1,12 +1,12 @@
-/** Sidecar routes: tag groups, characteristics, cost settings, linked work settings, lenses, diagram layout and styles. */
+/** Sidecar routes: tag groups, characteristics, cost settings, lenses, diagram layout and styles. */
 
 import type { Hono } from "hono";
 import * as diagrams from "../../core/diagrams.js";
 import { isObj, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
-import { BUILTIN_LENSES, cleanWorkSeverity, edgeLayoutData, emptyLayout, isLineShape, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
-import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level, Section } from "../../shared/types.js";
+import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
+import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, strList, type Ctx } from "../routeContext.js";
 
 const ROUTINGS: readonly string[] = LINE_SHAPES;
@@ -160,22 +160,6 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     return ok(c);
   });
 
-  /** Linked work settings (WRK-04): `severity`, how tools' severities become dp's; `null` puts back the defaults. */
-  app.put("/api/work-settings", async (c) => {
-    const b = await objBody(c);
-    if (!("severity" in b)) throw new HttpError(422, 'Send {"severity": …} (or null for the defaults).');
-    let severity;
-    try {
-      severity = cleanWorkSeverity(b.severity);
-    } catch (e) {
-      throw new ModelError((e as Error).message);
-    }
-    edit((_ws, sc) => {
-      sc.work = { ...sc.work, severity };
-    });
-    return ok(c);
-  });
-
   // ------------------------------------------------------------ lenses
 
   const builtinIds = new Set(BUILTIN_LENSES.map((l) => l.id));
@@ -192,7 +176,7 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       hiddenTagGroups: b.hiddenTagGroups === undefined ? [] : strList(b.hiddenTagGroups, "hiddenTagGroups"),
       showTechnology: b.showTechnology === undefined ? true : Boolean(b.showTechnology),
       showDescriptions: b.showDescriptions === undefined ? true : Boolean(b.showDescriptions),
-      visibleSections: (b.visibleSections === undefined ? [...SECTIONS] : strList(b.visibleSections, "visibleSections")) as Section[],
+      visibleSections: b.visibleSections === undefined ? [...SECTIONS] : knownSections(strList(b.visibleSections, "visibleSections")),
     });
   };
 

@@ -76,10 +76,9 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 - **Details**: tables for the endpoints, service level objectives and deployment settings. Click **Payment Events**, **Session Cache** and **Monitoring Platform** for more tables (topic settings, event types, cache settings, alert rules).
 - **Characteristics**: ratings from 1 to 5 for availability, scalability and so on. The _driving_ ones are what this part must be good at.
 - **Cost**: monthly cost lines. Systems and containers add up everything inside them.
-- **Work**: open pull requests, security issues and backlog items linked to this object.
 - **Notes, tradeoffs, usage, sensitive**: why it was built this way, who uses it and how often, and what data needs protecting.
 
-Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes, sensitivity labels and work items as well.
+Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes and sensitivity labels as well.
 
 ### 4. Play a flow
 
@@ -101,7 +100,6 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 | **Tags → Risk / Lifecycle** | Pick Lifecycle                                        | What is planned, live or deprecated (look at the E-mail Component inside API Application) |
 | **Characteristics**         | Pick Availability                                     | Where availability is weak                                                                |
 | **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
-| **Work**                    | Security issue                                        | Where open security work is                                                               |
 | **Technology**              | By technology                                         | Which parts share a technology                                                            |
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
@@ -113,9 +111,9 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 - **Architect**: everything.
 - **Engineer**: containers, components and code.
 - **Overview**: landscape and context only, without technology or cost.
-- **Security review**: Risk overlay; sensitive data, tradeoffs and work first.
+- **Security review**: Risk overlay; sensitive data and tradeoffs first.
 - **Product owner**: landscape to containers, Lifecycle overlay, no technology.
-- **Operations**: Tier overlay; details (SLOs, alerts, runbooks), usage and work.
+- **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.
 - **Finance**: cost overlay, cost and usage sections only.
 
 A lens does not hide data: anyone can still open any panel section. It only chooses what shows first.
@@ -126,7 +124,7 @@ Some lines are more than one hop. Double-click the thick purple line **Event Str
 
 ### 8. Backtrack a problem to its cause
 
-The statement pipeline has a known issue, listed under its linked work: the printed closing balance is a cent off for foreign-currency accounts. Open the connector **Mainframe Banking System → Statement Store** (double-click the line on the Internet Banking System containers diagram, or pick it under C3 in the sidebar) and click **↶ backtrack** next to stage 8, **Render PDF statements**.
+The statement pipeline has a known issue, written in the description of its relationship: the printed closing balance is a cent off for foreign-currency accounts. Open the connector **Mainframe Banking System → Statement Store** (double-click the line on the Internet Banking System containers diagram, or pick it under C3 in the sidebar) and click **↶ backtrack** next to stage 8, **Render PDF statements**.
 
 - The box at the top lists what changed in the last 14 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
 - The table follows `closingBalance` back through the steps: it appears at stage 6 and changes at stage 7. Click a field name above the table to follow another one.

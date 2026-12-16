@@ -1,4 +1,4 @@
-/** Stage A3: architecture characteristics (ratings 1-5) and cost line items with roll-up, linked work. */
+/** Stage A3: architecture characteristics (ratings 1-5) and cost line items with roll-up. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -124,36 +124,6 @@ describe("characteristics and cost", () => {
     const el = await element(c, a.id);
     expect([el.name, el.archType]).toEqual(["Database 2", "database"]);
     expect((await c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Database" })).status).toBe(422);
-  });
-
-  test("work items on elements and relationships", async () => {
-    const c = client();
-    await ok(
-      c.patch("/api/elements/web-application", {
-        work: [
-          { type: "security", title: "CVE in TLS library", url: "https://example.com/cve", status: "open", severity: "high" },
-          { type: "pr", title: "", url: "https://example.com/pr/12", status: "done" },
-          { type: "backlog", title: "", url: "" }, // empty: dropped
-        ],
-      }),
-    );
-    const el = await element(c, "web-application");
-    expect(el.work[0].severity).toBe("high");
-    expect(el.work[1].title).toBe("https://example.com/pr/12");
-    expect(el.work).toHaveLength(2);
-    for (const bad of [
-      [{ type: "epic", title: "x" }],
-      [{ type: "pr", title: "x", status: "merged" }],
-      [{ type: "pr", title: "x", url: "javascript:alert(1)" }],
-      [{ type: "pr", title: "x", severity: "urgent" }],
-    ]) {
-      expect((await c.patch("/api/elements/web-application", { work: bad })).status).toBe(422);
-    }
-    const rel = (await ok(c.get("/api/state"))).relationships[0];
-    await ok(c.patch(`/api/relationships/${rel.id}`, { work: [{ type: "update", title: "Move to TLS 1.3" }] }));
-    const rel2 = (await ok(c.get("/api/state"))).relationships.find((r: any) => r.id === rel.id);
-    expect(rel2.work).toEqual([{ type: "update", title: "Move to TLS 1.3", status: "open" }]);
-    expect(new Set((await ok(c.get("/api/state"))).enums.workTypes.map((t: any) => t.id))).toEqual(new Set(["security", "pr", "issue", "backlog", "update", "quality"]));
   });
 });
 

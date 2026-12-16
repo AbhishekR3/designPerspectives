@@ -5,12 +5,12 @@ import { DecisionSection } from "./DecisionSection";
 import { CatalogSection, DataSection } from "./DataSections";
 import { CodePaths, NewPlannedFile, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
-import { formatMoney, openWork } from "../colourOverlays";
+import { formatMoney } from "../colourOverlays";
 import { ShapeIcon } from "../canvas/typeSymbols";
 import { StylePanel } from "./StylePanel";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
-import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor, WorkEditor, WorkRefreshButton } from "./listEditors";
+import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
 import { confirmDeleteElement } from "../common/dialogs";
 
 export function ObjectPanel({ element, ...p }: Common & { element: ElementSummary }) {
@@ -125,16 +125,6 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       {has("cost") && element.kind !== "person" && (
         <Section title={`Cost${element.costRollup ? ` · ${formatMoney(element.costRollup, state.costSettings.currency)}/mo` : ""}`} count={element.cost.length} testId="sec-cost">
           <CostEditor element={element} currency={state.costSettings.currency} onSave={(r) => save({ cost: r })} />
-        </Section>
-      )}
-      {has("work") && (
-        <Section
-          title={`Linked work${openWork(element).length ? ` · ${openWork(element).length} open` : ""}`}
-          count={element.work.length}
-          testId="sec-work"
-          footer={<WorkRefreshButton state={state} mutate={p.mutate} />}
-        >
-          <WorkEditor rows={element.work} enums={state.enums} connections={state.workConnections} onSave={(r) => save({ work: r })} />
         </Section>
       )}
       {has("details") && (
