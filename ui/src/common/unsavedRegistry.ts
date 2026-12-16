@@ -2,23 +2,26 @@ import { confirmDialog } from "./dialogs";
 
 /**
  * The forms that have unsaved text, and the one navigation gate in front of them (CAN-11). Each form with a Save
- * button registers one entry (see `useUnsavedGuard`) with the scope it lives in. Every move the person starts names
- * the scopes it leaves and asks about the dirty forms in those scopes only: in-app moves through `navigate`, the
- * browser's own (Back, Forward, a link, a typed address) through the `popstate` gate that `installNavigationGate`
- * puts in front of the app's listeners. Moves the app makes itself (a first load, a reveal after a paste, the version
- * a saved dialog opens) do not go through the gate.
+ * button registers one entry (see `useUnsavedGuard`) with the scope it lives in. What a move leaves is decided by one
+ * rule, `leaves(from, to)`, from the place before and after it (see `Place`):
+ * - A move the person starts asks once about the dirty forms in the scopes it leaves, and goes ahead only on Discard:
+ *   in-app moves through `move` (or `confirmMove` when work comes first), the browser's own (Back, Forward, a link, a
+ *   typed address) through the `popstate` gate that `installNavigationGate` puts in front of the app's listeners.
+ * - A move the app makes itself never asks and never throws work away: it checks `mayMove` and, when the move would
+ *   leave a dirty form, leaves that part as it is (the selection stays, the diagram stays).
  */
 
 /**
  * Where a form lives, which says which moves leave it:
- * - `diagram`: the details and side panels of the diagram on screen and its selection (note edits, panel forms);
- *   left by another diagram, another model version, or a cleared selection.
- * - `dialog`: a modal dialog; left by its own close, and by a move to another diagram, version or page (reached
- *   through the browser, or a click past the dialog).
+ * - `selection`: the details and side panels of the selected object (note and comment edits, panel forms); left by
+ *   another selection, diagram or model version.
  * - `page:<name>`: a page over the diagram or a page of the server (`page:decisions`, `page:import`,
- *   `page:credentials`); left when that page closes or shows something else.
+ *   `page:credentials`); left when the page closes or shows something else (on the Decisions page: another decision,
+ *   or a new one started), and `page:decisions` also when the version changes.
+ * - `dialog`: a modal dialog; left by its own close, by every browser move, and by an in-app move to another diagram,
+ *   version or page (a click that reaches past the dialog).
  */
-export type GuardScope = "diagram" | "dialog" | `page:${string}`;
+export type GuardScope = "selection" | "dialog" | `page:${string}`;
 /** The scopes a move leaves; `"*"`: everything on screen (another project or page of the server). */
 export type Leaves = readonly (GuardScope | "*")[];
 
@@ -40,8 +43,59 @@ export function registerGuard(e: GuardEntry): () => void {
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 
+/**
+ * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
+ * (`decisions/0003` when the Decisions page shows one), the testing mode and the selected object (its key, or null).
+ */
+export interface Place {
+  hub: string | null;
+  project: string | null;
+  /** `model|compare`. */
+  version: string;
+  key: string | null;
+  page: string | null;
+  testing: boolean;
+  selection: string | null;
+}
+
+/** The place an address shows; the selection is not in an address, so it is given. */
+export function placeOf(href: string, selection: string | null = null): Place {
+  const hash = new URL(href).hash;
+  const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
+  const bare = /^#\/(decisions(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
+  if (!m && !bare && hash.length > 1) return { hub: hash.split("?")[0], project: null, version: "", key: null, page: null, testing: false, selection: null };
+  const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
+  let key = m?.[1] ?? null;
+  try {
+    if (key) key = decodeURIComponent(key);
+  } catch {
+    // A hash someone typed can hold a broken escape: taken as written.
+  }
+  return { hub: null, project: q.get("pr"), version: `${q.get("m") || "main"}|${q.get("c") ?? ""}`, key, page: q.get("p") || bare?.[1] || null, testing: q.get("t") === "1", selection };
+}
+
 /** The scope of a page over the diagram (`decisions/0003` is the decisions page), or null for none. */
 export const pageScope = (page: string | null): GuardScope | null => (page ? `page:${page.split("/")[0]}` : null);
+
+/** What a move from one place to another leaves: the one rule for every move, in the app (`by: "app"`) or the browser's own. */
+export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): Leaves {
+  if (from.hub !== to.hub || from.project !== to.project) return ["*"];
+  const out: GuardScope[] = [];
+  const otherVersion = from.version !== to.version;
+  const otherDiagram = from.key !== to.key;
+  if (otherVersion || otherDiagram || from.selection !== to.selection) out.push("selection");
+  const page = pageScope(from.page);
+  if (page && (from.page !== to.page || (otherVersion && page === "page:decisions"))) out.push(page);
+  if (by === "browser" || otherVersion || otherDiagram || from.page !== to.page) out.push("dialog");
+  return out;
+}
+
+/** The place the app shows now (set by the app while it is on screen; else the address tells). */
+let placeSource: (() => Place) | null = null;
+export function setPlaceSource(source: (() => Place) | null): void {
+  placeSource = source;
+}
+const placeNow = (): Place => placeSource?.() ?? placeOf(window.location.href);
 
 let asking: Promise<boolean> | null = null;
 /** "Discard your unsaved changes?" One question at a time: a second asker while it is open gets the same answer. */
@@ -50,85 +104,97 @@ export function askDiscard(message: string): Promise<boolean> {
   return asking;
 }
 
-/** Ask about the unsaved forms in the scopes being left (one question for all of them); on Discard they are discarded. True when the move may go on. */
-export async function confirmLeave(leaves: Leaves): Promise<boolean> {
-  const first = dirtyIn(leaves)[0];
+/** Ask about the dirty forms in `left` (one question for all of them); on Discard they are discarded. True when the move may go on. */
+async function confirmLeaving(left: Leaves): Promise<boolean> {
+  const first = dirtyIn(left)[0];
   if (!first) return true;
   if (!(await askDiscard(first.message()))) return false;
-  for (const e of dirtyIn(leaves)) e.discard();
+  for (const e of dirtyIn(left)) e.discard();
   return true;
 }
 
-/** A move the person started, leaving `leaves`: runs `go` at once when nothing there is unsaved, else after a Discard (and not at all on Cancel). */
-export function navigate(leaves: Leaves, go: () => void): void {
-  if (dirtyIn(leaves).length === 0) return go();
-  void confirmLeave(leaves).then((ok) => ok && go());
+/**
+ * A move the person started to `to` (the parts of the place it changes): `go` runs at once when it leaves nothing
+ * unsaved, else after a Discard, and not at all on Cancel. Resolves whether the move went ahead.
+ */
+export function move(to: Partial<Place>, go: () => void): Promise<boolean> {
+  const from = placeNow();
+  const left = leaves(from, { ...from, ...to });
+  if (dirtyIn(left).length === 0) {
+    go();
+    return Promise.resolve(true);
+  }
+  return confirmLeaving(left).then((ok) => {
+    if (ok) go();
+    return ok;
+  });
 }
 
-/** What an address shows: a page of the server (`hub`), or a project's diagram with its version and page. */
-interface View {
-  hub: string | null;
-  project: string | null;
-  key: string | null;
-  version: string;
-  page: string | null;
-}
-function viewOf(href: string): View {
-  const hash = new URL(href).hash;
-  const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
-  const bare = /^#\/(decisions(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
-  if (!m && !bare && hash.length > 1) return { hub: hash.split("?")[0], project: null, key: null, version: "", page: null };
-  const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
-  return { hub: null, project: q.get("pr"), key: m?.[1] ?? null, version: `${q.get("m") || "main"}|${q.get("c") ?? ""}`, page: q.get("p") || bare?.[1] || null };
-}
-/** The scopes a move between two addresses leaves (the testing mode alone leaves nothing). */
-export function leavesBetween(from: string, to: string): Leaves {
-  const a = viewOf(from);
-  const b = viewOf(to);
-  if (a.hub !== null || b.hub !== null) return a.hub === b.hub ? [] : ["*"];
-  if (a.project !== b.project) return ["*"];
-  const out: (GuardScope | "*")[] = [];
-  const otherVersion = a.version !== b.version;
-  if (a.key !== b.key || otherVersion) out.push("diagram", "dialog");
-  const page = pageScope(a.page);
-  if (page && (a.page !== b.page || (otherVersion && page === "page:decisions"))) out.push(page);
-  return out;
+/** `move` for a move whose work comes first (create, apply or discard a draft, then show another version): only the question. */
+export function confirmMove(to: Partial<Place>): Promise<boolean> {
+  const from = placeNow();
+  return confirmLeaving(leaves(from, { ...from, ...to }));
 }
 
-type Indexed = { dpIdx?: unknown };
-const indexOf = (s: unknown): number | null => (s && typeof s === "object" && typeof (s as Indexed).dpIdx === "number" ? ((s as Indexed).dpIdx as number) : null);
-const withIndex = (s: unknown, i: number): unknown => (s === null || s === undefined ? { dpIdx: i } : typeof s === "object" ? { ...s, dpIdx: i } : s);
+/** A move the app makes itself: true when it leaves no unsaved form. Never asks; when false, the app leaves that part as it is. */
+export function mayMove(to: Partial<Place>): boolean {
+  const from = placeNow();
+  return dirtyIn(leaves(from, { ...from, ...to })).length === 0;
+}
+
+/** Where an entry is in the history: its place in one numbering (`dpEpoch`). Two entries' distance is known only within one numbering. */
+interface Tag {
+  dpEpoch: string;
+  dpIdx: number;
+}
+const tagOf = (s: unknown): Tag | null => {
+  const t = s && typeof s === "object" ? (s as Partial<Tag>) : null;
+  return t && typeof t.dpEpoch === "string" && typeof t.dpIdx === "number" ? { dpEpoch: t.dpEpoch, dpIdx: t.dpIdx } : null;
+};
+const withTag = (s: unknown, t: Tag): unknown => (s === null || s === undefined ? { ...t } : typeof s === "object" ? { ...s, ...t } : s);
+const newEpoch = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /**
- * The browser's own moves within the app. Every history entry carries its place (`dpIdx` in `history.state`: set by
- * wrapping `pushState`/`replaceState`, and on every entry the gate arrives at, with its URL and state kept), so a
- * `popstate` knows how far it went. A move that leaves dirty forms is stopped before the app's listeners see it (a
- * capture listener installed before the app renders) and its hash changes never reach the app; then:
- * - Its distance known (a tagged entry, or a new entry the browser reports as a push: a typed hash, a link): it is
- *   undone with `history.go(-delta)`, the person is asked with the address back on what the screen shows, and on
- *   Discard it is done again with `history.go(delta)` (the discarded forms no longer count, so it passes).
- * - Its distance not known (an entry no gate tagged, reached by Back or Forward in a browser without the Navigation
- *   API): it is not undone. The person is asked with the new address already showing; on Discard the app is told of
- *   the move (the `popstate` and `hashchange` it did not see), on Cancel the address of what the screen shows is
- *   pushed as a new entry. No other entry is ever rewritten.
- * While a question is open, a further Back or Forward is taken back without a second question. Install once.
+ * The browser's own moves within the app. Every entry the gate sees carries its place in a numbering (`dpEpoch` and
+ * `dpIdx` in `history.state`, set by wrapping `pushState`/`replaceState`, and on arrival with the entry's URL and state
+ * kept). A tag is never guessed: an entry is tagged in the current numbering only when its place is known (a new
+ * entry the Navigation API reports as a push), else it starts a numbering of its own. A move that leaves dirty forms
+ * is stopped before the app's listeners see it (a capture listener installed before the app renders) and its hash
+ * changes never reach the app; then:
+ * - Distance known (both entries in one numbering): the move is undone with `history.go(-delta)`, the person is asked
+ *   with the address back on what the screen shows, and on Discard it is done again with `history.go(delta)`.
+ * - Distance not known: it is not undone. The person is asked with the new address showing; on Discard the app is
+ *   told of the move (the `popstate` and `hashchange` it did not see), on Cancel the address of what the screen shows
+ *   is pushed as a new entry. No other entry is ever rewritten.
+ * While a question is open a further Back or Forward is taken back (distance known) or held: after the answer the
+ * address of what the screen then shows is pushed as a new entry. Install once.
  */
 export function installNavigationGate(): void {
   const h = window.history;
   const push = h.pushState.bind(h);
   const replace = h.replaceState.bind(h);
-  let current = indexOf(h.state) ?? 0;
-  if (indexOf(h.state) === null) replace(withIndex(h.state, current), "");
+  const start = tagOf(h.state);
+  let epoch = start?.dpEpoch ?? newEpoch();
+  let current = start?.dpIdx ?? 0;
+  if (!start) replace(withTag(h.state, { dpEpoch: epoch, dpIdx: current }), "");
   /** The address the app was last allowed to see, and that entry's state. */
   let here = window.location.href;
   let hereState: unknown = h.state;
   h.pushState = (s, unused, url) => {
-    push(withIndex(s, ++current), unused, url);
+    push(withTag(s, { dpEpoch: epoch, dpIdx: ++current }), unused, url);
     here = window.location.href;
     hereState = h.state;
   };
   h.replaceState = (s, unused, url) => {
-    replace(withIndex(s, current), unused, url);
+    replace(withTag(s, { dpEpoch: epoch, dpIdx: current }), unused, url);
+    here = window.location.href;
+    hereState = h.state;
+  };
+  /** A new entry after wherever the browser is, in a numbering of its own (nothing about its neighbours is known). */
+  const pushFresh = (state: unknown, url: string) => {
+    epoch = newEpoch();
+    current = 0;
+    push(withTag(state, { dpEpoch: epoch, dpIdx: 0 }), "", url);
     here = window.location.href;
     hereState = h.state;
   };
@@ -141,6 +207,8 @@ export function installNavigationGate(): void {
   let back: { done(): void } | null = null;
   /** A question from this gate is open, or a move is being taken back. */
   let held = false;
+  /** A further move while the question was open that could not be taken back: the address is put right after the answer. */
+  let disturbed = false;
   /** Hash changes not to pass on (`old new`): those of stopped moves and of their undoing. */
   const swallow: string[] = [];
   /** A synthetic event the gate sends the app itself (a move it let through after the question). */
@@ -162,6 +230,16 @@ export function installNavigationGate(): void {
       h.go(current - from);
     });
   };
+  /** Tell the app of a move it did not see. */
+  const tell = (from: string, to: string, state: unknown) => {
+    telling = true;
+    try {
+      window.dispatchEvent(new PopStateEvent("popstate", { state }));
+      if (new URL(from).hash !== new URL(to).hash) window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: to }));
+    } finally {
+      telling = false;
+    }
+  };
   /**
    * The person answered: the gate opens at once. The hash changes of the stop and of its undoing fired long before
    * (each follows its `popstate` as a task, and the question waited for the undoing), so none is left to swallow.
@@ -169,6 +247,9 @@ export function installNavigationGate(): void {
   const answered = () => {
     held = false;
     swallow.length = 0;
+    const was = disturbed;
+    disturbed = false;
+    return was;
   };
 
   window.addEventListener(
@@ -176,58 +257,76 @@ export function installNavigationGate(): void {
     (e) => {
       if (telling) return;
       const there = window.location.href;
-      const tagged = indexOf(e.state);
-      const known = tagged !== null || pushed;
-      const to = tagged ?? current + 1;
-      if (tagged === null) replace(withIndex(e.state, to), "");
+      const tag = tagOf(e.state);
+      // The arrival's index in the current numbering, or null when its distance is not known.
+      let to: number | null = null;
+      if (tag && tag.dpEpoch === epoch) to = tag.dpIdx;
+      else if (!tag && pushed) {
+        to = current + 1;
+        replace(withTag(e.state, { dpEpoch: epoch, dpIdx: to }), "");
+      }
       // The browser is back where the screen is: the end of taking a move back.
       if (back && to === current) {
         e.stopImmediatePropagation();
         back.done();
         return;
       }
-      const leaves = leavesBetween(here, there);
-      if (!held && (to === current || dirtyIn(leaves).length === 0)) {
-        current = to;
+      /** Let the move through: the app sees it, and the gate counts from the new entry. */
+      const arrive = () => {
+        if (to !== null) current = to;
+        else if (tag) [epoch, current] = [tag.dpEpoch, tag.dpIdx];
+        else {
+          // Untagged, reached by Back or Forward: it starts a numbering of its own.
+          epoch = newEpoch();
+          current = 0;
+          replace(withTag(e.state, { dpEpoch: epoch, dpIdx: 0 }), "");
+        }
         here = there;
         hereState = h.state;
-        return;
-      }
+      };
+      const source = placeSource?.();
+      const from = { ...placeOf(here), selection: source?.selection ?? null };
+      const target = placeOf(there);
+      const same = from.hub === target.hub && from.project === target.project && from.version === target.version && from.key === target.key;
+      const left = leaves(from, { ...target, selection: same ? from.selection : null }, "browser");
+      if (!held && (to === current || dirtyIn(left).length === 0)) return arrive();
       e.stopImmediatePropagation();
       if (there !== here) swallow.push(`${here} ${there}`, `${there} ${here}`);
       if (held) {
-        // A further move while a question is open: taken back, no second question.
-        if (known && to !== current) void goBackTo(to);
+        // A further move while the question is open: taken back when its distance is known, else held until the answer.
+        if (to !== null && to !== current) void goBackTo(to);
+        else if (to === null) disturbed = true;
         return;
       }
       held = true;
-      if (!known) {
-        // The browser stays on the new entry while the person is asked; further moves are measured from it.
-        const from = here;
-        const fromState = hereState;
-        const state = h.state as unknown;
-        current = to;
-        void confirmLeave(leaves).then((ok) => {
+      const fromUrl = here;
+      const fromState = hereState;
+      const state = h.state as unknown;
+      if (to === null) {
+        // The browser stays on the new entry while the person is asked.
+        void confirmLeaving(left).then((ok) => {
           answered();
-          if (!ok) return h.pushState(fromState, "", from);
+          if (!ok) return pushFresh(fromState, fromUrl);
+          if (tag) [epoch, current] = [tag.dpEpoch, tag.dpIdx];
+          else pushFresh(state, there);
           here = there;
-          hereState = state;
-          telling = true;
-          try {
-            window.dispatchEvent(new PopStateEvent("popstate", { state }));
-            window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: there }));
-          } finally {
-            telling = false;
-          }
+          hereState = h.state;
+          tell(fromUrl, there, h.state);
         });
         return;
       }
       const delta = to - current;
       void goBackTo(to)
-        .then(() => confirmLeave(leaves))
+        .then(() => confirmLeaving(left))
         .then((ok) => {
-          answered();
-          if (ok) h.go(delta);
+          if (!answered()) {
+            if (ok) h.go(delta);
+            return;
+          }
+          // The browser moved again meanwhile to an entry whose place is not known: put the address right.
+          if (!ok) return pushFresh(fromState, fromUrl);
+          pushFresh(state, there);
+          tell(fromUrl, there, h.state);
         });
     },
     true,

@@ -5,6 +5,7 @@ import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { lensKey, storage } from "../preferences";
 import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
+import { mayMove } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangeSet, Diagram, Selection } from "../types";
 
@@ -125,7 +126,12 @@ export function useModel(p: {
       if (!current() || committed.current !== v) return;
       if (e instanceof ApiError && e.status === 404 && k !== "landscape") {
         // The diagram is gone (deleted, or not in this version): the landscape takes its place in the history too,
-        // so Back does not land on the missing diagram again and again.
+        // so Back does not land on the missing diagram again and again. A move the app makes: not while it would leave
+        // unsaved work (CAN-11); then the person is told and stays.
+        if (!mayMove({ key: "landscape", selection: null })) {
+          notify.info("That diagram is not in the model (any more). Save or discard your changes, then open another one.");
+          return;
+        }
         const at = versionRef.current;
         replaceHash(hashFor("landscape", at.model, at.compare));
         notify.info("That diagram is not in the model (any more). Showing the landscape.");

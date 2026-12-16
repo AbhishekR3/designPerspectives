@@ -1,7 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
-import { navigate, pageScope, type GuardScope, type Leaves } from "./common/unsavedRegistry";
+import { confirmMove, mayMove, move, setPlaceSource, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
@@ -96,43 +96,62 @@ interface BmoOpen {
   reloads?: boolean;
 }
 
+/** A selection as the navigation gate compares it (`Place.selection`). */
+const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
+/** A model version as the navigation gate compares it (`Place.version`). */
+const versionKey = (model: string, compare: string | null) => `${model}|${compare ?? ""}`;
+
 /** The Add palette starts collapsed on a canvas narrower than this (until the person opens it). */
 const PALETTE_OPEN_FROM = 720;
 
 export default function App({ onSignOut, hub, project = null, initialReveal = null }: { onSignOut(): void; hub?: HubInfo; project?: string | null; initialReveal?: string | null }) {
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
   // URL/history sync (useHashSync), flow autoplay, keyboard shortcuts.
-  const { selection, setSelection, focusName, setFocusName, renameId, setRenameId, clearRename, select, startRename, fresh } = useSelection();
+  const { selection, setSelection, focusName, setFocusName, renameId, setRenameId, clearRename, select: selectNow, startRename, fresh } = useSelection();
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   const lensState = useLensState();
   const { overlay, setOverlay, filters, setFilters } = lensState;
   const { key, setKey, keyRef, open: openKey, pickChange: pickChangeNow } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
-  // Moves the person starts ask about the unsaved forms in the scopes they leave (`navigate`, CAN-11); moves the app
-  // makes itself (a first load, a reveal after a paste or a move, the version a saved dialog opens) do not.
+  // Every move names the place it goes to (`Place`: version, diagram, page, testing mode, selection); one rule in
+  // unsavedRegistry says what it leaves (CAN-11). Moves the person starts go through `move` and ask about the unsaved
+  // forms there; moves the app makes itself check `mayMove` and leave a part with unsaved work as it is.
   const pageRef = useRef(page);
   pageRef.current = page;
-  /** The page over the diagram, as a scope a move leaves when it closes it. */
-  const pageLeaves = (): GuardScope[] => {
-    const p = pageScope(pageRef.current);
-    return p ? [p] : [];
-  };
-  /** What another diagram leaves: the panels and dialogs of this one, and the page over it (which closes). */
-  const diagramLeaves = (): Leaves => ["diagram", "dialog", ...pageLeaves()];
-  /** What another model version leaves: as another diagram, and the decisions page shows the other version's decisions. */
-  const versionLeaves = (): Leaves => ["diagram", "dialog", ...pageLeaves().filter((p) => p === "page:decisions")];
-  /** Open a diagram. Asking for the one already open under a page closes the page (another diagram closes it by the effect below). */
+  /** Select (a click on the canvas, a link in a panel): the person leaves the selected object's panel. */
+  const select = useCallback((s: Selection) => move({ selection: selectionKey(s) }, () => selectNow(s)), [selectNow]);
+  /** `setSelection` for the keyboard and the right-click menu: the person starts these too. */
+  const setSelectionAsk = useCallback(
+    (v: SetStateAction<Selection>) => {
+      const next = typeof v === "function" ? v(selectionRef.current) : v;
+      void move({ selection: selectionKey(next) }, () => setSelection(next));
+    },
+    [setSelection],
+  );
+  /** `setSelection` for what the app does after an edit (a deleted object): the selection stays while its panel has unsaved work. */
+  const setSelectionApp = useCallback(
+    (v: SetStateAction<Selection>) => {
+      const next = typeof v === "function" ? v(selectionRef.current) : v;
+      if (mayMove({ selection: selectionKey(next) })) setSelection(next);
+    },
+    [setSelection],
+  );
+  /**
+   * Open a diagram; a page over the diagram closes. On another diagram the page goes with the entry the new diagram
+   * writes, so Back returns to the page; asking for the one already open closes the page in place.
+   */
   const open = useCallback(
     (k: string) =>
-      navigate(diagramLeaves(), () => {
-        if (k === keyRef.current) setPage(null, { replace: true });
+      void move({ key: k, page: null, selection: null }, () => {
+        setPage(null, k === keyRef.current ? { replace: true } : { withNextEntry: true });
         openKey(k);
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- diagramLeaves reads refs only
     [keyRef, setPage, openKey],
   );
   /** Close the page over the diagram (its own close button, or the button that opened it). */
-  const closePage = () => navigate(pageLeaves(), () => setPage(null));
+  const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
@@ -167,7 +186,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // A small menu of choices at a screen point (the kind of box a line dragged onto empty canvas adds).
   const [choiceMenu, setChoiceMenu] = useState<{ x: number; y: number; items: MenuItem[]; seq: number } | null>(null);
   const choiceSeq = useRef(0);
-  const { menu, setMenu, closeMenu, openMenu } = useContextMenu({ setFocusName, setSelection, setExportOpen });
+  const { menu, setMenu, closeMenu, openMenu } = useContextMenu({ setFocusName, setSelection: setSelectionAsk, setExportOpen });
   const player = useFlowPlayer();
   const { flowStep, setFlowStep, playing, setPlaying } = player;
   const { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns } = usePanels();
@@ -204,7 +223,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying });
   const flow = useFlowAutoplay(diagram, player);
   const revealOnDiagram = useReveal(state, diagram, setKey, setSelection);
-  /** Show an element on its diagram; a page over the diagram closes, or the element would be selected unseen. No question: for the app's own moves. */
+  /** Where showing an element goes: its diagram, no page over it, the element selected. */
+  const revealPlace = useCallback(
+    (id: string, opts: { home?: boolean } = {}): Partial<Place> => ({
+      key: (state && revealTarget(state, diagram, id, opts)) ?? keyRef.current,
+      page: null,
+      selection: selectionKey({ type: "node", id }),
+    }),
+    [state, diagram, keyRef],
+  );
   const revealNow = useCallback(
     (id: string, opts: { home?: boolean } = {}) => {
       setPage(null, { replace: true });
@@ -212,19 +239,52 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     },
     [revealOnDiagram, setPage],
   );
-  /** `revealNow` started by the person: another diagram leaves this one; on this diagram only the page closes. */
-  const reveal = useCallback(
-    (id: string, opts: { home?: boolean } = {}) => navigate(state && revealTarget(state, diagram, id, opts) !== null ? diagramLeaves() : pageLeaves(), () => revealNow(id, opts)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- diagramLeaves and pageLeaves read refs only
-    [revealNow, state, diagram],
+  /** Show an element on its diagram, started by the person; a page over the diagram closes, or the element would be selected unseen. */
+  const reveal = useCallback((id: string, opts: { home?: boolean } = {}) => void move(revealPlace(id, opts), () => revealNow(id, opts)), [revealPlace, revealNow]);
+  /** The same, made by the app (after a paste or a move, a link's element at start): not while it would leave unsaved work. */
+  const revealApp = useCallback(
+    (id: string, opts: { home?: boolean } = {}) => {
+      if (mayMove(revealPlace(id, opts))) revealNow(id, opts);
+    },
+    [revealPlace, revealNow],
   );
-  /** A change picked in the change list: open the diagram it is drawn on and select it. */
-  const pickChange = (c: { id: string; type: string; homeKey: string | null }) => navigate(c.homeKey && c.homeKey !== key ? diagramLeaves() : [], () => pickChangeNow(c));
-  /** Another model version (or comparison), chosen by the person. */
-  const switchTo = (model: string, compare: string | null) => navigate(versionLeaves(), () => void switchVersion(model, compare));
+  /** A change picked in the change list: open the diagram it is drawn on (a page over it closes) and select it. */
+  const pickChange = (c: { id: string; type: string; homeKey: string | null }) => {
+    const other = !!c.homeKey && c.homeKey !== keyRef.current;
+    void move(
+      {
+        key: c.homeKey ?? keyRef.current,
+        ...(other ? { page: null } : {}),
+        selection: selectionKey(c.type === "element" ? { type: "node", id: c.id } : c.type === "relationship" ? { type: "edge", id: c.id } : null),
+      },
+      () => {
+        if (other) setPage(null, { withNextEntry: true });
+        pickChangeNow(c);
+      },
+    );
+  };
+  /** Another model version (or comparison), chosen by the person (a switch clears the selection). */
+  const switchTo = (model: string, compare: string | null) => void move({ version: versionKey(model, compare), selection: null }, () => void switchVersion(model, compare));
 
   // System testing mode (`t=1`): only on the main model without a comparison; the model cannot be edited while it is on.
   const { testing: testingParam, setTesting } = useTestingParam(keyRef);
+  const testingRef = useRef(testingParam);
+  testingRef.current = testingParam;
+  // The place on screen, for the navigation gate (read from refs, so it is current when a move asks).
+  useEffect(() => {
+    const here = (): Place => ({
+      hub: null,
+      project,
+      version: versionKey(versionRef.current.model, versionRef.current.compare),
+      key: keyRef.current,
+      page: pageRef.current,
+      testing: testingRef.current,
+      selection: selectionKey(selectionRef.current),
+    });
+    setPlaceSource(here);
+    return () => setPlaceSource(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs only
+  }, []);
   const canTestHere = version.model === "main" && !version.compare;
   const testingOn = testingParam && canTestHere;
   useEffect(() => {
@@ -264,33 +324,36 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   useEffect(() => {
     if (revealed.current || !initialReveal || !state || !diagram) return;
     revealed.current = true;
-    revealNow(initialReveal, { home: true });
+    revealApp(initialReveal, { home: true });
     if (!rightOpen) toggleRight();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as the state and a diagram are loaded
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
   /**
-   * Open the decisions page (at one decision); the selection goes, so diagram keys cannot act on it unseen. Another
-   * decision on the open page leaves nothing but a selection made from the details panel (the page asks about its
-   * editor itself).
+   * Open the decisions page (at one decision); the selection goes, so diagram keys cannot act on it unseen. Resolves
+   * whether it went ahead. With `app` (a decision deleted, the page shows the list): no question, and the selection
+   * stays while its panel has unsaved work.
    */
-  const openDecision = (id: string | null) => {
+  const openDecision = (id: string | null, opts: { app?: boolean } = {}): Promise<boolean> => {
     const next = id ? `decisions/${id}` : "decisions";
-    if (decisionsOpen && !selection) return setPage(next, { replace: true });
-    navigate(decisionsOpen ? ["diagram"] : ["diagram", ...pageLeaves()], () => {
-      setSelection(null);
-      setPage(next, { replace: decisionsOpen });
-    });
+    const go = (clear: boolean) => {
+      if (clear) setSelection(null);
+      setPage(next, { replace: pageRef.current?.startsWith("decisions") ?? false });
+    };
+    if (!opts.app) return move({ page: next, selection: null }, () => go(true));
+    if (!mayMove({ page: next })) return Promise.resolve(false);
+    go(mayMove({ page: next, selection: null }));
+    return Promise.resolve(true);
   };
   /** Open the import page (closes the decisions page; the selection goes). */
   const openImport = () =>
-    navigate(["diagram", ...pageLeaves()], () => {
+    void move({ page: "import", selection: null }, () => {
       setSelection(null);
       setPage("import", { replace: decisionsOpen });
     });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
-    navigate([...versionLeaves(), ...pageLeaves()], () => {
+    void move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
       setPage(null, { replace: true });
       void switchVersion(`draft:${id}`, "base");
     });
@@ -299,13 +362,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     const rel = state?.relationships.find((r) => r.id === id);
     reveal(rel ? rel.sourceId : id);
   };
-  // Opening another diagram (sidebar, breadcrumb, search, Back) closes the page.
-  const pageKey = useRef(key);
-  useEffect(() => {
-    if (pageKey.current !== key && page) setPage(null, { replace: true });
-    pageKey.current = key;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of diagram closes the page
-  }, [key]);
+  // A page closes with the move that opens another diagram (open, pickChange, reveal); a browser move takes the page
+  // its address names, so a link to another diagram with a page open keeps it.
   const { lens, chooseLens, chooseLensAfterSave, activeOverlay, decorate } = useLens({ state, refresh, diagram, open, lensState });
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
@@ -317,7 +375,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [checklistOpen, setChecklistOpen] = useState(false);
   /** Open the checklist card; it closes a page over the diagram. */
   const openChecklist = () =>
-    navigate(pageLeaves(), () => {
+    void move({ page: null }, () => {
       setChatOpen(false);
       setPage(null, { replace: true });
       setChecklistOpen(true);
@@ -327,12 +385,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setChatOpen(true);
   };
   /** Show an object's discussion: select it and open the details panel (with `compose`, a new comment box too). */
-  const showComments = (target: CommentTarget, selectAs: Selection, compose: boolean) => {
-    setFocusName(false);
-    select(selectAs);
-    if (!rightOpen) toggleRight();
-    if (compose) comments.askFor(target);
-  };
+  const showComments = (target: CommentTarget, selectAs: Selection, compose: boolean) =>
+    void select(selectAs).then((ok) => {
+      if (!ok) return;
+      setFocusName(false);
+      if (!rightOpen) toggleRight();
+      if (compose) comments.askFor(target);
+    });
   /** A note being written on a diagram (right-click, "Add note here…"); it belongs to that diagram only. */
   const [noteDraft, setNoteDraft] = useState<{ key: string; at: Pt } | null>(null);
   /** A click on a note on the canvas: show its thread in the discussion list of the details panel. */
@@ -347,14 +406,14 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       window.setTimeout(() => el?.classList.remove("flash"), 1600);
     }, 150);
   };
-  const { deleteRelationship, nodeActions, renameElement } = useElementActions({ state, mutate, pasteFrom, open, setSelection, setRenameId, fresh });
+  const { deleteRelationship, nodeActions, renameElement } = useElementActions({ state, mutate, pasteFrom, open, setSelection: setSelectionApp, setRenameId, fresh });
 
   useEffect(() => {
     if (!pasted || !state || !diagram) return;
     if (!state.elements.some((e) => e.id === pasted)) return;
     setPasted(null);
-    revealNow(pasted);
-  }, [pasted, state, diagram, revealNow]);
+    revealApp(pasted);
+  }, [pasted, state, diagram, revealApp]);
   // What is selected can go away without a click here (undo, redo, a change by someone else): then nothing is selected,
   // not a panel with no content. Checked against the diagram on screen and the model, once both are loaded.
   useEffect(() => {
@@ -363,8 +422,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       diagram.nodes.some((n) => n.id === id) || diagram.edges.some((e) => e.id === id) || state.elements.some((e) => e.id === id) || state.relationships.some((r) => r.id === id);
     if (selection.type === "nodes") {
       const left = selection.ids.filter(known);
-      if (left.length !== selection.ids.length) setSelection(left.length > 1 ? { type: "nodes", ids: left } : left.length === 1 ? { type: "node", id: left[0] } : null);
-    } else if (!known(selection.id)) setSelection(null);
+      if (left.length !== selection.ids.length) setSelectionApp(left.length > 1 ? { type: "nodes", ids: left } : left.length === 1 ? { type: "node", id: left[0] } : null);
+    } else if (!known(selection.id)) setSelectionApp(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable; `selection` itself is checked when the model or the diagram changes
   }, [state, diagram, key, loading]);
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
@@ -379,14 +438,14 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (!movedTo || !state) return;
     if (state.elements.find((e) => e.id === movedTo.id)?.parentId === movedTo.parentId) {
       setMovedTo(null);
-      revealNow(movedTo.id, { home: true });
+      revealApp(movedTo.id, { home: true });
     }
-  }, [movedTo, state, revealNow]);
+  }, [movedTo, state, revealApp]);
   useShortcuts({
     state: viewState,
     diagram,
     selection,
-    setSelection,
+    setSelection: setSelectionAsk,
     setFocusName,
     setRenameId,
     setSearchOpen,
@@ -417,7 +476,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
 
   if (!state || !lens) {
     return (
-      <div className="loading">
+      <div className="loading" data-testid="app-loading">
         {loadError ? (
           <>
             Could not load: {loadError}{" "}
@@ -434,7 +493,14 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
 
   const visibleGroups = state.tagGroups.filter((g) => !lens.hiddenTagGroups.includes(g.name));
   const draftId = version.model.startsWith("draft:") ? version.model.slice(6) : null;
-  const { createDraft, updateDraft, discardDraft } = draftActions({ state, draftId, switchVersion, refresh });
+  const { createDraft, updateDraft, discardDraft } = draftActions({
+    state,
+    draftId,
+    switchVersion,
+    refresh,
+    // The version the action ends on: the person is asked about the unsaved work it would leave before anything is done.
+    confirmSwitch: (model, compare) => confirmMove({ version: versionKey(model, compare), selection: null }),
+  });
   const changeOf = (id: string) => (changes ? [...changes.elements, ...changes.relationships].find((c) => c.id === id) : undefined);
   const againstLabel = state.compare?.title ?? "the compared version";
   const { newFlow, addItem, connectToEmpty, connect, savePositions } = diagramActions({
@@ -489,7 +555,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     else {
       const edge = diagram?.edges.find((e) => e.relationshipIds.includes(id));
       const rel = state.relationships.find((r) => r.id === id);
-      if (edge) setSelection({ type: "edge", id: edge.id });
+      if (edge) void select({ type: "edge", id: edge.id });
       else if (rel) reveal(rel.sourceId);
     }
     if (!rightOpen) toggleRight();
@@ -697,7 +763,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       )}
       <button
         className={`ghost testing-btn${testingOn ? " on" : ""}`}
-        onClick={() => setTesting(!testingOn)}
+        onClick={() => void move({ testing: !testingOn }, () => setTesting(!testingOn))}
         disabled={!canTestHere && !testingOn}
         aria-pressed={testingOn}
         title={canTestHere ? "System testing: watch real calls between services and pause them at a breakpoint" : "System testing works on the main model, without a comparison"}
@@ -890,7 +956,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             onPickTrace={setTraceId}
             onRefreshTraces={recentTraces.refresh}
             onOpenPoints={() => setPointsOpen(true)}
-            onExit={() => setTesting(false)}
+            onExit={() => void move({ testing: false }, () => setTesting(false))}
           />
         )}
         <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">
@@ -1101,7 +1167,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           </div>
 
           {importOpen && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
-          {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id) => openDecision(id)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
+          {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id, o) => openDecision(id, o)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
           {diagram && diagram.nodes.length === 0 && (
             <div className="free-area">
               {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
@@ -1325,6 +1391,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       )}
       {modal?.type === "apply" && (
         <ApplyDialog
+          beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}
           draftId={modal.draftId}
           title={modal.title}
           branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
@@ -1350,7 +1417,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           draft={modal.mode === "new" ? undefined : state.drafts.find((d) => d.id === modal.draftId)}
           onClose={() => setModal(null)}
           onSubmit={async ({ title, description }) => {
-            if (modal.mode === "new") await createDraft(title, description);
+            if (modal.mode === "new") return createDraft(title, description);
             else await updateDraft(modal.draftId, modal.mode === "rename" ? { title } : { description });
           }}
         />

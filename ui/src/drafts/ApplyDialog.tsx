@@ -15,11 +15,14 @@ export function ApplyDialog({
   branch,
   onClose,
   onApplied,
+  beforeApply,
 }: {
   draftId: string;
   title: string;
   branch?: string;
   onClose(): void;
+  /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
+  beforeApply?(): Promise<boolean>;
   onApplied(r: ApplyResponse, acceptedItems: number | null): void;
 }) {
   const [preview, setPreview] = useState<ApplyPreview | null>(null);
@@ -65,6 +68,7 @@ export function ApplyDialog({
   // The server says when no item is accepted: then nothing is applied, whatever else the draft changed (positions, styles, tag groups).
   const nothing = !!held && held.nothingAccepted;
   const apply = async () => {
+    if (beforeApply && !(await beforeApply())) return;
     setBusy(true);
     try {
       const r = await api.applyDraft(draftId, withCode);

@@ -128,7 +128,15 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       }}
       data-testid="bmo-settings"
     >
-      <UnsavedGuard dirty={dirty} scope="page:credentials" message="The BMO settings are not saved." onDiscard={() => show(JSON.parse(saved) as BmoSettingsData)} />
+      <UnsavedGuard
+        dirty={dirty}
+        scope="page:credentials"
+        message="The BMO settings are not saved."
+        onDiscard={() => {
+          show(JSON.parse(saved) as BmoSettingsData);
+          setErrors([]);
+        }}
+      />
       <div>
         <h2>BMO</h2>
         <p className="muted small">

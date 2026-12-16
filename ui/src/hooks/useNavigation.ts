@@ -100,10 +100,12 @@ export function usePage(keyRef: RefObject<string | null>) {
     };
   }, []);
   const setPage = useCallback(
-    (p: string | null, opts: { replace?: boolean } = {}) => {
+    /** `withNextEntry`: no history change now; the next entry the app writes (another diagram) is written without it. */
+    (p: string | null, opts: { replace?: boolean; withNextEntry?: boolean } = {}) => {
       if (p === currentPage) return;
       currentPage = p;
       setPageState(p);
+      if (opts.withNextEntry) return;
       const h = fromHash();
       const next = hashFor(keyRef.current ?? h.key ?? "landscape", h.model, h.compare, p);
       if (opts.replace) window.history.replaceState(null, "", next);
@@ -204,7 +206,11 @@ export function useHashSync(p: {
 
   useEffect(() => {
     if (!key) return;
-    if (keyFromHash() !== key) {
+    // Before the first diagram is written to the address: an address that names another diagram changed after the
+    // first render read it (a link followed while the app was starting). It wins; the catch-up below opens it.
+    const inAddress = keyFromHash();
+    if (!navStarted.current && inAddress !== null && inAddress !== key) return;
+    if (inAddress !== key) {
       // A new diagram is a new history entry, so the browser Back/Forward buttons walk through diagrams.
       const first = !navStarted.current;
       const h = hashFor(key, versionRef.current.model, versionRef.current.compare);

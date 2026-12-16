@@ -1,6 +1,7 @@
 /** The drafts list in the sidebar, the strip above the canvas, and the new / rename draft form. */
 import { plural } from "../common/plural";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { promptDialog } from "../common/dialogs";
 import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
@@ -379,7 +380,8 @@ export function SummaryChips({ s, compact = false }: { s: { added: number; chang
 
 /**
  * The form for a draft's name and description: "New draft" (both fields), or just one of them from the
- * row menu. `onSubmit` may throw: its message (a duplicate title, say) is shown in the dialog.
+ * row menu. `onSubmit` may throw: its message (a duplicate title, say) is shown in the dialog; false keeps the dialog open
+ * with nothing done (the person kept unsaved work that the new draft would leave).
  */
 export function DraftDialog({
   mode,
@@ -389,7 +391,7 @@ export function DraftDialog({
 }: {
   mode: "new" | "rename" | "description";
   draft?: DraftInfo;
-  onSubmit(values: { title: string; description: string }): Promise<void>;
+  onSubmit(values: { title: string; description: string }): Promise<boolean | void>;
   onClose(): void;
 }) {
   const [title, setTitle] = useState(draft?.title ?? "");
@@ -397,13 +399,14 @@ export function DraftDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canSubmit = title.trim() !== "" && !busy;
-  const confirmLeave = useUnsavedGuard(useChanged([title, description]), { scope: "dialog", onDiscard: onClose });
+  // Being saved is not unsaved: the move that follows a Save (the new draft opens) does not ask about this dialog.
+  const confirmLeave = useUnsavedGuard(useChanged([title, description]) && !busy, { scope: "dialog", onDiscard: onClose });
   const submit = async () => {
     if (!canSubmit) return;
-    setBusy(true);
+    flushSync(() => setBusy(true));
     setError(null);
     try {
-      await onSubmit({ title: title.trim(), description: description.trim() });
+      if ((await onSubmit({ title: title.trim(), description: description.trim() })) === false) return setBusy(false);
       onClose();
     } catch (e) {
       setError(errorMessage(e));

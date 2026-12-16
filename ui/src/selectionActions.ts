@@ -253,12 +253,21 @@ export function diagramActions(c: {
 }
 
 /** Starting, editing and discarding a draft (a planned change, edited on a copy of the model). */
-export function draftActions(c: { state: AppState; draftId: string | null; switchVersion(model: string, compare: string | null): Promise<void>; refresh(): Promise<unknown> }) {
-  const { state, draftId, switchVersion, refresh } = c;
-  /** Create a draft and open it with its changes shown. Throws when the server refuses (the dialog shows why). */
-  const createDraft = async (title: string, description: string) => {
+export function draftActions(c: {
+  state: AppState;
+  draftId: string | null;
+  switchVersion(model: string, compare: string | null): Promise<void>;
+  refresh(): Promise<unknown>;
+  /** Asked before an action whose end is another version shown (the navigation gate): false does nothing. */
+  confirmSwitch(model: string, compare: string | null): Promise<boolean>;
+}) {
+  const { state, draftId, switchVersion, refresh, confirmSwitch } = c;
+  /** Create a draft and open it with its changes shown. Throws when the server refuses (the dialog shows why); false when the person kept unsaved work. */
+  const createDraft = async (title: string, description: string): Promise<boolean> => {
+    if (!(await confirmSwitch("draft:new", "base"))) return false;
     const { id } = await api.createDraft({ title, ...(description ? { description } : {}) });
     await switchVersion(`draft:${id}`, "base");
+    return true;
   };
   /** Change a draft's title or description. Throws when the server refuses. */
   const updateDraft = async (id: string, patch: { title?: string; description?: string }) => {
@@ -276,6 +285,7 @@ export function draftActions(c: { state: AppState; draftId: string | null; switc
       danger: true,
     });
     if (!yes) return;
+    if (id === draftId && !(await confirmSwitch("main", null))) return;
     await run(
       async () => {
         await api.deleteDraft(id);

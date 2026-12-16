@@ -326,7 +326,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
 function FeedbackBox({ label, placeholder, initial, testId, onSave }: { label: string; placeholder: string; initial: string; testId: string; onSave(text: string): Promise<boolean> }) {
   const [text, setText] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  useUnsavedGuard(text !== saved, { scope: "diagram", message: "Your note to BMO is not saved.", onDiscard: () => setText(saved) });
+  useUnsavedGuard(text !== saved, { scope: "selection", message: "Your note to BMO is not saved.", onDiscard: () => setText(saved) });
   useEffect(() => {
     setText(initial);
     setSaved(initial);

@@ -22,12 +22,15 @@ interface GuardOptions {
  * Once discarded, the form no longer counts as unsaved until it is clean again (saved or reset) and changes anew.
  */
 export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", onDiscard }: GuardOptions): () => Promise<boolean> {
-  const state = useRef({ dirty, message, onDiscard });
-  state.current = { dirty, message, onDiscard };
+  // Every field is read when the gate asks, so a form that changes its scope, message or reset is asked about as it is now.
+  const state = useRef({ dirty, scope, message, onDiscard });
+  state.current = { dirty, scope, message, onDiscard };
   const discarded = useRef(false);
   const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
-    scope,
+    get scope() {
+      return state.current.scope;
+    },
     isDirty: () => state.current.dirty && !discarded.current,
     message: () => state.current.message,
     discard: () => {

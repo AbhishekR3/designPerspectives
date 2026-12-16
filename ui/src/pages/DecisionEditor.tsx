@@ -42,7 +42,7 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: P
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
   const [busy, setBusy] = useState(false);
-  useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
+  const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
     set(
@@ -106,7 +106,7 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: P
         <span className="dec-num">{d.id}</span>
         <span className="muted">Editing</span>
         <span className="grow" />
-        <button type="button" className="ghost" onClick={onCancel} data-testid="decision-cancel">
+        <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onCancel()} data-testid="decision-cancel">
           Cancel
         </button>
         <button type="submit" className="primary" disabled={busy || !f.title.trim()} data-testid="decision-save">

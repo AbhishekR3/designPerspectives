@@ -1,7 +1,7 @@
 /** The unsaved-work guard (CAN-11): a form with a Save button asks before its unsaved text is lost, and is quiet once saved. */
 
 import type { Page } from "@playwright/test";
-import { clickEmptyCanvas, expect, node, openDiagram, test, type Server } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
@@ -216,8 +216,9 @@ test.describe("unsaved-work guard", () => {
     expect(await hash(page)).toBe(before);
   });
 
-  test("a paste while a note is being edited does not ask, and the pasted box is selected", async ({ page }) => {
+  test("a paste while a note is being edited does not ask, and the note keeps its text (the copy is not selected)", async ({ page, server }) => {
     const thread = await writeNote(page);
+    const before = ((await api(server, "/state")).elements as { id: string }[]).length;
     await node(page, API).click();
     await page.keyboard.press("ControlOrMeta+c");
     // The note edited from the diagram's own panel (nothing selected), so it is on screen when the paste comes.
@@ -226,8 +227,11 @@ test.describe("unsaved-work guard", () => {
     await text.fill("Being written while a box is pasted");
     await clickEmptyCanvas(page);
     await page.keyboard.press("ControlOrMeta+v");
-    await expect(page.getByTestId("field-name")).toHaveValue(/API Application/);
+    await waitUntil(async () => ((await api(server, "/state")).elements as unknown[]).length > before);
+    await page.waitForTimeout(500);
     await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(text).toHaveValue("Being written while a box is pasted");
+    await expect(page.getByTestId("field-name")).toHaveCount(0);
   });
 
   test("BMO settings: Discard on a move that keeps the page resets the form, and the next change counts again", async ({ page }) => {
@@ -286,5 +290,123 @@ test.describe("unsaved-work guard", () => {
     await expect(page.getByTestId("crumb-context-internet-banking-system")).toBeVisible();
     expect(await hash(page)).toBe("#/d/context-internet-banking-system");
     await expect(page.getByTestId("tg-name")).toHaveCount(0);
+  });
+
+  test("a decision being edited asks before the change list opens another decision", async ({ page, server }) => {
+    const id = await newDraft(server, "Plan");
+    await fetch(`${server.url}api/decisions/0004`, { method: "PUT", headers: { "Content-Type": "application/json", "X-DP-Model": `draft:${id}` }, body: JSON.stringify({ status: "accepted" }) });
+    await page.goto(`${server.url}#/d/${KEY}?m=draft%3A${id}&c=base&p=decisions/0003`);
+    await page.getByTestId("decision-edit").click();
+    await page.getByTestId("decision-context").fill("Half a thought");
+    await page.getByTestId("change-0004").click();
+    await expect(page.getByTestId("dialog")).toContainText("This decision has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("decision-context")).toHaveValue("Half a thought");
+  });
+
+  test("a decision being edited asks before New decision", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("open-decisions").click();
+    await page.getByTestId("decision-0003").click();
+    await page.getByTestId("decision-edit").click();
+    await page.getByTestId("decision-context").fill("Half a thought");
+    await page.getByTestId("decision-new").click();
+    await expect(page.getByTestId("dialog")).toContainText("This decision has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("decision-context")).toHaveValue("Half a thought");
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("decision-new-title")).toBeVisible();
+  });
+
+  test("a click on another box asks about a note being edited; Cancel keeps the note and the selection", async ({ page }) => {
+    const text = await editNote(await writeNote(page));
+    await text.fill("Is this behind the load balancer?");
+    await node(page, "web-application").click();
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(text).toHaveValue("Is this behind the load balancer?");
+    await expect(page.getByTestId("field-name")).toHaveValue("API Application");
+  });
+
+  test("a change picked on the same diagram asks about a note being edited", async ({ page, server }) => {
+    const id = await newDraft(server, "Add a ledger");
+    await fetch(`${server.url}api/elements`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-DP-Model": `draft:${id}` },
+      body: JSON.stringify({ kind: "container", parentId: "internet-banking-system", name: "Ledger" }),
+    });
+    const thread = await writeNote(page);
+    await page.goto(`${server.url}#/d/${KEY}?m=draft%3A${id}&c=base`);
+    await expect(page.getByTestId("draft-banner")).toBeVisible();
+    await clickEmptyCanvas(page);
+    const text = await editNote(thread);
+    await text.fill("Being written");
+    await page.getByTestId("change-list").locator("[data-testid^=change-]").filter({ hasText: "Ledger" }).first().click();
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(text).toHaveValue("Being written");
+  });
+
+  test("an address changed between the first render and the effects is followed, not written over", async ({ page }) => {
+    await page.getByTestId("breadcrumb").waitFor();
+    await page.evaluate(() => (window.location.hash = "#/d/landscape"));
+    // On the next load, as soon as the app has rendered (before its effects run), the address moves to another diagram.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("moved")) return;
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector("[data-testid=app-loading]")) return;
+        seen.disconnect();
+        sessionStorage.setItem("moved", "1");
+        window.location.hash = "#/d/context-internet-banking-system";
+      });
+      seen.observe(document, { childList: true, subtree: true });
+    });
+    await page.reload();
+    await expect(page.getByTestId("crumb-context-internet-banking-system")).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("moved"))).toBe("1");
+    await page.waitForTimeout(500);
+    expect(await hash(page)).toBe("#/d/context-internet-banking-system");
+  });
+
+  test("a dialog with typed text asks before Forward opens a page over the diagram", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("open-import").click();
+    await expect(page.getByTestId("import-page")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("import-page")).toHaveCount(0);
+    await page.getByTestId("new-tag-group").click();
+    await page.getByTestId("tg-name").fill("Team");
+    await page.goForward();
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("tg-name")).toHaveValue("Team");
+    await expect(page.getByTestId("import-page")).toHaveCount(0);
+  });
+
+  test("without the Navigation API, Back to an entry of another numbering is not guessed: asked with it showing, Cancel shows the screen's address", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
+    await page.reload();
+    await openDiagram(page, "landscape");
+    // A typed address while nothing is unsaved: let through, and it starts a numbering of its own.
+    await page.evaluate(() => (window.location.hash = "#/d/context-internet-banking-system"));
+    await expect(page.getByTestId("crumb-context-internet-banking-system")).toBeVisible();
+    const shown = await hash(page);
+    await page.getByTestId("new-tag-group").click();
+    await page.getByTestId("tg-name").fill("Team");
+    await page.goBack();
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await page.getByTestId("dialog-cancel").click();
+    await expect.poll(() => hash(page)).toBe(shown);
+    await expect(page.getByTestId("tg-name")).toHaveValue("Team");
+  });
+
+  test("an address that names another diagram and a page opens both (the page is not closed by the diagram change)", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await page.evaluate((k) => (window.location.hash = `#/d/${k}?p=decisions/0003`), KEY);
+    await expect(page.getByTestId("decisions-page")).toBeVisible();
+    await expect(page.getByTestId("decision-record")).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("decisions-page")).toBeVisible();
   });
 });
