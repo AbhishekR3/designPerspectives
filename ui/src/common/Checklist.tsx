@@ -14,7 +14,7 @@ import { Icon } from "./icons";
 import { plural } from "./plural";
 import { useDismiss } from "./useDismiss";
 import type { ChecklistApi, ChecklistPatch } from "../hooks/useChecklist";
-import { CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget } from "../types";
+import { ANSWER_MAX, CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget } from "../types";
 
 /** The section BMO's questions and assumptions go to (the server's name for it). */
 const BMO_SECTION = "Questions from BMO";
@@ -425,7 +425,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
               initial={item.answer ?? ""}
               label={label.title}
               placeholder={label.placeholder}
-              maxLength={4000}
+              maxLength={ANSWER_MAX}
               multiline
               onSave={(v) => {
                 setAnswering(false);

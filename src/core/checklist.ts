@@ -24,6 +24,7 @@
 
 import path from "node:path";
 import {
+  ANSWER_MAX,
   CHECKLIST_KINDS,
   CHECKLIST_RULES,
   CHECKLIST_STATUSES,
@@ -43,7 +44,6 @@ import { isObj, type Obj } from "./util.js";
 /** The folder of item files in `architecture/`; an earlier dp kept one `checklist.json` instead. */
 export const CHECKLIST_DIR = "checklist";
 export const TEXT_MAX = 500;
-export const ANSWER_MAX = 4000;
 export const SECTION_MAX = 60;
 export const NAME_MAX = 80;
 export const MAX_ITEMS = 2000;

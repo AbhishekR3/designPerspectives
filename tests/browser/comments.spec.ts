@@ -53,6 +53,21 @@ test.describe("comments", () => {
     await expect(left).toHaveText("0 characters left");
   });
 
+  test("a paste that is too long is cut with a notice, cleared on the next edit", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await node(page, API).click({ button: "right" });
+    await page.getByTestId("ctx-comment").click();
+    const box = page.getByTestId("new-comment-text");
+    await box.focus();
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("y".repeat(6500)));
+    await page.keyboard.press("ControlOrMeta+V");
+    await expect(box).toHaveValue("y".repeat(6000));
+    await expect(page.getByTestId("new-comment-cut")).toHaveText("Only the first 6,000 characters were kept.");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("new-comment-cut")).toHaveCount(0);
+  });
+
   test("the diagram's list shows threads about what it shows and jumps to them", async ({ page, server }) => {
     const edge = (await (await fetch(`${server.url}api/diagrams/${KEY}`)).json()).edges.find((e: any) => !e.derived && e.relationshipIds.length === 1);
     const rel = { id: edge.relationshipIds[0] };

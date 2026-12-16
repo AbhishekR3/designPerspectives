@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
 import {
+  AUTHOR_MAX,
   COMMENT_HINT_LEFT,
   COMMENT_KIND_LABEL,
   COMMENT_KINDS,
@@ -237,10 +238,14 @@ export function Composer({
   const [text, setText] = useState(initial);
   const [kind, setKind] = useState<CommentKind>(kinds ?? "comment");
   const [busy, setBusy] = useState(false);
+  const [cut, setCut] = useState(false);
+  const pasted = useRef(false);
   const el = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (autoFocus) el.current?.focus();
   }, [autoFocus]);
+  const left = COMMENT_MAX - text.length;
+  const point = [0, 10, 50, 100].find((n) => left <= n);
   const submit = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
@@ -278,7 +283,18 @@ export function Composer({
         maxLength={COMMENT_MAX}
         placeholder={placeholder ?? PLACEHOLDER[kind]}
         aria-label={placeholder ?? PLACEHOLDER[kind]}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          // The change that follows a paste keeps the notice; any other edit clears it.
+          if (!pasted.current) setCut(false);
+          pasted.current = false;
+          setText(e.target.value);
+        }}
+        onPaste={(e) => {
+          const t = e.currentTarget;
+          const kept = text.length - (t.selectionEnd - t.selectionStart);
+          pasted.current = true;
+          setCut(kept + e.clipboardData.getData("text").length > COMMENT_MAX);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
@@ -291,14 +307,23 @@ export function Composer({
         }}
         data-testid={`${testId}-text`}
       />
-      <div className="composer-left muted" aria-live="polite" data-testid={`${testId}-left`}>
-        {COMMENT_MAX - text.length < COMMENT_HINT_LEFT ? `${plural(COMMENT_MAX - text.length, "character")} left` : ""}
+      <div className="composer-left muted" data-testid={`${testId}-left`}>
+        {left < COMMENT_HINT_LEFT ? `${plural(left, "character")} left` : ""}
       </div>
+      {/* Read out only at 100, 50, 10 and 0 left, not on every key. */}
+      <div className="visually-hidden" aria-live="polite">
+        {point === undefined ? "" : `${plural(point, "character")} left`}
+      </div>
+      {cut && (
+        <div className="composer-left muted" role="status" data-testid={`${testId}-cut`}>
+          Only the first {COMMENT_MAX.toLocaleString("en-US")} characters were kept.
+        </div>
+      )}
       {askName && (
         <input
           className="composer-name"
           value={askName.value}
-          maxLength={80}
+          maxLength={AUTHOR_MAX}
           placeholder="Your name (optional)"
           aria-label="Your name"
           onChange={(e) => askName.onChange(e.target.value)}

@@ -21,7 +21,7 @@
 
 import crypto from "node:crypto";
 import path from "node:path";
-import { COMMENT_KINDS, COMMENT_MAX, type CommentKind, type CommentReply, type CommentTarget, type CommentThread, type Pt, type UnreadableFile } from "../shared/types.js";
+import { AUTHOR_MAX, COMMENT_KINDS, COMMENT_MAX, type CommentKind, type CommentReply, type CommentTarget, type CommentThread, type Pt, type UnreadableFile } from "../shared/types.js";
 import { isObj, type Obj } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { NotFound } from "./project.js";
@@ -29,9 +29,7 @@ import { RecordFiles } from "./recordFiles.js";
 
 /** The folder of thread files in `architecture/`; an earlier dp kept one `comments.json` instead. */
 export const COMMENTS_DIR = "comments";
-/** Longest text of a comment or reply, and the caps that keep the files small. */
-export { COMMENT_MAX };
-export const AUTHOR_MAX = 80;
+/** The caps that keep the files small. */
 export const MAX_THREADS = 5000;
 export const MAX_REPLIES = 200;
 /** Furthest a note may sit from the origin of a diagram, in canvas units (either direction). */
