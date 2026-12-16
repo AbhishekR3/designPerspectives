@@ -126,7 +126,7 @@ Some lines are more than one hop. Double-click the thick purple line **Event Str
 
 The statement pipeline has a known issue, written in the notes of its relationship: the printed closing balance is a cent off for foreign-currency accounts. Open the connector **Mainframe Banking System → Statement Store** (double-click the line on the Internet Banking System containers diagram, or pick it under C3 in the sidebar) and click **↶ backtrack** next to stage 8, **Render PDF statements**.
 
-- The box at the top lists what changed in the last 14 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
+- The box at the top lists what changed in the last 7 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
 - The table follows `closingBalance` back through the steps: it appears at stage 6 and changes at stage 7. Click a field name above the table to follow another one.
 - Click step **5**. Its sample shows `amount` added as `-42.27`: the converted amount is already rounded to cents. Under Code, `convert_currency.ts` shows the commit from two days ago ("round each converted amount to cents"), and the functions it changed, `convert` and `roundCents`, are marked. Click the file name to read it.
 - Click step **7**. Its model history says the stage was added six days ago. It changes the balance on purpose (fees and interest), so step 5 is the better suspect: rounding each line before adding them up loses fractions of a cent.

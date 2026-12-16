@@ -53,13 +53,18 @@ export function registerBacktrack(app: Hono, ctx: Ctx): void {
       if (!Number.isInteger(n)) throw new HttpError(422, `"${k}" must be a whole number.`);
       return n;
     };
+    let days: number | undefined;
+    if (q.days !== undefined && q.days !== "") {
+      days = Number(q.days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(422, '"days" must be a whole number from 1 to 365.');
+    }
     const s = sel();
     return c.json(
       backtrack(
         s.src.workspace,
         s.code,
         { codeDir: project.codeRoot, modelDir: project.dir, modelAt: gitModels.get() ? (sha) => gitModels.at(sha).workspace : null },
-        { connector: q.connector || undefined, stage: num("stage"), flow: q.flow || undefined, step: num("step"), days: num("days") },
+        { connector: q.connector || undefined, stage: num("stage"), flow: q.flow || undefined, step: num("step"), days },
       ),
     );
   });

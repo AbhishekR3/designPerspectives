@@ -759,7 +759,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Technical Notes:
   - `core/backtrack.ts`, `GET /api/backtrack`. Code behind a stage: the element's code paths; behind a flow step: the relationship's and the receiver's. Per file: the last 3 commits within the window and uncommitted edits; per step: up to 15 commits that changed it in the model. Functions are found by pattern; their ranges are approximate. Nothing is cached.
   - "Recent" is the last 7, 14, 30 or n days (at most 365), 7 by default. Functions with changed lines in that window are marked.
-  - Not built: the whole file with highlights ([Wave 5](waves/wave-05-code-search.md); today each file shows the list of its functions); 3 commits per file and the windows (before the waves; today 15, and 7, 14, 30 or 90 days with 14 as default).
+  - Not built: the whole file with highlights ([Wave 5](waves/wave-05-code-search.md); today each file shows the list of its functions).
 - Non-Technical Notes:
   - Field following matches names only (case, `_` and `-` ignored), so a renamed or computed field (amountMinor → amount) breaks the chain. Without git the view still shows data, files and functions.
 

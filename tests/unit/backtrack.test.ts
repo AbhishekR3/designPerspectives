@@ -91,7 +91,7 @@ describe("GET /api/backtrack", () => {
     expect(r.steps.map((s: any) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     expect(r.steps[8].name).toBe("Render PDF statements");
     expect(r.steps[0].example).toContain("COFFEE ROASTERS");
-    // Only the steps changed in the last 14 days (plus slack for the real clock) are recent.
+    // Only the steps changed in the window (plus slack for the real clock) are recent.
     expect(r.steps.filter((s: any) => s.recent).map((s: any) => s.name)).toEqual(["Convert currency", "Apply fees and interest"]);
     const convert = r.steps[5].files.find((f: any) => f.path.endsWith("convert_currency.ts"));
     expect(convert.commits[0].subject).toBe("Convert currency: round each converted amount to cents");
@@ -108,6 +108,45 @@ describe("GET /api/backtrack", () => {
     const render = again.steps[8].files.find((f: any) => f.path.endsWith("render_pdf.ts"));
     expect(render.uncommitted).toBe(true);
     expect(again.steps[8].recent).toBe(true);
+  });
+
+  test("the window is 7 days by default: a file lists at most its 3 newest commits inside it", async () => {
+    const dir = demoDir();
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(4);
+    const file = "sample_code/statements/convert_currency.ts";
+    const commitAt = (n: number, daysAgo: number) => {
+      fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
+      const date = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+      const env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+      execFileSync("git", ["add", file], { cwd: dir, env });
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", `edit ${n}`], { cwd: dir, env });
+    };
+    commitAt(1, 5);
+    commitAt(2, 4);
+    commitAt(3, 3);
+    commitAt(4, 0.5);
+    const c = client(dir);
+    const commitsOf = (r: any) => r.steps[5].files.find((f: any) => f.path.endsWith("convert_currency.ts")).commits.map((x: any) => x.subject);
+    const r = await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8`));
+    expect(r.recentDays).toBe(7);
+    // Five commits are inside the 7 days (the demo's own one, two days ago, and these four): the newest three.
+    expect(commitsOf(r)).toEqual(["edit 4", "edit 3", expect.any(String)]);
+    expect(commitsOf(r)).toHaveLength(3);
+    // Commits older than the window are not returned (the demo's first one is 40 days old; a 1-day window keeps only the newest).
+    const wide = await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8&days=1`));
+    expect(commitsOf(wide)).toEqual(["edit 4"]);
+    expect((await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8&days=365`))).recentDays).toBe(365);
+  });
+
+  test("days must be a whole number from 1 to 365", async () => {
+    const c = client();
+    for (const days of ["0", "366", "2.5", "x", "-3"]) {
+      const res = await c.get(`/api/backtrack?connector=${JOB}&stage=5&days=${days}`);
+      expect(res.status, days).toBe(422);
+      expect((await res.json()).detail).toContain("1 to 365");
+    }
+    expect((await c.get(`/api/backtrack?connector=${JOB}&stage=5&days=365`)).status).toBe(200);
+    expect((await c.get(`/api/backtrack?connector=${JOB}&stage=5&days=1`)).status).toBe(200);
   });
 
   test("works without git: data, files and functions, no history", async () => {

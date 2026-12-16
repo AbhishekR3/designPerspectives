@@ -3,7 +3,9 @@ import { api, type BacktrackQuery } from "../api";
 import { asRecord, SamplePayload } from "./SamplePayload";
 import type { AppState, BacktrackResult, BacktrackStep, CommitInfo } from "../types";
 
-const WINDOWS = [7, 14, 30, 90];
+const WINDOWS = [7, 14, 30];
+const DEFAULT_DAYS = 7;
+const CUSTOM = "custom";
 
 /** A field name compared loosely: case, "_" and "-" ignored (closing_balance = closingBalance). */
 const norm = (k: string) => k.toLowerCase().replace(/[_-]/g, "");
@@ -43,7 +45,10 @@ const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
  * changed recently marked) and the commits that changed its code and its part of the model.
  */
 export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { state: AppState; query: BacktrackQuery; onClose(): void; onOpenFile(path: string): void; onReveal(id: string): void }) {
-  const [days, setDays] = useState(14);
+  const [days, setDays] = useState(DEFAULT_DAYS);
+  // "Custom…" shows a number field; `typed` is its text, and `days` follows it only while it is a whole number from 1 to 365.
+  const [custom, setCustom] = useState(false);
+  const [typed, setTyped] = useState(String(DEFAULT_DAYS));
   const [result, setResult] = useState<BacktrackResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
@@ -93,13 +98,43 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
         <div className="row">
           <label className="small muted">
             Recent ={" "}
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="backtrack-days">
+            <select
+              value={custom ? CUSTOM : days}
+              onChange={(e) => {
+                if (e.target.value === CUSTOM) {
+                  setCustom(true);
+                  setTyped(String(days));
+                } else {
+                  setCustom(false);
+                  setDays(Number(e.target.value));
+                }
+              }}
+              data-testid="backtrack-days"
+            >
               {WINDOWS.map((d) => (
                 <option key={d} value={d}>
                   last {d} days
                 </option>
               ))}
+              <option value={CUSTOM}>Custom…</option>
             </select>
+            {custom && (
+              <input
+                type="number"
+                min={1}
+                max={365}
+                step={1}
+                value={typed}
+                aria-label="Days counted as recent (1 to 365)"
+                data-testid="backtrack-days-custom"
+                style={{ width: "5em", marginLeft: 6 }}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  const n = Number(e.target.value);
+                  if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 365) setDays(n);
+                }}
+              />
+            )}
           </label>
           <button className="primary" onClick={onClose} data-testid="backtrack-close">
             Close
