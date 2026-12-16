@@ -104,10 +104,14 @@ export function onForbidden(fn: (() => void) | null): void {
   handlers.forbidden = fn;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; project?: string | null; main?: boolean; signal?: AbortSignal } = {}): Promise<T> {
-  // `main`: a call about another project's main model (the catalog page), whatever version is shown.
-  const headers: Record<string, string> = { "X-DP-Model": opts.main ? "main" : context.model };
-  if (context.compare && !opts.main) headers["X-DP-Compare"] = context.compare;
+async function request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+  // `main`: a call about a project's main model (testing, the catalog page), whatever version is shown.
+  // `hubLevel`: a call about the server, not a model: it carries no version headers, whatever version is shown.
+  const headers: Record<string, string> = {};
+  if (!opts.hubLevel) {
+    headers["X-DP-Model"] = opts.main ? "main" : context.model;
+    if (context.compare && !opts.main) headers["X-DP-Compare"] = context.compare;
+  }
   const pr = opts.project === undefined ? project : opts.project;
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -242,17 +246,17 @@ export const api = {
   decisions: () => request<Decision[]>("GET", "/decisions"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
-  hub: () => request<HubInfo>("GET", "/hub", undefined, { project: null, main: true }),
-  home: () => request<HomeSummary>("GET", "/home", undefined, { project: null, main: true }),
-  catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { main: true }),
-  catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { main: true }),
-  history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { main: true }),
-  addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean }) => request<{ id: string }>("POST", "/hub/projects", body),
-  credentials: () => request<CredentialList>("GET", "/credentials", undefined, { main: true }),
-  addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body),
-  rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }),
-  updateCredential: (name: string, body: { provider?: string; scopes?: string[]; note?: string }) => request("PATCH", `/credentials/${enc(name)}`, body),
-  removeCredential: (name: string) => request("DELETE", `/credentials/${enc(name)}`),
+  hub: () => request<HubInfo>("GET", "/hub", undefined, { project: null, hubLevel: true }),
+  home: () => request<HomeSummary>("GET", "/home", undefined, { project: null, hubLevel: true }),
+  catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
+  catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
+  history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
+  addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean }) => request<{ id: string }>("POST", "/hub/projects", body, { hubLevel: true }),
+  credentials: () => request<CredentialList>("GET", "/credentials", undefined, { hubLevel: true }),
+  addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body, { hubLevel: true }),
+  rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }, { hubLevel: true }),
+  updateCredential: (name: string, body: { provider?: string; scopes?: string[]; note?: string }) => request("PATCH", `/credentials/${enc(name)}`, body, { hubLevel: true }),
+  removeCredential: (name: string) => request("DELETE", `/credentials/${enc(name)}`, undefined, { hubLevel: true }),
   // A project's linked copies of catalog elements; `project` given: that project's main model (the catalog page).
   fromCatalog: (catalogId: string, parentId: string | null = null, project?: string) =>
     request<{ id: string }>("POST", "/elements/from-catalog", { catalogId, parentId }, project ? { project, main: true } : {}),
@@ -293,8 +297,8 @@ export const api = {
   /** `project`: the project whose role list applies (the run button); the settings page uses `bmoHub`. */
   bmo: (project?: string | null) => request<BmoStatus>("GET", "/bmo", undefined, project ? { project } : {}),
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
-  bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, main: true }),
-  bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null }),
+  bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, hubLevel: true }),
+  bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null, hubLevel: true }),
   bmoPreview: (body: { task: BmoTaskId } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal }),
   bmoRun: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal }),
 };

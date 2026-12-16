@@ -45,9 +45,10 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
   const word = element.kind === "container" ? "software system" : "container";
   const q = filter.trim().toLowerCase();
   const shown = q ? targets.filter((t) => `${t.group ?? ""} ${t.name}`.toLowerCase().includes(q)) : targets;
-  const groups = [...new Set(shown.map((t) => t.group))];
-  // Rows in the order they are drawn (grouped), for the arrow keys.
-  const ordered = groups.flatMap((g) => shown.filter((t) => t.group === g));
+  // The rows grouped once: drawn from this, and the arrow keys walk it in the same order.
+  const grouped = new Map<string | null, Target[]>();
+  for (const t of shown) grouped.set(t.group, [...(grouped.get(t.group) ?? []), t]);
+  const ordered = [...grouped.values()].flat();
   const listRef = useRef<HTMLDivElement>(null);
   const optionId = (id: string) => `move-option-${id}`;
 
@@ -68,20 +69,22 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
     return true;
   };
   useEffect(() => {
-    if (picked) listRef.current?.querySelector(`[id="${optionId(picked)}"]`)?.scrollIntoView?.({ block: "nearest" });
+    if (picked) document.getElementById(optionId(picked))?.scrollIntoView?.({ block: "nearest" });
   }, [picked]);
 
-  const confirm = async () => {
-    if (!picked || busy) return;
+  const move = async (id: string) => {
+    if (busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      await onMove(picked);
+      await onMove(id);
     } catch (e) {
       setProblem(errorMessage(e));
       setBusy(false);
     }
   };
+  // Moves to the picked row, only while that row is shown.
+  const confirm = () => (picked && ordered.some((t) => t.id === picked) ? move(picked) : Promise.resolve());
 
   return (
     <Modal title={`Move "${element.name}" to…`} onClose={onClose} testId="move-dialog">
@@ -96,7 +99,7 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
             <label className="field">
               <input
                 type="text"
-                autoFocus
+                data-autofocus
                 placeholder={`Filter ${word}s`}
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
@@ -113,7 +116,7 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
                   }
                   if (e.key !== "Enter") return;
                   e.preventDefault();
-                  if (!picked && shown.length === 1) setPicked(shown[0].id);
+                  if (shown.length === 1) void move(shown[0].id);
                   else void confirm();
                 }}
                 aria-label="Filter"
@@ -125,7 +128,7 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
             className="move-list"
             role="listbox"
             tabIndex={0}
-            autoFocus={targets.length < FILTER_FROM}
+            data-autofocus={targets.length < FILTER_FROM ? "" : undefined}
             ref={listRef}
             aria-label={`Move to a ${word}`}
             aria-activedescendant={picked && ordered.some((t) => t.id === picked) ? optionId(picked) : undefined}
@@ -140,29 +143,27 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
             data-testid="move-list"
           >
             {shown.length === 0 && <div className="empty-note">Nothing matches.</div>}
-            {groups.map((g) => (
+            {[...grouped].map(([g, rows]) => (
               <div key={g ?? ""} className="move-group">
                 {g !== null && <div className="move-group-name muted small">{g}</div>}
-                {shown
-                  .filter((t) => t.group === g)
-                  .map((t) => (
-                    <button
-                      key={t.id}
-                      id={optionId(t.id)}
-                      tabIndex={-1}
-                      className={`move-target${picked === t.id ? " on" : ""}`}
-                      role="option"
-                      aria-selected={picked === t.id}
-                      onClick={() => {
-                        setPicked(t.id);
-                        setProblem(null);
-                      }}
-                      onDoubleClick={() => void confirm()}
-                      data-testid={`move-target-${t.id}`}
-                    >
-                      {t.name}
-                    </button>
-                  ))}
+                {rows.map((t) => (
+                  <button
+                    key={t.id}
+                    id={optionId(t.id)}
+                    tabIndex={-1}
+                    className={`move-target${picked === t.id ? " on" : ""}`}
+                    role="option"
+                    aria-selected={picked === t.id}
+                    onClick={() => {
+                      setPicked(t.id);
+                      setProblem(null);
+                    }}
+                    onDoubleClick={() => void confirm()}
+                    data-testid={`move-target-${t.id}`}
+                  >
+                    {t.name}
+                  </button>
+                ))}
               </div>
             ))}
           </div>

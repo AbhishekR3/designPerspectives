@@ -307,16 +307,17 @@ export function useModel(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyRef, setError are stable (state setters or refs), so it is safe to leave out of the dependencies
   }, [refresh]);
 
-  useEffect(() => {
-    void firstLoad();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  // Declared before the first load: the context must be set before that load's request reads it.
   // The version context is module-wide: when the project view goes (the hub pages take over), it goes back
   // to main, so no hub request carries a draft that may be deleted meanwhile. Set again on a (re)mount.
   useEffect(() => {
     setContext(versionRef.current.model, versionRef.current.compare);
     return () => setContext("main", null);
+  }, []);
+
+  useEffect(() => {
+    void firstLoad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A change the server refused (403: the role or the version no longer allows it): the caller shows the

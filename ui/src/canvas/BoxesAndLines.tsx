@@ -199,7 +199,7 @@ function typeLabel(el: DiagramNode): string {
 /** Shortens a description for a tooltip (the full text is in the details panel). */
 const brief = (t: string, n = 180) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 
-function InlineName({ value, fontSize, onDone }: { value: string; fontSize: number; onDone(v: string | null): void }) {
+function InlineName({ value, fontSize, onDone, onDouble }: { value: string; fontSize: number; onDone(v: string | null): void; onDouble?(untouched: boolean): boolean }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
@@ -226,7 +226,10 @@ function InlineName({ value, fontSize, onDone }: { value: string; fontSize: numb
         if (e.key === "Escape") finish(false);
       }}
       onBlur={() => finish(true)}
-      onDoubleClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        // `onDouble` answers true when this double-click belongs to the box (it reached the field late): let it through.
+        if (!onDouble?.(v === value)) e.stopPropagation();
+      }}
       aria-label="Name"
       data-testid="inline-name"
     />
@@ -282,12 +285,20 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
 
 /** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
 const RENAME_WAIT = 600;
+const LATE_DOUBLE = 1500;
 
-export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
+export function C4Node({ data, selected, dragging }: NodeProps<C4NodeType>) {
   const { el, overlay, w, h } = data;
   const [renaming, setRenaming] = useState(false);
   const renameTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(renameTimer.current), []);
+  // When the timer opened the rename field (not a double-click or F2): a double-click that is slower than RENAME_WAIT
+  // (the OS double-click speed is not known) arrives on the field. Within LATE_DOUBLE of the opening, with nothing typed, it closes the field.
+  const timerOpenedAt = useRef(0);
+  // A pending rename is dropped when the box stops being selected, joins a multi-selection, or a drag starts.
+  useEffect(() => {
+    if (!selected || data.multi || dragging) window.clearTimeout(renameTimer.current);
+  }, [selected, data.multi, dragging]);
   const isModel = MODEL_KINDS.has(el.kind);
   const act = isModel && data.editable ? data.actions : null;
   // Start renaming once when asked (a new box, or F2); later re-renders must not reopen it.
@@ -419,7 +430,14 @@ export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
             <InlineName
               value={el.name}
               fontSize={fs}
+              onDouble={(untouched) => {
+                const late = Date.now() - timerOpenedAt.current < LATE_DOUBLE;
+                if (!late || !untouched || !el.drillKey) return false;
+                setRenaming(false);
+                return true;
+              }}
               onDone={(v) => {
+                timerOpenedAt.current = 0;
                 setRenaming(false);
                 if (v) act.rename(el.id, v);
                 else act.keepId(el.id);
@@ -435,7 +453,10 @@ export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
                 // A second click (`detail` 2 or more) cancels the pending rename; the wait covers a slow double-click.
                 window.clearTimeout(renameTimer.current);
                 if (!act || !selected || data.multi || e.detail > 1) return;
-                renameTimer.current = window.setTimeout(() => setRenaming(true), RENAME_WAIT);
+                renameTimer.current = window.setTimeout(() => {
+                  timerOpenedAt.current = Date.now();
+                  setRenaming(true);
+                }, RENAME_WAIT);
               }}
               onDoubleClick={(e) => {
                 window.clearTimeout(renameTimer.current);

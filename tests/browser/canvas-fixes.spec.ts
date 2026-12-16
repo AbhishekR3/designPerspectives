@@ -107,3 +107,13 @@ test("a slow double-click on a selected name goes inside a box with a diagram, a
   await expect(page.getByTestId("inline-name")).toHaveCount(0);
   await expect(page.getByTestId("inline-name")).toHaveCount(1, { timeout: 3000 });
 });
+
+test("a click on a selected name then Escape within the wait leaves no rename field", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const box = node(page, "api-application");
+  await box.click();
+  await box.locator(".c4-name").click();
+  await clickEmptyCanvas(page);
+  await page.waitForTimeout(900);
+  await expect(page.getByTestId("inline-name")).toHaveCount(0);
+});
