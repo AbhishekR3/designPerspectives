@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { homeDiagramOf } from "../types";
+import { anyUnsaved, confirmLeaveAll } from "../common/unsavedRegistry";
 import type { AppState, Diagram, Selection } from "../types";
 
 /**
@@ -152,9 +153,14 @@ export function useTestingParam(keyRef: RefObject<string | null>) {
 
 /** The diagram on screen (its key, also in a ref for async code) and opening another one. */
 export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>) {
-  const [key, setKey] = useState<string | null>(keyFromHash());
+  const [key, setKeyNow] = useState<string | null>(keyFromHash());
   const keyRef = useRef(key);
   keyRef.current = key;
+  // Another diagram with unsaved text open (a form, the import answers, a decision being edited): ask first (CAN-11).
+  const setKey = useCallback((v: SetStateAction<string | null>) => {
+    if (!anyUnsaved()) return setKeyNow(v);
+    void confirmLeaveAll().then((ok) => ok && setKeyNow(v));
+  }, []);
 
   const open = useCallback((k: string) => {
     setSelection(null);

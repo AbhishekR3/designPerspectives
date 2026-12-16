@@ -10,6 +10,7 @@ import { plural } from "./plural";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
+import { useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
 import { run } from "./notify";
@@ -239,6 +240,11 @@ export function Composer({
   const [kind, setKind] = useState<CommentKind>(kinds ?? "comment");
   const [busy, setBusy] = useState(false);
   const [cut, setCut] = useState(false);
+  // Only an edit has a Save button: its changed text is guarded (a new note or a reply is a draft, not a form).
+  const confirmLeave = useUnsavedGuard(submitLabel === "Save" && text !== initial, "This note has changes that are not saved.");
+  const cancel = async () => {
+    if (await confirmLeave()) onCancel?.();
+  };
   const pasted = useRef(false);
   const el = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -302,7 +308,7 @@ export function Composer({
           } else if (e.key === "Escape" && onCancel) {
             e.preventDefault();
             e.stopPropagation();
-            onCancel();
+            void cancel();
           }
         }}
         data-testid={`${testId}-text`}
@@ -335,7 +341,7 @@ export function Composer({
           {submitLabel}
         </button>
         {onCancel && (
-          <button className="ghost small" onClick={onCancel} data-testid={`${testId}-cancel`}>
+          <button className="ghost small" onClick={() => void cancel()} data-testid={`${testId}-cancel`}>
             Cancel
           </button>
         )}

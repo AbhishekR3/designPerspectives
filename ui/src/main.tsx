@@ -14,6 +14,9 @@ import "./styles/home.css";
 import { AuthGate } from "./pages/SignIn";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { Tooltip } from "./common/Tooltip";
+import { installHashGuard } from "./common/unsavedRegistry";
+
+installHashGuard();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

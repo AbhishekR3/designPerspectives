@@ -373,7 +373,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: an error stays only until dismissed or replaced and a notice is gone in three seconds, so what went wrong could not be read again; typed text must not vanish with a reload.
 - Technical Notes:
   - "Now" is computed from state: model load errors, drafts behind main and decisions that need a look (CAN-10); each item opens what it names. The log is newest first, at most 50, with a count of unseen ones; successes are not logged. It lives in memory (`ui/src/common/notify.tsx`) and is gone on reload. Hub pages have no "Now" part.
-  - One shared guard (`useUnsavedGuard`) serves every form with a Save button: the browser warns before a reload, closing the tab or Back, and dp asks before moving elsewhere in the app. Not built (before the waves): today only the decision editor warns.
+  - One shared guard (`useUnsavedGuard`) serves every form with a Save button: the browser warns before a reload, closing the tab or Back, and dp asks before moving elsewhere in the app.
 - Non-Technical Notes:
   - Nothing is stored or shared, so the bell says nothing about earlier reloads, other tabs or other people. The yellow dot shows only when nothing is new and can hide behind a count. The browser's own warning text cannot be changed.
 

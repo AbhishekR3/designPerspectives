@@ -4,6 +4,7 @@
  * The server checks every field; its answers are shown at the field.
  */
 
+import { UnsavedGuard } from "../common/UnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
@@ -120,6 +121,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       }}
       data-testid="bmo-settings"
     >
+      <UnsavedGuard dirty={dirty} message="The BMO settings are not saved." />
       <div>
         <h2>BMO</h2>
         <p className="muted small">

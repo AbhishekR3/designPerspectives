@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { promptDialog } from "../common/dialogs";
 import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import type { AppState, DraftInfo } from "../types";
@@ -396,6 +397,7 @@ export function DraftDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canSubmit = title.trim() !== "" && !busy;
+  const confirmLeave = useUnsavedGuard(useChanged([title, description]));
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
@@ -410,7 +412,7 @@ export function DraftDialog({
   };
   const heading = mode === "new" ? "New draft" : mode === "rename" ? "Rename draft" : "Edit description";
   return (
-    <Modal title={heading} onClose={onClose} testId={mode === "new" ? "new-draft-dialog" : "edit-draft-dialog"}>
+    <Modal title={heading} onClose={onClose} guard={confirmLeave} testId={mode === "new" ? "new-draft-dialog" : "edit-draft-dialog"}>
       <form
         className="draft-form"
         onSubmit={(e) => {
@@ -455,7 +457,7 @@ export function DraftDialog({
           </div>
         )}
         <div className="modal-actions">
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={async () => (await confirmLeave()) && onClose()}>
             Cancel
           </button>
           <button type="submit" className="primary" disabled={!canSubmit} aria-busy={busy} data-testid={mode === "new" ? "draft-create" : "draft-save"}>

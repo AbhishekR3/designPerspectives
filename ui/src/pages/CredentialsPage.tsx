@@ -3,6 +3,7 @@
  * once and never shown again; the list shows a masked hint, scopes and dates. Architects only.
  */
 
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
@@ -169,6 +170,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   // One save at a time: a second Enter or click while the first is on its way would store the credential twice (or fail as a duplicate).
   const [busy, setBusy] = useState(false);
+  const confirmLeave = useUnsavedGuard(useChanged(f), "This credential is not saved.");
   return (
     <form
       className="home-box cred-form"
@@ -217,7 +219,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
         <span className="muted small">Shown once, here. After saving, only the last four characters are shown.</span>
       </label>
       <div className="row end">
-        <button type="button" className="ghost" onClick={onCancel}>
+        <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onCancel()}>
           Cancel
         </button>
         <button type="submit" className="primary" disabled={busy || !f.name.trim() || !f.value.trim()} aria-busy={busy} data-testid="credential-save">
@@ -231,6 +233,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
 function RotateForm({ onCancel, onSave }: { onCancel(): void; onSave(v: string): Promise<unknown> }) {
   const [v, setV] = useState("");
   const [busy, setBusy] = useState(false);
+  const confirmLeave = useUnsavedGuard(v !== "", "The new value is not saved.");
   return (
     <form
       className="row"
@@ -245,7 +248,7 @@ function RotateForm({ onCancel, onSave }: { onCancel(): void; onSave(v: string):
       <button type="submit" className="small primary" disabled={busy || !v.trim()} aria-busy={busy}>
         Save
       </button>
-      <button type="button" className="small ghost" onClick={onCancel}>
+      <button type="button" className="small ghost" onClick={async () => (await confirmLeave()) && onCancel()}>
         Cancel
       </button>
     </form>

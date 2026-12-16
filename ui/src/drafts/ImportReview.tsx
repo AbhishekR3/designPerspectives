@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
@@ -325,6 +326,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
 function FeedbackBox({ label, placeholder, initial, testId, onSave }: { label: string; placeholder: string; initial: string; testId: string; onSave(text: string): Promise<boolean> }) {
   const [text, setText] = useState(initial);
   const [saved, setSaved] = useState(initial);
+  useUnsavedGuard(text !== saved, "Your note to BMO is not saved.");
   useEffect(() => {
     setText(initial);
     setSaved(initial);

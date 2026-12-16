@@ -215,7 +215,7 @@ test.describe("decisions", () => {
     await page.getByTestId("decision-edit").click();
     await page.getByTestId("decision-context").fill("Half a sentence that must not be lost without a word");
     await page.getByTestId("decision-0002").click();
-    await expect(page.getByTestId("dialog")).toContainText("Discard your changes?");
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
     await page.getByTestId("dialog-cancel").click();
     await expect(page.getByTestId("decision-context")).toHaveValue("Half a sentence that must not be lost without a word");
   });

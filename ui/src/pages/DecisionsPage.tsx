@@ -4,9 +4,10 @@
  * edits the draft's decisions.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
+import { confirmLeaveAll } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
@@ -45,21 +46,11 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   const setEditing = (on: boolean) => setEditingId(on ? selected : null);
   const [creating, setCreating] = useState(false);
   const canEdit = !state.readOnly;
-  // The editor has changes that are not saved: leaving it (another decision, the diagram, Cancel) asks first.
-  const dirty = useRef(false);
+  // Leaving with unsaved text in the editor (another decision, the diagram, Cancel) asks first (useUnsavedGuard).
   const leaving = async (then: () => void) => {
-    if (editing && dirty.current && !(await confirmDialog({ title: "Discard your changes?", message: "This decision has changes that are not saved.", confirmLabel: "Discard", danger: true }))) return;
-    dirty.current = false;
+    if (editing && !(await confirmLeaveAll())) return;
     then();
   };
-  // Closing the tab or reloading with unsaved changes: the browser asks.
-  useEffect(() => {
-    const on = (e: BeforeUnloadEvent) => {
-      if (dirty.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", on);
-    return () => window.removeEventListener("beforeunload", on);
-  }, []);
 
   // The full records; reloaded whenever the model (or its version) changes.
   useEffect(() => {
@@ -238,15 +229,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
             />
           )}
           {!creating && current && !current.error && editing && (
-            <DecisionEditor
-              key={current.id}
-              d={current}
-              state={state}
-              all={all ?? []}
-              onCancel={() => void leaving(() => setEditing(false))}
-              onSave={(body) => save(current.id, body)}
-              onDirty={(v) => (dirty.current = v)}
-            />
+            <DecisionEditor key={current.id} d={current} state={state} all={all ?? []} onCancel={() => void leaving(() => setEditing(false))} onSave={(body) => save(current.id, body)} />
           )}
         </section>
       </div>

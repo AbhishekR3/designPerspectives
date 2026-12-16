@@ -4,6 +4,7 @@ import { Modal, useBusy } from "./formParts";
 import { bandRange } from "../colourOverlays";
 import { LEVELS, LEVEL_LABEL, SECTIONS, SECTION_LABEL, type CharacteristicDef, type CostSettings, type Lens, type Level, type Section, type TagGroup } from "../types";
 import { confirmDialog } from "../common/dialogs";
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 
 // Palette chosen so neighbouring values differ in lightness as well as hue.
 const PALETTE = ["#d62728", "#ff7f0e", "#2ca02c", "#1f77b4", "#9467bd", "#8c564b", "#e377c2", "#17becf"];
@@ -15,6 +16,8 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
   const [values, setValues] = useState(group ? group.values.map((v) => ({ ...v, previousName: v.name })) : [{ name: "", color: PALETTE[0], previousName: null as string | null }]);
   const set = (i: number, patch: object) => setValues(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const [busy, guard] = useBusy();
+  const confirmLeave = useUnsavedGuard(useChanged([name, values]));
+  const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
       const body = { name, values: values.filter((v) => v.name.trim()) };
@@ -22,7 +25,7 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
       if (ok) onClose();
     });
   return (
-    <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose}>
+    <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose} guard={confirmLeave}>
       <label className="field">
         <span>Group name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Risk" data-testid="tg-name" autoFocus />
@@ -43,7 +46,7 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
       </button>
       {group && <p className="muted small">Removing a value clears it from every object that has it.</p>}
       <div className="modal-actions">
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={() => void cancel()}>Cancel</button>
         <button className="primary" onClick={save} disabled={!name.trim()} aria-busy={busy} data-testid="tg-save">
           Save
         </button>
@@ -83,6 +86,8 @@ export function LensEditor({
   );
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const [busy, guard] = useBusy();
+  const confirmLeave = useUnsavedGuard(useChanged(draft));
+  const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
       let id = lens && !readOnly ? lens.id : "";
@@ -96,7 +101,7 @@ export function LensEditor({
       }
     });
   return (
-    <Modal title={readOnly ? `Duplicate "${lens!.name}"` : lens ? "Edit lens" : "New lens"} onClose={onClose}>
+    <Modal title={readOnly ? `Duplicate "${lens!.name}"` : lens ? "Edit lens" : "New lens"} onClose={onClose} guard={confirmLeave}>
       {readOnly && <p className="muted small">Built-in lenses cannot be changed. Saving creates your own copy.</p>}
       <label className="field">
         <span>Lens name</span>
@@ -191,7 +196,7 @@ export function LensEditor({
           </button>
         )}
         <span className="spacer" />
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={() => void cancel()}>Cancel</button>
         <button className="primary" onClick={save} disabled={!draft.name.trim() || draft.visibleLevels.length === 0} aria-busy={busy} data-testid="lens-save">
           {readOnly ? "Save copy" : "Save"}
         </button>
@@ -205,12 +210,14 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
   const [rows, setRows] = useState(items.map((c) => ({ ...c, previousName: c.name as string | null })));
   const set = (i: number, patch: object) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const [busy, guard] = useBusy();
+  const confirmLeave = useUnsavedGuard(useChanged(rows));
+  const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
       if (await mutate(() => api.setCharacteristics(rows.filter((r) => r.name.trim())))) onClose();
     });
   return (
-    <Modal title="Architecture characteristics" onClose={onClose}>
+    <Modal title="Architecture characteristics" onClose={onClose} guard={confirmLeave}>
       <p className="muted small">
         Objects are rated 1–5 on these (1: weak, 5: one of its strongest features), the scale Richards &amp; Ford use for architecture styles. Renaming keeps existing ratings; removing one deletes its
         ratings.
@@ -230,7 +237,7 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
         Add characteristic
       </button>
       <div className="modal-actions">
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={() => void cancel()}>Cancel</button>
         <button className="primary" onClick={save} aria-busy={busy} data-testid="char-save">
           Save
         </button>
@@ -244,12 +251,14 @@ export function CostSettingsEditor({ settings, onClose, mutate }: { settings: Co
   const [draft, setDraft] = useState<CostSettings>(structuredClone(settings));
   const setBand = (i: number, patch: object) => setDraft({ ...draft, bands: draft.bands.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
   const [busy, guard] = useBusy();
+  const confirmLeave = useUnsavedGuard(useChanged(draft));
+  const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
       if (await mutate(() => api.setCostSettings(draft))) onClose();
     });
   return (
-    <Modal title="Cost settings" onClose={onClose}>
+    <Modal title="Cost settings" onClose={onClose} guard={confirmLeave}>
       <label className="field">
         <span>Currency (ISO code, e.g. USD, EUR, GBP)</span>
         <input value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value.toUpperCase() })} maxLength={3} data-testid="cost-currency" />
@@ -298,7 +307,7 @@ export function CostSettingsEditor({ settings, onClose, mutate }: { settings: Co
         Add band
       </button>
       <div className="modal-actions">
-        <button onClick={onClose}>Cancel</button>
+        <button onClick={() => void cancel()}>Cancel</button>
         <button className="primary" onClick={save} aria-busy={busy} data-testid="cost-save">
           Save
         </button>

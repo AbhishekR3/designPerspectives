@@ -1,3 +1,4 @@
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
@@ -251,12 +252,9 @@ export function FileEditor({
         setError(e instanceof Error ? e.message : String(e));
       }
     });
-  const close = async () => {
-    if (dirty && !(await confirmDialog({ title: "Close without saving your changes?", confirmLabel: "Close without saving", danger: true }))) return;
-    onClose();
-  };
+  const confirmLeave = useUnsavedGuard(dirty, "This file has changes that are not saved.");
   return (
-    <Modal title={path} onClose={close} wide>
+    <Modal title={path} onClose={onClose} guard={confirmLeave} wide>
       {readOnly && (
         <div className="note small" data-testid="code-readonly-note">
           {readOnlyNote}
@@ -333,7 +331,7 @@ export function FileEditor({
           {saved ? (inDraft ? "Saved to the draft." : "Saved.") : dirty ? "Unsaved changes" : readOnly ? "" : inDraft ? "Ctrl/Cmd+S saves to the draft" : "Ctrl/Cmd+S saves to the file"}
         </span>
         <span className="spacer" />
-        <button onClick={close}>Close</button>
+        <button onClick={async () => (await confirmLeave()) && onClose()}>Close</button>
         {!readOnly && (
           <button className="primary" onClick={() => void save()} disabled={!canSave} aria-busy={saving} data-testid="code-save">
             Save
