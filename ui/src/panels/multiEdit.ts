@@ -63,30 +63,29 @@ export function symbolEditable(els: Pick<ElementSummary, "kind">[]): boolean {
 
 export type StyleColourKey = "fill" | "stroke" | "text";
 
+/** A style patch for POST /api/styles: a colour with a value sets it, null removes it, a colour not named stays as stored. */
+export type ColourPatch = Partial<Record<StyleColourKey, string | null>>;
+
 /**
- * The style update for each element when one colour changes (null clears that colour). The rest of each element's own style is kept;
- * an element whose style would not change gets none, so one click is one small edit.
+ * The style patch for each element when one colour changes (null clears that colour). Only that colour is sent, so the rest of an
+ * element's style is not touched; an element that already has the value gets none, so one click is one small edit.
  */
-export function colourUpdates(ids: string[], styles: Record<string, Style>, key: StyleColourKey, value: string | null): { target: string; patch: Style | null }[] {
-  const out: { target: string; patch: Style | null }[] = [];
+export function colourUpdates(ids: string[], styles: Record<string, Style>, key: StyleColourKey, value: string | null): { target: string; patch: ColourPatch }[] {
+  const out: { target: string; patch: ColourPatch }[] = [];
   for (const target of ids) {
-    const old = styles[target] ?? {};
-    if ((old[key] ?? null) === value) continue;
-    const next: Style = { ...old };
-    if (value === null) delete next[key];
-    else next[key] = value;
-    out.push({ target, patch: Object.keys(next).length ? next : null });
+    if ((styles[target]?.[key] ?? null) === value) continue;
+    out.push({ target, patch: { [key]: value } });
   }
   return out;
 }
 
-/** Updates that clear the fill, border and text colours of every element that has one (its other style fields stay). */
-export function resetColourUpdates(ids: string[], styles: Record<string, Style>): { target: string; patch: Style | null }[] {
-  const out: { target: string; patch: Style | null }[] = [];
+/** Patches that clear the fill, border and text colours of every element that has one (its other style fields stay). */
+export function resetColourUpdates(ids: string[], styles: Record<string, Style>): { target: string; patch: ColourPatch }[] {
+  const out: { target: string; patch: ColourPatch }[] = [];
   for (const target of ids) {
-    const { fill: _f, stroke: _s, text: _t, ...rest } = styles[target] ?? {};
-    if (_f === undefined && _s === undefined && _t === undefined) continue;
-    out.push({ target, patch: Object.keys(rest).length ? rest : null });
+    const s = styles[target];
+    if (s?.fill === undefined && s?.stroke === undefined && s?.text === undefined) continue;
+    out.push({ target, patch: { fill: null, stroke: null, text: null } });
   }
   return out;
 }

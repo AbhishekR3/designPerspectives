@@ -27,7 +27,12 @@ const SWATCHES = [
 
 export function ColorField({ label, value, mixed, onCommit, testId }: { label: string; value?: string; mixed?: boolean; onCommit(v: string | null): void; testId: string }) {
   const [draft, setDraft] = useState(value ?? "#888888");
-  useEffect(() => setDraft(value ?? "#888888"), [value]);
+  // Set by the person changing the colour; a blur without a change (an unset or Mixed colour shows the grey placeholder) commits nothing.
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    setDraft(value ?? "#888888");
+    setTouched(false);
+  }, [value]);
   return (
     <div className="field">
       <span>
@@ -47,7 +52,20 @@ export function ColorField({ label, value, mixed, onCommit, testId }: { label: s
         {SWATCHES.map((c) => (
           <button key={c} className={`sw${value === c ? " on" : ""}`} style={{ background: c }} aria-label={`${label} ${c}`} title={`${label} ${c}`} onClick={() => onCommit(c)} />
         ))}
-        <input type="color" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft !== value && onCommit(draft)} data-testid={testId} aria-label={`${label} custom`} />
+        <input
+          type="color"
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setTouched(true);
+          }}
+          onBlur={() => {
+            if (touched && draft !== value) onCommit(draft);
+            setTouched(false);
+          }}
+          data-testid={testId}
+          aria-label={`${label} custom`}
+        />
       </div>
     </div>
   );

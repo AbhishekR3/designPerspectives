@@ -1455,6 +1455,28 @@ export function setStyle(ws: Workspace, sidecar: Sidecar, target: string, patch:
   else delete sidecar.styles[target];
 }
 
+/**
+ * Change the style of several objects as one edit. Each patch is merged into the stored style: a key with a value sets it, a key with
+ * null removes it, a key not named stays as stored; a null patch clears the whole style. Every update is checked before anything changes.
+ */
+export function setStyles(ws: Workspace, sidecar: Sidecar, updates: { target: string; patch: Obj | null }[]): void {
+  const idx = buildIndex(ws);
+  const next = new Map<string, Style>();
+  for (const { target, patch } of updates) {
+    if (!idStillValid(idx, target)) throw new ModelError(`Nothing to style with ID "${target}".`);
+    const merged: Obj = patch === null ? {} : { ...(sidecar.styles[target] ?? {}) };
+    for (const [k, v] of Object.entries(patch ?? {})) {
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    next.set(target, cleanStyle(merged));
+  }
+  for (const [target, style] of next) {
+    if (Object.keys(style).length) sidecar.styles[target] = style;
+    else delete sidecar.styles[target];
+  }
+}
+
 // --------------------------------------------------------------------------- tag groups
 
 export function renameTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, oldName: string, newName: string): void {

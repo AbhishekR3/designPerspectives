@@ -68,21 +68,22 @@ describe("multi-selection editing rules", () => {
 
 describe("colours of several elements", () => {
   const styles = { a: { fill: "#111111", fontSize: 18 }, b: { fill: "#222222" }, c: {} };
-  test("sets one colour, keeps other style fields, skips elements that already have it", () => {
+  test("sends only the colour being set, and skips elements that already have it", () => {
     expect(colourUpdates(["a", "b", "c"], styles, "fill", "#111111")).toEqual([
       { target: "b", patch: { fill: "#111111" } },
       { target: "c", patch: { fill: "#111111" } },
     ]);
-    expect(colourUpdates(["a"], styles, "stroke", "#333333")).toEqual([{ target: "a", patch: { fill: "#111111", fontSize: 18, stroke: "#333333" } }]);
+    expect(colourUpdates(["a"], styles, "stroke", "#333333")).toEqual([{ target: "a", patch: { stroke: "#333333" } }]);
   });
-  test("clears one colour, or all colours on reset, leaving other fields", () => {
+  test("clears one colour (null), or all colours on reset, naming no other field", () => {
     expect(colourUpdates(["a", "b", "c"], styles, "fill", null)).toEqual([
-      { target: "a", patch: { fontSize: 18 } },
-      { target: "b", patch: null },
+      { target: "a", patch: { fill: null } },
+      { target: "b", patch: { fill: null } },
     ]);
     expect(resetColourUpdates(["a", "b", "c"], styles)).toEqual([
-      { target: "a", patch: { fontSize: 18 } },
-      { target: "b", patch: null },
+      { target: "a", patch: { fill: null, stroke: null, text: null } },
+      { target: "b", patch: { fill: null, stroke: null, text: null } },
     ]);
+    expect(resetColourUpdates(["c"], styles)).toEqual([]);
   });
 });

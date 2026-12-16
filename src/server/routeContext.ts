@@ -144,6 +144,25 @@ export async function objBody(c: Context): Promise<Obj> {
   return b;
 }
 
+/**
+ * The shared checks of an update list (`{<idKey>, patch}` entries applied as one edit, 1 to 1000 of them): a list, only those two
+ * keys, a non-empty id, a patch of the allowed kind, no id twice. The options word the messages.
+ */
+export function updateList(b: Obj, o: { idKey: string; idWhat: string; patchWhat: string; nullPatch: boolean; listedTwice(id: string): string }): { id: string; patch: Obj | null }[] {
+  const list = b.updates;
+  if (!Array.isArray(list) || list.length === 0 || list.length > 1000) throw new HttpError(422, `"updates" must be a list of 1 to 1000 changes: {${o.idKey}, patch}.`);
+  const seen = new Set<string>();
+  return list.map((u, i) => {
+    if (!isObj(u) || Object.keys(u).some((k) => k !== o.idKey && k !== "patch")) throw new HttpError(422, `updates[${i}] must be an object with only "${o.idKey}" and "patch".`);
+    const id = u[o.idKey];
+    if (typeof id !== "string" || id === "") throw new HttpError(422, `updates[${i}].${o.idKey} must be ${o.idWhat}.`);
+    if (!(o.nullPatch && u.patch === null) && !isObj(u.patch)) throw new HttpError(422, `updates[${i}].patch must be ${o.patchWhat}.`);
+    if (seen.has(id)) throw new HttpError(422, o.listedTwice(id));
+    seen.add(id);
+    return { id, patch: u.patch as Obj | null };
+  });
+}
+
 export function needStr(o: Obj, key: string): string {
   if (typeof o[key] !== "string") throw new HttpError(422, `"${key}" is required and must be text.`);
   return o[key] as string;

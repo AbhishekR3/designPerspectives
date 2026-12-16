@@ -230,6 +230,16 @@ test("colours of several boxes: Mixed, one change sets all, one undo restores al
     const s = await styles();
     return s[ids[0]!]?.fill === "#ff0000" && s[ids[1]!]?.fill === "#00ff00" ? true : null;
   });
+  // Focusing the Mixed colour input and tabbing away changes nothing (no request, colours kept).
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() !== "GET" && posts.push(r.url()));
+  await page.getByTestId("multi-style-fill").focus();
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(300);
+  expect(posts).toEqual([]);
+  const kept = await styles();
+  expect(kept[ids[0]!]?.fill).toBe("#ff0000");
+  expect(kept[ids[1]!]?.fill).toBe("#00ff00");
   // Reset clears both.
   await page.getByTestId("multi-style-reset").click();
   await waitUntil(async () => {

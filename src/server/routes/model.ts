@@ -6,7 +6,7 @@ import * as flows from "../../core/flows.js";
 import { isObj, str, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { ModelError } from "../../core/modelEdits.js";
-import { body, HttpError, needStr, objBody, optStr, point, type Ctx } from "../routeContext.js";
+import { body, HttpError, needStr, objBody, optStr, point, updateList, type Ctx } from "../routeContext.js";
 
 export function registerModel(app: Hono, ctx: Ctx): void {
   const { edit, ok } = ctx;
@@ -99,19 +99,9 @@ export function registerModel(app: Hono, ctx: Ctx): void {
    */
   app.post("/api/elements/update", async (c) => {
     const b = await objBody(c);
-    const list = b.updates;
-    if (!Array.isArray(list) || list.length === 0 || list.length > 1000) throw new HttpError(422, '"updates" must be a list of 1 to 1000 changes: {id, patch}.');
-    const seen = new Set<string>();
-    const updates = list.map((u, i) => {
-      if (!isObj(u) || Object.keys(u).some((k) => k !== "id" && k !== "patch")) throw new HttpError(422, `updates[${i}] must be an object with only "id" and "patch".`);
-      if (typeof u.id !== "string" || u.id === "") throw new HttpError(422, `updates[${i}].id must be an element ID.`);
-      if (!isObj(u.patch)) throw new HttpError(422, `updates[${i}].patch must be an object.`);
-      if (seen.has(u.id)) throw new HttpError(422, `The element "${u.id}" is listed twice.`);
-      seen.add(u.id);
-      return { id: u.id, patch: u.patch as Obj };
-    });
+    const updates = updateList(b, { idKey: "id", idWhat: "an element ID", patchWhat: "an object", nullPatch: false, listedTwice: (id) => `The element "${id}" is listed twice.` });
     edit((ws, sc) => {
-      for (const u of updates) ops.updateElement(ws, sc, u.id, u.patch);
+      for (const u of updates) ops.updateElement(ws, sc, u.id, u.patch as Obj);
     });
     return c.json({ ok: true, updated: updates.map((u) => u.id) });
   });

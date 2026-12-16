@@ -161,10 +161,14 @@ export function MultiPanel({
     );
     return updates.length ? mutate(() => api.styles(updates)) : Promise.resolve(true);
   };
-  const resetUpdates = resetColourUpdates(
-    els.map((e) => e.id),
-    state.styles,
-  );
+  const resetColours = () => {
+    const updates = resetColourUpdates(
+      els.map((e) => e.id),
+      state.styles,
+    );
+    return updates.length ? mutate(() => api.styles(updates)) : Promise.resolve(true);
+  };
+  const canReset = els.some((e) => state.styles[e.id]?.fill !== undefined || state.styles[e.id]?.stroke !== undefined || state.styles[e.id]?.text !== undefined);
   const withTech = canEdit && lens.visibleSections.includes("technology") && technologyEditable(els);
   const withSymbol = canEdit && symbolEditable(els);
   return (
@@ -292,7 +296,7 @@ export function MultiPanel({
                 testId={`multi-style-${key}`}
               />
             ))}
-            <button onClick={() => void mutate(() => api.styles(resetUpdates))} disabled={resetUpdates.length === 0} data-testid="multi-style-reset">
+            <button onClick={() => void resetColours()} disabled={!canReset} data-testid="multi-style-reset">
               Reset
             </button>
           </div>
