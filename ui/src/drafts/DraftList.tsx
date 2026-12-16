@@ -399,8 +399,11 @@ export function DraftDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canSubmit = title.trim() !== "" && !busy;
-  // Being saved is not unsaved: the move that follows a Save (the new draft opens) does not ask about this dialog.
-  const confirmLeave = useUnsavedGuard(useChanged([title, description]) && !busy, { scope: "dialog", onDiscard: onClose });
+  // A new draft being created is not unsaved: the move that follows (the new draft opens) does not ask about this
+  // dialog. A rename or description stays unsaved until its save answers.
+  const confirmLeave = useUnsavedGuard(useChanged([title, description]) && !(busy && mode === "new"), { scope: "dialog", onDiscard: onClose });
+  /** The dialog's own close: not while a save is on its way (it closes when the save answers). */
+  const closeAsk = () => (busy ? Promise.resolve(false) : confirmLeave());
   const submit = async () => {
     if (!canSubmit) return;
     flushSync(() => setBusy(true));
@@ -415,7 +418,7 @@ export function DraftDialog({
   };
   const heading = mode === "new" ? "New draft" : mode === "rename" ? "Rename draft" : "Edit description";
   return (
-    <Modal title={heading} onClose={onClose} guard={confirmLeave} testId={mode === "new" ? "new-draft-dialog" : "edit-draft-dialog"}>
+    <Modal title={heading} onClose={onClose} guard={closeAsk} testId={mode === "new" ? "new-draft-dialog" : "edit-draft-dialog"}>
       <form
         className="draft-form"
         onSubmit={(e) => {
@@ -460,7 +463,7 @@ export function DraftDialog({
           </div>
         )}
         <div className="modal-actions">
-          <button type="button" onClick={async () => (await confirmLeave()) && onClose()}>
+          <button type="button" onClick={async () => (await closeAsk()) && onClose()} disabled={busy}>
             Cancel
           </button>
           <button type="submit" className="primary" disabled={!canSubmit} aria-busy={busy} data-testid={mode === "new" ? "draft-create" : "draft-save"}>

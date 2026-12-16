@@ -18,10 +18,12 @@ import { confirmDialog } from "./dialogs";
  * - `page:<name>`: a page over the diagram or a page of the server (`page:decisions`, `page:import`,
  *   `page:credentials`); left when the page closes or shows something else (on the Decisions page: another decision,
  *   or a new one started), and `page:decisions` also when the version changes.
+ * - `version`: what belongs to the model version on screen whatever is selected (the notes to BMO in an import
+ *   draft's review); left by another version.
  * - `dialog`: a modal dialog; left by its own close, by every browser move, and by an in-app move to another diagram,
  *   version or page (a click that reaches past the dialog).
  */
-export type GuardScope = "selection" | "dialog" | `page:${string}`;
+export type GuardScope = "selection" | "version" | "dialog" | `page:${string}`;
 /** The scopes a move leaves; `"*"`: everything on screen (another project or page of the server). */
 export type Leaves = readonly (GuardScope | "*")[];
 
@@ -45,25 +47,27 @@ const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (le
 
 /**
  * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
- * (`decisions/0003` when the Decisions page shows one), the testing mode and the selected object (its key, or null).
+ * (`decisions/0003` when the Decisions page shows one) and the selected object (its key, or null).
  */
 export interface Place {
   hub: string | null;
   project: string | null;
-  /** `model|compare`. */
+  /** `versionKey(model, compare)`. */
   version: string;
   key: string | null;
   page: string | null;
-  testing: boolean;
   selection: string | null;
 }
+
+/** A model version (and the version it is compared with) as one comparable string. */
+export const versionKey = (model: string, compare: string | null): string => `${model}|${compare ?? ""}`;
 
 /** The place an address shows; the selection is not in an address, so it is given. */
 export function placeOf(href: string, selection: string | null = null): Place {
   const hash = new URL(href).hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
   const bare = /^#\/(decisions(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
-  if (!m && !bare && hash.length > 1) return { hub: hash.split("?")[0], project: null, version: "", key: null, page: null, testing: false, selection: null };
+  if (!m && !bare && hash.length > 1) return { hub: hash.split("?")[0], project: null, version: "", key: null, page: null, selection: null };
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
   let key = m?.[1] ?? null;
   try {
@@ -71,7 +75,7 @@ export function placeOf(href: string, selection: string | null = null): Place {
   } catch {
     // A hash someone typed can hold a broken escape: taken as written.
   }
-  return { hub: null, project: q.get("pr"), version: `${q.get("m") || "main"}|${q.get("c") ?? ""}`, key, page: q.get("p") || bare?.[1] || null, testing: q.get("t") === "1", selection };
+  return { hub: null, project: q.get("pr"), version: versionKey(q.get("m") || "main", q.get("c")), key, page: q.get("p") || bare?.[1] || null, selection };
 }
 
 /** The scope of a page over the diagram (`decisions/0003` is the decisions page), or null for none. */
@@ -84,6 +88,7 @@ export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): L
   const otherVersion = from.version !== to.version;
   const otherDiagram = from.key !== to.key;
   if (otherVersion || otherDiagram || from.selection !== to.selection) out.push("selection");
+  if (otherVersion) out.push("version");
   const page = pageScope(from.page);
   if (page && (from.page !== to.page || (otherVersion && page === "page:decisions"))) out.push(page);
   if (by === "browser" || otherVersion || otherDiagram || from.page !== to.page) out.push("dialog");
@@ -163,11 +168,13 @@ const newEpoch = () => `${Date.now().toString(36)}${Math.random().toString(36).s
  * changes never reach the app; then:
  * - Distance known (both entries in one numbering): the move is undone with `history.go(-delta)`, the person is asked
  *   with the address back on what the screen shows, and on Discard it is done again with `history.go(delta)`.
- * - Distance not known: it is not undone. The person is asked with the new address showing; on Discard the app is
- *   told of the move (the `popstate` and `hashchange` it did not see), on Cancel the address of what the screen shows
- *   is pushed as a new entry. No other entry is ever rewritten.
- * While a question is open a further Back or Forward is taken back (distance known) or held: after the answer the
- * address of what the screen then shows is pushed as a new entry. Install once.
+ * - Distance not known: it is not undone. The person is asked with the new address showing.
+ * While a question is open a further Back or Forward is taken back when its distance is known, else held. After a
+ * question whose move was not undone (distance not known, or held moves), the gate settles on the entry the browser is
+ * really on: on Discard that entry is tagged in place (its URL and state kept) and the app is told of the move (the
+ * `popstate` and `hashchange` it did not see); on Cancel, unless the browser is back on what the screen shows, the
+ * address of what the screen shows is pushed as a new entry. The gate only ever adds its tag to an entry's state,
+ * and pushes only on that Cancel. Install once.
  */
 export function installNavigationGate(): void {
   const h = window.history;
@@ -207,10 +214,10 @@ export function installNavigationGate(): void {
   let back: { done(): void } | null = null;
   /** A question from this gate is open, or a move is being taken back. */
   let held = false;
-  /** A further move while the question was open that could not be taken back: the address is put right after the answer. */
+  /** A further move while the question was open that could not be taken back: the gate settles after the answer. */
   let disturbed = false;
-  /** Hash changes not to pass on (`old new`): those of stopped moves and of their undoing. */
-  const swallow: string[] = [];
+  /** The open question is about a move that was not undone (the browser is not where the gate counts from). */
+  let unknownOpen = false;
   /** A synthetic event the gate sends the app itself (a move it let through after the question). */
   let telling = false;
 
@@ -240,16 +247,30 @@ export function installNavigationGate(): void {
       telling = false;
     }
   };
-  /**
-   * The person answered: the gate opens at once. The hash changes of the stop and of its undoing fired long before
-   * (each follows its `popstate` as a task, and the question waited for the undoing), so none is left to swallow.
-   */
+  /** The person answered: the gate opens at once. True when the browser moved on meanwhile (held moves). */
   const answered = () => {
     held = false;
-    swallow.length = 0;
     const was = disturbed;
     disturbed = false;
     return was;
+  };
+  /**
+   * After a question whose move was not undone: settle on the entry the browser is really on. Discard: tag it in place
+   * (or take its tag) and tell the app; Cancel: the screen's address again (pushed, unless the browser is back on it).
+   */
+  const settle = (ok: boolean, fromUrl: string, fromState: unknown) => {
+    const nowUrl = window.location.href;
+    const nowTag = tagOf(h.state);
+    if (!ok && nowUrl !== fromUrl) return pushFresh(fromState, fromUrl);
+    if (nowTag) [epoch, current] = [nowTag.dpEpoch, nowTag.dpIdx];
+    else {
+      epoch = newEpoch();
+      current = 0;
+      replace(withTag(h.state, { dpEpoch: epoch, dpIdx: 0 }), "");
+    }
+    here = nowUrl;
+    hereState = h.state;
+    if (nowUrl !== fromUrl) tell(fromUrl, nowUrl, h.state);
   };
 
   window.addEventListener(
@@ -291,27 +312,23 @@ export function installNavigationGate(): void {
       const left = leaves(from, { ...target, selection: same ? from.selection : null }, "browser");
       if (!held && (to === current || dirtyIn(left).length === 0)) return arrive();
       e.stopImmediatePropagation();
-      if (there !== here) swallow.push(`${here} ${there}`, `${there} ${here}`);
       if (held) {
-        // A further move while the question is open: taken back when its distance is known, else held until the answer.
-        if (to !== null && to !== current) void goBackTo(to);
-        else if (to === null) disturbed = true;
+        // A further move while the question is open: taken back when its distance is known and the browser is where
+        // the gate counts from; else held, and the gate settles after the answer.
+        if (to !== null && to !== current && !disturbed && !unknownOpen) void goBackTo(to);
+        else if (to !== current || unknownOpen) disturbed = true;
         return;
       }
       held = true;
       const fromUrl = here;
       const fromState = hereState;
-      const state = h.state as unknown;
       if (to === null) {
         // The browser stays on the new entry while the person is asked.
+        unknownOpen = true;
         void confirmLeaving(left).then((ok) => {
+          unknownOpen = false;
           answered();
-          if (!ok) return pushFresh(fromState, fromUrl);
-          if (tag) [epoch, current] = [tag.dpEpoch, tag.dpIdx];
-          else pushFresh(state, there);
-          here = there;
-          hereState = h.state;
-          tell(fromUrl, there, h.state);
+          settle(ok, fromUrl, fromState);
         });
         return;
       }
@@ -319,26 +336,18 @@ export function installNavigationGate(): void {
       void goBackTo(to)
         .then(() => confirmLeaving(left))
         .then((ok) => {
-          if (!answered()) {
-            if (ok) h.go(delta);
-            return;
-          }
-          // The browser moved again meanwhile to an entry whose place is not known: put the address right.
-          if (!ok) return pushFresh(fromState, fromUrl);
-          pushFresh(state, there);
-          tell(fromUrl, there, h.state);
+          if (answered()) return settle(ok, fromUrl, fromState);
+          if (ok) h.go(delta);
         });
     },
     true,
   );
+  // While a question is open, no hash change reaches the app: those of the stopped move, of its undoing and of any
+  // held move (each follows its `popstate` as a task, and the question waits for the undoing).
   window.addEventListener(
     "hashchange",
     (e) => {
-      if (telling) return;
-      const i = swallow.indexOf(`${e.oldURL} ${e.newURL}`);
-      if (i < 0) return;
-      swallow.splice(i, 1);
-      e.stopImmediatePropagation();
+      if (!telling && held) e.stopImmediatePropagation();
     },
     true,
   );

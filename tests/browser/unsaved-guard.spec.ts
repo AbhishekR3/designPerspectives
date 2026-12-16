@@ -5,6 +5,14 @@ import { api, clickEmptyCanvas, expect, node, openDiagram, test, waitUntil, type
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
+/** A small import file over the demo model: one new container. */
+const IMPORT = {
+  schemaVersion: 1,
+  level: "c2",
+  source: { kind: "hand" },
+  objects: [{ id: "audit-log", type: "container", name: "Audit Log", parent: "internet-banking-system", technologies: ["Postgres"] }],
+  relationships: [],
+};
 const hash = (page: Page) => page.evaluate(() => window.location.hash);
 /** Whether a reload or closing the tab would be warned about now. */
 const warnsOnUnload = (page: Page) =>
@@ -408,5 +416,151 @@ test.describe("unsaved-work guard", () => {
     await expect(page.getByTestId("decision-record")).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByTestId("decisions-page")).toBeVisible();
+  });
+
+  test("without the Navigation API, Discard after Back to an untagged entry keeps the history: Forward still works", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
+    await page.reload();
+    await openDiagram(page, "landscape");
+    const landscape = await hash(page);
+    await page.getByTestId("new-tag-group").click();
+    await page.getByTestId("tg-name").fill("Team");
+    // A typed address refused with Cancel: its entry stays behind, untagged, and the screen's address is pushed after it.
+    await page.evaluate(() => (window.location.hash = "#/d/context-internet-banking-system"));
+    await page.getByTestId("dialog-cancel").click();
+    await expect.poll(() => hash(page)).toBe(landscape);
+    await page.goBack();
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("crumb-context-internet-banking-system")).toBeVisible();
+    await expect(page.getByTestId("tg-name")).toHaveCount(0);
+    await page.goForward();
+    await expect.poll(() => hash(page)).toBe(landscape);
+    await expect(page.getByTestId("crumb-context-internet-banking-system")).toHaveCount(0);
+  });
+
+  test("a note being edited when its diagram leaves the model (undo): the diagram is shown as gone, nothing is sent for it", async ({ page, server }) => {
+    await page.getByTestId("breadcrumb").waitFor();
+    await fetch(`${server.url}api/elements`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "softwareSystem", name: "Ledger" }) });
+    const id = ((await api(server, "/state")).elements as { id: string; name: string }[]).find((e) => e.name === "Ledger")!.id;
+    const key = `context-${id}`;
+    await openDiagram(page, key);
+    // A note on the diagram itself: its discussion stays in the panel while the diagram is shown.
+    const canvas = (await page.getByTestId("canvas").boundingBox())!;
+    await page.mouse.click(canvas.x + canvas.width - 30, canvas.y + canvas.height / 2, { button: "right" });
+    await page.getByTestId("ctx-comment").click();
+    await page.getByTestId("new-comment-text").fill("Who owns this?");
+    const name = page.getByTestId("new-comment-name");
+    if (await name.count()) await name.fill("Sam");
+    await page.getByTestId("new-comment-submit").click();
+    const text = await editNote(page.locator("[data-testid^=thread-]").first());
+    await text.fill("Who owns this ledger?");
+    const sent: string[] = [];
+    page.on("request", (r) => r.method() !== "GET" && r.url().includes(key) && sent.push(r.url()));
+    // Undo back to before the system was added (opening its diagram may have saved a layout after it).
+    for (let i = 0; i < 5 && ((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === id); i++)
+      await fetch(`${server.url}api/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    expect(((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === id)).toBe(false);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.getByTestId("diagram-gone")).toBeVisible();
+    await expect(text).toHaveValue("Who owns this ledger?");
+    await expect(page.getByTestId("canvas")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(sent).toEqual([]);
+    // Moving on asks about the note.
+    await page.getByTestId("diagram-gone-landscape").click();
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+  });
+
+  test("a rename of a new box with a note being edited does not ask: the note and the selection are kept", async ({ page, server }) => {
+    await openDiagram(page, "landscape");
+    const before = new Set(((await api(server, "/state")).elements as { id: string }[]).map((e) => e.id));
+    await page.getByTestId("add-softwareSystem").click();
+    // A first name that is refused (taken): the box keeps its first ID, so its next rename gives it a readable one.
+    await page.getByTestId("inline-name").fill("Internet Banking System");
+    await page.getByTestId("inline-name").press("Enter");
+    await expect(page.getByTestId("error")).toBeVisible();
+    const made = await waitUntil(async () => ((await api(server, "/state")).elements as { id: string }[]).find((e) => !before.has(e.id)));
+    await node(page, made.id).click({ button: "right" });
+    await page.getByTestId("ctx-comment").click();
+    await page.getByTestId("new-comment-text").fill("Who owns this?");
+    const name = page.getByTestId("new-comment-name");
+    if (await name.count()) await name.fill("Sam");
+    await page.getByTestId("new-comment-submit").click();
+    const text = await editNote(page.locator("[data-testid^=thread-]").first());
+    await text.fill("Who owns the loans?");
+    const field = page.getByTestId("field-name");
+    await field.fill("Loans");
+    await field.press("Enter");
+    // Notes stay with an ID: while one is being edited the box keeps its ID (no readable one), so nothing is lost.
+    await expect(node(page, made.id)).toContainText("Loans");
+    await expect(field).toHaveValue("Loans");
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(text).toHaveValue("Who owns the loans?");
+  });
+
+  test("deleting a box whose note is being edited asks first; Cancel deletes nothing", async ({ page, server }) => {
+    const text = await editNote(await writeNote(page));
+    await text.fill("Is this behind the load balancer?");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(node(page, API)).toBeVisible();
+    await expect(text).toHaveValue("Is this behind the load balancer?");
+    expect(((await api(server, "/state")).elements as { id: string }[]).some((e) => e.id === API)).toBe(true);
+  });
+
+  test("a right-click on another box asks about a note being edited; Cancel opens no menu", async ({ page }) => {
+    const text = await editNote(await writeNote(page));
+    await text.fill("Is this behind the load balancer?");
+    await node(page, "web-application").click({ button: "right" });
+    await expect(page.getByTestId("dialog")).toContainText("This note has changes that are not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("context-menu")).toHaveCount(0);
+    await expect(text).toHaveValue("Is this behind the load balancer?");
+    await expect(page.getByTestId("field-name")).toHaveValue("API Application");
+  });
+
+  test("a note to BMO in an import draft belongs to the draft: another selection does not ask and the text stays", async ({ page, server }) => {
+    const r = await fetch(`${server.url}api/import/file`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: JSON.stringify(IMPORT) }) });
+    const { draftId } = (await r.json()) as { draftId: string };
+    await page.goto(`${server.url}#/d/${KEY}?m=draft%3A${draftId}&c=base`);
+    await expect(page.getByTestId("import-review")).toBeVisible();
+    const box = page.getByTestId("review-draft-feedback");
+    await box.fill("Keep the names short.");
+    await node(page, API).click();
+    await node(page, "web-application").click();
+    await clickEmptyCanvas(page);
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(box).toHaveValue("Keep the names short.");
+  });
+
+  test("a rename of a draft stays unsaved while its save is on its way, and the dialog does not close until it answers", async ({ page, server }) => {
+    const id = await newDraft(server, "Plan");
+    await page.reload();
+    await page.getByTestId(`draft-menu-${id}`).click();
+    await page.getByTestId("draft-rename").click();
+    await page.getByTestId("draft-title").fill("Plan B");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(`**/api/drafts/${id}`, async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      await held;
+      await route.continue();
+    });
+    await page.getByTestId("draft-save").click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("edit-draft-dialog")).toBeVisible();
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    expect(await warnsOnUnload(page)).toBe(true);
+    release();
+    await expect(page.getByTestId("edit-draft-dialog")).toHaveCount(0);
   });
 });

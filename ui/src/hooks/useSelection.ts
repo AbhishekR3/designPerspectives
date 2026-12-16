@@ -15,10 +15,13 @@ export function useSelection() {
   const fresh = useRef(new Set<string>());
   const clearRename = useCallback(() => setRenameId(null), []);
 
-  const select = (s: Selection) => {
-    setFocusName(false);
-    setSelection(s);
-  };
+  const select = useCallback(
+    (s: Selection) => {
+      setFocusName(false);
+      setSelection(s);
+    },
+    [setFocusName],
+  );
 
   /** Select a new object and let the user type its name straight on the canvas. */
   function startRename(id: string) {

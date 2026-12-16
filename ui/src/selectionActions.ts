@@ -23,13 +23,19 @@ export function useElementActions(p: {
   pasteFrom(id: string, at?: Pt): Promise<void>;
   open(k: string): void;
   setSelection: Dispatch<SetStateAction<Selection>>;
+  /** Asked before a delete: the selected object's panel goes with it (the navigation gate); false deletes nothing. */
+  confirmLeaveSelection(): Promise<boolean>;
+  /** The selected object's panel has unsaved work (a note being edited): a rename then keeps the ID, as notes stay with an ID. */
+  selectionBusy(): boolean;
   setRenameId: Dispatch<SetStateAction<string | null>>;
   fresh: RefObject<Set<string>>;
 }) {
-  const { state, mutate, pasteFrom, open, setSelection, setRenameId, fresh } = p;
+  const { state, mutate, pasteFrom, open, setSelection, confirmLeaveSelection, selectionBusy, setRenameId, fresh } = p;
+  /** Unsaved work in the selected object's panel first, then the delete's own question. */
+  const askDelete = (question: () => Promise<boolean>) => confirmLeaveSelection().then((ok) => ok && question());
   const deleteRelationship = useCallback(
     (relId: string) => {
-      void confirmDeleteRelationship().then((yes) => yes && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
+      void askDelete(confirmDeleteRelationship).then((yes) => yes && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [mutate],
@@ -41,7 +47,7 @@ export function useElementActions(p: {
    */
   const renameElement = useCallback(
     async (id: string, name: string): Promise<boolean> => {
-      const reslug = fresh.current.has(id);
+      const reslug = fresh.current.has(id) && !selectionBusy();
       let newId = id;
       const ok = await mutate(async () => {
         newId = (await api.updateElement(id, reslug ? { name, reslug: true } : { name })).id ?? id;
@@ -64,12 +70,14 @@ export function useElementActions(p: {
       const els = ids.map((id) => state?.elements.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
       if (els.length === 0) return;
       const inside = els.some((e) => e.childCount > 0);
-      void confirmDialog({
-        title: els.length === 1 ? `Delete "${els[0].name}"?` : `Delete ${els.length} objects?`,
-        message: inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too.",
-        confirmLabel: "Delete",
-        danger: true,
-      }).then((yes) => yes && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
+      void askDelete(() =>
+        confirmDialog({
+          title: els.length === 1 ? `Delete "${els[0].name}"?` : `Delete ${els.length} objects?`,
+          message: inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too.",
+          confirmLabel: "Delete",
+          danger: true,
+        }),
+      ).then((yes) => yes && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [state, mutate],
@@ -86,7 +94,7 @@ export function useElementActions(p: {
             duplicate: (id) => void pasteFrom(id),
             remove: (id) => {
               const el = state?.elements.find((x) => x.id === id);
-              if (el) void confirmDeleteElement(el, { connections: true }).then((yes) => yes && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
+              if (el) void askDelete(() => confirmDeleteElement(el, { connections: true })).then((yes) => yes && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
             },
             removeMany: deleteMany,
             open: (k) => open(k),
