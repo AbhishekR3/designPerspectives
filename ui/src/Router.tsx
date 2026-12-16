@@ -55,6 +55,8 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
     const on = () => setHash(window.location.hash);
     window.addEventListener("hashchange", on);
     window.addEventListener("popstate", on);
+    // The address may have changed between the first render and this effect.
+    on();
     return () => {
       window.removeEventListener("hashchange", on);
       window.removeEventListener("popstate", on);

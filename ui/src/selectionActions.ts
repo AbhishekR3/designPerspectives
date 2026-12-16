@@ -23,13 +23,19 @@ export function useElementActions(p: {
   pasteFrom(id: string, at?: Pt): Promise<void>;
   open(k: string): void;
   setSelection: Dispatch<SetStateAction<Selection>>;
+  /** Asked before a delete: the selected object's panel goes with it (the navigation gate); false deletes nothing. */
+  confirmLeaveSelection(): Promise<boolean>;
+  /** The selected object's panel has unsaved work (a note being edited): a rename then keeps the ID, as notes stay with an ID. */
+  selectionBusy(): boolean;
   setRenameId: Dispatch<SetStateAction<string | null>>;
   fresh: RefObject<Set<string>>;
 }) {
-  const { state, mutate, pasteFrom, open, setSelection, setRenameId, fresh } = p;
+  const { state, mutate, pasteFrom, open, setSelection, confirmLeaveSelection, selectionBusy, setRenameId, fresh } = p;
+  /** The delete's own question first; only after a yes, the unsaved work in the selected object's panel (it goes with it). A Cancel at either deletes and discards nothing. */
+  const askDelete = (question: () => Promise<boolean>) => question().then((yes) => yes && confirmLeaveSelection());
   const deleteRelationship = useCallback(
     (relId: string) => {
-      void confirmDeleteRelationship().then((yes) => yes && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
+      void askDelete(confirmDeleteRelationship).then((go) => go && mutate(() => api.deleteRelationship(relId)).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [mutate],
@@ -41,13 +47,14 @@ export function useElementActions(p: {
    */
   const renameElement = useCallback(
     async (id: string, name: string): Promise<boolean> => {
-      const reslug = fresh.current.has(id);
+      const reslug = fresh.current.has(id) && !selectionBusy();
       let newId = id;
       const ok = await mutate(async () => {
         newId = (await api.updateElement(id, reslug ? { name, reslug: true } : { name })).id ?? id;
       });
       if (!ok) return false;
-      fresh.current.delete(id);
+      // A rename that kept the ID (a note was being edited) leaves the box fresh: a later rename can still make the ID readable.
+      if (reslug) fresh.current.delete(id);
       if (newId !== id) {
         setSelection((cur) => (cur?.type === "node" && cur.id === id ? { type: "node", id: newId } : cur?.type === "nodes" ? { type: "nodes", ids: cur.ids.map((x) => (x === id ? newId : x)) } : cur));
         setRenameId((cur) => (cur === id ? newId : cur));
@@ -64,12 +71,14 @@ export function useElementActions(p: {
       const els = ids.map((id) => state?.elements.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
       if (els.length === 0) return;
       const inside = els.some((e) => e.childCount > 0);
-      void confirmDialog({
-        title: els.length === 1 ? `Delete "${els[0].name}"?` : `Delete ${els.length} objects?`,
-        message: inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too.",
-        confirmLabel: "Delete",
-        danger: true,
-      }).then((yes) => yes && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
+      void askDelete(() =>
+        confirmDialog({
+          title: els.length === 1 ? `Delete "${els[0].name}"?` : `Delete ${els.length} objects?`,
+          message: inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too.",
+          confirmLabel: "Delete",
+          danger: true,
+        }),
+      ).then((go) => go && mutate(() => api.deleteElements(els.map((e) => e.id))).then((ok) => ok && setSelection(null)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable (a state setter or ref), so it is safe to leave out of the dependencies
     [state, mutate],
@@ -86,7 +95,7 @@ export function useElementActions(p: {
             duplicate: (id) => void pasteFrom(id),
             remove: (id) => {
               const el = state?.elements.find((x) => x.id === id);
-              if (el) void confirmDeleteElement(el, { connections: true }).then((yes) => yes && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
+              if (el) void askDelete(() => confirmDeleteElement(el, { connections: true })).then((go) => go && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)));
             },
             removeMany: deleteMany,
             open: (k) => open(k),
@@ -253,12 +262,21 @@ export function diagramActions(c: {
 }
 
 /** Starting, editing and discarding a draft (a planned change, edited on a copy of the model). */
-export function draftActions(c: { state: AppState; draftId: string | null; switchVersion(model: string, compare: string | null): Promise<void>; refresh(): Promise<unknown> }) {
-  const { state, draftId, switchVersion, refresh } = c;
-  /** Create a draft and open it with its changes shown. Throws when the server refuses (the dialog shows why). */
-  const createDraft = async (title: string, description: string) => {
+export function draftActions(c: {
+  state: AppState;
+  draftId: string | null;
+  switchVersion(model: string, compare: string | null): Promise<void>;
+  refresh(): Promise<unknown>;
+  /** Asked before an action whose end is another version shown (the navigation gate): false does nothing. */
+  confirmSwitch(model: string, compare: string | null): Promise<boolean>;
+}) {
+  const { state, draftId, switchVersion, refresh, confirmSwitch } = c;
+  /** Create a draft and open it with its changes shown. Throws when the server refuses (the dialog shows why); false when the person kept unsaved work. */
+  const createDraft = async (title: string, description: string): Promise<boolean> => {
+    if (!(await confirmSwitch("draft:new", "base"))) return false;
     const { id } = await api.createDraft({ title, ...(description ? { description } : {}) });
     await switchVersion(`draft:${id}`, "base");
+    return true;
   };
   /** Change a draft's title or description. Throws when the server refuses. */
   const updateDraft = async (id: string, patch: { title?: string; description?: string }) => {
@@ -276,6 +294,7 @@ export function draftActions(c: { state: AppState; draftId: string | null; switc
       danger: true,
     });
     if (!yes) return;
+    if (id === draftId && !(await confirmSwitch("main", null))) return;
     await run(
       async () => {
         await api.deleteDraft(id);

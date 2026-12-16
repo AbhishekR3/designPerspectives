@@ -1,8 +1,9 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { objectName } from "./DecisionsPage";
 import {
   DECISION_KIND_INFO,
@@ -32,22 +33,16 @@ interface Props {
   all: Decision[];
   onCancel(): void;
   onSave(body: Partial<Decision>): Promise<boolean>;
-  /** Told whenever the form starts or stops differing from the stored decision (the page asks before dropping changes). */
-  onDirty?(dirty: boolean): void;
+  /** The changes were discarded to move elsewhere in the app: close the editor. */
+  onDiscard(): void;
 }
 
-export function DecisionEditor({ d, state, all, onCancel, onSave, onDirty }: Props) {
+export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: Props) {
   const [f, setF] = useState<Decision>(() => structuredClone(d));
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
   const [busy, setBusy] = useState(false);
-  const [first] = useState(() => JSON.stringify([f, conds]));
-  const dirty = JSON.stringify([f, conds]) !== first;
-  useEffect(() => {
-    onDirty?.(dirty);
-    return () => onDirty?.(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `dirty` is reported
-  }, [dirty]);
+  const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
     set(
@@ -111,7 +106,7 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDirty }: Pro
         <span className="dec-num">{d.id}</span>
         <span className="muted">Editing</span>
         <span className="grow" />
-        <button type="button" className="ghost" onClick={onCancel} data-testid="decision-cancel">
+        <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onCancel()} data-testid="decision-cancel">
           Cancel
         </button>
         <button type="submit" className="primary" disabled={busy || !f.title.trim()} data-testid="decision-save">

@@ -9,7 +9,6 @@ import { automaticLabel } from "../canvas/lineShapes";
 import { type EdgeLayout, type Relationship } from "../types";
 import type { Common } from "./panelProps";
 import { ExampleFields, NotesEditor, SensitiveEditor } from "./listEditors";
-import { confirmDeleteRelationship } from "../common/dialogs";
 import { PipelineData } from "../inspect/SamplePayload";
 
 export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
@@ -262,12 +261,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       {lineControls}
       {!state.readOnly && (
         <div className="panel-actions">
-          <button
-            className="danger"
-            onClick={() => {
-              void confirmDeleteRelationship().then((yes) => yes && mutate(() => api.deleteRelationship(r.id)).then((ok) => ok && p.onSelect(null)));
-            }}
-          >
+          <button className="danger" onClick={() => p.onDeleteRelationship(r.id)}>
             Delete
           </button>
         </div>

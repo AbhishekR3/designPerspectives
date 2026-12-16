@@ -4,9 +4,10 @@
  * edits the draft's decisions.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
+import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
@@ -26,7 +27,8 @@ interface Props {
   state: AppState;
   /** The selected decision's ID (from the URL), or null. */
   selected: string | null;
-  onSelect(id: string | null): void;
+  /** Show another decision (or the list); resolves whether the move went ahead. `app`: the page moves on its own (no question). */
+  onSelect(id: string | null, opts?: { app?: boolean }): Promise<boolean>;
   onClose(): void;
   /** Show an element or relationship on its diagram (closes the page). */
   onReveal(id: string): void;
@@ -45,21 +47,8 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   const setEditing = (on: boolean) => setEditingId(on ? selected : null);
   const [creating, setCreating] = useState(false);
   const canEdit = !state.readOnly;
-  // The editor has changes that are not saved: leaving it (another decision, the diagram, Cancel) asks first.
-  const dirty = useRef(false);
-  const leaving = async (then: () => void) => {
-    if (editing && dirty.current && !(await confirmDialog({ title: "Discard your changes?", message: "This decision has changes that are not saved.", confirmLabel: "Discard", danger: true }))) return;
-    dirty.current = false;
-    then();
-  };
-  // Closing the tab or reloading with unsaved changes: the browser asks.
-  useEffect(() => {
-    const on = (e: BeforeUnloadEvent) => {
-      if (dirty.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", on);
-    return () => window.removeEventListener("beforeunload", on);
-  }, []);
+  // The editor is in this page's scope (`page:decisions`): another decision, a new one, the diagram or another version
+  // leaves it and asks through the navigation gate; its own Cancel asks itself.
 
   // The full records; reloaded whenever the model (or its version) changes.
   useEffect(() => {
@@ -106,7 +95,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   return (
     <div className="page" data-testid="decisions-page">
       <header className="page-head">
-        <button className="ghost" onClick={() => void leaving(onClose)} title="Back to the diagram" data-testid="decisions-close">
+        <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="decisions-close">
           <Icon name="back" size={14} /> Diagram
         </button>
         <h1>
@@ -115,7 +104,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
         <span className="grow" />
         {canEdit && (
-          <button className="primary" onClick={() => setCreating(true)} data-testid="decision-new">
+          <button className="primary" onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
             <Icon name="plus" size={14} /> New decision
           </button>
         )}
@@ -158,7 +147,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
             <ul className="dec-items">
               {shown.map((d) => (
                 <li key={d.file}>
-                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => d.id !== selected && void leaving(() => onSelect(d.id))} data-testid={`decision-${d.id}`}>
+                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => d.id !== selected && void onSelect(d.id)} data-testid={`decision-${d.id}`}>
                     <span className="dec-item-top">
                       <span className="dec-num">{d.id}</span>
                       <StatusBadge status={d.status} />
@@ -197,8 +186,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
                 });
                 if (ok && id) {
                   setCreating(false);
-                  setEditingId(id);
-                  onSelect(id);
+                  if (await onSelect(id)) setEditingId(id);
                 }
               }}
             />
@@ -232,7 +220,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
                 });
                 if (yes && (await mutate(() => api.deleteDecision(current.id)))) {
                   notify.success(`Deleted decision ${current.id}.`);
-                  onSelect(null);
+                  void onSelect(null, { app: true });
                 }
               }}
             />
@@ -243,9 +231,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
               d={current}
               state={state}
               all={all ?? []}
-              onCancel={() => void leaving(() => setEditing(false))}
+              onCancel={() => setEditingId(null)}
               onSave={(body) => save(current.id, body)}
-              onDirty={(v) => (dirty.current = v)}
+              onDiscard={() => setEditingId(null)}
             />
           )}
         </section>

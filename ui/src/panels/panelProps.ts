@@ -13,6 +13,9 @@ export interface Common {
   onMove(id: string): void;
   /** Add a copy of the element and show it selected (as Ctrl/Cmd+D does). */
   onDuplicate(id: string): void;
+  /** Delete an element or a relationship: asked first, as the Delete key does. */
+  onDeleteElement(id: string): void;
+  onDeleteRelationship(id: string): void;
   onOpen(key: string): void;
   onReveal(elementId: string): void;
   onOpenFile(path: string): void;

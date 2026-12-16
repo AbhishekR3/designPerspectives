@@ -14,6 +14,10 @@ import "./styles/home.css";
 import { AuthGate } from "./pages/SignIn";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { Tooltip } from "./common/Tooltip";
+import { installNavigationGate } from "./common/unsavedRegistry";
+
+// Before the app renders, so its popstate listener runs before the Router's and the hooks' (CAN-11).
+installNavigationGate();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -48,6 +48,11 @@ export interface MenuState {
   keyboard?: boolean;
 }
 
+/** What a right-click on a box or line selects: a box that is one of several selected keeps them all (the menu then acts on all of them). */
+export function menuSelection(cur: Selection, target: Exclude<ContextTarget, { type: "pane" }>): Selection {
+  return cur?.type === "nodes" && target.type === "node" && cur.ids.includes(target.id) ? cur : target;
+}
+
 export function useContextMenu(p: { setFocusName: (on: boolean) => void; setSelection: Dispatch<SetStateAction<Selection>>; setExportOpen: Dispatch<SetStateAction<boolean>> }) {
   const { setFocusName, setSelection, setExportOpen } = p;
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -58,7 +63,7 @@ export function useContextMenu(p: { setFocusName: (on: boolean) => void; setSele
     if (target.type !== "pane") {
       setFocusName(false);
       // A box that is one of several selected keeps the selection: the menu then acts on all of them.
-      setSelection((cur) => (cur?.type === "nodes" && target.type === "node" && cur.ids.includes(target.id) ? cur : target));
+      setSelection((cur) => menuSelection(cur, target));
     }
     setExportOpen(false);
     setMenu({ x: at.x, y: at.y, target, seq: ++menuSeq.current, keyboard });

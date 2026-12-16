@@ -194,18 +194,37 @@ export function useModalBehavior(onClose: () => void) {
 }
 
 /** A modal dialog: labelled for screen readers; see useModalBehavior for how it takes and gives back focus. */
-export function Modal({ title, onClose, children, wide = false, testId }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean; testId?: string }) {
+export function Modal({
+  title,
+  onClose,
+  guard,
+  children,
+  wide = false,
+  testId,
+}: {
+  title: string;
+  onClose(): void;
+  /** Asked before the backdrop, × or Escape closes the dialog (`useUnsavedGuard`'s `confirmLeave`); false keeps it open. */
+  guard?(): Promise<boolean>;
+  children: React.ReactNode;
+  wide?: boolean;
+  testId?: string;
+}) {
   const titleId = useId();
-  const box = useModalBehavior(onClose);
+  const close = () => {
+    if (!guard) return onClose();
+    void guard().then((ok) => ok && onClose());
+  };
+  const box = useModalBehavior(close);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} data-testid={testId}>
         <div className="modal-head">
           <h2 id={titleId} data-testid={testId ? `${testId}-title` : undefined}>
             {title}
           </h2>
-          <button className="icon" onClick={onClose} aria-label="Close" title="Close">
+          <button className="icon" onClick={close} aria-label="Close" title="Close">
             ×
           </button>
         </div>

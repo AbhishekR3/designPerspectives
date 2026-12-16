@@ -4,10 +4,11 @@
  * says about itself). Shown in the changes panel while an import draft is open; read-only when the draft is not yours.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
@@ -254,6 +255,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
               </div>
               <FeedbackBox
                 key={key}
+                keep={`${draftId}|item|${key}`}
                 label="Tell BMO"
                 placeholder="What should BMO know about this item?"
                 initial={item.feedback ?? ""}
@@ -277,6 +279,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
 
       {canEdit && (
         <FeedbackBox
+          keep={`${draftId}|draft`}
           label="Tell BMO about the whole draft"
           placeholder="Anything BMO should change in the next version of this import."
           initial={review.draftFeedback ?? ""}
@@ -321,13 +324,43 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
   );
 }
 
-/** A text box with a Save button: feedback for BMO, kept as written. */
-function FeedbackBox({ label, placeholder, initial, testId, onSave }: { label: string; placeholder: string; initial: string; testId: string; onSave(text: string): Promise<boolean> }) {
-  const [text, setText] = useState(initial);
+/**
+ * Unsaved notes to BMO, by draft and item: the review is drawn in the diagram's panel or above an object's details, so
+ * it is mounted anew when the selection comes or goes (or another item is shown), and its typed text must survive that.
+ */
+const unsavedNotes = new Map<string, string>();
+
+/** A text box with a Save button: feedback for BMO, kept as written. It belongs to the draft on screen (scope `version`). */
+function FeedbackBox({
+  keep,
+  label,
+  placeholder,
+  initial,
+  testId,
+  onSave,
+}: {
+  keep: string;
+  label: string;
+  placeholder: string;
+  initial: string;
+  testId: string;
+  onSave(text: string): Promise<boolean>;
+}) {
+  const [text, setTextNow] = useState(() => unsavedNotes.get(keep) ?? initial);
   const [saved, setSaved] = useState(initial);
+  const setText = (t: string, against = saved) => {
+    if (t === against) unsavedNotes.delete(keep);
+    else unsavedNotes.set(keep, t);
+    setTextNow(t);
+  };
+  useUnsavedGuard(text !== saved, { scope: "version", message: "Your note to BMO is not saved.", onDiscard: () => setText(saved) });
+  const seen = useRef(initial);
   useEffect(() => {
-    setText(initial);
+    if (seen.current === initial) return;
+    seen.current = initial;
+    setText(initial, initial);
     setSaved(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new stored note resets the box
   }, [initial]);
   return (
     <label className="field review-feedback">
@@ -339,7 +372,11 @@ function FeedbackBox({ label, placeholder, initial, testId, onSave }: { label: s
           disabled={text === saved}
           onClick={(e) => {
             e.preventDefault();
-            void onSave(text).then((ok) => ok && setSaved(text));
+            void onSave(text).then((ok) => {
+              if (!ok) return;
+              setSaved(text);
+              unsavedNotes.delete(keep);
+            });
           }}
           data-testid={`${testId}-save`}
         >

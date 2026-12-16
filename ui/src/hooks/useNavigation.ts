@@ -92,16 +92,20 @@ export function usePage(keyRef: RefObject<string | null>) {
     };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onHash);
+    // The address may have changed between the first render and this effect (see useHashSync).
+    onHash();
     return () => {
       window.removeEventListener("hashchange", onHash);
       window.removeEventListener("popstate", onHash);
     };
   }, []);
   const setPage = useCallback(
-    (p: string | null, opts: { replace?: boolean } = {}) => {
+    /** `withNextEntry`: no history change now; the next entry the app writes (another diagram) is written without it. */
+    (p: string | null, opts: { replace?: boolean; withNextEntry?: boolean } = {}) => {
       if (p === currentPage) return;
       currentPage = p;
       setPageState(p);
+      if (opts.withNextEntry) return;
       const h = fromHash();
       const next = hashFor(keyRef.current ?? h.key ?? "landscape", h.model, h.compare, p);
       if (opts.replace) window.history.replaceState(null, "", next);
@@ -125,6 +129,8 @@ export function useTestingParam(keyRef: RefObject<string | null>) {
     };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("popstate", onHash);
+    // The address may have changed between the first render and this effect (see useHashSync).
+    onHash();
     return () => {
       window.removeEventListener("hashchange", onHash);
       window.removeEventListener("popstate", onHash);
@@ -150,7 +156,10 @@ export function useTestingParam(keyRef: RefObject<string | null>) {
   return { testing, setTesting };
 }
 
-/** The diagram on screen (its key, also in a ref for async code) and opening another one. */
+/**
+ * The diagram on screen (its key, also in a ref for async code) and opening another one. These are the plain moves: the
+ * caller (App) puts the ones the person starts behind the navigation gate (`navigate`, CAN-11).
+ */
 export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>) {
   const [key, setKey] = useState<string | null>(keyFromHash());
   const keyRef = useRef(key);
@@ -165,7 +174,7 @@ export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>)
   /** A change picked in the change list: open the diagram it is drawn on and select it. */
   const pickChange = (c: { id: string; type: string; homeKey: string | null }) => {
     if (!c.homeKey) return;
-    if (c.homeKey !== key) setKey(c.homeKey);
+    if (c.homeKey !== keyRef.current) setKey(c.homeKey);
     if (c.type === "element") setSelection({ type: "node", id: c.id });
     else if (c.type === "relationship") setSelection({ type: "edge", id: c.id });
     else setSelection(null);
@@ -176,7 +185,8 @@ export function useNavigation(setSelection: Dispatch<SetStateAction<Selection>>)
 
 /**
  * Keeps the URL hash and the browser history in step with the diagram and the model version:
- * a new diagram is a new history entry, and Back/Forward (or an edited hash) switch back.
+ * a new diagram is a new history entry, and Back/Forward (or an edited hash) switch back. Those reach this hook only
+ * once the navigation gate (`installNavigationGate`) let them through, so it uses the plain setters.
  */
 export function useHashSync(p: {
   key: string | null;
@@ -196,7 +206,11 @@ export function useHashSync(p: {
 
   useEffect(() => {
     if (!key) return;
-    if (keyFromHash() !== key) {
+    // Before the first diagram is written to the address: an address that names another diagram changed after the
+    // first render read it (a link followed while the app was starting). It wins; the catch-up below opens it.
+    const inAddress = keyFromHash();
+    if (!navStarted.current && inAddress !== null && inAddress !== key) return;
+    if (inAddress !== key) {
       // A new diagram is a new history entry, so the browser Back/Forward buttons walk through diagrams.
       const first = !navStarted.current;
       const h = hashFor(key, versionRef.current.model, versionRef.current.compare);
@@ -228,26 +242,33 @@ export function useHashSync(p: {
       }
     };
     window.addEventListener("hashchange", onHash);
+    // A move made between the first render (which read the address) and this effect was heard by no one: a link
+    // opened with a draft in its address while the app was starting stayed on the main model. Catch up once.
+    onHash();
     return () => window.removeEventListener("hashchange", onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyRef, setKey, setSelection, versionRef are stable (state setters or refs), so it is safe to leave out of the dependencies
   }, [switchVersion]);
 }
 
 /**
- * Show an element: select it on this diagram, or open the diagram it belongs to. With `home` it always opens
- * the diagram it belongs to (after a move, to see the element in its new place).
+ * Where showing an element goes: null to select it on this diagram, else the diagram it belongs to. With `home` it
+ * is always the diagram it belongs to (after a move, to see the element in its new place).
  */
+export function revealTarget(state: AppState, diagram: Diagram | null, id: string, opts: { home?: boolean } = {}): string | null {
+  const el = state.elements.find((e) => e.id === id);
+  if (diagram?.nodes.some((n) => n.id === id) && !(opts.home && el && diagram.key !== homeDiagramOf(el))) return null;
+  return el ? homeDiagramOf(el) : null;
+}
+
+/** Show an element (see `revealTarget`). Takes the plain setters: the caller asks the navigation gate first. */
 export function useReveal(state: AppState | null, diagram: Diagram | null, setKey: Dispatch<SetStateAction<string | null>>, setSelection: Dispatch<SetStateAction<Selection>>) {
   return useCallback(
     (id: string, opts: { home?: boolean } = {}) => {
       if (!state) return;
-      const el = state.elements.find((e) => e.id === id);
-      if (diagram?.nodes.some((n) => n.id === id) && !(opts.home && el && diagram.key !== homeDiagramOf(el))) {
-        setSelection({ type: "node", id });
-        return;
-      }
-      if (!el) return;
-      setKey(homeDiagramOf(el));
+      const to = revealTarget(state, diagram, id, opts);
+      // An id that is no element and not on this diagram: nothing to show.
+      if (to === null && !diagram?.nodes.some((n) => n.id === id)) return;
+      if (to !== null) setKey(to);
       setSelection({ type: "node", id });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setKey, setSelection are stable (state setters or refs), so it is safe to leave out of the dependencies

@@ -42,6 +42,9 @@ test("plan a change in a draft, apply it, undo it, discard another", async ({ pa
   await expect(page.getByTestId("draft-error")).toContainText("already exists");
   await expect(page.getByTestId("new-draft-dialog")).toBeVisible();
   await page.getByTestId("new-draft-dialog").getByRole("button", { name: "Cancel" }).click();
+  // The typed title is unsaved text: Cancel asks before it is lost.
+  await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+  await confirmDialog(page);
   expect((await api(server, "/state")).drafts).toHaveLength(1);
 
   // The list shows the date and a row menu; rename and edit the description from it.

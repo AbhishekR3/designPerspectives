@@ -10,6 +10,7 @@ import { plural } from "./plural";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
+import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
 import { run } from "./notify";
@@ -221,6 +222,7 @@ export function Composer({
   askName,
   onSubmit,
   onCancel,
+  guard = false,
   testId,
 }: {
   placeholder?: string;
@@ -233,12 +235,20 @@ export function Composer({
   askName?: { value: string; onChange(v: string): void };
   onSubmit(text: string, kind: CommentKind): Promise<boolean>;
   onCancel?(): void;
+  /** Guard the text against being lost (an edit of a stored note, which has a Save button; a new note or a reply is a draft, not a form). */
+  guard?: boolean;
   testId: string;
 }) {
   const [text, setText] = useState(initial);
   const [kind, setKind] = useState<CommentKind>(kinds ?? "comment");
   const [busy, setBusy] = useState(false);
   const [cut, setCut] = useState(false);
+  // A changed kind is an unsaved change too. Discarding to move elsewhere ends the edit.
+  const changed = useChanged([text, kind]);
+  const confirmLeave = useUnsavedGuard(guard && changed, { scope: "selection", message: "This note has changes that are not saved.", onDiscard: onCancel });
+  const cancel = async () => {
+    if (await confirmLeave()) onCancel?.();
+  };
   const pasted = useRef(false);
   const el = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -302,7 +312,7 @@ export function Composer({
           } else if (e.key === "Escape" && onCancel) {
             e.preventDefault();
             e.stopPropagation();
-            onCancel();
+            void cancel();
           }
         }}
         data-testid={`${testId}-text`}
@@ -335,7 +345,7 @@ export function Composer({
           {submitLabel}
         </button>
         {onCancel && (
-          <button className="ghost small" onClick={onCancel} data-testid={`${testId}-cancel`}>
+          <button className="ghost small" onClick={() => void cancel()} data-testid={`${testId}-cancel`}>
             Cancel
           </button>
         )}
@@ -378,7 +388,16 @@ function ThreadView({
       </div>
       {about}
       {editing ? (
-        <Composer initial={t.text} submitLabel="Save" kinds={t.kind} autoFocus testId={`edit-${t.id}`} onSubmit={(text, kind) => c.edit(t.id, { text, kind })} onCancel={() => setEditing(false)} />
+        <Composer
+          initial={t.text}
+          submitLabel="Save"
+          guard
+          kinds={t.kind}
+          autoFocus
+          testId={`edit-${t.id}`}
+          onSubmit={(text, kind) => c.edit(t.id, { text, kind })}
+          onCancel={() => setEditing(false)}
+        />
       ) : (
         <p className="thread-text">{t.text}</p>
       )}

@@ -5,11 +5,12 @@ import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { lensKey, storage } from "../preferences";
 import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
+import { mayMove, versionKey } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangeSet, Diagram, Selection } from "../types";
 
 type Version = { model: string; compare: string | null };
-const versionKey = (v: Version) => `${v.model}|${v.compare ?? ""}`;
+const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
 
 /** A model version in words, for messages ("draft "x"", "git version "main~2""). */
 export function versionLabel(ref: string): string {
@@ -57,6 +58,8 @@ export function useModel(p: {
   const filtersRef = useRef(p.filters);
   filtersRef.current = p.filters;
   const [diagram, setDiagram] = useState<Diagram | null>(null);
+  // The diagram on screen is not in the model any more, and the move to the landscape waits for unsaved work (CAN-11).
+  const [gone, setGone] = useState<string | null>(null);
   // Model version shown (main or a draft) and the version it is compared with; sent with every request.
   const [version, setVersion] = useState<Version>(() => {
     const h = fromHash();
@@ -115,17 +118,25 @@ export function useModel(p: {
   /** Load diagram `k` under ticket `ep`; shown only if nothing newer was asked for meanwhile. */
   const fetchDiagram = useCallback(async (k: string, ep: number) => {
     const my = ++diagSeq.current;
-    const v = versionKey(versionRef.current);
-    const current = () => my === diagSeq.current && ep === epoch.current && keyRef.current === k && versionKey(versionRef.current) === v;
+    const v = versionKeyOf(versionRef.current);
+    const current = () => my === diagSeq.current && ep === epoch.current && keyRef.current === k && versionKeyOf(versionRef.current) === v;
     try {
       const d = await api.diagram(k);
-      if (current()) setDiagram(d);
+      if (current()) {
+        setDiagram(d);
+        setGone(null);
+      }
     } catch (e) {
       // Not while the version itself has not loaded: then the version's error is what counts.
       if (!current() || committed.current !== v) return;
       if (e instanceof ApiError && e.status === 404 && k !== "landscape") {
         // The diagram is gone (deleted, or not in this version): the landscape takes its place in the history too,
-        // so Back does not land on the missing diagram again and again.
+        // so Back does not land on the missing diagram again and again. A move the app makes: not while it would leave
+        // unsaved work (CAN-11); then the person is told and stays.
+        if (!mayMove({ key: "landscape", selection: null })) {
+          setGone(k);
+          return;
+        }
         const at = versionRef.current;
         replaceHash(hashFor("landscape", at.model, at.compare));
         notify.info("That diagram is not in the model (any more). Showing the landscape.");
@@ -154,7 +165,7 @@ export function useModel(p: {
       if (ep !== epoch.current) return null;
       setState(s);
       setChanges(ch);
-      committed.current = versionKey(v);
+      committed.current = versionKeyOf(v);
       if (!started.current) start(s, v);
       if (keyRef.current) await fetchDiagram(keyRef.current, ep);
       return s;
@@ -378,5 +389,5 @@ export function useModel(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setError is stable (a state setter or ref), so it is safe to leave out of the dependencies
   }, [refresh, switchVersion, retryRefresh]);
 
-  return { state, diagram, version, versionRef, loading: pending > 0, changes, error, loadError, retryLoad: firstLoad, setError, loadDiagram, refresh, switchVersion, mutate, doHistory };
+  return { state, diagram, gone, version, versionRef, loading: pending > 0, changes, error, loadError, retryLoad: firstLoad, setError, loadDiagram, refresh, switchVersion, mutate, doHistory };
 }
