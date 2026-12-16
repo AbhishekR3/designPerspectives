@@ -97,7 +97,7 @@ function parseReply(v: unknown): CommentReply | null {
 
 /** One thread from a file; null when it is not a valid thread. Replies that are not valid, and a bad position, are dropped. */
 export function parseThread(v: unknown): CommentThread | null {
-  if (!isObj(v) || typeof v.id !== "string" || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
+  if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
   if (!COMMENT_KINDS.includes(v.kind as CommentKind) || !isObj(v.target) || !isTargetType(v.target.type) || typeof v.target.id !== "string") return null;
   const t: CommentThread = {
     id: v.id,

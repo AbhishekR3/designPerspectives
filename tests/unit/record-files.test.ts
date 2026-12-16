@@ -145,6 +145,29 @@ describe.each(KINDS)("the single $name.json of an earlier dp", (k) => {
     ).toEqual(["old", "new"]);
   });
 
+  it("a record with an empty ID is left out, and the split still works; the record stays in the .migrated file", () => {
+    const dir = tmpDir();
+    const folder = k.folder(dir);
+    const legacy = legacyOf(dir, k);
+    fs.mkdirSync(path.dirname(legacy));
+    const text = JSON.stringify({ [k.key]: [k.record("", "no id"), k.record(`${k.prefix}-0000000001`, "old")] });
+    fs.writeFileSync(legacy, text);
+    expect(
+      k
+        .store(folder)
+        .list()
+        .map((r) => r.text),
+    ).toEqual(["old"]);
+    k.store(folder).add("new");
+    expect(fs.readFileSync(`${legacy}.migrated`, "utf-8")).toBe(text);
+    expect(
+      k
+        .store(folder)
+        .list()
+        .map((r) => r.text),
+    ).toEqual(["old", "new"]);
+  });
+
   it("a --read-only server reads it as it is, refuses writes and changes nothing", async () => {
     const dir = demoDir();
     fs.writeFileSync(legacyOf(dir, k), oldText(k));
