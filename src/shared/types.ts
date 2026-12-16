@@ -677,6 +677,8 @@ export interface AppState {
   flows: Flow[];
   /** Decision records of the shown version, by number. */
   decisions: DecisionSummary[];
+  /** The server's day (YYYY-MM-DD): the one clock for what needs a look, here and on the home page. */
+  today: string;
   loadErrors: string[];
   enums: Enums;
   technologies: string[];

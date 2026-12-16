@@ -81,4 +81,18 @@ test.describe("decisions", () => {
     await expect(page.getByTestId("decision-record")).toContainText("Choose a fraud scoring provider");
     expect((await api(server, "/decisions/0004")).status).toBe("proposed");
   });
+
+  test("the home page counts decisions like the top-bar badge, and its header counts every listed item", async ({ page, server }) => {
+    await page.goto(`${server.url}#/home`);
+    const box = page.getByTestId("home-attention");
+    await expect(box).toBeVisible();
+    const lines = await box.locator('li[data-kind="decision"]').count();
+    const items = await box.locator("li.attn-item").count();
+    expect(lines).toBeGreaterThan(0);
+    const header = (await page.getByTestId("home-summary").textContent()) ?? "";
+    expect(header).toContain(`${items} ${items === 1 ? "thing needs" : "things need"} a look`);
+    await page.goto(server.url);
+    await openDiagram(page, KEY);
+    await expect(page.getByTestId("open-decisions")).toContainText(String(lines));
+  });
 });

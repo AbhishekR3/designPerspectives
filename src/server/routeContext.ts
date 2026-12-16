@@ -8,6 +8,7 @@ import { diffModels } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { DiskCode, NO_CODE, type CodeSource } from "../core/codeFiles.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore } from "../core/credentials.js";
 import type { Backend } from "../assistant/backend.js";
@@ -101,6 +102,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     defaultLens: access?.defaultLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
     flows: flows.listFlows(ws),
     decisions: src.decisions.map(decisionSummary),
+    today: isoDay(),
     loadErrors: src.loadErrors,
     enums: ops.ENUMS,
     technologies: ops.technologyCatalog(idx),
