@@ -124,7 +124,7 @@ Some lines are more than one hop. Double-click the thick purple line **Event Str
 
 ### 8. Backtrack a problem to its cause
 
-The statement pipeline has a known issue, written in the description of its relationship: the printed closing balance is a cent off for foreign-currency accounts. Open the connector **Mainframe Banking System → Statement Store** (double-click the line on the Internet Banking System containers diagram, or pick it under C3 in the sidebar) and click **↶ backtrack** next to stage 8, **Render PDF statements**.
+The statement pipeline has a known issue, written in the notes of its relationship: the printed closing balance is a cent off for foreign-currency accounts. Open the connector **Mainframe Banking System → Statement Store** (double-click the line on the Internet Banking System containers diagram, or pick it under C3 in the sidebar) and click **↶ backtrack** next to stage 8, **Render PDF statements**.
 
 - The box at the top lists what changed in the last 14 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
 - The table follows `closingBalance` back through the steps: it appears at stage 6 and changes at stage 7. Click a field name above the table to follow another one.

@@ -573,8 +573,7 @@ export function build(): [Workspace, Sidecar] {
   for (const c of [api, payments, notifications]) R(c, monitoring, "Sends metrics, logs and traces to", "OpenTelemetry");
 
   ops.updateRelationship(ws, stmtJob, {
-    description: "Delivers month-end statements to (known issue: the printed closing balance is a cent off for foreign-currency accounts)",
-    notes: "Runs on the first working day of each month at 01:00 UTC. Takes about three hours for all customers.",
+    notes: "Runs on the first working day of each month at 01:00 UTC. Takes about three hours for all customers. Known issue: the printed closing balance is a cent off for foreign-currency accounts.",
     sensitive: [{ item: "Account numbers and transactions in the statements", level: "confidential" }],
     stages: stmtStages,
     format: "Fixed-width batch file",
@@ -1061,7 +1060,7 @@ function history(ws: Workspace): DemoHistory {
   // The model before the fees stage: the stage and its component removed.
   const v1 = parseWorkspace(dumpWorkspace(ws));
   const idx = ops.buildIndex(v1);
-  const job = [...idx.relationships.values()].find((r) => (r.description ?? "").startsWith("Delivers month-end statements to"))!;
+  const job = [...idx.relationships.values()].find((r) => r.description === "Delivers month-end statements to")!;
   const stages = ops.getJson<{ name: string }>(job, ops.STAGES_KEY).filter((st) => st.name !== "Apply fees and interest");
   ops.updateRelationship(v1, job.id, { stages });
   ops.deleteElement(v1, [...idx.elements.values()].find((e) => e.name === "Fee Calculator")!.id);

@@ -184,8 +184,7 @@ export function toSidecar(data: unknown): Sidecar {
           : defaultCost().bands,
     };
   }
-  // The settings of linked work (`work`), written by versions that had it, are dropped: linked work was removed.
-  delete sc.work;
+  // An old sidecar's `work` key (settings of removed linked work) is kept like any unknown key: not checked, not shown.
   sc.lenses = arrOr(data.lenses).map((l) => {
     const o = objOr(l);
     needStr(o, "id", "Lens");

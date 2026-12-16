@@ -1104,6 +1104,7 @@ export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: str
   const copy = buildIndex(ws).el(newId);
   copy.url = src.url ?? null;
   copy.properties = src.properties ? { ...src.properties } : null;
+  setProp(copy, "dp.work", null); // linked work was removed; an old model's hidden dp.work is not copied
   setProp(copy, CATALOG_KEY, null); // a copy named "X copy" is not the catalog's "X"
   setJson(copy, CODE_KEY, []);
   if (sidecar.styles[elementId]) sidecar.styles[newId] = structuredClone(sidecar.styles[elementId]!);

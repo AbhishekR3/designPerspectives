@@ -120,10 +120,12 @@ describe("ops", () => {
       codePaths: ["src/shop"],
       cost,
     } as never);
+    ops.setProp(buildIndex(w).el(a), "dp.work", '[{"title": "Old"}]');
     const copyId = ops.duplicateElement(w, sc, a);
     const copy = buildIndex(w).el(copyId);
     const props = ops.getProps(copy);
     expect(props).not.toHaveProperty(ops.CODE_KEY);
+    expect(props).not.toHaveProperty("dp.work");
     expect(ops.getJson(copy, ops.COST_KEY)).toHaveLength(1);
   });
 

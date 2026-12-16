@@ -813,7 +813,7 @@ Do these as the things they need become available. Order is a suggestion; the re
 
 ## Things I could not confirm from the files
 
-After the 2026-11-20 pass, these are still unconfirmed (items settled by reading the code were removed: the hub command is `dp serve DIR --hub`, `dp serve --host 0.0.0.0` without sign-in refuses to start, `dp diff --exit-code` exits 1 when the model changed, the handoff files go to `architecture/import/handoff/`, and `dp work add` takes `--to`).
+After the 2026-11-20 pass, these are still unconfirmed (items settled by reading the code were removed: the hub command is `dp serve DIR --hub`, `dp serve --host 0.0.0.0` without sign-in refuses to start, `dp diff --exit-code` exits 1 when the model changed, and the handoff files go to `architecture/import/handoff/`).
 
 - Exact UI labels for the add-from-catalog action, the settings dialogs for tags, lenses, characteristics and cost, and the testing actions (drop, answer by hand, watch). Confirmed from the code: Back and Restart in the flow player, **Move to…**, **Reset line shape**, **Link work…**, the redo keys (Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y).
 - What the notification bell shows in a fresh demo (MT-09, MT-241).

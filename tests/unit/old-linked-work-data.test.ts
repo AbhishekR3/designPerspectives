@@ -1,4 +1,4 @@
-/** Models written before linked work was removed still open: dp.work properties are kept untouched and never shown, and the old sidecar settings are dropped. */
+/** Models written before linked work was removed still open: dp.work properties are kept untouched and never shown, and an old sidecar `work` key is kept as an unknown key. */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -42,17 +42,18 @@ describe("old dp.work property", () => {
 });
 
 describe("old sidecar settings", () => {
-  test("work.severity is dropped on load and on the next write", async () => {
-    expect("work" in toSidecar({ version: 1, work: { severity: { security: "high" } } })).toBe(false);
-    expect(sidecarData(toSidecar({ version: 1, work: { severity: { security: "high" } } }))).not.toHaveProperty("work");
+  test("work.severity is kept as an unknown key, not checked, and written back unchanged", async () => {
+    expect(toSidecar({ version: 1, work: { severity: { security: "high" } } }).work).toEqual({ severity: { security: "high" } });
+    expect(sidecarData(toSidecar({ version: 1, work: { severity: { security: "high" } } }))).toHaveProperty("work", { severity: { security: "high" } });
     const dir = demoDir();
     const scFile = path.join(dir, "architecture", "designperspectives.json");
     const sc = JSON.parse(fs.readFileSync(scFile, "utf8"));
     sc.work = { severity: { security: "high" } };
     fs.writeFileSync(scFile, JSON.stringify(sc, null, 2) + "\n");
     const c = client(dir);
+    expect(await ok(c.get("/api/state"))).not.toHaveProperty("work");
     await ok(c.post("/api/lenses", { name: "Fresh lens" }));
-    expect(fs.readFileSync(scFile, "utf8")).not.toContain('"work"');
+    expect(JSON.parse(fs.readFileSync(scFile, "utf8")).work).toEqual({ severity: { security: "high" } });
   });
 
   test("a lens with a work section loads without it; unknown sections are dropped", () => {
