@@ -27,7 +27,7 @@
  *   dp.tradeoffs     JSON [{"kind","text"}]                      elements
  *   dp.usage         JSON [{"users","frequency","volume"}]       elements
  *   dp.sensitive     JSON [{"item","level"}]                     elements, relationships
- *   dp.characteristics JSON [{"name","rating","driving","note"}] elements; rating 1-5 per characteristic
+ *   dp.characteristics JSON [{"name","rating","driving","note"}] elements; rating 1 to 5 in steps of 0.25 per characteristic
  *   dp.cost          JSON [{"item","monthly","note"}]            elements; monthly cost line items
  *   dp.code.paths    JSON ["path/relative/to/code/root", ...]    elements, relationships
  *   dp.code.from     a path in the SOURCE element's code paths: where the call leaves it    relationships (C4 code
@@ -507,7 +507,7 @@ function toInt(v: unknown): number | null {
 }
 
 /** A rating: a number (or numeric string) from 1 to 5 in steps of 0.25; anything else is null, never rounded. */
-function toRating(v: unknown): number | null {
+export function toRating(v: unknown): number | null {
   let n: number;
   if (typeof v === "number") n = v;
   else if (typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v)) n = Number(v);
@@ -515,8 +515,9 @@ function toRating(v: unknown): number | null {
   return Number.isFinite(n) && n >= 1 && n <= 5 && Number.isInteger(n * 4) ? n : null;
 }
 
-/** Ratings of architecture characteristics: 1 (weak) to 5 (strong) in steps of 0.25, one row per characteristic. */
-export function cleanCharacteristics(items: unknown, allowed: Set<string>): Rating[] {
+/** Ratings of architecture characteristics: 1 (weak) to 5 (strong) in steps of 0.25, one row per characteristic.
+ *  A rating equal to the one already stored (`stored`) passes as it is, so an odd stored value does not block edits to other rows. */
+export function cleanCharacteristics(items: unknown, allowed: Set<string>, stored: Rating[] = []): Rating[] {
   const out = new Map<string, Rating>();
   for (const x of asRows(items)) {
     const name = s(x.name);
@@ -525,6 +526,8 @@ export function cleanCharacteristics(items: unknown, allowed: Set<string>): Rati
     let rating: number | null = null;
     if (!blank(x.rating)) {
       rating = toRating(x.rating);
+      const was = stored.find((r) => r.name === name)?.rating;
+      if (rating === null && typeof was === "number" && typeof x.rating === "number" && x.rating === was) rating = was;
       if (rating === null) throw new ModelError(`Rating for ${name} must be from 1 to 5 in steps of 0.25.`);
     }
     const row: Rating = { name };
@@ -918,7 +921,7 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
   if ("codePaths" in patch) setJson(el, CODE_KEY, cleanPaths(patch.codePaths, getJson<string>(el, CODE_KEY)));
   if ("characteristics" in patch) {
     const allowed = new Set(sidecar.characteristics.map((c) => c.name));
-    setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed));
+    setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed, getJson<Rating>(el, CHARS_KEY)));
   }
   if ("cost" in patch) setJson(el, COST_KEY, cleanCost(patch.cost));
   if ("data" in patch) setJson(el, DATA_KEY, cleanData(patch.data));

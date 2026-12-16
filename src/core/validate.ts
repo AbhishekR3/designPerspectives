@@ -7,7 +7,7 @@
  */
 
 import { decisionErrors } from "./decisions.js";
-import { buildIndex, getProps, ModelError, TAG_PREFIX, type Index } from "./modelEdits.js";
+import { buildIndex, CHARS_KEY, getJson, getProps, ModelError, TAG_PREFIX, toRating, type Index } from "./modelEdits.js";
 import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
@@ -130,6 +130,14 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
       const allowed = groups.get(group);
       if (!allowed) out.push(`"${el.name}" has a value for tag group "${group}", which is not defined.`);
       else if (!allowed.has(val)) out.push(`"${el.name}" has "${val}" for tag group "${group}", which is not one of its values.`);
+    }
+  }
+  // A stored rating must be 1 to 5 in steps of 0.25 (an edit refuses anything else, a hand-edited file may hold it).
+  for (const el of idx.elements.values()) {
+    for (const r of getJson<{ name?: string; rating?: unknown }>(el, CHARS_KEY)) {
+      if (r.rating !== undefined && (typeof r.rating !== "number" || toRating(r.rating) === null)) {
+        out.push(`"${el.name}" has a rating of ${JSON.stringify(r.rating)} for ${r.name}, which is not from 1 to 5 in steps of 0.25.`);
+      }
     }
   }
   for (const [n, c] of counts(sidecar.lenses, (l) => l.id)) if (c > 1) out.push(`Two lenses have the ID "${n}".`);

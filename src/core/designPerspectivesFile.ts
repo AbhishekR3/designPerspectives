@@ -19,7 +19,7 @@ export { LEVELS, SECTIONS };
 /**
  * Defaults: names from the characteristic tables and style scorecards in Richards & Ford,
  * *Fundamentals of Software Architecture*; descriptions are short paraphrases, not quotations.
- * The 1-5 rating scale follows the book's star ratings for architecture styles; rating individual
+ * The rating scale (1 to 5 in steps of 0.25) follows the book's star ratings for architecture styles; rating individual
  * objects is a designPerspectives choice.
  */
 export const DEFAULT_CHARACTERISTICS: CharacteristicDef[] = [

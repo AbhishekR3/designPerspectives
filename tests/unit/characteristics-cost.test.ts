@@ -1,4 +1,4 @@
-/** Stage A3: architecture characteristics (ratings 1-5) and cost line items with roll-up. */
+/** Stage A3: architecture characteristics (ratings 1 to 5 in steps of 0.25) and cost line items with roll-up. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -6,6 +6,8 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_CHARACTERISTICS, emptySidecar, makeLens, sidecarData } from "../../src/core/designPerspectivesFile.js";
 import { errors } from "../../src/core/validate.js";
 import { diagramCost } from "../../ui/src/diagramCost.js";
+import { buildIndex, CHARS_KEY, setJson } from "../../src/core/modelEdits.js";
+import { dumpWorkspace } from "../../src/core/workspace.js";
 import { client, Client, demoDir, demoWs, element, ok } from "./helpers.js";
 
 describe("characteristics and cost", () => {
@@ -51,6 +53,29 @@ describe("characteristics and cost", () => {
       expect(res.text).toContain("steps of 0.25");
     }
     expect((await element(c, "web-application")).characteristics).toEqual([{ name: "Scalability", rating: 5 }]);
+  });
+
+  test("a stored rating that is not a quarter step is reported, and does not block edits to other rows", async () => {
+    const dir = demoDir();
+    const ws = demoWs(dir);
+    setJson(buildIndex(ws).elements.get("web-application")!, CHARS_KEY, [{ name: "Security", rating: 3.1 }]);
+    fs.writeFileSync(path.join(dir, "architecture", "workspace.json"), dumpWorkspace(ws));
+    expect(errors(ws, emptySidecar()).filter((e) => e.includes("rating of"))).toEqual([expect.stringContaining('"Web Application" has a rating of 3.1 for Security')]);
+    const c = client(dir);
+    await ok(
+      c.patch("/api/elements/web-application", {
+        characteristics: [
+          { name: "Security", rating: 3.1 },
+          { name: "Scalability", driving: true },
+        ],
+      }),
+    );
+    expect((await element(c, "web-application")).characteristics).toEqual([
+      { name: "Security", rating: 3.1 },
+      { name: "Scalability", driving: true },
+    ]);
+    const res = await c.patch("/api/elements/web-application", { characteristics: [{ name: "Security", rating: 3.2 }] });
+    expect(res.status).toBe(422);
   });
 
   test("cost items, total and roll-up", async () => {

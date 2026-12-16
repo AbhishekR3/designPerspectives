@@ -30,6 +30,9 @@ const TECH_PALETTE = ["#38bdf8", "#a78bfa", "#f472b6", "#fb923c", "#4ade80", "#f
 /** The nearest whole rating, 1 to 5, for display and colour only (the stored value is never changed). */
 export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r)));
 
+/** A stored rating that counts as rated: a finite number of at least 1 (anything else shows as not rated). */
+export const isRated = (r: unknown): r is number => typeof r === "number" && Number.isFinite(r) && r >= 1;
+
 /** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech" or "@char:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
@@ -128,7 +131,7 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
   }
   if (s.kind === "char") {
     const r = (el.characteristics ?? []).find((x) => x.name === s.name)?.rating;
-    if (typeof r !== "number" || !Number.isFinite(r)) return { key: null, chip: "Not rated", color: null };
+    if (!isRated(r)) return { key: null, chip: "Not rated", color: null };
     const whole = nearestRating(r);
     const exact = Number.isInteger(r) ? "" : ` ${r}`;
     return { key: String(whole), chip: `${"★".repeat(whole)}${"☆".repeat(5 - whole)}${exact}`, color: RATING_COLORS[whole] };

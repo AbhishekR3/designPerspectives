@@ -122,3 +122,33 @@ test("search is a modal dialog: Tab stays inside, Escape returns focus and keeps
   // Escape closed only the search; it did not clear the selection behind it.
   await expect(page.getByTestId("object-panel")).toBeVisible();
 });
+
+test("a typed rating is kept when Driving is clicked next", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("node-web-application").click();
+  await page.getByTestId("char-add-rating").selectOption("Testability");
+  const field = page.getByTestId("rating-value-Testability");
+  await field.fill("3.75");
+  await page.getByTestId("characteristics").locator(".char-row", { hasText: "Testability" }).getByRole("button", { name: "Driving" }).click();
+  const rated = (r: any) => r.name === "Testability" && r.rating === 3.75 && r.driving === true;
+  await waitUntil(async () => (await api(server, "/state")).elements.find((e: any) => e.id === "web-application").characteristics.some(rated));
+  await page.reload();
+  await page.getByTestId("node-web-application").click();
+  await expect(page.getByTestId("rating-value-Testability")).toHaveValue("3.75");
+  expect((await api(server, "/state")).elements.find((e: any) => e.id === "web-application").characteristics.some(rated)).toBe(true);
+});
+
+test("text that is not a number is refused at the field and keeps the rating", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("node-web-application").click();
+  await page.getByTestId("char-add-rating").selectOption("Testability");
+  const field = page.getByTestId("rating-value-Testability");
+  await expect(field).toHaveValue("3");
+  await field.fill("");
+  await field.pressSequentially("3e");
+  await field.blur();
+  await expect(page.getByTestId("rating-bad-Testability")).toHaveText("Type a number from 1 to 5 in steps of 0.25.");
+  await page.waitForTimeout(400);
+  const rating = (await api(server, "/state")).elements.find((e: any) => e.id === "web-application").characteristics.find((r: any) => r.name === "Testability").rating;
+  expect(rating).toBe(3);
+});
