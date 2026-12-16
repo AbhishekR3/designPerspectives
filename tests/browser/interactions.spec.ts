@@ -245,7 +245,7 @@ test.describe("list editors and menus", () => {
       await expect(box.locator(".char-row")).toHaveCount(1);
     }
     const name = ((await box.locator(".char-row .char-name").first().textContent()) ?? "").trim();
-    await box.locator(".char-row input").first().fill("because of the night batch");
+    await box.locator(".char-row input[placeholder]").first().fill("because of the night batch");
     await page.getByTestId(`rate-${name}-5`).click();
     const saved = await waitUntil(async () => (await el(server, "atm")).characteristics.find((c) => c.name === name && c.rating === 5));
     await page.waitForTimeout(400);

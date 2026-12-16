@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../common/icons";
-import { NONE, bandRange, counts, encodeSpec, formatMoney, legendItems, overlayable, sameSpec, specLabel, techColors, type Filter, type OverlaySpec } from "../colourOverlays";
+import { NONE, bandRange, counts, encodeSpec, formatMoney, isRated, legendItems, overlayable, sameSpec, specLabel, techColors, type Filter, type OverlaySpec } from "../colourOverlays";
 import type { AppState, Diagram, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 
@@ -94,7 +94,7 @@ export function Dock({
               spec: { kind: "char", name: c.name },
               label: c.name,
               title: c.description,
-              count: els.filter((n) => n.characteristics?.some((r) => r.name === c.name && r.rating)).length,
+              count: els.filter((n) => n.characteristics?.some((r) => r.name === c.name && isRated(r.rating))).length,
             }))
           : tab === "cost"
             ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]

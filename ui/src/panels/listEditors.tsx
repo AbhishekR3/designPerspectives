@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { Icon } from "../common/icons";
-import { RATING_COLORS, formatMoney } from "../colourOverlays";
+import { RATING_COLORS, formatMoney, isRated, nearestRating } from "../colourOverlays";
 import { TagInput, TextField, useBusy } from "./formParts";
 import {
   type AppState,
@@ -526,65 +526,125 @@ function AddConnection({ direction, self, state, mutate }: { direction: "incomin
 
 // ------------------------------------------------------------------ value lists (characteristics, cost)
 
-export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; defs: CharacteristicDef[]; onSave(r: Rating[]): void }) {
+/** A typed rating: empty clears it, a number is sent as a number; null when the text is not a number. */
+function parseTypedRating(raw: string): { value: number | undefined } | null {
+  const v = raw.trim();
+  if (v === "") return { value: undefined };
+  const n = Number(v);
+  return Number.isFinite(n) ? { value: n } : null;
+}
+
+const BAD_RATING = "Type a number from 1 to 5 in steps of 0.25.";
+
+export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; defs: CharacteristicDef[]; onSave(r: Rating[]): void | Promise<boolean> }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  // Fields whose text the browser could not read as a number (a number field then reports an empty value).
+  const [bad, setBad] = useState<Record<string, boolean>>({});
   useEffect(() => setNotes(Object.fromEntries(rows.map((r) => [r.name, r.note ?? ""]))), [rows]);
-  const put = (name: string, patch: Partial<Rating>) => {
-    // With the notes as typed: a note saved on blur just before (a click on a star blurs the note field first) is not in `rows` yet,
-    // and a save built from `rows` alone would take it out again.
-    const now = rows.map((r) => (notes[r.name] !== undefined && notes[r.name] !== (r.note ?? "") ? { ...r, note: notes[r.name] } : r));
+  useEffect(() => {
+    setTyped(Object.fromEntries(rows.map((r) => [r.name, r.rating === undefined ? "" : String(r.rating)])));
+    setBad({});
+  }, [rows]);
+  const put = async (name: string, patch: Partial<Rating>) => {
+    // With the notes and ratings as typed: a value saved on blur just before (a click on a star or Driving blurs the field first) is not in
+    // `rows` yet, and a save built from `rows` alone would take it out again.
+    const now = rows.map((r) => {
+      let out = r;
+      if (notes[r.name] !== undefined && notes[r.name] !== (r.note ?? "")) out = { ...out, note: notes[r.name] };
+      const p = bad[r.name] || typed[r.name] === undefined ? null : parseTypedRating(typed[r.name]);
+      if (p && p.value !== r.rating) out = { ...out, rating: p.value };
+      return out;
+    });
     const has = now.some((r) => r.name === name);
-    onSave(has ? now.map((r) => (r.name === name ? { ...r, ...patch } : r)) : [...now, { name, ...patch }]);
+    const saved = await onSave(has ? now.map((r) => (r.name === name ? { ...r, ...patch } : r)) : [...now, { name, ...patch }]);
+    // A refused save: the fields show what is stored again, so the refused value is not sent with the next save.
+    if (saved === false) {
+      setTyped(Object.fromEntries(rows.map((r) => [r.name, r.rating === undefined ? "" : String(r.rating)])));
+      setBad({});
+    }
   };
   const unrated = defs.filter((d) => !rows.some((r) => r.name === d.name));
   const order = new Map(defs.map((d, i) => [d.name, i]));
   const sorted = [...rows].sort((a, b) => (order.get(a.name) ?? 99) - (order.get(b.name) ?? 99));
   return (
     <div data-testid="characteristics">
-      {sorted.map((r) => (
-        <div className="char-row" key={r.name}>
-          <div className="row">
-            <span className="char-name" title={defs.find((d) => d.name === r.name)?.description}>
-              {r.name}
-            </span>
-            <span className="stars" role="radiogroup" aria-label={`${r.name} rating`}>
-              {[1, 2, 3, 4, 5].map((v) => (
-                <button
-                  key={v}
-                  className={`star${(r.rating ?? 0) >= v ? " on" : ""}`}
-                  style={(r.rating ?? 0) >= v ? { color: RATING_COLORS[r.rating!] } : undefined}
-                  onClick={() => put(r.name, { rating: r.rating === v ? undefined : v })}
-                  role="radio"
-                  aria-checked={r.rating === v}
-                  aria-label={`${v} of 5`}
-                  title={`${v} of 5`}
-                  data-testid={`rate-${r.name}-${v}`}
-                >
-                  ★
-                </button>
-              ))}
-            </span>
-            <button
-              className={`tiny${r.driving ? " on" : ""}`}
-              onClick={() => put(r.name, { driving: !r.driving })}
-              title="A driving characteristic: one this object must be good at"
-              aria-pressed={!!r.driving}
-            >
-              Driving
-            </button>
-            <button className="icon edit-only" aria-label={`Remove ${r.name}`} title={`Remove ${r.name}`} onClick={() => onSave(rows.filter((x) => x.name !== r.name))}>
-              ×
-            </button>
+      {sorted.map((r) => {
+        // The star that shows as current (a quarter rating shows as its nearest whole one); clicking it clears the rating.
+        const near = isRated(r.rating) ? nearestRating(r.rating) : undefined;
+        return (
+          <div className="char-row" key={r.name}>
+            <div className="row">
+              <span className="char-name" title={defs.find((d) => d.name === r.name)?.description}>
+                {r.name}
+              </span>
+              <span className="stars" role="radiogroup" aria-label={`${r.name} rating`}>
+                {[1, 2, 3, 4, 5].map((v) => (
+                  <button
+                    key={v}
+                    className={`star${near !== undefined && near >= v ? " on" : ""}`}
+                    style={near !== undefined && near >= v ? { color: RATING_COLORS[near] } : undefined}
+                    onClick={() => put(r.name, { rating: near === v ? undefined : v })}
+                    role="radio"
+                    aria-checked={near === v}
+                    aria-label={`${v} of 5`}
+                    title={`${v} of 5`}
+                    data-testid={`rate-${r.name}-${v}`}
+                  >
+                    ★
+                  </button>
+                ))}
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                step={0.25}
+                className="small rating-value"
+                style={{ width: 64, flex: "none" }}
+                value={typed[r.name] ?? ""}
+                aria-label={`${r.name} rating`}
+                data-testid={`rating-value-${r.name}`}
+                aria-invalid={bad[r.name] || undefined}
+                aria-describedby={bad[r.name] ? `rating-bad-${r.name}` : undefined}
+                onChange={(e) => {
+                  setTyped({ ...typed, [r.name]: e.target.value });
+                  setBad({ ...bad, [r.name]: e.target.validity.badInput });
+                }}
+                onBlur={() => {
+                  if (bad[r.name]) return; // text that is not a number: say so and send nothing
+                  const p = parseTypedRating(typed[r.name] ?? "");
+                  if (p && p.value !== r.rating) put(r.name, { rating: p.value });
+                }}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              />
+              <button
+                className={`tiny${r.driving ? " on" : ""}`}
+                onClick={() => put(r.name, { driving: !r.driving })}
+                title="A driving characteristic: one this object must be good at"
+                aria-pressed={!!r.driving}
+              >
+                Driving
+              </button>
+              <button className="icon edit-only" aria-label={`Remove ${r.name}`} title={`Remove ${r.name}`} onClick={() => onSave(rows.filter((x) => x.name !== r.name))}>
+                ×
+              </button>
+            </div>
+            {bad[r.name] && (
+              <p className="error-text small" role="alert" id={`rating-bad-${r.name}`} data-testid={`rating-bad-${r.name}`}>
+                {BAD_RATING}
+              </p>
+            )}
+            <input
+              className={`small${notes[r.name] ? "" : " edit-only"}`}
+              value={notes[r.name] ?? ""}
+              placeholder="Why this rating? (optional)"
+              onChange={(e) => setNotes({ ...notes, [r.name]: e.target.value })}
+              onBlur={() => (notes[r.name] ?? "") !== (r.note ?? "") && put(r.name, { note: notes[r.name] })}
+            />
           </div>
-          <input
-            className={`small${notes[r.name] ? "" : " edit-only"}`}
-            value={notes[r.name] ?? ""}
-            placeholder="Why this rating? (optional)"
-            onChange={(e) => setNotes({ ...notes, [r.name]: e.target.value })}
-            onBlur={() => (notes[r.name] ?? "") !== (r.note ?? "") && put(r.name, { note: notes[r.name] })}
-          />
-        </div>
-      ))}
+        );
+      })}
       {unrated.length > 0 && (
         <select className="edit-only" value="" onChange={(e) => e.target.value && put(e.target.value, { rating: 3 })} data-testid="char-add-rating">
           <option value="">+ Rate a characteristic…</option>
