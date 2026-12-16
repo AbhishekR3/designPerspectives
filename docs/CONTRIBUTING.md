@@ -44,7 +44,7 @@ cd ui && npm run dev                 # terminal 2: UI on :5173, proxies /api to 
 
 ## Where the tool settings are
 
-The root holds only what tools require there (`package.json`, `package-lock.json`, `.gitignore`, `LICENSE`).
+The root holds only what tools require there (`package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`, `LICENSE`).
 The other settings are in `config/`: TypeScript (`tsconfig.base.json`, plus a small `tsconfig.json` in `src/`,
 `tests/` and `scripts/` so editors find the right settings), ESLint, Prettier, Vitest and Playwright. The npm
 scripts pass these paths, and `.vscode/settings.json` points the ESLint and Prettier editor extensions at them.
