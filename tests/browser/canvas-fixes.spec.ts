@@ -83,3 +83,37 @@ test.describe("read-only", () => {
     expect((await elements(server)).some((e) => e.id === "api-application")).toBe(true);
   });
 });
+
+test("a slow double-click on a selected name goes inside a box with a diagram, and a single click renames once", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const box = node(page, "api-application");
+  await box.click();
+  const name = box.locator(".c4-name");
+  const at = (await name.boundingBox())!;
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  // First click, a pause longer than the old 350 ms wait, then the second click of a double-click.
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(450);
+  await page.mouse.click(x, y, { clickCount: 2 });
+  await expect(page.getByTestId("breadcrumb")).toContainText("API Application");
+  await page.waitForFunction(() => window.location.hash.startsWith("#/d/components-api-application"));
+  await expect(page.getByTestId("inline-name")).toHaveCount(0);
+
+  // A single click on an already selected name renames, once the double-click window has passed.
+  await openDiagram(page, "containers-internet-banking-system");
+  await box.click();
+  await name.click();
+  await expect(page.getByTestId("inline-name")).toHaveCount(0);
+  await expect(page.getByTestId("inline-name")).toHaveCount(1, { timeout: 3000 });
+});
+
+test("a click on a selected name then Escape within the wait leaves no rename field", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const box = node(page, "api-application");
+  await box.click();
+  await box.locator(".c4-name").click();
+  await clickEmptyCanvas(page);
+  await page.waitForTimeout(900);
+  await expect(page.getByTestId("inline-name")).toHaveCount(0);
+});

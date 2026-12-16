@@ -247,3 +247,44 @@ test("colours of several boxes: Mixed, one change sets all, one undo restores al
     return !s[ids[0]!] && !s[ids[1]!] ? true : null;
   });
 });
+
+test("the arrow keys pick a target in the Move list, and Enter moves", async ({ page, server }) => {
+  await openDiagram(page, "components-api-application");
+  await node(page, "e-mail-component").click({ button: "right" });
+  await page.getByTestId("ctx-move").click();
+  await expect(page.getByTestId("move-dialog")).toBeVisible();
+  const ids = await page.locator("[data-testid^=move-target-]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("move-target-".length)));
+  expect(ids.length).toBeGreaterThan(2);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId(`move-target-${ids[1]}`)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("move-list")).toHaveAttribute("aria-activedescendant", `move-option-${ids[1]}`);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("move-dialog")).toHaveCount(0);
+  expect(await parentOf(server, "e-mail-component")).toBe(ids[1]);
+});
+
+test("in the Move filter Enter moves only to a shown row: a hidden picked row is not moved to, a single match is", async ({ page, server }) => {
+  await openDiagram(page, "components-api-application");
+  await node(page, "e-mail-component").click({ button: "right" });
+  await page.getByTestId("ctx-move").click();
+  await expect(page.getByTestId("move-dialog")).toBeVisible();
+  const ids = await page.locator("[data-testid^=move-target-]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("move-target-".length)));
+  const filter = page.getByTestId("move-filter");
+  if ((await filter.count()) === 0) test.skip(true, "the demo has too few targets for a filter");
+  const first = page.getByTestId(`move-target-${ids[0]}`);
+  const firstName = ((await first.textContent()) ?? "").trim();
+  await first.click();
+  // A filter that hides the picked row: Enter does nothing.
+  await filter.fill("zzz-no-such-target");
+  await filter.press("Enter");
+  await expect(page.getByTestId("move-dialog")).toBeVisible();
+  expect(await parentOf(server, "e-mail-component")).not.toBe(ids[0]);
+  // A filter that leaves exactly one row: Enter moves to it.
+  await filter.fill(firstName);
+  if ((await page.locator("[data-testid^=move-target-]").count()) === 1) {
+    await filter.press("Enter");
+    await expect(page.getByTestId("move-dialog")).toHaveCount(0);
+    expect(await parentOf(server, "e-mail-component")).toBe(ids[0]);
+  }
+});

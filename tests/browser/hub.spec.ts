@@ -298,3 +298,60 @@ test("New project on a folder that already holds a model asks first, and a creat
   await page.getByTestId("project-cards").click();
   await expect(page).toHaveURL(/pr=cards/);
 });
+
+test("hub pages load after the draft that was open is deleted", async ({ page, hub }) => {
+  const h = { "Content-Type": "application/json", "X-DP-Project": "payments" };
+  const made = await fetch(`${hub.url}api/drafts`, { method: "POST", headers: h, body: JSON.stringify({ title: "Plan" }) });
+  const id = (await made.json()).id as string;
+  await page.goto(`${hub.url}#/d/landscape?pr=payments&m=draft%3A${id}`);
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("home-page")).toBeVisible();
+  await fetch(`${hub.url}api/drafts/${id}`, { method: "DELETE", headers: h });
+  // Moving inside the app, then a reload: neither sends the deleted draft.
+  await page.getByTestId("rail-catalog").click();
+  await expect(page.getByTestId("catalog-page")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("catalog-page")).toBeVisible();
+  await expect(page.getByText("No draft")).toHaveCount(0);
+  await page.getByTestId("rail-history").click();
+  await expect(page.getByTestId("history-list")).toBeAttached();
+  await expect(page.getByText("No draft")).toHaveCount(0);
+});
+
+test("moving straight from one project's draft to another's opens that draft, not its main model", async ({ page, hub }) => {
+  const mk = async (project: string, title: string) => {
+    const r = await fetch(`${hub.url}api/drafts`, { method: "POST", headers: { "Content-Type": "application/json", "X-DP-Project": project }, body: JSON.stringify({ title }) });
+    return (await r.json()).id as string;
+  };
+  const a = await mk("payments", "Plan A");
+  const b = await mk("onboarding", "Plan B");
+  await page.goto(`${hub.url}#/d/landscape?pr=payments&m=draft%3A${a}`);
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan A");
+  await page.evaluate((h) => (window.location.hash = h), `#/d/landscape?pr=onboarding&m=draft%3A${b}`);
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan B");
+});
+
+test("hub-level calls carry no version headers, so a credential note saves while a draft was open", async ({ page, hub }) => {
+  const made = await fetch(`${hub.url}api/drafts`, { method: "POST", headers: { "Content-Type": "application/json", "X-DP-Project": "payments" }, body: JSON.stringify({ title: "Plan" }) });
+  const id = (await made.json()).id as string;
+  const seen: { url: string; model: string | undefined }[] = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^\/api\/(credentials|hub|home|catalog|history)/.test(u.pathname)) seen.push({ url: u.pathname, model: r.headers()["x-dp-model"] });
+  });
+  await page.goto(`${hub.url}#/d/landscape?pr=payments&m=draft%3A${id}`);
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("home-page")).toBeVisible();
+  await fetch(`${hub.url}api/drafts/${id}`, { method: "DELETE", headers: { "X-DP-Project": "payments" } });
+  await page.goto(`${hub.url}#/settings/credentials`);
+  await page.getByTestId("credential-new").click();
+  await page.getByTestId("credential-name").fill("jira");
+  await page.getByTestId("credential-provider").selectOption("jira");
+  await page.getByTestId("credential-value").fill("jira-secret-value-0000wxyz");
+  await page.getByTestId("credential-save").click();
+  await expect(page.getByTestId("credential-jira")).toContainText("••••wxyz");
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter((x) => x.model !== undefined)).toEqual([]);
+});
