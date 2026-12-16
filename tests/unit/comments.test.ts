@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { COMMENT_MAX, CommentStore, commentsPath, MAX_FILE_BYTES, MAX_REPLIES, MAX_THREADS, parseThread } from "../../src/core/comments.js";
+import { COMMENT_MAX } from "../../src/shared/types.js";
+import { CommentStore, commentsPath, MAX_FILE_BYTES, MAX_REPLIES, MAX_THREADS, parseThread } from "../../src/core/comments.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { stableJson } from "../../src/core/util.js";
 import { client, demoDir, ok, tmpDir, type TestUser } from "./helpers.js";
@@ -78,6 +79,8 @@ describe("comment threads", () => {
 
   it("refuses bad input with a message", async () => {
     const c = client(demoDir());
+    expect(COMMENT_MAX).toBe(6000);
+    await ok(post(c, { kind: "comment", target, text: "x".repeat(COMMENT_MAX) }));
     for (const [body, msg] of [
       [{ kind: "comment", target, text: "   " }, /empty/],
       [{ kind: "comment", target, text: "x".repeat(COMMENT_MAX + 1) }, /at most/],
@@ -410,6 +413,198 @@ describe("comments and roles", () => {
     expect((await ok(eng.patch(`/api/comments/${t.id}`, { text: "mine, edited" }))).text).toBe("mine, edited");
     await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
     await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("an engineer and a viewer delete their own thread and reply; an engineer cannot delete another person's; an architect can", async () => {
+    const c = client(demoDir(), { users });
+    const [arch, eng, view] = [await c.as("architect"), await c.as("engineer"), await c.as("viewer")];
+    for (const me of [eng, view]) {
+      const t = await ok(post(me, { kind: "comment", target, text: "own" }));
+      const r = (await ok(me.post(`/api/comments/${t.id}/replies`, { text: "own reply" }))).replies[0];
+      await ok(me.delete(`/api/comments/${t.id}/replies/${r.id}`));
+      await ok(me.delete(`/api/comments/${t.id}`));
+    }
+    const t = await ok(post(view, { kind: "comment", target, text: "viewer's" }));
+    const r = (await ok(view.post(`/api/comments/${t.id}/replies`, { text: "viewer's reply" }))).replies[0];
+    expect((await eng.delete(`/api/comments/${t.id}/replies/${r.id}`)).status).toBe(403);
+    expect((await eng.delete(`/api/comments/${t.id}`)).status).toBe(403);
+    await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("with sign-in off, anyone may delete a thread or reply (every caller counts as an architect)", async () => {
+    const c = client(demoDir());
+    const t = await ok(post(c, { kind: "comment", target, text: "mine", author: "Sam" }));
+    const r = (await ok(c.post(`/api/comments/${t.id}/replies`, { text: "mine too", author: "Sam" }))).replies[0];
+    expect(r.author).toBe("Sam");
+    const other = await ok(post(c, { kind: "comment", target, text: "theirs", author: "Alex" }));
+    await ok(c.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(c.delete(`/api/comments/${t.id}`));
+    // A thread under a different typed name goes just as well: the name decides nothing here.
+    await ok(c.delete(`/api/comments/${other.id}`));
+    expect((await ok(c.get("/api/comments"))).threads).toHaveLength(0);
+  });
+
+  it("a --read-only server reads an earlier comments.json as it is and does not split it", async () => {
+    const dir = demoDir();
+    const legacy = path.join(dir, "architecture", "comments.json");
+    const text = JSON.stringify({ threads: [{ id: "c-0000000001", kind: "idea", target, author: "A", at: "2026-01-01T00:00:00Z", text: "old", status: "open" }] });
+    fs.writeFileSync(legacy, text);
+    const ro = client(dir, { readOnly: true });
+    expect((await ok(ro.get("/api/comments"))).threads.map((t: any) => t.text)).toEqual(["old"]);
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
+    expect(fs.existsSync(commentsPath(dir))).toBe(false);
+  });
+
+  /** A thread file with a dp ID, in the layout the store writes. */
+  const writeThread = (folder: string, i: number, body: object, compact = false) => {
+    const id = `c-${i.toString(16).padStart(10, "0")}`;
+    const data = { id, kind: "comment", target, author: "A", at: "2026-01-01T00:00:00.000Z", status: "open", ...body };
+    fs.writeFileSync(path.join(folder, `${id}.json`), compact ? JSON.stringify(data) : stableJson(data));
+    return id;
+  };
+  const folderBytes = (folder: string) => fs.readdirSync(folder).reduce((n, f) => n + fs.statSync(path.join(folder, f)).size, 0);
+
+  it("refuses a change that would take the threads past 10 MB, and forgets it; deleting still works", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    // Threads about 200 KB under the cap, in the layout the store writes.
+    const per = fs.statSync(path.join(folder, `${writeThread(folder, 0, { text: "x".repeat(3900) })}.json`)).size;
+    const count = Math.floor((MAX_FILE_BYTES - 200_000) / per);
+    for (let i = 1; i < count; i++) writeThread(folder, i, { text: "x".repeat(3900) });
+    expect(folderBytes(folder)).toBeLessThan(MAX_FILE_BYTES);
+    const store = new CommentStore(folder);
+    const first = "c-0000000000";
+    let refused: unknown = null;
+    for (let i = 0; i < 200 && !refused; i++) {
+      try {
+        store.reply(first, { text: "y".repeat(COMMENT_MAX), author: "B" });
+      } catch (e) {
+        refused = e;
+      }
+    }
+    expect(refused).toBeInstanceOf(ModelError);
+    expect((refused as Error).message).toBe("The comments file would grow past 10 MB. Delete resolved threads first.");
+    expect(folderBytes(folder)).toBeLessThanOrEqual(MAX_FILE_BYTES);
+    const n = store.get(first)!.replies.length;
+    expect(n).toBeGreaterThan(0); // the replies before the cap were kept
+    expect(() => store.add({ kind: "comment", target, text: "z".repeat(COMMENT_MAX), author: "B" })).toThrow(/10 MB/);
+    expect(store.list()).toHaveLength(count); // the refused thread is not kept in memory either
+    expect(new CommentStore(folder).get(first)!.replies).toHaveLength(n);
+    store.remove("c-0000000001");
+    expect(store.list()).toHaveLength(count - 1);
+  });
+
+  it("threads already over 10 MB (written compactly by hand) can shrink: deleting works, growing does not", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    const at = "2026-01-01T00:00:00.000Z";
+    const count = Math.ceil((MAX_FILE_BYTES * 1.03) / 3700);
+    for (let i = 0; i < count; i++) writeThread(folder, i, { text: "x".repeat(3500), replies: [{ id: `r-${i}`, author: "B", at, text: "y" }] }, true);
+    expect(folderBytes(folder)).toBeGreaterThan(MAX_FILE_BYTES);
+    const store = new CommentStore(folder);
+    const id = (i: number) => `c-${i.toString(16).padStart(10, "0")}`;
+    expect(() => store.add({ kind: "comment", target, text: "z", author: "B" })).toThrow(/10 MB/);
+    expect(() => store.reply(id(1), { text: "z", author: "B" })).toThrow(/10 MB/);
+    expect(store.list()).toHaveLength(count);
+    store.removeReply(id(1), "r-1");
+    expect(store.get(id(1))!.replies).toEqual([]);
+    store.remove(id(0));
+    expect(store.list()).toHaveLength(count - 1);
+    // Deleting went through to the files, and a change that makes the threads smaller is allowed too.
+    expect(fs.readdirSync(folder)).toHaveLength(count - 1);
+    store.edit(id(2), { text: "shorter" });
+    expect(store.get(id(2))!.text).toBe("shorter");
+  });
+
+  it("refuses the 5,001st thread and the 201st reply", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    const replies = Array.from({ length: MAX_REPLIES }, (_, i) => ({ id: `r-${i}`, author: "B", at: "2026-01-01T00:00:00.000Z", text: "y" }));
+    for (let i = 0; i < MAX_THREADS; i++) writeThread(folder, i, { text: "x", ...(i === 0 ? { replies } : {}) }, true);
+    const store = new CommentStore(folder);
+    expect(() => store.add({ kind: "comment", target, text: "one more", author: "A" })).toThrow(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
+    expect(() => store.reply("c-0000000000", { text: "one more", author: "A" })).toThrow(`A thread can have at most ${MAX_REPLIES} replies. Start a new thread instead.`);
+  });
+
+  it("picks up files changed on disk", () => {
+    const folder = path.join(tmpDir(), "comments");
+    const store = new CommentStore(folder);
+    const one = store.add({ kind: "comment", target, text: "one", author: "A" });
+    const other = new CommentStore(folder);
+    other.add({ kind: "idea", target, text: "two", author: "B" });
+    expect(store.list().map((t) => t.text)).toEqual(["one", "two"]);
+    other.edit(one.id, { text: "one, edited" });
+    expect(store.get(one.id)!.text).toBe("one, edited");
+    other.remove(one.id);
+    expect(store.list().map((t) => t.text)).toEqual(["two"]);
+  });
+});
+
+describe("comments and roles", () => {
+  const users: TestUser[] = [
+    { name: "architect", role: "architect" },
+    { name: "engineer", role: "engineer" },
+    { name: "viewer", role: "viewer" },
+  ];
+
+  it("every role can comment, reply and resolve, and the name is the signed-in user's", async () => {
+    const c = client(demoDir(), { users });
+    for (const role of ["architect", "engineer", "viewer"]) {
+      const me = await c.as(role);
+      expect((await ok(me.get("/api/state"))).can.comment).toBe(true);
+      const t = await ok(post(me, { kind: "question", target, text: `from ${role}`, author: "Someone Else" }));
+      expect(t.author).toBe(role);
+      await ok(me.post(`/api/comments/${t.id}/replies`, { text: "ok" }));
+      expect((await ok(me.patch(`/api/comments/${t.id}`, { status: "resolved" }))).resolvedBy).toBe(role);
+    }
+  });
+
+  it("needs a sign-in when sign-in is on", async () => {
+    const c = client(demoDir(), { users });
+    expect((await c.get("/api/comments")).status).toBe(401);
+    expect((await post(c, { kind: "comment", target, text: "hi" })).status).toBe(401);
+  });
+
+  it("only the author or an architect can change or delete a thread or reply", async () => {
+    const c = client(demoDir(), { users });
+    const [arch, eng, view] = [await c.as("architect"), await c.as("engineer"), await c.as("viewer")];
+    const t = await ok(post(eng, { kind: "comment", target, text: "mine" }));
+    const r = (await ok(eng.post(`/api/comments/${t.id}/replies`, { text: "reply" }))).replies[0];
+    expect((await view.patch(`/api/comments/${t.id}`, { text: "hijack" })).status).toBe(403);
+    expect((await view.delete(`/api/comments/${t.id}`)).status).toBe(403);
+    expect((await view.delete(`/api/comments/${t.id}/replies/${r.id}`)).status).toBe(403);
+    expect((await ok(view.patch(`/api/comments/${t.id}`, { status: "resolved" }))).status).toBe("resolved");
+    expect((await ok(eng.patch(`/api/comments/${t.id}`, { text: "mine, edited" }))).text).toBe("mine, edited");
+    await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("an engineer and a viewer delete their own thread and reply; an engineer cannot delete another person's; an architect can", async () => {
+    const c = client(demoDir(), { users });
+    const [arch, eng, view] = [await c.as("architect"), await c.as("engineer"), await c.as("viewer")];
+    for (const me of [eng, view]) {
+      const t = await ok(post(me, { kind: "comment", target, text: "own" }));
+      const r = (await ok(me.post(`/api/comments/${t.id}/replies`, { text: "own reply" }))).replies[0];
+      await ok(me.delete(`/api/comments/${t.id}/replies/${r.id}`));
+      await ok(me.delete(`/api/comments/${t.id}`));
+    }
+    const t = await ok(post(view, { kind: "comment", target, text: "viewer's" }));
+    const r = (await ok(view.post(`/api/comments/${t.id}/replies`, { text: "viewer's reply" }))).replies[0];
+    expect((await eng.delete(`/api/comments/${t.id}/replies/${r.id}`)).status).toBe(403);
+    expect((await eng.delete(`/api/comments/${t.id}`)).status).toBe(403);
+    await ok(arch.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(arch.delete(`/api/comments/${t.id}`));
+  });
+
+  it("with sign-in off, the typed name can delete its own thread and reply", async () => {
+    const c = client(demoDir());
+    const t = await ok(post(c, { kind: "comment", target, text: "mine", author: "Sam" }));
+    const r = (await ok(c.post(`/api/comments/${t.id}/replies`, { text: "mine too", author: "Sam" }))).replies[0];
+    expect(r.author).toBe("Sam");
+    await ok(c.delete(`/api/comments/${t.id}/replies/${r.id}`));
+    await ok(c.delete(`/api/comments/${t.id}`));
+    expect((await ok(c.get("/api/comments"))).threads).toHaveLength(0);
   });
 
   it("a --read-only server takes no comments but still shows them", async () => {
