@@ -186,7 +186,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const doFetch: DirectFetch = async (url, init) => {
       const r = await ctx.fetch(url, init);
       const headers = (r as { headers?: { get(name: string): string | null } }).headers;
-      return { ok: r.ok, status: r.status, ...(headers ? { headers } : {}), text: async () => (r.text ? r.text() : JSON.stringify(await r.json())) };
+      // The body stream lets readCapped stop at its byte cap instead of buffering the whole answer.
+      const body = (r as { body?: Awaited<ReturnType<DirectFetch>>["body"] }).body;
+      return { ok: r.ok, status: r.status, ...(headers ? { headers } : {}), ...(body ? { body } : {}), text: async () => (r.text ? r.text() : JSON.stringify(await r.json())) };
     };
     return directBackend(s, ctx.credentials, { fetch: doFetch });
   };

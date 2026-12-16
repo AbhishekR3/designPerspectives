@@ -426,15 +426,6 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
-.work-row select {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  padding: 3px 4px;
-}
-.work-row .row input {
-  flex: 1;
-}
 .panel-subtitle {
   font-size: 13px;
   margin: 16px 0 6px;
@@ -871,12 +862,4 @@ button.change-item:disabled {
 .chip.some:hover,
 .chip.some:focus-within {
   opacity: 1;
-}
-
-/* Under a linked work row: its tool and the status the tool reported last. */
-.work-remote {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }

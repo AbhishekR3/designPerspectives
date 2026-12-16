@@ -115,7 +115,6 @@ Work planned to lift these limits is in the former backlog (B3 (now in the wave 
 Facts about what dp does today, not only about drafts. They are not tasks; some are covered by items in [planned_features.md](planned_features.md).
 
 - Line routing is drawn by the app. Structurizr ignores the sidecar `layouts`, and connector stages are not model elements, so they do not appear in Structurizr views [Review, stage-a2].
-- Reading a private linked-work item needs a stored credential, and a tool outside the built-in connections needs an entry in `.dp/integrations.json`. Without a GitHub credential only public repositories are read (WRK-02).
 - Import scanning reads Python and JS/TS relative imports only today; Wave 5 part C replaces that with one generic reader [Review, stage-a2].
 - dp supports macOS and Linux only. The packed tarball install was run for 0.4.0; the GitHub URL install and Structurizr's own tools were not (the owner's steps).
 - Shared libraries and services are modelled as their own container or system (MOD-02); an element has one parent. The built UI (`static/`) is committed.

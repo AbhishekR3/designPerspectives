@@ -84,7 +84,6 @@
       "visibleSections": [
         "technology",
         "characteristics",
-        "work",
         "details",
         "notes",
         "sensitive",
@@ -107,7 +106,6 @@
       ],
       "visibleSections": [
         "cost",
-        "work",
         "notes",
         "usage"
       ],
@@ -128,7 +126,6 @@
       "visibleSections": [
         "technology",
         "characteristics",
-        "work",
         "details",
         "notes",
         "usage"

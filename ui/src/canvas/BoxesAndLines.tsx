@@ -323,8 +323,6 @@ export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
   const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
   const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
   const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
-  const workOpen = (el.work ?? []).filter((w) => w.status !== "done");
-  const secOpen = workOpen.filter((w) => w.type === "security").length;
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
   const symbol = el.kind !== "person" && el.archType ? data.archTypes.find((a) => a.id === el.archType)?.label : undefined;
   const symbolName = symbol ?? (type === "person" ? "Person" : KIND_LABEL[el.kind]);
@@ -467,12 +465,6 @@ export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
           {has("characteristics") && driving.length > 0 && (
             <span className="badge subtle" title={`Driving characteristics: ${driving.join(", ")}`}>
               ★ {driving.length > 2 ? `${driving.slice(0, 2).join(", ")} +${driving.length - 2}` : driving.join(", ")}
-            </span>
-          )}
-          {has("work") && workOpen.length > 0 && (
-            <span className={`badge work${secOpen ? " sec" : ""}`} title={workOpen.map((w) => `${w.type}: ${w.title} (${w.status})`).join("\n")} data-testid={`work-${el.id}`}>
-              {secOpen ? `⚠ ${secOpen} security` : `${workOpen.length} open`}
-              {secOpen && workOpen.length > secOpen ? ` · ${workOpen.length - secOpen} other` : ""}
             </span>
           )}
           {has("sensitive") && el.sensitivityLevel && (
@@ -676,7 +668,6 @@ export type C4EdgeData = {
   sensitivityLevel: string | null;
   hasNotes: boolean;
   stageCount: number;
-  openWork: number;
   /** Open comment threads about the relationship, and whether one is a question. */
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
@@ -1138,14 +1129,13 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               <Icon name="code" size={10} /> {techs}
             </div>
           )}
-          {(data.kind || data.sensitivityLevel || data.hasNotes || data.stageCount > 0 || data.openWork > 0 || (data.comments?.open ?? 0) > 0 || data.testing) && (
+          {(data.kind || data.sensitivityLevel || data.hasNotes || data.stageCount > 0 || (data.comments?.open ?? 0) > 0 || data.testing) && (
             <div className="edge-badges">
               {data.testing && <EdgeTestingBadges id={data.testId} mark={data.testing} />}
               {data.kind && <span className="badge subtle">{data.kind.replace(/-/g, " ")}</span>}
               {data.stageCount > 0 && <span className="badge subtle">{data.stageCount} stages</span>}
               {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}
               {data.hasNotes && <span className="badge subtle">Notes</span>}
-              {data.openWork > 0 && <span className="badge work">{data.openWork} open</span>}
               {data.comments && data.comments.open > 0 && (
                 <span className={`badge comments ck-${pinKind(data.comments)}`} title={`${pinSummary(data.comments)}. Click the line to read.`} data-testid={`comments-edge-${data.testId}`}>
                   <Icon name="comment" size={10} /> {data.comments.open}

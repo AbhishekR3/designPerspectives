@@ -29,9 +29,6 @@
  *   dp.sensitive     JSON [{"item","level"}]                     elements, relationships
  *   dp.characteristics JSON [{"name","rating","driving","note"}] elements; rating 1-5 per characteristic
  *   dp.cost          JSON [{"item","monthly","note"}]            elements; monthly cost line items
- *   dp.work          JSON [{"type","title","url","status","severity","note","key","remote","checked"}]  elements,
- *                    relationships, views (a diagram or flow) and the workspace (the project), WRK-02 (work.ts);
- *                    linked work: security issues, pull requests, issues, backlog items, required updates
  *   dp.code.paths    JSON ["path/relative/to/code/root", ...]    elements, relationships
  *   dp.code.from     a path in the SOURCE element's code paths: where the call leaves it    relationships (C4 code
  *   dp.code.to       a path in the DESTINATION element's code paths: where it arrives       diagrams draw the line to it)
@@ -56,7 +53,7 @@ import { inlineJson, isHidden, isObj, round2, str, type Obj } from "./util.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
 import { DATA_KINDS, type DataAccess, type DataAsset, type DataKind } from "../shared/types.js";
-import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage, WorkItem } from "../shared/types.js";
+import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -147,24 +144,7 @@ export function cleanExample(value: unknown, what: string): string {
 }
 export const DETAILS_KEY = "dp.details";
 export const CHARS_KEY = "dp.characteristics";
-export const WORK_KEY = "dp.work";
 export const COST_KEY = "dp.cost";
-
-export const WORK_TYPES: [string, string][] = [
-  ["security", "Security issue"],
-  ["pr", "Pull request"],
-  ["issue", "Issue / bug"],
-  ["backlog", "Backlog item"],
-  ["update", "Required update"],
-  ["quality", "Quality gate / scan"],
-];
-export const WORK_STATUSES = ["open", "in-progress", "blocked", "done"];
-/** Limits on linked work (WRK-02): items per object, items in a model, and the length of a key and a remote status. */
-export const WORK_MAX_PER_TARGET = 500;
-export const WORK_MAX_TOTAL = 5000;
-export const WORK_KEY_MAX = 200;
-export const WORK_REMOTE_MAX = 200;
-export const SEVERITIES = ["critical", "high", "medium", "low"];
 
 export const ARCH_TYPES: [string, string][] = [
   ["box", "Box (generic)"],
@@ -199,9 +179,6 @@ export const ENUMS: Enums = {
   frequencies: FREQUENCIES,
   tradeoffKinds: TRADEOFF_KINDS,
   connectorKinds: CONNECTOR_KINDS.map(([id, label]) => ({ id, label })),
-  workTypes: WORK_TYPES.map(([id, label]) => ({ id, label })),
-  workStatuses: WORK_STATUSES,
-  severities: SEVERITIES,
 };
 
 export const SUGGESTED_TECH = [
@@ -581,43 +558,6 @@ export function cleanCost(items: unknown): CostItem[] {
   return out;
 }
 
-/** Work linked to an object: a title, a type, a status, optionally a link, a severity and a note. */
-export function cleanWork(items: unknown): WorkItem[] {
-  const types = new Set(WORK_TYPES.map(([t]) => t));
-  const out: WorkItem[] = [];
-  for (const x of asRows(items)) {
-    const title = s(x.title);
-    const url = s(x.url);
-    if (!title && !url) continue;
-    const kind = str(x.type) || "issue";
-    if (!types.has(kind)) throw new ModelError(`Unknown work type "${kind}".`);
-    const status = str(x.status) || "open";
-    if (!WORK_STATUSES.includes(status)) throw new ModelError(`Unknown status "${status}".`);
-    if (url && !/^https?:\/\//i.test(url)) throw new ModelError(`Link "${url}" must start with http:// or https://.`);
-    const row: WorkItem = { type: kind, title: title || url, status };
-    if (url) row.url = url;
-    const sev = str(x.severity);
-    if (sev) {
-      if (!SEVERITIES.includes(sev)) throw new ModelError(`Unknown severity "${sev}".`);
-      row.severity = sev;
-    }
-    const note = s(x.note);
-    if (note) row.note = note;
-    const key = s(x.key);
-    if (key) {
-      if (key.length > WORK_KEY_MAX) throw new ModelError(`A work item key is at most ${WORK_KEY_MAX} characters.`);
-      row.key = key;
-    }
-    const remote = s(x.remote);
-    if (remote) row.remote = remote.slice(0, WORK_REMOTE_MAX);
-    const checked = s(x.checked);
-    if (checked && !Number.isNaN(Date.parse(checked))) row.checked = checked;
-    out.push(row);
-  }
-  if (out.length > WORK_MAX_PER_TARGET) throw new ModelError(`An object holds at most ${WORK_MAX_PER_TARGET} linked work items; this list has ${out.length}.`);
-  return out;
-}
-
 export function costTotal(el: HasProps): number {
   return round2(getJson<CostItem>(el, COST_KEY).reduce((a, x) => a + (Number(x.monthly) || 0), 0));
 }
@@ -739,7 +679,6 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     sensitivityLevel: maxSensitivity(sensitive),
     codePaths: getJson<string>(el, CODE_KEY),
     characteristics: getJson<Rating>(el, CHARS_KEY),
-    work: getJson<WorkItem>(el, WORK_KEY),
     cost: getJson<CostItem>(el, COST_KEY),
     costTotal: costTotal(el),
     costRollup: costRollup(idx, el.id),
@@ -770,7 +709,6 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
     stages: getJson<Stage>(r, STAGES_KEY),
-    work: getJson<WorkItem>(r, WORK_KEY),
     codePaths: getJson<string>(r, CODE_KEY),
     codeFrom: props[CODE_FROM_KEY] ?? "",
     codeTo: props[CODE_TO_KEY] ?? "",
@@ -975,7 +913,6 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
     setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed));
   }
   if ("cost" in patch) setJson(el, COST_KEY, cleanCost(patch.cost));
-  if ("work" in patch) setJson(el, WORK_KEY, cleanWork(patch.work));
   if ("data" in patch) setJson(el, DATA_KEY, cleanData(patch.data));
   if ("tags" in patch) {
     const tags = isObj(patch.tags) ? patch.tags : {};
@@ -1149,7 +1086,7 @@ export function moveElement(ws: Workspace, elementId: string, parentId: string):
 }
 
 /** Copy one element (not its children or connections) next to the original. The copy keeps cost, tags
- *  and the rest, but not the code paths (it would map to the same files) or work items (they would be doubled). */
+ *  and the rest, but not the code paths (it would map to the same files). */
 export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: string): string {
   const idx = buildIndex(ws);
   const src = idx.el(elementId);
@@ -1167,9 +1104,9 @@ export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: str
   const copy = buildIndex(ws).el(newId);
   copy.url = src.url ?? null;
   copy.properties = src.properties ? { ...src.properties } : null;
+  setProp(copy, "dp.work", null); // linked work was removed; an old model's hidden dp.work is not copied
   setProp(copy, CATALOG_KEY, null); // a copy named "X copy" is not the catalog's "X"
   setJson(copy, CODE_KEY, []);
-  setJson(copy, WORK_KEY, []);
   if (sidecar.styles[elementId]) sidecar.styles[newId] = structuredClone(sidecar.styles[elementId]!);
   return newId;
 }
@@ -1285,7 +1222,6 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
   if ("codeFrom" in patch) setProp(r, CODE_FROM_KEY, cleanCodeEnd(patch.codeFrom, idx.el(r.sourceId), "leaves", "source") || null);
   if ("codeTo" in patch) setProp(r, CODE_TO_KEY, cleanCodeEnd(patch.codeTo, idx.el(r.destinationId), "arrives", "destination") || null);
   if ("stages" in patch) setJson(r, STAGES_KEY, cleanStages(patch.stages, idx));
-  if ("work" in patch) setJson(r, WORK_KEY, cleanWork(patch.work));
   if ("example" in patch) setProp(r, EXAMPLE_KEY, cleanExample(patch.example, "this relationship") || null);
   if ("format" in patch) setProp(r, FORMAT_KEY, str(patch.format).trim() || null);
   if ("endpoints" in patch) setJson(r, ENDPOINTS_KEY, cleanEndpoints(patch.endpoints));

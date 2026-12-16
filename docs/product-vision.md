@@ -50,7 +50,7 @@ BMO's analysis list [Owner]: the "-ilities" (architecture characteristics), metr
 - Deployment diagrams (infrastructure): after 1.0.0. The deployment nodes in a Structurizr file are kept whole so the file round-trips.
 - Risk storming and runtime telemetry (the former Waves 10 and 12): kept as ideas (I2.3, I2.7), with no wave. They are not among the twelve features.
 - Hosted (cloud) accounts and working together online in real time: after 1.0.0 ([planned_features.md](planned_features.md) A6). In 1.0.0 people share a project through git.
-- Linked work with external tools (GitHub issues and pull requests, GitLab, SonarQube, Jira), including the Work pages, report import, tool connections and the status refresh. The code is removed before the waves start.
+- Linked work with external tools (GitHub issues and pull requests, GitLab, SonarQube, Jira), including the Work pages, report import, tool connections and the status refresh. The code is removed.
 - Detailed trace analysis: basic trace files are in 1.0.0 (one folder of OpenTelemetry files, spans matched to the model, the trace view in System Testing's screens); more formats, a live collector, durations and bottlenecks, backtracking from a trace and trace data as BMO evidence come after 1.0.0 ([planned_features.md](planned_features.md), "Detailed trace analysis").
 - Windows: dp supports macOS and Linux only ([planned_features.md](planned_features.md), "Windows support").
 - Live connections to other tools and cloud inventory: ideas, after 1.0.0.
@@ -79,7 +79,7 @@ How the vision's line was applied.
 | System Testing mode (RUN-06, RUN-07)                               | In 1.0.0 as basic testing of calls between services, on by default (Wave 29). It is the only listener that forwards live traffic: local targets only, nothing forwarded without an intercept point a person opens |
 | Observed traces                                                    | Basic trace files stay in 1.0.0, inside System Testing's screens (RUN-03); detailed trace analysis comes after                                                                                                    |
 | The demo system (five small services started by `dp serve --demo`) | Stays: the demo shows all major features                                                                                                                                                                          |
-| Linked work with external tools                                    | Leaves 1.0.0 entirely, Work pages included; the code is removed                                                                                                                                                   |
+| Linked work with external tools                                    | Leaves 1.0.0 entirely, Work pages included; the code is removed                                                                                                                                                 |
 
 **Settled by other answers:** the static export is in (PRO-18); sharing through git now, hosted online work later; credentials always encrypted (SEC-07); opening a local file in the default app is in, as part of Wave 16 (SEC-03).
 

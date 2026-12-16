@@ -5,13 +5,7 @@
  */
 import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "./types";
 
-export type OverlaySpec =
-  | { kind: "tag"; name: string }
-  | { kind: "char"; name: string }
-  | { kind: "cost" }
-  | { kind: "tech" }
-  | { kind: "work"; type: string } // type: a work type, or "all"
-  | { kind: "changes" }; // added / changed / removed, when a compared version is shown
+export type OverlaySpec = { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
 
 /** A value of an overlay as shown in the legend: `key` identifies it in filters. */
 export interface OverlayItem {
@@ -37,7 +31,6 @@ const TECH_PALETTE = ["#38bdf8", "#a78bfa", "#f472b6", "#fb923c", "#4ade80", "#f
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
   if (s.kind === "char") return `@char:${s.name}`;
-  if (s.kind === "work") return `@work:${s.type}`;
   return `@${s.kind}`;
 }
 export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
@@ -46,7 +39,7 @@ export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
   if (v === "@tech") return { kind: "tech" };
   if (v === "@changes") return { kind: "changes" };
   if (v.startsWith("@char:")) return { kind: "char", name: v.slice(6) };
-  if (v.startsWith("@work:")) return { kind: "work", type: v.slice(6) || "all" };
+  if (v.startsWith("@work:")) return null; // an overlay of the removed linked-work feature, from an old lens: no overlay
   return { kind: "tag", name: v };
 }
 export const sameSpec = (a: OverlaySpec | null, b: OverlaySpec | null) => !!a && !!b && encodeSpec(a) === encodeSpec(b);
@@ -58,23 +51,6 @@ export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGr
   return true;
 }
 
-export const WORK_LABEL: Record<string, string> = {
-  all: "All open work",
-  security: "Security issues",
-  pr: "Pull requests",
-  issue: "Issues / bugs",
-  backlog: "Backlog",
-  update: "Required updates",
-  quality: "Quality gates and scans",
-};
-export const SEVERITY_COLORS: Record<string, string> = { critical: "#dc2626", high: "#f97316", medium: "#eab308", low: "#3b82f6", open: "#a78bfa" };
-const SEV_ORDER = ["critical", "high", "medium", "low", "open"];
-
-/** Work items that are not done, of one type (or all). */
-export function openWork(el: { work?: { type: string; status: string; severity?: string }[] }, type = "all") {
-  return (el.work ?? []).filter((w) => w.status !== "done" && (type === "all" || w.type === type));
-}
-
 export const CHANGE_COLORS: Record<string, string> = { added: "#22c55e", changed: "#f59e0b", inner: "#60a5fa", removed: "#ef4444" };
 export const CHANGE_LABEL: Record<string, string> = { added: "Added", changed: "Changed", inner: "Changed inside", removed: "Removed" };
 const CHANGE_ORDER = ["added", "changed", "inner", "removed"];
@@ -82,7 +58,6 @@ const CHANGE_ORDER = ["added", "changed", "inner", "removed"];
 export function specLabel(s: OverlaySpec): string {
   if (s.kind === "cost") return "Cost";
   if (s.kind === "changes") return "Changes";
-  if (s.kind === "work") return WORK_LABEL[s.type] ?? s.type;
   if (s.kind === "tech") return "Technology";
   return s.name;
 }
@@ -130,7 +105,6 @@ export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram): 
   if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r] }));
   if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: b.color }));
   if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k], color: CHANGE_COLORS[k] }));
-  if (s.kind === "work") return SEV_ORDER.map((k) => ({ key: k, label: k === "open" ? "Open, no severity" : k[0].toUpperCase() + k.slice(1), color: SEVERITY_COLORS[k] }));
   return [...techColors(diagram).entries()].map(([t, c]) => ({ key: t, label: t, color: c }));
 }
 
@@ -152,12 +126,6 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
   if (s.kind === "char") {
     const r = (el.characteristics ?? []).find((x) => x.name === s.name)?.rating;
     return r ? { key: String(r), chip: `${"★".repeat(r)}${"☆".repeat(5 - r)}`, color: RATING_COLORS[r] } : { key: null, chip: "Not rated", color: null };
-  }
-  if (s.kind === "work") {
-    const items = openWork(el, s.type);
-    if (!items.length) return { key: null, chip: "Nothing open", color: null };
-    const worst = SEV_ORDER.find((k) => items.some((w) => (w.severity ?? "open") === k)) ?? "open";
-    return { key: worst, chip: `${items.length} open${worst !== "open" ? ` · ${worst}` : ""}`, color: SEVERITY_COLORS[worst] };
   }
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };
