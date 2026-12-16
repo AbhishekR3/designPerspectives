@@ -1,5 +1,5 @@
 /** 0.2: add palette (drag and drop, click), connect to empty space, rename on the canvas, quick bar,
- *  labels that slide only along their line, line shapes and arrowheads, linked work. */
+ *  labels that slide only along their line, line shapes and arrowheads */
 
 import type { Page } from "@playwright/test";
 import { api, confirmDialog, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
@@ -149,22 +149,4 @@ test("line shapes and arrowheads", async ({ page, server }) => {
   await waitUntil(async () => (await api(server, "/state")).styles["web-application--single-page-application"]?.arrowHead === "diamond");
   const p = page.locator('[data-testid="rf__edge-web-application--single-page-application"] path.react-flow__edge-path');
   await expect(p).toHaveAttribute("marker-end", "url('#dp-head-diamond')");
-});
-
-test("link work and the work overlay", async ({ page, server }) => {
-  await openDiagram(page, "containers-internet-banking-system");
-  await page.getByTestId("node-web-application").click();
-  const sec = page.getByTestId("sec-work");
-  await sec.locator("button.p-section-head").click();
-  await sec.getByTestId("work-add").click();
-  const row = sec.locator(".work-row").last();
-  await row.getByTestId("work-type").selectOption("security");
-  await row.getByTestId("work-title").fill("Session cookie lacks SameSite");
-  await row.getByTestId("work-title").blur();
-  const el = await waitUntil(async () => (await elements(server)).find((e) => e.id === "web-application" && e.work.length));
-  expect([el.work[0].type, el.work[0].status]).toEqual(["security", "open"]);
-  await page.getByTestId("dock-work").click();
-  await page.locator("[data-testid='overlay-@work:security']").click();
-  await expect(page.getByTestId("badge-web-application")).toContainText("1 open");
-  await expect(page.getByTestId("badge-api-application")).toContainText("high");
 });

@@ -523,7 +523,6 @@ export function Canvas({
         e.stageCount > 0 && `${e.stageCount} stages`,
         e.sensitivityLevel && `Sensitive: ${e.sensitivityLevel}`,
         e.hasNotes && "Notes",
-        (e.openWork ?? 0) > 0 && `${e.openWork} open`,
         c && c.open > 0 && `${c.open}`,
         ...(testing?.edges[e.id] ? edgeBadgeTexts(testing.edges[e.id]) : []),
       ].filter((b): b is string => !!b);
@@ -638,7 +637,6 @@ export function Canvas({
         sensitivityLevel: e.sensitivityLevel,
         hasNotes: e.hasNotes,
         stageCount: e.stageCount,
-        openWork: e.openWork ?? 0,
         comments: commentsOf(e),
         hasDetail: !!e.detailKey || e.drillTargets.length === 1,
         editable: editable && !flow && !e.ghost,

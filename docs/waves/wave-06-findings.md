@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w06-findings`, from `main`                                                                                                                                                                                                               |
 | **Size**        | M (was M–L)                                                                                                                                                                                                                                    |
 | **Release**     | 0.11.0 (with Waves 7, 8, 31)                                                                                                                                                                                                                   |
-| **Depends on**  | The shared `holderOf` helper (moved out of the removed linked-work code before the waves) and the permission names of [Wave 26](wave-26-permissions-and-roles.md). Wave 5 (0.10.0) is merged first, so its key-code checks become Findings too |
+| **Depends on**  | The shared `holderOf` helper (exported from `src/core/targets.ts`, moved out of the removed linked-work code before the waves) and the permission names of [Wave 26](wave-26-permissions-and-roles.md). Wave 5 (0.10.0) is merged first, so its key-code checks become Findings too |
 | **Owner items** | None of the list directly. It is the base of items 18, 19 and 22 ([README.md](README.md#where-each-item-went)); item 1 (drift) is a planned feature                                                                                            |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -27,7 +27,7 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
 
 - **Warnings dp makes:** `dp check` reports errors and warnings (`src/core/cliReports.ts:25-62`): model problems from `validate.ts`, missing or hidden code paths, and unmapped code (`src/import/unmappedCode.ts:20-47`). `--strict` fails on warnings (`src/cli.ts:393-405`).
 - **Where findings could show:** `AttentionItem` kinds (`src/shared/types.ts:1166-1172`); the home page's "needs a look" list (`src/core/homeSummary.ts:168-240`); the bell's "Now" list, built in the browser (`ui/src/App.tsx:591-610`); overlays (`ui/src/colourOverlays.ts:8-14`, `:143-196`).
-- **Project-level data on the workspace and views:** the shared `holderOf` helper (moved from the removed linked-work code, pre-wave item C-9; Wave 2's stickies reuse it too) gives the holder of `dp.*` data for an element, relationship, view or the workspace.
+- **Project-level data on the workspace and views:** `holderOf` in `src/core/targets.ts` (moved from the removed linked-work code, pre-wave item C-9; Wave 2's stickies reuse it too; `modelEdits.ts` must not import `targets.ts`, because `diagrams.ts` imports `modelEdits.ts`, so edits that use it live in their own module) gives the holder of `dp.*` data for an element, relationship, view or the workspace.
 - **Element ids do not change on rename** (`src/core/modelEdits.ts` header), so finding ids keyed on elements stay stable.
 - Catalog drift is model-to-model only (`src/core/catalog.ts:46-55`) and stays as it is.
 
@@ -95,7 +95,7 @@ _The owner's words as written. Every question here is answered and applied. When
 **Proposed**
 
 - **One Finding shape** in `src/shared/types.ts`: rule, target, severity, class, outcome, evidence, and what could not be checked. Built in Wave 6.
-- **Acknowledgements are model data.** "Seen, and here is why it's fine" is stored on the target as a `dp.*` property. Project-wide findings are stored on the workspace, through the shared `holderOf` helper.
+- **Acknowledgements are model data.** "Seen, and here is why it's fine" is stored on the target as a `dp.*` property. Project-wide findings are stored on the workspace, through `holderOf` (`src/core/targets.ts`).
 - **So acknowledgements behave like any edit:**
   - they go through drafts, undo and `dp diff`;
   - only people who may edit the model can silence a finding.
@@ -180,7 +180,7 @@ _The owner's words as written. Every question here is answered and applied. When
 | #   | Step                                                                                   | Agent · model            | Files                                                                                                                                      | Done when                                                                |
 | --- | -------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | 1   | Re-anchor                                                                              | Explore · Haiku          | The files above                                                                                                                            | Anchors confirmed                                                        |
-| 2   | Finding shape, ids, acknowledgements, units, diff, merge; the two model-computed kinds | general-purpose · Opus   | `src/shared/types.ts`, `src/core/findings.ts` (new), the shared `holderOf` helper, `modelEdits.ts`, `modelUnits.ts`, `diff.ts`, `merge.ts` | Ids stable across runs; acknowledgements survive draft, apply and undo   |
+| 2   | Finding shape, ids, acknowledgements, units, diff, merge; the two model-computed kinds | general-purpose · Opus   | `src/shared/types.ts`, `src/core/findings.ts` (new), `holderOf` in `src/core/targets.ts`, `modelEdits.ts` (the acknowledge edits go in their own module that imports `targets.ts`), `modelUnits.ts`, `diff.ts`, `merge.ts` | Ids stable across runs; acknowledgements survive draft, apply and undo   |
 | 3   | Producers from `dp check`, routes, CLI, home and bell                                  | general-purpose · Sonnet | `cliReports.ts`, `validate.ts`, `src/cli.ts`, `src/server/routes/findings.ts` (new), `src/server/auth.ts`, `homeSummary.ts`, `App.tsx`     | Exit codes unchanged except for acknowledged warnings; ROUTE_RULES added |
 | 4   | Findings page, shared list, overlay                                                    | general-purpose · Sonnet | `ui/src/pages/FindingsPage.tsx` (new), `ui/src/common/Findings.tsx` (new), `colourOverlays.ts`, `useNavigation.ts`                         | Works by keyboard; acknowledge from the page                             |
 | 5   | Tests by another agent                                                                 | general-purpose · Sonnet | `tests/unit/findings*.test.ts`, `tests/browser/findings.spec.ts`                                                                           | Tests as listed below                                                    |

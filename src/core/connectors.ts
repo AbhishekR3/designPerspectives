@@ -38,7 +38,6 @@ export function blankNode(): Omit<DiagramNode, "id" | "kind" | "name" | "style" 
     codePaths: [],
     characteristics: [],
     cost: [],
-    work: [],
     costTotal: 0,
     costRollup: 0,
     parentId: null,

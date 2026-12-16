@@ -4,7 +4,7 @@
 >
 > A real dp model of this repository does not exist yet. This page is a hand-written sketch for new contributors, for the owner to correct. Facts come from `.claude/CLAUDE.md`, the folder listing and the top comments of `src/cli.ts`, `src/server/app.ts`, `src/server/hub.ts` and `src/core/project.ts`. Anything not confirmed is marked "(unconfirmed)".
 >
-> **Checked 2026-11-20 against the source for six items that were unconfirmed** (where `users.json` and `credentials.json` live, the order of steps in `Project.edit`, how the CLI reaches the model, the work tool variants, two UI files, the `--hub` flag). Each is now stated as fact with its file. What is still unconfirmed is listed in section 6. The release checklist ([release-1.0.0-checklist.md](release-1.0.0-checklist.md), section 8) requires this page to be brought up to date again before 1.0.0, because the planned waves add folders, routes and containers.
+> **Checked 2026-11-20 against the source for five items that were unconfirmed** (where `users.json` and `credentials.json` live, the order of steps in `Project.edit`, how the CLI reaches the model, two UI files, the `--hub` flag). Each is now stated as fact with its file. What is still unconfirmed is listed in section 6. The release checklist ([release-1.0.0-checklist.md](release-1.0.0-checklist.md), section 8) requires this page to be brought up to date again before 1.0.0, because the planned waves add folders, routes and containers.
 >
 > Diagram syntax: levels 1 and 2 use Mermaid's C4 syntax (`C4Context`, `C4Container`), which is experimental and may render differently between Mermaid versions. Level 3 uses a plain `flowchart LR`, because it needs more boxes than the C4 syntax lays out well.
 
@@ -18,15 +18,14 @@ Who uses dp and which outside things it touches. Every outside link is optional:
 C4Context
   title dp in its surroundings (draft)
   Person(architect, "Software architect", "Edits the model, applies drafts, changes settings")
-  Person(engineer, "Engineer", "Reads diagrams, proposes drafts, links work")
+  Person(engineer, "Engineer", "Reads diagrams, proposes drafts")
   Person(viewer, "Viewer", "Reads diagrams (viewer role)")
   System(dp, "designPerspectives (dp)", "Model-based C4 tool: server, CLI and browser UI")
   System_Ext(git, "Git", "Read-only history of the model and code")
   System_Ext(code, "Code folder", "The user's own source code, read only")
   System_Ext(llm, "LLM providers", "Claude API, OpenAI API, Ollama")
   System_Ext(agent, "User's coding agent", "Reads a handoff folder; dp calls no model")
-  System_Ext(work, "Work tools", "GitHub, GitLab, SonarQube/SonarCloud, Jira")
-  System_Ext(ci, "CI", "Pushes findings through dp work import")
+  System_Ext(ci, "CI", "Runs dp check and dp diff")
   Rel(architect, dp, "Uses")
   Rel(engineer, dp, "Uses")
   Rel(viewer, dp, "Uses")
@@ -34,15 +33,13 @@ C4Context
   Rel(dp, code, "Scans and maps code")
   Rel(dp, llm, "Sends a previewed prompt (BMO)", "HTTPS fetch")
   Rel(dp, agent, "Writes handoff prompt", "files")
-  Rel(dp, work, "Refreshes linked item status", "HTTPS")
-  Rel(ci, dp, "Pushes reports", "dp work import")
+  Rel(ci, dp, "Runs checks", "dp check, dp diff")
 ```
 
 Notes:
 
-- Git is used only to read (`src/core/git.ts`, via the git CLI, DRF-05). The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp work import` or `dp check`.
+- Git is used only to read (`src/core/git.ts`, via the git CLI, DRF-05). The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
 - LLM calls happen only through BMO, which is off by default today (it is decided to be on by default, not built yet: PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
-- Work tools: adapters `github`, `gitlab`, `sonar`, `jira` in `src/core/workTools/`. Hosted and self-hosted variants both work through a connection with a base URL (`.dp/integrations.json`, `src/core/integrations.ts`): `github.com`, `gitlab.com` and `sonarcloud.io` are built in; GitHub Enterprise uses `<base>/api/v3`, self-hosted GitLab `<base>/api/v4`, SonarQube `<base>/api`, Jira `<base>/rest/api/2` and has no built-in host (`apiRoot` in each adapter). Whether each variant works against a real server has never been run (manual test plan U4).
 
 ## 2. Containers
 
@@ -53,7 +50,7 @@ C4Container
   title dp containers (draft)
   Person(user, "Architect / Engineer / Viewer")
   System_Boundary(dpb, "designPerspectives") {
-    Container(cli, "dp CLI", "TypeScript, commander", "init, serve, check, diff, plan, scan, import, bmo, work, integrations, credentials, users")
+    Container(cli, "dp CLI", "TypeScript, commander", "init, serve, check, diff, plan, scan, import, bmo, credentials, users")
     Container(server, "Server", "TypeScript, Hono, Node 20.11+", "JSON API, hub of projects, sign-in, serves the UI; binds 127.0.0.1 by default")
     Container(ui, "Browser UI", "React 19, @xyflow/react, elkjs", "Built into static/ and served by the server")
     Container(imp, "Code import", "TypeScript, src/import/", "Scan, analysis, checks, importer, review; ends in a draft")
@@ -61,7 +58,7 @@ C4Container
     Container(demo, "Demo system", "TypeScript, src/demo/", "Five tiny HTTP services on ports 4200-4204, started by dp serve --demo")
     ContainerDb(files, "Model files", "JSON and Markdown on disk", "architecture/: workspace.json, designperspectives.json, decisions/, comments/, checklist/, import/, drafts/")
   }
-  System_Ext(ext, "Git, code folder, LLM providers, work tools")
+  System_Ext(ext, "Git, code folder, LLM providers")
   Rel(user, ui, "Uses", "browser")
   Rel(user, cli, "Runs")
   Rel(ui, server, "Calls", "HTTP /api, JSON")
@@ -79,7 +76,7 @@ Technologies from the sources: TypeScript throughout, Hono (server), commander (
 Other container-level facts:
 
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
-- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `integrations.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`).
+- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
 - Only `dp serve` builds the server app (`buildApp` or, with `--hub`, `createHubApp`, `src/cli.ts`). The other commands import `core/`, `import/` and `assistant/` directly and read or write the files themselves; none of them calls the server over HTTP.
 
@@ -103,7 +100,7 @@ flowchart LR
     ws["workspace.ts, designPerspectivesFile.ts<br/>file formats"]
     dg["diagrams.ts, flows.ts, connectors.ts<br/>what each diagram shows"]
     dr["drafts, diff, merge, modelUnits, codingPlan, git<br/>planned change"]
-    misc["decisions, checklist, work, catalog, traces, codeMap, history<br/>other model areas"]
+    misc["decisions, checklist, catalog, targets, traces, codeMap, history<br/>other model areas"]
   end
   imp["src/import<br/>code import"]
   bmo["src/assistant<br/>BMO"]
@@ -131,15 +128,15 @@ One sentence each, from CLAUDE.md:
 - **core/project.ts**: `Project` loads the files, reloads when they change on disk, runs `edit()` on a copy, syncs views and flows, validates and writes atomically, with undo/redo.
 - **core/diagrams.ts**: computes what each diagram shows from the model; higher levels show derived edges.
 - **core/drafts.ts, diff.ts, merge.ts, modelUnits.ts, codingPlan.ts, git.ts**: planned change; a draft is a copy of the model under `architecture/drafts/<id>/`, compared with `ChangeSet` and applied by three-way merge.
-- **core/decisions.ts, checklist.ts, work.ts, catalog.ts, traces.ts, codeMap.ts, history.ts**: decision records, the checklist, linked work, the shared catalog, OpenTelemetry traces, the code level and git history with model diffs.
+- **core/decisions.ts, checklist.ts, catalog.ts, targets.ts, traces.ts, codeMap.ts, history.ts**: decision records, the checklist, the shared catalog, `holderOf` (the object a target names), OpenTelemetry traces, the code level and git history with model diffs.
 - **server/app.ts**: builds the shared context, installs middleware, mounts route modules in a fixed order and maps errors to responses.
 - **server/hub.ts**: a hub of projects; builds each project's app lazily and passes `/api/*` to the project named by `X-DP-Project`.
 - **server/routeContext.ts, requestProtection.ts, auth.ts**: the shared `Ctx`, the request protection (security headers, Host and cross-site checks, body limit, JSON only, viewer role) and sign-in, sessions and roles.
-- **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `hub`, `import`, `bmo`, `work`, `ui`).
+- **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `hub`, `import`, `bmo`, `ui`).
 - **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
 - **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, checks, importer, review; review data stays in `architecture/import/`, never in the model.
 - **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model) and provider (Claude API, OpenAI API, Ollama with plain `fetch`).
-- **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `workLinks.ts`, `decisionAlerts.ts`, `secretFields.ts`.
+- **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.
 
 ## 4. How a change flows
 

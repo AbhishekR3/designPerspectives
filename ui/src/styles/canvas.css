@@ -519,16 +519,6 @@
 .react-flow.dragover {
   cursor: copy;
 }
-.badge.work {
-  color: #ddd6fe;
-  border-color: #4c3d7a;
-  background: #1f1a33;
-}
-.badge.work.sec {
-  color: #fecaca;
-  border-color: #7f1d1d;
-  background: #2a1414;
-}
 .ext-link {
   text-decoration: none;
   font-size: 15px;

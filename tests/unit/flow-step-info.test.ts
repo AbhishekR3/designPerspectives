@@ -15,7 +15,6 @@ const rel = (id: string, sourceId: string, destinationId: string, over: Partial<
     notes: "",
     sensitive: [],
     stages: [],
-    work: [],
     codeFrom: "",
     codeTo: "",
     example: "",
@@ -44,10 +43,6 @@ const state = {
       codeFrom: "api/sign_in.py",
       dataAccess: [{ asset: "Accounts", mode: "read" }],
       sensitive: [{ item: "password", level: "high" }],
-      work: [
-        { type: "issue", title: "Slow", status: "open" },
-        { type: "issue", title: "Old", status: "done" },
-      ] as never,
     }),
   ],
 };
@@ -119,11 +114,10 @@ describe("stepInfo", () => {
     expect(stepInfo(state, flow, 3)!.goesOn).toBeNull();
   });
 
-  test("details: data access with its owner, sensitive items, only open work, element technologies", () => {
+  test("details: data access with its owner, sensitive items, element technologies", () => {
     const i = stepInfo(state, flow, 1)!;
     expect(i.dataAccess).toEqual([{ asset: "Accounts", mode: "read", owner: "B" }]);
     expect(i.sensitive).toHaveLength(1);
-    expect(i.openWork.map((w) => w.title)).toEqual(["Slow"]);
     expect(i.receiver.technology).toBe("Postgres, SQL");
     expect(i.text).toBe("Look the user up");
   });

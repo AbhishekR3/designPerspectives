@@ -18,7 +18,7 @@ const BADGE_GAP = 3;
 export interface LabelContent {
   text: string;
   technologies: string[];
-  /** The visible badge texts, in order (kind, stages, sensitivity, notes, open work, comments). */
+  /** The visible badge texts, in order (kind, stages, sensitivity, notes, comments). */
   badges: string[];
   /** Font size of the label text, when the line has its own (the default is 10.5). */
   fontSize?: number;

@@ -39,7 +39,6 @@ function areaOf(stem: string): string {
     spread: "Make room and Spread out",
     "redact-gaps": "BMO assistant",
     "workspace-io": "Model files",
-    "history-work": "Linked work status",
     "diff-merge": "Diff and merge",
     "canvas-fixes": "Canvas",
     "move-multi": "Canvas",

@@ -113,7 +113,6 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   if (show.has("tradeoffs") && s.tradeoffs.length) out.push("Trade-offs:", ...s.tradeoffs.map((t) => `- ${JSON.stringify(t)}`));
   if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...s.characteristics.map((c) => `- ${JSON.stringify(c)}`));
   if (show.has("cost") && s.cost.length) out.push(`Cost: ${s.costTotal} (with children ${s.costRollup})`);
-  if (show.has("work") && s.work.length) out.push("Work:", ...s.work.map((w) => `- ${JSON.stringify(w)}`));
   if (show.has("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
   const kids = idx.childrenOf(id);
   if (kids.length) out.push("Contains:", ...kids.map((c) => `- ${elementLine(idx, c)}`));
@@ -151,7 +150,6 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (show.has("characteristics") && n.characteristics?.length) out.push(`  characteristics: ${n.characteristics.map((c) => JSON.stringify(c)).join("; ")}`);
     if (show.has("tradeoffs") && n.tradeoffs?.length) out.push(`  trade-offs: ${n.tradeoffs.map((t) => JSON.stringify(t)).join("; ")}`);
     if (show.has("cost") && n.costTotal) out.push(`  cost: ${n.costTotal}`);
-    if (show.has("work") && n.work?.length) out.push(`  work: ${n.work.map((w) => JSON.stringify(w)).join("; ")}`);
     if (show.has("code") && n.codePaths?.length) out.push(`  code: ${n.codePaths.join(", ")}`);
   }
   out.push("", "Lines (source -> target: what flows):");
