@@ -54,10 +54,9 @@ function demoHistory(dir: string): void {
 }
 
 function openBrowser(url: string): void {
-  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  const cmd = process.platform === "darwin" ? "open" : "xdg-open";
   try {
-    spawn(cmd, args, { stdio: "ignore", detached: true })
+    spawn(cmd, [url], { stdio: "ignore", detached: true })
       .on("error", () => {})
       .unref();
   } catch {

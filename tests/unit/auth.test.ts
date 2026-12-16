@@ -59,10 +59,8 @@ describe("users file", () => {
   it("is written atomically, readable by its owner only", () => {
     const f = path.join(tmpDir(), ".dp", "users.json");
     writeUsers(f, parseUsers(good()));
-    if (process.platform !== "win32") {
-      expect(fs.statSync(f).mode & 0o777).toBe(0o600);
-      expect(fs.statSync(path.dirname(f)).mode & 0o077).toBe(0);
-    }
+    expect(fs.statSync(f).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.dirname(f)).mode & 0o077).toBe(0);
     expect(readUsers(f)).toHaveLength(1);
     expect(readUsers(path.join(tmpDir(), "none.json"))).toBeNull();
   });
@@ -762,7 +760,7 @@ describe("dp users", () => {
       ["viewer", "viewer"],
     ]);
     expect(fs.readFileSync(usersPath(dir), "utf-8")).not.toContain(pw.architect!);
-    if (process.platform !== "win32") expect(fs.statSync(usersPath(dir)).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(usersPath(dir)).mode & 0o777).toBe(0o600);
     expect(await canSignIn(dir, "viewer", pw.viewer!)).toBe(200);
     expect(fs.existsSync(path.join(dir, ".gitignore"))).toBe(false); // not a git work tree
 

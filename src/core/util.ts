@@ -38,7 +38,7 @@ export function realLoose(p: string): string {
   }
 }
 
-/** True if the disk holding `dir` ignores letter case in names (the default on macOS and Windows): the same
+/** True if the disk holding `dir` ignores letter case in names (the default on macOS): the same
  *  path in other letters reaches the same folder. Checked by looking the path up again in other case. */
 export function caseInsensitiveDisk(dir: string): boolean {
   try {

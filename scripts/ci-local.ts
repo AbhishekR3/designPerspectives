@@ -17,16 +17,15 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const QUICK = process.argv.includes("--quick");
-const SHELL = process.platform === "win32";
 
 /** Runs a command in the repository, showing its output. Returns its exit code. */
 function run(cmd: string, args: string[], cwd = ROOT): number {
-  return spawnSync(cmd, args, { cwd, stdio: "inherit", shell: SHELL }).status ?? 1;
+  return spawnSync(cmd, args, { cwd, stdio: "inherit" }).status ?? 1;
 }
 
 /** Runs a command and returns its output. */
 function read(cmd: string, args: string[]): string {
-  return spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", shell: SHELL }).stdout.trim();
+  return spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
 }
 
 /** A step fails with a message, or returns nothing when it passed. */
@@ -73,7 +72,7 @@ const steps: Step[] = [
     run: () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-pack-"));
       try {
-        const pack = spawnSync("npm", ["pack", "--silent", "--pack-destination", dir], { cwd: ROOT, encoding: "utf8", shell: SHELL });
+        const pack = spawnSync("npm", ["pack", "--silent", "--pack-destination", dir], { cwd: ROOT, encoding: "utf8" });
         if (pack.status !== 0) return `\`npm pack\` failed:\n${pack.stderr}`;
         const tgz = path.join(dir, pack.stdout.trim().split("\n").pop() ?? "");
         const prefix = path.join(dir, "install");
