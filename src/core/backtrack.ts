@@ -21,9 +21,11 @@ import { changedLinesSince, logFor, parentOf, uncommitted, type LogEntry } from 
 import type { Workspace } from "./workspace.js";
 import type { BacktrackFile, BacktrackResult, BacktrackStep, ModelChange, Stage } from "../shared/types.js";
 
-export const RECENT_DAYS = 14;
-/** Most commits read per file, and of the model file. */
+export const RECENT_DAYS = 7;
+/** Most commits read of the model file and, to mark changed lines, per code file. */
 const LOG_LIMIT = 15;
+/** Most commits of a code file in the window that are returned (newest first). */
+const FILE_COMMITS = 3;
 
 export interface BacktrackQuery {
   connector?: string;
@@ -119,14 +121,15 @@ function stepsOf(idx: Index, ws: Workspace, q: BacktrackQuery): { title: string;
 
 function fileInfo(code: CodeSource, codeDir: string | null, file: string, since: number): BacktrackFile {
   const text = code.read(file);
-  const commits: LogEntry[] = codeDir ? logFor(codeDir, [file], LOG_LIMIT) : [];
+  // The newest LOG_LIMIT commits are read and the window is cut here by author date (git's own --since stops at the first old commit date, which can hide newer ones).
+  const log: LogEntry[] = codeDir ? logFor(codeDir, [file], LOG_LIMIT) : [];
+  const recent = log.filter((c) => Date.parse(c.date) >= since);
   const dirty = codeDir ? uncommitted(codeDir, file) : false;
-  const recent = commits.filter((c) => Date.parse(c.date) >= since);
   // Lines changed since just before the oldest recent commit (or since the last commit, for edits not committed yet).
   let changed: Set<number> | "all" = new Set();
   if (codeDir && (recent.length || dirty)) {
     const oldest = recent[recent.length - 1];
-    const base = oldest ? parentOf(codeDir, oldest.sha) : (commits[0]?.sha ?? null);
+    const base = oldest ? parentOf(codeDir, oldest.sha) : (log[0]?.sha ?? null);
     const lines = changedLinesSince(codeDir, base, file);
     // A changed blank line (the gap before a new function) says nothing about the function above it.
     const rows = text?.split("\n") ?? [];
@@ -141,7 +144,8 @@ function fileInfo(code: CodeSource, codeDir: string | null, file: string, since:
       if (changed !== "all") for (let l = f.line; l <= f.end && !hit; l++) hit = changed.has(l);
       return { name: f.name, kind: f.kind, line: f.line, changed: hit };
     }),
-    commits,
+    commits: recent.slice(0, FILE_COMMITS),
+    commitsInWindow: recent.length,
     uncommitted: dirty,
   };
 }
@@ -216,7 +220,8 @@ function modelChanges(src: HistorySources, steps: Draft[]): Map<number, ModelCha
 export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, q: BacktrackQuery, now = Date.now()): BacktrackResult {
   const idx = buildIndex(ws);
   const { title, target, steps } = stepsOf(idx, ws, q);
-  const days = q.days && q.days > 0 ? Math.min(q.days, 365) : RECENT_DAYS;
+  const days = q.days ?? RECENT_DAYS;
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new ModelError('"days" must be a whole number from 1 to 365.');
   const since = now - days * 86_400_000;
   const changes = modelChanges(src, steps);
   const fileCache = new Map<string, BacktrackFile>();
@@ -228,7 +233,7 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
       return info;
     });
     const modelChanges = changes.get(s.index) ?? [];
-    const recent = infos.some((f) => f.uncommitted || f.commits.some((c) => Date.parse(c.date) >= since)) || modelChanges.some((c) => Date.parse(c.date) >= since);
+    const recent = infos.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
     const { paths: _p, ...rest } = s;
     return { ...rest, files: infos, modelChanges, recent };
   });

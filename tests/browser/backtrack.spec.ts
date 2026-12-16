@@ -13,7 +13,9 @@ test("backtrack from a pipeline stage: the steps, a field's values, recent code 
   await expect(bt).toBeVisible();
   await expect(bt).toContainText("stage 8 of 10");
 
-  // The steps changed in the last 14 days stand out.
+  // The window is 7 days by default; the steps changed inside it stand out.
+  await expect(page.getByTestId("backtrack-days")).toHaveValue("7");
+  await expect(bt).toContainText("last 7 days");
   await expect(page.getByTestId("backtrack-suspects")).toContainText("5. Convert currency");
   await expect(page.getByTestId("backtrack-suspects")).toContainText("7. Apply fees and interest");
   await expect(page.getByTestId("backtrack-step-5")).toHaveClass(/recent/);
@@ -46,4 +48,37 @@ test("backtrack from a pipeline stage: the steps, a field's values, recent code 
   await expect(bt).toBeVisible();
   await page.getByTestId("backtrack-close").click();
   await expect(bt).toBeHidden();
+});
+
+test("backtrack window: Custom shows a number field and its value is what the request asks for", async ({ page, server }) => {
+  writeDemoHistory(server.root, readDemoHistory(DEMO_DIR)!);
+  await page.reload();
+  await openDiagram(page, "connector-mainframe-banking-system--statement-store");
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/backtrack")) asked.push(new URL(r.url()).searchParams.get("days") ?? "");
+  });
+  await page.getByTestId("pd-backtrack-7").click();
+  await expect(page.getByTestId("backtrack")).toContainText("stage 8 of 10");
+  expect(asked.at(-1)).toBe("7");
+  await page.getByTestId("backtrack-days").selectOption("custom");
+  const field = page.getByLabel("Days counted as recent (1 to 365)");
+  const before = asked.length;
+  await field.fill("30");
+  // Typing sends nothing; Enter applies the value, in one request.
+  await page.waitForTimeout(300);
+  expect(asked.length).toBe(before);
+  await field.press("Enter");
+  await expect(page.getByTestId("backtrack")).toContainText("Changed in the last 30 days");
+  expect(asked.at(-1)).toBe("30");
+  expect(asked.length).toBe(before + 1);
+
+  // A value outside 1 to 365 shows a message and keeps the window as it was.
+  await field.fill("400");
+  await field.press("Enter");
+  await expect(page.getByTestId("backtrack-days-error")).toHaveText("Type a whole number of days from 1 to 365.");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await page.waitForTimeout(300);
+  expect(asked.length).toBe(before + 1);
+  await expect(page.getByTestId("backtrack")).toContainText("Changed in the last 30 days");
 });

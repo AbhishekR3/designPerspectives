@@ -3,7 +3,9 @@ import { api, type BacktrackQuery } from "../api";
 import { asRecord, SamplePayload } from "./SamplePayload";
 import type { AppState, BacktrackResult, BacktrackStep, CommitInfo } from "../types";
 
-const WINDOWS = [7, 14, 30, 90];
+const WINDOWS = [7, 14, 30];
+const DEFAULT_DAYS = 7;
+const CUSTOM = "custom";
 
 /** A field name compared loosely: case, "_" and "-" ignored (closing_balance = closingBalance). */
 const norm = (k: string) => k.toLowerCase().replace(/[_-]/g, "");
@@ -43,7 +45,19 @@ const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
  * changed recently marked) and the commits that changed its code and its part of the model.
  */
 export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { state: AppState; query: BacktrackQuery; onClose(): void; onOpenFile(path: string): void; onReveal(id: string): void }) {
-  const [days, setDays] = useState(14);
+  const [days, setDays] = useState(DEFAULT_DAYS);
+  // "Custom…" shows a number field; `typed` is its text, and `days` takes it on Enter or when the field loses focus, only if it is a whole number from 1 to 365.
+  const [custom, setCustom] = useState(false);
+  const [typed, setTyped] = useState(String(DEFAULT_DAYS));
+  const typedNumber = Number(typed);
+  const typedValid = typed.trim() !== "" && Number.isInteger(typedNumber) && typedNumber >= 1 && typedNumber <= 365;
+  const [typedBad, setTypedBad] = useState(false);
+  const applyTyped = () => {
+    if (typedValid) {
+      setTypedBad(false);
+      setDays(typedNumber);
+    } else setTypedBad(true);
+  };
   const [result, setResult] = useState<BacktrackResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
@@ -93,14 +107,54 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
         <div className="row">
           <label className="small muted">
             Recent ={" "}
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="backtrack-days">
+            <select
+              value={custom ? CUSTOM : days}
+              onChange={(e) => {
+                setTypedBad(false);
+                if (e.target.value === CUSTOM) {
+                  setCustom(true);
+                  setTyped(String(days));
+                } else {
+                  setCustom(false);
+                  setDays(Number(e.target.value));
+                }
+              }}
+              data-testid="backtrack-days"
+            >
               {WINDOWS.map((d) => (
                 <option key={d} value={d}>
                   last {d} days
                 </option>
               ))}
+              <option value={CUSTOM}>Custom…</option>
             </select>
           </label>
+          {custom && (
+            <>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                step={1}
+                value={typed}
+                aria-label="Days counted as recent (1 to 365)"
+                aria-invalid={typedBad}
+                data-testid="backtrack-days-custom"
+                style={{ width: "5em" }}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setTypedBad(false);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && applyTyped()}
+                onBlur={applyTyped}
+              />
+              {typedBad && (
+                <span className="small" role="alert" data-testid="backtrack-days-error" style={{ color: "var(--danger)" }}>
+                  Type a whole number of days from 1 to 365.
+                </span>
+              )}
+            </>
+          )}
           <button className="primary" onClick={onClose} data-testid="backtrack-close">
             Close
           </button>
@@ -206,7 +260,7 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
                       ))}
                     </div>
                   )}
-                  <Commits commits={f.commits} since={result.since} />
+                  <Commits commits={f.commits} since={result.since} more={f.commitsInWindow - f.commits.length} />
                 </div>
               ))}
 
@@ -233,11 +287,12 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
   );
 }
 
-function Commits({ commits, since }: { commits: CommitInfo[]; since: string }) {
+/** A code file's commits inside the window (at most 3, newest first); `more` is how many others are in the window. */
+function Commits({ commits, since, more }: { commits: CommitInfo[]; since: string; more: number }) {
   if (!commits.length) return null;
   return (
     <ul className="bt-commits">
-      {commits.slice(0, 5).map((c) => (
+      {commits.map((c) => (
         <li key={c.sha} className={Date.parse(c.date) >= Date.parse(since) ? "recent" : ""}>
           <span className="muted">{ago(c.date)}</span> {c.subject}{" "}
           <span className="muted">
@@ -245,7 +300,7 @@ function Commits({ commits, since }: { commits: CommitInfo[]; since: string }) {
           </span>
         </li>
       ))}
-      {commits.length > 5 && <li className="muted small">… {commits.length - 5} older</li>}
+      {more > 0 && <li className="muted small">… and {more} more in this window</li>}
     </ul>
   );
 }
