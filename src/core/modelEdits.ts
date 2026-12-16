@@ -506,7 +506,16 @@ function toInt(v: unknown): number | null {
   return null;
 }
 
-/** Ratings of architecture characteristics: 1 (weak) to 5 (strong), one row per characteristic. */
+/** A rating: a number (or numeric string) from 1 to 5 in steps of 0.25; anything else is null, never rounded. */
+function toRating(v: unknown): number | null {
+  let n: number;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v)) n = Number(v);
+  else return null;
+  return Number.isFinite(n) && n >= 1 && n <= 5 && Number.isInteger(n * 4) ? n : null;
+}
+
+/** Ratings of architecture characteristics: 1 (weak) to 5 (strong) in steps of 0.25, one row per characteristic. */
 export function cleanCharacteristics(items: unknown, allowed: Set<string>): Rating[] {
   const out = new Map<string, Rating>();
   for (const x of asRows(items)) {
@@ -515,9 +524,8 @@ export function cleanCharacteristics(items: unknown, allowed: Set<string>): Rati
     if (!allowed.has(name)) throw new ModelError(`"${name}" is not in the list of characteristics.`);
     let rating: number | null = null;
     if (!blank(x.rating)) {
-      rating = toInt(x.rating);
-      if (rating === null) throw new ModelError(`Rating of "${name}" must be a whole number from 1 to 5.`);
-      if (rating < 1 || rating > 5) throw new ModelError(`Rating of "${name}" must be from 1 to 5.`);
+      rating = toRating(x.rating);
+      if (rating === null) throw new ModelError(`Rating for ${name} must be from 1 to 5 in steps of 0.25.`);
     }
     const row: Rating = { name };
     if (rating !== null) row.rating = rating;

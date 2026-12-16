@@ -33,6 +33,22 @@ test("characteristic overlay and rating", async ({ page, server }) => {
   await expect(page.getByTestId("badge-mobile-app")).toContainText("★★☆☆☆");
 });
 
+test("a rating in quarter steps is kept and shown", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("node-web-application").click();
+  await page.getByTestId("char-add-rating").selectOption("Testability");
+  const field = page.getByTestId("rating-value-Testability");
+  await field.fill("3.75");
+  await field.blur();
+  await waitUntil(async () => (await api(server, "/state")).elements.find((e: any) => e.id === "web-application").characteristics.some((r: any) => r.name === "Testability" && r.rating === 3.75));
+  await page.reload();
+  await page.getByTestId("node-web-application").click();
+  await expect(page.getByTestId("rating-value-Testability")).toHaveValue("3.75");
+  await page.getByTestId("dock-char").click();
+  await page.locator("[data-testid='overlay-@char:Testability']").click();
+  await expect(page.getByTestId("badge-web-application")).toContainText("3.75");
+});
+
 test("cost lines and overlay", async ({ page, server }) => {
   await openDiagram(page, "containers-internet-banking-system");
   await page.getByTestId("node-web-application").click();

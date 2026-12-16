@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { Icon } from "../common/icons";
-import { RATING_COLORS, formatMoney } from "../colourOverlays";
+import { RATING_COLORS, formatMoney, nearestRating } from "../colourOverlays";
 import { TagInput, TextField, useBusy } from "./formParts";
 import {
   type AppState,
@@ -528,7 +528,9 @@ function AddConnection({ direction, self, state, mutate }: { direction: "incomin
 
 export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; defs: CharacteristicDef[]; onSave(r: Rating[]): void }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
   useEffect(() => setNotes(Object.fromEntries(rows.map((r) => [r.name, r.note ?? ""]))), [rows]);
+  useEffect(() => setTyped(Object.fromEntries(rows.map((r) => [r.name, r.rating === undefined ? "" : String(r.rating)]))), [rows]);
   const put = (name: string, patch: Partial<Rating>) => {
     // With the notes as typed: a note saved on blur just before (a click on a star blurs the note field first) is not in `rows` yet,
     // and a save built from `rows` alone would take it out again.
@@ -551,8 +553,8 @@ export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; 
               {[1, 2, 3, 4, 5].map((v) => (
                 <button
                   key={v}
-                  className={`star${(r.rating ?? 0) >= v ? " on" : ""}`}
-                  style={(r.rating ?? 0) >= v ? { color: RATING_COLORS[r.rating!] } : undefined}
+                  className={`star${r.rating !== undefined && nearestRating(r.rating) >= v ? " on" : ""}`}
+                  style={r.rating !== undefined && nearestRating(r.rating) >= v ? { color: RATING_COLORS[nearestRating(r.rating)] } : undefined}
                   onClick={() => put(r.name, { rating: r.rating === v ? undefined : v })}
                   role="radio"
                   aria-checked={r.rating === v}
@@ -564,6 +566,23 @@ export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; 
                 </button>
               ))}
             </span>
+            <input
+              type="number"
+              min={1}
+              max={5}
+              step={0.25}
+              className="small rating-value"
+              style={{ width: 64, flex: "none" }}
+              value={typed[r.name] ?? ""}
+              aria-label={`${r.name} rating`}
+              data-testid={`rating-value-${r.name}`}
+              onChange={(e) => setTyped({ ...typed, [r.name]: e.target.value })}
+              onBlur={() => {
+                const v = (typed[r.name] ?? "").trim();
+                if (v !== (r.rating === undefined ? "" : String(r.rating))) put(r.name, { rating: v === "" ? undefined : (v as unknown as number) });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
             <button
               className={`tiny${r.driving ? " on" : ""}`}
               onClick={() => put(r.name, { driving: !r.driving })}

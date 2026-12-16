@@ -27,6 +27,9 @@ export const NONE = "__none";
 export const RATING_COLORS: Record<number, string> = { 1: "#ef4444", 2: "#f97316", 3: "#eab308", 4: "#84cc16", 5: "#22c55e" };
 const TECH_PALETTE = ["#38bdf8", "#a78bfa", "#f472b6", "#fb923c", "#4ade80", "#facc15", "#2dd4bf", "#f87171", "#818cf8", "#a3e635"];
 
+/** The nearest whole rating, 1 to 5, for display and colour only (the stored value is never changed). */
+export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r)));
+
 /** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech" or "@char:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
@@ -125,7 +128,10 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
   }
   if (s.kind === "char") {
     const r = (el.characteristics ?? []).find((x) => x.name === s.name)?.rating;
-    return r ? { key: String(r), chip: `${"★".repeat(r)}${"☆".repeat(5 - r)}`, color: RATING_COLORS[r] } : { key: null, chip: "Not rated", color: null };
+    if (typeof r !== "number" || !Number.isFinite(r)) return { key: null, chip: "Not rated", color: null };
+    const whole = nearestRating(r);
+    const exact = Number.isInteger(r) ? "" : ` ${r}`;
+    return { key: String(whole), chip: `${"★".repeat(whole)}${"☆".repeat(5 - whole)}${exact}`, color: RATING_COLORS[whole] };
   }
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };

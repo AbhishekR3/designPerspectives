@@ -39,6 +39,20 @@ describe("characteristics and cost", () => {
     }
   });
 
+  test("ratings are 1 to 5 in steps of 0.25 and are never rounded", async () => {
+    const c = client();
+    for (const rating of [1, 1.25, 3.5, "3.75", 5]) {
+      await ok(c.patch("/api/elements/web-application", { characteristics: [{ name: "Scalability", rating }] }));
+      expect((await element(c, "web-application")).characteristics).toEqual([{ name: "Scalability", rating: Number(rating) }]);
+    }
+    for (const rating of [0.3, 3.1, 5.25, 0.75, 6, 0, "high", true]) {
+      const res = await c.patch("/api/elements/web-application", { characteristics: [{ name: "Scalability", rating }] });
+      expect(res.status, String(rating)).toBe(422);
+      expect(res.text).toContain("steps of 0.25");
+    }
+    expect((await element(c, "web-application")).characteristics).toEqual([{ name: "Scalability", rating: 5 }]);
+  });
+
   test("cost items, total and roll-up", async () => {
     const c = client();
     await ok(c.patch("/api/elements/sign-in-controller", { cost: [{ item: "Licence", monthly: "12.5" }] }));

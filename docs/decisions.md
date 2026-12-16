@@ -277,7 +277,6 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Technical Notes:
   - Ratings are `dp.characteristics` and cost is `dp.cost`, on objects only, not relationships or flows. `dp.cost` is read by five core files.
   - A rating that is not a step of 0.25 between 1 and 5 is an error, never rounded. The rating control takes whole-star clicks plus a number field for quarters, shows the number beside the stars, and the overlay colours by the nearest whole band.
-  - Not built: the 0.25 steps and the error (before the waves; today a whole number, and a decimal is cut); the control (Wave 9).
 - Non-Technical Notes:
   - Exports have a dark background. An older dp reads a quarter rating as invalid.
 
