@@ -1,7 +1,7 @@
 /** Comment routes: comments, ideas and questions on elements, relationships and diagrams (REC-01). */
 
 import type { Context, Hono } from "hono";
-import { cleanAuthor, cleanText } from "../../core/comments.js";
+import { cleanAuthor } from "../../core/comments.js";
 import * as diagrams from "../../core/diagrams.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { gitUserName } from "../../core/git.js";
@@ -40,7 +40,13 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   };
   const one = (t: CommentThread) => annotate([t])[0]!;
 
-  app.get("/api/comments", (c) => c.json({ threads: annotate(comments.list()) } satisfies CommentList));
+  /** The threads, and (only when there are some) the thread files that could not be read. */
+  app.get("/api/comments", (c) => {
+    const out: CommentList = { threads: annotate(comments.list()) };
+    const unreadable = comments.problems();
+    if (unreadable.length) out.unreadable = unreadable;
+    return c.json(out);
+  });
 
   app.post("/api/comments", async (c) => {
     const b = await objBody(c);
@@ -55,37 +61,24 @@ export function registerComments(app: Hono, ctx: Ctx): void {
 
   /** Resolve or reopen, or place a diagram note (anyone who can comment), or change the wording or kind (its author, or an architect). */
   app.patch("/api/comments/:id", async (c) => {
-    const id = c.req.param("id");
     const b = await objBody(c);
-    const t = comments.get(id);
-    if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
     const wording = b.text !== undefined || b.kind !== undefined;
     if (b.status === undefined && !wording && b.position === undefined) throw new ModelError("Nothing to change: send status, text, kind or position.");
     if (b.status !== undefined && b.status !== "open" && b.status !== "resolved") throw new ModelError('The status must be "open" or "resolved".');
-    if (wording) {
-      needOwner(c, t.author, "change this comment");
-      comments.edit(id, { text: b.text === undefined ? undefined : cleanText(b.text), kind: b.kind });
-    }
+    const by = b.status !== undefined ? authorOf(c, optStr(b, "author")) : undefined;
     // Moving a note is not an edit of its wording: anyone who may comment may place it.
-    if (b.position !== undefined) comments.setPosition(id, b.position);
-    if (b.status !== undefined) comments.setStatus(id, b.status, authorOf(c, optStr(b, "author")));
-    return c.json(one(comments.get(id)!));
+    const t = comments.update(c.req.param("id"), { text: b.text, kind: b.kind, position: b.position, status: b.status, by }, (t) => {
+      if (wording) needOwner(c, t.author, "change this comment");
+    });
+    return c.json(one(t));
   });
 
   app.delete("/api/comments/:id", (c) => {
-    const t = comments.get(c.req.param("id"));
-    if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
-    needOwner(c, t.author, "delete this comment");
-    comments.remove(t.id);
+    comments.remove(c.req.param("id"), (t) => needOwner(c, t.author, "delete this comment"));
     return ok(c);
   });
 
   app.delete("/api/comments/:id/replies/:rid", (c) => {
-    const t = comments.get(c.req.param("id"));
-    if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
-    const r = t.replies.find((x) => x.id === c.req.param("rid"));
-    if (!r) return c.json({ detail: "That reply no longer exists. It may have been deleted by someone else." }, 404);
-    needOwner(c, r.author, "delete this reply");
-    return c.json(one(comments.removeReply(t.id, r.id)));
+    return c.json(one(comments.removeReply(c.req.param("id"), c.req.param("rid"), (_t, r) => needOwner(c, r.author, "delete this reply"))));
   });
 }

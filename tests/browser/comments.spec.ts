@@ -1,5 +1,7 @@
 /** Comments, ideas and questions in the browser (REC-01). */
 
+import fs from "node:fs";
+import path from "node:path";
 import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -57,6 +59,33 @@ test.describe("comments", () => {
     await page.getByTestId("comments-filter-open").click();
     await list.getByRole("button", { name: /→/ }).first().click();
     await expect(page.getByTestId("edge-panel")).toContainText("Batch these calls");
+  });
+
+  test("a thread file with git conflict markers is named in the list and the bell, and the other threads still show", async ({ page, server }) => {
+    await fetch(`${server.url}api/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "comment", target: { type: "diagram", id: KEY }, text: "Still readable" }),
+    });
+    const folder = path.join(server.root, "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "c-00000000aa.json"), '<<<<<<< HEAD\n{"id": "c-00000000aa"}\n=======\n{}\n>>>>>>> other\n');
+    await page.reload();
+    await openDiagram(page, KEY);
+    await page.getByTestId("comments-open").click();
+    const notice = page.getByTestId("comments-unreadable");
+    await expect(notice).toContainText("1 comment file could not be read");
+    await expect(page.getByTestId("diagram-comments")).toContainText("Still readable");
+    // Closed at first; the summary opens it from the keyboard.
+    const entry = notice.locator("li", { hasText: "architecture/comments/c-00000000aa.json" });
+    await expect(entry).toBeHidden();
+    await notice.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveText("architecture/comments/c-00000000aa.json: it has git conflict markers");
+    // The bell lists it under "Now".
+    await page.getByTestId("notifications").click();
+    await expect(page.getByTestId("notification-comments-unreadable")).toHaveText("1 comment file could not be read.");
   });
 });
 

@@ -14,7 +14,7 @@ import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
 import { run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
-import { COMMENT_KIND_LABEL, COMMENT_KINDS, type AppState, type CommentKind, type CommentTarget, type CommentThread, type Diagram, type Pt, type Selection } from "../types";
+import { COMMENT_KIND_LABEL, COMMENT_KINDS, type AppState, type CommentKind, type CommentTarget, type CommentThread, type Diagram, type Pt, type Selection, type UnreadableFile } from "../types";
 
 export interface CommentCount {
   open: number;
@@ -48,6 +48,8 @@ const sameTarget = (a: CommentTarget, b: CommentTarget) => a.type === b.type && 
 /** What the comment tools need: the threads, who may do what, and the actions (each reloads the threads). */
 export interface CommentsApi {
   threads: CommentThread[];
+  /** Thread files the server could not read (it does not write over them); empty when there are none. */
+  unreadable: UnreadableFile[];
   /** The server takes comments (not a --read-only server). */
   can: boolean;
   /** Signed-in name, or null when sign-in is off. */
@@ -76,9 +78,11 @@ export const CommentsContext = createContext<CommentsApi | null>(null);
 export const useCommentsApi = (): CommentsApi | null => useContext(CommentsContext);
 
 const EMPTY: CommentThread[] = [];
+const NONE: UnreadableFile[] = [];
 
 export function useComments(state: AppState | null): CommentsApi {
   const [threads, setThreads] = useState<CommentThread[]>(EMPTY);
+  const [unreadable, setUnreadable] = useState<UnreadableFile[]>(NONE);
   const [request, setRequest] = useState<{ seq: number; key: string } | null>(null);
   const claimed = useRef(0);
   const viewCentre = useRef<{ key: string; centre(): Pt } | null>(null);
@@ -91,7 +95,10 @@ export function useComments(state: AppState | null): CommentsApi {
     const my = ++seq.current;
     try {
       const r = await api.comments();
-      if (my === seq.current) setThreads(r.threads);
+      if (my === seq.current) {
+        setThreads(r.threads);
+        setUnreadable(r.unreadable ?? NONE);
+      }
     } catch {
       /* keep what is shown: a failed refresh is not worth an error of its own */
     }
@@ -133,6 +140,7 @@ export function useComments(state: AppState | null): CommentsApi {
   const can = state?.can.comment ?? false;
   return {
     threads,
+    unreadable,
     can,
     me: state?.me?.name ?? null,
     isArchitect: !state?.me || state.me.role === "architect",
@@ -423,6 +431,27 @@ function ThreadView({
   );
 }
 
+/**
+ * "2 comment files could not be read", opening to the list of files and why: the server lists the files it cannot
+ * read (git conflict markers, bad JSON) and never writes over them, so the threads in them are not shown.
+ */
+export function UnreadableFiles({ files, noun, testId }: { files: readonly UnreadableFile[]; noun: string; testId: string }) {
+  if (!files.length) return null;
+  return (
+    <details className="warning unreadable-files" data-testid={testId}>
+      <summary>{plural(files.length, `${noun} file`)} could not be read</summary>
+      <ul>
+        {files.map((f) => (
+          <li key={f.file}>
+            <code>{f.file}</code>: {f.reason}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">dp does not change these files. Fix or remove each one; it is read again on the next refresh.</p>
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------- the block in a details panel
 
 /** Comments about one object (or one diagram), with a place to write a new one. */
@@ -578,6 +607,7 @@ export function DiagramComments({
 
   return (
     <div className="diagram-comments" data-testid="diagram-comments">
+      <UnreadableFiles files={c.unreadable} noun="comment" testId="comments-unreadable" />
       <Discussion target={{ type: "diagram", id: diagram.key }} diagramKey={diagram.key} title="About this diagram" />
       <section className="discussion" aria-label="Comments on what this diagram shows">
         <h4>

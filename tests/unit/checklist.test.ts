@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerNotes, ChecklistStore, checklistPath, MAX_ITEMS, parseChecklist, STARTERS, TEXT_MAX, typedAnswers } from "../../src/core/checklist.js";
+import { answerNotes, ChecklistStore, checklistPath, MAX_ITEMS, STARTERS, TEXT_MAX, typedAnswers } from "../../src/core/checklist.js";
+import { stableJson } from "../../src/core/util.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { importFeedback } from "../../src/assistant/importTasks.js";
@@ -92,32 +93,153 @@ describe("checklist items", () => {
     expect(diagram.missing).toBeUndefined();
   });
 
-  it("writes a stable file that a hand edit cannot break", async () => {
+  it("keeps each item in architecture/checklist/<id>.json, with a stable layout", async () => {
     const dir = demoDir();
     const c = client(dir);
-    await ok(c.post("/api/checklist", { text: "First" }));
-    await ok(c.post("/api/checklist", { text: "Second", kind: "assumption" }));
-    const text = fs.readFileSync(file(dir), "utf-8");
-    const data = JSON.parse(text);
-    expect(data.items.map((i: any) => i.text)).toEqual(["First", "Second"]);
-    expect(Object.keys(data.items[0])).toEqual(["id", "kind", "section", "text", "status", "source", "author", "at"]);
-    // A hand edit with bad entries keeps the good ones.
-    fs.writeFileSync(file(dir), JSON.stringify({ items: [data.items[0], { id: "x" }, { ...data.items[1], status: "weird", kind: "odd" }, data.items[0]] }));
-    const items = (await ok(c.get("/api/checklist"))).items;
-    expect(items.map((i: any) => [i.text, i.status, i.kind])).toEqual([
-      ["First", "open", "task"],
+    const first = await ok(c.post("/api/checklist", { text: "First" }));
+    const second = await ok(c.post("/api/checklist", { text: "Second", kind: "assumption" }));
+    expect(first.id).toMatch(/^k-[0-9a-f]{10}$/);
+    expect(fs.readdirSync(file(dir)).sort()).toEqual([`${first.id}.json`, `${second.id}.json`].sort());
+    const text = fs.readFileSync(path.join(file(dir), `${first.id}.json`), "utf-8");
+    expect(text).toBe(stableJson(JSON.parse(text)));
+    expect(Object.keys(JSON.parse(text))).toEqual(["id", "kind", "section", "text", "status", "source", "author", "at"]);
+    // A change writes only that item's file.
+    const other = fs.readFileSync(path.join(file(dir), `${second.id}.json`), "utf-8");
+    await ok(c.patch(`/api/checklist/${first.id}`, { status: "done" }));
+    expect(fs.readFileSync(path.join(file(dir), `${second.id}.json`), "utf-8")).toBe(other);
+    // A hand edit with fields that are not valid falls back to their defaults.
+    fs.writeFileSync(path.join(file(dir), `${second.id}.json`), JSON.stringify({ ...JSON.parse(other), status: "weird", kind: "odd" }));
+    expect((await ok(c.get("/api/checklist"))).items.map((i: any) => [i.text, i.status, i.kind])).toEqual([
+      ["First", "done", "task"],
       ["Second", "open", "task"],
     ]);
-    expect(parseChecklist("not json")).toEqual([]);
+  });
+
+  it("an item file that cannot be read is listed and never written over; the other items keep working", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const bad = await ok(c.post("/api/checklist", { text: "Will break" }));
+    const good = await ok(c.post("/api/checklist", { text: "Fine" }));
+    const broken = "<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> other\n";
+    fs.writeFileSync(path.join(file(dir), `${bad.id}.json`), broken);
+    fs.writeFileSync(path.join(file(dir), "k-00000000ff.json"), JSON.stringify({ id: "x" }));
+    const list = await ok(c.get("/api/checklist"));
+    expect(list.items.map((i: any) => i.id)).toEqual([good.id]);
+    expect(list.unreadable).toEqual(
+      [
+        { file: `architecture/checklist/${bad.id}.json`, reason: "it has git conflict markers" },
+        { file: "architecture/checklist/k-00000000ff.json", reason: "it is not a valid item" },
+      ].sort((a, b) => (a.file < b.file ? -1 : 1)),
+    );
+    const message = `architecture/checklist/${bad.id}.json could not be read, so dp will not write over it. Fix or remove the file.`;
+    for (const r of [await c.patch(`/api/checklist/${bad.id}`, { status: "done" }), await c.delete(`/api/checklist/${bad.id}`)]) {
+      expect(r.status).toBe(422);
+      expect(r.json().detail).toBe(message);
+    }
+    expect(fs.readFileSync(path.join(file(dir), `${bad.id}.json`), "utf-8")).toBe(broken);
+    await ok(c.patch(`/api/checklist/${good.id}`, { status: "done" }));
+    await ok(c.post("/api/checklist", { text: "A new item still works" }));
+    await ok(c.post("/api/checklist/clear", { status: "done" }));
+    expect((await ok(c.get("/api/checklist"))).items.map((i: any) => i.text)).toEqual(["A new item still works"]);
+  });
+
+  it("reads the checklist.json of an earlier dp as it is and splits it into item files on the first write; starter items keep their list's order", () => {
+    const dir = tmpDir();
+    const legacy = path.join(dir, "architecture", "checklist.json");
+    fs.mkdirSync(path.dirname(legacy));
+    const at = "2026-11-16T00:00:00.000Z";
+    const start = STARTERS[0]!.items;
+    // Added together by an earlier dp: one time, random IDs (here in reverse order, so the IDs alone would reverse them).
+    const items = start.map((x, n) => ({
+      id: `k-${(0xfff - n).toString(16).padStart(10, "0")}`,
+      kind: x.kind ?? "task",
+      section: x.section,
+      text: x.text,
+      status: "open",
+      source: "starter",
+      starter: x.key,
+      author: "A",
+      at,
+    }));
+    const text = JSON.stringify({ items: [...items, { id: "x" }, { ...items[0], id: "hand-made", text: "By hand", starter: undefined, source: "person", at: "2026-11-17T00:00:00.000Z" }] });
+    fs.writeFileSync(legacy, text);
+    const store = new ChecklistStore(checklistPath(dir));
+    expect(store.list().map((i) => i.text)).toEqual([...start.map((x) => x.text), "By hand"]);
+    expect(store.list().at(-1)!.id).toMatch(/^k-[0-9a-f]{10}$/);
+    expect(fs.existsSync(checklistPath(dir))).toBe(false);
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
+    // The first write splits it, then makes the change.
+    store.add({ text: "New", author: "A" });
+    expect(fs.readdirSync(checklistPath(dir))).toHaveLength(start.length + 2);
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(fs.readFileSync(`${legacy}.migrated`, "utf-8")).toBe(text);
+    expect(store.list().map((i) => i.text)).toEqual([...start.map((x) => x.text), "By hand", "New"]);
+    // The old file is back beside the split folder: never split again, ignored and listed.
+    fs.writeFileSync(legacy, text);
+    const again = new ChecklistStore(checklistPath(dir));
+    expect(again.list()).toHaveLength(start.length + 2);
+    expect(again.problems()).toEqual([
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+    ]);
+  });
+
+  it("an earlier checklist.json that cannot be read is left as it is, and every write is refused until it is fixed", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const item = { id: "k-0000000001" };
+    const legacy = path.join(dir, "architecture", "checklist.json");
+    fs.writeFileSync(legacy, "not json");
+    const list = await ok(c.get("/api/checklist"));
+    expect(list.items).toEqual([]);
+    expect(list.unreadable).toEqual([{ file: "architecture/checklist.json", reason: "it is not valid JSON" }]);
+    const message = "architecture/checklist.json (from an earlier dp) could not be read (it is not valid JSON), so dp will not write any checklist items until it is fixed or removed.";
+    for (const r of [
+      await c.post("/api/checklist", { text: "New" }),
+      await c.post("/api/checklist/starters/start", {}),
+      await c.patch(`/api/checklist/${item.id}`, { status: "done" }),
+      await c.delete(`/api/checklist/${item.id}`),
+      await c.post("/api/checklist/clear", { status: "done" }),
+    ]) {
+      expect(r.status).toBe(422);
+      expect(r.json().detail).toBe(message);
+    }
+    expect(fs.readFileSync(legacy, "utf-8")).toBe("not json");
+    // An import still makes its draft; its questions wait until the file is fixed.
+    const r = await ok(c.post("/api/import/file", { text: JSON.stringify(asking()) }));
+    expect(r.checklistAdded).toBe(0);
+    fs.rmSync(legacy);
+    await ok(c.post("/api/checklist", { text: "New" }));
+    expect((await ok(c.get("/api/checklist"))).unreadable).toBeUndefined();
+    // Beside the folder of item files it is listed and ignored, and writes go on.
+    fs.writeFileSync(legacy, "not json");
+    expect((await ok(c.get("/api/checklist"))).unreadable).toEqual([
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+    ]);
+    await ok(c.post("/api/checklist", { text: "Another" }));
+  });
+
+  it("the answers are read from an earlier checklist.json without splitting it", () => {
+    const dir = tmpDir();
+    const legacy = path.join(dir, "architecture", "checklist.json");
+    fs.mkdirSync(path.dirname(legacy));
+    const text = JSON.stringify({
+      items: [{ id: "k-0000000001", kind: "question", text: "Who owns it?", status: "open", source: "bmo", author: "BMO", at: "2026-11-16T00:00:00.000Z", answer: "Team A" }],
+    });
+    fs.writeFileSync(legacy, text);
+    expect(typedAnswers(dir)).toEqual(["Team A"]);
+    expect(answerNotes(dir)).toEqual([{ id: null, text: 'Answer to the question "Who owns it?": Team A' }]);
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
+    expect(fs.existsSync(checklistPath(dir))).toBe(false);
   });
 
   it("caps the number of items", () => {
     const dir = tmpDir();
-    const store = new ChecklistStore(path.join(dir, "architecture", "checklist.json"));
+    const store = new ChecklistStore(checklistPath(dir));
     fs.mkdirSync(path.join(dir, "architecture"));
-    fs.writeFileSync(store.file, JSON.stringify({ items: Array.from({ length: MAX_ITEMS }, (_, n) => ({ id: `k-${n}`, text: `Item ${n}`, at: "2026-11-16T00:00:00.000Z" })) }));
+    fs.writeFileSync(`${store.dir}.json`, JSON.stringify({ items: Array.from({ length: MAX_ITEMS }, (_, n) => ({ id: `k-${n}`, text: `Item ${n}`, at: "2026-11-16T00:00:00.000Z" })) }));
     expect(() => store.add({ text: "one more", author: "Sam" })).toThrow(/at most/);
     expect(store.addFromImport("d", ["A question nobody asked"], [])).toBe(0);
+    expect(store.list()).toHaveLength(MAX_ITEMS);
   });
 });
 
@@ -217,7 +339,7 @@ describe("roles", () => {
     expect((await viewer.post("/api/checklist/starters/start", {})).status).toBe(403);
 
     const other = demoDir();
-    fs.copyFileSync(file(dir), file(other));
+    fs.cpSync(file(dir), file(other), { recursive: true });
     const ro = client(other, { readOnly: true });
     expect((await ok(ro.get("/api/checklist"))).items).toHaveLength(2);
     expect((await ok(ro.get("/api/state"))).can.checklist).toBe(false);

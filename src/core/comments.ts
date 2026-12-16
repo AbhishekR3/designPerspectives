@@ -1,48 +1,45 @@
 /**
- * Comments, ideas and questions on the model (`architecture/comments.json`, REC-01).
+ * Comments, ideas and questions on the model (`architecture/comments/<threadId>.json`, REC-01).
  *
- * A thread is anchored to an element, a relationship or a diagram by ID and holds replies. The file is
- * separate from the model: a comment is a conversation about the model, not part of it, so it has no undo
- * step, is not diffed or merged with drafts, and anyone allowed to comment can write to it. It is plain JSON
- * with a stable layout (threads in the order they were started), so it reads well in `git diff`.
+ * A thread is anchored to an element, a relationship or a diagram by ID and holds replies. Each thread is its
+ * own file beside the model (recordFiles.ts), so two people who add threads on different branches do not
+ * conflict in git. The files are separate from the model: a comment is a conversation about the model, not part
+ * of it, so it has no undo step, is not diffed or merged with drafts, and anyone allowed to comment can write to
+ * it. Each file is plain JSON with a stable layout, so it reads well in `git diff`; threads are listed in the
+ * order they were started (by time, then ID: a new ID sorts after one made at the same moment).
+ *
+ * A thread file dp cannot read is listed by `problems()` and never written over. The single `comments.json` of
+ * an earlier dp is read as it is until the first change, which splits it into thread files (recordFiles.ts).
  *
  * A thread about a diagram may also carry `position: {x, y}`: where its note sits on that diagram. These are
  * canvas units (the flow coordinates the UI draws in, the same as `x`/`y` of a box on screen), not Structurizr
  * units (which are twice as large). A position is a place to show the note, nothing more: moving it is not an
  * edit of the comment, so it keeps its author and time, and anyone who may comment may move a note.
  *
- * A file changed on disk (by `git checkout`, a merge, another process) is picked up on the next read.
+ * Files changed on disk (by `git checkout`, a merge, another process) are picked up on the next read.
  */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
-import { COMMENT_KINDS, type CommentKind, type CommentReply, type CommentTarget, type CommentThread, type Pt } from "../shared/types.js";
-import { atomicWrite, isObj, stableJson, type Obj } from "./util.js";
+import { COMMENT_KINDS, type CommentKind, type CommentReply, type CommentTarget, type CommentThread, type Pt, type UnreadableFile } from "../shared/types.js";
+import { isObj, type Obj } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { NotFound } from "./project.js";
+import { RecordFiles } from "./recordFiles.js";
 
-export const COMMENTS_FILE = "comments.json";
-/** Longest text of a comment or reply, and the caps that keep the file small. */
+/** The folder of thread files in `architecture/`; an earlier dp kept one `comments.json` instead. */
+export const COMMENTS_DIR = "comments";
+/** Longest text of a comment or reply, and the caps that keep the files small. */
 export const COMMENT_MAX = 4000;
 export const AUTHOR_MAX = 80;
 export const MAX_THREADS = 5000;
 export const MAX_REPLIES = 200;
 /** Furthest a note may sit from the origin of a diagram, in canvas units (either direction). */
 export const POSITION_MAX = 1e6;
-/** Largest comments file a change may leave (10 MB): the per-item caps alone would allow gigabytes. A file
- *  already larger (written by hand) can still shrink: deleting a thread or a reply is always allowed, and
- *  other changes are refused only when they make the threads larger than they were. */
+/** Largest size of all thread files together that a change may leave (10 MB): the per-item caps alone would
+ *  allow gigabytes. Threads already larger (written by hand) can still shrink: deleting a thread or a reply is
+ *  always allowed, and other changes are refused only when they make the threads larger than they were. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
-function stampOf(file: string): string {
-  try {
-    const s = fs.statSync(file, { bigint: true });
-    return `${s.mtimeNs}:${s.size}`;
-  } catch {
-    return "-";
-  }
-}
 
 const GONE = "That comment no longer exists. It may have been deleted by someone else.";
 const newId = (prefix: string) => `${prefix}-${crypto.randomBytes(5).toString("hex")}`;
@@ -98,8 +95,9 @@ function parseReply(v: unknown): CommentReply | null {
   return { id: v.id, author: typeof v.author === "string" && v.author.trim() ? v.author.slice(0, AUTHOR_MAX) : "Anonymous", at: v.at, text: v.text.slice(0, COMMENT_MAX) };
 }
 
-function parseThread(v: unknown): CommentThread | null {
-  if (!isObj(v) || typeof v.id !== "string" || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
+/** One thread from a file; null when it is not a valid thread. Replies that are not valid, and a bad position, are dropped. */
+export function parseThread(v: unknown): CommentThread | null {
+  if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
   if (!COMMENT_KINDS.includes(v.kind as CommentKind) || !isObj(v.target) || !isTargetType(v.target.type) || typeof v.target.id !== "string") return null;
   const t: CommentThread = {
     id: v.id,
@@ -123,27 +121,6 @@ function parseThread(v: unknown): CommentThread | null {
   return t;
 }
 
-/** The threads in a comments file; entries that are not valid are dropped (a hand edit must not break the app). */
-export function parseComments(text: string): CommentThread[] {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  const list = isObj(data) && Array.isArray(data.threads) ? data.threads : [];
-  const seen = new Set<string>();
-  const out: CommentThread[] = [];
-  for (const raw of list) {
-    const t = parseThread(raw);
-    if (t && !seen.has(t.id)) {
-      seen.add(t.id);
-      out.push(t);
-    }
-  }
-  return out;
-}
-
 /** Keys in a fixed order, optional fields left out when empty. */
 function threadData(t: CommentThread): Obj {
   const o: Obj = { id: t.id, kind: t.kind, target: { type: t.target.type, id: t.target.id } };
@@ -158,45 +135,43 @@ function threadData(t: CommentThread): Obj {
   return o;
 }
 
+/** Threads in the order they were started: by time, then by ID. */
+const byStart = (a: CommentThread, b: CommentThread): number => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export class CommentStore {
-  private threads: CommentThread[] = [];
-  private stamp = "";
-  /** Size of the threads as `save()` writes them, before the change being made (the cap compares against it). */
-  private baseSize = 0;
+  private readonly files: RecordFiles<CommentThread>;
+  private readonly now: () => number;
 
+  /** `dir`: the folder of thread files (`commentsPath`). `readOnly`: never write, and read an earlier dp's single file as it is. */
   constructor(
-    readonly file: string,
-    private readonly now: () => number = Date.now,
+    readonly dir: string,
+    opts: { now?: () => number; readOnly?: boolean } = {},
   ) {
-    this.reload();
+    this.now = opts.now ?? Date.now;
+    this.files = new RecordFiles<CommentThread>({
+      dir,
+      prefix: "c",
+      legacyKey: "threads",
+      noun: "comments",
+      unit: "thread",
+      parse: parseThread,
+      data: threadData,
+      idOf: (t) => t.id,
+      atOf: (t) => t.at,
+      readOnly: opts.readOnly,
+    });
+    this.files.load();
   }
 
-  private reload(): void {
-    const s = stampOf(this.file);
-    if (s === this.stamp) return;
-    this.threads = fs.existsSync(this.file) ? parseComments(fs.readFileSync(this.file, "utf-8")) : [];
-    this.stamp = s;
-    this.baseSize = this.serialise().size;
-  }
-
-  private serialise(): { text: string; size: number } {
-    const text = stableJson({ threads: this.threads.map(threadData) });
-    return { text, size: Buffer.byteLength(text, "utf-8") };
-  }
-
-  /** Write the threads. A change that would take the file over MAX_FILE_BYTES (and make the threads
-   *  larger than before, measured the way they are written) is refused and dropped: the next read takes
-   *  the threads from the file again. `deleting`: removing a thread or a reply, always allowed. */
-  private save(deleting = false): void {
-    if (this.threads.length === 0 && !fs.existsSync(this.file)) return;
-    const { text, size } = this.serialise();
-    if (!deleting && size > MAX_FILE_BYTES && size > this.baseSize) {
-      this.stamp = ""; // forget the refused change
+  /** Write one thread. A change that would take the threads over MAX_FILE_BYTES (and make them larger than they
+   *  were) is refused, and nothing is kept. `deleting`: removing a reply, always allowed. */
+  private save(t: CommentThread, deleting = false): void {
+    const total = this.files.totalBytes();
+    const next = total - this.files.sizeOnDisk(t.id) + this.files.sizeOf(t);
+    if (!deleting && next > MAX_FILE_BYTES && next > total) {
       throw new ModelError(`The comments file would grow past ${MAX_FILE_BYTES / (1024 * 1024)} MB. Delete resolved threads first.`);
     }
-    atomicWrite(this.file, text);
-    this.stamp = stampOf(this.file);
-    this.baseSize = size;
+    this.files.put(t);
   }
 
   private time(): string {
@@ -204,34 +179,47 @@ export class CommentStore {
   }
 
   list(): CommentThread[] {
-    this.reload();
-    return structuredClone(this.threads);
+    this.files.load();
+    return structuredClone(this.files.records().sort(byStart));
+  }
+
+  /** The thread files that could not be read (shown by the API; dp does not write over them). */
+  problems(): UnreadableFile[] {
+    this.files.load();
+    return this.files.problems();
   }
 
   get(id: string): CommentThread | undefined {
-    this.reload();
-    const t = this.threads.find((x) => x.id === id);
+    this.files.load();
+    const t = this.files.find(id);
     return t ? structuredClone(t) : undefined;
   }
 
-  /** The stored thread with ID `id`, or a "not found" error. Changes to it are kept by `save()`. */
+  /**
+   * A copy of thread `id` to change and `save()`, from one read of the folder. Refused (by the file's name) when
+   * the thread may not be written: its file could not be read, or an earlier dp's file blocks every write; else a
+   * "not found" error when there is no such thread.
+   */
   private need(id: string): CommentThread {
-    this.reload();
-    const t = this.threads.find((x) => x.id === id);
+    this.files.load();
+    this.files.refuse(id);
+    const t = this.files.find(id);
     if (!t) throw new NotFound(GONE);
-    return t;
+    return structuredClone(t);
   }
 
   add(p: { kind: unknown; target: unknown; diagram?: unknown; position?: unknown; text: unknown; author: string }): CommentThread {
-    this.reload();
-    if (this.threads.length >= MAX_THREADS) throw new ModelError(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
+    this.files.load();
+    this.files.refuse();
+    if (this.files.count() >= MAX_THREADS) throw new ModelError(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
+    const at = this.time();
     const t: CommentThread = {
-      id: newId("c"),
+      id: "",
       kind: cleanKind(p.kind),
       target: cleanTarget(p.target),
       diagram: typeof p.diagram === "string" && p.diagram && p.diagram.length <= 300 ? p.diagram : null,
       author: p.author,
-      at: this.time(),
+      at,
       text: cleanText(p.text),
       status: "open",
       replies: [],
@@ -241,8 +229,8 @@ export class CommentStore {
       if (t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
       t.position = position;
     }
-    this.threads.push(t);
-    this.save();
+    t.id = this.files.freshIds(1, at)[0]!;
+    this.save(t);
     return structuredClone(t);
   }
 
@@ -250,64 +238,72 @@ export class CommentStore {
     const t = this.need(id);
     if (t.replies.length >= MAX_REPLIES) throw new ModelError(`A thread can have at most ${MAX_REPLIES} replies. Start a new thread instead.`);
     t.replies.push({ id: newId("r"), author: p.author, at: this.time(), text: cleanText(p.text) });
-    this.save();
+    this.save(t);
+    return structuredClone(t);
+  }
+
+  /**
+   * Change a thread in one step: the wording or kind (`text`, `kind`), where its note sits (`position`, null takes
+   * it off the diagram; author and time stay), and resolve or reopen it (`status`, `by` is the person doing it).
+   * `allow` sees the thread before anything changes and throws to refuse (callers check who may change what).
+   */
+  update(id: string, p: { text?: unknown; kind?: unknown; position?: unknown; status?: "open" | "resolved"; by?: string }, allow?: (t: CommentThread) => void): CommentThread {
+    const t = this.need(id);
+    allow?.(t);
+    if (p.text !== undefined) t.text = cleanText(p.text);
+    if (p.kind !== undefined) t.kind = cleanKind(p.kind);
+    if (p.position !== undefined) {
+      const pos = cleanPosition(p.position);
+      if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
+      if (pos) t.position = pos;
+      else delete t.position;
+    }
+    if (p.status !== undefined) {
+      t.status = p.status;
+      if (p.status === "resolved") {
+        t.resolvedBy = p.by ?? "Anonymous";
+        t.resolvedAt = this.time();
+      } else {
+        delete t.resolvedBy;
+        delete t.resolvedAt;
+      }
+    }
+    this.save(t);
     return structuredClone(t);
   }
 
   /** Resolve or reopen. `by` is the person doing it. */
   setStatus(id: string, status: "open" | "resolved", by: string): CommentThread {
-    const t = this.need(id);
-    t.status = status;
-    if (status === "resolved") {
-      t.resolvedBy = by;
-      t.resolvedAt = this.time();
-    } else {
-      delete t.resolvedBy;
-      delete t.resolvedAt;
-    }
-    this.save();
-    return structuredClone(t);
+    return this.update(id, { status, by });
   }
 
   /** Change the wording or the kind (callers check who may). */
   edit(id: string, p: { text?: unknown; kind?: unknown }): CommentThread {
-    const t = this.need(id);
-    const text = p.text === undefined ? t.text : cleanText(p.text);
-    const kind = p.kind === undefined ? t.kind : cleanKind(p.kind);
-    t.text = text;
-    t.kind = kind;
-    this.save();
-    return structuredClone(t);
+    return this.update(id, { text: p.text, kind: p.kind });
   }
 
   /** Place the note of a diagram thread (or take it off the diagram with null). Author and time stay. */
   setPosition(id: string, position: unknown): CommentThread {
-    const t = this.need(id);
-    const pos = cleanPosition(position);
-    if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
-    if (pos) t.position = pos;
-    else delete t.position;
-    this.save();
-    return structuredClone(t);
+    return this.update(id, { position });
   }
 
-  remove(id: string): void {
-    this.reload();
-    const i = this.threads.findIndex((t) => t.id === id);
-    if (i < 0) throw new NotFound(GONE);
-    this.threads.splice(i, 1);
-    this.save(true);
+  /** Delete a thread. `allow` sees it first and throws to refuse. */
+  remove(id: string, allow?: (t: CommentThread) => void): void {
+    allow?.(this.need(id));
+    this.files.delete(id);
   }
 
-  removeReply(id: string, replyId: string): CommentThread {
+  /** Delete a reply. `allow` sees the thread and the reply first and throws to refuse. */
+  removeReply(id: string, replyId: string, allow?: (t: CommentThread, r: CommentReply) => void): CommentThread {
     const t = this.need(id);
     const i = t.replies.findIndex((r) => r.id === replyId);
     if (i < 0) throw new NotFound("That reply no longer exists. It may have been deleted by someone else.");
+    allow?.(t, t.replies[i]!);
     t.replies.splice(i, 1);
-    this.save(true);
+    this.save(t, true);
     return structuredClone(t);
   }
 }
 
-/** Where a project keeps its comments. */
-export const commentsPath = (root: string): string => path.join(root, "architecture", COMMENTS_FILE);
+/** Where a project keeps its comment threads (a folder, one file per thread). */
+export const commentsPath = (root: string): string => path.join(root, "architecture", COMMENTS_DIR);

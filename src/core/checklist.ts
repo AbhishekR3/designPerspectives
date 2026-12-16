@@ -1,10 +1,14 @@
 /**
- * The checklist (`architecture/checklist.json`, REC-05): what to do, ask and confirm while a model is made, from
- * starting a project or importing a codebase to the last label.
+ * The checklist (`architecture/checklist/<itemId>.json`, REC-05): what to do, ask and confirm while a model is
+ * made, from starting a project or importing a codebase to the last label.
  *
- * Like the comments (REC-01) the file sits next to the model and is not part of it: no undo step, not diffed
- * or merged with drafts, one list for the project whatever version is shown. It is plain JSON with a stable
- * layout (items in the order they were added), so it reads well in `git diff` and the team shares it through git.
+ * Like the comments (REC-01) each item is its own file next to the model (recordFiles.ts), not part of it: no
+ * undo step, not diffed or merged with drafts, one list for the project whatever version is shown. Each file is
+ * plain JSON with a stable layout, so it reads well in `git diff` and the team shares it through git without
+ * conflicts when two people add items on different branches. Items are listed in the order they were added (by
+ * time, then ID: the items added together get IDs in their order). An item file dp cannot read is listed by
+ * `problems()` and never written over. The single `checklist.json` of an earlier dp is read as it is until the
+ * first change, which splits it into item files (recordFiles.ts).
  *
  * An item comes from a person, from a starter list (`STARTERS`, shipped here) or from the `questions` and
  * `assumptions` of an import file (`addFromImport`, called by the importer). A starter item may carry a rule
@@ -15,19 +19,29 @@
  * a `user` note that quotes it counts as evidence (COD-03), and `answerNotes` gives it to BMO's next turn.
  * The text of a BMO question or assumption is the model's and never counts, even after a person edits it.
  *
- * A file changed on disk (by `git checkout`, a merge, another process) is picked up on the next read.
+ * Files changed on disk (by `git checkout`, a merge, another process) are picked up on the next read.
  */
 
-import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
-import { CHECKLIST_KINDS, CHECKLIST_RULES, CHECKLIST_STATUSES, type ChecklistItem, type ChecklistKind, type ChecklistRule, type ChecklistSource, type ChecklistStatus } from "../shared/types.js";
+import {
+  CHECKLIST_KINDS,
+  CHECKLIST_RULES,
+  CHECKLIST_STATUSES,
+  type ChecklistItem,
+  type ChecklistKind,
+  type ChecklistRule,
+  type ChecklistSource,
+  type ChecklistStatus,
+  type UnreadableFile,
+} from "../shared/types.js";
 import { cleanTarget } from "./comments.js";
 import { ModelError } from "./modelEdits.js";
 import { NotFound } from "./project.js";
-import { atomicWrite, isObj, stableJson, type Obj } from "./util.js";
+import { RecordFiles } from "./recordFiles.js";
+import { isObj, type Obj } from "./util.js";
 
-export const CHECKLIST_FILE = "checklist.json";
+/** The folder of item files in `architecture/`; an earlier dp kept one `checklist.json` instead. */
+export const CHECKLIST_DIR = "checklist";
 export const TEXT_MAX = 500;
 export const ANSWER_MAX = 4000;
 export const SECTION_MAX = 60;
@@ -179,7 +193,8 @@ const cleanName = (v: string) => squash(v).slice(0, NAME_MAX) || "Anonymous";
 
 // ------------------------------------------------------------------ the file
 
-function parseItem(v: unknown): ChecklistItem | null {
+/** One item from a file; null when it is not a valid item. Fields that are not valid fall back to their defaults. */
+export function parseItem(v: unknown): ChecklistItem | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
   const source: ChecklistSource = v.source === "starter" || v.source === "bmo" ? v.source : "person";
   const item: ChecklistItem = {
@@ -215,28 +230,6 @@ function parseItem(v: unknown): ChecklistItem | null {
   return item;
 }
 
-/** The items of a checklist file; entries that are not valid are dropped (a hand edit must not break the app). */
-export function parseChecklist(text: string): ChecklistItem[] {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  const list = isObj(data) && Array.isArray(data.items) ? data.items : [];
-  const seen = new Set<string>();
-  const out: ChecklistItem[] = [];
-  for (const raw of list) {
-    const item = parseItem(raw);
-    if (item && !seen.has(item.id)) {
-      seen.add(item.id);
-      out.push(item);
-    }
-    if (out.length >= MAX_ITEMS) break;
-  }
-  return out;
-}
-
 /** Keys in a fixed order, optional fields left out when empty. */
 function itemData(i: ChecklistItem): Obj {
   const o: Obj = { id: i.id, kind: i.kind, section: i.section, text: i.text, status: i.status, source: i.source };
@@ -257,13 +250,45 @@ function itemData(i: ChecklistItem): Obj {
   return o;
 }
 
-function stampOf(file: string): string {
-  try {
-    const s = fs.statSync(file, { bigint: true });
-    return `${s.mtimeNs}:${s.size}`;
-  } catch {
-    return "-";
+/**
+ * Each starter key's place in one order that keeps the order of every starter list (the lists share some items,
+ * so a key's index in one list would not do). Built once: each key goes as early as the keys before it in every
+ * list allow.
+ */
+const STARTER_RANK: ReadonlyMap<string, number> = (() => {
+  const before = new Map<string, Set<string>>();
+  for (const s of STARTERS) {
+    s.items.forEach((x, n) => {
+      if (!before.has(x.key)) before.set(x.key, new Set());
+      if (n) before.get(x.key)!.add(s.items[n - 1]!.key);
+    });
   }
+  const keys = [...before.keys()];
+  const rank = new Map<string, number>();
+  while (rank.size < keys.length) {
+    const next = keys.find((k) => !rank.has(k) && [...before.get(k)!].every((p) => rank.has(p))) ?? keys.find((k) => !rank.has(k))!;
+    rank.set(next, rank.size);
+  }
+  return rank;
+})();
+const KIND_RANK: Record<ChecklistKind, number> = { question: 0, assumption: 1, task: 2 };
+const starterRank = (i: ChecklistItem): number => (i.starter !== undefined ? (STARTER_RANK.get(i.starter) ?? Infinity) : Infinity);
+
+/**
+ * Items in the order they were added: by time, then by ID (the items added together get IDs in their order).
+ * Before the ID: starter items in the order of their lists, then the rest; BMO's questions before its assumptions
+ * (and both before tasks). Those keys matter only for items added at the same time with IDs not made in order
+ * (the single file of an earlier dp gave random IDs). A total order, so a list always sorts the same way.
+ */
+function byAdded(a: ChecklistItem, b: ChecklistItem): number {
+  const t = Date.parse(a.at) - Date.parse(b.at);
+  if (t) return t;
+  const ra = starterRank(a);
+  const rb = starterRank(b);
+  if (ra !== rb) return ra < rb ? -1 : 1;
+  const k = KIND_RANK[a.kind] - KIND_RANK[b.kind];
+  if (k) return k;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 export interface ItemPatch {
@@ -277,28 +302,28 @@ export interface ItemPatch {
 }
 
 export class ChecklistStore {
-  private items: ChecklistItem[] = [];
-  private stamp = "";
+  private readonly files: RecordFiles<ChecklistItem>;
+  private readonly now: () => number;
 
+  /** `dir`: the folder of item files (`checklistPath`). `readOnly`: never write, and read an earlier dp's single file as it is. */
   constructor(
-    readonly file: string,
-    private readonly now: () => number = Date.now,
+    readonly dir: string,
+    opts: { now?: () => number; readOnly?: boolean } = {},
   ) {
-    this.reload();
-  }
-
-  private reload(): void {
-    const s = stampOf(this.file);
-    if (s === this.stamp) return;
-    this.items = fs.existsSync(this.file) ? parseChecklist(fs.readFileSync(this.file, "utf-8")) : [];
-    this.stamp = s;
-  }
-
-  private save(): void {
-    if (this.items.length === 0 && !fs.existsSync(this.file)) return;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    atomicWrite(this.file, stableJson({ items: this.items.map(itemData) }));
-    this.stamp = stampOf(this.file);
+    this.now = opts.now ?? Date.now;
+    this.files = new RecordFiles<ChecklistItem>({
+      dir,
+      prefix: "k",
+      legacyKey: "items",
+      noun: "checklist items",
+      unit: "item",
+      parse: parseItem,
+      data: itemData,
+      idOf: (i) => i.id,
+      atOf: (i) => i.at,
+      readOnly: opts.readOnly,
+    });
+    this.files.load();
   }
 
   private time(): string {
@@ -306,58 +331,78 @@ export class ChecklistStore {
   }
 
   private room(n = 1): void {
-    if (this.items.length + n > MAX_ITEMS) throw new ModelError(`The checklist can hold at most ${MAX_ITEMS} items. Delete the done and skipped ones first.`);
+    if (this.files.count() + n > MAX_ITEMS) throw new ModelError(`The checklist can hold at most ${MAX_ITEMS} items. Delete the done and skipped ones first.`);
   }
 
   list(): ChecklistItem[] {
-    this.reload();
-    return structuredClone(this.items);
+    this.files.load();
+    return structuredClone(this.files.records().sort(byAdded));
+  }
+
+  /** The item files that could not be read (shown by the API; dp does not write over them). */
+  problems(): UnreadableFile[] {
+    this.files.load();
+    return this.files.problems();
   }
 
   get(id: string): ChecklistItem | undefined {
-    this.reload();
-    const i = this.items.find((x) => x.id === id);
+    this.files.load();
+    const i = this.files.find(id);
     return i ? structuredClone(i) : undefined;
   }
 
+  /**
+   * A copy of item `id` to change, from one read of the folder. Refused (by the file's name) when its file could
+   * not be read or every write is blocked; else a "not found" error when there is no such item.
+   */
   private need(id: string): ChecklistItem {
-    this.reload();
-    const i = this.items.find((x) => x.id === id);
+    this.files.load();
+    this.files.refuse(id);
+    const i = this.files.find(id);
     if (!i) throw new NotFound(GONE);
-    return i;
+    return structuredClone(i);
   }
 
   /** An item a person adds. */
   add(p: { text: unknown; kind?: unknown; section?: unknown; target?: unknown; author: string }): ChecklistItem {
-    this.reload();
+    this.files.load();
+    this.files.refuse();
     this.room();
+    const at = this.time();
     const item: ChecklistItem = {
-      id: `k-${crypto.randomBytes(5).toString("hex")}`,
+      id: "",
       kind: cleanChecklistKind(p.kind),
       section: cleanSection(p.section),
       text: cleanItemText(p.text),
       status: "open",
       source: "person",
       author: cleanName(p.author),
-      at: this.time(),
+      at,
     };
     if (p.target !== undefined && p.target !== null) item.target = cleanTarget(p.target);
-    this.items.push(item);
-    this.save();
+    item.id = this.files.freshIds(1, at)[0]!;
+    this.files.put(item);
     return structuredClone(item);
   }
 
   /** Add the items of a starter list that are not on the checklist yet (by key). Returns how many were added. */
   addStarter(id: unknown, author: string): number {
-    this.reload();
+    this.files.load();
+    this.files.refuse();
     const s = starter(id);
-    const have = new Set(this.items.map((i) => i.starter).filter(Boolean));
+    const have = new Set(
+      this.files
+        .records()
+        .map((i) => i.starter)
+        .filter(Boolean),
+    );
     const fresh = s.items.filter((x) => !have.has(x.key));
     this.room(fresh.length);
     const at = this.time();
-    for (const x of fresh) {
+    const ids = this.files.freshIds(fresh.length, at);
+    fresh.forEach((x, n) => {
       const item: ChecklistItem = {
-        id: `k-${crypto.randomBytes(5).toString("hex")}`,
+        id: ids[n]!,
         kind: x.kind ?? "task",
         section: x.section,
         text: x.text,
@@ -368,9 +413,8 @@ export class ChecklistStore {
         at,
       };
       if (x.rule) item.rule = x.rule;
-      this.items.push(item);
-    }
-    if (fresh.length) this.save();
+      this.files.put(item);
+    });
     return fresh.length;
   }
 
@@ -380,28 +424,32 @@ export class ChecklistStore {
    * the cap (an import must not fail because the checklist is full): what does not fit is left out.
    */
   addFromImport(draftId: string, questions: readonly string[], assumptions: readonly string[]): number {
-    this.reload();
+    this.files.load();
+    this.files.refuse();
     const at = this.time();
-    let added = 0;
-    const take = (kind: ChecklistKind, list: readonly string[]) => {
+    const texts = this.files.records().map((i) => i.text);
+    let room = MAX_ITEMS - this.files.count();
+    const take: { kind: ChecklistKind; text: string }[] = [];
+    const pick = (kind: ChecklistKind, list: readonly string[]) => {
       for (const raw of list) {
         const text = squash(raw).slice(0, TEXT_MAX);
-        if (!text || this.items.length >= MAX_ITEMS) continue;
-        if (this.items.some((i) => sameText(i.text, text))) continue;
-        this.items.push({ id: `k-${crypto.randomBytes(5).toString("hex")}`, kind, section: BMO_SECTION, text, status: "open", source: "bmo", draft: draftId, author: "BMO", at });
-        added++;
+        if (!text || room <= 0) continue;
+        if (texts.some((t) => sameText(t, text))) continue;
+        texts.push(text);
+        take.push({ kind, text });
+        room--;
       }
     };
-    take("question", questions);
-    take("assumption", assumptions);
-    if (added) this.save();
-    return added;
+    pick("question", questions);
+    pick("assumption", assumptions);
+    const ids = this.files.freshIds(take.length, at);
+    take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", draft: draftId, author: "BMO", at }));
+    return take.length;
   }
 
   /** Change an item. `by`: the person (recorded when ticking or answering). */
   update(id: string, patch: ItemPatch, by: string): ChecklistItem {
-    const item = this.need(id);
-    const next = structuredClone(item);
+    const next = this.need(id);
     if (patch.text !== undefined) next.text = cleanItemText(patch.text);
     if (patch.kind !== undefined) next.kind = cleanChecklistKind(patch.kind);
     if (patch.section !== undefined) next.section = cleanSection(patch.section);
@@ -437,54 +485,47 @@ export class ChecklistStore {
         }
       }
     }
-    Object.assign(item, next);
-    for (const k of ["answer", "answeredBy", "answeredAt", "target", "doneBy", "doneAt"] as const) if (!(k in next)) delete item[k];
-    this.save();
-    return structuredClone(item);
+    this.files.put(next);
+    return structuredClone(next);
   }
 
   remove(id: string): void {
-    this.reload();
-    const n = this.items.findIndex((i) => i.id === id);
-    if (n < 0) throw new NotFound(GONE);
-    this.items.splice(n, 1);
-    this.save();
+    this.need(id);
+    this.files.delete(id);
   }
 
-  /** Delete these items (the ones not there any more are passed over); returns how many went. */
-  removeMany(ids: readonly string[]): number {
-    this.reload();
-    const gone = new Set(ids);
-    const before = this.items.length;
-    this.items = this.items.filter((i) => !gone.has(i.id));
-    const n = before - this.items.length;
-    if (n) this.save();
+  /** Delete the items `pick` chooses from the list (in order, as `list()` gives it), from one read of the folder; returns how many went. */
+  removeMany(pick: (items: ChecklistItem[]) => readonly string[]): number {
+    this.files.load();
+    this.files.refuse();
+    const items = this.files.records().sort(byAdded);
+    const have = new Set(items.map((i) => i.id));
+    let n = 0;
+    for (const id of new Set(pick(structuredClone(items)))) {
+      if (!have.has(id)) continue;
+      this.files.delete(id);
+      n++;
+    }
     return n;
   }
 }
 
-/** Where a project keeps its checklist. */
-export const checklistPath = (root: string): string => path.join(root, "architecture", CHECKLIST_FILE);
+/** Where a project keeps its checklist (a folder, one file per item). */
+export const checklistPath = (root: string): string => path.join(root, "architecture", CHECKLIST_DIR);
+
+/** A project's items, read without writing anything (an earlier dp's single file is read as it is, not split). */
+const readItems = (root: string): ChecklistItem[] => new ChecklistStore(checklistPath(root), { readOnly: true }).list();
 
 /** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03). */
 export function typedAnswers(root: string): string[] {
-  try {
-    return parseChecklist(fs.readFileSync(checklistPath(root), "utf-8"))
-      .flatMap((i) => [i.answer ?? "", i.source === "person" ? i.text : ""])
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
+  return readItems(root)
+    .flatMap((i) => [i.answer ?? "", i.source === "person" ? i.text : ""])
+    .filter(Boolean);
 }
 
 /** The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. */
 export function answerNotes(root: string): { id: string | null; text: string }[] {
-  let items: ChecklistItem[];
-  try {
-    items = parseChecklist(fs.readFileSync(checklistPath(root), "utf-8"));
-  } catch {
-    return [];
-  }
+  const items = readItems(root);
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
   const out: { id: string | null; text: string }[] = [];
   for (const i of items) {

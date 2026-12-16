@@ -53,6 +53,7 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
 
   const response = (): ChecklistResponse => {
     const items = annotate(checklist.list());
+    const unreadable = checklist.problems();
     const keys = new Set(items.map((i) => i.starter).filter(Boolean));
     const count = (s: string) => items.filter((i) => i.status === s).length;
     return {
@@ -65,6 +66,8 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
         total: items.length,
         fromBmo: items.filter((i) => i.source === "bmo" && i.status === "open").length,
       },
+      // Only when there are some: the item files that could not be read.
+      ...(unreadable.length ? { unreadable } : {}),
     };
   };
   const one = (item: ChecklistItem) => annotate([item])[0]!;
@@ -99,8 +102,8 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     if (b.status !== "done" && b.status !== "skipped") throw new ModelError('Send {"status": "done"} or {"status": "skipped"}.');
     // By the status shown, so an item dp ticked goes with the ones people ticked.
-    checklist.removeMany(
-      annotate(checklist.list())
+    checklist.removeMany((items) =>
+      annotate(items)
         .filter((i) => i.status === b.status)
         .map((i) => i.id),
     );

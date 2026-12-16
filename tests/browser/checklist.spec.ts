@@ -1,5 +1,7 @@
-/** The checklist in the browser (REC-05): the card, starter lists, items edited in place, items linked to a box, dp's own checks with Show, and a viewer. */
+/** The checklist in the browser (REC-05): the card, starter lists, items edited in place, items linked to a box, dp's own checks with Show, files it cannot read, and a viewer. */
 
+import fs from "node:fs";
+import path from "node:path";
 import { callAs, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -14,6 +16,19 @@ const post = (server: Server, p: string, body: unknown) =>
 const item = (page: import("@playwright/test").Page, text: string) => page.getByTestId("checklist-list").locator("li", { hasText: text });
 
 test.describe("checklist", () => {
+  test("an item file that cannot be read is named on the card, and the other items still show", async ({ page, server }) => {
+    await post(server, "/checklist", { text: "Still readable" });
+    fs.writeFileSync(path.join(server.root, "architecture", "checklist", "k-00000000aa.json"), "not json");
+    await page.reload();
+    await openDiagram(page, KEY);
+    await page.keyboard.press("l");
+    const notice = page.getByTestId("checklist-unreadable");
+    await expect(notice).toContainText("1 checklist file could not be read");
+    await expect(item(page, "Still readable")).toBeVisible();
+    await notice.locator("summary").click();
+    await expect(notice.locator("li")).toHaveText(["architecture/checklist/k-00000000aa.json: it is not valid JSON"]);
+  });
+
   test("press L, add the starting list, add an item, tick it, edit it, note it, delete it", async ({ page }) => {
     await openDiagram(page, KEY);
     await expect(page.getByTestId("checklist-card")).toHaveCount(0);

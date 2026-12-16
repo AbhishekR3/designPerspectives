@@ -544,8 +544,18 @@ export interface CommentThread {
   /** Set by the server for the version shown: the target is not in it (deleted, or only in another draft). */
   missing?: boolean;
 }
+/** A file in `architecture/comments/` or `architecture/checklist/` (or the single file of an earlier dp) that dp
+ *  could not read: nothing in it is shown, and dp will not write over it until a person fixes or removes it. */
+export interface UnreadableFile {
+  /** The path from the project folder, e.g. `architecture/comments/c-0123456789.json`. */
+  file: string;
+  /** Why it could not be read, in words. */
+  reason: string;
+}
 export interface CommentList {
   threads: CommentThread[];
+  /** Present only when some comment file could not be read. */
+  unreadable?: UnreadableFile[];
 }
 
 // ------------------------------------------------------------------ the checklist (REC-05)
@@ -639,6 +649,8 @@ export interface ChecklistResponse {
     /** Open questions and assumptions from BMO. */
     fromBmo: number;
   };
+  /** Present only when some checklist file could not be read. */
+  unreadable?: UnreadableFile[];
 }
 
 export interface AppState {
