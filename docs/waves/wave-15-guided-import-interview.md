@@ -1,20 +1,21 @@
 # Wave 15: Guided import interview
 
-| | |
-|---|---|
-| **Status** | Owner answers applied (0.3 on 2026-11-18; Q15.1 to Q15.5 answered 2026-11-20: questions depend on the codebase and there are always a few; the card approval is final, with room for free-text context and file references; answers saved locally). Ready after Waves 5 and 1 |
-| **Branch** | `feat/w15-guided-import-interview`, from `main` after Waves 5 and 1 are merged |
-| **Size** | L. Split point: 15a is the interview and the import without BMO (steps 2 to 5); 15b adds BMO-proposed cards (step 6) |
-| **Release** | 0.9.0 (with Waves 5 and 14a) |
-| **Depends on** | Wave 5 (code search and key code: the "main files and functions" cards), Wave 1 (labels and citations for the BMO cards in 15b). Wave 3's `local:` link kind is reused for file references. **Wave 14a** (the typed context window and the size shown before a run) should be merged first: this wave's BMO cards and the split prompts below send the largest requests of the import, and the refusal rule in Wave 14 ("Context window rule") applies to them. [Wave 27](wave-27-small-batch.md) (the inherited owner, 0.8.0) is merged before this wave |
-| **Owner items** | Answer 0.3 ([README.md](README.md#where-each-item-went)) |
+|                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**      | Owner answers applied (0.3; Q15.1 to Q15.5: questions depend on the codebase and there are always a few; the card approval is a decision, with room for free-text context and file references; answers saved locally). The wave also builds the "How do you want to start?" step. Ready after Waves 5, 14a and 33                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Branch**      | `feat/w15-guided-import-interview`, from `main` after Waves 5, 14a and 33 are merged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Size**        | L. Split point: 15a is the interview and the import without BMO (steps 2 to 5); 15b adds BMO-proposed cards (step 6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Release**     | 0.10.0 (with Waves 5, 14a and 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Depends on**  | Wave 5 (code search and key code: the "main files and functions" cards), Wave 1 (labels and citations for the BMO cards in 15b). Wave 3's `local:` link kind is reused for file references. **Wave 14a** (the context window and the size shown before a run) and **[Wave 33](wave-33-bmo-in-pieces.md)** (turns, numbered parts for chat apps, replies across several turns) are merged first: this wave's BMO cards send the largest requests of the import, and the window rule in Wave 14 applies to them. [Wave 27](wave-27-small-batch.md) (the inherited owner, 0.9.0) is merged before this wave. [Wave 24](wave-24-remove-project-from-hub.md) builds "Start from a copy of project X" and is merged before the start step is finished |
+| **Owner items** | Answer 0.3 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-Read [README.md](README.md) first: its rules, agents and checks apply to this wave. Also read [../import-design.md](../import-design.md) (what the import is for and what matters to C4 at each level) and the import choices N1 to N15 in [PRO-19](../decisions.md#pro---19---code-import-and-bmo-choices-n1-to-n15), which change what this wave builds (see its "Decided" section if it has one).
+Read [README.md](README.md) first: its rules, agents and checks apply to this wave. Also read [../import-design.md](../import-design.md) (what the import is for and what matters to C4 at each level).
 
 ## Goal
 
 People don't want to draw diagrams by hand, so importing a codebase has to do most of the work and ask for the rest in a way anyone can answer. This wave replaces "fill in a form, then ask BMO" with an interview:
 
+0. **"How do you want to start?"** a step in the New project dialog and in the empty landscape (see below).
 1. **dp first makes every call it can make from the files**, with no model and no network.
 2. **Then it asks the user**, in a screen that shows "Question 7 of 23". Many questions are fine: more is better than a wrong model.
 3. **The answers build the draft**, without BMO. BMO can add proposals as extra cards (15b), and the interview works with the handoff backend too.
@@ -27,39 +28,61 @@ The reader is assumed to know the basics of the project, may know more, and prob
 
 Which levels are exact and which are guesses is in [import-design.md](../import-design.md) section 8 (the table by C4 level). The interview asks about the guesses and confirms the exact facts in bulk.
 
-## What exists today [Fact; anchors from the survey of 2026-11-18, two marked ~ are approximate]
+## What exists today [Fact; anchors from a survey, two marked ~ are approximate]
 
 **Intake** (`src/import/intake.ts`)
+
 - The shape: system name and purpose, audience, scope, depth, ownership, runtime, glossary, `mustNotOpen`, services and settings (`:32-46`). The file is `architecture/import/intake.json` (`:283`). The parser is strict: unknown keys are errors (`:83-90`).
 - Limits: 5,000 characters of text, 500 list entries, 300 characters per glob (`:72-74`).
-- **COD-03 rule:** `intakeLoosened()` (`:310-336`) says what counts as loosening: removing `mustNotOpen` or `scope.exclude` entries, widening `scope.include`, raising caps. `PUT /api/import/intake` refuses a loosening unless the caller is an architect (`src/server/routes/import.ts:106-117`).
-- Routes: `POST /api/import/scan` (`:101`), `GET /api/import` (`:87`). `ROUTE_RULES` (`src/server/auth.ts:164-176`): action `import` for scan and intake, `edit` for review items, `import.final` (architect only) for ignore and levels.
+- **COD-03 rule:** `intakeLoosened()` (`:310-336`) says what counts as loosening: removing `mustNotOpen` or `scope.exclude` entries, widening `scope.include`, raising caps. `PUT /api/import/intake` refuses a loosening unless the caller holds `import.final` (`src/server/routes/import.ts:106-117`).
+- Routes: `POST /api/import/scan` (`:101`), `GET /api/import` (`:87`). `ROUTE_RULES` (`src/server/auth.ts`): permission `import` for scan and intake, `edit` for review items, `import.final` for ignore and levels.
 
 **Analysis** (`src/import/analysis.ts`)
-- `INTAKE_QUESTIONS` (`:196-207`) lists five unanswered-intake questions. `analyse()` (`:209`) is pure and gives candidates, decided, left and review time per level (`:352-389`).
+
+- `INTAKE_QUESTIONS` (`:196-207`) lists five unanswered-intake questions. `analyse()` (`:209`) is pure and gives candidates, decided and left per level. It also computes a review-time guess (`:352-389`) that this wave removes from the report.
 - C1 candidates: system, host, webhook (`:242-290`). C2: grouped by name (`:292-308`). C3: component folders (`:310-324`).
 
 **Scan** (`src/import/scan.ts`)
+
 - No fact says who the people are. Code owners are read (`:912`) but never become candidates.
 - Names the scan already proposes: the C1 system name from the known-services lookup (`analysis.ts:250`), the C2 name from the first fact (`:297-298`), the C3 name from the folder path (`:324`).
 - **The scan proposes no description and no line label.** Labels today come only from BMO's `suggest-labels`.
 
 **Review and apply**
+
 - `review.ts`: the review level (verified, partly verified, unverified) comes from evidence (`:174`); `setDecision` (`:717`) records accept or reject per item, with who decided; unverified items need an explicit accept (`:754`).
 - Typed text counts as evidence (`typedTexts`, `:496-516`), so what the user types in the interview can back an item (COD-03).
 - `importer.ts`: `importToDraft()` (`:339`) turns a checked import file into a draft. The import file also carries `questions` and `assumptions` (`schema.ts:199-200`), which go to the checklist (`importer.ts:351-353`), never to the model.
 - The checklist (`src/core/checklist.ts`) already holds BMO's questions, with `typedAnswers()` and `answerNotes()` (`:470`, `:481`) feeding the next BMO turn (REC-05).
 
 **UI**
+
 - `ui/src/pages/ImportPage.tsx` is **not a stepper**. It is a list of collapsible sections: scan, readiness, "about" (the intake form), bring in a level, describe, better labels, import drafts (`:151-188`).
 - Reusable parts: `Section`, `Fields`, `TextField`, `TagInput`, `Modal` in `ui/src/panels/formParts.tsx`. There is no import hook; `App.tsx:1090` passes state down.
 
 **Decisions that bind this wave**
+
 - COD-02: one level at a time, and no inferred labels.
 - COD-03: typed-text rule; who may loosen limits.
 - REC-05: the checklist, and typed answers as evidence.
 
-## Design [Proposal; settle Q15.1 to Q15.5 first]
+## Design
+
+### How do you want to start?
+
+A step in the New project dialog and in the empty landscape (HUB-01). One choice, in plain words:
+
+| Choice                                            | What happens                                                                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **From existing code, with an LLM** (recommended) | Scan, then the interview with BMO's cards (15b). If no LLM is connected, dp says "This needs an LLM: connect one" and offers the next choice |
+| **From existing code, without an LLM**            | Scan only, then the interview without BMO cards                                                                                              |
+| **By hand**                                       | An empty model; the person draws                                                                                                             |
+| **By hand, with LLM help**                        | An empty model; BMO describes and suggests as the person goes                                                                                |
+| **Demo**                                          | The sample model                                                                                                                             |
+| **Adopt**                                         | Adopt an existing `architecture/` folder                                                                                                     |
+| **Start from a copy of project X**                | A copy without git history, comments or drafts ([Wave 24](wave-24-remove-project-from-hub.md))                                               |
+
+The first-run wizard stays a planned feature. dp asks for an LLM only when a feature that needs one is used, plus a quiet home-page line ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine.
 
 ### The flow
 
@@ -72,35 +95,38 @@ The screen shows "Question 7 of 23", the section name, and a bar per section. Th
 
 ### Step 1. About the system (preliminary questions)
 
-A fixed list in code, in plain words. Most answers go to existing intake fields.
+A fixed list in code, in plain words. Most answers go to existing intake fields. The readiness report beside it shows counts (candidates, decided, left per level), never review minutes. BMO's size (tokens and passes) is shown only when an LLM is configured. It never prints "100%": it says, for example, "all 14 candidates decided; 3 kinds of thing not counted", followed by the cannot-see list.
 
-| Question | Answer type | Goes to |
-|---|---|---|
-| What is the system called? | text, prefilled from the root manifest or folder name | `system.name` |
-| What is it for, in one sentence? | text; dp shows the first lines of the README and offers "use this" | `system.purpose` |
-| Who uses it? | tick-list (customers, staff or admins, other systems, only developers) and a text box | people for C1 |
-| Is this the whole system, or one repository of several? | choice, and a text box for the others | `scope.otherRepos`, the boundary |
-| Where does it run? | choice (a cloud, own servers, laptop only, I don't know) and text | `runtime` |
-| How much detail do you want first? | choice with a picture of each level (people and systems; plus the deployable parts; plus the parts inside) | `depth` |
-| Which team owns it? | text | `ownership` |
-| Anything that must never be opened (secrets, customer data)? | list | `mustNotOpen` (tightens only) |
-| Words in this code that mean something special? | rows of term and meaning | `glossary` |
-| Which folders should we leave out? | tick-list, proposed from what the scan saw (tests, vendored, generated) | `scope.exclude` (tightens only) |
+| Question                                                     | Answer type                                                                                                | Goes to                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| What is the system called?                                   | text, prefilled from the root manifest or folder name                                                      | `system.name`                    |
+| What is it for, in one sentence?                             | text; dp shows the first lines of the README and offers "use this"                                         | `system.purpose`                 |
+| Who uses it?                                                 | tick-list (customers, staff or admins, other systems, only developers) and a text box                      | people for C1                    |
+| Is this the whole system, or one repository of several?      | choice, and a text box for the others                                                                      | `scope.otherRepos`, the boundary |
+| Where does it run?                                           | choice (a cloud, own servers, laptop only, I don't know) and text                                          | `runtime`                        |
+| How much detail do you want first?                           | choice with a picture of each level (people and systems; plus the deployable parts; plus the parts inside) | `depth`                          |
+| Which team owns it?                                          | text                                                                                                       | `ownership`                      |
+| Anything that must never be opened (secrets, customer data)? | list                                                                                                       | `mustNotOpen` (tightens only)    |
+| Words in this code that mean something special?              | rows of term and meaning                                                                                   | `glossary`                       |
+| Which folders should we leave out?                           | tick-list, proposed from what the scan saw (tests, vendored, generated)                                    | `scope.exclude` (tightens only)  |
 
 ### Step 2. Confirm what dp found (grouped cards)
 
 The scan's exact facts are shown as **grouped cards**, one group per kind, so the user can approve a whole group, or open it and decide one by one.
 
-| Group | A card shows | The user can |
-|---|---|---|
-| External systems | "The code uses the Stripe SDK (`package.json:12`). dp would add **Stripe**, payments, as an external system." | Approve · Rename · Not used · It's part of our system |
-| Deployable parts | "A Dockerfile and `main.py` (`api/Dockerfile`) make a container **api**, Python." | Approve · Rename · It is a library, not deployed · Same as another container |
-| Looks dev-only | "`compose.yml` has `mailcatcher`. It looks like a local test tool." | Include · Leave out |
-| Component folders, per container | "`api/orders/` has 14 files and would be a component **orders**." | Approve · Rename · Part of another component (pick) · Not a component |
+| Group                                                     | A card shows                                                                                                                                                              | The user can                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| External systems                                          | "The code uses the Stripe SDK (`package.json:12`). dp would add **Stripe**, payments, as an external system."                                                             | Approve · Rename · Not used · It's part of our system                                |
+| Deployable parts                                          | "A Dockerfile and `main.py` (`api/Dockerfile`) make a container **api**, Python."                                                                                         | Approve · Rename · It is a library, not deployed · Same as another container         |
+| Looks dev-only                                            | "`compose.yml` has `mailcatcher`. It looks like a local test tool."                                                                                                       | Include · Leave out                                                                  |
+| Component folders, per container                          | "`api/orders/` has 14 files and would be a component **orders**."                                                                                                         | Approve · Rename · Part of another component (pick) · Not a component                |
 | Main files and functions (Wave 5), one card per component | "`api/orders/` is the component **orders**. dp suggests these as its main files: `orders.py` (named like the component), `service.py` (mentioned by 5 other files here)." | Approve · Pick other files (search by name) · Add a function (search by name) · None |
-| Lines between parts | "`api` has host `orders-db` in `settings.py:12`. dp would draw **api → orders-db**." | Approve · Not a real connection · Change direction |
+| Unknown dependencies                                      | "`api` imports `libfoo`, which is not in the list of known external services and not a project file."                                                                     | Add as an external system · It is a library, ignore · Part of our system             |
+| Lines between parts                                       | "`api` has host `orders-db` in `settings.py:12`. dp would draw **api → orders-db**."                                                                                      | Approve · Not a real connection · Change direction                                   |
 
 Each card has a "what dp saw" fold-out with the file and line, and a "why am I being asked" sentence. Groups open with the count ("6 external systems found") and a "Approve all of these" button, which still records one decision per item.
+
+**Wording of a click.** An approval is a decision, not evidence. The review shows an approved item that dp could not check as "You accepted this; dp could not check it". External services are matched by a fixed shipped table; entries a project adds win over it. The "Unknown dependencies" group lists what the table does not know, so nothing is silently dropped.
 
 ### Step 3. Fill the gaps (what the code cannot say)
 
@@ -119,26 +145,26 @@ Questions that come from the guesses in questions 0.3, asked as choices or text:
 - **Line labels.** A fixed choice per line kind ("reads from", "writes to", "calls", "publishes to", "sends email through") chosen by the user from rules on the evidence (a host in a database setting suggests "reads from and writes to"), or typed. dp never invents a label (COD-02).
 - In 15b, BMO can propose names, descriptions and labels as cards marked "BMO suggests", shown beside dp's own proposal. Nothing from BMO is pre-approved.
 
-### How many questions, and where they come from (owner, 2026-11-20)
+### How many questions, and where they come from
 
 - **Dependent on the codebase** (Q15.1). A card exists only because the scan found something to ask about: no broker found, no broker question; folders that look like layers, the layers question. The list is computed from the scan, as before.
 - **Lean toward asking** (Q15.1). When a fact could be asked about or assumed, dp asks. dp also asks about every object it would create: a name check, a one-line description and, for each line, a label. "Approve all" stays, per group, and still records one decision per item.
-- **A floor of 6 questions per level's interview** (Q15.1: "definitely at least a few"). If the scan yields fewer, dp fills up to the floor from a **fixed bank of standing questions** per level, worded in code, never generated: for example, at C1 "Which outside systems or services does it talk to that the code does not show?", "Who runs or supports it (admins, support, on-call)?", "Does anything call into it from outside?"; at C2 "Is there a database, queue or cache the code does not show?", "Do the web part and the background workers run from one deployable?"; at C3 "Which folders are layers rather than features?", "What is not part of this container?". The bank has at least 8 questions per level, each shown only when no card already asks it. Step 2 writes the bank; the owner reviews its wording (ideas list O).
+- **A floor of 6 questions per level's interview** (Q15.1: "definitely at least a few"). If the scan yields fewer, dp fills up to the floor from a **fixed bank of standing questions** per level, worded in code, never generated: for example, at C1 "Which outside systems or services does it talk to that the code does not show?", "Who runs or supports it (admins, support, on-call)?", "Does anything call into it from outside?"; at C2 "Is there a database, queue or cache the code does not show?", "Do the web part and the background workers run from one deployable?"; at C3 "Which folders are layers rather than features?", "What is not part of this container?". The bank has at least 8 questions per level, each shown only when no card already asks it. Step 2 writes the bank; the owner reviews its wording as a closing step of the wave.
 - **The count is honest.** The screen says "Question 7 of 23" and, when the floor added questions, "6 standing questions added because the scan found little to ask about".
 
-### Adding context (owner, 2026-11-20, Q15.2)
+### Adding context (Q15.2)
 
-The card approval is the final accept. Beside it the person can add context:
+The card approval is the person's decision. Beside it the person can add context:
 
 - **A note on a card.** Free text that stays with that item. It counts as typed text, so it can back the item as evidence (COD-03). It is stored in `interview.json`.
-- **General context.** A "Anything else dp should know?" box at the end of Step 1 and at the end of each level: free text up to 5,000 characters. It is stored in `interview.json`, which is committed, so dp refuses to save a text that contains a secret-looking value (as a decision does, COD-03) and the screen says "saved in the project and committed with it". It does not count as evidence for any item. It reaches BMO (15b, Wave 20) only inside data blocks, after redaction, and the preview shows it.
+- **General context.** A "Anything else dp should know?" box at the end of Step 1 and at the end of each level: free text up to 5,000 characters. It is stored in `interview.json`, which is committed, so dp refuses to save a text that contains a secret-looking value (as a decision does, COD-03) and the screen says "saved in the project and committed with it". It does not count as evidence for any item. It reaches BMO (15b, Wave 20) only inside data blocks, after redaction, and the preview shows it. A context text, an import file or a decision that holds a secret is refused, not saved with a confirmation (the per-run "send as it is" override of [Wave 25](wave-25-bmo-own-subscription.md) is only for what is sent to BMO, never for what is saved in the project).
 - **File references**, on a card or in the general context. Two kinds:
   - **A file inside the code root.** Stored as a path. Text files up to 100 KB are read through the file gate (hidden-path rule, the intake's closed paths, redaction) and can go to BMO as data. Other types are listed by name only.
-  - **A file anywhere else on this computer** (`local:`, Wave 3's link kind; SEC-03). dp keeps the path text only. It never reads, copies or sends the file. It shows the name with Copy path, and Open where SEC-03 allows.
+  - **A file anywhere else on this computer** (`local:`, Wave 3's link kind; SEC-03). dp keeps the path text only; it never copies or uploads the file. BMO reads that file only when the person picks that one file for one run (text, masked, previewed and hashed; built with [Wave 16](wave-16-attachments.md)). It shows the name with Copy path, and one-click open where SEC-03 allows.
 
-### Parts the code only hints at (moved from backlog.md, 2026-11-20) [Proposal]
+### Parts the code only hints at
 
-Code shows outside parts only as clients, URLs and settings, so the interview asks about them directly and checks the answers against the scan. These are candidates for the Step 3 cards and for the standing-question bank; the owner reviews the wording with the rest of the bank (ideas list O).
+Code shows outside parts only as clients, URLs and settings, so the interview asks about them directly and checks the answers against the scan. These are candidates for the Step 3 cards and for the standing-question bank; the owner reviews the wording with the rest of the bank.
 
 - **Kinds to ask about:**
   - third-party services and APIs (payments, identity and login, email and SMS, analytics, search, maps, LLM providers, feature flags, monitoring and error tracking);
@@ -155,10 +181,11 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 1. Each answer is stored by a stable id taken from the scan fact (so a re-scan keeps answers for unchanged items).
 2. **`src/import/fromInterview.ts`** turns the approved cards and typed answers into an import file (schema v1) and runs it through the existing `checks.ts` and `importToDraft()`. This works with no BMO.
-3. An approval in the interview is the user's explicit accept: it records an `accepted` decision with who made it (`setDecision`). Items the user typed carry the typed text as evidence (COD-03). The review screen afterwards still lists every item, with its review level computed from evidence as today.
+3. An approval in the interview is the user's decision, not evidence: it records an `accepted` decision with who made it (`setDecision`). Items the user typed carry the typed text as evidence (COD-03). The review screen afterwards still lists every item, with its review level computed from evidence as today; an approved item with no evidence reads "You accepted this; dp could not check it".
 4. "Not right" and "Not used" are remembered in the interview file, and the item is not imported. A re-import keeps the person's edits (`lastImport.ts`).
 5. Nothing about the interview, confidence or BMO is written into the model (COD-02, COD-03). Answers are saved **locally**, on this machine and sent nowhere (Q15.3): all of it in `architecture/import/interview.json`, next to the intake and committed with it so a team and CI see what was decided: the answers, the card notes, the general context and the paths of referenced files (paths written with `~/` where possible).
-6. **Key code.** An approved "main files and functions" card becomes `dp.code.key` on the component (Wave 5). The import file schema (v1) gets an optional `keyCode` list per element. Old files stay valid; a file that uses it is refused by an older dp, which the notes for the release entry say.
+6. **Large repositories.** At C3 a very large repository gets one draft per container. The Import page says that very large repositories go to C2 for all containers and to C3 for the containers the person chooses.
+7. **Key code.** An approved "main files and functions" card becomes `dp.code.key` on the component (Wave 5). The import file schema (v1) gets an optional `keyCode` list per element. Old files stay valid; a file that uses it is refused by an older dp, which the notes for the release entry say.
 
 ### Rules for the question list
 
@@ -171,38 +198,42 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 ## Determinism
 
-| Output | Class |
-|---|---|
-| The question list, its order and wording, the floor and the standing bank | computed |
-| Proposed names, labels and groupings from rules | computed; folder-name rules are heuristic and say so on the card |
-| Suggested main files (named like the component, mentioned by others, longest) | heuristic, and say so on the card |
-| Notes and context the person adds | the person's own text, kept as typed |
-| "Approve all" | a user's decision per item |
-| Descriptions quoted from a README or docstring | computed (quoted with source) |
-| Cards from BMO (15b) | proposed |
+| Output                                                                        | Class                                                            |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| The start choices and the counts in the readiness report                      | computed                                                         |
+| The question list, its order and wording, the floor and the standing bank     | computed                                                         |
+| Proposed names, labels and groupings from rules                               | computed; folder-name rules are heuristic and say so on the card |
+| Suggested main files (named like the component, mentioned by others, longest) | heuristic, and say so on the card                                |
+| Notes and context the person adds                                             | the person's own text, kept as typed                             |
+| "Approve all"                                                                 | a user's decision per item                                       |
+| Descriptions quoted from a README or docstring                                | computed (quoted with source)                                    |
+| Cards from BMO (15b)                                                          | proposed                                                         |
 
 ## Owner answers
 
 - **0.3:** Make all the deterministic calls first, then ask the user. A UI with "x of y" questions. Show what dp would label and let the user approve or disapprove. Grouped questions. More questions rather than fewer. Preliminary text and choice questions. Assume the user knows basic information about the project.
-- **Q15.1 (2026-11-20):** "The interview should be dependent on the codebase. Tend to lean towards more questions than less. Definitely need at least a few questions per interview." Applied: questions come from what the scan finds; dp asks when in doubt; a floor of 6 per level's interview, filled from a fixed bank of standing questions. The "one interview, a draft per level" shape (option 1) is kept, since the answer says "per interview" and COD-02 wants one level at a time.
-- **Q15.2:** "Yes it is final accept, but users can also add some additional context as a free-form text or reference local files." Applied: the card approval is the accept (still not for items the scan could not back with evidence under "Approve all of these"); a note on each card, general context, and file references (see "Adding context").
+- **Q15.1:** "The interview should be dependent on the codebase. Tend to lean towards more questions than less. Definitely need at least a few questions per interview." Applied: questions come from what the scan finds; dp asks when in doubt; a floor of 6 per level's interview, filled from a fixed bank of standing questions. The "one interview, a draft per level" shape (option 1) is kept, since the answer says "per interview" and COD-02 wants one level at a time.
+- **Q15.2:** "Yes it is final accept, but users can also add some additional context as a free-form text or reference local files." Applied: the card approval is the person's decision, not evidence (still not for items the scan could not back with evidence under "Approve all of these"); a note on each card, general context, and file references (see "Adding context").
 - **Q15.3 ("save the answers locally", then "include it as well"):** everything in `architecture/import/interview.json`, committed with the intake, including the general context and file references. Because it is committed, a context text with a secret-looking value is refused and the screen says where it is saved.
 - **Q15.4 and Q15.5 (best thinking):** as recommended. A "Guide me" button at the top of the Import page, with the current sections under "Advanced"; 15a (the interview and the draft without BMO) first, then 15b (BMO cards, "BMO suggests", never pre-approved, BMO's own questions last).
-- **Lines between parts (2026-11-20, later):** component-to-component lines in the cards come from the scan's import graph, which Wave 5 part C now builds with one generic regex reader for the major languages (approximate; the card says "found by pattern").
-- **Shared helpers (2026-11-20):** the Wave 5 file-role cards are gone with Wave 5's roles; the new per-component card is "main files and functions".
+- **Lines between parts:** component-to-component lines in the cards come from the scan's import graph, which Wave 5 part C builds with one pattern-table reader for the major languages (approximate; the card says "found by pattern").
+- **Shared helpers:** there are no file-role cards; the per-component card is "main files and functions".
+- **How do you want to start?** One step in the New project dialog and the empty landscape (HUB-01); the first-run wizard stays planned.
+- **Review effort:** the minutes are dropped; counts stay; BMO's size is shown only with an LLM configured; the report never prints "100%".
+- **Large repositories:** a draft per container at C3; the Import page says very large repositories go to C2 for all and C3 for chosen containers.
+- **A click is a decision, not evidence** (review wording "You accepted this; dp could not check it").
 - **Vision:** this wave is feature H, and the clearest answer to "understanding an existing codebase is hard".
 
-## Questions, options and answers (moved from questions.md)
+## Questions, options and answers
 
-*Moved from the deleted `questions.md` on 2026-11-20, with the owner's words as written. In the quotes, `future_tasks.md` and `backlog.md` mean the old backlog, now [planned_features.md](../planned_features.md) and the owner's private ideas list; `docs/waves/v1-scope-review.md` was decided in PRO-20.*
-
-*New: it comes from your answer to 0.3. These have recommendations and none changes the direction you set.*
+_The owner's words as written. Every question here is answered and applied. When the wave closes, this section is copied into the wave's review file. They come from the answer to 0.3._
 
 ### ★Q15.1 One interview, or one per level?
 
 **Analysis.** COD-02 brings a codebase in one C4 level at a time, with a draft per level. Your answer asks for one flow with "x of y" questions.
 
 **Options**
+
 1. **One interview, a draft per level.** Steps 1 and 2 are asked once. Then each level is answered and imported on its own, so the model stays reviewable (COD-02). "x of y" counts the current level, with the later levels listed as "still to come".
 2. **One interview, one draft.** Faster to click through, but one very large draft to review.
 
@@ -210,13 +241,14 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 **Owner's thinking:** The interview should be dependent on the codebase. Tend to lean towards more questions than less. Definitely need at least a few questions per interview.
 
-**Applied [2026-11-20].** Questions come from what the scan finds, so a codebase with a broker gets broker questions and one without gets none. When a fact could be asked or assumed, dp asks, and dp asks about every object it would create. **A floor of 6 questions per level's interview**: if the scan yields fewer, dp fills up from a fixed bank of standing questions (at least 8 per level, worded in code, never generated), and the screen says it did. The wording of the bank is added to ideas list O for your review. I kept 'one interview, a draft per level' (option 1), reading 'per interview' that way and because COD-02 wants one level at a time. [Wave 15](wave-15-guided-import-interview.md) is updated.
+**Applied.** Questions come from what the scan finds, so a codebase with a broker gets broker questions and one without gets none. When a fact could be asked or assumed, dp asks, and dp asks about every object it would create. **A floor of 6 questions per level's interview**: if the scan yields fewer, dp fills up from a fixed bank of standing questions (at least 8 per level, worded in code, never generated), and the screen says it did. The owner reviews the wording of the bank as a closing step. 'One interview, a draft per level' (option 1) is kept, reading 'per interview' that way and because COD-02 wants one level at a time.
 
 ### ★Q15.2 Is a click in the interview the final accept?
 
 **Analysis.** Today an unverified item needs an explicit accept in the review (`review.ts:754`). If the user has already approved the card, asking again is noise; but a card approved quickly with "Approve all" is a weaker check than the review.
 
 **Options**
+
 1. **The card approval is the accept** and is recorded with who made it. The review screen still shows every item and its level.
 2. **The interview only proposes.** Everything is reviewed again afterwards.
 
@@ -224,7 +256,7 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 **Owner's thinking:** Yes it is final accept, but users can also add some additional context as a free-form text or reference local files.
 
-**Applied [2026-11-20].** The card approval is the final accept (a group's 'Approve all of these' still never covers items the scan could not back with evidence). Beside it: a **note on each card** (typed text, which can back that item as evidence), **general context** in a free-text box, and **file references**. A file inside the code root is read through the file gate (text only, redacted) and can go to BMO as data; a file elsewhere on the computer is kept as a path only, never read or sent (the `local:` kind of Q3.5, SEC-03).
+**Applied.** The card approval is the person's decision, not evidence (a group's 'Approve all of these' still never covers items the scan could not back with evidence). Beside it: a **note on each card** (typed text, which can back that item as evidence), **general context** in a free-text box, and **file references**. A file inside the code root is read through the file gate (text only, redacted) and can go to BMO as data; a file elsewhere on the computer is kept as a path only; BMO reads it only when the person picks that one file for one run (the `local:` kind of Q3.5, SEC-03).
 
 ### Q15.3 Where the answers live
 
@@ -232,7 +264,7 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 **Owner's thinking:** Save the answers to the questions locally, go with your best thinking
 
-**Applied [2026-11-20].** Everything goes in `architecture/import/interview.json`, committed with the intake: the answers, the card notes, the general context and the file references (your 'include it as well'; the earlier split with a git-ignored file is dropped). Nothing is sent anywhere. **Because it is committed,** dp refuses to save a context text that contains a secret-looking value (as a decision does, COD-03), and the screen says 'saved in the project and committed with it'. A file outside the code root is kept as a path, written with `~/` where possible, so a user name does not end up in git.
+**Applied.** Everything goes in `architecture/import/interview.json`, committed with the intake: the answers, the card notes, the general context and the file references (your 'include it as well'; the earlier split with a git-ignored file is dropped). Nothing is sent anywhere. **Because it is committed,** dp refuses to save a context text that contains a secret-looking value (as a decision does, COD-03), and the screen says 'saved in the project and committed with it'. A file outside the code root is kept as a path, written with `~/` where possible, so a user name does not end up in git.
 
 ### Q15.4 Where it sits on the Import page
 
@@ -240,7 +272,7 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 **Owner's thinking:** Go with your best decisions
 
-**Applied [2026-11-20].** As recommended: a 'Guide me' button at the top of the Import page; the current sections stay under 'Advanced' for the manual route and the handoff file.
+**Applied.** As recommended: a 'Guide me' button at the top of the Import page; the current sections stay under 'Advanced' for the manual route and the handoff file.
 
 ### Q15.5 BMO's part
 
@@ -248,69 +280,63 @@ Code shows outside parts only as clients, URLs and settings, so the interview as
 
 **Owner's thinking:** Go with your best decisions
 
-**Applied [2026-11-20].** As recommended: 15a (the interview and the draft without BMO) first, then 15b (BMO adds name, description and label cards marked 'BMO suggests', never pre-approved; BMO's own questions last).
+**Applied.** As recommended: 15a (the interview and the draft without BMO) first, then 15b (BMO adds name, description and label cards marked 'BMO suggests', never pre-approved; BMO's own questions last).
 
-## Added by the 2026-11-20 split
+## Added to the interview
 
-These small items sit on the code this wave rewrites; build them here (sources: the former backlog B4 (now in the wave files) and B7, PRO-19 N11, [Wave 25](wave-25-bmo-own-subscription.md)).
+These small items sit on the code this wave rewrites; build them here.
 
-- **A fixed "no LLM" / "needs an LLM" badge on each import step** (N11). Steps that read the code, analyse, check, import to a draft or review are deterministic; the "Ask BMO", "Describe" and "Suggest labels" runs need an LLM (the handoff route needs the person's own agent).
+- **A fixed "no LLM" / "needs an LLM" badge on each import step.** Steps that read the code, analyse, check, import to a draft or review are deterministic; the "Ask BMO", "Describe" and "Suggest labels" runs need an LLM (the handoff route needs the person's own agent).
 - **A per-level URL on the Import page**, so a level can be linked to or reloaded directly.
-- **Who keeps `knownServices.ts` up to date:** let a project add its own entries (a small file in `architecture/import/`), with the shipped list as the base.
+- **Who keeps `knownServices.ts` up to date:** let a project add its own entries (a small file in `architecture/import/`); project entries win over the shipped table.
 - **CODEOWNERS to owner proposals:** the scan already reads `CODEOWNERS` as evidence; show a proposed `owner` card for each mapped object, accepted by a person. **The card is not shown when the proposed owner equals the owner the object already shows**, typed or inherited from its parent ([Wave 27](wave-27-small-batch.md) builds the inherited owner before this wave). So a team that owns a whole container gets one card on the container, not one on every component. Test: a child with an inherited owner equal to the `CODEOWNERS` entry gets no card; a child whose entry differs gets one.
-- **The second half of planned_features A4, for chat users:** a long prompt split into numbered parts that each fit a limit the person sets, and an interview that continues across several pasted replies (Wave 25 builds the single-block paste box). Includes the smaller import for chat-only users: paste the evidence digest, get the import file back in one reply. The limit the person sets here is the same number as the context window of [Wave 14a](wave-14-retrieval-local-models.md) when one is typed; do not add a second size setting.
+- **Chat users.** A long prompt split into numbered parts, and an interview that continues across several pasted replies, are built in [Wave 33](wave-33-bmo-in-pieces.md); this wave uses them. The smaller import for chat-only users (paste the evidence digest, get the import file back in one reply) rides on the same mechanism. The limit is the context window of [Wave 14a](wave-14-retrieval-local-models.md); there is no second size setting.
+- **BMO may propose component-to-file links** in a draft; each is verified by the path existing.
+- **Codebase import without BMO.** Nothing blocks import when no LLM is connected:
 
-## Carried from the backlog (moved from planned_features.md, 2026-11-21)
+  | Step                                                                                                                                       | Needs an LLM?                                                                            |
+  | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+  | `dp scan`, the readiness analysis, intake, import file check, import to a draft, review, writing the handoff prompt, reading `result.json` | No: deterministic, no network                                                            |
+  | The "Ask BMO" tab, "Describe", "Suggest labels" run directly, `dp bmo run`                                                                 | Yes: the direct backend with a provider (the handoff route needs the person's own agent) |
 
-- **Codebase import without BMO: what needs an LLM** (owner note of 2026-11-20; planned). Nothing blocks import when BMO is off. Decided, PRO-19 (N11): a fixed "no LLM" / "needs an LLM" badge on each step. Facts today:
-
-  | Step | Needs an LLM? |
-  |---|---|
-  | `dp scan`, the readiness analysis, intake, import file check, import to a draft, review, writing the handoff prompt, reading `result.json` | No: deterministic, no network |
-  | The "Ask BMO" tab, "Describe", "Suggest labels" run directly, `dp bmo run` | Yes: the direct backend with a provider (the handoff route needs the person's own agent) |
-
-- **What are the questions and the chat like? What happens when the model is unsure?** (owner note; the model defers to the user; planned). Facts: the importer rejects what it can prove wrong, lists what it cannot check and does not guess or repair (COD-02); review levels (verified, partly verified, unverified) come from checkable evidence (`src/import/review.ts`); an item without a decision waits and a partial apply keeps it (COD-08). This wave plans the "question x of y" interview with a bank of standing questions per level; [Wave 20](wave-20-system-conversation.md) plans rounds sized from the repository. Proposal [interpretation]: an answer that is unsure must say so and carry a question; dp shows each as a card and writes nothing to the model until the person answers; the answer is stored as an ordinary intake or review decision. Open: how the chat and the cards share one state; how "unsure" is expressed (a field in the import file schema, or a separate list of questions); how many questions per round.
-- **A per-level URL on the Import page** (was B4; small), so a level can be linked to or reloaded directly.
-- **Who keeps the known-services list up to date** (was B4; small). `src/import/knownServices.ts` turns SDK package names into external systems and makes C1 candidates deterministic; it needs upkeep. Here: a project can add its own entries.
-- **A smaller import for chat-only users** (was B4; small). A user whose assistant cannot read files pastes the evidence digest and gets the import file back in one reply. Weaker than the file route, but it works. Built together with the second half of the subscription work (copying between dp and a chat app: splitting a long prompt into numbered parts, replies across several turns).
-- **CODEOWNERS to owner proposals** (was B5; small). The scan already reads `CODEOWNERS` as evidence; turning it into proposed `owner` values on mapped objects is not done. The Owner card is here. [Proposal]
+- **When the model is unsure.** An answer that is unsure must say so and carry a question; dp shows each as a card and writes nothing to the model until the person answers. The answer is stored as an ordinary intake or review decision. [Wave 20](wave-20-system-conversation.md) plans rounds sized from the repository.
 
 ## Stop and ask if
 
 - The interview would need to write anything into the model that is not an element, relationship, view or `dp.*` property (for example a confidence label or a BMO marker). COD-02 and COD-03 forbid it.
-- An answer would loosen the intake for someone who is not an architect (COD-03). The card should say who can approve it instead.
+- An answer would loosen the intake for someone without `import.final` (COD-03). The card should say who can approve it instead.
 - Q15.1 (one interview or one per level) is changed to something that breaks "one level at a time" (COD-02).
-- The general context or a referenced file's content would reach BMO anywhere but inside a data block after redaction, or a file outside the code root would be read.
+- The general context or a referenced file's content would reach BMO anywhere but inside a data block after redaction, or a file outside the code root would be read without the person picking that one file for that run.
 
 ## Steps and agents
 
 There is no cap on how many agents run at once. Steps 3 and 4 can run in parallel after step 2 has settled the shared types.
 
-| # | Step | Agent · model | Files | Done when |
-|---|---|---|---|---|
-| 1 | Re-anchor | Explore · Haiku | The files above | Anchors confirmed, differences listed |
-| 2 | Design check: the card catalog, the interview state shape, the shared types | Plan · Opus | `src/shared/types.ts`, `src/import/analysis.ts`, `intake.ts` | A written card catalog and types, reviewed by the main session |
-| 3 | Plan builder (cards from scan and analysis, the standing-question bank and floor, main-files cards), answer store, context store, `fromInterview.ts`, optional `keyCode` in the import schema | general-purpose · Sonnet | `src/import/interview.ts`, `interviewState.ts`, `fromInterview.ts`, `schema.ts`, `importer.ts` | Same scan gives the same list; every level reaches the floor; a draft builds without BMO |
-| 4 | Routes, `ROUTE_RULES` and the loosening rule on answers | general-purpose · Opus | `src/server/routes/import.ts`, `src/server/auth.ts`, `intake.ts` | Answers that loosen are refused for non-architects; read-only refuses writes |
-| 5 | The interview UI: stepper, cards, groups, progress, resume, keyboard | general-purpose · Sonnet | `ui/src/pages/ImportInterview.tsx`, `ui/src/hooks/useInterview.ts`, `ui/src/pages/ImportPage.tsx`, `ui/src/styles/pages.css` | Works with the keyboard; the older sections stay under "Advanced" |
-| 6 | BMO cards (15b): suggest names, descriptions and labels as cards; questions from BMO as a group | general-purpose · Sonnet | `src/assistant/importTasks.ts`, `tasks.ts`, interview UI | Handoff and direct backends both work; nothing BMO writes is pre-approved |
-| 7 | Tests (not the authors of steps 3 to 6) | general-purpose · Sonnet | `tests/unit/interview*.test.ts`, `tests/browser/interview.spec.ts` | Tests as listed below |
-| 8 | Docs | general-purpose · Haiku | decisions.md, the review file (notes for the release entry, not the CHANGELOG), README, CLAUDE.md | All docs updated |
-| 9 | Review | main session | — | `/code-review` (high) and `/security-review` findings fixed |
+| #   | Step                                                                                                                                                                                          | Agent · model            | Files                                                                                                                                                 | Done when                                                                                |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1   | Re-anchor                                                                                                                                                                                     | Explore · Haiku          | The files above                                                                                                                                       | Anchors confirmed, differences listed                                                    |
+| 2   | Design check: the card catalog, the interview state shape, the shared types                                                                                                                   | Plan · Opus              | `src/shared/types.ts`, `src/import/analysis.ts`, `intake.ts`                                                                                          | A written card catalog and types, reviewed by the main session                           |
+| 3   | Plan builder (cards from scan and analysis, the standing-question bank and floor, main-files cards), answer store, context store, `fromInterview.ts`, optional `keyCode` in the import schema | general-purpose · Sonnet | `src/import/interview.ts`, `interviewState.ts`, `fromInterview.ts`, `schema.ts`, `importer.ts`                                                        | Same scan gives the same list; every level reaches the floor; a draft builds without BMO |
+| 4   | Routes, `ROUTE_RULES` and the loosening rule on answers                                                                                                                                       | general-purpose · Opus   | `src/server/routes/import.ts`, `src/server/auth.ts`, `intake.ts`                                                                                      | Answers that loosen are refused without `import.final`; read-only refuses writes         |
+| 4b  | The "How do you want to start?" step; readiness counts; the unknown-dependencies group                                                                                                        | general-purpose · Sonnet | the New project dialog, the empty landscape, `src/import/analysis.ts`, `knownServices.ts`, `ui/src/pages/ImportPage.tsx`                              | Each choice leads to the right place; no minutes and no "100%" anywhere                  |
+| 5   | The interview UI: stepper, cards, groups, progress, resume, keyboard                                                                                                                          | general-purpose · Sonnet | `ui/src/pages/ImportInterview.tsx`, `ui/src/hooks/useInterview.ts`, `ui/src/pages/ImportPage.tsx`, `ui/src/styles/pages.css`                          | Works with the keyboard; the older sections stay under "Advanced"                        |
+| 6   | BMO cards (15b): suggest names, descriptions and labels as cards; questions from BMO as a group                                                                                               | general-purpose · Sonnet | `src/assistant/importTasks.ts`, `tasks.ts`, interview UI                                                                                              | Handoff and direct backends both work; nothing BMO writes is pre-approved                |
+| 7   | Tests (not the authors of steps 3 to 6)                                                                                                                                                       | general-purpose · Sonnet | `tests/unit/interview*.test.ts`, `tests/browser/interview.spec.ts`                                                                                    | Tests as listed below                                                                    |
+| 8   | Docs                                                                                                                                                                                          | general-purpose · Haiku  | decisions.md, the review file (notes for the release entry, not the CHANGELOG), README, CLAUDE.md, the demo tour (the Import page and the start step) | All docs updated                                                                         |
+| 9   | Review                                                                                                                                                                                        | main session             | —                                                                                                                                                     | `/code-review` (high) and `/security-review` findings fixed                              |
 
 Only one agent builds the UI or runs `cd ui && npm run build` at a time, because parallel builds overwrite `static/`.
 
 ## Required in this wave
 
-- **Routes.** Roughly: `GET /api/import/interview` (the plan and the answers), `PUT /api/import/interview/answers` (a batch), `POST /api/import/interview/build` (make the draft). Each needs a `ROUTE_RULES` entry in `src/server/auth.ts`; the first two use action `import`, building uses the same as the existing import to draft route. Settle in step 4.
-- **Roles.** Answers that change `mustNotOpen` or scope follow the COD-03 loosening rule. Viewers cannot answer.
-- **Hub** and **`--read-only`.** The interview is shown read-only with the answers so far; building a draft is refused.
+- **Routes.** Roughly: `GET /api/import/interview` (the plan and the answers), `PUT /api/import/interview/answers` (a batch), `POST /api/import/interview/build` (make the draft). Each needs a `ROUTE_RULES` entry in `src/server/auth.ts`; the first two need `import`, building needs the same as the existing import to draft route. Settle in step 4.
+- **Permissions.** Answers that change `mustNotOpen` or scope follow the COD-03 loosening rule (`import.final`). Answering needs `import`; a person without it cannot answer.
+- **Hub** and **`--read-only`.** The interview is shown read-only with the answers so far; building a draft is refused. The start choices respect `hub.admin` for creating a project.
 - **Model units, diff, merge.** The model is unchanged by the interview itself, so `modelUnits.ts` is not touched. The draft it builds goes through the normal path.
 - **Byte-stable.** `interview.json` has a fixed key order.
 - **Security model.** No new outbound calls. Typed answers are treated as repository data when they reach BMO: only inside data blocks (`tests/unit/bmo-core.test.ts:89`).
 - **CLI.** `dp scan` prints how many questions are waiting ("23 questions; open the Import page"). No CLI interview.
 - **Static export.** Not included: the interview is a working screen, not part of the model.
-- **Windows.** Paths in answers use forward slashes.
 
 ## Tests
 
@@ -324,34 +350,39 @@ Only one agent builds the UI or runs `cd ui && npm run build` at a time, because
 - **Rejections.** "Not right" and "Not used" items are not imported and stay rejected after a re-scan.
 - **Re-scan.** Answers stay attached to unchanged items by id; a removed item's answer is dropped with a note.
 - **"I don't know."** Leaves the item out and adds a checklist item.
-- **Loosening.** A non-architect cannot remove a `mustNotOpen` entry through an answer.
-- **Read-only and viewer.** Writes refused; the screen opens.
+- **Loosening.** A person without `import.final` cannot remove a `mustNotOpen` entry through an answer.
+- **Read-only and permissions.** Writes refused read-only and without `import`; the screen opens.
+- **Start step.** Each choice (code with LLM, code without LLM, by hand, by hand with LLM help, demo, adopt, copy of project X) leads to the right place; with no LLM connected the first says "This needs an LLM: connect one".
+- **Readiness.** No review minutes anywhere; BMO's size only with an LLM configured; the text never says "100%"; the unknown-dependencies list shows what the shipped table does not know, and a project entry wins over the table.
+- **Review wording.** An approved item with no evidence reads "You accepted this; dp could not check it".
+- **Large repository.** At C3 one draft per container; the Import page names the C2-for-all and C3-for-chosen route.
 - **Browser.** Answer every kind of card with the keyboard; leave and come back to the same question; finish and see the draft.
 - **15b.** A fake backend's proposals appear as "BMO suggests", unapproved.
 
 ## Docs
 
-- **New decision entry:** the guided interview; deterministic first; answers stored in `architecture/import/interview.json` and never in the model; an approval in the interview is the explicit accept; the question list is computed, not generated. Amends how COD-02 describes the intake.
+- **New decision entry:** the guided interview; deterministic first; answers stored in `architecture/import/interview.json` and never in the model; an approval in the interview is the person's decision, not evidence; the question list is computed, not generated. COD-02 is edited where it describes the intake, the readiness report and the start step; HUB-01 for the start step.
 - **README:** the import section ("Guide me" and the question flow).
 - **CLAUDE.md:** the new files in `src/import/` and the UI.
 - **The review file** (not the CHANGELOG, which the release change writes): this wave's entries, including what was asked of a real codebase (the owner runs one).
 - **`docs/determinism.md`:** rows for this wave.
-- **planned_features.md:** row 15 done; the "skeleton import without BMO" idea (2.0) is answered.
+- **planned_features.md:** the "skeleton import without BMO" idea is answered.
 
-## Decided (PRO-19, 2026-11-20; assistant's reasoning, the owner may overrule)
+## Settled details
 
-- **N1.** The scan skips test, doc, example, script, migration, fixture, generated and third-party folders by name when it finds C3 candidates (list in PRO-19). **Build it as a separate set used only where component folders are chosen (the `component-dir` step of `scan.ts`), not by adding the names to `EXTRA_SKIP_DIRS`:** that set is applied in the single file walk and would remove those folders from every fact (see the 2026-11-20 clarification under N1 in PRO-19). `EXTRA_SKIP_DIRS` and `SKIP_DIRS` stay as they are. The candidate review lists what was skipped, each with its reason and "add back".
-- **N3.** Layered folders get no rule: the interview asks "are these folders one component?" when names look layered.
-- **N6.** The readiness report keeps minutes, tokens and passes, and shows money only when `pricePerMTok` is set.
-- **N11.** Each import step shows a fixed "no LLM" or "needs an LLM" badge.
+- The scan skips test, doc, example, script, migration, fixture, generated and third-party folders by name when it finds C3 candidates. **Build it as a separate set used only where component folders are chosen (the `component-dir` step of `scan.ts`), not by adding the names to `EXTRA_SKIP_DIRS`:** that set is applied in the single file walk and would remove those folders from every fact. `EXTRA_SKIP_DIRS` and `SKIP_DIRS` stay as they are. The candidate review lists what was skipped, each with its reason and "add back".
+- Layered folders get no rule: the interview asks "are these folders one component?" when names look layered.
+- The readiness report keeps counts, shows BMO's size (tokens and passes) only with an LLM configured, and shows money only when `pricePerMTok` is set. It drops the review-time minutes.
+- Each import step shows a fixed "no LLM" or "needs an LLM" badge.
 
 ## Out of scope
 
-- Importing from drawings or other tools (ideas list I2.1).
+- Importing from drawings or other tools. Structurizr input is not in 1.0.0 (a JSON import file only; convert a DSL file outside dp); workspace-JSON input after 1.0.0 is a planned feature.
 - A command-line interview.
 - Scanning more than one repository at a time.
 - Models that ask the questions on their own: BMO adds cards; it never chooses the questions.
-- Changes to what the scan reads, and drift (parked in the ideas list).
+- Changes to what the scan reads, and drift (planned feature).
+- The first-run wizard (planned).
 
 ## Start prompt
 

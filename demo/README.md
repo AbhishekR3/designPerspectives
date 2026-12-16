@@ -4,18 +4,18 @@ Everything in this folder is sample material for learning designPerspectives: a 
 
 ## What is in this folder
 
-| Path | What it is |
-|---|---|
-| `workspace.json`, `designperspectives.json` | The demo model (the files `dp serve --demo` puts in `architecture/`) |
-| `decisions/` | The demo's decision records |
-| `drafts/` | A sample draft: a planned change to read, compare and apply |
-| `history.json` | The made-up git history a new demo folder starts with (for backtracking) |
-| `sample_code/` | The example source code the model points to (Python and TypeScript; copied to `sample_code/` in your demo folder) |
-| `traces/` | One made-up OpenTelemetry trace file (`sample.jsonl`), copied to `traces/` of a demo project, for System Testing mode |
-| `web-app/` | The page of the demo system: a small "Internet banking" page that calls real services, started by `dp serve --demo` |
-| `hub/` | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it) |
-| `import-example.json` | An example code import file (`dp import --schema` prints its schema) |
-| `ci-examples/` | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI) |
+| Path                                        | What it is                                                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `workspace.json`, `designperspectives.json` | The demo model (the files `dp serve --demo` puts in `architecture/`)                                                  |
+| `decisions/`                                | The demo's decision records                                                                                           |
+| `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
+| `history.json`                              | The made-up git history a new demo folder starts with (for backtracking)                                              |
+| `sample_code/`                              | The example source code the model points to (Python and TypeScript; copied to `sample_code/` in your demo folder)     |
+| `traces/`                                   | One made-up OpenTelemetry trace file (`sample.jsonl`), copied to `traces/` of a demo project, for System Testing mode |
+| `web-app/`                                  | The page of the demo system: a small "Internet banking" page that calls real services, started by `dp serve --demo`   |
+| `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
+| `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
+| `ci-examples/`                              | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI)                     |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
 
@@ -39,14 +39,14 @@ This creates `architecture/` (the model) and `sample_code/` (the code the model 
 
 What is in the model:
 
-| Level | What you will find |
-|---|---|
-| People | Personal Banking Customer, Customer Service Staff, Back Office Staff, Fraud Analyst, Site Reliability Engineer |
-| Software systems | Internet Banking System, Mainframe Banking System, Fraud Detection System, Analytics Platform, E-mail System, ATM; outside the bank: Payment Network, SMS Gateway, Push Notification Service, Monitoring Platform |
-| Containers (inside Internet Banking System) | Single-Page Application, Mobile App, Web Application, API Application, Payments Service, Notification Service, Payment Events, Session Cache, Database, Statement Job, Statement Store |
-| Components | Inside API Application, Payments Service, Notification Service, Statement Job (one per pipeline stage) and the analytics Pipeline Worker |
-| Code | Python files behind the API and pipeline components, TypeScript files behind the payments, notification and statement components |
-| Flows | Sign in, View account balances, Make a payment, Payment confirmation, Publish usage event |
+| Level                                       | What you will find                                                                                                                                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| People                                      | Personal Banking Customer, Customer Service Staff, Back Office Staff, Fraud Analyst, Site Reliability Engineer                                                                                                    |
+| Software systems                            | Internet Banking System, Mainframe Banking System, Fraud Detection System, Analytics Platform, E-mail System, ATM; outside the bank: Payment Network, SMS Gateway, Push Notification Service, Monitoring Platform |
+| Containers (inside Internet Banking System) | Single-Page Application, Mobile App, Web Application, API Application, Payments Service, Notification Service, Payment Events, Session Cache, Database, Statement Job, Statement Store                            |
+| Components                                  | Inside API Application, Payments Service, Notification Service, Statement Job (one per pipeline stage) and the analytics Pipeline Worker                                                                          |
+| Code                                        | Python files behind the API and pipeline components, TypeScript files behind the payments, notification and statement components                                                                                  |
+| Flows                                       | Sign in, View account balances, Make a payment, Payment confirmation, Publish usage event                                                                                                                         |
 
 ### 1. The big picture
 
@@ -54,7 +54,7 @@ You start on the **System landscape**: every person and software system, with th
 
 - Drag the canvas to pan; scroll to zoom. **Auto-layout** in the top-right toolbar lays the diagram out again.
 - Click **Internet Banking System**. The panel on the right shows its description, owner (Digital Channels team), links, tags and connections.
-- Notice the dashed lines. They are *derived*: no one drew "Internet Banking System → Monitoring Platform", but containers inside it send telemetry there, so the line appears at this level.
+- Notice the dashed lines. They are _derived_: no one drew "Internet Banking System → Monitoring Platform", but containers inside it send telemetry there, so the line appears at this level.
 
 ### 2. Go down a level
 
@@ -74,7 +74,7 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 - **Technology**: TypeScript, Node.js, shown as tags.
 - **Owner** and **links**: the team, plus a runbook, a dashboard and the repository.
 - **Details**: tables for the endpoints, service level objectives and deployment settings. Click **Payment Events**, **Session Cache** and **Monitoring Platform** for more tables (topic settings, event types, cache settings, alert rules).
-- **Characteristics**: ratings from 1 to 5 for availability, scalability and so on. The *driving* ones are what this part must be good at.
+- **Characteristics**: ratings from 1 to 5 for availability, scalability and so on. The _driving_ ones are what this part must be good at.
 - **Cost**: monthly cost lines. Systems and containers add up everything inside them.
 - **Work**: open pull requests, security issues and backlog items linked to this object.
 - **Notes, tradeoffs, usage, sensitive**: why it was built this way, who uses it and how often, and what data needs protecting.
@@ -94,15 +94,15 @@ Flows tell a story over the relationships in the model, one step at a time.
 
 The dock at the bottom left colours boxes by one property at a time. Try these on the containers diagram:
 
-| Overlay | Try | What it tells you |
-|---|---|---|
-| **Tags → Tier** | Pick Tier, then click **Tier 1** and choose **Focus** | Which parts must never go down |
-| **Tags → Hosting** | Pick Hosting | What runs in the cloud, on premises or at a third party |
-| **Tags → Risk / Lifecycle** | Pick Lifecycle | What is planned, live or deprecated (look at the E-mail Component inside API Application) |
-| **Characteristics** | Pick Availability | Where availability is weak |
-| **Cost** | Monthly cost | Where the money goes; the Fraud Detection System's licence and the mainframe stand out |
-| **Work** | Security issue | Where open security work is |
-| **Technology** | By technology | Which parts share a technology |
+| Overlay                     | Try                                                   | What it tells you                                                                         |
+| --------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Tags → Tier**             | Pick Tier, then click **Tier 1** and choose **Focus** | Which parts must never go down                                                            |
+| **Tags → Hosting**          | Pick Hosting                                          | What runs in the cloud, on premises or at a third party                                   |
+| **Tags → Risk / Lifecycle** | Pick Lifecycle                                        | What is planned, live or deprecated (look at the E-mail Component inside API Application) |
+| **Characteristics**         | Pick Availability                                     | Where availability is weak                                                                |
+| **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
+| **Work**                    | Security issue                                        | Where open security work is                                                               |
+| **Technology**              | By technology                                         | Which parts share a technology                                                            |
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
 
@@ -161,11 +161,11 @@ To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over 
 
 Real architecture changes are planned before they are built. A draft is a copy of the model you can change freely; the main model stays as it is until you apply the draft.
 
-The demo already has one: under **Drafts**, open *Tell customers when a payment is held* (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description, adds a line between them and proposes a decision. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
+The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description, adds a line between them and proposes a decision. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
 
-1. In the sidebar, under **Drafts**, click **+ New draft**. Title it *Open banking API* and describe it: *Let licensed third parties read account balances with the customer's consent.*
-2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it *Open Banking API*. Connect it to **API Application** by dragging from one of its dots onto that box.
-3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **External system**. Name it *Third-party Provider*. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
+1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
+2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
+3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **External system**. Name it _Third-party Provider_. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
 5. Turn on **Changes** in the dock: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
@@ -206,19 +206,19 @@ The demo's example code has a Compose file, a Dockerfile, two manifests and a sa
 1. **Run scan.** It reads only files, never BMO. You see how many facts it found at each level (C1 context, C2 containers, C3 components, C4 code), the limits it hit, the files it could not parse, and what it cannot see. The table below shows what is decided and what is left, with the rules behind the advice to go one level at a time.
 2. **About this system.** Fill in a name and a purpose; a mistake is shown at its field.
 3. **Bring in a level.** Under **Paste an import file**, press **Try the example**, then **Check**, then **Create draft**. The draft report says what was created, updated, kept as you had it, or not in the import. **Open the draft**.
-4. **Review import** (in the diagram's side panel while a draft is open). Items are *verified*, *partly verified* or *unverified*, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the *Low confidence* items need one decision each. Reject one, accept another, and note something for BMO.
+4. **Review import** (in the diagram's side panel while a draft is open). Items are _verified_, _partly verified_ or _unverified_, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the _Low confidence_ items need one decision each. Reject one, accept another, and note something for BMO.
 5. **Apply.** The accepted items go into the main model and the rest stay in the draft. Accept them later and apply again.
 
 The tab **Use your own coding agent** writes a prompt and files to `architecture/import/handoff/` for any coding agent; paste its `result.json` back, or press **Read result.json**. Everything an import makes is a draft first.
 
 ### 15. BMO
 
-BMO is the assistant. It is off until an architect turns it on in the **BMO** section of **Credentials**: either *handoff* (BMO writes the prompt; you run it yourself) or *direct* (dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
+BMO is the assistant. It is off until an architect turns it on in the **BMO** section of **Credentials**: either _handoff_ (BMO writes the prompt; you run it yourself) or _direct_ (dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
 
-* **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft.
-* **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
-* **Summary for a pull request** in the apply dialog.
-* **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
+- **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft.
+- **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
+- **Summary for a pull request** in the apply dialog.
+- **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
 
 When BMO is off, or your role is not allowed to run it, these buttons still open a short note that says why.
 
@@ -228,6 +228,6 @@ When you are done, run `dp serve` in your own project folder. It starts from an 
 
 ## Credits
 
-The Internet Banking System ("Big Bank plc") example is from the C4 model by Simon Brown. Element names, descriptions and relationships follow the example workspace in https://github.com/structurizr/structurizr (`structurizr-export/src/test/resources/big-bank-plc.json`), licensed under the Apache License 2.0. The demo extends that example with further systems, containers, components and data of our own (payments, fraud checks, notifications, monitoring); those additions are made-up examples.
+The demo is our own model of a made-up bank, built on the C4 model's Internet Banking System example. The Internet Banking System ("Big Bank plc") example is from the C4 model by Simon Brown. Element names, descriptions and relationships follow the example workspace in https://github.com/structurizr/structurizr (`structurizr-export/src/test/resources/big-bank-plc.json`), licensed under the Apache License 2.0. The demo extends that example with further systems, containers, components and data of our own (payments, fraud checks, notifications, monitoring); those additions are made-up examples. A copy of the Apache License 2.0 is in [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0); the demo model files that follow the example (the demo's and the demo hub's `workspace.json` files) stay under that licence for the parts taken from it. The rest of designPerspectives is MIT.
 
 The model file format follows the Structurizr JSON schema (`structurizr-json/structurizr.yaml` in the same repository, Apache License 2.0).

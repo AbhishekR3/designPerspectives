@@ -39,8 +39,9 @@ C4Context
 ```
 
 Notes:
-- Git is used only to read (`src/core/git.ts`, via the git CLI, DRF-05). The CI pipeline of dp itself is GitLab (PRO-10); the CI box above is any CI that runs `dp work import` or `dp check`.
-- LLM calls happen only through BMO, which is off by default. The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
+
+- Git is used only to read (`src/core/git.ts`, via the git CLI, DRF-05). The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp work import` or `dp check`.
+- LLM calls happen only through BMO, which is off by default today (it is decided to be on by default, not built yet: PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
 - Work tools: adapters `github`, `gitlab`, `sonar`, `jira` in `src/core/workTools/`. Hosted and self-hosted variants both work through a connection with a base URL (`.dp/integrations.json`, `src/core/integrations.ts`): `github.com`, `gitlab.com` and `sonarcloud.io` are built in; GitHub Enterprise uses `<base>/api/v3`, self-hosted GitLab `<base>/api/v4`, SonarQube `<base>/api`, Jira `<base>/rest/api/2` and has no built-in host (`apiRoot` in each adapter). Whether each variant works against a real server has never been run (manual test plan U4).
 
 ## 2. Containers
@@ -76,6 +77,7 @@ C4Container
 Technologies from the sources: TypeScript throughout, Hono (server), commander (CLI), React 19 + @xyflow/react + elkjs (UI, Vite build to `static/`), Vitest (unit, API and CLI tests, `tests/unit/`), Playwright (browser tests, `tests/browser/`), ESLint and Prettier (config in `config/`), GitLab CI.
 
 Other container-level facts:
+
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
 - `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `integrations.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
@@ -123,6 +125,7 @@ flowchart LR
 ```
 
 One sentence each, from CLAUDE.md:
+
 - **core/workspace.ts, designPerspectivesFile.ts**: read, check and write the Structurizr file format with stable key order, and the sidecar (tag groups, lenses, characteristics, cost, styles, layouts).
 - **core/modelEdits.ts**: all edits go through here; it is the single home of model rules, and errors are `ModelError` (HTTP 422).
 - **core/project.ts**: `Project` loads the files, reloads when they change on disk, runs `edit()` on a copy, syncs views and flows, validates and writes atomically, with undo/redo.
@@ -178,11 +181,13 @@ Points from the sources: an edit is refused if it adds a validation error; error
 ## 6. Not shown and unconfirmed
 
 Not shown:
+
 - The UI's internal structure (`canvas/`, `hooks/`, `panels/`, `pages/`, `drafts/`, `inspect/`, `testing/`, `common/`, `styles/`), described in `.claude/CLAUDE.md` but not drawn here.
 - Other folders: `config/` (tool settings), `docs/`, `demo/` (sample model, hub, traces, `web-app/`), `scripts/` (`make-demo.ts`, `make-demo-hub.ts`, `list-tests.ts`, `ci-local.ts`, `install-hooks.ts`, `write-folder.ts`), `tests/`.
 - Per-route paths, the System Testing flow in detail, sign-in internals, `src/core/users.ts` and credentials encryption (`DP_SECRET_KEY`).
 
 Unconfirmed:
+
 - `src/server/routes/hub.ts` is described in CLAUDE.md as serving the hub-level routes; how a single project answers them "as a hub of one" is taken from CLAUDE.md, not read in code.
 - Whether the arrows in section 3 match the real import graph (drawn from CLAUDE.md descriptions, not from reading imports).
 - `ui/src/diagramCost.ts` and `ui/src/lineColours.ts` are not described in CLAUDE.md. From their header comments: `diagramCost.ts` works out the cost line of a diagram (the scope's own total, plus a second row for costly boxes outside it); `lineColours.ts` works out a diagram's own colours from the kind or the ID, stored nowhere, with hand-set styles and overlays winning. Neither is drawn here.

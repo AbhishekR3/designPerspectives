@@ -2,10 +2,10 @@
  * Regenerate the bundled demo model (demo/workspace.json and demo/designperspectives.json).
  *
  * The content starts from the Internet Banking System example from the C4 model (Simon Brown),
- * following the "Big Bank plc" example in structurizr/structurizr (Apache-2.0): see NOTICE.
+ * following the "Big Bank plc" example in structurizr/structurizr (Apache-2.0): see demo/LICENSE-APACHE-2.0 and the credits in demo/README.md.
  * It is then extended with the parts a production system has around it (payments, fraud checks,
  * notifications, sessions, statements, monitoring) so a new user can learn the tool on a model
- * that feels real. docs/demo-tour.md walks through it.
+ * that feels real. demo/README.md walks through it.
  *
  * Run from the repository root:  npm run make-demo
  * Positions are not set here; the UI lays out each diagram the first time it is opened.

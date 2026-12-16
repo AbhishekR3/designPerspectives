@@ -1,13 +1,13 @@
 # Wave 01: Grounded BMO answers
 
-| | |
-|---|---|
-| **Status** | Owner answers applied (2026-11-19; Part B questions Q1.1 to Q1.5 answered, the evaluation set deferred). **A real-run gate was added on 2026-11-20 (owner, the second look at the waves): the wave closes only after one real run through a route the owner uses (step 7, "The real-run gate").** Ready to run after Wave 23 |
-| **Branch** | `feat/w01-grounded-bmo`, from `main` (PRO-10, the CI move, is merged) |
-| **Size** | M–L (was L; the evaluation set left the wave) |
-| **Release** | 0.7.0 (with Waves 24, 2, 25, 29) |
-| **Depends on** | Nothing in the code. [Wave 23](wave-23-sealed-credentials.md) (sealed credentials, 0.6.1) **is merged first**, because the real-run gate saves a real key and the first key ever saved must already be sealed |
-| **Owner items** | 2, 9, 11, 12 ([README.md](README.md#where-each-item-went)) |
+|                 |                                                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**      | Owner answers applied. The evaluation set is its own wave ([Wave 30](wave-30-bmo-evaluation.md)). The wave closes only after one real run through a route the owner uses (step 7, "The real-run gate"). Ready to run after Wave 23                                                                                                                             |
+| **Branch**      | `feat/w01-grounded-bmo`, from `main`                                                                                                                                                                                                                                                                                                                           |
+| **Size**        | M–L                                                                                                                                                                                                                                                                                                                                                            |
+| **Release**     | 0.8.0 (with Waves 30, 2, 25)                                                                                                                                                                                                                                                                                                                                   |
+| **Depends on**  | Nothing in the code. [Wave 23](wave-23-sealed-credentials.md) (sealed credentials, 0.6.1) **is merged first**, because the real-run gate saves a real key and the first key ever saved must already be sealed. BMO is on by default (the pre-wave batch turns it on after Wave 23), so the gate is also the first real run of "this needs an LLM: connect one" |
+| **Owner items** | 2, 9, 11, 12 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                     |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
 
@@ -25,6 +25,7 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
 ## What exists today [Fact]
 
 **Tasks and prompts**
+
 - Eight tasks are defined (`src/assistant/tasks.ts:545-554`); what each does to the project is in `EFFECT` (`src/assistant/runTask.ts:152-161`).
   - Text tasks: `explain`, `ask`, `challenge`, `draft-summary`.
   - Import tasks: `import-level`, `describe-to-model`, `suggest-labels`.
@@ -36,12 +37,14 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
 - Data goes into fenced, redacted blocks (`dataBlock`, `prompts.ts:42-48`; `userText` `:51-53`; redaction `src/assistant/redact.ts:522-539`). A test checks that system text never contains repository data (`tests/unit/bmo-core.test.ts:89`).
 
 **Checks on answers**
+
 - Text answers are only checked for being non-empty and under 100,000 characters (`validateText`, `tasks.ts:271-288`). There is no citation.
 - Import answers are checked:
   - `checkImport` (`src/import/checks.ts:315-327`);
   - `reviewLevel`, which computes verified, partly or unverified (`src/import/review.ts:174-300`), with `findIn` and `factRelates` at `:139`.
 
 **Context selection**
+
 - `planAsk` (`runTask.ts:375-474`) and `objectExcerpts` (`src/assistant/codeExcerpts.ts:272-345`) choose the context. The code cap for `ask` is 24,000 tokens (`runTask.ts:324`).
 - The material is already citable:
   - ids are written next to names (`src/assistant/modelText.ts:6`, `:88`);
@@ -49,17 +52,16 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
   - scan facts have ids (`codeExcerpts.ts:76-79`, `:128`).
 
 **Runs**
+
 - Preview and confirmation: `promptHash` (`src/assistant/backend.ts:63`) and `confirmHashOf` (`runTask.ts:501-506`). A stale preview gets a 409 (`src/server/routes/bmo.ts:196`).
 - Run log (`src/assistant/providerBackend.ts:635-689`).
 - Providers: `anthropicCall` (`:317-331`), `openaiCall` (`:430-453`) and `ollamaCall` (`:475-491`). Structured output is adapted per provider (`providerSchema` and `restoreAnswer`, `:150-212`).
 - The fake backend is test-only (`src/assistant/fakeBackend.ts`). Size limit: `runTokenLimit` (`src/assistant/settings.ts:100-103`).
 
 **UI**
+
 - Answers render as a small Markdown subset with no links (`ui/src/common/BmoChat.tsx:254`, `:482`). The person's own references show as chips that reveal the object (`:256-263`).
 - Preview and run go through `ui/src/common/BmoSheet.tsx` and `ui/src/hooks/useBmo.ts:111`.
-
-**Docs**
-- COD-08 still says `src/bmo/settings.ts`; the file is `src/assistant/settings.ts`.
 
 ## Design [Proposal; rewritten after the owner answers]
 
@@ -69,15 +71,18 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
    - `PROMPT_VERSION` goes to 2.0.0.
    - Templates live in code only and are never generated (★Q1.2).
 2. **Context packs** (`src/assistant/contextPack.ts`, new). A pure function builds the blocks for a situation and its selectors.
+   - The pack's total budget is an input of the builder. Until the context window exists ([Wave 14a](wave-14-retrieval-local-models.md)), the input is today's setting; the pack never hard-codes a number. [Wave 33](wave-33-bmo-in-pieces.md) removes the fixed 24,000-token code cap of `ask` and derives the budget from the window.
+   - The builder also takes the person's visibility rules as input: data hidden from a person by their role never enters a pack ([Wave 19](wave-19-lenses-for-roles.md) supplies the rule; until then the input is empty).
    - The blocks come in a fixed order, and each block gets a share of the token budget.
    - Items are dropped whole, never cut, and the output is byte-identical for the same input.
    - The first block is a **manifest**: what is included, what is left out and why.
    - It adds the decisions about the referenced objects (`decisionsAbout`, `src/core/decisions.ts:614-616`).
-   - It adds Markdown docs under the code root through the existing file gate (Q1.5).
-   - Notes follow the lens as today in this wave. Wave 2 changes this: BMO always sees notes and comments (★Q2.2, REC-03).
-   - **Screen parity** (owner, 2026-11-19, COD-11): every kind of thing the UI shows about a scope must have a place in that scope's pack, by default or through the lens and preview choices, and the manifest says what was left out and why. The pack builder is written so a new kind of data is added in one place. Known gaps today: comments (Wave 2), sticky notes (Wave 2), attachments (Wave 16). The re-anchor step (step 1) lists any other panel data that no pack carries, and adds it to this brief before step 3 starts. A computed test walks the fields the panels show for an object and checks each is in the pack or named in the manifest.
+   - It adds Markdown docs under the code root through the existing file gate (Q1.5), by rank under the budget or by a selector, not always. The code root counts as inside dp. A file outside dp never enters a pack unless the person picks that one file for one run (text only, masked, previewed and hashed; the picking path is built with [Wave 16](wave-16-attachments.md)).
+   - Notes follow what this person may see. [Wave 2](wave-02-notes-context-help.md) adds notes and comments to the packs.
+   - **Screen parity** (COD-11): every kind of thing this person may see about a scope must have a place in that scope's pack, by default or through the lens and preview choices, and the manifest says what was left out and why. The pack builder is written so a new kind of data is added in one place. Known gaps today: comments (Wave 2), sticky notes (Wave 2), attachments (Wave 16). The re-anchor step (step 1) lists any other panel data that no pack carries, and adds it to this brief before step 3 starts. A computed test walks the fields the panels show for an object and checks each is in the pack or named in the manifest.
 3. **Citation contract.** Text tasks answer `{statements: [{text, cites: [{kind, ref, lines?, quote?}]}], unknowns: [string]}`.
    - `kind` is one of model, file, decision, note, doc or fact. Wave 2 adds comment and sticky; Wave 16 adds attachment.
+   - The contract is per turn: each turn has its own pack, manifest and id, and its cites point into that turn's pack. The run log records the conversation id and the pack of each turn. `unknowns` are questions BMO asks back. [Wave 33](wave-33-bmo-in-pieces.md) builds the turns on this base.
    - The schema goes to providers through `providerSchema`. The handoff `result.json` uses the same shape.
    - The answer arrives as a list of statements, so dp never needs to split sentences.
 4. **Verifier** (`src/assistant/citations.ts`, new). It checks each cite **against the pack that was actually sent**, after redaction:
@@ -90,6 +95,7 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
    - A statement **refers to a thing** when its text names an object, relationship, file or path, decision, note, doc section or number that is in the pack. dp finds this by matching the pack's names, ids, paths and numbers in the text, so no LLM is involved.
    - A statement that refers to a thing needs a valid cite. One without it (no citation, or a bad cite) is **not shown in the answer**; it is listed under "N claims without a valid citation", which the person can open.
    - A statement that refers to nothing in the pack (a definition, advice) is shown, marked "general".
+
 5. **UI.** Statements render with cite chips.
    - A chip only navigates inside dp: it reveals the object, opens the file panel at the lines, or opens the decision. It never opens a URL that the model wrote.
    - A header label reads "BMO · provider/model · N of M statements cited · not checked by a person".
@@ -98,35 +104,37 @@ Every BMO text answer says what it is based on, and dp checks those citations. T
 7. **`docs/determinism.md`** (new). It holds:
    - the determinism classes (★A4);
    - the per-level table from questions 0.3;
-   - one row per feature, which every later wave extends.
-8. Fix COD-08's path to `src/assistant/settings.ts`.
+   - one row per feature, which every later wave extends, and for each BMO task the parts dp computes first (before BMO proposes anything);
+   - a harness section is added by [Wave 30](wave-30-bmo-evaluation.md).
+8. Running a task needs the `bmo.run` permission in the project. The preview names the diagram and lens used.
 
 ## Determinism
 
-| Output | Class |
-|---|---|
-| Context packs, the verifier | computed |
-| BMO answers | proposed, labelled, with a citation status per statement |
+| Output                      | Class                                                    |
+| --------------------------- | -------------------------------------------------------- |
+| Context packs, the verifier | computed                                                 |
+| BMO answers                 | proposed, labelled, with a citation status per statement |
 
 ## Owner answers
 
-Applied 2026-11-19: the owner answered Part A and Q1.1 to Q1.5 ([the questions section below](#questions-options-and-answers-moved-from-questionsmd)).
+The owner answered Part A and Q1.1 to Q1.5 ([the questions section below](#questions-options-and-answers)).
 
 - **A4:** the four determinism classes are accepted; this wave writes `docs/determinism.md` and the decision entry.
-- **Q1.1:** "Every statement needs a citation when referring to things." A statement that refers to a thing (an object, file, decision, note, doc section or number in the pack) must carry a valid cite, or it is held back under "N claims without a valid citation". General statements are shown, marked "general". Hidden-by-default is the assistant's reading of "needs"; showing them inline, marked, is the milder alternative.
+- **Q1.1:** "Every statement needs a citation when referring to things." A statement that refers to a thing (an object, file, decision, note, doc section or number in the pack) must carry a valid cite, or it is held back under "N claims without a valid citation". General statements are shown, marked "general". Held back by default is confirmed.
 - **Q1.2:** templates live in code only, never per project, never written by an LLM.
-- **Q1.3:** **deferred.** The evaluation set (fixtures, scorer, `dp bmo eval`) is not in this wave. It is an idea in ideas list I2.0 ("Testing and evaluating BMO"). The wave still has ordinary unit tests of its own code, using canned answers from the fake backend.
+- **Q1.3:** the evaluation set (fixtures, scorer, harness) is [Wave 30](wave-30-bmo-evaluation.md), right after this wave. This wave still has ordinary unit tests of its own code, using canned answers from the fake backend.
 - **Q1.4:** temperature 0 everywhere, a seed where the API has one; both go in the run log; no claim of exact repeatability.
 - **Q1.5:** yes, the repository's Markdown docs are citable through the same file gate.
-- **Vision (2026-11-19):** this wave is the base of feature L, BMO. Wave 11 adds the check of decisions ("ADR broken or violated") on top of its templates and citations.
+- **Vision:** this wave is the base of feature L, BMO. Wave 11 adds the check of decisions ("ADR broken or violated") on top of its templates and citations.
 
-## Questions, options and answers (moved from questions.md)
+## Questions, options and answers
 
-*Moved from the deleted `questions.md` on 2026-11-20, with the owner's words as written. In the quotes, `future_tasks.md` and `backlog.md` mean the old backlog, now [planned_features.md](../planned_features.md) and the owner's private ideas list; `docs/waves/v1-scope-review.md` was decided in PRO-20.*
+_The owner's words as written. Every question here is answered and applied. When the wave closes, this section is copied into the wave's review file._
 
 ### 0.6 What makes a better fixed context prompt?
 
 You asked that the prompts stay hard-coded for specific situations and never be written by an LLM. That is already how dp works [Fact]:
+
 - every system text is a fixed TypeScript builder (`src/assistant/prompts.ts:130-261`, `PROMPT_VERSION` 1.0.0 at `:23`);
 - data goes only into fenced, redacted blocks (`prompts.ts:42-53`);
 - a test checks that system text never contains repository data (`tests/unit/bmo-core.test.ts:89`).
@@ -142,22 +150,24 @@ What makes a fixed prompt give better answers [Proposal, common practice]:
 7. **Short worked examples, written by hand and kept in code**, for the hardest tasks.
 8. **An evaluation set:** fixed inputs with known right answers, so a prompt change is measured, not guessed.
 
-Proposed: Wave 1. See Q1.1 to Q1.4.
+Built in Wave 1 (items 1 to 7) and [Wave 30](wave-30-bmo-evaluation.md) (item 8). See Q1.1 to Q1.4.
 
 ### A6. How BMO's output is labelled
 
 **Recommended**
+
 - Labels appear in the UI and in review files only, for example: "BMO · model · 5 of 7 statements cited · not checked by a person".
 - Nothing is stored as a label in the model (COD-02, COD-03).
 - Once you accept something, it is yours.
 
 **Owner's thinking:** Go with whatever you think is best.
 
-**Applied [2026-11-19].** As recommended: labels in the UI and review files only; nothing stored in the model (COD-02, COD-03).
+**Applied.** As recommended: labels in the UI and review files only; nothing stored in the model (COD-02, COD-03).
 
 ### ★Q1.1 What must carry a citation, and what happens to a sentence without one?
 
 **Analysis** [Fact]
+
 - **Only import items carry evidence today** (`src/import/review.ts:174-300`).
 - **Text answers are plain text.** The only checks are that the text is not empty and is under 100,000 characters (`validateText`, `src/assistant/tasks.ts:271-288`).
 - **The material is already citable:**
@@ -166,11 +176,13 @@ Proposed: Wave 1. See Q1.1 to Q1.4.
   - scan facts have ids.
 
 **Options**
+
 1. Every statement must cite, or it is dropped.
 2. Every statement that names a file, an object or a number must cite. Other statements are shown, marked "not cited".
 3. Citations are optional and shown when present.
 
 **What dp checks, in every option**
+
 - A cited object exists in the version shown.
 - A cited file and its lines were really in what was sent, after redaction.
 - The quoted text is found there.
@@ -180,20 +192,21 @@ Proposed: Wave 1. See Q1.1 to Q1.4.
 
 **Owner's thinking:** Every statement needs a citation when referring to things.
 
-**Applied [2026-11-19].** Read as option 2 with a wide meaning of "things", plus the strict half of option 1.
+**Applied.** Read as option 2 with a wide meaning of "things", plus the strict half of option 1.
+
 - **What counts as referring to a thing:** the statement names an object, a relationship, a file or path, a decision, a note, a doc section or a number that was in what was sent. dp finds this by matching the names, ids, paths and numbers of the pack in the statement's text, so no LLM is involved.
 - **What happens:** such a statement must carry a cite that dp verifies. One without a valid cite is **not shown in the answer**. The answer ends with "N claims without a valid citation", which opens to list them, each marked "no citation" or "bad cite".
 - **General statements** that refer to nothing in the pack (a definition, advice) are shown and marked "general".
-- **My reading, [Proposal]:** I took "needs" to mean hidden until the person asks. Showing them inline, marked, is the milder alternative and a one-line change.
-- [Wave 1](wave-01-grounded-bmo.md) is updated.
+- **Confirmed:** held back until the person asks. Showing them inline, marked, is the milder alternative and a one-line change.
 
 ### ★Q1.2 Where do the prompt templates live, and who can change them?
 
 **Analysis**
+
 - **In code.** `prompts.ts` grows into a registry of templates, one per situation.
   - Each is versioned and shown read-only in the preview, for example "explain-object v2".
   - It changes only through a code change, is never written by an LLM, and has no per-project override.
-- **The alternative:** templates per project that architects can edit.
+- **The alternative:** templates per project that people with `bmo.settings` or `edit` can edit.
   - It is flexible.
   - But runs could no longer be compared.
   - And it opens a path for repository text into system text, which the test at `bmo-core.test.ts:89` forbids.
@@ -202,12 +215,13 @@ Proposed: Wave 1. See Q1.1 to Q1.4.
 
 **Owner's thinking:** In code.
 
-**Applied [2026-11-19].** As recommended: templates live in code only, never per project, never written by an LLM.
+**Applied.** As recommended: templates live in code only, never per project, never written by an LLM.
 
 ### ★Q1.3 Who builds the evaluation set, and who runs it with real models?
 
 **Analysis**
-- No LLM is used in development or CI [Owner] (`docs/backlog.md:19`).
+
+- CI calls no model; tests use the fake backend. (An LLM may be used in development.)
 - The fake backend gives canned answers (`src/assistant/fakeBackend.ts`).
 - Proposed setup:
   - **Fixtures written by hand:** the demo and two small repositories, each with known right answers (the containers, the lines, which statements are true).
@@ -216,14 +230,13 @@ Proposed: Wave 1. See Q1.1 to Q1.4.
 
 **Recommended.** As proposed. Your thinking could add which providers you will run; each real run costs money.
 
-**Owner's thinking:** Delay this to future_tasks.md. I need to think through testing and evaluation much more deeply.
+**Owner's thinking:** Delay this; testing and evaluation need much more thought. Later: needed before 1.0.0.
 
-**Applied [2026-11-19].** The evaluation set is out of Wave 1 and is now an idea to think through.
-- **Removed from Wave 1:** the fixtures with known right answers, the scorer, `dp bmo eval`, `eval.ts`.
-- **Added to ideas list I2.0:** "Testing and evaluating BMO", with the open points listed.
-- **Kept in Wave 1:** ordinary unit tests of dp's own code. These are the context packs, the citation checker (with canned answers from the fake backend) and the providers' answer handling. They test our code, not how good a model is, so they are not the evaluation you deferred.
-- **Wave 1 shrinks** from L to M–L.
-- **Knock-on:** [Wave 14](wave-14-retrieval-local-models.md) planned to measure the word index with Wave 1's evaluation, with and without the index. That measurement moves to the same the ideas list item. The index still ships.
+**Applied.** The evaluation set is [Wave 30](wave-30-bmo-evaluation.md), built right after this wave.
+
+- **Not in Wave 1:** the fixtures with known right answers, the scorer, the runner.
+- **Kept in Wave 1:** ordinary unit tests of dp's own code (context packs, the citation checker with canned answers from the fake backend, the providers' answer handling). They test our code, not how good a model is.
+- **Knock-on:** [Wave 14](wave-14-retrieval-local-models.md) part B's word index is measured with Wave 30's cases.
 
 ### Q1.4 Temperature and seed
 
@@ -231,56 +244,57 @@ Proposed: Wave 1. See Q1.1 to Q1.4.
 
 **Owner's thinking:** Yes, that works.
 
-**Applied [2026-11-19].** As recommended.
+**Applied.** As recommended.
 
 ### Q1.5 Can BMO cite the repository's own docs?
 
-**Recommended.** Yes. Markdown files under the code root (README, docs, ADRs kept in the repo) can be quoted and cited. They go through the same file gate as code: redaction, must-not-open, and COD-03.
+**Recommended.** Yes. Markdown files under the code root (README, docs, ADRs kept in the repo) can be quoted and cited. They go through the same file gate as code: redaction, must-not-open, and COD-03. They enter a pack by rank under the budget or by a selector, not always.
 
 **Owner's thinking:** Yes.
 
-**Applied [2026-11-19].** As recommended.
+**Applied.** As recommended, with the rank rule above.
 
-## Added by the 2026-11-20 split
+## Order notes
 
 - **Wave 23 (sealed credentials, 0.6.1) runs before this wave**, so the owner's first real provider run saves a sealed key. Nothing in this wave changes; it only means no plain-text key is ever written during Wave 1's own checks by hand.
 - **[Wave 25](wave-25-bmo-own-subscription.md) later gives every text task a handoff route.** Keep the citation checker callable from `handoffBackend.ts` (it already appears in the steps) so a result read from `result.json` is verified the same way as a direct answer.
+
 ## Stop and ask if
 
 - The answer to ★Q1.1 (option 2) turns out not to cover a kind of statement.
 - ★Q1.2 asks for templates per project. That needs a security design: repository text must not reach system text.
-- Anything in the wave starts to need real-model runs or a scorer to be judged. That is the deferred evaluation: stop and ask. (The real-run gate in step 7 is not that evaluation: it is one run through one route to see that the contract works at all, with no scoring.)
+- Anything in the wave starts to need real-model runs or a scorer to be judged. That is Wave 30: stop and ask. (The real-run gate in step 7 is not that evaluation: it is one run through one route to see that the contract works at all, with no scoring.)
 - The real-run gate fails in a way that changes the answer shape, the citation contract or the verifier (for example a provider returns the answer wrapped in prose, or drops the cites). Say what the model returned, and ask before redesigning: the later BMO waves (11, 15b, 20, 22b, 25) are written against this contract.
 
-## The real-run gate (owner, 2026-11-20)
+## The real-run gate
 
 Until now every BMO test in the repository runs against canned answers; no real model has ever answered through dp, and the default model ids in `src/assistant/settings.ts` were never checked against a provider's current list (manual test plan U1 to U3). This wave defines the answer shape and the verifier that six later waves rely on, so it is the right place to see that it works against a real model, once.
 
-- **What the gate is.** After steps 3 to 6 are built and green, run one real BMO text task (an `explain` of one demo container is enough) through **one route the owner will actually use**: a provider API key, a chat subscription through the handoff route (paste the prompt, paste the reply), or a local Ollama model. The result must pass the verifier, or be refused for a reason that is right (a forged cite, a missing quote), and the cited chips must open the right place.
+- **What the gate is.** After steps 3 to 6 are built and green, run one real BMO text task (an `explain` of one demo container is enough) through **one route the owner will actually use**: a provider API key, a chat subscription through the handoff route (paste the prompt, paste the reply), a local Ollama model, or a local agent command if the owner uses one ([Wave 25](wave-25-bmo-own-subscription.md) builds that route; it is not required here). The result must pass the verifier, or be refused for a reason that is right (a forged cite, a missing quote), and the cited chips must open the right place.
 - **Before it:** check the default model ids in `settings.ts` against the chosen provider's current list (U2) and fix any that are wrong. Credentials saved for the run are already sealed ([Wave 23](wave-23-sealed-credentials.md) is merged first).
-- **Who:** the owner supplies the key or the chat app; the wave agent runs `dp bmo status` first and uses BMO if it is on (and tells the owner whether it was available), then walks through the run with the owner.
+- **Who:** the owner supplies the key or the chat app; the wave agent runs `dp bmo status` first, tells the owner whether BMO has an LLM connected, then walks through the run with the owner. The gate is also the first real run of the "this needs an LLM: connect one" path.
 - **A pass or a fail is written into the review file** (route, model id, what came back, what the verifier said), with the row added to the manual test plan (U1, U3).
 - **If no route can be tried** (no key, no chat app, no Ollama), the wave does not close: it stays at "built, gate open" in the README table, and Wave 25 and every BMO wave after it wait. Do not replace the gate with a canned-answer test.
-- **Not in the gate:** the other two providers (they stay on the 1.0.0 checklist, section 4), scoring answers for quality (the deferred evaluation, ideas list I2.0) and cost.
+- **Not in the gate:** the other two providers (they stay on the 1.0.0 checklist, section 4), scoring answers for quality (Wave 30) and cost.
 
 ## Steps and agents
 
-| # | Step | Agent · model | Files | Done when |
-|---|---|---|---|---|
-| 1 | Re-anchor, and list the screen-parity gaps | Explore · Haiku | The files in "What exists today", plus the panels in `ui/src/panels/` | The anchors are confirmed or corrected in the brief; a list of panel data no pack carries is added to it |
-| 2 | Design check (only if answers leave it open) | Plan · Opus | `prompts.ts`, `tasks.ts`, `runTask.ts`, `review.ts` | One agreed answer shape and verifier plan |
-| 3 | Template registry and context packs | general-purpose · Opus | `src/assistant/prompts.ts`, `contextPack.ts` (new), `tasks.ts`, `runTask.ts`, `modelText.ts` | Packs are byte-stable with a manifest; all 8 tasks use the registry; the system-text test still passes |
-| 4 | Citation contract and verifier | general-purpose · Opus | `src/assistant/citations.ts` (new), `tasks.ts` (`validateText`), `providerBackend.ts` (`providerSchema`), `handoffBackend.ts` | Cites are verified against the sent pack; forged cites and injected text are refused; claims about things without a valid cite are held back |
-| 5 | UI: cited answers and labels | general-purpose · Sonnet | `ui/src/common/BmoChat.tsx`, `BmoSheet.tsx`, `ui/src/hooks/useBmo.ts`, `src/shared/types.ts` | Chips navigate inside dp only; the label shows; keyboard reachable |
-| 6 | Tests (not the authors of steps 3–5) | general-purpose · Sonnet | `tests/unit/bmo-*.test.ts` | Tests as listed below |
-| 7 | **Real-run gate** (see "The real-run gate"): check the model ids, then one real run through one route the owner uses | the wave agent with the owner (Opus if a fix is needed) | `src/assistant/settings.ts` (the ids), `providerBackend.ts` or `handoffBackend.ts`, `citations.ts` | A real answer passes the verifier or is refused for the right reason; result written in the review file; the wave does not close without it |
-| 8 | Docs | general-purpose · Haiku | `docs/determinism.md` (new), decisions.md, the review file (notes for the release entry, not the CHANGELOG), CLAUDE.md, README (BMO section), docs/README.md | All docs updated |
-| 9 | Review | main session | — | `/code-review` (high) and `/security-review` findings fixed |
+| #   | Step                                                                                                                 | Agent · model                                           | Files                                                                                                                                                                                                | Done when                                                                                                                                    |
+| --- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Re-anchor, and list the screen-parity gaps                                                                           | Explore · Haiku                                         | The files in "What exists today", plus the panels in `ui/src/panels/`                                                                                                                                | The anchors are confirmed or corrected in the brief; a list of panel data no pack carries is added to it                                     |
+| 2   | Design check (only if answers leave it open)                                                                         | Plan · Opus                                             | `prompts.ts`, `tasks.ts`, `runTask.ts`, `review.ts`                                                                                                                                                  | One agreed answer shape and verifier plan                                                                                                    |
+| 3   | Template registry and context packs                                                                                  | general-purpose · Opus                                  | `src/assistant/prompts.ts`, `contextPack.ts` (new), `tasks.ts`, `runTask.ts`, `modelText.ts`                                                                                                         | Packs are byte-stable with a manifest; all 8 tasks use the registry; the system-text test still passes                                       |
+| 4   | Citation contract and verifier                                                                                       | general-purpose · Opus                                  | `src/assistant/citations.ts` (new), `tasks.ts` (`validateText`), `providerBackend.ts` (`providerSchema`), `handoffBackend.ts`                                                                        | Cites are verified against the sent pack; forged cites and injected text are refused; claims about things without a valid cite are held back |
+| 5   | UI: cited answers and labels                                                                                         | general-purpose · Sonnet                                | `ui/src/common/BmoChat.tsx`, `BmoSheet.tsx`, `ui/src/hooks/useBmo.ts`, `src/shared/types.ts`                                                                                                         | Chips navigate inside dp only; the label shows; keyboard reachable                                                                           |
+| 6   | Tests (not the authors of steps 3–5)                                                                                 | general-purpose · Sonnet                                | `tests/unit/bmo-*.test.ts`                                                                                                                                                                           | Tests as listed below                                                                                                                        |
+| 7   | **Real-run gate** (see "The real-run gate"): check the model ids, then one real run through one route the owner uses | the wave agent with the owner (Opus if a fix is needed) | `src/assistant/settings.ts` (the ids), `providerBackend.ts` or `handoffBackend.ts`, `citations.ts`                                                                                                   | A real answer passes the verifier or is refused for the right reason; result written in the review file; the wave does not close without it  |
+| 8   | Docs                                                                                                                 | general-purpose · Haiku                                 | `docs/determinism.md` (new, each BMO task names its computed parts), decisions.md, the review file (notes for the release entry, not the CHANGELOG), CLAUDE.md, README (BMO section), docs/README.md | All docs updated                                                                                                                             |
+| 9   | Review                                                                                                               | main session                                            | —                                                                                                                                                                                                    | `/code-review` (high) and `/security-review` findings fixed                                                                                  |
 
 ## Required in this wave
 
 - **Routes.** No new route is planned. If one is added, it gets a `ROUTE_RULES` entry.
-- **Hub.** BMO settings live at hub level (COD-03). Packs use the project's model.
+- **Hub.** BMO settings live at hub level and need `bmo.settings` (COD-03). Packs use the project's model. Running a task needs `bmo.run` in the project.
 - **Read-only mode.** Text tasks still run; nothing writes.
 - **Security model.** In CONTRIBUTING, add: citations navigate only inside dp; repository text stays in data blocks.
 - **Static export.** Not affected.
@@ -291,7 +305,7 @@ Until now every BMO test in the repository runs against canned answers; no real 
   - Byte-identical on two runs.
   - Budget shares respected, and items dropped whole.
   - The manifest lists what was left out.
-  - Notes follow the lens.
+  - Data hidden from the person by their role is not in the pack (input rule; the rule itself comes with Wave 19).
 - **Verifier**
   - Valid cites pass.
   - These are refused or marked:
@@ -319,11 +333,11 @@ Until now every BMO test in the repository runs against canned answers; no real 
 
 ## Out of scope
 
-- Help about dp, sticky notes, and BMO always reading notes (Wave 2).
+- Help about dp, sticky notes, and BMO reading notes and comments (Wave 2).
 - Retrieval by word index (Wave 14). No embeddings are planned.
 - Anti-pattern review, proposed ratings and suggested risks (Wave 11).
-- Multi-pass runs for very large repositories (the former backlog B4 (now in the wave files)).
-- **The evaluation set** (fixtures with known answers, a scorer, `dp bmo eval`): deferred by the owner to ideas list I2.0.
+- Multi-pass runs and conversations in turns ([Wave 33](wave-33-bmo-in-pieces.md)).
+- **The evaluation set** (fixtures with known answers, a scorer, the harness): [Wave 30](wave-30-bmo-evaluation.md).
 
 ## Start prompt
 

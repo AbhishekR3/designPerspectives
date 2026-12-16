@@ -14,7 +14,7 @@ Thanks for looking at the project. This part explains how to set up, check and s
 ## Before you start
 
 - For anything larger than a small fix, open an issue first so we can agree on the approach.
-- Read `docs/decisions.md` before you change a design choice. It records each decision and its trade-off. If your change makes a new choice, add an entry at the end of its topic.
+- Read `docs/decisions.md` before you change a design choice. It records each settled decision and its cost. If your change makes or changes a decision, add or edit its entry so it states the current decision, and say so in the pull request; a maintainer confirms every decision before it is merged. Every open question is in one list, `docs/open_questions.md`; a plan, wave file or planned feature that depends on one cites its id there and does not keep its own copy.
 
 ## Setup
 
@@ -74,52 +74,52 @@ Run these from the repository root unless a line says otherwise.
 run it first (skip once with `git push --no-verify`). It uses this machine's Node only, so it does not replace CI
 on other Node versions or systems.
 
-CI is `.gitlab-ci.yml`: the same checks on Linux with Node 20 and 22 (there is no macOS job). The format,
+dp supports macOS and Linux only. CI is `.gitlab-ci.yml`: the same checks on Linux with Node 20 and 22 (there is no macOS job). The format,
 built-UI, test list, demo and package checks run with Node 22 only. To run it, add the GitLab project as a second
 remote and push to it (`git remote add gitlab <url>`, then `git push gitlab <branch>`); GitHub stays the main
 remote and runs no checks.
 
 ## Git process
 
-Decided for this repository in PRO-15.
-
 - Branch from `main` for each change. Do not commit to `main`.
 - One pull request per change. No stacked branches.
 - A change to the UI rebuilds `static/` (`cd ui && npm run build`) in the same commit. CI fails if `static/` is out of date.
 - A change to model or demo code regenerates `demo/` (`npm run make-demo`) in the same commit. CI fails if `demo/` is out of date.
 - CI runs the checks above, including `dp check --strict` on the demo.
-- The owner merges.
+- A maintainer merges.
 - A release is a `vX.Y.Z` tag on `main`, with a GitHub release that names the changes from `docs/CHANGELOG.md`. The steps are in [Making a release](#making-a-release).
 
 ## More than one session in one checkout
 
-Decided 2026-11-20 (PRO-17, answer D9). It applies to people and to coding-agent sessions that share one working tree. The cost of breaking it has been a repair each time: a second session once had 27 uncommitted documentation edits on `main` while a clean-up ran, and `docs/reviews.md` records the same for REC-04 and COD-02.
+It applies to people and to coding-agent sessions that share one working tree; breaking it has meant repairing lost or mixed work each time.
 
 - **One branch per session.** Start on a branch of your own from `main`, or in your own worktree (`git worktree add ../dp-<topic> -b <branch> main`, then `npm ci` there). Never work on `main`.
-- **Never edit a file that another session has modified and not committed.** Run `git status --short` before you start and note what is already modified. A modified file you did not change is off limits: leave it, say so, and wait or work in a worktree. A shared file you must change anyway (`docs/decisions.md`, `docs/planned_features.md`) is edited in a worktree and merged by the owner.
+- **Never edit a file that another session has modified and not committed.** Run `git status --short` before you start and note what is already modified. A modified file you did not change is off limits: leave it, say so, and wait or work in a worktree. A shared file you must change anyway (`docs/decisions.md`, `docs/planned_features.md`) is edited in a worktree and merged by a maintainer.
 - **Commit by path.** `git add <path>…` and `git commit <path>…`, never `git add -A` or `git add .`. Before committing, `git diff --cached --stat` must list only your files.
 - **Never run `git stash`, `git reset --hard`, `git checkout -- <path>` or a force push.** Each destroys or hides another session's uncommitted work.
 - **Counters and generated files.** Check the next free number of the topic in `docs/decisions.md` when you write an entry, not when you start. Regenerate `tests/TESTS.csv`, `demo/` and `static/` instead of merging them by hand, and build the UI and run browser tests one session at a time, because both write `static/`.
 
 ## Making a release
 
-Decided 2026-11-20 (PRO-17, answer D7). The tag and the release are on GitHub, which holds the repository; the GitLab remote only runs CI (PRO-10). dp is installed from GitHub, not from npm (PRO-15), so the tag is the release. **Nothing below is pushed, merged or tagged until the owner says go.** The version is `0.X.Y` before 1.0.0 (PRO-11): a group of features raises X, a fix-only release raises Y. The first release made this way is 0.6.0, which also needs the version bump listed in step 2.
+The tag and the release are on GitHub, which holds the repository; the GitLab remote only runs CI. dp is installed from GitHub, not from npm, so the tag is the release. **Nothing below is pushed, merged or tagged until a maintainer says go.** The version is `0.X.Y` before 1.0.0 (PRO-11): a group of features raises X, a fix-only release raises Y. The first release made this way is 0.6.0, which also needs the version bump listed in step 2.
 
 **Before you start**
-- Every wave of the group is merged to `main`, and its notes are in its review file (`docs/waves/wave-NN-review.md`, PRO-21; the older stages' limits are in section 31 of the manual test plan, and their full reviews are in git history: `git show 24bbca1:docs/reviews.md`).
+
+- Every wave of the group is merged to `main`, and its notes are in its review file (`docs/waves/wave-NN-review.md`; the older stages' limits are in section 31 of the manual test plan).
 - `git fetch`; local `main` equals `origin/main`; `git status` is clean.
 - `gh auth status` shows the account that owns the repository.
 
 **Steps**
+
 1. **Branch.** `git switch -c release/x.y.z main`.
 2. **One small commit: the release change.** Nothing else goes in it.
    - `npm version x.y.z --no-git-tag-version` (changes `package.json` and `package-lock.json`, makes no tag).
    - The line `Version **x.y.z**` in `README.md`.
    - Once Wave 28a is merged ([wave plan](waves/wave-28-quality-for-1-0.md)): a compatibility fixture folder for the version being released, `tests/fixtures/compat/x.y.z/`, copied from a project that version wrote (the compatibility test then keeps every released version opening byte for byte), and a regenerated public-surface snapshot (`npm run surface:update`) if the release changed it on purpose.
-   - The section `## [x.y.z] - Month - DD - YYYY` at the top of `docs/CHANGELOG.md`, in the format of [PRO-11](decisions.md) and written from what shipped, using the "Notes for the release entry" in the review files of the group (and `docs/reviews.md` for the older stages). The date is the day the tag is made (0.6.0 keeps the date PRO-11 gave it). Only built, tested, working things are listed.
+   - The section `## [x.y.z] - Month - DD - YYYY` at the top of `docs/CHANGELOG.md`, in the format of [PRO-11](decisions.md) and written from what shipped, using the "Notes for the release entry" in the review files of the group (and section 31 of the manual test plan for the older stages). The date is the day the tag is made (0.6.0 keeps the date PRO-11 gave it). Only built, tested, working things are listed.
 3. **Check.** `npm run ci` (the full run: typecheck, lint, format, tests, test list, UI build, browser tests, demo, package install). It must end with "All CI checks passed", and `static/`, `demo/` and `tests/TESTS.csv` must be unchanged from what is committed. Optional but recommended until the first GitLab pipeline has passed: push the branch to the GitLab remote (`git push gitlab release/x.y.z`) for the run on Linux with Node 20 and 22. A failure there blocks the release.
 4. **Walk the manual test plan** for what changed in this group ([manual-test-plan.md](manual-test-plan.md)), and at least the demo tour (`npm run dp -- serve --demo`). Write the result in the plan's Result column. A row that fails is fixed before the tag, or the release notes name it.
-5. **Pull request.** `git push origin release/x.y.z`, then `gh pr create --base main --title "Release x.y.z" --body-file <the changelog section>`. The owner reviews and merges (a merge commit, so the tagged commit is on `main`).
+5. **Pull request.** `git push origin release/x.y.z`, then `gh pr create --base main --title "Release x.y.z" --body-file <the changelog section>`. A maintainer reviews and merges (a merge commit, so the tagged commit is on `main`).
 6. **Tag.** `git switch main && git pull --ff-only`. Check that `package.json` says x.y.z and the top changelog heading says x.y.z. Then `git tag -a vx.y.z -m "designPerspectives x.y.z"` and `git push origin vx.y.z`.
 7. **GitHub release.** Extract the section as the notes and publish it:
    ```
@@ -127,19 +127,20 @@ Decided 2026-11-20 (PRO-17, answer D7). The tag and the release are on GitHub, w
    gh release create vx.y.z --title "x.y.z" --notes-file "${TMPDIR:-/tmp}/dp-notes.md" --verify-tag
    ```
    The notes are the changelog section word for word; do not use generated notes. A release is a normal release (no pre-release flag), because installs are by tag.
-8. **Check the install.** In an empty folder: `npm install -g github:AbhishekR3/designPerspectives#vx.y.z`, then `dp --version`, `dp init --demo demo-check` and `dp serve demo-check`. This is the one check that CI cannot make, and it has not been run yet (manual test plan, unverified facts). Write the result in `docs/reviews.md`.
+8. **Check the install.** In an empty folder: `npm install -g github:AbhishekR3/designPerspectives#vx.y.z`, then `dp --version`, `dp init --demo demo-check` and `dp serve demo-check`. This is the one check that CI cannot make, and it has not been run yet (manual test plan, unverified facts). Write the result in the release's review file.
 9. **Close.** Delete the release branch (`git branch -d release/x.y.z`; `git push origin --delete release/x.y.z`). Mark the waves of the group done in `docs/waves/README.md`.
 
 **Rules**
+
 - A tag is never moved or re-made. A mistake is fixed in the next version (a new `0.X.Y`), and the wrong release is edited to say so.
 - Only the latest release gets fixes ([Supported versions](#supported-versions)), so a fix release always branches from `main`.
 - Tag only a commit on `main` whose `static/`, `demo/` and `tests/TESTS.csv` are committed and current.
-- No `npm publish` (PRO-15). If that is ever decided, it is a seventh action after step 7 and gets its own decision.
-- **1.0.0** adds to the list: the 1.0.0 checklist (ideas list I2.0), the owner deleting the planning files in `docs/waves/` (PRO-05), and the static export working on the demo ([Wave 21](waves/wave-21-static-export.md)).
+- No `npm publish`. If that is ever decided, it is a seventh action after step 7 and gets its own decision.
+- **1.0.0** adds to the list: the [1.0.0 checklist](release-1.0.0-checklist.md), deleting the planning files in `docs/waves/`, and the static export working on the demo ([Wave 21](waves/wave-21-static-export.md)) (PRO-18).
 
 ## Changelog standard
 
-Decided 2026-11-20 (PRO-11). `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org).
+See PRO-11. `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org).
 
 - One file, newest version first. Each version is `## [x.y.z] - Month - DD - YYYY` (for example `## [0.6.0] - November - 17 - 2026`).
 - Under it, in this order and only the ones that are used: `### Added`, `### Fixed`, `### Changed`, `### Deprecated`, `### Remove`. Security items go under the heading they belong to, with the prefix "Security:".
@@ -151,20 +152,19 @@ Decided 2026-11-20 (PRO-11). `docs/CHANGELOG.md` follows [Semantic Versioning](h
 
 ## Ideas and planned features
 
-- [planned_features.md](planned_features.md) lists work with a clear scope; the long entries (A1 to A7) use a fixed format (status, why, what exists, what is missing, proposal, trade-offs, open questions, size, links). Pick one up, or open an issue to propose a new entry.
-- [planned_features.md](planned_features.md) also holds the scheduled work in compact tables (section B), grouped by area, with source markers and rough sizes.
+- [planned_features.md](planned_features.md) lists work with a clear scope; each entry uses the format at the top of that file. Pick one up, or open an issue to propose a new entry.
 - An idea that is not yet scoped can be raised in an issue. The maintainer keeps a private list of ideas that are still being thought through; it is not part of the repository.
 - To see how the code is laid out before you start, read the architecture section of [../.claude/CLAUDE.md](../.claude/CLAUDE.md) and the draft overview in [architecture.md](architecture.md).
 
 ## Rules that surprise people
 
-- The built UI in `static/` is committed. After a UI change, run `cd ui && npm run build` and commit the new `static/` files. The file names are fixed (`app.js`, `app.css`, `diagram-layout.js`). CI fails if `static/` is out of date.
+- The built UI in `static/` is committed. After a UI change, run `cd ui && npm run build` and commit the new `static/` files. The file names are fixed (`app.js`, `app.css`, `diagram-layout.js`). CI fails if `static/` is out of date. Skip `static/` in review: `.gitattributes` folds it, so review the sources in `ui/src/` instead.
 - `demo/` must be regenerated (`npm run make-demo`) when model code changes. CI fails if it is out of date.
 - Everything is TypeScript. Do not add code in other languages.
 - All edits to the model go through `src/core/modelEdits.ts`. Routes in `src/server/routes/` call it.
 - New per-object data is stored as `dp.*` properties in the workspace file, not in new files.
 - API response shapes live in `src/shared/types.ts`. The UI re-exports them, so `tsc` checks both sides.
-- A new file goes in the folder for its area (STK-06). A file under about 50 lines with one user is folded into that user.
+- A new file goes in the folder for its area and is named after its main content. A file under about 50 lines with one user is folded into that user.
 - Do not name or compare other tools or products in repository files, commit messages or pull requests. Describe ideas in our own terms.
 
 ## Pull requests
@@ -181,7 +181,7 @@ The pull request template lists these items.
 
 ## Where things are
 
-`.claude/CLAUDE.md` has an Architecture section that maps each source folder and file to its job. `docs/README.md` indexes the rest of the documentation, including the decisions, the future tasks, and the manual test plan. `demo/README.md` explains the demo and sample files.
+`.claude/CLAUDE.md` has an Architecture section that maps each source folder and file to its job. `docs/README.md` indexes the rest of the documentation, including the decisions, the planned features, the open questions, and the manual test plan. `demo/README.md` explains the demo and sample files.
 
 # Code of conduct
 
@@ -246,10 +246,10 @@ designPerspectives is a local tool. In plain words:
 - To compare versions, it runs the `git` command. It only reads from git and never changes the repository.
 - In a hub (`dp serve --hub`), no project folder may hold the hub folder or another project, so one project's code routes cannot reach another's model, `hub.json` or the shared catalog. No project folder may be hidden (such as `.dp` or `.git`), as written or through a link, and a project added from the browser must be a folder inside the hub.
 - `hub.json` is trusted. It is checked when the hub loads, but a hand-written entry can still point outside the hub folder. Write only entries you trust.
-- Integration credentials are kept in `.dp/credentials.json` (mode 0600, ignored by git). They are plain text on disk unless `DP_SECRET_KEY` is set, which encrypts them with AES-256-GCM. Their values are never sent to the browser or printed; only architects manage them. **Planned (SEC-07, owner, 2026-11-20): values are always encrypted**, with `DP_SECRET_KEY` or a key file dp creates in the user's config folder, never in a project or hub folder; this paragraph changes when that is built.
-- Tool connections for linked work are kept in `.dp/integrations.json` (mode 0600 in a 0700 `.dp/`, ignored by git; the hub's in a hub) and changed by architects only (`dp integrations`, the integrations routes). They are never in the model or the sidecar, because an engineer can edit a draft and could otherwise point a token at another host. A connection names a stored credential by name only.
-- The severity mapping for linked work (WRK-04) is in the sidecar (`work.severity`) because it holds only names and levels, no host, token or path, so anyone with edit rights may change it. `GET /api/hub/work` (WRK-05) lists only the projects the user may see, the same rule as the home page (SEC-05).
-- The server reaches out to the network in three cases only, each started by a person: **Refresh status** of linked work (below), a BMO run with the `direct` backend (below), and a call that passes an intercept point in System Testing mode (below).
+- Integration credentials are kept in `.dp/credentials.json` (mode 0600, ignored by git). They are plain text on disk unless `DP_SECRET_KEY` is set, which encrypts them with AES-256-GCM. Their values are never sent to the browser or printed; only architects manage them. **Planned (SEC-07): values are always encrypted**, with `DP_SECRET_KEY` or a key file dp creates in the user's config folder, never in a project or hub folder; this paragraph changes when that is built.
+- Until linked work is removed (before the waves, pre-wave item C-9): tool connections for linked work are kept in `.dp/integrations.json` (mode 0600 in a 0700 `.dp/`, ignored by git; the hub's in a hub) and changed by people with the `admin` permission (`dp integrations`, the integrations routes). They are never in the model or the sidecar, because an engineer can edit a draft and could otherwise point a token at another host. A connection names a stored credential by name only.
+- The severity mapping for linked work is in the sidecar (`work.severity`) because it holds only names and levels, no host, token or path, so anyone with edit rights may change it. `GET /api/hub/work` lists only the projects the user may see, the same rule as the home page (SEC-05).
+- The server reaches out to the network in these cases only, each started by a person: a BMO run with the `direct` backend (below), a call that passes an intercept point in System Testing (below), and, today, **Refresh status** of linked work (below). In 1.0.0 the server reaches out only to BMO's LLM providers and, on request, to git hosting for a push; the linked-work status refresh is removed before 1.0.0 and this section goes with it.
 
 ## System Testing mode
 
@@ -269,7 +269,7 @@ These rules apply when someone turns on **Test** and opens an intercept point (R
 
 **A paused call cannot hang a system for ever.** It is released unchanged after 120 seconds (settable from 10 to 600), at most 20 calls are paused at once, and all are released when no testing page is open or dp stops.
 
-**The demo system.** `dp serve --demo` also starts five small services on `127.0.0.1`, ports 4200 to 4204 (RUN-09). They hold made-up data, serve only their own fixed files and call only each other, or an intercept point of the same dp. Without `--demo` nothing of this starts.
+**The demo system.** `dp serve --demo` also starts five small services on `127.0.0.1`, ports 4200 to 4204. They hold made-up data, serve only their own fixed files and call only each other, or an intercept point of the same dp. Without `--demo` nothing of this starts.
 
 **Limits.** A point speaks plain HTTP/1.1. Bodies over 1 MB, compressed request bodies, event streams and WebSocket connections pass through and cannot be paused. dp removes `Accept-Encoding` from the requests it forwards. An allowed host name is not checked again after it is resolved.
 
@@ -299,18 +299,19 @@ URLs. A secret written as a plain word, outside a key and value form, is **not**
 add the path to the must-not-open list.
 
 **Where things are stored.**
+
 - `architecture/import/` holds the review data: evidence, analysis, intake, the ledger, the review state of
   each import draft and the files behind it. It is meant to be committed, except what `architecture/import/.gitignore`
   lists: `handoff/`, `handoff-description.txt` and `files/*.source.txt` (the text typed for a description draft).
 - `.dp/bmo.json` (the settings) and `.dp/bmo/runs/` (the run log, which holds code excerpts from direct runs)
-  are in `.dp/`, which is not committed. The settings file is mode 0600 and changed by architects only.
+  are in `.dp/`, which is not committed. The settings file is mode 0600 and changed only by people with the `admin` permission (`bmo.settings` from Wave 26).
 
 **Model output is untrusted.** A model's answer must match the import schema, and dp checks it with its own
 rules. The review level is computed by dp from checkable evidence, not taken from the answer. An item dp
 cannot verify stays unverified until a person accepts it. Nothing in an answer chooses an address, a provider,
 a file to read or a file to write. An answer is shown as text, never as HTML.
 
-## Linked work status (WRK-02)
+## Linked work status (removed before the waves, pre-wave item C-9)
 
 These rules apply when someone presses **Refresh status** on linked work (on an object, or on the Work page).
 

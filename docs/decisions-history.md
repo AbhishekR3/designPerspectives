@@ -1,0 +1,1177 @@
+# Decision history
+
+This file records what changed in each decision of [decisions.md](decisions.md) and when, so that anyone can review how a decision came to read as it does. It is grouped by decision, then by date (oldest first). decisions.md itself states only the current decision.
+
+Each decision has a table with the date, and what changed. The first row is the date the decision was made, with its old number and title. The last two rows are the same for every decision: the renumbering from DEC numbers to topic numbers on 2026-11-21, and the review of 2026-12-14 that rewrote decisions.md to the current state only. Rows dated 2026-12-15 record the changes made after the review of that day (permissions per project, linked work removed from 1.0.0, System Testing on by default, and the other answers); decisions without such a row did not change.
+
+**Reading an old text**
+
+- `git show a8d1258:docs/decisions.md` is the version with DEC numbers (DEC-001 to DEC-107), as it stood on 2026-11-20.
+- `git show 3038bbe:docs/decisions.md` is the version with topic numbers (PRO-01 and so on), as it stood before the review of 2026-12-14.
+- The table "Old DEC numbers" at the end maps one to the other.
+
+**Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
+
+The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the decision list.
+
+## PRO-01 - Licence, user model and LLM default
+
+| Date       | Change                                                                                                                                                                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-11 | Decided as DEC-001: Licence, user model and LLM default.                                                                                                                                                                                                               |
+| 2026-11-15 | Amended by SEC-04 (DEC-041): sign-in is optional and there are no accounts unless a users file exists; "single user" is read as "no hosted accounts" (the vision's collaboration "from different accounts" means the local users file).                                |
+| 2026-11-20 | Settled by PRO-17 (DEC-100): local accounts are the account model for 1.0.0; hosted accounts come after 1.0.0 (planned_features.md A6).                                                                                                                                |
+| 2026-11-21 | Renumbered from DEC-001 to PRO-01 (commit 3038bbe).                                                                                                                                                                                                                    |
+| 2026-12-14 | Kept and rewritten: the LLM is on by default; many people work on a project through git; the wording "every stage must work without an LLM" and the "local users file" wording were removed.                                                                           |
+| 2026-12-15 | Rewritten: the LLM is on by default; many people work on a project through git; the reason is that the project is open source for all types of users. Online collaboration is the planned feature "Hosted accounts and online collaboration" (A6, which takes in A17). |
+
+## PRO-02 - Scope of ambition (from the first design round)
+
+| Date       | Change                                                                                                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-11 | Decided as DEC-002: Scope of ambition (from the first design round). Status then: accepted, mostly deferred to the backlog. |
+| 2026-11-21 | Renumbered from DEC-002 to PRO-02 (commit 3038bbe).                                                                         |
+| 2026-12-14 | Moved to product-vision.md (nothing to add); the first design round is history.                                             |
+
+## PRO-03 - Build for our own system first
+
+| Date       | Change                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-11 | Decided as DEC-004: Build for our own system first.                                                                                                                      |
+| 2026-11-21 | Renumbered from DEC-004 to PRO-03 (commit 3038bbe).                                                                                                                      |
+| 2026-12-14 | Moved to product-vision.md (already quoted there). "Credited in NOTICE" and "another example from the book" were outdated (NOTICE was removed; there is one demo model). |
+| 2026-12-15 | The demo credits now lead with "our own model of a made-up bank, built on the C4 model's Internet Banking System example"; the attribution is unchanged.                 |
+
+## PRO-04 - Rethink from scratch toward a usable proof of concept
+
+| Date       | Change                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-13 | Decided as DEC-005: Rethink from scratch toward a usable proof of concept.                                                                        |
+| 2026-11-21 | Renumbered from DEC-005 to PRO-04 (commit 3038bbe).                                                                                               |
+| 2026-12-14 | Deleted; history only (the planning restart of 2026-11-13). "Stages that each end in something runnable" is how the waves work (waves/README.md). |
+
+## PRO-05 - Version 1.0.0 is software architecture only, with twelve features; releases stay inside 0.5.x
+
+| Date       | Change                                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-19 | Decided as DEC-090: Version 1.0.0 is software architecture only, with twelve features; releases stay inside 0.5.x.                                                                                          |
+| 2026-11-20 | Release numbering replaced by PRO-11 (DEC-098).                                                                                                                                                             |
+| 2026-11-21 | Renumbered from DEC-090 to PRO-05 (commit 3038bbe).                                                                                                                                                         |
+| 2026-12-14 | Moved to product-vision.md; the scope text was corrected and the list of twelve features changed.                                                                                                           |
+| 2026-12-15 | Linked work is no longer part of 1.0.0; the security lens stays; basic System Testing is on by default and the vision's non-goal is reworded (dp is not an IDE and does not step through a service's code). |
+
+## PRO-06 - Design decisions state their trade-offs
+
+| Date       | Change                                                           |
+| ---------- | ---------------------------------------------------------------- |
+| 2026-11-11 | Decided as DEC-003: Design decisions state their trade-offs.     |
+| 2026-11-21 | Renumbered from DEC-003 to PRO-06 (commit 3038bbe).              |
+| 2026-12-14 | Moved to CLAUDE.md (Working rules), where it was already stated. |
+
+## PRO-07 - Reuse the existing GitHub repository
+
+| Date       | Change                                                                        |
+| ---------- | ----------------------------------------------------------------------------- |
+| 2026-11-13 | Decided as DEC-009: Reuse the existing GitHub repository.                     |
+| 2026-11-21 | Renumbered from DEC-009 to PRO-07 (commit 3038bbe).                           |
+| 2026-12-14 | Deleted; history only. The repository URL is in CONTRIBUTING's install steps. |
+
+## PRO-08 - Docs for this repository
+
+| Date          | Change                                                                                                                                                                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14    | Decided as DEC-015: Docs for this repository.                                                                                                                                                                                                                                           |
+| by 2026-11-20 | The backlog is planned_features.md; the per-stage reviews file reviews.md and the screenshots in reviews/ were removed on 2026-11-20 (the limits it listed are section 31 of manual-test-plan.md; text: `git show 24bbca1:docs/reviews.md`). The naming rule stands (PRO-09 (DEC-029)). |
+| 2026-11-21    | Renumbered from DEC-015 to PRO-08 (commit 3038bbe).                                                                                                                                                                                                                                     |
+| 2026-12-14    | Moved to CLAUDE.md (Repo notes and Working rules), where every point was already stated.                                                                                                                                                                                                |
+
+## PRO-09 - Research on other tools is allowed; naming them is not
+
+| Date       | Change                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-029: Research on other tools is allowed; naming them is not.                                   |
+| 2026-11-21 | Renumbered from DEC-029 to PRO-09 (commit 3038bbe).                                                           |
+| 2026-12-14 | Kept and reworded: research on other products is allowed and implied; they are never named in the repository. |
+| 2026-12-15 | Kept as a short entry.                                                                                        |
+
+## PRO-10 - CI runs on GitLab, on Linux
+
+| Date       | Change                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------- |
+| 2026-11-18 | Decided as DEC-089: CI runs on GitLab, on Linux. Status then: accepted; the pipeline had not run yet.          |
+| 2026-11-21 | Renumbered from DEC-089 to PRO-10 (commit 3038bbe).                                                            |
+| 2026-12-14 | Moved to CONTRIBUTING.md ("Checks to run": CI is `.gitlab-ci.yml` on Linux with Node 20 and 22, no macOS job). |
+| 2026-12-15 | Deleted; the CI note stays in CONTRIBUTING.md.                                                                 |
+
+## PRO-11 - Releases follow SemVer as 0.X.Y, and the changelog lists only what is built and tested
+
+| Date       | Change                                                                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-098: Releases follow SemVer as 0.X.Y, and the changelog lists only what is built and tested.                                              |
+| 2026-11-21 | Renumbered from DEC-098 to PRO-11 (commit 3038bbe).                                                                                                      |
+| 2026-12-14 | Kept and rewritten: releases follow SemVer as X.Y.Z; the 0.5.0 and 0.6.0 history and the format details were removed (the format stays in CONTRIBUTING). |
+| 2026-12-15 | Kept: versions are written X.Y.Z only.                                                                                                                   |
+
+## PRO-12 - MCP server moves to a "Future stage"
+
+| Date       | Change                                                                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-020: MCP server moves to a "Future stage".                                                                              |
+| 2026-11-21 | Renumbered from DEC-020 to PRO-12 (commit 3038bbe).                                                                                    |
+| 2026-12-14 | Out of scope: moved to local/decisions.md (MCP server: future, not scheduled).                                                         |
+| 2026-12-15 | Out of scope: the MCP server moved to local/decisions.md; its read-only first step (`dp context`, `dp find`) stays planned for Wave 2. |
+
+## PRO-13 - Sharing: read-only serve now, static export after the deployment stage
+
+| Date       | Change                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-024: Sharing: read-only serve now, static export after the deployment stage.                                                                 |
+| 2026-11-19 | PRO-05 (DEC-090) takes deployment diagrams out of the order before 1.0.0, so "after the deployment stage" no longer gives a date.                           |
+| 2026-11-20 | Settled by PRO-17 (DEC-100): the export is built before 1.0.0, as Wave 21; the design stands (a snapshot of the whole model, reviewed before publishing).   |
+| 2026-11-20 | Refined by PRO-18 (DEC-102): the whole model is still read, but the export shows the architecture by default and the riskier kinds of data only on request. |
+| 2026-11-21 | Renumbered from DEC-024 to PRO-13 (commit 3038bbe).                                                                                                         |
+| 2026-12-14 | Merged into PRO-18: the export design is now PRO-18; the "read-only serve now, export later" timing is history.                                             |
+
+## PRO-14 - Stage order after Deployment
+
+| Date       | Change                                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-028: Stage order after Deployment.                                                                                               |
+| 2026-11-19 | Amended by PRO-05 (DEC-090): deployment diagrams leave the order before 1.0.0.                                                                  |
+| 2026-11-20 | Amended by PRO-17 (DEC-100): the static export is Wave 21, no longer the step after deployment.                                                 |
+| 2026-11-21 | Renumbered from DEC-028 to PRO-14 (commit 3038bbe).                                                                                             |
+| 2026-12-14 | Deleted; history only. Every part of the old order moved (deployment out of 1.0.0, small batch is Wave 27, export is Wave 21; waves/README.md). |
+| 2026-12-15 | Deletion confirmed; the entry is gone from decisions.md.                                                                                        |
+
+## PRO-15 - Answers to the open review questions (release 0.4.0)
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-063: Answers to the open review questions (release 0.4.0).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 2026-11-18 | "CI on GitHub" and "install from GitHub only" partly replaced: CI runs on GitLab (PRO-10 (DEC-089)) and had not run yet. The "left in the backlog" items moved to planned_features.md and the waves.                                                                                                                                                                                                                                                                                                                                                        |
+| 2026-11-21 | Renumbered from DEC-063 to PRO-15 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 2026-12-14 | Dissolved. Items went to: network bind to SEC-01; hidden code paths to SEC-02; own drafts to SEC-04 and DRF-03; accepted decisions stay editable to REC-04; planned code edits unticked with a branch to DRF-02; palette collapsed at 1280 px to CAN-05; hub security fixes to HUB-04; GitHub link check to WRK-02; comments.json 10 MB cap to REC-01; light theme, rating targets and per-diagram hiding to planned_features.md or waves/README.md; backtracking from traces to local/ideas.md. The rest was already in the target entries or was history. |
+
+## PRO-16 - Answers to the open questions of 2026-11-20 (Part 1 of open-questions.md)
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-099: Answers to the open questions of 2026-11-20 (Part 1 of open-questions.md). Status then: accepted; nothing built, each item named where it would be.                                                                                                                                                                                                                                             |
+| 2026-11-21 | Renumbered from DEC-099 to PRO-16 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                 |
+| 2026-12-14 | Dissolved. Q-K1 to Q-K3 (checklist) to REC-05 (the permission to SEC-04, citations of assumptions to REC-04); Q-C1 and Q-C1b (token size, context window) to COD-09 and COD-08; Q-C3 deleted (no change); Q-T4 (saved test cases) to the private local notes (after 1.0.0); Q-O3 (line routing stage 2) to planned_features.md; Q-B6 (one "needs a look" rule) to CAN-10; alternatives and dated facts are history. |
+
+## PRO-17 - Answers to the open questions of 2026-11-20, part 2 (D1, D2, D5, D7, D9, D15)
+
+| Date       | Change                                                                                                                                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-100: Answers to the open questions of 2026-11-20, part 2 (D1, D2, D5, D7, D9, D15). Status then: accepted; the documents were written, the code items not built.                                                                                                                |
+| 2026-11-21 | Renumbered from DEC-100 to PRO-17 (commit 3038bbe).                                                                                                                                                                                                                                            |
+| 2026-12-14 | Dissolved. D1 (export timing) merged into PRO-18 and Wave 21; D2 (accounts) to PRO-01 and SEC-04; D5 (opening a local file) stays in SEC-03; D7 (release process) and D9 (shared working tree) are in CONTRIBUTING.md and CLAUDE.md; D15 ("needs a look") to CAN-10; alternatives are history. |
+
+## PRO-18 - The static export: release, defaults, shapes and hubs (D16 to D19)
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-102: The static export: release, defaults, shapes and hubs (D16 to D19). Status then: accepted, not built (Wave 21).                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 2026-11-21 | Renumbered from DEC-102 to PRO-18 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 2026-12-14 | Kept and rewritten (and now the home of PRO-13): defaults corrected (comments, costs and local paths are in); hub export (D19) moved to planned_features.md; release number and alternatives removed.                                                                                                                                                                                                                                                                                                                                                           |
+| 2026-12-15 | Changed: the folder export (Wave 21a) is built early, the single file and CI examples (21b) late. Defaults in: model, diagrams, notes, decisions, comments, costs, links, owners, run addresses, local paths (not files), library, key code, findings, contracts. Out by default: attached files, code files, checklist, import review, BMO runs. No linked-work option (linked work is removed). When a project has hiding rules, `--as ROLE` is required and the report names the role. One project per export; a whole-hub export is a planned feature (A9). |
+
+## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-103: Code import and BMO choices, and the 0.8.0 split (N1 to N15). Status then: accepted, not built; each item named where it is built.                                                                                                                                                                                                                                                                       |
+| 2026-11-21 | Renumbered from DEC-103 to PRO-19 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                          |
+| 2026-12-14 | Dissolved. N1 and N3 (skip folders, layered folders) and N6 (readiness report) to COD-02; N2, N4, N5 (entry points, manifests, extension list) to COD-06; N8 (pinned key code that stops matching) to the Wave 6 file; N11 (step badges) to COD-10; N12 and N15 (typed context window) to COD-08; N13 (digests) to COD-13; N14 (assumption work) to REC-05 and REC-04; N7 stays in import-design.md; N9 and N10 are history. |
+
+## PRO-20 - The scope of 1.0.0, item by item (D4, the scope review)
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-104: The scope of 1.0.0, item by item (D4, the scope review). Status then: accepted; the documents were written, hiding System Testing not built (planned_features.md A8).                                                                                                                                                                                                                                        |
+| 2026-11-21 | Renumbered from DEC-104 to PRO-20 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                              |
+| 2026-12-14 | Dissolved. B1 (data catalog and data access kept) to HUB-06; B2 to RUN-01 and COD-04; B5 to MOD-14 and MOD-09; B6 to STK-04; B3, B4, B7 (System Testing, traces and the demo services behind a switch) not yet written into RUN-06, RUN-03, RUN-09 (pending); P1 (deployment later) to local/decisions.md; P5 and P6 (Waves 12 and 10 later) to local/ideas.md; P8 (language mix dropped) to COD-06; P9 (metrics CSV) to COD-12. |
+| 2026-12-15 | Changed: `dp serve --demo` keeps starting the five demo services (the `--with-system` switch is dropped); the tour gains stops for comments, the checklist, Decisions, the home page and the catalog, and loses the linked-work stops.                                                                                                                                                                                           |
+
+## PRO-21 - A finished wave is replaced by its review file
+
+| Date       | Change                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-105: A finished wave is replaced by its review file. Status then: accepted; a rule for the wave agents, no wave built yet. |
+| 2026-11-21 | Renumbered from DEC-105 to PRO-21 (commit 3038bbe).                                                                                       |
+| 2026-12-14 | Moved to waves/README.md ("Closing a wave"), where the rule and its steps already were.                                                   |
+
+## PRO-22 - The first release group is split, and Waves 23 to 27 are added from the planned features
+
+| Date       | Change                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-106: The first release group is split, and Waves 23 to 27 are added from the planned features. Status then: accepted; documents only.                                              |
+| 2026-11-21 | Renumbered from DEC-106 to PRO-22 (commit 3038bbe).                                                                                                                                               |
+| 2026-12-14 | Moved to waves/README.md (waves table and "Releases"); unplaced items went to planned_features.md and the "Later features" list in waves/README.md; the context-window text is settled in COD-08. |
+
+## PRO-23 - The second look at the waves: a real-run gate, the context window rule, Waves 28 and 29, moves and the deleted parked waves
+
+| Date       | Change                                                                                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-20 | Decided as DEC-107: The second look at the waves: a real-run gate, the context window rule, Waves 28 and 29, moves and the deleted parked waves. Status then: accepted; documents only.                                                                            |
+| 2026-11-21 | Renumbered from DEC-107 to PRO-23 (commit 3038bbe).                                                                                                                                                                                                                |
+| 2026-12-14 | Moved to waves/README.md (real-run gate, wave order, Wave 28, release groups); the context window rule to COD-08; the Wave 29 switch to RUN-06 and RUN-09 (pending); the designs of the deleted Waves 10 and 12 to local/ideas.md.                                 |
+| 2026-12-15 | Changed: the context window rule. A typed value wins, else one read from a local runtime, else a shipped table of known model ids, else "limit not set" with a warning. When a window is known the digest budget follows it and the pass budget becomes a ceiling. |
+
+## STK-01 - Local web app started by one command
+
+| Date       | Change                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| 2026-11-13 | Decided as DEC-006: Local web app started by one command.                                          |
+| 2026-11-21 | Renumbered from DEC-006 to STK-01 (commit 3038bbe).                                                |
+| 2026-12-14 | Kept and rewritten: sign-in is optional (SEC-04); the desktop-app idea was dropped from the entry. |
+| 2026-12-15 | Changed: dp supports macOS and Linux only; Windows is not supported (a planned feature).           |
+
+## STK-02 - All-TypeScript stack
+
+| Date       | Change                                                                                                                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-012: All-TypeScript stack.                                                                                                                                                                              |
+| 2026-11-21 | Renumbered from DEC-012 to STK-02 (commit 3038bbe).                                                                                                                                                                    |
+| 2026-12-14 | Moved to CLAUDE.md and CONTRIBUTING.md ("Everything is TypeScript"), where it was already stated; the stack and rejected alternatives are development facts. The Python tokenizer fact went to the code-level entries. |
+
+## STK-03 - Built UI is committed
+
+| Date       | Change                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-014: Built UI is committed.                                                                                               |
+| 2026-11-16 | Closed by PRO-15 (DEC-063): the built UI stays committed.                                                                                |
+| 2026-11-21 | Renumbered from DEC-014 to STK-03 (commit 3038bbe).                                                                                      |
+| 2026-12-14 | Moved to CLAUDE.md ("Built UI is committed") and CONTRIBUTING.md. The install channel (git, no npm registry) stays with the PRO entries. |
+| 2026-12-15 | Added: a `.gitattributes` line marks `static/` as generated; CONTRIBUTING says to skip `static/` in review.                              |
+
+## STK-04 - Native model file is a Structurizr workspace plus a sidecar
+
+| Date       | Change                                                                                                                                                                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-13 | Decided as DEC-007: Native model file is a Structurizr workspace plus a sidecar.                                                                                                                                                                                                          |
+| 2026-11-15 | Amended by HUB-04 (DEC-054): one workspace per folder still holds; a hub serves several folders.                                                                                                                                                                                          |
+| 2026-11-21 | Renumbered from DEC-007 to STK-04 (commit 3038bbe).                                                                                                                                                                                                                                       |
+| 2026-12-14 | Kept and rewritten: "deployment nodes are kept whole" added; rejected alternatives shortened.                                                                                                                                                                                             |
+| 2026-12-15 | Kept: one workspace file for 1.0.0; "two people editing one model" joins the real-run gate; the check with the format's own tools is a 1.0.0 checklist item; `workspace.json` and `designperspectives.json` keep opening from 0.6.0, and dp's own files from the 1.0.0 release candidate. |
+
+## STK-05 - ESLint enforced, Prettier configured but not enforced
+
+| Date          | Change                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14    | Decided as DEC-034: ESLint enforced, Prettier configured but not enforced. Status then: accepted, built in Stage R; the Prettier part was out of date. |
+| by 2026-11-20 | Prettier is enforced: CI runs `npm run format:check` and the code was formatted (release 0.4.0). No decision recorded the change; this note did.       |
+| 2026-11-21    | Renumbered from DEC-034 to STK-05 (commit 3038bbe).                                                                                                    |
+| 2026-12-14    | Moved to CLAUDE.md (Commands: lint, format:check, CI paragraph). The hook warnings and Prettier history are development notes.                         |
+| 2026-12-15    | Deleted; the rule stays in CONTRIBUTING.md.                                                                                                            |
+
+## STK-06 - Files are grouped by area with plain names
+
+| Date       | Change                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-062: Files are grouped by area with plain names.                        |
+| 2026-11-16 | Names partly replaced by STK-07 (DEC-066).                                             |
+| 2026-11-21 | Renumbered from DEC-062 to STK-06 (commit 3038bbe).                                    |
+| 2026-12-14 | Moved to CONTRIBUTING.md ("Rules that surprise people"); the old-path note is history. |
+| 2026-12-15 | Deleted; the fold-in rule stays in CONTRIBUTING.md without the entry number.           |
+
+## STK-07 - Repository layout: a short root, one demo folder, one tests folder, readable names
+
+| Date       | Change                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-066: Repository layout: a short root, one demo folder, one tests folder, readable names.                                                                          |
+| 2026-11-21 | Renumbered from DEC-066 to STK-07 (commit 3038bbe).                                                                                                                              |
+| 2026-12-14 | Moved to CLAUDE.md (config note, repo notes) and CONTRIBUTING.md ("Where the tool settings are"); the rename list is history; the demo's Apache-2.0 credit is in demo/README.md. |
+| 2026-12-15 | Kept: the Apache-2.0 text is added to `demo/`; stale paths are fixed when found.                                                                                                 |
+
+## MOD-01 - Groups are model objects
+
+| Date       | Change                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14 | Decided as DEC-021: Groups are model objects. Status then: accepted, storage open.                           |
+| 2026-11-21 | Renumbered from DEC-021 to MOD-01 (commit 3038bbe).                                                          |
+| 2026-12-14 | Planned: moved to planned_features.md (Groups entry); not settled, and no groups feature exists in the code. |
+| 2026-12-15 | Planned: the Groups entry now holds several dimensions, one group per dimension, each a tree.                |
+
+## MOD-02 - Shared resources are modelled as their own container or system
+
+| Date       | Change                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-023: Shared resources are modelled as their own container or system. Status then: accepted, revisit if it confuses people. |
+| 2026-11-15 | Refined by HUB-06 (DEC-055): still no element with several parents.                                                                       |
+| 2026-11-21 | Renumbered from DEC-023 to MOD-02 (commit 3038bbe).                                                                                       |
+| 2026-12-14 | Kept and rewritten: one parent per element stays.                                                                                         |
+| 2026-12-15 | Kept: one parent per element; a "used by" badge and list on shared elements; wording "shared resource (a library or a service)".          |
+
+## MOD-03 - Groups can nest
+
+| Date       | Change                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-025: Groups can nest. Status then: accepted; storage and multiple groups open.                                         |
+| 2026-11-21 | Renumbered from DEC-025 to MOD-03 (commit 3038bbe).                                                                                   |
+| 2026-12-14 | Planned: merged into the Groups entry in planned_features.md (nesting needs cycle checks).                                            |
+| 2026-12-15 | Planned: groups are stored as tag groups whose values can have a parent; one dimension is mirrored into Structurizr's `group` string. |
+
+## MOD-04 - One group per element; tags for other dimensions
+
+| Date       | Change                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-027: One group per element; tags for other dimensions.                                    |
+| 2026-11-21 | Renumbered from DEC-027 to MOD-04 (commit 3038bbe).                                                      |
+| 2026-12-14 | Planned: merged into the Groups entry in planned_features.md (one group per element is to be revisited). |
+| 2026-12-15 | Planned: several dimensions, one group per dimension, each a tree (see the Groups entry).                |
+
+## MOD-05 - Elements can change parent; drafts treat a move as a change to the element
+
+| Date       | Change                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-037: Elements can change parent; drafts treat a move as a change to the element. Status then: accepted, built in Stage P2. |
+| 2026-11-21 | Renumbered from DEC-037 to MOD-05 (commit 3038bbe).                                                                                       |
+| 2026-12-14 | Kept and shortened.                                                                                                                       |
+
+## MOD-06 - Deployment diagrams come next, on the native Structurizr deployment model
+
+| Date       | Change                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14 | Decided as DEC-019: Deployment diagrams come next, on the native Structurizr deployment model.                                 |
+| 2026-11-21 | Renumbered from DEC-019 to MOD-06 (commit 3038bbe).                                                                            |
+| 2026-12-14 | Out of scope: moved to local/decisions.md (deployment diagrams come after 1.0.0); the "nodes kept whole" fact moved to STK-04. |
+| 2026-12-15 | Out of scope: deployment diagrams are one local entry, after 1.0.0.                                                            |
+
+## MOD-07 - Deployment first cut
+
+| Date       | Change                                                                  |
+| ---------- | ----------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-022: Deployment first cut.                               |
+| 2026-11-21 | Renumbered from DEC-022 to MOD-07 (commit 3038bbe).                     |
+| 2026-12-14 | Out of scope: merged into the local MOD-06 entry in local/decisions.md. |
+| 2026-12-15 | Out of scope: merged into the local deployment diagrams entry.          |
+
+## MOD-08 - Diagram content is computed from the model
+
+| Date       | Change                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-010: Diagram content is computed from the model. Status then: accepted, open to revisit. |
+| 2026-11-21 | Renumbered from DEC-010 to MOD-08 (commit 3038bbe).                                                     |
+| 2026-12-14 | Kept and shortened.                                                                                     |
+
+## MOD-09 - A diagram's cost is the cost of what it is about
+
+| Date       | Change                                                                |
+| ---------- | --------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-068: A diagram's cost is the cost of what it is about. |
+| 2026-11-21 | Renumbered from DEC-068 to MOD-09 (commit 3038bbe).                   |
+| 2026-12-14 | Kept; the "used to count" history was removed.                        |
+
+## MOD-10 - Only a missing diagram opens the landscape
+
+| Date       | Change                                                               |
+| ---------- | -------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-078: Only a missing diagram opens the landscape.      |
+| 2026-11-21 | Renumbered from DEC-078 to MOD-10 (commit 3038bbe).                  |
+| 2026-12-14 | Kept; the "used to open the landscape silently" history was removed. |
+
+## MOD-11 - Engineer is the default lens
+
+| Date       | Change                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-13 | Decided as DEC-008: Engineer is the default lens.                                                                                             |
+| 2026-11-21 | Renumbered from DEC-008 to MOD-11 (commit 3038bbe).                                                                                           |
+| 2026-12-14 | Deleted and merged into MOD-13: "a lens is a default view" and the Engineer default are in MOD-13; business and security presets are Wave 19. |
+
+## MOD-12 - Active lens is remembered per browser
+
+| Date       | Change                                                     |
+| ---------- | ---------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-011: Active lens is remembered per browser. |
+| 2026-11-21 | Renumbered from DEC-011 to MOD-12 (commit 3038bbe).        |
+| 2026-12-14 | Kept; absorbs "one lens per project" from CAN-02.          |
+
+## MOD-13 - Architect and Overview built-in lenses; default lens depends on the model
+
+| Date       | Change                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-038: Architect and Overview built-in lenses; default lens depends on the model. Status then: accepted, built in Stage P2.                                                             |
+| 2026-11-21 | Renumbered from DEC-038 to MOD-13 (commit 3038bbe).                                                                                                                                                  |
+| 2026-12-14 | Kept and rewritten: Overview is no longer a built-in lens (decided, not built); a lens may hide data by an admin rule (decided, not built); the default lens depends on the role when sign-in is on. |
+| 2026-12-15 | Changed: the Overview lens is removed; each role names its default lens (Architect for Architect and Viewer, Engineer for Engineer).                                                                 |
+
+## MOD-14 - Dark theme only, with overlays for characteristics and cost
+
+| Date       | Change                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-013: Dark theme only, with overlays for characteristics and cost. Status then: accepted; light/dark switch an open question.                                     |
+| 2026-11-21 | Renumbered from DEC-013 to MOD-14 (commit 3038bbe).                                                                                                                             |
+| 2026-12-14 | Kept and rewritten: 1.0.0 is dark only; the cost overlay is kept; ratings in 0.25 steps (decided, not built). A light theme is planned (no entry text).                         |
+| 2026-12-15 | Changed: ratings go in quarter steps (1 to 5); the control takes whole-star clicks plus a number field, and colours follow the nearest whole band; an invalid step is an error. |
+
+## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
+
+| Date       | Change                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-083: A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box. |
+| 2026-11-21 | Renumbered from DEC-083 to MOD-15 (commit 3038bbe).                                                                        |
+| 2026-12-14 | Kept; history removed from Why.                                                                                            |
+
+## CAN-01 - In-app dialogs replace browser prompt and confirm
+
+| Date       | Change                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-033: In-app dialogs replace browser prompt and confirm. Status then: accepted, built in Stage R. |
+| 2026-11-21 | Renumbered from DEC-033 to CAN-01 (commit 3038bbe).                                                             |
+| 2026-12-14 | Kept; "formerly silent failures" and the browser-test rule dropped (the test rule is in tests/README.md).       |
+
+## CAN-02 - Add-and-connect, readable IDs, several boxes, one lens per project
+
+| Date       | Change                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-035: Add-and-connect, readable IDs, several boxes, one lens per project. Status then: accepted, built in Stage P2. |
+| 2026-11-21 | Renumbered from DEC-035 to CAN-02 (commit 3038bbe).                                                                               |
+| 2026-12-14 | Kept: Ctrl/Cmd+click adds to the selection (from PRO-15); "one lens per project" moved to MOD-12; history removed.                |
+
+## CAN-03 - A change by hand moves only what it touches
+
+| Date       | Change                                                           |
+| ---------- | ---------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-067: A change by hand moves only what it touches. |
+| 2026-11-21 | Renumbered from DEC-067 to CAN-03 (commit 3038bbe).              |
+| 2026-12-14 | Merged into CAN-06.                                              |
+| 2026-12-15 | Merged into CAN-06.                                              |
+
+## CAN-04 - Changing several objects at once is one edit
+
+| Date       | Change                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-072: Changing several objects at once is one edit.                                                                     |
+| 2026-11-21 | Renumbered from DEC-072 to CAN-04 (commit 3038bbe).                                                                                   |
+| 2026-12-14 | Kept: box colours in the multi-selection panel decided, not built.                                                                    |
+| 2026-12-15 | Kept: box colours join the multi-selection panel as one all-or-nothing edit; the page tells you every edit is saved at once (CAN-12). |
+
+## CAN-05 - Layout is built from rows that wrap, with measured insets; the canvas keeps a minimum width
+
+| Date       | Change                                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-042: Layout is built from rows that wrap, with measured insets; the canvas keeps a minimum width. Status then: accepted, built in Stage P5.                        |
+| 2026-11-21 | Renumbered from DEC-042 to CAN-05 (commit 3038bbe).                                                                                                                               |
+| 2026-12-14 | Kept: the Add palette starts collapsed on a narrow canvas (from PRO-15); thresholds named as constants.                                                                           |
+| 2026-12-15 | Changed: the screen-size limits move into one limits file and CSS variables with a tuning panel for development; page chrome is relative and clamped, diagram units are absolute. |
+
+## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
+
+| Date       | Change                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-052: Lines use right angles, go around boxes and spread out on each side of a box.                                        |
+| 2026-11-21 | Renumbered from DEC-052 to CAN-06 (commit 3038bbe).                                                                                      |
+| 2026-12-14 | Kept and rewritten as the one lines-and-layout entry (merges CAN-03, CAN-07 and CAN-08); the question of a next routing stage folded in. |
+| 2026-12-15 | Changed: the one entry for lines; CAN-03, CAN-07 and CAN-08 are merged into it.                                                          |
+| 2026-12-15 | Changed: whether a further routing stage is needed is decided from real diagrams before 1.0.0 is published (a release checklist item).   |
+
+## CAN-07 - Default line shape per diagram, lanes, and Make room / Spread out
+
+| Date       | Change                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-061: Default line shape per diagram, lanes, and Make room / Spread out.                        |
+| 2026-11-21 | Renumbered from DEC-061 to CAN-07 (commit 3038bbe).                                                           |
+| 2026-12-14 | Merged into CAN-06 (default line shape, lanes, Make room and Spread out); the demo measurements were history. |
+| 2026-12-15 | Merged into CAN-06.                                                                                           |
+
+## CAN-08 - Lines can be shaped by hand, and near-straight lines are straight
+
+| Date       | Change                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-071: Lines can be shaped by hand, and near-straight lines are straight. |
+| 2026-11-21 | Renumbered from DEC-071 to CAN-08 (commit 3038bbe).                                    |
+| 2026-12-14 | Merged into CAN-06 (hand-shaped lines).                                                |
+| 2026-12-15 | Merged into CAN-06.                                                                    |
+
+## CAN-09 - The UI applies only the newest response and rechecks the model on window focus
+
+| Date       | Change                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-039: The UI applies only the newest response and rechecks the model on window focus. Status then: accepted, built in Stage P3. |
+| 2026-11-21 | Renumbered from DEC-039 to CAN-09 (commit 3038bbe).                                                                                           |
+| 2026-12-14 | Kept; "ticket" replaced by plain words.                                                                                                       |
+
+## CAN-10 - "Needs a look" is one rule, and a proposed decision is part of it
+
+| Date          | Change                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| 2026-11-16    | Decided as DEC-079: "Needs a look" is one rule, and a proposed decision is part of it.                     |
+| by 2026-11-20 | PRO-16 (DEC-099) aligns the home page list with the badge (proposed decisions included); not built.        |
+| 2026-11-21    | Renumbered from DEC-079 to CAN-10 (commit 3038bbe).                                                        |
+| 2026-12-14    | Kept: one rule for the badge, the filter and the home list; the home list alignment is marked "Not built". |
+
+## CAN-11 - A bell with what waits now and what was shown earlier
+
+| Date       | Change                                                                     |
+| ---------- | -------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-080: A bell with what waits now and what was shown earlier. |
+| 2026-11-21 | Renumbered from DEC-080 to CAN-11 (commit 3038bbe).                        |
+| 2026-12-14 | Kept: the reload warning is decided, not built.                            |
+| 2026-12-15 | Changed: every form with a Save button shares one unsaved-work guard.      |
+
+## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
+
+| Date          | Change                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14    | Decided as DEC-016: Drafts are folders with a base copy; applying is a three-way merge.                                                                                                                |
+| by 2026-11-20 | A rebase of a draft, a merge editor and an undo of an apply that brings the draft back are planned (Wave 18). PRO-15 (DEC-063) chose "one pull request per change" for the repository, not for drafts. |
+| 2026-11-21    | Renumbered from DEC-016 to DRF-01 (commit 3038bbe).                                                                                                                                                    |
+| 2026-12-14    | Kept: decision records added to the merge units; Wave 18 items as "Not built"; sibling-order detail dropped.                                                                                           |
+
+## DRF-02 - Apply writes code first, then the model, with rollback
+
+| Date       | Change                                                                                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14 | Decided as DEC-032: Apply writes code first, then the model, with rollback. Status then: accepted, built in Stage P1.                                                                                                                                              |
+| 2026-11-21 | Renumbered from DEC-032 to DRF-02 (commit 3038bbe).                                                                                                                                                                                                                |
+| 2026-12-14 | Kept: the title and text now say when it applies (a draft with planned code edits and the apply option ticked) and why code goes first; "the option is unticked when the draft has a branch" and "planned code edits have no undo history of their own" folded in. |
+| 2026-12-15 | Kept: code first, then the model; the entry says why.                                                                                                                                                                                                              |
+
+## DRF-03 - Drafts record an author and show how far main has moved
+
+| Date       | Change                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-040: Drafts record an author and show how far main has moved. Status then: accepted, built in Stage P3. |
+| 2026-11-21 | Renumbered from DEC-040 to DRF-03 (commit 3038bbe).                                                                    |
+| 2026-12-14 | Kept: the own-drafts rule (from PRO-15) folded in, in permission words.                                                |
+
+## DRF-04 - The model version is chosen per request
+
+| Date       | Change                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14 | Decided as DEC-017: The model version is chosen per request.                                                 |
+| 2026-11-21 | Renumbered from DEC-017 to DRF-04 (commit 3038bbe).                                                          |
+| 2026-12-14 | Kept: `ref:` is built ("later" dropped); draft compare with base or main folded in.                          |
+| 2026-12-15 | Changed: the picker lists recent versions and compares first, per project; the browser always opens on main. |
+
+## DRF-05 - Git versions are read with the git command line
+
+| Date       | Change                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-14 | Decided as DEC-018: Git versions are read with the git command line.                                                           |
+| 2026-11-19 | Amended by DRF-07 (DEC-091): dp may commit `architecture/`; reading stays read-only.                                           |
+| 2026-11-21 | Renumbered from DEC-018 to DRF-05 (commit 3038bbe).                                                                            |
+| 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
+
+## DRF-06 - History: what each commit changed in the models (git read-only)
+
+| Date       | Change                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-058: History: what each commit changed in the models (git read-only). Status then: accepted (keeps DRF-05: git is only read).                  |
+| 2026-11-21 | Renumbered from DEC-058 to DRF-06 (commit 3038bbe).                                                                                                           |
+| 2026-12-14 | Kept and shortened; hub note on which repository each project's commits come from.                                                                            |
+| 2026-12-15 | Changed: a conventional commit message template is the single default (`arch(<project>): <title>`, then why, a change list, the draft id and who applied it). |
+
+## DRF-07 - dp may commit the architecture folder, on request or when a draft is applied [planned, not built]
+
+| Date       | Change                                                                                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-19 | Decided as DEC-091: dp may commit the architecture folder, on request or when a draft is applied [planned, not built]. Status then: accepted, not built (Wave 17).                                                                                                                         |
+| 2026-11-21 | Renumbered from DEC-091 to DRF-07 (commit 3038bbe).                                                                                                                                                                                                                                        |
+| 2026-12-14 | Kept: push to the project's own remote and a separable history added; "dp now writes to the repository's history" removed.                                                                                                                                                                 |
+| 2026-12-15 | Changed: a project folder can be its own git repository (chosen when it is created); a hub project can have its own code folder; Commit comes first, then Push on request (permission `push`, never forced, refused when the remote has newer commits); commit on apply is off by default. |
+
+## SEC-01 - Request protection for the local server
+
+| Date       | Change                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-030: Request protection for the local server. Status then: accepted, built in Stage P1.                       |
+| 2026-11-16 | The frame exception is gone (RUN-05 (DEC-074)).                                                                              |
+| 2026-11-16 | A non-loopback `--host` refuses to start unless users exist, or `--read-only` or `--insecure` is given (PRO-15 (DEC-063)).   |
+| 2026-11-16 | More loopback listeners exist for System Testing (RUN-06 (DEC-075)).                                                         |
+| 2026-11-21 | Renumbered from DEC-030 to SEC-01 (commit 3038bbe).                                                                          |
+| 2026-12-14 | Kept: the network-bind rule folded in; "later changes" removed as history; the consequence for framing stated in user words. |
+| 2026-12-15 | Kept: the no-frame rule, worded as "open it in its own browser tab".                                                         |
+
+## SEC-02 - Hidden paths are off limits
+
+| Date       | Change                                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-031: Hidden paths are off limits.                                                                                                                                                                                                                                   |
+| 2026-11-21 | Renumbered from DEC-031 to SEC-02 (commit 3038bbe).                                                                                                                                                                                                                                |
+| 2026-12-14 | Kept: hidden code paths refused when entered (from PRO-15); the 1 MB cap explained.                                                                                                                                                                                                |
+| 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
+
+## SEC-03 - A referenced local file opens in the system's default app, with limits [planned, not built]
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-19 | Decided as DEC-095: A referenced local file opens in the system's default app, with limits [planned, not built]. Status then: accepted, not built (Wave 16); the security review could still reduce it to "Copy path only".                                                                                                                                                    |
+| 2026-11-20 | "Open" chosen over "Copy path only" as the default (answer D5); "Copy path only" remains the fallback for a server not on the reader's machine and for a flaw the security review of Wave 16 finds in the opener.                                                                                                                                                              |
+| 2026-11-21 | Renumbered from DEC-095 to SEC-03 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                            |
+| 2026-12-14 | Kept: one click opens (no path dialog); BMO reads the file only when asked; the Windows-path note and the confirmation note removed.                                                                                                                                                                                                                                           |
+| 2026-12-15 | Changed: one click opens; a link whose label differs from its path shows the path beside it; document types are a built-in list plus types added per project, and a never list (programs, scripts, shortcuts) cannot be overridden; on Windows only "Copy path" until the opener is tested there; BMO reads a local file only when the person picks that one file for one run. |
+| 2026-12-15 | Changed: the file opener uses `open` on macOS and `xdg-open` on Linux; the "Copy path only on Windows" rule is gone because Windows is not supported.                                                                                                                                                                                                                          |
+
+## SEC-04 - Optional sign-in with three roles; edit rights enforced on the server
+
+| Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-041: Optional sign-in with three roles; edit rights enforced on the server. Status then: accepted, built in Stage P4.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 2026-11-21 | Renumbered from DEC-041 to SEC-04 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 2026-12-14 | Kept and rewritten as permissions; the 12-hour idle session and 5-failure lock left out of the text (behaviour unchanged); the lens-hiding direction as "Not built"; implementation details (hashing, cookie flags, test rule) moved out.                                                                                                                                                                                                                                                                                                                         |
+| 2026-12-15 | Permissions: roles are defined per project (a role is a name, a set of permissions, a default lens and tags it cannot see); a person holds one role per project or none; Architect, Engineer and Viewer become editable presets. Role definitions and hiding rules live in the project and travel through git; who holds which role stays in the users file. A changed definition takes effect after a person who manages people accepts it. Every project and the hub always keep one person who manages people. Hiding is enforced on the server, by tag first. |
+| 2026-12-15 | Changed: hiding rules never apply to comments and notes (REC-01).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+## SEC-05 - "No access" to a hub project
+
+| Date       | Change                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-060: "No access" to a hub project. Status then: accepted (amends HUB-07).                        |
+| 2026-11-21 | Renumbered from DEC-060 to SEC-05 (commit 3038bbe).                                                             |
+| 2026-12-14 | Kept: verified as built; now also states per-project roles (the access half of HUB-07).                         |
+| 2026-12-15 | Changed: a new hub project starts from the person's hub-wide role unless the creator picks "only people I add". |
+
+## SEC-06 - Integration credentials: kept by the server, outside git, write-only, optionally encrypted
+
+| Date          | Change                                                                                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15    | Decided as DEC-056: Integration credentials: kept by the server, outside git, write-only, optionally encrypted. Status then: accepted.                                                                                |
+| 2026-11-20    | The optional encryption is superseded by SEC-07 (DEC-101); everything else stands.                                                                                                                                    |
+| by 2026-11-20 | SEC-07 (DEC-101) makes encryption always on, with a key file dp creates when `DP_SECRET_KEY` is not set; the plain-text trade-offs describe the built state until SEC-07 (DEC-101) is built (planned_features.md A7). |
+| 2026-11-21    | Renumbered from DEC-056 to SEC-06 (commit 3038bbe).                                                                                                                                                                   |
+| 2026-12-14    | Kept: file modes in plain words; "architects only" became the `admin` permission; the optional-encryption history removed; Test connection added as "Not built".                                                      |
+| 2026-12-15    | Changed: each credential has a Test connection button and `dp credentials test NAME`, using free calls only.                                                                                                          |
+
+## SEC-07 - Credentials are always encrypted at rest
+
+| Date       | Change                                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-101: Credentials are always encrypted at rest. Status then: accepted, not built (planned_features.md A7).                                                                                                     |
+| 2026-11-21 | Renumbered from DEC-101 to SEC-07 (commit 3038bbe).                                                                                                                                                                          |
+| 2026-12-14 | Kept: the "existing plain values" migration removed; key backup added; the keychain alternative moved to local/ideas.md.                                                                                                     |
+| 2026-12-15 | Changed: values are always sealed, with a key file when `DP_SECRET_KEY` is unset; the four-character hint is dropped; one passphrase-protected backup bundle (key, sealed values, BMO settings) can be written and restored. |
+| 2026-12-15 | Changed: the key file path is `$XDG_CONFIG_HOME/dp/`, else `~/.config/dp/`; the Windows path is gone because Windows is not supported.                                                                                       |
+
+## REC-01 - Comments, ideas and questions live in their own file, open to every role
+
+| Date       | Change                                                                                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-049: Comments, ideas and questions live in their own file, open to every role.                                                                                                                                                                                |
+| 2026-11-17 | Amended by REC-02 (DEC-070) for notes on a diagram.                                                                                                                                                                                                                          |
+| 2026-11-19 | REC-03 (DEC-092) and COD-11 (DEC-094) (planned) let BMO read comments.                                                                                                                                                                                                       |
+| 2026-11-21 | Renumbered from DEC-049 to REC-01 (commit 3038bbe).                                                                                                                                                                                                                          |
+| 2026-12-14 | Kept: access as the comment permission; 6,000-character cap (not built); 10 MB cap folded in (PRO-15); mentions and idea-to-draft moved to planned_features.md.                                                                                                              |
+| 2026-12-15 | Changed: one file per thread, and dp refuses to write over an unreadable comments file; own threads and replies can be deleted, others' with a moderation permission; the apply dialog offers to delete threads about removed objects; counts and notifications are Wave 34. |
+| 2026-12-15 | Changed: comments are visible to everyone who can open the project; a role rule never hides one, and a thread about a hidden element shows "a hidden element" with no name.                                                                                                  |
+
+## REC-02 - Notes placed on a diagram
+
+| Date       | Change                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-17 | Decided as DEC-070: Notes placed on a diagram.                                                                                 |
+| 2026-11-19 | Amended by REC-03 (DEC-092): stickies (planned).                                                                               |
+| 2026-11-21 | Renumbered from DEC-070 to REC-02 (commit 3038bbe).                                                                            |
+| 2026-12-14 | Kept: stated as the positioned note it is.                                                                                     |
+| 2026-12-15 | Changed: a note on or near a box is anchored to its id with an offset; deleting the box frees the note instead of deleting it. |
+| 2026-12-15 | Changed: notes are comments, so no role rule hides them; a note on a hidden element shows "a hidden element".                  |
+
+## REC-03 - Sticky notes are model data, and BMO always reads notes and comments [planned, not built]
+
+| Date       | Change                                                                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-19 | Decided as DEC-092: Sticky notes are model data, and BMO always reads notes and comments [planned, not built]. Status then: accepted, not built (Wave 2). |
+| 2026-11-21 | Renumbered from DEC-092 to REC-03 (commit 3038bbe).                                                                                                       |
+| 2026-12-14 | Kept: writers stated as the edit permission; the Overview-lens remark removed.                                                                            |
+| 2026-12-15 | Changed: BMO reads comments whose author may edit the model; other threads only when a person picks them.                                                 |
+
+## REC-04 - Decision records: one Markdown file per decision, part of the model
+
+| Date       | Change                                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-050: Decision records: one Markdown file per decision, part of the model.                                                                                                                                                             |
+| 2026-11-21 | Renumbered from DEC-050 to REC-04 (commit 3038bbe).                                                                                                                                                                                                  |
+| 2026-12-14 | Kept and cut to the rules that protect the format; "accepted decisions stay editable" folded in (PRO-15); routes, UI and check lists dropped (they are in the code map).                                                                             |
+| 2026-12-15 | Changed: the file name `NNNN-slug.md` stays with a topic filter; renumbering on apply is shown; numbers are allocated across main and open drafts; `#` front-matter lines are kept; a new permission lets a person file a proposed decision on main. |
+
+## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
+
+| Date       | Change                                                                                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-084: A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions.                                                                                                    |
+| 2026-11-20 | PRO-16 (DEC-099) confirms that viewers cannot answer checklist questions and that only the 16 self-checking rules reach `dp check`; decisions may cite assumptions and an item may be marked "wrong" (not built). |
+| 2026-11-21 | Renumbered from DEC-084 to REC-05 (commit 3038bbe).                                                                                                                                                               |
+| 2026-12-14 | Kept: access as the checklist permission; assumptions, the "wrong" state and citations as "Not built" (Wave 3); CI reach via Wave 8; UI detail dropped.                                                           |
+| 2026-12-15 | Changed: the checklist has its own permission per role, one file per item, and a read-only `dp checklist` listing after Wave 8.                                                                                   |
+
+## HUB-01 - A new project starts empty; the sample model is opt-in
+
+| Date       | Change                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-036: A new project starts empty; the sample model is opt-in. Status then: accepted, built in Stage P2.                                                                              |
+| 2026-11-21 | Renumbered from DEC-036 to HUB-01 (commit 3038bbe).                                                                                                                                                |
+| 2026-12-14 | Kept; takes in HUB-02.                                                                                                                                                                             |
+| 2026-12-15 | Changed: takes in HUB-02; a "How do you want to start?" step offers code with an LLM, code without one, by hand, by hand with LLM help, the demo, adopting a folder, or a copy of another project. |
+
+## HUB-02 - New project asks before it uses a model that is already in the folder
+
+| Date       | Change                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| 2026-11-16 | Decided as DEC-081: New project asks before it uses a model that is already in the folder. |
+| 2026-11-21 | Renumbered from DEC-081 to HUB-02 (commit 3038bbe).                                        |
+| 2026-12-14 | Merged into HUB-01 (the adopt-after-asking rule is kept; the history is dropped).          |
+| 2026-12-15 | Merged into HUB-01.                                                                        |
+
+## HUB-03 - A home page above the diagrams
+
+| Date       | Change                                              |
+| ---------- | --------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-053: A home page above the diagrams. |
+| 2026-11-21 | Renumbered from DEC-053 to HUB-03 (commit 3038bbe). |
+| 2026-12-14 | Kept: the one "needs a look" rule stated.           |
+
+## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
+
+| Date       | Change                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-054: A hub serves several projects: `dp serve --hub DIR`. Status then: accepted (amends STK-04).            |
+| 2026-11-21 | Renumbered from DEC-054 to HUB-04 (commit 3038bbe).                                                                        |
+| 2026-12-14 | Kept: sign-in and visibility stated; hub security fixes folded in (PRO-15); route lists shortened; the roles line removed. |
+| 2026-12-15 | Changed: error lines carry the project id and user; `dp serve --log-requests` writes one line per request.                 |
+
+## HUB-05 - A new hub starts with the demo project
+
+| Date       | Change                                                                                                                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-082: A new hub starts with the demo project.                                                                                                                            |
+| 2026-11-21 | Renumbered from DEC-082 to HUB-05 (commit 3038bbe).                                                                                                                                    |
+| 2026-12-14 | Kept: removing a project is "Not built" (Wave 24).                                                                                                                                     |
+| 2026-12-15 | Changed: deleting a project removes the whole folder only when dp created it inside the hub; otherwise only `architecture/`, `.dp/` and a `.git` dp made; the dialog lists every path. |
+
+## HUB-06 - Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it
+
+| Date       | Change                                                                                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-055: Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it. Status then: accepted (refines MOD-02). |
+| 2026-11-21 | Renumbered from DEC-055 to HUB-06 (commit 3038bbe).                                                                                                                           |
+| 2026-12-14 | Kept: "who reads and writes" explained as elements, not people; the fields a copy owns listed; "go to the catalog element" as "Not built".                                    |
+| 2026-12-15 | Kept: an "Open in catalog" link; copies take only name, description and technology.                                                                                           |
+
+## HUB-07 - In a hub, roles are per project, and catalog copies follow the catalog automatically
+
+| Date       | Change                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-057: In a hub, roles are per project, and catalog copies follow the catalog automatically. Status then: accepted (amends HUB-04 and HUB-06). |
+| 2026-11-21 | Renumbered from DEC-057 to HUB-07 (commit 3038bbe).                                                                                                         |
+| 2026-12-14 | Kept: phrased as per-project access with SEC-05's no access; the catalog-copy remark from PRO-15 folded in.                                                 |
+| 2026-12-15 | Changed: linked copies are synced only after the project's access check.                                                                                    |
+
+## COD-01 - Stage B (codebase to model) moves to the Future stage [superseded by 051]
+
+| Date       | Change                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-14 | Decided as DEC-026: Stage B (codebase to model) moves to the Future stage [superseded by 051].                                              |
+| 2026-11-15 | Superseded by COD-02 (DEC-051): Stage B was built in 0.5.0.                                                                                 |
+| 2026-11-21 | Renumbered from DEC-026 to COD-01 (commit 3038bbe).                                                                                         |
+| 2026-12-14 | Deleted; history only. What it called built (component-to-file mapping, the import scan, the code diagram) is in COD-02, COD-05 and COD-06. |
+| 2026-12-15 | Deletion confirmed; the entry is gone from decisions.md.                                                                                    |
+
+## COD-02 - Stage B import: BMO, a purpose-built import file, one C4 level at a time, no inferred labels
+
+| Date          | Change                                                                                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15    | Decided as DEC-051: Stage B import: BMO, a purpose-built import file, one C4 level at a time, no inferred labels. Status then: accepted, built in 0.5.0 (refines COD-01).                                             |
+| by 2026-11-20 | Read JSON only (`architecture/import/intake.json`), not YAML; the design document moved from `backlog.md` to import-design.md, rewritten 2026-11-20 around COD-06 (DEC-096) and Waves 5 and 15.                       |
+| 2026-11-21    | Renumbered from DEC-051 to COD-02 (commit 3038bbe).                                                                                                                                                                   |
+| 2026-12-14    | Kept: "built in 0.5.0", "Stage B", the format comparison and the history removed; review-level text moved to COD-03; Wave 15 items added as "Not built".                                                              |
+| 2026-12-15    | Changed: no Structurizr input in 1.0.0; BMO may propose component-to-file links, checked against the path; the readiness report keeps counts and drops minutes, and never says "100%"; one draft per container at C3. |
+
+## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
+
+| Date       | Change                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-064: What an import file cannot vouch for itself, and what the import and BMO code will not read or keep.                                                         |
+| 2026-11-21 | Renumbered from DEC-064 to COD-03 (commit 3038bbe).                                                                                                                              |
+| 2026-12-14 | Kept and shortened; roles as permissions (`import`, `import.final`); run-confirmation details and hub BMO settings moved to COD-08.                                              |
+| 2026-12-15 | Changed: a person may send a masked item as it is, per item or per run (the choice is in the hash), plus a per-project "not a secret" list; the code folder counts as inside dp. |
+
+## COD-04 - Backtracking from a step: data, code, functions and history
+
+| Date          | Change                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15    | Decided as DEC-047: Backtracking from a step: data, code, functions and history.                                                                                                            |
+| by 2026-11-20 | The function finding by pattern is to be replaced by the generic reader of COD-06 (DEC-096) (planned).                                                                                      |
+| 2026-11-21    | Renumbered from DEC-047 to COD-04 (commit 3038bbe).                                                                                                                                         |
+| 2026-12-14    | Kept: changes recorded as decided, not built (whole file with editable highlighting; 3 commits per file; window of 7, 14, 30 or n days, default 7).                                         |
+| 2026-12-15    | Changed: highlights are key-code pins, lines changed in the window and functions other steps import; the last 3 commits per code file and 15 for the model; windows of 7, 14, 30 or n days. |
+
+## COD-05 - The code level shows where a connection enters and leaves the code
+
+| Date       | Change                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-069: The code level shows where a connection enters and leaves the code. |
+| 2026-11-21 | Renumbered from DEC-069 to COD-05 (commit 3038bbe).                                     |
+| 2026-12-14 | Kept and shortened.                                                                     |
+| 2026-12-15 | Changed: a code diagram can show only files that sit on a line to another element.      |
+
+## COD-06 - dp finds code by search, pins key code, and reads imports and definitions with one generic regex reader [planned, not built]
+
+| Date       | Change                                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-096: dp finds code by search, pins key code, and reads imports and definitions with one generic regex reader [planned, not built]. Status then: accepted, not built (Waves 5 and 7).                                                                                |
+| 2026-11-21 | Renumbered from DEC-096 to COD-06 (commit 3038bbe).                                                                                                                                                                                                                                |
+| 2026-12-14 | Kept: PRO-19 N2, N4, N5, N8 and PRO-20 P8 folded in; the metrics sentence moved to the new COD-12.                                                                                                                                                                                 |
+| 2026-12-15 | Changed: the regex reader is kept as one pattern table with line-start anchoring and a generic comment and string masking pass; BMO only for unresolved cases, checked against the file; data-only language packs for Python, JS/TS and Java; a small `pom.xml` and Gradle reader. |
+
+## COD-07 - Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]
+
+| Date       | Change                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Decided as DEC-097: Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]. Status then: accepted, not built (Wave 6). |
+| 2026-11-21 | Renumbered from DEC-097 to COD-07 (commit 3038bbe).                                                                                                                 |
+| 2026-12-14 | Out of scope: the drift part moved to local/decisions.md; the findings part stays in docs/waves/wave-06-findings.md.                                                |
+| 2026-12-15 | Out of scope: drift detection moves to local/decisions.md and the planned feature A11.                                                                              |
+
+## COD-08 - BMO: where it runs, who may run it, and how an import draft is applied
+
+| Date          | Change                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16    | Decided as DEC-065: BMO: where it runs, who may run it, and how an import draft is applied.                                                                                                                         |
+| by 2026-11-20 | The size refusal (`runTokenLimit`) is to be replaced by a refusal only above the chosen model's context window, with a warning and the estimate below that (PRO-16 (DEC-099), Q-C1b); not built.                    |
+| 2026-11-21    | Renumbered from DEC-065 to COD-08 (commit 3038bbe).                                                                                                                                                                 |
+| 2026-12-14    | Kept and rewritten: BMO is on by default (was off); size rule rewritten from PRO-16, PRO-19 and PRO-23; roles as permissions (`bmo.run`, `draft.create`, `edit`, `admin`); partial apply and `via` moved to COD-02. |
+| 2026-12-15    | Changed: the digest budget follows the context window; a `command` backend (dp runs the person's own agent tool) comes after the file route is proven; `bmo.run` is a per-role permission.                          |
+
+## COD-09 - BMO chat: questions about named objects, every message previewed
+
+| Date          | Change                                                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-17    | Decided as DEC-073: BMO chat: questions about named objects, every message previewed.                                                                                         |
+| 2026-11-19    | Amended by REC-03 (DEC-092) and COD-11 (DEC-094) (planned).                                                                                                                   |
+| by 2026-11-20 | The 24,000-token code cap is dropped (PRO-16 (DEC-099)); the preview shows the approximate size before sending.                                                               |
+| 2026-11-21    | Renumbered from DEC-073 to COD-09 (commit 3038bbe).                                                                                                                           |
+| 2026-12-14    | Kept: the dropped cap is shown as "Not built" (it is still in the code); provenance removed.                                                                                  |
+| 2026-12-15    | Changed: diagram and lens are optional and the preview names them; the 10-object limit becomes a size-only rule once the window exists; the 24,000-token code cap is removed. |
+
+## COD-10 - BMO works without an LLM [planned, not built]
+
+| Date       | Change                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| 2026-11-19 | Decided as DEC-093: BMO works without an LLM [planned, not built]. Status then: accepted, not built (Wave 2). |
+| 2026-11-21 | Renumbered from DEC-093 to COD-10 (commit 3038bbe).                                                           |
+| 2026-12-14 | Kept: no "off by default"; the determinism classes and the import step badges folded in.                      |
+| 2026-12-15 | Changed: each BMO task names its computed parts first.                                                        |
+
+## COD-11 - BMO can reach everything the UI shows [planned, not built]
+
+| Date       | Change                                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-19 | Decided as DEC-094: BMO can reach everything the UI shows [planned, not built]. Status then: accepted, not built (Waves 1, 2, 16).                                |
+| 2026-11-21 | Renumbered from DEC-094 to COD-11 (commit 3038bbe).                                                                                                               |
+| 2026-12-14 | Kept: decisions, comments, roles and permissions are searchable; a rule for files outside dp added; the attachment exception kept.                                |
+| 2026-12-15 | Changed: each data block names its author and role, and the entry says the text is not vetted; attachments: text files are read (masked), other files are listed. |
+
+## RUN-01 - Sample data on relationships and connector stages
+
+| Date       | Change                                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-043: Sample data on relationships and connector stages.                                                                                                                  |
+| 2026-11-16 | Amended by RUN-06 (DEC-075).                                                                                                                                                            |
+| 2026-11-21 | Renumbered from DEC-043 to RUN-01 (commit 3038bbe).                                                                                                                                     |
+| 2026-12-14 | Kept: flow-step samples added; "save an observed body" and backtracking (Wave 13) folded in; the cap is to be lowered, number to be confirmed.                                          |
+| 2026-12-15 | Changed: the sample cap is 1,000 characters for relationship, stage and flow-step samples; System Testing says "too long" instead of cutting; `dp check` warns on older longer samples. |
+
+## RUN-02 - Observed data stays masked, including personal financial data
+
+| Date       | Change                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-045: Observed data stays masked, including personal financial data.                                                        |
+| 2026-11-16 | Amended by RUN-06 (DEC-075): masking is done on the server, at every depth.                                                               |
+| 2026-11-21 | Renumbered from DEC-045 to RUN-02 (commit 3038bbe).                                                                                       |
+| 2026-12-14 | Kept: wrong path fixed (`src/shared/secretFields.ts`); server-side masking at every depth and the "•••" edit rule moved here from RUN-06. |
+| 2026-12-15 | Changed: the mention of traces is dropped.                                                                                                |
+| 2026-12-15 | Changed: trace attributes are named again among the data that stays masked.                                                               |
+
+## RUN-03 - Trace files are read from a folder and laid over the model
+
+| Date          | Change                                                                                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15    | Decided as DEC-046: Trace files are read from a folder and laid over the model.                                                                                                                                                                                                                               |
+| 2026-11-16    | Amended by RUN-05 (DEC-074): dp no longer adds a `traceparent` header.                                                                                                                                                                                                                                        |
+| by 2026-11-20 | The trace viewer is part of System Testing's screens and goes behind the same switch as the mode (PRO-20 (DEC-104), planned_features.md A8); the code and tests stay.                                                                                                                                         |
+| 2026-11-21    | Renumbered from DEC-046 to RUN-03 (commit 3038bbe).                                                                                                                                                                                                                                                           |
+| 2026-12-14    | Kept: the switch is not yet in the text (pending); the `traceparent` history line dropped.                                                                                                                                                                                                                    |
+| 2026-12-15    | Out of scope: moved to local/decisions.md; the code is kept until a later keep-or-delete choice and the trace picker leaves the Test screens.                                                                                                                                                                 |
+| 2026-12-15    | Back in decisions.md (from local/decisions.md): basic trace support stays in 1.0.0 (trace files from one folder, spans matched to elements, hops matched to relationships, differences shown, the trace view and the trace picker in System Testing's screens); detailed trace analysis is a planned feature. |
+
+## RUN-04 - Live UI inspector: the running app framed through a local proxy, calls matched to endpoints on relationships [superseded by 074]
+
+| Date       | Change                                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-044: Live UI inspector: the running app framed through a local proxy, calls matched to endpoints on relationships [superseded by 074]. |
+| 2026-11-16 | Superseded by RUN-05 (DEC-074): the live UI inspector was removed.                                                                                    |
+| 2026-11-21 | Renumbered from DEC-044 to RUN-04 (commit 3038bbe).                                                                                                   |
+| 2026-12-14 | Out of scope: moved to local/decisions.md; the code is already gone.                                                                                  |
+| 2026-12-15 | Deleted; kept only as a one-line idea. The `dp.ui.url` fallback stays.                                                                                |
+
+## RUN-05 - The live UI inspector and the demo web app are removed
+
+| Date       | Change                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-074: The live UI inspector and the demo web app are removed.                                                |
+| 2026-11-21 | Renumbered from DEC-074 to RUN-05 (commit 3038bbe).                                                                        |
+| 2026-12-14 | Deleted; history only. Its kept parts are current entries (`dp.endpoints` in RUN-06, traces in RUN-03, samples in RUN-01). |
+
+## RUN-06 - System Testing mode: pause and change live calls on the diagram
+
+| Date          | Change                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16    | Decided as DEC-075: System Testing mode: pause and change live calls on the diagram.                                                                                                                                                                                                                                                                                               |
+| by 2026-11-20 | System Testing is hidden by default for 1.0.0: off unless `dp serve --testing` (or a setting) turns it on; its tests stay in CI and the docs call it experimental (PRO-20 (DEC-104), planned_features.md A8); not built.                                                                                                                                                           |
+| 2026-11-21    | Renumbered from DEC-075 to RUN-06 (commit 3038bbe).                                                                                                                                                                                                                                                                                                                                |
+| 2026-12-14    | Kept and cut to about 200 words: masking to RUN-02, forwarding rules to RUN-07; "later: saved test cases and `dp test`" to the private local notes; the hidden-by-default switch is pending.                                                                                                                                                                                       |
+| 2026-12-15    | Changed: basic testing of calls between services is on by default and is never called debugging; a flow is the plan and System Testing the run; "Send this call to BMO"; about 1,000 calls in memory and an optional metadata-only log file; paused-call limit is a setting (default 50); one shared session per project that shows who paused or changed a call; main model only. |
+| 2026-12-15    | Changed: the trace view is part of System Testing's screens, with the trace picker in the testing strip.                                                                                                                                                                                                                                                                           |
+
+## RUN-07 - Where something runs: `dp.run.url`
+
+| Date       | Change                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Decided as DEC-076: Where something runs: `dp.run.url`.                                                                         |
+| 2026-11-21 | Renumbered from DEC-076 to RUN-07 (commit 3038bbe).                                                                             |
+| 2026-12-14 | Kept: the forwarding rules (main model only, this machine unless `--allow-target-host`, metadata refused) moved in from RUN-06. |
+
+## RUN-08 - The demo gets a made-up git history and a running web app [half superseded by 074, 077]
+
+| Date       | Change                                                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-11-15 | Decided as DEC-048: The demo gets a made-up git history and a running web app [half superseded by 074, 077]. Status then: accepted; the web-app half was superseded by RUN-05 and the demo system is RUN-09. |
+| 2026-11-21 | Renumbered from DEC-048 to RUN-08 (commit 3038bbe).                                                                                                                                                          |
+| 2026-12-14 | Moved to demo/README.md, where it was already stated (four made-up commits, skipped inside a repository).                                                                                                    |
+
+## RUN-09 - The demo gets a small runnable system
+
+| Date          | Change                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16    | Decided as DEC-077: The demo gets a small runnable system.                                                                      |
+| by 2026-11-20 | `dp serve --demo` will start the five services only with `--with-system` (PRO-20 (DEC-104), planned_features.md A8); not built. |
+| 2026-11-21    | Renumbered from DEC-077 to RUN-09 (commit 3038bbe).                                                                             |
+| 2026-12-14    | Moved to demo/README.md and CONTRIBUTING's security model, where it was already stated; the `--with-system` switch is pending.  |
+| 2026-12-15    | Changed: `dp serve --demo` keeps starting the five demo services.                                                               |
+
+## WRK-01 - First use of the credentials: linked work status from GitHub
+
+| Date       | Change                                                                                                                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-15 | Decided as DEC-059: First use of the credentials: linked work status from GitHub. Status then: accepted (first use of SEC-06; GitHub only until WRK-02 added GitLab, SonarQube and Jira). |
+| 2026-11-21 | Renumbered from DEC-059 to WRK-01 (commit 3038bbe).                                                                                                                                       |
+| 2026-12-14 | Out of scope: moved to local/decisions.md, merged with WRK-02's live-status and connections part into one local entry.                                                                    |
+| 2026-12-15 | Out of scope: linked work is removed from 1.0.0 and moved to local/decisions.md; the code is removed before the waves.                                                                    |
+
+## WRK-02 - Linked work from GitHub, GitLab, SonarQube and Jira, pushed from CI, pinned anywhere
+
+| Date       | Change                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-085: Linked work from GitHub, GitLab, SonarQube and Jira, pushed from CI, pinned anywhere.                               |
+| 2026-11-21 | Renumbered from DEC-085 to WRK-02 (commit 3038bbe).                                                                                     |
+| 2026-12-14 | Kept: offline core only (pinning, import, CLI); live status, tool connections and the rejected live API sync moved to the local WRK-01. |
+| 2026-12-15 | Out of scope: linked work is removed from 1.0.0 and moved to local/decisions.md.                                                        |
+
+## WRK-03 - A Work page for every pinned item
+
+| Date       | Change                                                                           |
+| ---------- | -------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-086: A Work page for every pinned item.                           |
+| 2026-11-21 | Renumbered from DEC-086 to WRK-03 (commit 3038bbe).                              |
+| 2026-12-14 | Kept: the Refresh status button and the tool-status column removed.              |
+| 2026-12-15 | Out of scope: linked work is removed from 1.0.0 and moved to local/decisions.md. |
+
+## WRK-04 - The severity mapping is a model setting, explained and edited on the Work page
+
+| Date       | Change                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-087: The severity mapping is a model setting, explained and edited on the Work page. |
+| 2026-11-21 | Renumbered from DEC-087 to WRK-04 (commit 3038bbe).                                                 |
+| 2026-12-14 | Kept: the refresh use and the Jira table removed.                                                   |
+| 2026-12-15 | Out of scope: linked work is removed from 1.0.0 and moved to local/decisions.md.                    |
+
+## WRK-05 - Work across projects on the hub pages
+
+| Date       | Change                                                                           |
+| ---------- | -------------------------------------------------------------------------------- |
+| 2026-11-17 | Decided as DEC-088: Work across projects on the hub pages.                       |
+| 2026-11-21 | Renumbered from DEC-088 to WRK-05 (commit 3038bbe).                              |
+| 2026-12-14 | Kept: tool connections dropped from the response description.                    |
+| 2026-12-15 | Out of scope: linked work is removed from 1.0.0 and moved to local/decisions.md. |
+
+## COD-12 - Coupling metrics are computed from the model's lines
+
+| Date       | Change                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-14 | Added as a new entry: coupling metrics computed from the model's lines (Wave 7; `dp metrics` CSV kept, from PRO-20 P9); the metrics sentence of COD-06 moved here. |
+| 2026-12-15 | Changed: metrics get a Metrics page with formulas and examples, and a brownfield view from scan facts; LCOM only with a parser dependency.                         |
+
+## COD-13 - Large codebases are read in parts: rounds planned by dp, and stored digests
+
+| Date       | Change                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-14 | Added as a new entry: rounds (Wave 20), digests (Wave 22, from PRO-19 N13) and long prompts in numbered parts for chat apps. |
+| 2026-12-15 | Changed: each part of a long prompt is previewed; the turn mechanism is built in Wave 33.                                    |
+
+## MOD-16 - Adding an object needs only its structure; missing fields are warnings
+
+| Date       | Change                                                                                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | Added as a new entry (not built, Wave 8): adding an object needs only its structure; fields missing for its C4 level are warnings in `dp check` and checklist rules, never refusals, and "TBD" counts as present. |
+
+## CAN-12 - Every edit is saved at once
+
+| Date       | Change                                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | Added as a new entry (not built, Wave 27): every edit is saved to disk at once; Ctrl+S shows "Everything is saved; nothing to do" and stops the browser's Save dialog; commits are the Commit action of Wave 17. |
+
+## SEC-08 - A symbol shows who can see a thing
+
+| Date       | Change                                                                                                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | Added as a new entry (not built, Wave 19 with the hiding rules; the Permissions page of Wave 26 uses it too): one small symbol with three states, Anyone, Only some and Only you, shown beside things whose visibility a person might wonder about. |
+
+## Answered questions and where they went
+
+The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the entries PRO-15 to PRO-20, which no longer exist as entries. The table says where each answer is now.
+
+| Question                                                                                                                                                           | Where it is now                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q-K1, Q-K2, Q-K3 (checklist: viewers, assumptions, CI reach)                                                                                                       | REC-05 (the permission in SEC-04; decisions citing assumptions in REC-04); assumptions and the "wrong" state are not built (Wave 3)                                                                                       |
+| Q-C1, Q-C1b (no fixed token cap in chat; refuse only above the context window)                                                                                     | COD-09 (size shown before sending) and COD-08 (typed context window); not built                                                                                                                                           |
+| Q-C3 (flow-step chaining kept)                                                                                                                                     | deleted; the behaviour is in the code                                                                                                                                                                                     |
+| Q-T4 (saved test cases)                                                                                                                                            | private local notes; they stay after 1.0.0                                                                                                                                                                                |
+| Q-O3 (no next routing stage until a real diagram shows a problem)                                                                                                  | planned_features.md (line routing, stage 2) and "Later features" in waves/README.md                                                                                                                                       |
+| Q-B6 (one "needs a look" rule for the home list and the badge)                                                                                                     | CAN-10                                                                                                                                                                                                                    |
+| **D1** static export timing                                                                                                                                        | PRO-18 and [Wave 21](waves/wave-21-static-export.md)                                                                                                                                                                      |
+| **D2** accounts                                                                                                                                                    | PRO-01 and SEC-04 (local users file); hosted accounts: planned_features.md A6 (after 1.0.0)                                                                                                                               |
+| **D5** opening a local file                                                                                                                                        | SEC-03                                                                                                                                                                                                                    |
+| **D7** release process                                                                                                                                             | [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release)                                                                                                                                                                       |
+| **D9** shared working tree                                                                                                                                         | [CONTRIBUTING.md](CONTRIBUTING.md#more-than-one-session-in-one-checkout)                                                                                                                                                  |
+| **D15** "needs a look" alignment                                                                                                                                   | CAN-10 (the home list alignment is not built)                                                                                                                                                                             |
+| **D4** the scope of 1.0.0, item by item                                                                                                                            | The PRO-20 row of this file lists where each item went; the short form is "The line, item by item" in [product-vision.md](product-vision.md); the one new piece of work is planned_features.md A8                         |
+| **D6** credentials in plain text without a key (answered: encrypted)                                                                                               | SEC-07; planned as planned_features.md A7                                                                                                                                                                                 |
+| **D16** release for the static export, **D17** what it includes by default, **D18** single-file shape, **D19** hub export                                          | PRO-18 (defaults, folder and single file from one second build target, one project per export); the hub export as one site is in planned_features.md; detail in [Wave 21](waves/wave-21-static-export.md)                 |
+| **N1** skip folders, **N3** layered folders, **N6** readiness report                                                                                               | COD-02 (Wave 15)                                                                                                                                                                                                          |
+| **N2** entry points, **N4** manifests, **N5** extension list                                                                                                       | COD-06 (Wave 5)                                                                                                                                                                                                           |
+| **N7** who owns the level rules                                                                                                                                    | [import-design.md](import-design.md)                                                                                                                                                                                      |
+| **N8** pinned key code that stops matching                                                                                                                         | [Wave 6](waves/wave-06-findings.md)                                                                                                                                                                                       |
+| **N9** Wave 14, **N10** the 0.8.0 split                                                                                                                            | history; release groups are in waves/README.md                                                                                                                                                                            |
+| **N11** "needs an LLM" labels                                                                                                                                      | COD-10 (Wave 15)                                                                                                                                                                                                          |
+| **N12**, **N15** context limits and where the window comes from                                                                                                    | COD-08                                                                                                                                                                                                                    |
+| **N13** digests                                                                                                                                                    | COD-13 ([Wave 22](waves/wave-22-digests.md))                                                                                                                                                                              |
+| **N14** the assumption work                                                                                                                                        | REC-05 and REC-04 (Wave 3)                                                                                                                                                                                                |
+| Q-A1: how to open the demo in Structurizr's tools                                                                                                                  | [manual-test-plan.md](manual-test-plan.md#30-structurizr-check-the-steps-behind-mt-draft-167), section 30                                                                                                                 |
+| Unverified facts, what was never run or measured (U1 to U25, later U26 and U27)                                                                                    | [manual-test-plan.md](manual-test-plan.md#29-unverified-facts-what-was-never-run-or-measured), section 29, with a Result column; related gap rows in section 28                                                           |
+| The verdict on all 81 questions of the stage reviews                                                                                                               | The deleted `reviews.md`, last section "Where every question went" (`git show 24bbca1:docs/reviews.md`); the stage limits it listed are section 31 of the [manual test plan](manual-test-plan.md#31-known-limits-by-area) |
+| **D3** (the 0.6.0 release change), **D8** (where `.gitlab-ci.yml` lives), **D10** (a permission in `.claude/settings.json`), **D11** (the code map in `CLAUDE.md`) | Chores, now in the wave files. D3 has its steps in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release)                                                                                                                    |
+| **D12** (`docs/determinism.md` does not exist yet), **D13** (Prettier is enforced), **D14** (the demo web app page)                                                | Closed: stated in [waves/README.md](waves/README.md), in the STK-05 and RUN-08 rows of this file                                                                                                                          |
+
+## Old DEC numbers
+
+| DEC number | Topic number | Title in the DEC-numbered version                                                                                                |
+| ---------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| DEC-001    | PRO-01       | Licence, user model and LLM default                                                                                              |
+| DEC-002    | PRO-02       | Scope of ambition (from the first design round)                                                                                  |
+| DEC-003    | PRO-06       | Design decisions state their trade-offs                                                                                          |
+| DEC-004    | PRO-03       | Build for our own system first                                                                                                   |
+| DEC-005    | PRO-04       | Rethink from scratch toward a usable proof of concept                                                                            |
+| DEC-006    | STK-01       | Local web app started by one command                                                                                             |
+| DEC-007    | STK-04       | Native model file is a Structurizr workspace plus a sidecar                                                                      |
+| DEC-008    | MOD-11       | Engineer is the default lens                                                                                                     |
+| DEC-009    | PRO-07       | Reuse the existing GitHub repository                                                                                             |
+| DEC-010    | MOD-08       | Diagram content is computed from the model                                                                                       |
+| DEC-011    | MOD-12       | Active lens is remembered per browser                                                                                            |
+| DEC-012    | STK-02       | All-TypeScript stack                                                                                                             |
+| DEC-013    | MOD-14       | Dark theme only, with overlays for characteristics and cost                                                                      |
+| DEC-014    | STK-03       | Built UI is committed                                                                                                            |
+| DEC-015    | PRO-08       | Docs for this repository                                                                                                         |
+| DEC-016    | DRF-01       | Drafts are folders with a base copy; applying is a three-way merge                                                               |
+| DEC-017    | DRF-04       | The model version is chosen per request                                                                                          |
+| DEC-018    | DRF-05       | Git versions are read with the git command line                                                                                  |
+| DEC-019    | MOD-06       | Deployment diagrams come next, on the native Structurizr deployment model                                                        |
+| DEC-020    | PRO-12       | MCP server moves to a "Future stage"                                                                                             |
+| DEC-021    | MOD-01       | Groups are model objects                                                                                                         |
+| DEC-022    | MOD-07       | Deployment first cut                                                                                                             |
+| DEC-023    | MOD-02       | Shared resources are modelled as their own container or system                                                                   |
+| DEC-024    | PRO-13       | Sharing: read-only serve now, static export after the deployment stage                                                           |
+| DEC-025    | MOD-03       | Groups can nest                                                                                                                  |
+| DEC-026    | COD-01       | Stage B (codebase to model) moves to the Future stage [superseded by 051]                                                        |
+| DEC-027    | MOD-04       | One group per element; tags for other dimensions                                                                                 |
+| DEC-028    | PRO-14       | Stage order after Deployment                                                                                                     |
+| DEC-029    | PRO-09       | Research on other tools is allowed; naming them is not                                                                           |
+| DEC-030    | SEC-01       | Request protection for the local server                                                                                          |
+| DEC-031    | SEC-02       | Hidden paths are off limits                                                                                                      |
+| DEC-032    | DRF-02       | Apply writes code first, then the model, with rollback                                                                           |
+| DEC-033    | CAN-01       | In-app dialogs replace browser prompt and confirm                                                                                |
+| DEC-034    | STK-05       | ESLint enforced, Prettier configured but not enforced                                                                            |
+| DEC-035    | CAN-02       | Add-and-connect, readable IDs, several boxes, one lens per project                                                               |
+| DEC-036    | HUB-01       | A new project starts empty; the sample model is opt-in                                                                           |
+| DEC-037    | MOD-05       | Elements can change parent; drafts treat a move as a change to the element                                                       |
+| DEC-038    | MOD-13       | Architect and Overview built-in lenses; default lens depends on the model                                                        |
+| DEC-039    | CAN-09       | The UI applies only the newest response and rechecks the model on window focus                                                   |
+| DEC-040    | DRF-03       | Drafts record an author and show how far main has moved                                                                          |
+| DEC-041    | SEC-04       | Optional sign-in with three roles; edit rights enforced on the server                                                            |
+| DEC-042    | CAN-05       | Layout is built from rows that wrap, with measured insets; the canvas keeps a minimum width                                      |
+| DEC-043    | RUN-01       | Sample data on relationships and connector stages                                                                                |
+| DEC-044    | RUN-04       | Live UI inspector: the running app framed through a local proxy, calls matched to endpoints on relationships [superseded by 074] |
+| DEC-045    | RUN-02       | Observed data stays masked, including personal financial data                                                                    |
+| DEC-046    | RUN-03       | Trace files are read from a folder and laid over the model                                                                       |
+| DEC-047    | COD-04       | Backtracking from a step: data, code, functions and history                                                                      |
+| DEC-048    | RUN-08       | The demo gets a made-up git history and a running web app [half superseded by 074, 077]                                          |
+| DEC-049    | REC-01       | Comments, ideas and questions live in their own file, open to every role                                                         |
+| DEC-050    | REC-04       | Decision records: one Markdown file per decision, part of the model                                                              |
+| DEC-051    | COD-02       | Stage B import: BMO, a purpose-built import file, one C4 level at a time, no inferred labels                                     |
+| DEC-052    | CAN-06       | Lines use right angles, go around boxes and spread out on each side of a box                                                     |
+| DEC-053    | HUB-03       | A home page above the diagrams                                                                                                   |
+| DEC-054    | HUB-04       | A hub serves several projects: `dp serve --hub DIR`                                                                              |
+| DEC-055    | HUB-06       | Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it                 |
+| DEC-056    | SEC-06       | Integration credentials: kept by the server, outside git, write-only, optionally encrypted                                       |
+| DEC-057    | HUB-07       | In a hub, roles are per project, and catalog copies follow the catalog automatically                                             |
+| DEC-058    | DRF-06       | History: what each commit changed in the models (git read-only)                                                                  |
+| DEC-059    | WRK-01       | First use of the credentials: linked work status from GitHub                                                                     |
+| DEC-060    | SEC-05       | "No access" to a hub project                                                                                                     |
+| DEC-061    | CAN-07       | Default line shape per diagram, lanes, and Make room / Spread out                                                                |
+| DEC-062    | STK-06       | Files are grouped by area with plain names                                                                                       |
+| DEC-063    | PRO-15       | Answers to the open review questions (release 0.4.0)                                                                             |
+| DEC-064    | COD-03       | What an import file cannot vouch for itself, and what the import and BMO code will not read or keep                              |
+| DEC-065    | COD-08       | BMO: where it runs, who may run it, and how an import draft is applied                                                           |
+| DEC-066    | STK-07       | Repository layout: a short root, one demo folder, one tests folder, readable names                                               |
+| DEC-067    | CAN-03       | A change by hand moves only what it touches                                                                                      |
+| DEC-068    | MOD-09       | A diagram's cost is the cost of what it is about                                                                                 |
+| DEC-069    | COD-05       | The code level shows where a connection enters and leaves the code                                                               |
+| DEC-070    | REC-02       | Notes placed on a diagram                                                                                                        |
+| DEC-071    | CAN-08       | Lines can be shaped by hand, and near-straight lines are straight                                                                |
+| DEC-072    | CAN-04       | Changing several objects at once is one edit                                                                                     |
+| DEC-073    | COD-09       | BMO chat: questions about named objects, every message previewed                                                                 |
+| DEC-074    | RUN-05       | The live UI inspector and the demo web app are removed                                                                           |
+| DEC-075    | RUN-06       | System Testing mode: pause and change live calls on the diagram                                                                  |
+| DEC-076    | RUN-07       | Where something runs: `dp.run.url`                                                                                               |
+| DEC-077    | RUN-09       | The demo gets a small runnable system                                                                                            |
+| DEC-078    | MOD-10       | Only a missing diagram opens the landscape                                                                                       |
+| DEC-079    | CAN-10       | "Needs a look" is one rule, and a proposed decision is part of it                                                                |
+| DEC-080    | CAN-11       | A bell with what waits now and what was shown earlier                                                                            |
+| DEC-081    | HUB-02       | New project asks before it uses a model that is already in the folder                                                            |
+| DEC-082    | HUB-05       | A new hub starts with the demo project                                                                                           |
+| DEC-083    | MOD-15       | A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box                            |
+| DEC-084    | REC-05       | A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions                                        |
+| DEC-085    | WRK-02       | Linked work from GitHub, GitLab, SonarQube and Jira, pushed from CI, pinned anywhere                                             |
+| DEC-086    | WRK-03       | A Work page for every pinned item                                                                                                |
+| DEC-087    | WRK-04       | The severity mapping is a model setting, explained and edited on the Work page                                                   |
+| DEC-088    | WRK-05       | Work across projects on the hub pages                                                                                            |
+| DEC-089    | PRO-10       | CI runs on GitLab, on Linux                                                                                                      |
+| DEC-090    | PRO-05       | Version 1.0.0 is software architecture only, with twelve features; releases stay inside 0.5.x                                    |
+| DEC-091    | DRF-07       | dp may commit the architecture folder, on request or when a draft is applied [planned, not built]                                |
+| DEC-092    | REC-03       | Sticky notes are model data, and BMO always reads notes and comments [planned, not built]                                        |
+| DEC-093    | COD-10       | BMO works without an LLM [planned, not built]                                                                                    |
+| DEC-094    | COD-11       | BMO can reach everything the UI shows [planned, not built]                                                                       |
+| DEC-095    | SEC-03       | A referenced local file opens in the system's default app, with limits [planned, not built]                                      |
+| DEC-096    | COD-06       | dp finds code by search, pins key code, and reads imports and definitions with one generic regex reader [planned, not built]     |
+| DEC-097    | COD-07       | Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]                              |
+| DEC-098    | PRO-11       | Releases follow SemVer as 0.X.Y, and the changelog lists only what is built and tested                                           |
+| DEC-099    | PRO-16       | Answers to the open questions of 2026-11-20 (Part 1 of open-questions.md)                                                        |
+| DEC-100    | PRO-17       | Answers to the open questions of 2026-11-20, part 2 (D1, D2, D5, D7, D9, D15)                                                    |
+| DEC-101    | SEC-07       | Credentials are always encrypted at rest                                                                                         |
+| DEC-102    | PRO-18       | The static export: release, defaults, shapes and hubs (D16 to D19)                                                               |
+| DEC-103    | PRO-19       | Code import and BMO choices, and the 0.8.0 split (N1 to N15)                                                                     |
+| DEC-104    | PRO-20       | The scope of 1.0.0, item by item (D4, the scope review)                                                                          |
+| DEC-105    | PRO-21       | A finished wave is replaced by its review file                                                                                   |
+| DEC-106    | PRO-22       | The first release group is split, and Waves 23 to 27 are added from the planned features                                         |
+| DEC-107    | PRO-23       | The second look at the waves: a real-run gate, the context window rule, Waves 28 and 29, moves and the deleted parked waves      |

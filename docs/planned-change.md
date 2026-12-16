@@ -5,13 +5,13 @@ land model and code together. Everything here runs locally; git is the only coll
 
 ## The pieces
 
-| Piece | What it is | Where |
-|---|---|---|
-| **Draft** | A copy of the model you edit without touching the main model. Holds the planned model and, optionally, planned code edits. | `architecture/drafts/<id>/` (`workspace.json`, `designperspectives.json`, `decisions/`, `base/`, `draft.json`, `code.json` + `code/`) |
-| **Changes overlay** | Colours what a draft (or a git version) adds, changes and removes, down to code files and imports. | Dock → Changes; the strip above the canvas |
-| **Coding plan** | The work the draft implies, per system and container, with an automatic progress check where the code can show it. | Strip → Coding plan…; `dp plan <draft>` |
-| **Apply** | Merges the draft into the main model (and, if you want, writes its planned code edits). Undo restores the model only. | Strip → Apply… |
-| **`dp diff`** | What changed in the model and in mapped code since a git ref, as Markdown for a pull request. | CLI / CI |
+| Piece               | What it is                                                                                                                 | Where                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Draft**           | A copy of the model you edit without touching the main model. Holds the planned model and, optionally, planned code edits. | `architecture/drafts/<id>/` (`workspace.json`, `designperspectives.json`, `decisions/`, `base/`, `draft.json`, `code.json` + `code/`) |
+| **Changes overlay** | Colours what a draft (or a git version) adds, changes and removes, down to code files and imports.                         | Dock → Changes; the strip above the canvas                                                                                            |
+| **Coding plan**     | The work the draft implies, per system and container, with an automatic progress check where the code can show it.         | Strip → Coding plan…; `dp plan <draft>`                                                                                               |
+| **Apply**           | Merges the draft into the main model (and, if you want, writes its planned code edits). Undo restores the model only.      | Strip → Apply…                                                                                                                        |
+| **`dp diff`**       | What changed in the model and in mapped code since a git ref, as Markdown for a pull request.                              | CLI / CI                                                                                                                              |
 
 ## The workflow
 
@@ -52,13 +52,13 @@ land model and code together. Everything here runs locally; git is the only coll
 
 What is checked automatically:
 
-| Step | Done when |
-|---|---|
-| Build a mapped object | its code paths exist (a folder needs at least one source file) |
-| Remove a mapped object | its code paths are gone |
-| Connect A → B (both mapped) | some file of A imports some file of B (Python and JS/TS relative imports) |
-| Disconnect A → B | no such import is left |
-| Planned code edit | the file exists / was changed / is gone (matching the planned content is reported, not required) |
+| Step                        | Done when                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Build a mapped object       | its code paths exist (a folder needs at least one source file)                                   |
+| Remove a mapped object      | its code paths are gone                                                                          |
+| Connect A → B (both mapped) | some file of A imports some file of B (Python and JS/TS relative imports)                        |
+| Disconnect A → B            | no such import is left                                                                           |
+| Planned code edit           | the file exists / was changed / is gone (matching the planned content is reported, not required) |
 
 Technology changes, protocols, flows and unmapped objects are listed **to check by hand**. Model-only
 changes (descriptions, tags, cost, ratings, owners) need no code work and are listed separately.
@@ -115,8 +115,7 @@ Work planned to lift these limits is in the former backlog (B3 (now in the wave 
 Facts about what dp does today, not only about drafts. They are not tasks; some are covered by items in [planned_features.md](planned_features.md).
 
 - Line routing is drawn by the app. Structurizr ignores the sidecar `layouts`, and connector stages are not model elements, so they do not appear in Structurizr views [Review, stage-a2].
-- Reading a private linked-work item needs a stored credential, and a tool outside the built-in connections needs an entry in `.dp/integrations.json`. Without a GitHub credential only public repositories are read (WRK-01, WRK-02).
+- Reading a private linked-work item needs a stored credential, and a tool outside the built-in connections needs an entry in `.dp/integrations.json`. Without a GitHub credential only public repositories are read (WRK-02).
 - Import scanning reads Python and JS/TS relative imports only today; Wave 5 part C replaces that with one generic reader [Review, stage-a2].
-- The CLI's browser opening and paths were written for Windows and not run there [Review, rewrite-ts]. The packed tarball install was run for 0.4.0; the GitHub URL install, Windows and Structurizr's own tools were not (the owner's steps).
-- Shared libraries and services are modelled as their own container or system (MOD-02); an element has one parent. The built UI (`static/`) is committed (PRO-15).
-
+- dp supports macOS and Linux only. The packed tarball install was run for 0.4.0; the GitHub URL install and Structurizr's own tools were not (the owner's steps).
+- Shared libraries and services are modelled as their own container or system (MOD-02); an element has one parent. The built UI (`static/`) is committed.

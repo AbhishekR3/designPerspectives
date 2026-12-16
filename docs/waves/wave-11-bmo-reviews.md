@@ -1,24 +1,25 @@
 # Wave 11: BMO reviews
 
-| | |
-|---|---|
-| **Status** | Owner answers applied (2026-11-19), with changes from the vision and from parking risk storming (the former Wave 10). Ready to run after Wave 9 |
-| **Branch** | `feat/w11-bmo-reviews`, from `main` after Wave 9 is merged |
-| **Size** | M |
-| **Release** | 0.11.0 (with Waves 9, 17, 18, 19) |
-| **Depends on** | Wave 1 (templates, packs, citations, labels), Wave 3 (reference library), Wave 8 (deterministic findings), Wave 9 (characteristics table). The risk work (the former Wave 10, ideas list I2.3) is parked, so the risk parts below are left out until it returns |
-| **Owner items** | 22, the BMO part of 7, and "ADR broken or violated" from the vision (feature L) ([README.md](README.md#where-each-item-went)) |
+|                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**      | Owner answers applied. BMO's reviews are added to the Review page that [Wave 31](wave-31-design-review.md) builds for review by hand. Ready to run after Wave 9                                                                                                                                                                                                                                                                                      |
+| **Branch**      | `feat/w11-bmo-reviews`, from `main` after Wave 9 is merged                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Size**        | M                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Release**     | 0.12.0 (with Waves 9, 18, 17, 19)                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Depends on**  | Wave 1 (templates, packs, citations, labels), Wave 3 (reference library), Wave 8 (deterministic findings), Wave 9 (characteristics table), [Wave 31](wave-31-design-review.md) (the Review page and its "Design review" starter list), [Wave 33](wave-33-bmo-in-pieces.md) (turns for larger scopes) and [Wave 30](wave-30-bmo-evaluation.md) (evaluation cases). Risk storming is a planned feature with no release, so the risk parts are left out |
+| **Owner items** | 22, the BMO part of 7, and "ADR broken or violated" from the vision (feature L) ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                                        |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
 
 ## Goal
 
-BMO reviews the design and the code in three ways:
+BMO reviews the design and the code in three ways, on the same Review page where a person reviews by hand (Wave 31):
+
 - it checks them against the anti-patterns you choose;
-- it checks them against the decisions (ADRs) the architects accepted, to find a decision that is broken or violated;
+- it checks the model and the code against the accepted decisions (ADRs), to find a decision that is broken or violated;
 - it proposes characteristic ratings.
 
-(A fourth way, suggesting risks, waits for the parked risk work (ideas list I2.3).)
+(A fourth way, suggesting risks, waits for risk storming, a planned feature.)
 
 Every result is cited, labelled and shown next to what dp found by itself. Nothing is written until you press an action.
 
@@ -26,27 +27,31 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
 
 > - What about having a button that would send a prompt to the BMO agent that will test the codebase/system design against the list of anti-patterns chosen
 > - Have a architectural characteristics star rating table that can either be generated by LLM or human inputs. (the LLM part)
-> - Think through risk analysis for architecture such as risk storming (the BMO part) *(parked, answer A7)*
-> - Vision, feature L [2026-11-19]: "ADR being broken/violated"
+> - Think through risk analysis for architecture such as risk storming (the BMO part) _(planned feature, not built)_
+> - Vision, feature L: "ADR being broken/violated"
+> - "System Design review: LLM or manual method needs to be supported" (the manual half is Wave 31)
 
 ## What exists today [Fact]
 
 **From earlier waves**
+
 - Wave 1: a fixed template registry, context packs with a manifest, the citation contract, the verifier, and labels.
 - Wave 3: library entries with "Signs to look for" and a `check` flag (pre-selected for review).
 - Wave 8: deterministic detectors and Findings.
 - Wave 9: needed and current ratings.
 - Wave 3: the Compliance section of a decision, which can name a rule.
-- The parked risk work (ideas list I2.3): `dp.risks` does not exist yet.
+- Wave 31: the Review page, review by hand, and the "Design review" starter checklist. "Live" means the current model and code on main.
+- Risk storming (a planned feature): `dp.risks` does not exist.
 
 **BMO's existing machinery**
+
 - Runs: preview, hash confirmation and the run log (`src/assistant/runTask.ts:501-506`, `:605-606`; `providerBackend.ts:635-689`).
-- What each task does to the project: `EFFECT` (`runTask.ts:152-161`). Allowed roles: `allowedRoles` (COD-08).
-- A run over the size limit is refused, and there is no multi-pass (`src/assistant/settings.ts:100-103`, COD-08).
+- What each task does to the project: `EFFECT` (`runTask.ts:152-161`). Running a task needs the `bmo.run` permission in the project (this replaces BMO's own role list).
+- Larger scopes are split into numbered turns by [Wave 33](wave-33-bmo-in-pieces.md); a single piece that cannot be split is refused.
 - The fake backend serves tests (`src/assistant/fakeBackend.ts`).
 - Text a person or the repository wrote must stay inside data blocks (`tests/unit/bmo-core.test.ts:89`).
 
-## Design [Proposal; rewritten after the owner answers]
+## Design
 
 1. **Task `antipattern-review`** (★Q11.1).
    - **Selectors:**
@@ -63,57 +68,62 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
      - a verdict: present, possible, not found, or can't tell;
      - statements with cites, checked by the Wave 1 verifier;
      - a suggested remedy.
-   - **UI.**
-     - A "Check against anti-patterns" button, on the Rules page and in the diagram's right-click menu.
+   - **UI (on Wave 31's Review page).**
+     - A "Check against anti-patterns" button on the Review page, the Rules page and in the diagram's right-click menu. It uses the same sheet as the review by hand: the person picks library entries and accepted decisions, and each row has a verdict (present, possible, not found, can't tell) and a note. dp's own findings sit beside it exactly as in the review by hand.
      - An entry picker.
      - A results sheet showing dp's own findings beside BMO's verdicts, with disagreements pointed out ("dp found a cycle; BMO says not found").
+   - **Scope.** One turn needs a scope. A whole-project review is a planned series of scoped turns built on Wave 33, not a single run.
 2. **Actions on a result** (★Q11.2). Each result offers:
-   - add as a checklist item;
-   - add as linked work (WRK-02);
-   - add as a comment (REC-01).
+   - add as a checklist item (needs `checklist`);
+   - add as a comment (needs `comment`; a note when Wave 2 is in).
 
    Nothing is written until an action is pressed.
+
 3. **Task `propose-ratings`** (Q11.3).
    - Takes a scope.
    - For each characteristic it proposes current and needed stars, with a cited reason.
-   - Each row is accepted on its own, into `dp.characteristics`. Engineers accept into a draft.
+   - Proposed values are in steps of 0.25, like all ratings.
+   - Each row is accepted on its own, into `dp.characteristics`: accepting needs `edit` on main, or `draft.edit` into a draft.
 4. **Task `check-decisions`** (questions C7, option 3).
    - **Selectors:** `decisions` (accepted decisions; all in scope by default) and `scope`, required, as in task 1.
    - **Computed signal first.** A decision whose Compliance section names a rule shows "possibly violated" when that rule has a Finding on one of the decision's targets. This is computed, with no BMO.
-   - **BMO's part.** Per decision: a verdict (holds, possibly violated, can't tell), with cited statements from the decision text, the model, the code excerpts and the decision's own alternatives and triggers. A decision without a Compliance rule is checked by BMO only, and labelled proposed.
+   - **BMO's part, on the model and the code only.** Per decision: a verdict (holds, possibly violated, can't tell), with cited statements from the decision text, the model, the code excerpts and the decision's own alternatives and triggers. Observed runtime calls are a later extension. A decision without a Compliance rule is checked by BMO only, and labelled proposed.
    - **UI.** A button on the Decisions page and in a decision's panel; the sheet shows dp's computed signal beside BMO's verdict and points out disagreements.
-   - **Actions.** As in task 2: add as a checklist item, linked work or a comment. A proposed status change on the decision ("superseded?") is shown, never applied.
-5. **Task `suggest-risks`: not built.** It returns with the parked risk work.
-6. **Labels.** Every result reads "proposed by BMO" until accepted. The run log records the template id, version and settings.
+   - **Actions.** As in task 2: add as a checklist item or a comment. A proposed status change on the decision ("superseded?") is shown, never applied.
+5. **Task `suggest-risks`: not built.** It returns with risk storming (planned).
+6. **Evaluation.** Each new task gets cases in the BMO evaluation set ([Wave 30](wave-30-bmo-evaluation.md)).
+7. **Labels.** Every result reads "proposed by BMO" until accepted. The run log records the template id, version and settings.
 
 ## Determinism
 
-| Output | Class |
-|---|---|
+| Output                                    | Class                     |
+| ----------------------------------------- | ------------------------- |
 | BMO's verdicts, proposals and suggestions | proposed, labelled, cited |
-| dp's own findings shown beside them | computed or heuristic |
+| dp's own findings shown beside them       | computed or heuristic     |
 
 ## Owner answers
 
-Applied 2026-11-19: Part B was left blank, so each Q uses its recommendation ([the questions section below](#questions-options-and-answers-moved-from-questionsmd)).
+Part B was left blank, so each Q uses its recommendation ([the questions section below](#questions-options-and-answers)).
 
 - **Q11.1:** you pick library entries (those marked "check by default" pre-selected) and a required scope; each entry gets present, possible, not found or can't tell, with cited evidence; dp's own findings are shown beside it.
-- **Q11.2:** results show in a sheet; nothing is written unless an action is pressed. "Add as a risk" is dropped while the risk work is parked.
-- **Q11.3:** proposed ratings are accepted row by row and labelled "proposed by BMO" until then. Suggested risks wait for the parked risk work.
-- **2026-11-20 (best thinking):** Q11.1 to Q11.3 hold as recommended. The pack no longer carries drift (parked) and carries the scope's key code and Wave 7's model coupling instead. The code a review sees is excerpts chosen by the existing rules (and Wave 14's word index when it exists), the same for every language.
-- **Vision (feature L):** the `check-decisions` task is new. Confirmed by the owner on 2026-11-19 (questions C7: yes, computed signal plus BMO).
+- **Q11.2:** results show in a sheet; nothing is written unless an action is pressed. "Add as a risk" and "add as linked work" are not offered (risk storming is planned; linked work is not part of 1.0.0).
+- **Q11.3:** proposed ratings are accepted row by row and labelled "proposed by BMO" until then. Suggested risks wait for risk storming.
+- **Review page and "live":** BMO's reviews share Wave 31's page; "live" is the current model and code, not runtime.
+- Q11.1 to Q11.3 hold as recommended. The pack carries the scope's key code and Wave 7's model coupling. The code a review sees is excerpts chosen by the existing rules (and Wave 14's word index when it exists), the same for every language.
+- **Vision (feature L):** the `check-decisions` task is new. Confirmed (C7: yes, computed signal plus BMO), on model and code.
 
-## Questions, options and answers (moved from questions.md)
+## Questions, options and answers
 
-*Moved from the deleted `questions.md` on 2026-11-20, with the owner's words as written. In the quotes, `future_tasks.md` and `backlog.md` mean the old backlog, now [planned_features.md](../planned_features.md) and the owner's private ideas list; `docs/waves/v1-scope-review.md` was decided in PRO-20.*
+_The owner's words as written. Every question here is answered and applied. When the wave closes, this section is copied into the wave's review file._
 
 ### ★Q11.1 The anti-pattern review needs a scope
 
 **Analysis** [Fact]
-- A run over the size limit is refused.
-- There is no multi-pass yet (COD-08).
+
+- A run over the size limit is refused until Wave 33 splits runs into turns.
 
 **Proposed**
+
 - **You pick entries from the library.** Entries marked "check by default" are pre-selected.
 - **You pick a scope:** a diagram, a selection, a container or a draft.
 - **The run uses Wave 1's fixed template and citations.**
@@ -124,19 +134,19 @@ Applied 2026-11-19: Part B was left blank, so each Q uses its recommendation ([t
 
 **Owner's thinking:** Go with what you think is best.
 
-**Applied [2026-11-20].** As recommended. The pack now holds the scope's key code and Wave 7's coupling instead of drift.
+**Applied.** As recommended. The pack holds the scope's key code and Wave 7's coupling. A whole-project review is a series of scoped turns (Wave 33).
 
 ### ★Q11.2 Where the results go
 
 **Recommended.** They show in a sheet. Nothing is written unless you press one of these actions:
-- add as a risk;
+
+- add as a risk (not offered: planned);
 - add as a checklist item;
-- add as linked work;
 - add as a comment.
 
 **Owner's thinking:** Go with what you think is best.
 
-**Applied [2026-11-20].** As recommended, without 'add as a risk' (the risk work is parked).
+**Applied.** As recommended, without 'add as a risk' (risk storming is planned) and without linked work (not in 1.0.0).
 
 ### Q11.3 Proposed ratings and suggested risks
 
@@ -144,49 +154,51 @@ Applied 2026-11-19: Part B was left blank, so each Q uses its recommendation ([t
 
 **Owner's thinking:** Go with what you think is best.
 
-**Applied [2026-11-20].** As recommended: ratings accepted row by row, labelled 'proposed by BMO' until then. Suggested risks wait for the parked risk work.
+**Applied.** As recommended: ratings accepted row by row (in 0.25 steps), labelled 'proposed by BMO' until then. Suggested risks wait for risk storming.
 
 ### ★C7. How does BMO tell that a decision is "broken or violated"?
 
 **Analysis** [Fact]
+
 - A decision links to elements and relationships it is about, with a status, alternatives and triggers (REC-04). `decisionsAbout` finds the decisions for an object (`src/core/decisions.ts`).
 - Nothing today compares a decision with the model or the code.
 - Wave 3 adds an optional Compliance section that can name a rule (Q3.6). Wave 8 adds rules that produce Findings.
 
 **Options**
+
 1. **Computed only.** A decision whose Compliance names a rule shows "possibly violated" when that rule has a finding on one of its targets. No BMO.
 2. **BMO only.** BMO reads the accepted decisions in a scope and the model and code, and gives a verdict per decision with citations (present, possible, not found, can't tell), like the anti-pattern review.
 3. **Both,** with disagreements pointed out, as Wave 11 already does for anti-patterns.
 
-**Recommended.** Option 3. It is now a task in [Wave 11](wave-11-bmo-reviews.md) (`check-decisions`). A decision with no Compliance rule is checked by BMO only, and labelled as proposed.
+**Recommended.** Option 3. It is a task in this wave (`check-decisions`). A decision with no Compliance rule is checked by BMO only, and labelled as proposed.
 
 **Owner's thinking:** Yes.
 
-**Applied [2026-11-19].** Option 3: a computed "possibly violated" signal plus BMO's check, disagreements shown. It is the `check-decisions` task in [Wave 11](wave-11-bmo-reviews.md).
+**Applied.** Option 3: a computed "possibly violated" signal plus BMO's check, disagreements shown, on the model and the code. It is the `check-decisions` task.
 
 ## Stop and ask if
 
-- ★Q11.1 asks for whole-project reviews. These would need multi-pass, which isn't built (COD-08).
+- ★Q11.1 asks for whole-project reviews in one run. They are a series of scoped turns (Wave 33).
 - ★Q11.2 asks for results to be saved automatically.
 
 ## Steps and agents
 
-| # | Step | Agent · model | Files | Done when |
-|---|---|---|---|---|
-| 1 | Re-anchor | Explore · Haiku | The files above | Anchors confirmed |
-| 2 | Three tasks (`antipattern-review`, `check-decisions`, `propose-ratings`): templates, packs, answer schemas | general-purpose · Sonnet | `src/assistant/prompts.ts` (registry), `tasks.ts`, `runTask.ts`, `contextPack.ts` | Prompts are byte-stable; scope is required; entries stay in data blocks |
-| 3 | UI: button, entry picker, results sheet, actions | general-purpose · Sonnet | `ui/src/common/BmoReview.tsx` (new), `RulesPage.tsx`, `contextMenus.ts`, `CharacteristicsPage.tsx`, `DecisionsPage.tsx` | Actions write only when pressed; works by keyboard |
-| 4 | Tests with the fake backend (another agent) | general-purpose · Sonnet | `tests/unit/bmo-review*.test.ts`, `tests/browser/bmo-review.spec.ts` | Tests as listed below |
-| 5 | Security review of the new prompts | general-purpose · Opus | The new templates and context packs | No path for library or repository text into system text; links in answers navigate inside dp only |
-| 6 | Docs | general-purpose · Haiku | decisions.md, the review file (notes for the release entry, not the CHANGELOG), README (BMO), CLAUDE.md | All docs updated |
-| 7 | Review | main session | — | `/code-review` (high) findings fixed |
+| #   | Step                                                                                                       | Agent · model            | Files                                                                                                                                                                         | Done when                                                                                         |
+| --- | ---------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | Re-anchor                                                                                                  | Explore · Haiku          | The files above                                                                                                                                                               | Anchors confirmed                                                                                 |
+| 2   | Three tasks (`antipattern-review`, `check-decisions`, `propose-ratings`): templates, packs, answer schemas | general-purpose · Sonnet | `src/assistant/prompts.ts` (registry), `tasks.ts`, `runTask.ts`, `contextPack.ts`                                                                                             | Prompts are byte-stable; scope is required; entries stay in data blocks                           |
+| 3   | UI: button, entry picker, results sheet, actions, on Wave 31's Review page                                 | general-purpose · Sonnet | `ui/src/common/BmoReview.tsx` (new), the Review page (Wave 31), `RulesPage.tsx`, `contextMenus.ts`, `CharacteristicsPage.tsx`, `DecisionsPage.tsx`                            | Actions write only when pressed; works by keyboard                                                |
+| 4   | Tests with the fake backend (another agent)                                                                | general-purpose · Sonnet | `tests/unit/bmo-review*.test.ts`, `tests/browser/bmo-review.spec.ts`                                                                                                          | Tests as listed below                                                                             |
+| 5   | Security review of the new prompts                                                                         | general-purpose · Opus   | The new templates and context packs                                                                                                                                           | No path for library or repository text into system text; links in answers navigate inside dp only |
+| 6   | Docs                                                                                                       | general-purpose · Haiku  | decisions.md, the review file (notes for the release entry, not the CHANGELOG), README (BMO), CLAUDE.md, the demo tour (one BMO review with the fake backend's canned answer) | All docs updated                                                                                  |
+| 7   | Review                                                                                                     | main session             | —                                                                                                                                                                             | `/code-review` (high) findings fixed                                                              |
 
 ## Required in this wave
 
-- **Routes.** The BMO preview and run routes take the new task ids. Check that their `ROUTE_RULES` and `allowedRoles` cover them. Tasks that write only through actions need nothing new.
-- **Hub.** Hub-level BMO settings (COD-03).
+- **Routes.** The BMO preview and run routes take the new task ids and need `bmo.run`. Check that their `ROUTE_RULES` cover them. Tasks that write only through actions need nothing new.
+- **Hub.** Hub-level BMO settings need `bmo.settings` (COD-03). The pack leaves out anything hidden from the person by their role.
 - **Read-only mode.** Text results are shown, and actions are refused.
-- **Model data.** Accepted rows are ordinary edits of `dp.characteristics`, and of checklist and work items.
+- **Model data.** Accepted rows are ordinary edits of `dp.characteristics` and of checklist items and comments.
 - **Static export.** Not affected.
 
 ## Tests
@@ -194,8 +206,9 @@ Applied 2026-11-19: Part B was left blank, so each Q uses its recommendation ([t
 - **Prompts.** Built the same way twice. Refused without a scope.
 - **System text.** Library text never appears in it (extend the existing test).
 - **Answers.** The verifier marks canned answers correctly: one valid cite, one forged.
-- **Decisions review.** The computed signal fires only for a decision whose rule has a finding; a decision with no rule is BMO-only and labelled proposed; a disagreement is pointed out.
-- **Actions.** Each writes only when pressed. An engineer's accept goes into a draft.
+- **Decisions review.** The computed signal fires only for a decision whose rule has a finding; a decision with no rule is BMO-only and labelled proposed; a disagreement is pointed out; observed calls are not read.
+- **Review page.** The same sheet serves review by hand and BMO; dp's findings sit beside both.
+- **Actions.** Each writes only when pressed. A person with `draft.edit` accepts into a draft; one without `edit` cannot accept on main.
 - **Labels.** "proposed by BMO" is shown until a row is accepted.
 - **Browser.** Pick entries, run with the fake backend, see dp's findings beside BMO's, add one result as a checklist item; run `check-decisions` on the demo's decisions.
 
@@ -203,14 +216,16 @@ Applied 2026-11-19: Part B was left blank, so each Q uses its recommendation ([t
 
 - **New decision entry:** the three review tasks (anti-patterns, decisions, ratings), the required scope, actions only, and labels.
 - **README:** the BMO section.
+- **Demo:** the demo tour says where the review is.
 - **CLAUDE.md:** `BmoReview.tsx` and the new tasks.
 - **The review file** (not the CHANGELOG, which the release change writes): this wave's entries.
 - **`docs/determinism.md`:** rows for this wave.
 
 ## Out of scope
 
-- Multi-pass reviews of a whole project.
-- Suggesting risks (the parked risk work (ideas list I2.3)).
+- A whole-project review in one run (a series of turns, Wave 33).
+- Suggesting risks (risk storming, a planned feature).
+- Reading observed runtime calls to check decisions (later extension).
 - Saving review results on their own.
 - Retrieval over code (Wave 14).
 

@@ -9,7 +9,12 @@ playwright-report/
 
 # Your own files that never go in git: reference books, notes, scratch models
 /local/
+/CLAUDE.local.md
 
 # local `dp serve --demo` output in the repo root (the bundled demo lives in demo/)
 /architecture/
 /sample_code/
+
+# Owner working notes (not committed)
+/review_before_waves.md
+/temp_update_notes.md
