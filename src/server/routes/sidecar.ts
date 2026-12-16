@@ -252,6 +252,26 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     return ok(c);
   });
 
+  /** Set or clear the style of several objects as one edit (one undo step); any bad target or value refuses the whole request. */
+  app.post("/api/styles", async (c) => {
+    const b = await objBody(c);
+    const list = b.updates;
+    if (!Array.isArray(list) || list.length === 0 || list.length > 500) throw new HttpError(422, '"updates" must be a list of 1 to 500 changes: {target, patch}.');
+    const seen = new Set<string>();
+    const updates = list.map((u, i) => {
+      if (!isObj(u) || Object.keys(u).some((k) => k !== "target" && k !== "patch")) throw new HttpError(422, `updates[${i}] must be an object with only "target" and "patch".`);
+      if (typeof u.target !== "string" || u.target === "") throw new HttpError(422, `updates[${i}].target must be an ID.`);
+      if (u.patch !== null && !isObj(u.patch)) throw new HttpError(422, `updates[${i}].patch must be a style object or null.`);
+      if (seen.has(u.target)) throw new HttpError(422, `"${u.target}" is listed twice.`);
+      seen.add(u.target);
+      return { target: u.target, patch: u.patch as Obj | null };
+    });
+    edit((ws, sc) => {
+      for (const u of updates) ops.setStyle(ws, sc, u.target, u.patch);
+    });
+    return c.json({ ok: true, updated: updates.map((u) => u.target) });
+  });
+
   app.put("/api/styles/:target{.+}", async (c) => {
     const target = c.req.param("target");
     const b = await body(c);

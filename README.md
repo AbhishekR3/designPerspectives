@@ -324,6 +324,8 @@ connector and code diagrams).
   symbol, opens what is inside, duplicates or deletes it.
 - Several boxes: Shift+click or Ctrl/Cmd+click boxes, or Shift+drag over empty canvas, to select them.
   Move, nudge or delete them together, with one undo step. Ctrl/Cmd+click and Shift+click do the same.
+  The selection panel also sets their fill, border and text colours together (boxes with different
+  colours show "Mixed"), with a Reset, as one undo step.
 - Direct editing: resize boxes, connect from any side, drag line ends to any point on a box, bend lines,
   slide a line's label, colours, line style and width, text size, arrows, duplicate, undo/redo
   (Ctrl/Cmd+Z), copy/paste (Ctrl/Cmd+C/V/D), arrow-key nudge, Back/Forward between diagrams, drag the

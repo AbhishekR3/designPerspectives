@@ -3,7 +3,7 @@
  * and the rules can be tested: what value the selection shares, which chips are on all or only some, and which elements
  * need a patch for a change (an element that already has the value gets none, so one click is one small edit).
  */
-import type { ElementSummary } from "../../../src/shared/types.js";
+import type { ElementSummary, Style } from "../../../src/shared/types.js";
 
 export interface ElementPatch {
   id: string;
@@ -59,4 +59,34 @@ export function technologyEditable(els: Pick<ElementSummary, "kind" | "catalogId
 /** The symbol (box shape) exists for everything but people. */
 export function symbolEditable(els: Pick<ElementSummary, "kind">[]): boolean {
   return els.length > 0 && els.every((e) => e.kind !== "person");
+}
+
+export type StyleColourKey = "fill" | "stroke" | "text";
+
+/**
+ * The style update for each element when one colour changes (null clears that colour). The rest of each element's own style is kept;
+ * an element whose style would not change gets none, so one click is one small edit.
+ */
+export function colourUpdates(ids: string[], styles: Record<string, Style>, key: StyleColourKey, value: string | null): { target: string; patch: Style | null }[] {
+  const out: { target: string; patch: Style | null }[] = [];
+  for (const target of ids) {
+    const old = styles[target] ?? {};
+    if ((old[key] ?? null) === value) continue;
+    const next: Style = { ...old };
+    if (value === null) delete next[key];
+    else next[key] = value;
+    out.push({ target, patch: Object.keys(next).length ? next : null });
+  }
+  return out;
+}
+
+/** Updates that clear the fill, border and text colours of every element that has one (its other style fields stay). */
+export function resetColourUpdates(ids: string[], styles: Record<string, Style>): { target: string; patch: Style | null }[] {
+  const out: { target: string; patch: Style | null }[] = [];
+  for (const target of ids) {
+    const { fill: _f, stroke: _s, text: _t, ...rest } = styles[target] ?? {};
+    if (_f === undefined && _s === undefined && _t === undefined) continue;
+    out.push({ target, patch: Object.keys(rest).length ? rest : null });
+  }
+  return out;
 }

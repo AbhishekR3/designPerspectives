@@ -1,6 +1,6 @@
 /** Editing several selected elements at once: the shared value or "Mixed", partial chips, and which elements need a patch. */
 import { describe, expect, test } from "vitest";
-import { commonValue, fieldPatches, listChips, listPatches, symbolEditable, tagPatches, technologyEditable } from "../../ui/src/panels/multiEdit.js";
+import { colourUpdates, resetColourUpdates, commonValue, fieldPatches, listChips, listPatches, symbolEditable, tagPatches, technologyEditable } from "../../ui/src/panels/multiEdit.js";
 
 describe("multi-selection editing rules", () => {
   test("a field shows the shared value, or Mixed when the values differ", () => {
@@ -63,5 +63,26 @@ describe("multi-selection editing rules", () => {
     expect(technologyEditable([{ kind: "container", catalogId: "shared-db" }])).toBe(false);
     expect(symbolEditable([{ kind: "softwareSystem" }, { kind: "container" }])).toBe(true);
     expect(symbolEditable([{ kind: "softwareSystem" }, { kind: "person" }])).toBe(false);
+  });
+});
+
+describe("colours of several elements", () => {
+  const styles = { a: { fill: "#111111", fontSize: 18 }, b: { fill: "#222222" }, c: {} };
+  test("sets one colour, keeps other style fields, skips elements that already have it", () => {
+    expect(colourUpdates(["a", "b", "c"], styles, "fill", "#111111")).toEqual([
+      { target: "b", patch: { fill: "#111111" } },
+      { target: "c", patch: { fill: "#111111" } },
+    ]);
+    expect(colourUpdates(["a"], styles, "stroke", "#333333")).toEqual([{ target: "a", patch: { fill: "#111111", fontSize: 18, stroke: "#333333" } }]);
+  });
+  test("clears one colour, or all colours on reset, leaving other fields", () => {
+    expect(colourUpdates(["a", "b", "c"], styles, "fill", null)).toEqual([
+      { target: "a", patch: { fontSize: 18 } },
+      { target: "b", patch: null },
+    ]);
+    expect(resetColourUpdates(["a", "b", "c"], styles)).toEqual([
+      { target: "a", patch: { fontSize: 18 } },
+      { target: "b", patch: null },
+    ]);
   });
 });

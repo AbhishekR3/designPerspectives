@@ -439,6 +439,7 @@ describe("roles", () => {
       ["characteristics", (c) => c.put("/api/characteristics", [{ name: "Speed" }])],
       ["cost", (c) => c.put("/api/cost-settings", { currency: "EUR", bands: [{ name: "All", max: null, color: "#888888" }] })],
       ["style", (c) => c.put("/api/styles/atm", { color: "#123456" })],
+      ["styles", (c) => c.post("/api/styles", { updates: [{ target: "atm", patch: { fill: "#123456" } }] })],
       ["positions", (c) => c.put("/api/diagrams/landscape/positions", { positions: { atm: { x: 10, y: 20 } } })],
       ["auto positions", (c) => c.req("PUT", "/api/diagrams/landscape/positions", { positions: { atm: { x: 11, y: 21 } } }, { auto: "true" })],
       ["layout", (c) => c.req("PUT", "/api/diagrams/landscape/layout", { sizes: { atm: { w: 200, h: 120 } } }, { auto: "true" })],

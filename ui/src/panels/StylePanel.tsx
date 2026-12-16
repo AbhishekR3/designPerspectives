@@ -25,14 +25,19 @@ const SWATCHES = [
   "#111111",
 ];
 
-function ColorField({ label, value, onCommit, testId }: { label: string; value?: string; onCommit(v: string | null): void; testId: string }) {
+export function ColorField({ label, value, mixed, onCommit, testId }: { label: string; value?: string; mixed?: boolean; onCommit(v: string | null): void; testId: string }) {
   const [draft, setDraft] = useState(value ?? "#888888");
   useEffect(() => setDraft(value ?? "#888888"), [value]);
   return (
     <div className="field">
       <span>
         {label}
-        {value && (
+        {mixed && (
+          <em className="muted small" style={{ marginLeft: 8 }} data-testid={`${testId}-mixed`}>
+            Mixed
+          </em>
+        )}
+        {(value || mixed) && (
           <button className="link small" onClick={() => onCommit(null)} style={{ marginLeft: 8 }}>
             default
           </button>

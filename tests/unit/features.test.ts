@@ -141,6 +141,47 @@ describe("features", () => {
     expect((await ok(c.get("/api/state"))).styles).not.toHaveProperty("atm");
   });
 
+  test("POST /api/styles colours several objects as one edit, one undo, all or nothing", async () => {
+    const c = client();
+    const styles = async () => (await ok(c.get("/api/state"))).styles;
+    const before = await styles();
+    await ok(
+      c.post("/api/styles", {
+        updates: [
+          { target: "atm", patch: { fill: "#ff0000" } },
+          { target: "mainframe-banking-system", patch: { fill: "#00ff00", fontSize: 18 } },
+        ],
+      }),
+    );
+    expect((await styles()).atm).toEqual({ fill: "#ff0000" });
+    expect((await styles())["mainframe-banking-system"]).toEqual({ fill: "#00ff00", fontSize: 18 });
+    // null clears; one undo restores both boxes.
+    await ok(c.post("/api/styles", { updates: [{ target: "atm", patch: null }] }));
+    expect(await styles()).not.toHaveProperty("atm");
+    await ok(c.post("/api/undo"));
+    expect((await styles()).atm).toEqual({ fill: "#ff0000" });
+    await ok(c.post("/api/undo"));
+    expect(await styles()).toEqual(before);
+    // A bad target or a bad colour changes nothing and adds no undo step.
+    const undoBefore = (await ok(c.get("/api/state"))).canUndo;
+    const bad = [
+      [
+        { target: "atm", patch: { fill: "#ff0000" } },
+        { target: "nothing", patch: { fill: "#ffffff" } },
+      ],
+      [
+        { target: "atm", patch: { fill: "#ff0000" } },
+        { target: "mainframe-banking-system", patch: { fill: "red" } },
+      ],
+    ];
+    for (const updates of bad) {
+      expect((await c.post("/api/styles", { updates })).status).toBe(422);
+      expect(await styles()).toEqual(before);
+      expect((await ok(c.get("/api/state"))).canUndo).toBe(undoBefore);
+    }
+    expect((await c.post("/api/styles", { updates: [] })).status).toBe(422);
+  });
+
   test("styles on synthetic IDs with slashes", async () => {
     const c = client();
     await ok(c.put("/api/styles/file:sample_code/api/store.py", { fill: "#123456" }));

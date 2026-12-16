@@ -318,7 +318,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: editing a selection one box at a time is slow and leaves several undo steps.
 - Technical Notes:
   - `POST /api/elements/update` with `{updates: [{id, patch}]}`; an error on one element changes none. Technology on only some boxes is faded ("on 2 of 3") and a click adds it to all. The element panel's Incoming and Outgoing lists can be edited the same way.
-  - Colours go through `POST /api/styles` with `{updates: [{target, patch}]}`, all or nothing, one undo step; boxes with different colours show "mixed". Not built (before the waves): today styles are set one object at a time (`PUT /api/styles/:target`).
+  - Colours go through `POST /api/styles` with `{updates: [{target, patch}]}`, all or nothing, one undo step; boxes with different colours show "mixed".
 - Non-Technical Notes:
   - A mixed selection shows only the fields both kinds have. Until box colours are built, set them on one box at a time.
 

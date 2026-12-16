@@ -161,6 +161,7 @@ export const api = {
     /** A detail of the edit just made (not a separate undo step). */
     auto = false,
   ) => request("PUT", `/diagrams/${enc(key)}/layout${auto ? "?auto=true" : ""}`, patch),
+  styles: (updates: { target: string; patch: Style | null }[]) => request("POST", "/styles", { updates }),
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
   duplicate: (id: string, place?: { diagramKey: string; position: Pt }) => request<{ id: string }>("POST", `/elements/${enc(id)}/duplicate`, place),
