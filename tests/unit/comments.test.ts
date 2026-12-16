@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { COMMENT_MAX, CommentStore, MAX_FILE_BYTES, parseComments } from "../../src/core/comments.js";
+import { COMMENT_MAX, CommentStore, commentsPath, MAX_FILE_BYTES, MAX_REPLIES, MAX_THREADS, parseThread } from "../../src/core/comments.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { stableJson } from "../../src/core/util.js";
 import { client, demoDir, ok, tmpDir, type TestUser } from "./helpers.js";
@@ -16,7 +16,7 @@ describe("comment threads", () => {
     const dir = demoDir();
     const c = client(dir);
     expect((await ok(c.get("/api/comments"))).threads).toEqual([]);
-    expect(fs.existsSync(path.join(dir, "architecture", "comments.json"))).toBe(false);
+    expect(fs.existsSync(commentsPath(dir))).toBe(false);
 
     const t = await ok(post(c, { kind: "question", target, diagram: "containers-internet-banking", text: "  Why not a queue here?  ", author: "Sam" }));
     expect(t).toMatchObject({ kind: "question", target, author: "Sam", text: "Why not a queue here?", status: "open", replies: [], diagram: "containers-internet-banking" });
@@ -40,13 +40,30 @@ describe("comment threads", () => {
     expect((await ok(c.get("/api/comments"))).threads).toEqual([]);
   });
 
-  it("is kept in architecture/comments.json, with a stable layout, and survives a restart", async () => {
+  it("keeps each thread in architecture/comments/<id>.json, with a stable layout, and survives a restart", async () => {
     const dir = demoDir();
-    const t = await ok(post(client(dir), { kind: "idea", target: { type: "diagram", id: "landscape" }, text: "Show the mainframe", author: "Sam" }));
-    const file = path.join(dir, "architecture", "comments.json");
-    const disk = JSON.parse(fs.readFileSync(file, "utf-8"));
-    expect(Object.keys(disk.threads[0])).toEqual(["id", "kind", "target", "author", "at", "text", "status"]);
-    expect((await ok(client(dir).get("/api/comments"))).threads.map((x: any) => x.id)).toEqual([t.id]);
+    const c = client(dir);
+    const t = await ok(post(c, { kind: "idea", target: { type: "diagram", id: "landscape" }, text: "Show the mainframe", author: "Sam" }));
+    const t2 = await ok(post(c, { kind: "comment", target, text: "Second", author: "Kim" }));
+    expect(t.id).toMatch(/^c-[0-9a-f]{10}$/);
+    expect(fs.readdirSync(commentsPath(dir)).sort()).toEqual([`${t.id}.json`, `${t2.id}.json`].sort());
+    const text = fs.readFileSync(path.join(commentsPath(dir), `${t.id}.json`), "utf-8");
+    expect(text).toBe(stableJson(JSON.parse(text)));
+    expect(Object.keys(JSON.parse(text))).toEqual(["id", "kind", "target", "author", "at", "text", "status"]);
+    // A reply changes only that thread's file.
+    const other = fs.readFileSync(path.join(commentsPath(dir), `${t2.id}.json`), "utf-8");
+    await ok(c.post(`/api/comments/${t.id}/replies`, { text: "Yes" }));
+    expect(fs.readFileSync(path.join(commentsPath(dir), `${t2.id}.json`), "utf-8")).toBe(other);
+    expect((await ok(client(dir).get("/api/comments"))).threads.map((x: any) => x.id)).toEqual([t.id, t2.id]);
+    await ok(c.delete(`/api/comments/${t.id}`));
+    expect(fs.readdirSync(commentsPath(dir))).toEqual([`${t2.id}.json`]);
+  });
+
+  it("lists threads made in the same millisecond in the order they were made", () => {
+    const store = new CommentStore(path.join(tmpDir(), "comments"), { now: () => Date.parse("2026-01-01T00:00:00.000Z") });
+    const texts = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    for (const text of texts) store.add({ kind: "comment", target, text, author: "A" });
+    expect(store.list().map((t) => t.text)).toEqual(texts);
   });
 
   it("flags what the shown version no longer has", async () => {
@@ -100,92 +117,239 @@ describe("comment threads", () => {
     expect((await ok(c.get("/api/comments"))).threads.map((x: any) => x.id)).toEqual([t.id]);
   });
 
-  it("drops invalid entries from a hand-edited file instead of failing", () => {
-    const ok1 = { id: "c-1", kind: "comment", target: { type: "element", id: "a" }, author: "A", at: "2026-01-01T00:00:00Z", text: "hi", status: "open" };
+  it("splits the comments.json of an earlier dp once into thread files, dropping invalid entries", () => {
+    const dir = tmpDir();
+    const folder = path.join(dir, "architecture", "comments");
+    const ok1 = { id: "c-00000000a1", kind: "comment", target: { type: "element", id: "a" }, author: "A", at: "2026-01-01T00:00:00Z", text: "hi", status: "open" };
+    const legacy = path.join(dir, "architecture", "comments.json");
+    fs.mkdirSync(path.dirname(legacy));
     const text = JSON.stringify({
       threads: [
         ok1,
         { id: "c-2" },
-        { ...ok1, kind: "rant", id: "c-3" },
+        { ...ok1, kind: "rant", id: "c-00000000a3" },
         ok1,
         {
           ...ok1,
-          id: "c-4",
+          id: "c-00000000a4",
           replies: [
             { id: "r", text: "" },
             { id: "r2", text: "yes", at: "2026-01-02T00:00:00Z" },
           ],
         },
+        { ...ok1, id: "hand-made", text: "an id dp did not give" },
       ],
     });
-    const threads = parseComments(text);
-    expect(threads.map((t) => t.id)).toEqual(["c-1", "c-4"]);
+    fs.writeFileSync(legacy, text);
+    const store = new CommentStore(folder);
+    const threads = store.list();
+    expect(threads.map((t) => t.id).slice(0, 2)).toEqual(["c-00000000a1", "c-00000000a4"]);
     expect(threads[1]!.replies).toMatchObject([{ id: "r2", author: "Anonymous" }]);
-    expect(parseComments("not json")).toEqual([]);
+    // A hand-made id gets one made from it, the same each time.
+    expect(threads[2]).toMatchObject({ text: "an id dp did not give" });
+    expect(threads[2]!.id).toMatch(/^c-[0-9a-f]{10}$/);
+    expect(fs.readdirSync(folder).sort()).toEqual(threads.map((t) => `${t.id}.json`).sort());
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(fs.readFileSync(`${legacy}.migrated`, "utf-8")).toBe(text);
+    expect(store.problems()).toEqual([]);
+
+    // Run again (the old file is back, e.g. from another branch): a thread whose file is there is not written over.
+    store.edit("c-00000000a1", { text: "edited after the split" });
+    fs.writeFileSync(legacy, text);
+    const again = new CommentStore(folder);
+    expect(again.list().map((t) => t.id)).toEqual(threads.map((t) => t.id));
+    expect(again.get("c-00000000a1")!.text).toBe("edited after the split");
+    expect(fs.existsSync(legacy)).toBe(false);
   });
 
-  it("refuses a change that would take the file past 10 MB, and forgets it; deleting still works", () => {
+  it("an earlier comments.json that cannot be read is left as it is, and every write is refused until it is fixed", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const t = await ok(post(c, { kind: "comment", target, text: "kept" }));
+    const legacy = path.join(dir, "architecture", "comments.json");
+    const broken = '<<<<<<< HEAD\n{"threads": []}\n=======\n{"threads": [1]}\n>>>>>>> other\n';
+    fs.writeFileSync(legacy, broken);
+    const list = await ok(c.get("/api/comments"));
+    expect(list.threads.map((x: any) => x.id)).toEqual([t.id]);
+    expect(list.unreadable).toEqual([{ file: "architecture/comments.json", reason: "it has git conflict markers" }]);
+    const message = "architecture/comments.json (from an earlier dp) could not be read (it has git conflict markers), so dp will not write any comments until it is fixed or removed.";
+    for (const r of [
+      await post(c, { kind: "comment", target, text: "new" }),
+      await c.post(`/api/comments/${t.id}/replies`, { text: "hi" }),
+      await c.patch(`/api/comments/${t.id}`, { status: "resolved" }),
+      await c.delete(`/api/comments/${t.id}`),
+    ]) {
+      expect(r.status).toBe(422);
+      expect(r.json().detail).toBe(message);
+    }
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(broken);
+    expect(fs.readdirSync(commentsPath(dir))).toEqual([`${t.id}.json`]);
+
+    // Fixed by hand: it is split, and writes work again.
+    fs.writeFileSync(legacy, JSON.stringify({ threads: [{ id: "c-0000000001", kind: "idea", target, author: "A", at: "2026-01-01T00:00:00Z", text: "old", status: "open" }] }));
+    await ok(post(c, { kind: "comment", target, text: "new" }));
+    const after = await ok(c.get("/api/comments"));
+    expect(after.threads.map((x: any) => x.text)).toEqual(["old", "kept", "new"]);
+    expect(after.unreadable).toBeUndefined();
+    expect(fs.existsSync(`${legacy}.migrated`)).toBe(true);
+  });
+
+  // Root ignores folder permissions, so this needs an ordinary user.
+  it.skipIf(process.getuid?.() === 0)("a split that fails half-way renames nothing and is tried again", () => {
     const dir = tmpDir();
-    const file = path.join(dir, "comments.json");
-    // A file about 200 KB under the cap, in the layout the store writes.
-    const at = "2026-01-01T00:00:00.000Z";
-    const thread = (i: number) => ({ id: `c-${i}`, kind: "comment", target, author: "A", at, text: "x".repeat(3900), status: "open" });
-    const per = Buffer.byteLength(stableJson({ threads: [thread(1000), thread(1001)] })) - Buffer.byteLength(stableJson({ threads: [thread(1000)] }));
+    const folder = path.join(dir, "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    const legacy = `${folder}.json`;
+    fs.writeFileSync(legacy, JSON.stringify({ threads: [{ id: "c-0000000001", kind: "idea", target, author: "A", at: "2026-01-01T00:00:00Z", text: "old", status: "open" }] }));
+    fs.chmodSync(folder, 0o500);
+    try {
+      const store = new CommentStore(folder);
+      expect(fs.existsSync(legacy)).toBe(true);
+      expect(store.problems()[0]).toMatchObject({ file: "architecture/comments.json", reason: expect.stringMatching(/could not be split/) });
+      expect(() => store.add({ kind: "comment", target, text: "new", author: "A" })).toThrow(/could not be split into one file per thread/);
+      fs.chmodSync(folder, 0o700);
+      expect(store.list().map((t) => t.text)).toEqual(["old"]);
+      expect(fs.existsSync(legacy)).toBe(false);
+      store.add({ kind: "comment", target, text: "new", author: "A" });
+      expect(store.list()).toHaveLength(2);
+    } finally {
+      fs.chmodSync(folder, 0o700);
+    }
+  });
+
+  it("a thread file that cannot be read is listed and never written over; the other threads keep working", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const bad = await ok(post(c, { kind: "comment", target, text: "will break" }));
+    const good = await ok(post(c, { kind: "comment", target, text: "fine" }));
+    const folder = commentsPath(dir);
+    const broken = '<<<<<<< HEAD\n{"id": "x"}\n=======\n{"id": "y"}\n>>>>>>> other\n';
+    fs.writeFileSync(path.join(folder, `${bad.id}.json`), broken);
+    fs.writeFileSync(path.join(folder, "notes.json"), "{}");
+    fs.writeFileSync(path.join(folder, "c-00000000ff.json"), JSON.stringify({ ...good, id: "c-00000000fe" }));
+    fs.writeFileSync(path.join(folder, "c-00000000fd.json"), "not json");
+    const list = await ok(c.get("/api/comments"));
+    expect(list.threads.map((t: any) => t.id)).toEqual([good.id]);
+    expect(list.unreadable).toEqual(
+      [
+        { file: `architecture/comments/${bad.id}.json`, reason: "it has git conflict markers" },
+        { file: "architecture/comments/notes.json", reason: "the name is not one dp gives (c- and 10 hex digits, then .json)" },
+        { file: "architecture/comments/c-00000000ff.json", reason: "the id in it is not its file name" },
+        { file: "architecture/comments/c-00000000fd.json", reason: "it is not valid JSON" },
+      ].sort((a, b) => (a.file < b.file ? -1 : 1)),
+    );
+    const message = `architecture/comments/${bad.id}.json could not be read, so dp will not write over it. Fix or remove the file.`;
+    for (const r of [
+      await c.post(`/api/comments/${bad.id}/replies`, { text: "hi" }),
+      await c.patch(`/api/comments/${bad.id}`, { status: "resolved" }),
+      await c.patch(`/api/comments/${bad.id}`, { text: "new words" }),
+      await c.delete(`/api/comments/${bad.id}`),
+      await c.delete(`/api/comments/${bad.id}/replies/r-0000000000`),
+    ]) {
+      expect(r.status).toBe(422);
+      expect(r.json().detail).toBe(message);
+    }
+    expect(fs.readFileSync(path.join(folder, `${bad.id}.json`), "utf-8")).toBe(broken);
+    await ok(c.post(`/api/comments/${good.id}/replies`, { text: "still works" }));
+    await ok(post(c, { kind: "comment", target, text: "a new thread still works" }));
+    // Fixed by hand, it is read again.
+    fs.writeFileSync(path.join(folder, `${bad.id}.json`), JSON.stringify(bad));
+    expect((await ok(c.get("/api/comments"))).threads.map((t: any) => t.text)).toEqual(["will break", "fine", "a new thread still works"]);
+  });
+
+  it("a --read-only server reads an earlier comments.json as it is and does not split it", async () => {
+    const dir = demoDir();
+    const legacy = path.join(dir, "architecture", "comments.json");
+    const text = JSON.stringify({ threads: [{ id: "c-0000000001", kind: "idea", target, author: "A", at: "2026-01-01T00:00:00Z", text: "old", status: "open" }] });
+    fs.writeFileSync(legacy, text);
+    const ro = client(dir, { readOnly: true });
+    expect((await ok(ro.get("/api/comments"))).threads.map((t: any) => t.text)).toEqual(["old"]);
+    expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
+    expect(fs.existsSync(commentsPath(dir))).toBe(false);
+  });
+
+  /** A thread file with a dp ID, in the layout the store writes. */
+  const writeThread = (folder: string, i: number, body: object, compact = false) => {
+    const id = `c-${i.toString(16).padStart(10, "0")}`;
+    const data = { id, kind: "comment", target, author: "A", at: "2026-01-01T00:00:00.000Z", status: "open", ...body };
+    fs.writeFileSync(path.join(folder, `${id}.json`), compact ? JSON.stringify(data) : stableJson(data));
+    return id;
+  };
+  const folderBytes = (folder: string) => fs.readdirSync(folder).reduce((n, f) => n + fs.statSync(path.join(folder, f)).size, 0);
+
+  it("refuses a change that would take the threads past 10 MB, and forgets it; deleting still works", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    // Threads about 200 KB under the cap, in the layout the store writes.
+    const per = fs.statSync(path.join(folder, `${writeThread(folder, 0, { text: "x".repeat(3900) })}.json`)).size;
     const count = Math.floor((MAX_FILE_BYTES - 200_000) / per);
-    fs.writeFileSync(file, stableJson({ threads: Array.from({ length: count }, (_, i) => thread(i)) }));
-    expect(fs.statSync(file).size).toBeLessThan(MAX_FILE_BYTES);
-    const store = new CommentStore(file);
-    const before = fs.readFileSync(file, "utf-8");
+    for (let i = 1; i < count; i++) writeThread(folder, i, { text: "x".repeat(3900) });
+    expect(folderBytes(folder)).toBeLessThan(MAX_FILE_BYTES);
+    const store = new CommentStore(folder);
+    const first = "c-0000000000";
     let refused: unknown = null;
     for (let i = 0; i < 200 && !refused; i++) {
       try {
-        store.reply("c-0", { text: "y".repeat(COMMENT_MAX), author: "B" });
+        store.reply(first, { text: "y".repeat(COMMENT_MAX), author: "B" });
       } catch (e) {
         refused = e;
       }
     }
     expect(refused).toBeInstanceOf(ModelError);
     expect((refused as Error).message).toBe("The comments file would grow past 10 MB. Delete resolved threads first.");
-    expect(fs.statSync(file).size).toBeLessThanOrEqual(MAX_FILE_BYTES);
-    expect(fs.readFileSync(file, "utf-8")).not.toBe(before); // the replies before the cap were kept
-    const n = store.get("c-0")!.replies.length;
+    expect(folderBytes(folder)).toBeLessThanOrEqual(MAX_FILE_BYTES);
+    const n = store.get(first)!.replies.length;
+    expect(n).toBeGreaterThan(0); // the replies before the cap were kept
     expect(() => store.add({ kind: "comment", target, text: "z".repeat(COMMENT_MAX), author: "B" })).toThrow(/10 MB/);
     expect(store.list()).toHaveLength(count); // the refused thread is not kept in memory either
-    expect(store.get("c-0")!.replies).toHaveLength(n);
-    store.remove("c-1");
+    expect(new CommentStore(folder).get(first)!.replies).toHaveLength(n);
+    store.remove("c-0000000001");
     expect(store.list()).toHaveLength(count - 1);
   });
 
-  it("a file already over 10 MB (written compactly by hand) can shrink: deleting works, growing does not", () => {
-    const dir = tmpDir();
-    const file = path.join(dir, "comments.json");
+  it("threads already over 10 MB (written compactly by hand) can shrink: deleting works, growing does not", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
     const at = "2026-01-01T00:00:00.000Z";
-    const thread = (i: number) => ({ id: `c-${i}`, kind: "comment", target, author: "A", at, text: "x".repeat(3500), status: "open", replies: [{ id: `r-${i}`, author: "B", at, text: "y" }] });
     const count = Math.ceil((MAX_FILE_BYTES * 1.03) / 3700);
-    fs.writeFileSync(file, JSON.stringify({ threads: Array.from({ length: count }, (_, i) => thread(i)) })); // compact: smaller than the store's layout
-    expect(fs.statSync(file).size).toBeGreaterThan(MAX_FILE_BYTES);
-    const store = new CommentStore(file);
+    for (let i = 0; i < count; i++) writeThread(folder, i, { text: "x".repeat(3500), replies: [{ id: `r-${i}`, author: "B", at, text: "y" }] }, true);
+    expect(folderBytes(folder)).toBeGreaterThan(MAX_FILE_BYTES);
+    const store = new CommentStore(folder);
+    const id = (i: number) => `c-${i.toString(16).padStart(10, "0")}`;
     expect(() => store.add({ kind: "comment", target, text: "z", author: "B" })).toThrow(/10 MB/);
-    expect(() => store.reply("c-1", { text: "z", author: "B" })).toThrow(/10 MB/);
+    expect(() => store.reply(id(1), { text: "z", author: "B" })).toThrow(/10 MB/);
     expect(store.list()).toHaveLength(count);
-    store.removeReply("c-1", "r-1");
-    expect(store.get("c-1")!.replies).toEqual([]);
-    store.remove("c-0");
+    store.removeReply(id(1), "r-1");
+    expect(store.get(id(1))!.replies).toEqual([]);
+    store.remove(id(0));
     expect(store.list()).toHaveLength(count - 1);
-    // Deleting went through to the file, and a change that makes the threads smaller is allowed too.
-    expect(JSON.parse(fs.readFileSync(file, "utf-8")).threads).toHaveLength(count - 1);
-    store.edit("c-2", { text: "shorter" });
-    expect(store.get("c-2")!.text).toBe("shorter");
+    // Deleting went through to the files, and a change that makes the threads smaller is allowed too.
+    expect(fs.readdirSync(folder)).toHaveLength(count - 1);
+    store.edit(id(2), { text: "shorter" });
+    expect(store.get(id(2))!.text).toBe("shorter");
   });
 
-  it("picks up a file changed on disk", () => {
-    const dir = tmpDir();
-    const file = path.join(dir, "comments.json");
-    const store = new CommentStore(file);
-    store.add({ kind: "comment", target, text: "one", author: "A" });
-    const other = new CommentStore(file);
+  it("refuses the 5,001st thread and the 201st reply", () => {
+    const folder = path.join(tmpDir(), "architecture", "comments");
+    fs.mkdirSync(folder, { recursive: true });
+    const replies = Array.from({ length: MAX_REPLIES }, (_, i) => ({ id: `r-${i}`, author: "B", at: "2026-01-01T00:00:00.000Z", text: "y" }));
+    for (let i = 0; i < MAX_THREADS; i++) writeThread(folder, i, { text: "x", ...(i === 0 ? { replies } : {}) }, true);
+    const store = new CommentStore(folder);
+    expect(() => store.add({ kind: "comment", target, text: "one more", author: "A" })).toThrow(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
+    expect(() => store.reply("c-0000000000", { text: "one more", author: "A" })).toThrow(`A thread can have at most ${MAX_REPLIES} replies. Start a new thread instead.`);
+  });
+
+  it("picks up files changed on disk", () => {
+    const folder = path.join(tmpDir(), "comments");
+    const store = new CommentStore(folder);
+    const one = store.add({ kind: "comment", target, text: "one", author: "A" });
+    const other = new CommentStore(folder);
     other.add({ kind: "idea", target, text: "two", author: "B" });
     expect(store.list().map((t) => t.text)).toEqual(["one", "two"]);
+    other.edit(one.id, { text: "one, edited" });
+    expect(store.get(one.id)!.text).toBe("one, edited");
+    other.remove(one.id);
+    expect(store.list().map((t) => t.text)).toEqual(["two"]);
   });
 });
 
@@ -253,9 +417,9 @@ describe("notes placed on a diagram", () => {
     const moved = await ok(c.patch(`/api/comments/${t.id}`, { position: { x: 5, y: 6 } }));
     expect(moved.position).toEqual({ x: 5, y: 6 });
     expect(moved).toMatchObject({ author: t.author, at: t.at, text: "Split this", status: "open" });
-    const file = JSON.parse(fs.readFileSync(path.join(dir, "architecture", "comments.json"), "utf-8"));
-    expect(Object.keys(file.threads[0])).toEqual(["id", "kind", "target", "position", "author", "at", "text", "status"]);
-    expect(file.threads[0].position).toEqual({ x: 5, y: 6 });
+    const file = JSON.parse(fs.readFileSync(path.join(commentsPath(dir), `${t.id}.json`), "utf-8"));
+    expect(Object.keys(file)).toEqual(["id", "kind", "target", "position", "author", "at", "text", "status"]);
+    expect(file.position).toEqual({ x: 5, y: 6 });
     const cleared = await ok(c.patch(`/api/comments/${t.id}`, { position: null }));
     expect(cleared.position).toBeUndefined();
     expect((await ok(c.get("/api/comments"))).threads[0].position).toBeUndefined();
@@ -275,16 +439,12 @@ describe("notes placed on a diagram", () => {
     expect((await c.patch(`/api/comments/${el.id}`, { position: { x: 1, y: 1 } })).status).toBe(422);
 
     const base = { kind: "comment", author: "A", at: "2026-01-01T00:00:00Z", text: "hi", status: "open" };
-    const parsed = parseComments(
-      JSON.stringify({
-        threads: [
-          { ...base, id: "a", target: diagramTarget, position: { x: 1, y: "2" } },
-          { ...base, id: "b", target: diagramTarget, position: { x: 3, y: 4 } },
-          { ...base, id: "c", target, position: { x: 3, y: 4 } },
-        ],
-      }),
-    );
-    expect(parsed.map((p) => p.position)).toEqual([undefined, { x: 3, y: 4 }, undefined]);
+    const parsed = [
+      { ...base, id: "a", target: diagramTarget, position: { x: 1, y: "2" } },
+      { ...base, id: "b", target: diagramTarget, position: { x: 3, y: 4 } },
+      { ...base, id: "c", target, position: { x: 3, y: 4 } },
+    ].map(parseThread);
+    expect(parsed.map((p) => p!.position)).toEqual([undefined, { x: 3, y: 4 }, undefined]);
   });
 
   it("every role can move a note, and a read-only server cannot", async () => {

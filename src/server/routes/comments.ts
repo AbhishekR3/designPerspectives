@@ -40,7 +40,13 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   };
   const one = (t: CommentThread) => annotate([t])[0]!;
 
-  app.get("/api/comments", (c) => c.json({ threads: annotate(comments.list()) } satisfies CommentList));
+  /** The threads, and (only when there are some) the thread files that could not be read. */
+  app.get("/api/comments", (c) => {
+    const out: CommentList = { threads: annotate(comments.list()) };
+    const unreadable = comments.problems();
+    if (unreadable.length) out.unreadable = unreadable;
+    return c.json(out);
+  });
 
   app.post("/api/comments", async (c) => {
     const b = await objBody(c);
@@ -57,6 +63,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   app.patch("/api/comments/:id", async (c) => {
     const id = c.req.param("id");
     const b = await objBody(c);
+    comments.checkWritable(id); // a thread file dp could not read is refused by name, not "not found"
     const t = comments.get(id);
     if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
     const wording = b.text !== undefined || b.kind !== undefined;
@@ -73,6 +80,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   });
 
   app.delete("/api/comments/:id", (c) => {
+    comments.checkWritable(c.req.param("id"));
     const t = comments.get(c.req.param("id"));
     if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
     needOwner(c, t.author, "delete this comment");
@@ -81,6 +89,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   });
 
   app.delete("/api/comments/:id/replies/:rid", (c) => {
+    comments.checkWritable(c.req.param("id"));
     const t = comments.get(c.req.param("id"));
     if (!t) return c.json({ detail: "That comment no longer exists. It may have been deleted by someone else." }, 404);
     const r = t.replies.find((x) => x.id === c.req.param("rid"));

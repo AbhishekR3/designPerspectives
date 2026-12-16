@@ -59,7 +59,7 @@ C4Container
     Container(imp, "Code import", "TypeScript, src/import/", "Scan, analysis, checks, importer, review; ends in a draft")
     Container(bmo, "BMO assistant", "TypeScript, src/assistant/", "Optional; prompts, redaction, handoff or provider call")
     Container(demo, "Demo system", "TypeScript, src/demo/", "Five tiny HTTP services on ports 4200-4204, started by dp serve --demo")
-    ContainerDb(files, "Model files", "JSON and Markdown on disk", "architecture/: workspace.json, designperspectives.json, decisions/, comments.json, checklist.json, import/, drafts/")
+    ContainerDb(files, "Model files", "JSON and Markdown on disk", "architecture/: workspace.json, designperspectives.json, decisions/, comments/, checklist/, import/, drafts/")
   }
   System_Ext(ext, "Git, code folder, LLM providers, work tools")
   Rel(user, ui, "Uses", "browser")
@@ -171,7 +171,7 @@ Points from the sources: an edit is refused if it adds a validation error; error
 - All model edits go through `src/core/modelEdits.ts`; server routes stay thin.
 - `src/shared/types.ts` is the API contract and must stay free of Node and DOM imports. `ui/src/types.ts` re-exports it.
 - The built UI is committed in `static/` with fixed file names (`index.html`, `assets/app.js`, `app.css`, `diagram-layout.js`). After UI changes, rebuild and commit `static/`; CI fails if the build changes it.
-- Data on disk: `architecture/workspace.json` (Structurizr workspace, stable key order, readable slug IDs, unknown fields kept) and `designperspectives.json` (the sidecar). Anything else per object goes in `dp.*` properties inside the workspace. Exceptions: `comments.json`, `checklist.json`, decisions as Markdown files, and `import/` review data.
+- Data on disk: `architecture/workspace.json` (Structurizr workspace, stable key order, readable slug IDs, unknown fields kept) and `designperspectives.json` (the sidecar). Anything else per object goes in `dp.*` properties inside the workspace. Exceptions: `comments/` and `checklist/` (one file per thread or item), decisions as Markdown files, and `import/` review data.
 - Requests choose the model version with the `X-DP-Model` header (`main`, `draft:<id>`, `ref:<git ref>`) and the comparison with `X-DP-Compare`.
 - Code import and BMO output end as proposals: a draft, never a direct change to the main model.
 - Everything is TypeScript; no other language.

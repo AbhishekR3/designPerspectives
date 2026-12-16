@@ -173,7 +173,7 @@ Counts come from `tests/TESTS.csv` (1134 tests). "Unit/API/CLI" is everything ex
 | MT-DRAFT-72 | Right-click a box, choose **Comment…**, write a comment. Repeat with an idea and a question. | Three threads. Blue for comment, green for idea, amber for question, also on canvas pins. | tests/browser/comments.spec.ts      |               |
 | MT-DRAFT-73 | Reply to a thread and resolve it.                                                            | The reply shows and the thread is resolved.                                               | tests/unit/comments.test.ts         |               |
 | MT-DRAFT-74 | Right-click empty canvas, **Add note here…**. Drag the note. Click it.                       | A note pin on the diagram that moves and opens its thread.                                | tests/browser/comment-notes.spec.ts |               |
-| MT-DRAFT-75 | Check `architecture/comments.json`. Undo after adding a comment.                             | Comments are stored there, not in `workspace.json`. They have no undo step.               | tests/unit/comments.test.ts         |               |
+| MT-DRAFT-75 | Check `architecture/comments/`. Undo after adding a comment.                                 | Each thread is a file there, not in `workspace.json`. They have no undo step.             | tests/unit/comments.test.ts         |               |
 | MT-DRAFT-76 | Open a draft and look for the comments from the main model.                                  | Comments have no place in drafts.                                                         | none found                          |               |
 
 ## 9 Shared catalog and hub
@@ -282,7 +282,7 @@ BMO is off by default today; step 0 item C-2 switches it on right after Wave 23 
 | MT-DRAFT-138 | Open a failing item.                                                                                        | It shows what fails, one object at a time.                                                     | tests/unit/checklist.test.ts    |               |
 | MT-DRAFT-139 | Add your own item. Tick it, skip it, answer it, edit it in place, move it, delete it, **Clear** done items. | Each works.                                                                                    | tests/browser/checklist.spec.ts |               |
 | MT-DRAFT-140 | Right-click a box and choose **Add to checklist…**.                                                         | An item about that object.                                                                     | tests/browser/checklist.spec.ts |               |
-| MT-DRAFT-141 | Check `architecture/checklist.json`.                                                                        | The list is stored there, outside the model.                                                   | tests/unit/checklist.test.ts    |               |
+| MT-DRAFT-141 | Check `architecture/checklist/`.                                                                            | Each item is a file there, outside the model.                                                  | tests/unit/checklist.test.ts    |               |
 
 ## 16 Roles and sign-in
 
