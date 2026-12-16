@@ -280,6 +280,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   );
 }
 
+/** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
+const RENAME_WAIT = 600;
+
 export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
   const { el, overlay, w, h } = data;
   const [renaming, setRenaming] = useState(false);
@@ -426,12 +429,13 @@ export function C4Node({ data, selected }: NodeProps<C4NodeType>) {
             <span
               className="c4-name"
               style={{ fontSize: fs }}
-              onClick={() => {
+              onClick={(e) => {
                 // Clicking the name of a box that is already selected renames it, unless the click
-                // turns out to be the first half of a double-click (which opens the box).
-                if (!act || !selected || data.multi) return;
+                // turns out to be part of a double-click (which opens the box, or renames on a box with nothing inside).
+                // A second click (`detail` 2 or more) cancels the pending rename; the wait covers a slow double-click.
                 window.clearTimeout(renameTimer.current);
-                renameTimer.current = window.setTimeout(() => setRenaming(true), 350);
+                if (!act || !selected || data.multi || e.detail > 1) return;
+                renameTimer.current = window.setTimeout(() => setRenaming(true), RENAME_WAIT);
               }}
               onDoubleClick={(e) => {
                 window.clearTimeout(renameTimer.current);

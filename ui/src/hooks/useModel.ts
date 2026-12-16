@@ -312,6 +312,13 @@ export function useModel(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The version context is module-wide: when the project view goes (the hub pages take over), it goes back
+  // to main, so no hub request carries a draft that may be deleted meanwhile. Set again on a (re)mount.
+  useEffect(() => {
+    setContext(versionRef.current.model, versionRef.current.compare);
+    return () => setContext("main", null);
+  }, []);
+
   // A change the server refused (403: the role or the version no longer allows it): the caller shows the
   // server's message; reloading the state here makes the controls match what is allowed now.
   useEffect(() => {

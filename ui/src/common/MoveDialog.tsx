@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "../panels/formParts";
 import { errorMessage } from "./notify";
 import { KIND_LABEL, type AppState, type ElementSummary } from "../types";
@@ -46,6 +46,30 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
   const q = filter.trim().toLowerCase();
   const shown = q ? targets.filter((t) => `${t.group ?? ""} ${t.name}`.toLowerCase().includes(q)) : targets;
   const groups = [...new Set(shown.map((t) => t.group))];
+  // Rows in the order they are drawn (grouped), for the arrow keys.
+  const ordered = groups.flatMap((g) => shown.filter((t) => t.group === g));
+  const listRef = useRef<HTMLDivElement>(null);
+  const optionId = (id: string) => `move-option-${id}`;
+
+  // Up/Down move the picked row and stop at the ends; Home/End jump. The list or the filter keeps focus, and the row is named by aria-activedescendant.
+  const navigate = (e: React.KeyboardEvent): boolean => {
+    if (ordered.length === 0) return false;
+    const at = ordered.findIndex((t) => t.id === picked);
+    let next: number;
+    if (e.key === "ArrowDown") next = at < 0 ? 0 : Math.min(ordered.length - 1, at + 1);
+    else if (e.key === "ArrowUp") next = at < 0 ? ordered.length - 1 : Math.max(0, at - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = ordered.length - 1;
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    setPicked(ordered[next].id);
+    setProblem(null);
+    return true;
+  };
+  useEffect(() => {
+    if (picked) listRef.current?.querySelector(`[id="${optionId(picked)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [picked]);
 
   const confirm = async () => {
     if (!picked || busy) return;
@@ -77,7 +101,16 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 onKeyDown={(e) => {
-                  // Enter moves to the picked one, or to the only one the filter leaves.
+                  // Down goes into the list; Enter moves to the picked one, or to the only one the filter leaves.
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (ordered.length > 0) {
+                      listRef.current?.focus();
+                      if (!picked || !ordered.some((t) => t.id === picked)) setPicked(ordered[0].id);
+                    }
+                    return;
+                  }
                   if (e.key !== "Enter") return;
                   e.preventDefault();
                   if (!picked && shown.length === 1) setPicked(shown[0].id);
@@ -88,7 +121,24 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
               />
             </label>
           )}
-          <div className="move-list" role="listbox" aria-label={`Move to a ${word}`}>
+          <div
+            className="move-list"
+            role="listbox"
+            tabIndex={0}
+            autoFocus={targets.length < FILTER_FROM}
+            ref={listRef}
+            aria-label={`Move to a ${word}`}
+            aria-activedescendant={picked && ordered.some((t) => t.id === picked) ? optionId(picked) : undefined}
+            onKeyDown={(e) => {
+              if (navigate(e)) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                void confirm();
+              }
+            }}
+            data-testid="move-list"
+          >
             {shown.length === 0 && <div className="empty-note">Nothing matches.</div>}
             {groups.map((g) => (
               <div key={g ?? ""} className="move-group">
@@ -98,6 +148,8 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
                   .map((t) => (
                     <button
                       key={t.id}
+                      id={optionId(t.id)}
+                      tabIndex={-1}
                       className={`move-target${picked === t.id ? " on" : ""}`}
                       role="option"
                       aria-selected={picked === t.id}

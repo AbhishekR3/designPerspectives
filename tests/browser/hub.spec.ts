@@ -298,3 +298,23 @@ test("New project on a folder that already holds a model asks first, and a creat
   await page.getByTestId("project-cards").click();
   await expect(page).toHaveURL(/pr=cards/);
 });
+
+test("hub pages load after the draft that was open is deleted", async ({ page, hub }) => {
+  const h = { "Content-Type": "application/json", "X-DP-Project": "payments" };
+  const made = await fetch(`${hub.url}api/drafts`, { method: "POST", headers: h, body: JSON.stringify({ title: "Plan" }) });
+  const id = (await made.json()).id as string;
+  await page.goto(`${hub.url}#/d/landscape?pr=payments&m=draft%3A${id}`);
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("home-page")).toBeVisible();
+  await fetch(`${hub.url}api/drafts/${id}`, { method: "DELETE", headers: h });
+  // Moving inside the app, then a reload: neither sends the deleted draft.
+  await page.getByTestId("rail-catalog").click();
+  await expect(page.getByTestId("catalog-page")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("catalog-page")).toBeVisible();
+  await expect(page.getByText("No draft")).toHaveCount(0);
+  await page.getByTestId("rail-history").click();
+  await expect(page.getByTestId("history-list")).toBeAttached();
+  await expect(page.getByText("No draft")).toHaveCount(0);
+});

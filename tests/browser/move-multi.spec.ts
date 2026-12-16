@@ -247,3 +247,19 @@ test("colours of several boxes: Mixed, one change sets all, one undo restores al
     return !s[ids[0]!] && !s[ids[1]!] ? true : null;
   });
 });
+
+test("the arrow keys pick a target in the Move list, and Enter moves", async ({ page, server }) => {
+  await openDiagram(page, "components-api-application");
+  await node(page, "e-mail-component").click({ button: "right" });
+  await page.getByTestId("ctx-move").click();
+  await expect(page.getByTestId("move-dialog")).toBeVisible();
+  const ids = await page.locator("[data-testid^=move-target-]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("move-target-".length)));
+  expect(ids.length).toBeGreaterThan(2);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId(`move-target-${ids[1]}`)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("move-list")).toHaveAttribute("aria-activedescendant", `move-option-${ids[1]}`);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("move-dialog")).toHaveCount(0);
+  expect(await parentOf(server, "e-mail-component")).toBe(ids[1]);
+});

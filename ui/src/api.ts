@@ -244,11 +244,11 @@ export const api = {
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
   hub: () => request<HubInfo>("GET", "/hub", undefined, { project: null, main: true }),
   home: () => request<HomeSummary>("GET", "/home", undefined, { project: null, main: true }),
-  catalog: () => request<CatalogEntry[]>("GET", "/catalog"),
-  catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage"),
-  history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`),
+  catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { main: true }),
+  catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { main: true }),
+  history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { main: true }),
   addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean }) => request<{ id: string }>("POST", "/hub/projects", body),
-  credentials: () => request<CredentialList>("GET", "/credentials"),
+  credentials: () => request<CredentialList>("GET", "/credentials", undefined, { main: true }),
   addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body),
   rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }),
   updateCredential: (name: string, body: { provider?: string; scopes?: string[]; note?: string }) => request("PATCH", `/credentials/${enc(name)}`, body),
@@ -293,7 +293,7 @@ export const api = {
   /** `project`: the project whose role list applies (the run button); the settings page uses `bmoHub`. */
   bmo: (project?: string | null) => request<BmoStatus>("GET", "/bmo", undefined, project ? { project } : {}),
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
-  bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null }),
+  bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, main: true }),
   bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null }),
   bmoPreview: (body: { task: BmoTaskId } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal }),
   bmoRun: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal }),

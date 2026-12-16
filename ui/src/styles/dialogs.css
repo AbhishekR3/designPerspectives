@@ -450,6 +450,10 @@ kbd {
   max-height: min(320px, 50vh);
   overflow-y: auto;
 }
+.move-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .move-group {
   display: flex;
   flex-direction: column;
