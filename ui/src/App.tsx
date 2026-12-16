@@ -557,7 +557,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       }
     />
   ) : null;
-  const decisionsToLook = state.decisions.filter(needsLook).length;
+  const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   // What holds now, for the bell: a model that did not load cleanly, drafts behind the main model, decisions that wait.
   const standing: StandingItem[] = [

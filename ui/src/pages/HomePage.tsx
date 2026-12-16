@@ -70,6 +70,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">(() => (storage.get(HOME_VIEW_KEY) === "list" ? "list" : "grid"));
   const [creating, setCreating] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   // What is on screen, for the failure below: a refresh that fails keeps the page that is loaded.
   const loaded = useRef(false);
@@ -102,14 +103,14 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const q = query.trim().toLowerCase();
   const cards = home.projects.filter((p) => !q || `${p.name} ${p.description} ${p.id}`.toLowerCase().includes(q));
   const setV = (v: "grid" | "list") => (storage.set(HOME_VIEW_KEY, v), setView(v));
-  const problems = home.attention.filter((a) => a.severity !== "info" || a.kind === "decision").length;
+  const problems = home.attention.length;
 
   return (
     <div className="home" data-testid="home-page">
       <header className="home-head">
         <div>
           <h1>{home.name}</h1>
-          <p className="muted">
+          <p className="muted" data-testid="home-summary">
             {home.mode === "hub"
               ? `${plural(home.projects.filter((p) => !p.catalog).length, "project")}${home.projects.some((p) => p.catalog) ? " and a shared catalog" : ""}`
               : "Overview of the model"}
@@ -182,7 +183,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
               <p className="muted small">Nothing: no model problems, no drafts behind, no decisions due.</p>
             ) : (
               <ul className="attn">
-                {home.attention.slice(0, 30).map((a, i) => {
+                {(showAll ? home.attention : home.attention.slice(0, 30)).map((a, i) => {
                   const href = hrefOf(hub, a);
                   const body = (
                     <>
@@ -201,7 +202,13 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
                 })}
               </ul>
             )}
-            {home.attention.length > 30 && <p className="muted small">and {home.attention.length - 30} more</p>}
+            {home.attention.length > 30 && (
+              <p className="small">
+                <button className="link" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} data-testid="home-attention-toggle">
+                  {showAll ? "Show fewer" : `Show all ${home.attention.length}`}
+                </button>
+              </p>
+            )}
           </section>
 
           {home.shared && (

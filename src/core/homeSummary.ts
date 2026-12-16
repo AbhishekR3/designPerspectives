@@ -216,12 +216,14 @@ export function homeSummary(
       decisions.push({ ...d, project: p.id });
       // One line per decision that needs a look (the rule behind the top-bar badge, CAN-10), naming all its flags.
       const flags = decisionFlags(d, today);
+      // "Proposed" adds nothing to a line that already says why it needs a look.
+      const shownFlags = flags.some((f) => f.tone === "warn") ? flags.filter((f) => f.kind !== "proposed") : flags;
       if (flags.length)
         attention.push({
           kind: "decision",
           severity: flags.some((f) => f.tone === "warn") ? "warn" : "info",
           project: p.id,
-          text: `${d.id} ${d.title}: ${flags.map((f) => f.text.toLowerCase()).join(", ")}`,
+          text: `${d.id} ${d.title}: ${shownFlags.map((f) => f.text.toLowerCase()).join(", ")}`,
           target: { type: "decision", id: d.id },
         });
       if (d.status !== "accepted" && d.status !== "proposed") continue;

@@ -10,15 +10,13 @@ import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
-import { decisionFlags as sharedFlags, decisionNeedsLook, isoDay } from "../../../src/shared/decisionAlerts";
+import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/shared/decisionAlerts";
 import { DECISION_KIND_INFO, DECISION_KINDS, DECISION_STATUS_LABEL, DECISION_STATUSES, type AppState, type Decision, type DecisionKind, type DecisionStatus, type DecisionSummary } from "../types";
 
-export const today = (): string => isoDay();
-
 /** What a decision asks of the reader now (shared rules with the server's home summary). */
-export const decisionFlags = (d: DecisionSummary, now = today()) => sharedFlags(d, now);
-/** Needs a look today (the same rule for the top bar, the filter and the list). */
-export const needsLook = (d: DecisionSummary) => decisionNeedsLook(d, today());
+export const decisionFlags = (d: DecisionSummary, now: string) => sharedFlags(d, now);
+/** Needs a look on the server's day `now` (the same rule for the top bar, the filter and the list). */
+export const needsLook = (d: DecisionSummary, now: string) => decisionNeedsLook(d, now);
 
 export function StatusBadge({ status }: { status: DecisionStatus }) {
   return <span className={`dec-status s-${status}`}>{DECISION_STATUS_LABEL[status]}</span>;
@@ -82,7 +80,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
     const q = query.trim().toLowerCase();
     const full = new Map((all ?? []).map((d) => [d.id, d]));
     return summaries
-      .filter((d) => (status === "all" ? true : status === "open" ? needsLook(d) : d.status === status))
+      .filter((d) => (status === "all" ? true : status === "open" ? needsLook(d, state.today) : d.status === status))
       .filter((d) => !kind || d.kind === kind)
       .filter((d) => {
         if (!q) return true;
@@ -92,12 +90,12 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
       })
       .slice()
       .reverse(); // newest number first
-  }, [summaries, all, query, status, kind]);
+  }, [summaries, all, query, status, kind, state.today]);
 
   const current = selected ? (all?.find((d) => d.id === selected) ?? null) : null;
   const currentSummary = selected ? summaries.find((d) => d.id === selected) : undefined;
   const counts = Object.fromEntries(DECISION_STATUSES.map((s) => [s, summaries.filter((d) => d.status === s).length])) as Record<DecisionStatus, number>;
-  const needsLookCount = summaries.filter(needsLook).length;
+  const needsLookCount = summaries.filter((d) => needsLook(d, state.today)).length;
 
   const save = async (id: string, body: Partial<Decision>) => {
     const ok = await mutate(() => api.updateDecision(id, body));
@@ -169,9 +167,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
                       <span className="muted small">{d.date}</span>
                     </span>
                     <span className="dec-item-title">{d.title}</span>
-                    {decisionFlags(d).filter((f) => f.tone === "warn").length > 0 && (
+                    {decisionFlags(d, state.today).filter((f) => f.tone === "warn").length > 0 && (
                       <span className="dec-flags">
-                        {decisionFlags(d)
+                        {decisionFlags(d, state.today)
                           .filter((f) => f.tone === "warn")
                           .map((f) => (
                             <span key={f.text} className="dec-flag">
@@ -302,7 +300,7 @@ function NewDecision({ onCancel, onCreate }: { onCancel(): void; onCreate(title:
 
 /** Shown when no decision is selected: what the kinds are for, and what needs a look. */
 function DecisionsIntro({ state, onSelect }: { state: AppState; onSelect(id: string): void }) {
-  const look = state.decisions.filter(needsLook);
+  const look = state.decisions.filter((d) => needsLook(d, state.today));
   return (
     <div className="dec-intro">
       <h2>Why the architecture is the way it is</h2>
@@ -319,7 +317,7 @@ function DecisionsIntro({ state, onSelect }: { state: AppState; onSelect(id: str
                 <button className="link" onClick={() => onSelect(d.id)}>
                   {d.id} {d.title}
                 </button>{" "}
-                <span className="muted small">{(decisionFlags(d).find((f) => f.tone === "warn") ?? decisionFlags(d)[0])?.text}</span>
+                <span className="muted small">{(decisionFlags(d, state.today).find((f) => f.tone === "warn") ?? decisionFlags(d, state.today)[0])?.text}</span>
               </li>
             ))}
           </ul>
@@ -374,7 +372,7 @@ function DecisionRecord({
   onDelete(): void;
 }) {
   const title = (id: string) => state.decisions.find((x) => x.id === id)?.title;
-  const flags = decisionFlags(state.decisions.find((x) => x.id === d.id) ?? { ...d, triggers: { open: 0, met: d.triggers.filter((t) => t.met).length } });
+  const flags = decisionFlags(state.decisions.find((x) => x.id === d.id) ?? { ...d, triggers: { open: 0, met: d.triggers.filter((t) => t.met).length } }, state.today);
   const conditional = d.kind === "conditional";
   return (
     <article className="dec-record" data-testid="decision-record">
