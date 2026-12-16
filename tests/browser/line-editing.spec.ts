@@ -13,6 +13,22 @@ async function dragBy(page: Page, x: number, y: number, dx: number, dy: number, 
 
 const edgeOf = async (server: Server, id: string) => (await api(server, `/diagrams/${KEY}`)).edges.find((e: { id: string }) => e.id === id);
 
+/** The first piece handle once it has stopped moving: after a save the line is drawn again from the reloaded model, and a
+ *  double-click on a handle that moves between its two clicks is not a double-click. */
+async function settledHandle(page: Page) {
+  const handle = page.locator('[data-testid^="grip-seg-"]').first();
+  let last = "";
+  await waitUntil(async () => {
+    const b = await handle.boundingBox();
+    const now = b ? `${Math.round(b.x)},${Math.round(b.y)}` : "";
+    const still = now !== "" && now === last;
+    last = now;
+    if (!still) await page.waitForTimeout(150);
+    return still;
+  });
+  return handle;
+}
+
 /** The drawn line's pieces are horizontal or vertical (the L commands of the path). */
 async function straightPieces(page: Page, id: string): Promise<boolean> {
   const d = await page.locator(`[data-testid="rf__edge-${id}"] path.react-flow__edge-path`).getAttribute("d");
@@ -63,7 +79,7 @@ test("drag a piece of a line, then go back to the automatic shape", async ({ pag
   const b2 = await waitUntil(async () => page.locator('[data-testid^="grip-seg-"]').first().boundingBox());
   await dragBy(page, b2.x + b2.width / 2, b2.y + b2.height / 2, dx, dy);
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points);
-  await page.locator('[data-testid^="grip-seg-"]').first().dblclick();
+  await (await settledHandle(page)).dblclick();
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points === undefined);
 
   // drag again, then "Reset line shape" in the line's menu
