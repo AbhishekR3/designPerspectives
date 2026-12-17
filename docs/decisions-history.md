@@ -229,6 +229,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept and rewritten: sign-in is optional (SEC-04); the desktop-app idea was dropped from the entry. |
 | 2026-12-15 | Changed: dp supports macOS and Linux only; Windows is not supported (a planned feature).           |
 | 2026-12-16 | Added: the npm package ships no sourcemaps (OQ-STK-2, Wave 28a). |
+| 2026-12-16 | Added: dp is installed from the `.tgz` file attached to each GitHub release; the git URL with `-g` fails on npm 10 (found by the 0.6.1 install check). |
 
 ## STK-02 - All-TypeScript stack
 
