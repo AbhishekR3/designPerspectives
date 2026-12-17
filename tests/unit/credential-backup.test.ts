@@ -452,6 +452,35 @@ describe("the routes", () => {
     expect(fs.existsSync(to)).toBe(false);
   });
 
+  it("a credentials holder without bmo.settings restores credentials but never BMO settings (403 naming bmo.settings)", async () => {
+    const dir = demoDir();
+    const m = machine();
+    const c = client(dir, { users: true, keys: m.keys });
+    const arch = await c.as("architect");
+    await ok(arch.put("/api/people/engineer/hub", { hub: ["credentials"] }));
+    const eng = await c.as("engineer");
+    // A backup that carries BMO settings pointing somewhere else: refused, and nothing changes.
+    const src = source();
+    writeSettings(src.root, { ...BMO, allowCustomEndpoint: true, endpoint: "https://elsewhere.example" });
+    const withBmo = backup(src);
+    const refused = await eng.post("/api/credentials/restore", { from: withBmo, passphrase: PASS, confirm: ["bmo-settings"] });
+    expect(refused.status).toBe(403);
+    expect(refused.text).toContain("`bmo.settings`");
+    expect(readSettingsText(dir)).toBeNull();
+    expect(new CredentialStore(dir, { keys: m.keys }).has("claude")).toBe(false);
+    // A backup with credentials only: allowed.
+    const plain = machine();
+    plain.store.add({ name: "claude", provider: "anthropic", value: V1 });
+    const done = await ok(eng.post("/api/credentials/restore", { from: backup(plain), passphrase: PASS }));
+    expect(done.plan.add).toEqual(["claude"]);
+    expect(readSettingsText(dir)).toBeNull();
+    // The architect holds bmo.settings: the same backup with settings goes through.
+    const ask = await arch.post("/api/credentials/restore", { from: withBmo, passphrase: PASS });
+    expect(ask.status).toBe(409); // "claude" is there now: replacing it asks first
+    await ok(arch.post("/api/credentials/restore", { from: withBmo, passphrase: PASS, confirm: ask.json().confirm }));
+    expect(readSettingsText(dir)).toContain("elsewhere.example");
+  });
+
   it("backs up, answers 409 with detail, plan and confirm when a restore would replace, and a resend with confirm succeeds", async () => {
     const dir = demoDir();
     const m = machine();

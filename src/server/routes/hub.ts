@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import type { Context, Hono } from "hono";
-import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, writeBackup } from "../../core/credentialBackup.js";
+import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, restorePlan, writeBackup } from "../../core/credentialBackup.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
@@ -253,6 +253,13 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
     if (!path.isAbsolute(from)) throw new ModelError("Give the backup file as an absolute path.");
     const confirm = Array.isArray(b.confirm) && b.confirm.every((x) => typeof x === "string") ? (b.confirm as string[]) : undefined;
     const payload = readBackup(from, text(b, "passphrase"));
+    // A backup can carry BMO settings, and those change only with `bmo.settings` (the settings choose where prompts, and the
+    // stored key, are sent): a `credentials` holder without it may restore credentials, never settings.
+    const bmo = restorePlan(store, payload, readSettingsText(store.root)).bmoSettings;
+    if (bmo === "add" || bmo === "replace") {
+      const why = decide("bmo.settings", whoOf(hub, c), "main");
+      if (why) throw new HttpError(403, `This backup ${bmo === "add" ? "adds" : "replaces"} the BMO settings. ${why}`);
+    }
     try {
       return c.json(
         restoreBackup(store, payload, {
