@@ -20,7 +20,7 @@ interface Out {
 /** Run `dp` without blocking this process, so a stand-in server in it can answer. */
 function dp(...args: string[]): Promise<Out> {
   return new Promise((resolve) => {
-    const child = spawn(tsx, ["src/cli.ts", ...args], { env: { ...process.env, DP_SECRET_KEY: "" } });
+    const child = spawn(tsx, ["src/cli.ts", ...args], { env: { ...process.env } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -88,7 +88,7 @@ describe("dp bmo status and set", () => {
 
   it("set writes .dp/bmo.json (mode 0600), changes only what is given, and status never shows a key", async () => {
     const dir = demoDir();
-    new CredentialStore(dir, null).add({ name: "anthropic-key", provider: "anthropic", value: KEY });
+    new CredentialStore(dir).add({ name: "anthropic-key", provider: "anthropic", value: KEY });
     const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "anthropic", "--credential", "anthropic-key", "--roles", "architect,engineer", "--budget", "50000");
     expect(r.status, r.stderr).toBe(0);
     expect(fs.statSync(settingsFile(dir)).mode & 0o777).toBe(0o600);

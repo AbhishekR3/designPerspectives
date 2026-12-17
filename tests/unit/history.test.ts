@@ -1,6 +1,7 @@
 /** Git model history: commits that changed the model, a hub's list across projects, and no git (DRF-06). */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { fixedKey } from "../../src/core/credentials.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { Client, client, demoDir, ok, tmpDir } from "./helpers.js";
 
@@ -48,7 +49,7 @@ describe.runIf(hasGit)("history", () => {
     git(dir, "init", "-q", "-b", "main");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "Hub");
-    const app = createHubApp(dir, { secretKey: null }).app;
+    const app = createHubApp(dir, { keys: fixedKey("test-key") }).app;
     const pay = new Client("", {}, app, { "X-DP-Project": "payments" });
     await ok(pay.patch("/api/elements/ledger-worker", { owner: "Ledger team" }));
     git(dir, "add", "payments");

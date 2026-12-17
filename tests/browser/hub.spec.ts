@@ -6,6 +6,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { test as base, expect } from "@playwright/test";
+import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
 
@@ -15,7 +16,7 @@ const test = base.extend<{ hub: { url: string; root: string } }>({
     testInfo.skip(staticDir() === null, "UI not built");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-hub-"));
     copyDemoHub(root);
-    const { app } = createHubApp(root, { secretKey: null });
+    const { app } = createHubApp(root, { keys: fixedKey("e2e-test-key") });
     const srv = await new Promise<ReturnType<typeof serve>>((resolve) => {
       const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
     });
@@ -103,13 +104,14 @@ test("data access on a line, and credentials that never show their value", async
 
   await page.goto(`${hub.url}#/settings/credentials`);
   await page.getByTestId("credential-new").click();
-  await page.getByTestId("credential-name").fill("jira");
-  await page.getByTestId("credential-provider").selectOption("jira");
-  await page.getByTestId("credential-value").fill("jira-secret-value-0000wxyz");
+  await page.getByTestId("credential-name").fill("tracker");
+  await page.getByTestId("credential-provider").selectOption("other");
+  await page.getByTestId("credential-value").fill("tracker-secret-value-0000wxyz");
   await page.getByTestId("credential-save").click();
-  await expect(page.getByTestId("credential-jira")).toContainText("••••wxyz");
-  await expect(page.locator("body")).not.toContainText("jira-secret-value");
-  await expect(page.getByTestId("credentials-encryption")).toContainText("not encrypted");
+  await expect(page.getByTestId("credential-tracker")).toBeVisible();
+  await expect(page.getByTestId("credentials-sealed")).toContainText("Values are sealed");
+  await expect(page.locator("body")).not.toContainText("tracker-secret-value");
+  await expect(page.locator("body")).not.toContainText("wxyz");
 });
 
 test("a catalog change reaches every project; the home page lists it", async ({ page, hub }) => {
@@ -147,7 +149,7 @@ test("history: commits with what they changed, and what is not committed", async
 
 /** A hub server on a folder the test prepared itself; returns its URL and how to stop it. */
 async function startHub(root: string): Promise<{ url: string; stop(): Promise<void> }> {
-  const { app } = createHubApp(root, { secretKey: null });
+  const { app } = createHubApp(root, { keys: fixedKey("e2e-test-key") });
   const srv = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
   });
@@ -347,11 +349,11 @@ test("hub-level calls carry no version headers, so a credential note saves while
   await fetch(`${hub.url}api/drafts/${id}`, { method: "DELETE", headers: { "X-DP-Project": "payments" } });
   await page.goto(`${hub.url}#/settings/credentials`);
   await page.getByTestId("credential-new").click();
-  await page.getByTestId("credential-name").fill("jira");
-  await page.getByTestId("credential-provider").selectOption("jira");
-  await page.getByTestId("credential-value").fill("jira-secret-value-0000wxyz");
+  await page.getByTestId("credential-name").fill("tracker");
+  await page.getByTestId("credential-provider").selectOption("other");
+  await page.getByTestId("credential-value").fill("tracker-secret-value-0000wxyz");
   await page.getByTestId("credential-save").click();
-  await expect(page.getByTestId("credential-jira")).toContainText("••••wxyz");
+  await expect(page.getByTestId("credential-tracker")).toBeVisible();
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.filter((x) => x.model !== undefined)).toEqual([]);
 });

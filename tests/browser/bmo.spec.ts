@@ -149,7 +149,7 @@ test.describe("the settings", () => {
     await signIn(page, "engineer");
     await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
     await expect(page.getByTestId("credentials-page")).toHaveCount(0);
-    await expect(page.getByText("Only an architect can see and manage credentials.")).toBeVisible();
+    await expect(page.getByText("You do not have permission to see credentials.")).toBeVisible();
     await expect(page.getByTestId("bmo-settings")).toHaveCount(0);
   });
 });
