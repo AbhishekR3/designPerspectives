@@ -66,27 +66,25 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A2 - 01
 
-- Status: Proposed, scheduled: the default flips in the code batch before the waves, after Wave 23 seals credentials; the ask-on-use behaviour, handoff for every task including chat, the paste box and the `command` backend are [Wave 25](waves/wave-25-bmo-own-subscription.md). Nothing is left to do here once those are built.
+- Status: Partly built. The default (on, with `handoff`) and the "This needs an LLM: connect one" refusal are built (C-2). The ask-on-use behaviour, handoff for every task including chat, the paste box and the `command` backend are [Wave 25](waves/wave-25-bmo-own-subscription.md). Nothing is left to do here once those are built.
 - Feature Information: BMO, the assistant, is on from the start, with `handoff` as the default backend, so that nothing is sent without a connected LLM and a previewed hash. dp asks for an LLM only when a feature that needs one is used, and shows a quiet line on the home page ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine. Every task, text tasks and chat included, can run through the person's own agent or chat: dp writes the prompt to a file (one question per file, earlier turns included), the agent answers, and dp reads the answer back, checks it and shows it. A status says which route is ready (`direct`, `handoff` or `none`). The setting is relabelled "Use an LLM" (COD-10).
 - Feature Value to this tool: BMO is a fundamental part of dp, so it should work from the first run. People who have an LLM subscription but no API credits can use it.
-- Current Implementation: Partly. The handoff route exists for import tasks only, and BMO is off by default.
-  - `DEFAULT_SETTINGS.enabled` is `false` (`src/assistant/settings.ts`). The default backend is `handoff`.
-  - `canRun` also refuses when the backend is not `direct`. With the default settings the in-app buttons open an explanation instead of running, so turning `enabled` on alone would not help someone with no API key.
+- Current Implementation: Partly. The handoff route exists for import tasks only. BMO is on by default.
+  - `DEFAULT_SETTINGS.enabled` is `true` (`src/assistant/settings.ts`). The default backend is `handoff`, and a run without a connected LLM is refused with "This needs an LLM: connect one".
+  - `canRun` refuses when no LLM is connected (the default: backend `handoff`, no provider or no stored credential). The in-app BMO sheet shows "This needs an LLM: connect one" with a "Connect one" link to the BMO settings.
   - `HANDOFF_TASKS` has three import tasks: `import-level`, `describe-to-model`, `suggest-labels` (`src/assistant/importTasks.ts`). The text tasks (explain, challenge, ask, draft summary, decision from draft) have no handoff route.
   - COD-10 defines `enabled` as "Use an LLM" with a deterministic BMO that answers commands from the model (`find`, `help`, `show`, `notes`, `decisions about`). The planned `dp find`, `dp help` and `dp context` do not exist yet.
   - Guarantees that exist: the server builds every prompt and picks every file; a run needs the hash of a preview; the CLI sends nothing without `--yes-send`; secrets are masked; cloud providers are pinned to their hosts; the settings file is outside git and readable only by the account that runs dp; the handoff backend calls no model.
 - Proposal: [interpretation]
-  1. Default to enabled while `backend` stays `handoff` (before the waves, after Wave 23).
-  2. Add a route status (`direct`, `handoff` or `none`) so the UI can say "ready through your own agent" instead of "cannot run", and ask for an LLM on use (Wave 25).
-  3. Add handoff for the text tasks and chat: the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A paste box checks a pasted reply; a "copy the one line" button gives the agent its instruction. A `command` backend, where dp runs the person's own agent program (arguments only, no shell, never built from model text, set by a person with the `bmo.settings` permission), comes after the file route is proven.
-  4. Relabel the setting as in COD-10.
+  1. Add a route status (`direct`, `handoff` or `none`) so the UI can say "ready through your own agent" instead of "cannot run", and ask for an LLM on use (Wave 25).
+  2. Add handoff for the text tasks and chat: the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A paste box checks a pasted reply; a "copy the one line" button gives the agent its instruction. A `command` backend, where dp runs the person's own agent program (arguments only, no shell, never built from model text, set by a person with the `bmo.settings` permission), comes after the file route is proven.
+  3. Relabel the setting as in COD-10.
 
   Validate with the unit and browser tests updated to the new default, plus one real handoff round trip.
 
 - Technical Notes:
   - Size: M to L.
   - Links: PRO-01, COD-02, COD-03, COD-08, COD-09, COD-10, COD-11.
-  - Places that assume "off by default" (so the change can find them): `README.md`, `.claude/CLAUDE.md`, `docs/CHANGELOG.md`, `demo/README.md`; unit tests `bmo-settings`, `bmo-api`, `cli-bmo` and `bmo-direct`; browser tests `bmo.spec.ts` and `import.spec.ts`.
   - Trade-offs: a subscription user with no API credits gets a working BMO. A "ready" label for a route that needs a copy-and-paste step may mislead. Text answers through a file are slower than a direct call.
 - Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is not planned for 1.0.0.
 
@@ -196,7 +194,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: S to M.
   - Links: SEC-06, SEC-07; manual test plan MT-DRAFT-163, MT-DRAFT-181 and gap G-36.
   - Trade-offs: the key file is on the same machine as the values, so this protects against the folder leaving the machine (a commit, a zip, a backup elsewhere), not against someone on the account; `DP_SECRET_KEY` from a secret manager is the stronger setting. Losing the key file locks every value until it is restored from a backup or entered again. An operating-system keychain is better protection and needs per-system code; it is an idea, not planned.
-- Non-Technical Notes: Built before any real provider call is made, and before BMO is switched on by default.
+- Non-Technical Notes: Built before any real provider call is made.
 ---
 
 # A8 - System Testing switch (obsolete)

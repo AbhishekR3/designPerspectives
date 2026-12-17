@@ -211,14 +211,14 @@ The tab **Use your own coding agent** writes a prompt and files to `architecture
 
 ### 15. BMO
 
-BMO is the assistant. It is off until an architect turns it on in the **BMO** section of **Credentials**: either _handoff_ (BMO writes the prompt; you run it yourself) or _direct_ (dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
+BMO is the assistant. It is on by default. Handoff works without an LLM: BMO writes the prompt and you run it yourself. To have dp send the prompt directly, an architect connects an LLM in the **BMO** section of **Credentials** (_direct_: dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
 
 - **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft.
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
 - **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
 
-When BMO is off, or your role is not allowed to run it, these buttons still open a short note that says why.
+When no LLM is connected, a run says "This needs an LLM: connect one", and when your role is not allowed to run BMO, these buttons still open a short note that says why.
 
 ### 16. Credentials
 

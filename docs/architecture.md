@@ -39,7 +39,7 @@ C4Context
 Notes:
 
 - Git is used only to read (`src/core/git.ts`, via the git CLI, DRF-05). The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
-- LLM calls happen only through BMO, which is off by default today (it is decided to be on by default, not built yet: PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
+- LLM calls happen only through BMO, which is on by default with the handoff backend (PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
 
 ## 2. Containers
 

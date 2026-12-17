@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Step | 0: the 0.6.0 release change, the docs rewrite, the pre-wave code batch C-1 and C-3 to C-11, `local/` and `CLAUDE.local.md`, the small chores |
+| Step | 0: the 0.6.0 release change, the docs rewrite, the pre-wave code batch C-1 to C-11, `local/` and `CLAUDE.local.md`, the small chores |
 | Release | 0.6.0 (the release change); the code batch goes into 0.6.1 with Waves 23 and 28a |
 | Branches | `release/0.6.0`, `chore/step0-chores`, `feat/c9-remove-linked-work`, `feat/c10-comment-checklist-files`, `fix/line-editing-flake`, `feat/c4-comment-limits`, `feat/c1-rating-steps`, `feat/c3-backtrack-window`, `feat/c5-needs-a-look`, `feat/c6-multi-styles`, `feat/c7-unsaved-guard`, `feat/c8-ui-bugs` (each merged to `main` with a merge commit and deleted) |
 | Merge commits | 0.6.0 `e77c081` (PR #8, tag `v0.6.0`); C-11 and chores `5d37056`; C-9 `2646185`; C-10 `b5b68a1`; line-editing test `6b279a9`; C-4 `71e9e1d`; C-1 `793ee67`; C-3 `5451cd4`; C-5 `4a9f7ee`; C-6 `0f91c2b`; C-7 `15b8bad`; C-8 ``39c371c``. Dates 2026-12-15 to 2026-12-16 |
-| Not done here | C-2 (BMO on by default) comes after Wave 23, in the 0.6.1 group (`docs/waves/README.md`, Run order) |
+| Not done here | C-2 (BMO on by default): built after Wave 23 on `feat/c2-bmo-on`; see the C-2 section |
 | Size | Planned "S each". As built: C-9 removed about 6,200 lines; C-7 grew into a navigation gate over five review rounds (about 1,500 lines changed); the other items were S to M |
 
 ## What was built
@@ -71,6 +71,16 @@
 - **Hub pages and a deleted draft.** Hub-level requests never send a model version (one `hubLevel` option in `ui/src/api.ts`), the project view resets its version when it closes and sets it before its first load, so a deleted draft no longer breaks the catalog, history, credentials and BMO hub pages, and moving straight from one project's draft to another's opens that draft.
 - Docs: `docs/manual-test-plan.md` MT-DRAFT-213 and G-55 describe the fixed behaviour; a stale "known limits" bullet (search not modal, slow double-click, Move arrows) was removed.
 
+### C-2: BMO on by default
+
+- `DEFAULT_SETTINGS.enabled` is `true` (`src/assistant/settings.ts`). The default backend stays `handoff`. A run with no LLM connected (handoff, no provider, or no stored credential) is refused with "This needs an LLM: connect one" followed by the detail (`canRun`, `src/assistant/settings.ts`).
+- A `.dp/bmo.json` that omits `enabled` means on. An explicit `enabled: false` still turns BMO off ("BMO is turned off in the settings.").
+- The in-app BMO sheet shows the heading "This needs an LLM: connect one" with a "Connect one" link to the BMO settings on the Credentials page (`ui/src/common/BmoSheet.tsx`); the settings page text is in `ui/src/pages/BmoSettings.tsx`. `dp bmo status` prints "BMO is on." (`src/cli.ts`); the refusal text is `NEEDS_LLM` in `src/shared/types.ts`, so the server and the UI share it.
+- Tests updated: `tests/unit/cli-bmo.test.ts`, `tests/unit/bmo-api.test.ts`, `tests/unit/bmo-settings.test.ts`, `tests/browser/bmo.spec.ts`.
+- Not built (stays planned): the route status, the "Connect an LLM" card, the home-page line, handoff for every task, the "copy the one line" button, the paste box, the command backend (Wave 25), and the "Use an LLM" relabel and deterministic BMO (COD-10, Wave 2).
+
+How it was checked: (filled in by the main session)
+
 ## How it was checked
 
 - Every item: `CI=1 npm run ci` (typecheck, lint, format, unit and API tests, `tests/TESTS.csv`, the UI build with `static/` unchanged, the browser tests, `make-demo` unchanged, the package install) ended with "All CI checks passed" before its merge. From C-1 on, under `caffeinate -i` with `CI=1` (Playwright 2 workers, as on GitLab).
@@ -82,7 +92,6 @@
 
 ## Differences from the plan
 
-- C-2 waits for Wave 23, as planned.
 - The 0.6.0 notes got one added line (macOS and Linux only); the owner chose it.
 - The release walk and the install check were done by the agent, by script, not by a person (the owner chose it).
 - C-10: the owner chose to split an old single file once (the decision file was silent); built as "on the first write", after review showed that splitting on read changed the git working tree.
@@ -108,7 +117,7 @@ For the 0.6.1 section (written by the release change; only what is built, tested
 
 - **Added:** colours for several boxes at once in the multi-selection panel, one undo step (CAN-04); a warning before unsaved work is lost on every form with a Save button, also on browser Back, and a question before Delete when a note is being written (CAN-11); the comments panel, the checklist and the bell list comment and checklist files dp could not read (REC-01, REC-05); a number field for ratings in steps of 0.25 (C-1); a custom backtracking window of 1 to 365 days (COD-04).
 - **Fixed:** the home page and the top-bar badge count the same decisions, on the server's day (CAN-10); a slow double-click on a box name goes inside instead of renaming; the Move dialog works with the arrow keys; hub pages work after the open draft was deleted; a recent commit behind one with an old committer date is no longer lost from backtracking; BMO's direct backend stops reading an answer at its size cap.
-- **Changed:** comments are one file per thread and the checklist one file per item; an old single file is split on the first change and kept as `*.json.migrated` (REC-01, REC-05); comments up to 6,000 characters with a hint near the limit; ratings are 1 to 5 in steps of 0.25 and any other value is refused, never cut; backtracking shows a file's last 3 commits within the window and the window is 7 days by default; style changes for several objects merge into each style (`POST /api/styles`).
+- **Changed:** comments are one file per thread and the checklist one file per item; an old single file is split on the first change and kept as `*.json.migrated` (REC-01, REC-05); comments up to 6,000 characters with a hint near the limit; ratings are 1 to 5 in steps of 0.25 and any other value is refused, never cut; backtracking shows a file's last 3 commits within the window and the window is 7 days by default; style changes for several objects merge into each style (`POST /api/styles`). BMO is on by default. The default backend stays handoff, so nothing is sent until an LLM is connected and a preview is confirmed; a run without one says "This needs an LLM: connect one". A `.dp/bmo.json` without `enabled` means on.
 - **Remove:** linked work: `dp work`, `dp integrations`, the Work pages, report import, status refresh from external tools, tool connections and the work overlay. A `dp.work` property or a sidecar `work` key in an existing model is kept and not shown; `.dp/integrations.json` is no longer read.
 
 ## Questions

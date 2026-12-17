@@ -5,7 +5,7 @@
 | Wave | 23: Credentials are always sealed |
 | Release | 0.6.1 (with Wave 28a and C-2) |
 | Branch | `feat/w23-sealed-credentials`, from `main` at `94431d7` |
-| Merge | Not merged yet |
+| Merge | `de79d58` (GitHub PR #9), 2026-12-16 |
 | Size | Planned M. As built: 48 files, about 3,700 lines added and 320 removed (code, tests, docs); M–L |
 
 ## What was built
