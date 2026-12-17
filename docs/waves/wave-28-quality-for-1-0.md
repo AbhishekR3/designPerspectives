@@ -53,7 +53,7 @@ Make the quality checks of the 1.0.0 checklist that can be repeated into checks 
 
 ## Part 28a as built
 
-Built on `feat/w28a-guard-rails`, committed there, not merged. The plan above stays as the plan; this part says what exists and where it differs.
+Built on `feat/w28a-guard-rails` and merged into `main` through GitHub PR #11 on 2026-12-16. The plan above stays as the plan; this part says what exists and where it differs.
 
 ### What was built
 
