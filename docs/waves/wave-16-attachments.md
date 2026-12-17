@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w16-attachments`, from `main` after Wave 3 is merged                                                                                                                                                                                                   |
 | **Size**        | M–L                                                                                                                                                                                                                                                          |
 | **Release**     | 0.9.0 (with Waves 3, 4, 27, 32a, 34)                                                                                                                                                                                                                         |
-| **Depends on**  | Wave 2 (the Markdown renderer, sticky notes), Wave 3 (the Decisions page and its links section, including the `local:` link kind). [Wave 26](wave-26-permissions-and-roles.md) (0.7.0) is merged first, so `attach` is a permission a project gives to roles |
+| **Depends on**  | Wave 2 (the Markdown renderer, sticky notes), Wave 3 (the Decisions page and its links section, including the `local:` link kind). [Wave 26](wave-26-review.md) (0.7.0) is merged first, so `attach` is a permission a project gives to roles |
 | **Owner items** | Feature E of [../product-vision.md](../product-vision.md): "different accounts who can add notes/images/files to the diagrams". Replaces Wave 3's optional upload step (Q3.5 option 2)                                                                       |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.

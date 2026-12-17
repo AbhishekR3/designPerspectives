@@ -621,6 +621,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-15 | Changed: hiding rules never apply to comments and notes (REC-01).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 2026-12-17 | Built in Wave 26a: 17 project permissions and three hub permissions (held per person); presets; `architecture/roles.json` with the accepted copy `.dp/roles-accepted.json`; the last-manager guard; people and roles routes, `dp roles`, `dp users hub`. Roles have a stable ID besides the name. A corrupt accepted copy fails closed. The page stays planned (Wave 26b). |
 | 2026-12-17 | Owner answers to OQ-SEC-1 to OQ-SEC-3: every account name is visible to anyone who holds `people.manage` in a project (roles only for projects they manage); a broken accepted roles copy fails closed; role definitions, `cannotSee` included, are readable by everyone who can open the project. |
+| 2026-12-17 | Built in Wave 26b: the People and permissions page (a People tab and a Roles tab, changes shown in words before they are sent, "What can I do here?", the accept panel, a bell notice for role definitions changed on disk); no new route or command. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -631,6 +632,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: verified as built; now also states per-project roles (the access half of HUB-07).                         |
 | 2026-12-15 | Changed: a new hub project starts from the person's hub-wide role unless the creator picks "only people I add". |
 | 2026-12-17 | Built in Wave 26a: a role in the users file is a role ID (any a project defines; one it does not define is no access); hub permissions are held in the `hub` list; "only people I add" stays planned with the page (Wave 26b). |
+| 2026-12-17 | Built in Wave 26b: "Only people I add" is the flag `"onlyPeopleIAdd": true` on the project in hub.json (a person with no role of their own there has no access, people added later included) with an entry for the creator, not a `none` per person; refused with sign-in off. |
 
 ## SEC-06 - Integration credentials: kept by the server, outside git, write-only, optionally encrypted
 
@@ -742,6 +744,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-054 to HUB-04 (commit 3038bbe).                                                                        |
 | 2026-12-14 | Kept: sign-in and visibility stated; hub security fixes folded in (PRO-15); route lists shortened; the roles line removed. |
 | 2026-12-15 | Changed: error lines carry the project id and user; `dp serve --log-requests` writes one line per request.                 |
+| 2026-12-17 | Added (Wave 26b): a hub.json project entry may carry `"onlyPeopleIAdd": true`; fields dp does not know are kept when it writes the file. |
 
 ## HUB-05 - A new hub starts with the demo project
 
@@ -1042,6 +1045,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | Date       | Change                                                                                                                                                                                                                                              |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 19 with the hiding rules; the Permissions page of Wave 26 uses it too): one small symbol with three states, Anyone, Only some and Only you, shown beside things whose visibility a person might wonder about. |
+| 2026-12-17 | The People and permissions page of Wave 26 shows the symbol from Wave 19 on; it is not built with the page. |
 
 ## Answered questions and where they went
 

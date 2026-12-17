@@ -36,7 +36,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10                            |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
-| SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (in Wave 26), A6            |
+| SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6            |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
 | REC - Collaboration and records         | Comments                           | A12, A13                       |
 | REC - Collaboration and records         | Decisions                          | A25                            |
@@ -153,7 +153,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A5 - 01
 
-- Status: Replaced: fully scheduled in [Wave 26](waves/wave-26-permissions-and-roles.md), "People and permissions". Wave 26a is built: roles defined per project with presets, the permissions, the accept step, the people and roles routes, `dp roles` and `dp users`. The page (a People tab, a Roles tab, and a check of what a person can do) is planned in Wave 26b. Nothing else is left here.
+- Status: Built in [Wave 26](waves/wave-26-review.md): roles defined per project with presets, the permissions, the accept step, the people and roles routes, `dp roles` and `dp users` (26a), and the People and permissions page with a People tab, a Roles tab, "What can X do here?" and "Only people I add" (26b). Nothing is left here.
 - Feature Information: manage people, roles and permissions from the UI instead of only `dp users`.
 - Technical Notes:
   - Links: SEC-04, SEC-05, HUB-07.

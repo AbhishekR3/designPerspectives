@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w24-remove-project`, from `main`                                                                                                                                                                                           |
 | **Size**        | M                                                                                                                                                                                                                                |
 | **Release**     | 0.7.0 (with Waves 26 and 21a; run after Wave 26)                                                                                                                                                                                 |
-| **Depends on**  | [Wave 26](wave-26-permissions-and-roles.md) (the hub permission `hub.admin`, the project's own role definitions and the users file's assignments). Wave 17b later adds the "its own history" checks to the delete step           |
+| **Depends on**  | [Wave 26](wave-26-review.md) (the hub permission `hub.admin`, the project's own role definitions and the users file's assignments). Wave 17b later adds the "its own history" checks to the delete step           |
 | **Owner items** | A new hub includes the demo project (HUB-05) and a person must be able to remove it, or any project, without editing a file by hand. [../planned_features.md](../planned_features.md) A3. Edits HUB-05 and HUB-01                |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.

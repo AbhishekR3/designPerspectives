@@ -81,7 +81,7 @@ The explanation of A/B testing in C4 is in section 0.1 of the questions section 
    - Sensitive data that a person can delete, explicitly or through reach.
    - An asset nobody creates (not for an entry still marked "legacy write": its letters were never chosen).
    - The existing check for access to data neither end holds.
-5. **dp's own permissions are not shown here.** Each project defines its roles and their permissions, so the table of what a role can do is on the People and permissions page ([Wave 26](wave-26-permissions-and-roles.md)); the help card links there.
+5. **dp's own permissions are not shown here.** Each project defines its roles and their permissions, so the table of what a role can do is on the People and permissions page ([Wave 26](wave-26-review.md)); the help card links there.
 
 ### B. Conditions and variants
 
@@ -211,7 +211,7 @@ See Q4.4 to Q4.6 and Q12.3.
 
 **Owner's thinking:** Yes.
 
-**Applied.** Moved. Roles are defined per project, so the table of what each role can do is shown on the People and permissions page ([Wave 26](wave-26-permissions-and-roles.md)); the help card links to it.
+**Applied.** Moved. Roles are defined per project, so the table of what each role can do is shown on the People and permissions page ([Wave 26](wave-26-review.md)); the help card links to it.
 
 ### ★Q4.4 A/B variants as separate flows?
 

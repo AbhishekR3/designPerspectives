@@ -157,7 +157,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-design-review.md) (by hand) and [Wave 11](waves/wave-11-bmo-reviews.md) (adds BMO).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).
 - [ ] Broken connections and structural bottleneck candidates: findings of [Wave 6](waves/wave-06-findings.md), marked as suggested risks, not proven bugs.
-- [ ] Roles and permissions, set in a simple UI: [Wave 26](waves/wave-26-permissions-and-roles.md) (the People and permissions page; roles defined per project).
+- [x] Roles and permissions, set in a simple UI: [Wave 26](waves/wave-26-review.md) (the People and permissions page; roles defined per project).
 - [ ] A project's own git history, pushed to its own repository (feature J): [Wave 17](waves/wave-17-project-history.md) (17a commit, 17b a repository per project, 17c push).
 
 ## 9. Repository and legal

@@ -228,6 +228,16 @@ Credentials are the keys dp uses to reach other services, such as the Claude API
 3. Open `.dp/credentials.json` in the demo folder: it holds the sealed value, not the key. The key is a separate file, `credentials.key`, in `~/.config/dp/` (or `$XDG_CONFIG_HOME/dp/`), outside the demo folder. dp creates it on the first save.
 4. Press **Test**. The answer is **refused** when you are online (the provider rejects the fake key) or **can't reach** when you are offline. Either way the test makes one free request for the model list and nothing else: no cost.
 
+### 17. People and permissions
+
+The demo ships no accounts or passwords. To try the page, work in a copy of the demo folder: run `dp users init` there (it prints a password for each of architect, engineer and viewer, once), then `dp serve` and sign in as **architect**.
+
+1. Open **People and permissions** from your name at the top right, or from the side bar.
+2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can and cannot do. A role change shows its effect in words before you send it.
+3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
+4. Try to give the architect **No access**, or a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
+5. In your name's menu, **What can I do here?** lists your own role and permissions.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
