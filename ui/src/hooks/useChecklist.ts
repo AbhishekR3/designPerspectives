@@ -25,7 +25,7 @@ export interface ChecklistAsk {
 
 export interface ChecklistApi {
   data: ChecklistResponse | null;
-  /** The role may change the checklist (architects and engineers, not a --read-only server). */
+  /** The role holds `checklist` (and it is not a --read-only server). */
   can: boolean;
   /** Open items, for the badge. */
   open: number;

@@ -2,7 +2,7 @@
  * Comments, ideas and questions (REC-01): the server state (`useComments`), the discussion block shown in
  * the details panel for one object (`Discussion`), and the list for the diagram on screen (`DiagramComments`).
  *
- * Comments are kept next to the model, not in it: every role can write them (a viewer too), they have no undo
+ * Comments are kept next to the model, not in it: anyone who holds `comment` can write them, they have no undo
  * step, and they are reloaded when the model changes and when the window regains focus.
  */
 
@@ -69,7 +69,7 @@ export interface CommentsApi {
   can: boolean;
   /** Signed-in name, or null when sign-in is off. */
   me: string | null;
-  isArchitect: boolean;
+  canModerate: boolean;
   /** Counts of the threads of each element and relationship, for the badges. */
   counts: { element: Record<string, CommentCount>; relationship: Record<string, CommentCount> };
   openTotal: number;
@@ -158,7 +158,7 @@ export function useComments(state: AppState | null): CommentsApi {
     unreadable,
     can,
     me: state?.me?.name ?? null,
-    isArchitect: !state?.me || state.me.role === "architect",
+    canModerate: !!state?.permissions.includes("comment.moderate"),
     counts,
     openTotal: threads.filter((t) => t.status === "open" && !t.missing).length,
     request,
@@ -370,7 +370,7 @@ function ThreadView({
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useAuthor(c.me);
-  const mine = (author: string) => c.isArchitect || (!!c.me && c.me.toLowerCase() === author.toLowerCase());
+  const mine = (author: string) => c.canModerate || (!!c.me && c.me.toLowerCase() === author.toLowerCase());
   const askName = c.me ? undefined : { value: name, onChange: setName };
   return (
     <li className={`thread ${t.status}`} data-testid={`thread-${t.id}`} data-kind={t.kind}>

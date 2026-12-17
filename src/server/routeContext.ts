@@ -118,6 +118,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     codeRoot: project.codeRoot,
     sections: [...SECTIONS],
     readOnly: !can.editThis,
+    readOnlyServer: readOnly,
     me: access?.me ?? null,
     loginRequired: access?.loginRequired ?? false,
     can,

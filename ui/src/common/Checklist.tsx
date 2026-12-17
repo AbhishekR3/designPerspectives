@@ -297,7 +297,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
       ) : (
         data && (
           <p className="muted small cl-readonly" data-testid="checklist-readonly">
-            Architects and engineers change the checklist. You can read it.
+            Your role cannot change the checklist. You can read it.
           </p>
         )
       )}

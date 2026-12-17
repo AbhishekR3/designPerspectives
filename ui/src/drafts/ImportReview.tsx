@@ -184,7 +184,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
       </p>
       {!canEdit && (
         <p className="muted small" data-testid="review-readonly">
-          This draft is not yours: you can read the review, but only its author or an architect can change it.
+          This draft is not yours: you can read the review, but only its author or someone who may change any draft can change it.
         </p>
       )}
       {canEdit && (

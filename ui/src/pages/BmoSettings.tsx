@@ -1,6 +1,6 @@
 /**
- * The BMO section of the credentials page (COD-02, architects only): whether BMO may call a model itself, which one,
- * with which stored key, who may run it, and the limits. Saved to the server's own settings file, outside git.
+ * The BMO section of the credentials page (COD-02, `bmo.settings` only): whether BMO may call a model itself, which one,
+ * with which stored key, and the limits (who may run it is the `bmo.run` permission of each role). Saved to the server's own settings file, outside git.
  * The server checks every field; its answers are shown at the field.
  */
 
@@ -8,15 +8,10 @@ import { UnsavedGuard } from "../common/UnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
-import type { BmoProvider, BmoSettingsData, BmoStatus, CredentialInfo, FieldError, Role } from "../types";
+import type { BmoProvider, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
 
 const PROVIDER_LABEL: Record<BmoProvider, string> = { anthropic: "Claude API", openai: "OpenAI API", ollama: "Ollama (on a machine you run)" };
 const PINNED_HOST: Record<BmoProvider, string> = { anthropic: "api.anthropic.com", openai: "api.openai.com", ollama: "127.0.0.1:11434" };
-const ROLES: { id: Role; label: string }[] = [
-  { id: "architect", label: "Architects" },
-  { id: "engineer", label: "Engineers" },
-  { id: "viewer", label: "Viewers" },
-];
 
 /** The host a prompt would go to with these settings (the endpoint's, else the provider's own). */
 function hostOf(s: BmoSettingsData): string | null {
@@ -31,7 +26,7 @@ function hostOf(s: BmoSettingsData): string | null {
   return PINNED_HOST[s.provider];
 }
 
-/** The field of a server error pointer (`/pricePerMTok`, `/endpoint`, `/projects/x/allowedRoles`). */
+/** The field of a server error pointer (`/pricePerMTok`, `/endpoint`). */
 const fieldOf = (pointer: string) => pointer.split("/")[1] ?? "";
 
 export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) {
@@ -45,7 +40,9 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
 
   /** Show these settings in the form, as saved. */
   const show = useCallback((settings: BmoSettingsData) => {
-    setForm(settings);
+    // allowedRoles and projects are legacy (read from an old file, never written): never shown, never sent.
+    const { allowedRoles: _roles, projects: _projects, ...current } = settings;
+    setForm(current);
     setPrice({ input: settings.pricePerMTok ? String(settings.pricePerMTok.input) : "", output: settings.pricePerMTok ? String(settings.pricePerMTok.output) : "" });
   }, []);
   const adopt = useCallback(
@@ -53,7 +50,8 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       setStatus(s);
       if (s.settings) {
         show(s.settings);
-        setSaved(JSON.stringify(s.settings));
+        const { allowedRoles: _roles, projects: _projects, ...current } = s.settings;
+        setSaved(JSON.stringify(current));
       }
     },
     [show],
@@ -72,7 +70,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
   if (!form || !status.canAdmin) {
     return (
       <p className="muted" data-testid="bmo-settings-readonly">
-        Only an architect of the whole hub can change the BMO settings. BMO is {status.enabled ? "on" : "off"} here.
+        Changing the BMO settings needs the bmo.settings permission. BMO is {status.enabled ? "on" : "off"} here.
       </p>
     );
   }
@@ -87,7 +85,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       </span>
     ) : null;
   };
-  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "allowedRoles", "passBudgetTokens", "pricePerMTok"];
+  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "passBudgetTokens", "pricePerMTok"];
   const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)));
   const direct = form.backend === "direct";
   const provider = form.provider;
@@ -103,7 +101,6 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
     return out;
   };
   const dirty = JSON.stringify(body()) !== saved;
-  const toggleRole = (r: Role) => set("allowedRoles", (form.allowedRoles ?? []).includes(r) ? (form.allowedRoles ?? []).filter((x) => x !== r) : [...(form.allowedRoles ?? []), r]);
   const save = async () => {
     setBusy(true);
     try {
@@ -263,21 +260,10 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
         </>
       )}
 
-      <fieldset className="field bmo-choice">
-        <legend>Who may run BMO</legend>
-        <div className="row wrap">
-          {ROLES.map((r) => (
-            <label className="check" key={r.id}>
-              <input type="checkbox" checked={(form.allowedRoles ?? []).includes(r.id)} onChange={() => toggleRole(r.id)} data-testid={`bmo-role-${r.id}`} />
-              {r.label}
-            </label>
-          ))}
-        </div>
-        <span className="muted small">
-          Explain, challenge and the pull request summary change nothing, so every allowed role can run them. Tasks that make a draft also need the right to create one, so viewers cannot run those.
-        </span>
-        <Err field="allowedRoles" />
-      </fieldset>
+      <p className="muted small" data-testid="bmo-who-runs">
+        Who may run BMO is the <code>bmo.run</code> permission of each role. Set it in People and permissions (coming soon); until then in <code>architecture/roles.json</code> and{" "}
+        <code>dp roles accept</code>. Tasks that make a draft also need the right to create one.
+      </p>
 
       <div className="bmo-grid">
         <label className="field">

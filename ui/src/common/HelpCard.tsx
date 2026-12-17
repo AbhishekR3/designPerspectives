@@ -58,7 +58,7 @@ export function HelpCard({ onClose }: { onClose(): void }) {
         <li>Double-click a line to open the connector behind it.</li>
         <li>
           Comments: right-click a box, a line or empty space and choose Comment…, or use the speech-bubble button in the tools bar for the list of this diagram. Mark a note as a comment, an idea or a
-          question; reply, then resolve it. Every role can do this, a viewer too.
+          question; reply, then resolve it. Anyone who holds the comment permission can do this.
         </li>
         <li>
           Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dp ticks the items it can check itself. Right-click a box, a line or empty space and

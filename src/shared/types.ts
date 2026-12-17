@@ -778,6 +778,8 @@ export interface AppState {
   canRedo: boolean;
   /** `!can.editThis`: true for git versions, a --read-only server, and versions the user's role cannot change. */
   readOnly: boolean;
+  /** The server was started with --read-only: nobody can change anything, signed in or not. */
+  readOnlyServer: boolean;
   /** The signed-in user (null when sign-in is off). */
   me: SessionUser | null;
   loginRequired: boolean;

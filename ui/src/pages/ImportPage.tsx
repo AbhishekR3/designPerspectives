@@ -76,7 +76,7 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
   const [example, setExample] = useState<string | null>(null);
   const [made, setMade] = useState<ImportDraftResult | null>(null);
   const canImport = state.can.import;
-  const isArchitect = (!state.me || state.me.role === "architect") && !state.readOnly;
+  const canFinal = state.permissions.includes("import.final") && !state.readOnly;
   const { status: bmo } = useBmoStatus();
 
   const load = useCallback(async () => {
@@ -163,8 +163,8 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
 
             {analysis && (
               <Section id="ready" title="How much is left" intro="Done means decided in the model or ignored. Finalizing a level says you are happy with it.">
-                <Readiness overview={overview} analysis={analysis} canFinalize={isArchitect} onOverview={setOverview} />
-                <Candidates overview={overview} analysis={analysis} canIgnore={isArchitect} act={act} />
+                <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
+                <Candidates overview={overview} analysis={analysis} canIgnore={canFinal} act={act} />
               </Section>
             )}
 
@@ -476,7 +476,7 @@ function Candidates({ overview, analysis, canIgnore, act }: { overview: ImportOv
             </button>
           </form>
         )}
-        {!canIgnore && <p className="muted small">Only an architect changes the ignore list.</p>}
+        {!canIgnore && <p className="muted small">Your role cannot change the ignore list (it needs import.final).</p>}
       </details>
     </div>
   );

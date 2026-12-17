@@ -70,7 +70,7 @@ test.describe("with sign-in", () => {
 
     await page.getByTestId("user-chip").click();
     await expect(page.getByTestId("user-menu-who")).toHaveText("Signed in as engineer (Engineer)");
-    await expect(page.getByTestId("user-menu")).toContainText("proposes changes in drafts");
+    await expect(page.getByTestId("user-menu")).toContainText("What your role allows");
     await page.getByTestId("sign-out").click();
     await expect(page.getByTestId("sign-in")).toBeVisible();
     await expect(page.getByTestId("sign-in-note")).toHaveCount(0); // signing out is not an ended session
@@ -100,13 +100,13 @@ test.describe("with sign-in", () => {
     await expect(page.getByTestId("breadcrumb")).toBeVisible();
   });
 
-  test("a viewer: Overview lens, nothing to edit, no change request is ever sent", async ({ page, server }) => {
+  test("a viewer: Architect lens, nothing to edit, no change request is ever sent", async ({ page, server }) => {
     const draft = await newDraftAs(server, "engineer", "Viewer sees this");
     const seen = recordRequests(page);
     await signIn(page, "viewer");
     await expect(page.getByTestId("user-role")).toHaveText("Viewer");
     await expect(page.getByTestId("view-only")).toBeVisible();
-    await expect(page.getByTestId("lens-select")).toHaveValue("overview");
+    await expect(page.getByTestId("lens-select")).toHaveValue("architect");
     await expect(page.getByTestId("role-banner")).toHaveCount(0);
     await expect(page.getByTestId("readonly-banner")).toHaveCount(0); // that one is for a server that is read-only for everyone
 
@@ -207,7 +207,7 @@ test.describe("with sign-in", () => {
     await openDiagram(page, KEY);
 
     // On main: a banner with the way forward, and no editing controls.
-    await expect(page.getByTestId("role-banner")).toContainText("You are viewing the main model. Engineers propose changes in a draft.");
+    await expect(page.getByTestId("role-banner")).toContainText("You are viewing the main model. Your role proposes changes in a draft.");
     await expect(page.getByTestId("view-only")).toHaveCount(0);
     for (const id of ["palette", "undo", "auto-layout", "new-lens", "new-tag-group"]) await expect(page.getByTestId(id), id).toHaveCount(0);
     await node(page, "api-application").click();
@@ -215,7 +215,7 @@ test.describe("with sign-in", () => {
     await expect(page.getByTestId("qb-delete")).toHaveCount(0);
     // Someone else's draft: listed with whose it is and a read-only hint, and no menu (rename, description and discard are its author's, or an architect's).
     await expect(page.getByTestId(`draft-${byArchitect}`)).toBeVisible();
-    await expect(page.getByTestId(`draft-readonly-${byArchitect}`)).toHaveAttribute("title", "architect's draft: read-only for you. Start your own draft, or ask an architect.");
+    await expect(page.getByTestId(`draft-readonly-${byArchitect}`)).toHaveAttribute("title", "architect's draft: read-only for you. Start your own draft, or ask someone who may change it.");
     await expect(page.getByTestId(`draft-menu-${byArchitect}`)).toHaveCount(0);
     // The main model refuses their changes, with a readable reason.
     const refused = await callAs(server, "engineer", "POST", "/elements", { body: { kind: "container", name: "Nope", parentId: "internet-banking-system" } });
@@ -255,7 +255,7 @@ test.describe("with sign-in", () => {
 
     // The draft strip: no Apply (a note instead), the coding plan stays, Discard of their own draft.
     await expect(page.getByTestId("draft-apply")).toHaveCount(0);
-    await expect(page.getByTestId("draft-apply-note")).toHaveText("An architect applies drafts.");
+    await expect(page.getByTestId("draft-apply-note")).toHaveText("Someone with the draft.apply permission applies drafts.");
     await expect(page.getByTestId("draft-plan")).toBeVisible();
     await expect(page.getByTestId("draft-discard")).toBeVisible();
     expect((await callAs(server, "engineer", "POST", `/drafts/${mine}/apply`, {})).status).toBe(403);
@@ -263,7 +263,7 @@ test.describe("with sign-in", () => {
     // Not their draft: it can be opened and read, not changed, applied or discarded.
     await page.getByTestId(`draft-${byArchitect}`).click();
     await expect(page.getByTestId("draft-banner")).toContainText("Architect plan");
-    await expect(page.getByTestId("draft-readonly-note")).toHaveText("architect's draft: read-only for you. Start your own draft, or ask an architect.");
+    await expect(page.getByTestId("draft-readonly-note")).toHaveText("architect's draft: read-only for you. Start your own draft, or ask someone who may change it.");
     await expect(page.getByTestId("draft-apply-note")).toBeVisible();
     await expect(page.getByTestId("draft-discard")).toHaveCount(0);
     await expect(page.getByTestId("palette")).toHaveCount(0);
@@ -318,7 +318,7 @@ test.describe("with sign-in", () => {
     expect((await callAs(server, "hasan", "POST", "/elements", { draft, body: { kind: "container", name: "Hasan cache", archType: "cache", parentId: "internet-banking-system" } })).status).toBe(200);
     await signIn(page, "engineer");
     await openDiagram(page, KEY);
-    const hint = "hasan's draft: read-only for you. Start your own draft, or ask an architect.";
+    const hint = "hasan's draft: read-only for you. Start your own draft, or ask someone who may change it.";
     await expect(page.getByTestId(`draft-readonly-${draft}`)).toHaveAttribute("title", hint);
     await expect(page.getByTestId(`draft-menu-${draft}`)).toHaveCount(0);
 
@@ -412,10 +412,10 @@ test.describe("with sign-in", () => {
     const b = await open("engineer");
     await expect(a.page.getByTestId("lens-select")).toHaveValue("architect");
     await expect(b.page.getByTestId("lens-select")).toHaveValue("engineer");
-    await a.page.getByTestId("lens-select").selectOption("overview");
-    await expect(a.page.getByTestId("lens-select")).toHaveValue("overview");
+    await a.page.getByTestId("lens-select").selectOption("engineer");
+    await expect(a.page.getByTestId("lens-select")).toHaveValue("engineer");
     await a.page.reload();
-    await expect(a.page.getByTestId("lens-select")).toHaveValue("overview");
+    await expect(a.page.getByTestId("lens-select")).toHaveValue("engineer");
     await b.page.reload();
     await expect(b.page.getByTestId("lens-select")).toHaveValue("engineer");
 
@@ -423,8 +423,8 @@ test.describe("with sign-in", () => {
     await a.page.getByTestId("user-chip").click();
     await a.page.getByTestId("sign-out").click();
     await signIn(a.page, "viewer");
-    await expect(a.page.getByTestId("lens-select")).toHaveValue("overview");
-    await a.page.getByTestId("lens-select").selectOption("architect");
+    await expect(a.page.getByTestId("lens-select")).toHaveValue("architect");
+    await a.page.getByTestId("lens-select").selectOption("engineer");
     await a.page.getByTestId("user-chip").click();
     await a.page.getByTestId("sign-out").click();
     await signIn(a.page, "engineer");
@@ -432,7 +432,7 @@ test.describe("with sign-in", () => {
     await a.page.getByTestId("user-chip").click();
     await a.page.getByTestId("sign-out").click();
     await signIn(a.page, "architect");
-    await expect(a.page.getByTestId("lens-select")).toHaveValue("overview");
+    await expect(a.page.getByTestId("lens-select")).toHaveValue("engineer");
     await a.context.close();
     await b.context.close();
   });
