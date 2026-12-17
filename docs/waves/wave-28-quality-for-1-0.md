@@ -71,6 +71,13 @@ Built on `feat/w28a-guard-rails`, committed there, not merged. The plan above st
 
 | Guard rails: fixtures, snapshot, package check, scale budgets | computed | same input, same result; budgets relative to a measured run |
 
+### How it was checked
+
+- `CI=1 npm run ci` passed after the guard tests (1,253 unit and API tests, 296 browser tests, the new "Package contents" step) and again after the review fixes.
+- Each guard is shown to fail when it should (`tests/unit/guards.test.ts`, written by an agent that did not write the guards).
+- `/code-review` (high) found 4 important points and 4 small ones, all fixed in 98d8de2: the scale tests failed when one was run alone; the budgets had no allowance for slower CI runners (now `DP_SCALE_FACTOR`, 4 in `.gitlab-ci.yml`); a lens key `rawSections` in the file could reach the internal field; the package check did nothing when run through a symbolic link, and ran `prepare`; a wrong comment; the STK-04 history row; a lost test for new lenses.
+- `/security-review` of the branch: no findings (the package check runs `npm pack` with fixed arguments and no shell, fails closed on an empty or unreadable list, and refuses the real secret file names; `rawSections` cannot be set from a file or a request and never reaches the API).
+
 ### Time budgets
 
 Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.test.ts` (spread under 5%; the diagrams 8.5 to 9.0 s). A budget is 3× the measured time. An operation measured under 80 ms has a 250 ms floor instead, because 3× of a few milliseconds is timer noise under `npm test`'s parallel runs; those budgets catch a slowdown of about 40× rather than 3×. Model M: 5 systems, 100 containers, 1,000 components, 5,005 relationships. Model L: 10 systems, 200 containers, 4,800 components, 20,010 relationships (`DP_SCALE_L=0` skips it). Code tree: 200 folders, 5,000 files.
