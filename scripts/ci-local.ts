@@ -66,6 +66,7 @@ const steps: Step[] = [
       }
     },
   },
+  { name: "Package contents", run: must("npx", ["tsx", "scripts/check-package.ts"]) },
   {
     name: "Package installs and runs",
     skipInQuick: true,

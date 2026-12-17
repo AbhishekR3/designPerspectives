@@ -50,6 +50,8 @@ test:
     - '[ "$NODE" != "22" ] || { npm run make-demo && git diff --exit-code demo/; }'
     # Demo model, its sample draft and its code mapping check clean
     - '[ "$NODE" != "22" ] || { npm run dp -- init --demo /tmp/demo-check && npm run dp -- check --strict /tmp/demo-check; }'
+    # Package contents
+    - '[ "$NODE" != "22" ] || npx tsx scripts/check-package.ts'
     # Package installs and runs
     - |
       if [ "$NODE" = "22" ]; then
