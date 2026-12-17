@@ -19,8 +19,9 @@ import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEd
 import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { Project, type ModelSource } from "../core/project.js";
 import type { Workspace } from "../core/workspace.js";
-import type { AppState, Decision, DraftInfo, Lens, Permissions, SessionUser, Style } from "../shared/types.js";
-import { Auth, defaultLensFor, permissions, type AuthOptions, type Who } from "./auth.js";
+import type { AppState, Decision, DraftInfo, Lens, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
+import { PERMISSION_INFO } from "../shared/permissions.js";
+import { Auth, defaultLensFor, heldPermissions, permissions, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { TestSession } from "./testSession.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
@@ -63,6 +64,8 @@ export interface Access {
   me: SessionUser | null;
   loginRequired: boolean;
   can: Permissions;
+  /** The permissions the user holds in this project (`heldPermissions`). */
+  permissions: Permission[];
   /** Lens for a signed-in user's role, or null for the model-based default. */
   defaultLens: string | null;
   canDiscard: (d: DraftInfo) => boolean;
@@ -89,6 +92,9 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
   const sc = src.sidecar;
   const editable = src instanceof Project ? src : null;
   const idx = buildIndex(ws);
+  const lenses = [...BUILTIN_LENSES, ...sc.lenses];
+  // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.
+  const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,
@@ -98,8 +104,8 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     tagGroups: sc.tagGroups.map((g) => ({ name: g.name, values: g.values.map((v) => ({ name: v.name, color: v.color })) })),
     characteristics: sc.characteristics.map((c) => ({ name: c.name, description: c.description })),
     costSettings: { currency: sc.cost.currency, bands: sc.cost.bands.map((b) => ({ name: b.name, max: b.max ?? null, color: b.color })) },
-    lenses: [...BUILTIN_LENSES, ...sc.lenses].map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
-    defaultLens: access?.defaultLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
+    lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
+    defaultLens: roleLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
     flows: flows.listFlows(ws),
     decisions: src.decisions.map(decisionSummary),
     today: isoDay(),
@@ -112,9 +118,11 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     codeRoot: project.codeRoot,
     sections: [...SECTIONS],
     readOnly: !can.editThis,
+    readOnlyServer: readOnly,
     me: access?.me ?? null,
     loginRequired: access?.loginRequired ?? false,
     can,
+    permissions: access?.permissions ?? PERMISSION_INFO.map((i) => i.name).filter((p) => !readOnly || p === "open" || p === "bmo.run"),
     model: { ref: sel?.ref ?? "main", title: sel?.title ?? "Main model" },
     version: `${src.revision}/${sel?.cmp?.revision ?? ""}`,
     drafts: access ? draftList.map((d) => ({ ...d, canDiscard: access.canDiscard(d), canEdit: access.canEdit(d) })) : draftList,
@@ -352,7 +360,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     await selection.run({ src: s, ref, title, cmp, cmpRef: against, cmpTitle, code, cmpCode, planned }, next);
   };
 
-  const who = (c: Context): Who => c.get("dpWho") ?? { user: null, role: readOnly ? "viewer" : "architect", loginRequired: false, readOnlyServer: readOnly };
+  const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
   const access = (c: Context): Access => {
     const w = who(c);
     const { ref } = sel();
@@ -367,6 +375,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       me: w.user,
       loginRequired: w.loginRequired,
       can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null),
+      permissions: heldPermissions(w),
       defaultLens: defaultLensFor(w),
       canDiscard: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).discardDraft,
       canEdit: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).editThis,

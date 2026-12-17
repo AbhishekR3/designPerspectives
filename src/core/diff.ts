@@ -16,6 +16,8 @@ import { flowDiagram, listFlows } from "./flows.js";
 import { buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, flatten, isLayoutUnit, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
+import type { RoleDef } from "../shared/permissions.js";
 import type { Workspace } from "./workspace.js";
 import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, Flow, ObjectChange } from "../shared/types.js";
 
@@ -31,7 +33,16 @@ export interface Snapshot {
   sidecar: Sidecar;
   /** Decision records (none when left out). */
   decisions?: Decision[];
+  /**
+   * The role definitions of `architecture/roles.json` in this version (null: no such file, which means the presets).
+   * Compared only when both versions give them (History, `dp diff`): drafts never carry roles, so a draft's changes,
+   * its merge and its apply never include a role.
+   */
+  roles?: RoleDef[] | null;
 }
+
+/** The roles a snapshot gives for the diff: its roles.json, or the presets when it has none. */
+const rolesOf = (s: Snapshot): RoleDef[] => s.roles ?? presetRoles();
 
 const ELEMENT_FIELDS: [string, string][] = [
   ["name", "Name"],
@@ -113,8 +124,9 @@ const OTHER: FieldChange = { field: "other", label: "Other data", before: null, 
 
 /** Compare `before` (e.g. a draft's base) with `after` (the draft). */
 export function diffModels(before: Snapshot, after: Snapshot, against: string, code?: CodePair): ChangeSet {
-  const ua = flatten(before.workspace, before.sidecar, before.decisions);
-  const ub = flatten(after.workspace, after.sidecar, after.decisions);
+  const withRoles = before.roles !== undefined && after.roles !== undefined;
+  const ua = flatten(before.workspace, before.sidecar, before.decisions, withRoles ? rolesOf(before) : undefined);
+  const ub = flatten(after.workspace, after.sidecar, after.decisions, withRoles ? rolesOf(after) : undefined);
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
   const drawnA = lazy(() => drawnInMap(ia));
@@ -194,6 +206,22 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       const fields = da && db ? fieldChanges(da as unknown as Record<string, unknown>, db as unknown as Record<string, unknown>, DECISION_FIELDS) : [];
       if (da && db && !fields.length) fields.push(OTHER);
       decisions.push(objChange("decision", d.kind, d.id, `${d.id} ${d.title}`, !da ? "added" : !db ? "removed" : "changed", fields, null));
+      continue;
+    }
+    if (u.t === "role") {
+      // A role: its change in plain words ("Role Engineer gains draft.apply"), the details as fields.
+      const ra = a?.t === "role" ? a.v : null;
+      const rb = b?.t === "role" ? b.v : null;
+      const ch = diffRoles(ra ? [ra] : [], rb ? [rb] : []).roles[0];
+      if (!ch) continue;
+      const fields: FieldChange[] = [];
+      if (ra && rb) {
+        if (ch.renamed) fields.push({ field: "name", label: "Name", before: ra.name, after: rb.name });
+        if (ch.gained.length || ch.lost.length) fields.push({ field: "permissions", label: "Permissions", before: ra.permissions, after: rb.permissions });
+        if (ch.defaultLens) fields.push({ field: "defaultLens", label: "Default lens", before: ra.defaultLens, after: rb.defaultLens });
+        if (ch.cannotSee) fields.push({ field: "cannotSee", label: "Cannot see", before: ra.cannotSee, after: rb.cannotSee });
+      }
+      settings.push(objChange("setting", "role", key, roleChangeText(ch), !a ? "added" : !b ? "removed" : "changed", fields, null));
       continue;
     }
     if (u.t === "el" || u.t === "rel" || u.t === "view" || u.t === "vrel") continue;

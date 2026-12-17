@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import type { Context, Hono } from "hono";
-import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, writeBackup } from "../../core/credentialBackup.js";
+import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, restorePlan, writeBackup } from "../../core/credentialBackup.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
@@ -16,7 +16,7 @@ import { history, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import type { Project } from "../../core/project.js";
 import type { CredentialBackupAnswer, CredentialRestoreAnswer, CredentialTestAnswer, CatalogUpdate, HistoryList, HomeSummary, HubInfo, AttentionItem, SharedUsage } from "../../shared/types.js";
-import { decide, type Who } from "../auth.js";
+import { decide, signedOutWho, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
@@ -26,6 +26,8 @@ export interface HubEntry {
   id: string;
   name: string;
   path: string;
+  /** The project folder (absolute): its role definitions decide who may open it. */
+  root: string;
   catalog: boolean;
   ctx(): Ctx;
 }
@@ -39,18 +41,21 @@ export interface HubCtx {
   readOnly: boolean;
   entries(): HubEntry[];
   catalogId: string | null;
-  /** Hub: copy catalog changes into every project first (HUB-07). */
-  sync?(): void;
+  /** Hub: copy catalog changes into these projects first (HUB-07): only those the person may open. */
+  sync?(projects: readonly string[]): void;
   /** Hub: catalog changes copied into projects, newest first. */
   updates?(): CatalogUpdate[];
 }
 
-/** The projects the request's user may see (SEC-05): all of them, except where their role is "none". */
+/** The projects the request's user may see (SEC-05): those they may open (not "none", a role the project defines, with `open`). */
 export function visibleEntries(hub: HubCtx, c: Context): HubEntry[] {
   if (hub.mode !== "hub") return hub.entries();
   const name = whoOf(hub, c).user?.name;
-  return hub.entries().filter((e) => hub.auth.canSee(name, e.id));
+  return hub.entries().filter((e) => hub.auth.canSee(name, e.id, e.root));
 }
+
+/** Bring the catalog's shared fields into the projects the person may open, and only those (HUB-07). */
+const syncVisible = (hub: HubCtx, c: Context): void => hub.sync?.(visibleEntries(hub, c).map((e) => e.id));
 
 /** Every loadable project's main model that the user may see; the catalog's definitions are used either way. */
 function usageOf(hub: HubCtx, c: Context): SharedUsage {
@@ -116,12 +121,12 @@ export function usageAttention(u: SharedUsage): { attention: AttentionItem[]; sh
 }
 
 export function whoOf(hub: HubCtx, c: Context): Who {
-  return c.get("dpWho") ?? { user: null, role: hub.readOnly ? "viewer" : "architect", loginRequired: false, readOnlyServer: hub.readOnly };
+  return c.get("dpWho") ?? signedOutWho(hub.readOnly);
 }
 
-/** 403 unless the request may do hub administration (architects; everyone when sign-in is off). */
+/** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
 export function needAdmin(hub: HubCtx, c: Context): void {
-  const why = decide("admin", whoOf(hub, c), "main");
+  const why = decide("hub.admin", whoOf(hub, c), "main");
   if (why) throw new HttpError(403, why);
 }
 
@@ -137,7 +142,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
     mode: hub.mode,
     name: hub.name(),
     catalog: hub.catalogId,
-    canAdmin: decide("admin", who, "main") === null,
+    canAdmin: decide("hub.admin", who, "main") === null,
     credentials: decide("credentials", who, "main") === null ? "manage" : decide("credentials.check", who, "main") === null ? "check" : null,
     loginRequired: who.loginRequired,
     me: who.user,
@@ -157,7 +162,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
 
 export function registerHub(app: Hono, hub: HubCtx): void {
   app.get("/api/hub", (c) => {
-    hub.sync?.();
+    syncVisible(hub, c);
     return c.json(hubInfo(hub, c));
   });
 
@@ -172,7 +177,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
       },
     }));
     // In a hub, the catalog's own card comes last and its problems show like any project's.
-    hub.sync?.();
+    syncVisible(hub, c);
     const seen = new Set(projects.map((p) => p.id));
     const catalogUpdates = (hub.updates?.() ?? [])
       .map((u) => ({ ...u, projects: u.projects.filter((p) => seen.has(p.project)) }))
@@ -210,7 +215,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
 
   /** Who uses which shared element and which data, across the projects (one project when not a hub). */
   app.get("/api/catalog/usage", (c) => {
-    hub.sync?.();
+    syncVisible(hub, c);
     return c.json(usageOf(hub, c));
   });
 }
@@ -248,6 +253,13 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
     if (!path.isAbsolute(from)) throw new ModelError("Give the backup file as an absolute path.");
     const confirm = Array.isArray(b.confirm) && b.confirm.every((x) => typeof x === "string") ? (b.confirm as string[]) : undefined;
     const payload = readBackup(from, text(b, "passphrase"));
+    // A backup can carry BMO settings, and those change only with `bmo.settings` (the settings choose where prompts, and the
+    // stored key, are sent): a `credentials` holder without it may restore credentials, never settings.
+    const bmo = restorePlan(store, payload, readSettingsText(store.root)).bmoSettings;
+    if (bmo === "add" || bmo === "replace") {
+      const why = decide("bmo.settings", whoOf(hub, c), "main");
+      if (why) throw new HttpError(403, `This backup ${bmo === "add" ? "adds" : "replaces"} the BMO settings. ${why}`);
+    }
     try {
       return c.json(
         restoreBackup(store, payload, {

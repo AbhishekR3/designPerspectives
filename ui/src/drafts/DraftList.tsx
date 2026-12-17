@@ -29,7 +29,7 @@ export function BehindBadge({ n }: { n: number }) {
 /** Why a draft is read-only for the signed-in user, when it belongs to someone else (null when it can be changed, or when nobody can change anything). */
 export function notYoursHint(d: DraftInfo | undefined, canStartDraft: boolean): string | null {
   if (!d || d.canEdit !== false || !canStartDraft) return null;
-  return `${d.author ? `${d.author}'s draft` : "This draft has no recorded author"}: read-only for you. Start your own draft, or ask an architect.`;
+  return `${d.author ? `${d.author}'s draft` : "This draft has no recorded author"}: read-only for you. Start your own draft, or ask someone who may change it.`;
 }
 
 /** One draft in the sidebar: title, author and date, and a "⋯" menu (also on right-click). */
@@ -62,7 +62,7 @@ function DraftRow({
     setOpen(false);
     fn();
   };
-  // Rename and Edit description are draft edits (engineers and architects); Discard is for the author or an architect.
+  // Rename and Edit description are draft edits (`draft.edit`); Discard is for the author (`draft.discard`) or `draft.discard.any`.
   const canDiscard = d.canDiscard ?? canEditDraft;
   const hasMenu = canEditDraft || canDiscard;
   const by = [d.author, d.created].filter(Boolean).join(" · ");
@@ -329,7 +329,7 @@ export function VersionStrip({
         )}
         {isDraft && !state.can.applyDraft && state.can.createDraft && (
           <span className="muted small" data-testid="draft-apply-note">
-            An architect applies drafts.
+            Someone with the draft.apply permission applies drafts.
           </span>
         )}
         {isDraft && state.can.discardDraft && (

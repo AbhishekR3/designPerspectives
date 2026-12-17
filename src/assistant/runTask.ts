@@ -25,7 +25,7 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
 import { NotFound, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
-import { ARCHITECT, BUILTIN_LENSES, SECTIONS } from "../core/designPerspectivesFile.js";
+import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { readState } from "../import/analysis.js";
 import { readIntake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
@@ -195,7 +195,8 @@ const draftOf = (env: BmoEnv): string => {
 function lensOf(src: ModelSource, name: string | undefined): Lens {
   if (!name) throw new ModelError('Say which lens the answer is for ("lens": its name or ID); it decides which sections of the model are sent.');
   const all = [...BUILTIN_LENSES, ...src.sidecar.lenses] as Lens[];
-  const hit = all.find((l) => l.id === name) ?? all.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  // The Overview lens of 0.6 is gone: asked for by its ID or name (and not a lens of the project), it means Architect.
+  const hit = all.find((l) => l.id === name) ?? all.find((l) => l.name.toLowerCase() === name.toLowerCase()) ?? (REMOVED_LENS_IDS.includes(name.toLowerCase()) ? ARCHITECT : undefined);
   if (!hit) throw new ModelError(`There is no lens "${name}". Lenses: ${all.map((l) => l.name).join(", ")}.`);
   return hit;
 }

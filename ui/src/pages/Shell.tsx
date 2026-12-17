@@ -52,8 +52,8 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         <span className="grow" />
         {hub.me && (
           <div className="rail-user">
-            {/* The role that holds here: on a read-only server everyone is a viewer, whatever the users file says. */}
-            <UserChip me={hub.me} role={hub.readOnly ? "viewer" : hub.me.role} onSignOut={onSignOut} />
+            {/* View only on a read-only server, whatever the users file says. */}
+            <UserChip me={hub.me} viewOnly={hub.readOnly} onSignOut={onSignOut} />
           </div>
         )}
       </nav>

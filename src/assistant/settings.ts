@@ -1,12 +1,20 @@
 /**
  * BMO's server-side settings (plan section 5, owner answers 3 and 4): whether BMO may call a model itself,
- * which provider, model and endpoint, which stored credential, who may run it, and the limits of a run.
+ * which provider, model and endpoint, which stored credential, and the limits of a run. Who may run it is the project
+ * permission `bmo.run` of each role (src/core/roles.ts); who may change these settings is the hub permission `bmo.settings`.
  *
  *   <hub or project>/.dp/bmo.json    mode 0600, next to `.dp/credentials.json` (SEC-06): the same folder the
  *                                    `CredentialStore` is given (the hub in a hub, else the project)
  *
  * Not in the sidecar and not in git: an engineer can edit a draft's sidecar, and an endpoint there would send
- * the key and the code excerpts to another host. Changed by architects only (the routes check that).
+ * the key and the code excerpts to another host. Changed with `bmo.settings` only (the routes check that).
+ *
+ * Before Wave 26 the file also said who may run BMO: `allowedRoles` (and per hub project `projects.<id>.allowedRoles`).
+ * Those fields are still read, and moved into the roles once (`migrateAllowedRoles`, run when a server that may write
+ * starts): a preset role a list leaves out loses `bmo.run` in the affected project(s); then the file is written again
+ * without them. Only that move, finished for every project the file covers, removes them: a settings change never sends
+ * them (it is refused) and keeps them exactly as they are in the file (`writeSettings`), so the old restriction holds until
+ * `bmo.run` has taken its place everywhere.
  *
  * The endpoint decides where the key and the code go, so it is the security core of this file:
  * - Claude API and OpenAI API: the host is pinned (api.anthropic.com, api.openai.com); `endpoint` is refused
@@ -21,6 +29,7 @@ import { baseOf, checkServiceUrl, isLinkLocal, isLoopback } from "../core/hosts.
 import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "../core/modelEdits.js";
+import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import type { CredentialStore } from "../core/credentials.js";
@@ -64,9 +73,9 @@ export interface BmoSettings {
   allowCustomEndpoint?: boolean;
   /** Name in the credentials store; without it, the first usable credential of the provider. */
   credential?: string;
-  /** Roles that may run BMO (default: all three). */
-  allowedRoles: Role[];
-  /** Per hub project: its own `allowedRoles` (like the other per-project role rules, HUB-07). */
+  /** Read from a file written before Wave 26 (the roles that could run BMO); moved into `bmo.run` once, never taken from a request. */
+  allowedRoles?: Role[];
+  /** Read from a file written before Wave 26 (per hub project `allowedRoles`); moved into `bmo.run` once, never taken from a request. */
   projects?: Record<string, { allowedRoles: Role[] }>;
   /** Digest budget per run (estimated tokens). */
   passBudgetTokens: number;
@@ -85,14 +94,17 @@ export interface BmoSettings {
 export const DEFAULT_SETTINGS: BmoSettings = Object.freeze({
   enabled: true,
   backend: "handoff",
-  allowedRoles: [...ROLES],
   passBudgetTokens: 100_000,
   timeoutSeconds: 180,
   keepPrompts: false,
   anthropicFallback: true,
 }) as BmoSettings;
 
-export const defaultSettings = (): BmoSettings => ({ ...DEFAULT_SETTINGS, allowedRoles: [...ROLES] });
+export const defaultSettings = (): BmoSettings => ({ ...DEFAULT_SETTINGS });
+
+/** The fields a file written before Wave 26 may hold: dp reads them (to move them into the roles), keeps them as they are on
+ *  every other write, and removes them only when the move has finished for every project. */
+export const LEGACY_KEYS = ["allowedRoles", "projects"] as const;
 
 /**
  * Room in a prompt for what is not the code digest: the fixed system text, the task's instructions and the model
@@ -209,7 +221,10 @@ export function parseSettings(value: unknown): { settings?: BmoSettings; errors:
     if (typeof v.credential === "string" && CREDENTIAL_RE.test(v.credential)) s.credential = v.credential;
     else errors.push({ pointer: "/credential", message: "The name of a stored credential." });
   }
-  if (v.allowedRoles !== undefined) s.allowedRoles = roles(v.allowedRoles, "/allowedRoles", errors) ?? s.allowedRoles;
+  if (v.allowedRoles !== undefined) {
+    const r = roles(v.allowedRoles, "/allowedRoles", errors);
+    if (r) s.allowedRoles = r;
+  }
   if (v.projects !== undefined) {
     if (!isObj(v.projects)) errors.push({ pointer: "/projects", message: 'An object: project ID to {"allowedRoles": [...]}.' });
     else {
@@ -280,31 +295,73 @@ export function readSettings(root: string): BmoSettings {
   return settings;
 }
 
-/** `enabled` and what differs from the defaults are written, in a fixed key order (`readSettings` reads a file without `enabled` as off). */
-function toFile(s: BmoSettings): Record<string, unknown> {
+/** `enabled` and what differs from the defaults are written, in a fixed key order (`readSettings` reads a file without
+ *  `enabled` as off). The fields of before Wave 26 (`allowedRoles`, `projects`) are written only as `legacy` gives them
+ *  (kept from the file, or what is left of them after a move that did not finish). */
+function toFile(s: BmoSettings, legacy: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const d = DEFAULT_SETTINGS;
   for (const k of KEYS) {
+    if ((LEGACY_KEYS as readonly string[]).includes(k)) {
+      if (legacy[k] !== undefined) out[k] = legacy[k];
+      continue;
+    }
     const v = s[k as keyof BmoSettings];
     if (v === undefined) continue;
     if (k === "enabled") {
       out[k] = v;
       continue;
     }
-    if (k === "allowedRoles" ? (v as Role[]).length === ROLES.length && ROLES.every((r) => (v as Role[]).includes(r)) : v === d[k as keyof BmoSettings]) continue;
+    if (v === d[k as keyof BmoSettings]) continue;
     out[k] = v;
   }
   return out;
 }
 
-/** Check and write the settings (atomic, mode 0600, in a 0700 folder; `.dp/` is added to .gitignore). */
+/**
+ * The fields of before Wave 26 as the file at `root` holds them (raw values, to write back unchanged), and as read. Empty
+ * when there is no file or it has none. ModelError when the file may hold them but they cannot be read (text that is not
+ * JSON but names `allowedRoles`, or fields that are not valid): writing over it would drop a restriction nobody moved.
+ */
+function legacyOnDisk(root: string): { raw: Record<string, unknown>; parsed: Pick<BmoSettings, (typeof LEGACY_KEYS)[number]> } {
+  const text = readSettingsText(root);
+  if (text === null) return { raw: {}, parsed: {} };
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    doc = null;
+  }
+  const fix = `remove or fix "allowedRoles" (and "projects") in ${BMO_SETTINGS_FILE} by hand first, or start a server that may write so they move into the roles' \`bmo.run\``;
+  if (!isObj(doc)) {
+    if (text.includes("allowedRoles")) throw new ModelError(`${BMO_SETTINGS_FILE} is not valid JSON and may still say who may run BMO (from before Wave 26): ${fix}.`);
+    return { raw: {}, parsed: {} };
+  }
+  const raw: Record<string, unknown> = {};
+  for (const k of LEGACY_KEYS) if (doc[k] !== undefined) raw[k] = doc[k];
+  if (!Object.keys(raw).length) return { raw, parsed: {} };
+  const { settings, errors } = parseSettings(raw);
+  if (!settings)
+    throw new ModelError(`${BMO_SETTINGS_FILE} says who may run BMO (from before Wave 26) in a form that is not valid (${errors.map((e) => `${e.pointer}: ${e.message}`).join("; ")}): ${fix}.`);
+  return { raw, parsed: { allowedRoles: settings.allowedRoles, projects: settings.projects } };
+}
+
+/**
+ * Check and write the settings (atomic, mode 0600, in a 0700 folder; `.dp/` is added to .gitignore). The fields of before
+ * Wave 26 (`allowedRoles`, `projects`) are never taken from `input`: they are kept exactly as the file holds them, since
+ * only `migrateAllowedRoles`, once it has finished for every project, may remove them. The settings returned are what
+ * the file now says (the kept fields included).
+ */
 export function writeSettings(root: string, input: unknown): BmoSettings {
   const { settings, errors } = parseSettings(input);
   if (!settings) throw new ModelError(errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; "));
+  for (const k of LEGACY_KEYS) delete settings[k];
+  const kept = legacyOnDisk(root);
   const file = settingsFile(root);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  atomicWrite(file, JSON.stringify(toFile(settings), null, 2) + "\n", 0o600);
+  atomicWrite(file, JSON.stringify(toFile(settings, kept.raw), null, 2) + "\n", 0o600);
   ensureGitignored(root);
+  for (const k of LEGACY_KEYS) if (kept.parsed[k] !== undefined) Object.assign(settings, { [k]: kept.parsed[k] });
   return settings;
 }
 
@@ -361,15 +418,16 @@ export function credentialFor(s: BmoSettings, creds: Credentials): { name: strin
   return c ? { name: c.name, usable: true } : null;
 }
 
-/** The roles allowed to run BMO, in a hub project or overall. */
-export const allowedRolesFor = (s: BmoSettings, project?: string): Role[] => (project && s.projects?.[project] ? s.projects[project].allowedRoles : s.allowedRoles);
+/** The roles a settings file of before Wave 26 let run BMO, in a hub project or overall; null: the file has no such list
+ *  (the usual case once `migrateAllowedRoles` has run). */
+export const legacyAllowedRoles = (s: BmoSettings, project?: string | null): Role[] | null => (project && s.projects?.[project] ? s.projects[project].allowedRoles : (s.allowedRoles ?? null));
 
 /**
- * Whether a person with `role` may run BMO directly now: enabled, backend "direct", a provider and a model,
- * a valid endpoint, a usable credential (Ollama needs none), and the role in `allowedRoles`. BMO is on by
- * default but the backend is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
+ * Whether BMO may run directly now: enabled, backend "direct", a provider and a model, a valid endpoint, and a usable
+ * credential (Ollama needs none). Who may run it is `bmo.run`, checked by the route. BMO is on by default but the backend
+ * is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
  */
-export function canRun(s: BmoSettings, creds: Credentials, role: Role, project?: string): { ok: true } | { ok: false; reason: string } {
+export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok: false; reason: string } {
   if (!s.enabled) return { ok: false, reason: "BMO is turned off in the settings." };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
@@ -380,7 +438,6 @@ export function canRun(s: BmoSettings, creds: Credentials, role: Role, project?:
     if (!c) return { ok: false, reason: `${NEEDS_LLM} ${s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.`}` };
     if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
   }
-  if (!allowedRolesFor(s, project).includes(role)) return { ok: false, reason: `BMO is not open to the ${role} role here.` };
   return { ok: true };
 }
 
@@ -394,7 +451,6 @@ export interface BmoPublicStatus {
   /** The stored credential's name (names are listed by the credentials API too); never its value or hint. */
   credential: string | null;
   hasCredential: boolean;
-  allowedRoles: Role[];
   passBudgetTokens: number;
   maxOutputTokens: number | null;
   timeoutSeconds: number;
@@ -402,7 +458,7 @@ export interface BmoPublicStatus {
 }
 
 /** What a client may see of the settings: never a key or anything derived from one. */
-export function publicStatus(s: BmoSettings, creds: Credentials, project?: string): BmoPublicStatus {
+export function publicStatus(s: BmoSettings, creds: Credentials): BmoPublicStatus {
   const base = destination(s);
   const c = credentialFor(s, creds);
   return {
@@ -413,7 +469,6 @@ export function publicStatus(s: BmoSettings, creds: Credentials, project?: strin
     host: base ? new URL(base).host : null,
     credential: c?.name ?? null,
     hasCredential: s.provider === "ollama" ? true : !!c?.usable,
-    allowedRoles: [...allowedRolesFor(s, project)],
     passBudgetTokens: s.passBudgetTokens,
     maxOutputTokens: s.maxOutputTokens ?? null,
     timeoutSeconds: s.timeoutSeconds,
@@ -431,4 +486,65 @@ export function estimateCost(s: BmoSettings, usage: { inputTokens?: number; outp
   const input = ((u.inputTokens ?? 0) * s.pricePerMTok.input) / 1_000_000;
   const output = ((u.outputTokens ?? 0) * s.pricePerMTok.output) / 1_000_000;
   return { input, output, total: input + output };
+}
+
+// ------------------------------------------------------------------ the move of `allowedRoles` into `bmo.run` (Wave 26)
+
+/**
+ * Once, when a server that may write starts: a settings file of before Wave 26 whose `allowedRoles` (overall, or per hub
+ * project) leaves out a preset role takes `bmo.run` from that role in the affected projects (their `roles.json` and the
+ * accepted copy, src/core/roles.ts `removePermission`), then is written again without the old fields, so it never runs
+ * twice. `root`: the folder holding `.dp/bmo.json` (the hub, or the project); `projects`: every project that file
+ * serves (ID null: a single project).
+ *
+ * A project that cannot be moved (its accepted roles cannot be used, or cannot be written; logged) keeps the move
+ * unfinished: the old fields stay, so the BMO route keeps refusing there the roles the old list leaves out
+ * (`legacyAllowedRoles`), and the next start tries again. In a hub, each project that was moved is recorded in the file
+ * as `projects.<id>.allowedRoles` with all three roles: the old list no longer refuses anyone there (`bmo.run` decides),
+ * and a later try takes nothing from its roles again (a person may have given `bmo.run` back meanwhile). A single project
+ * has nothing to record: its file stays as it is. Returns the projects whose roles changed.
+ */
+export function migrateAllowedRoles(root: string, projects: readonly { id: string | null; root: string }[]): string[] {
+  let s: BmoSettings;
+  let raw: unknown;
+  try {
+    const text = readSettingsText(root);
+    if (text === null) return [];
+    raw = JSON.parse(text);
+    s = readSettings(root);
+  } catch {
+    return []; // a file that cannot be read is reported by the BMO routes and changes nothing here
+  }
+  if (!isObj(raw) || !LEGACY_KEYS.some((k) => k in raw)) return [];
+  const changed: string[] = [];
+  const done: string[] = [];
+  let failed = false;
+  for (const p of projects) {
+    const allowed = legacyAllowedRoles(s, p.id) ?? ROLES;
+    const left = ROLES.filter((r) => !allowed.includes(r));
+    if (left.length) {
+      try {
+        if (removePermission(p.root, left, "bmo.run")) changed.push(p.id ?? path.resolve(p.root));
+      } catch (e) {
+        failed = true;
+        console.error(
+          `designPerspectives: could not move BMO's allowedRoles into the roles of ${p.id ?? p.root} (BMO keeps refusing there the roles it leaves out; the next start tries again): ${(e as Error).message}`,
+        );
+        continue;
+      }
+    }
+    if (p.id !== null) done.push(p.id);
+  }
+  const file = settingsFile(root);
+  if (!failed) {
+    atomicWrite(file, JSON.stringify(toFile(s), null, 2) + "\n", 0o600);
+    return changed;
+  }
+  const everyone = (id: string) => ROLES.every((r) => s.projects?.[id]?.allowedRoles.includes(r));
+  const record = done.filter((id) => !everyone(id));
+  if (!record.length) return changed;
+  const projectsLeft: Record<string, { allowedRoles: Role[] }> = { ...(s.projects ?? {}) };
+  for (const id of record) projectsLeft[id] = { allowedRoles: [...ROLES] };
+  atomicWrite(file, JSON.stringify(toFile(s, { allowedRoles: s.allowedRoles, projects: projectsLeft }), null, 2) + "\n", 0o600);
+  return changed;
 }

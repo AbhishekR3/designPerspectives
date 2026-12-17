@@ -13,6 +13,7 @@ import { preview, TASKS, type AskInput } from "../../src/assistant/tasks.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { BMO_ASK_LIMITS } from "../../src/shared/types.js";
 import { client, demoDir, ok, type Client } from "./helpers.js";
 
@@ -132,11 +133,13 @@ describe("what a question sends", () => {
     expect(block(pv.user, "code")).toContain("### sample_code/api/sign_in.py");
     expect(block(pv.user, "code")).toContain("•••");
     expect(pv.files.reduce((n: number, f: any) => n + f.redactions, 0)).toBeGreaterThan(0);
-    const overview = await ok(c.post("/api/bmo/preview", ASK({ lens: "overview" })));
-    expect(overview.files).toEqual([]);
-    expect(blockNames(overview.user)).not.toContain("code");
-    expect(overview.ask.trimmed).toEqual(['No code excerpts: the lens "Overview" does not show code.']);
-    expect(block(overview.user, "objects")).not.toContain("Code:");
+    // A lens that does not show code (the built-in Overview lens is gone, Wave 26: a project lens instead).
+    await ok(c.post("/api/lenses", { name: "No code", visibleSections: ["technology", "details"] }));
+    const noCode = await ok(c.post("/api/bmo/preview", ASK({ lens: "no-code" })));
+    expect(noCode.files).toEqual([]);
+    expect(blockNames(noCode.user)).not.toContain("code");
+    expect(noCode.ask.trimmed).toEqual(['No code excerpts: the lens "No code" does not show code.']);
+    expect(block(noCode.user, "objects")).not.toContain("Code:");
   });
 
   it("files closed by the intake are not opened, and the preview says so", async () => {
@@ -303,16 +306,20 @@ describe("staying within the size limit", () => {
 });
 
 describe("who may ask", () => {
-  it("any role BMO is open to, viewers included; a role left out of allowedRoles is refused", async () => {
-    const { c } = app({ users: true });
+  it("any role that holds bmo.run, viewers included; a role without it is refused", async () => {
+    const { dir, c } = app({ users: true });
     const view = await c.as("viewer");
     const arch = await c.as("architect");
     const { run } = await previewRun(view, ASK());
     expect(run.status, run.text).toBe(200);
-    expect((await arch.put("/api/bmo/settings", { allowedRoles: ["architect", "engineer"] })).status).toBe(200);
+    saveRoles(
+      dir,
+      presetRoles().map((r) => (r.id === "viewer" ? { ...r, permissions: r.permissions.filter((p) => p !== "bmo.run") } : r)),
+      null,
+    );
     const r = await view.post("/api/bmo/preview", ASK());
     expect(r.status).toBe(403);
-    expect(r.json().detail).toMatch(/viewer/);
+    expect(r.json().detail).toMatch(/the Viewer role/);
     expect((await ok(arch.get("/api/bmo"))).tasks).toContainEqual({ id: "ask", title: "Ask", output: "text" });
   });
 });

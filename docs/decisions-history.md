@@ -400,6 +400,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-038 to MOD-13 (commit 3038bbe).                                                                                                                                                  |
 | 2026-12-14 | Kept and rewritten: Overview is no longer a built-in lens (decided, not built); a lens may hide data by an admin rule (decided, not built); the default lens depends on the role when sign-in is on. |
 | 2026-12-15 | Changed: the Overview lens is removed; each role names its default lens (Architect for Architect and Viewer, Engineer for Engineer).                                                                 |
+| 2026-12-17 | Built in Wave 26a: Overview is removed; a request for it gets Architect unless the project defines a lens `overview`; the default lens is the role's `defaultLens`. |
 
 ## MOD-14 - Dark theme only, with overlays for characteristics and cost
 
@@ -618,6 +619,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept and rewritten as permissions; the 12-hour idle session and 5-failure lock left out of the text (behaviour unchanged); the lens-hiding direction as "Not built"; implementation details (hashing, cookie flags, test rule) moved out.                                                                                                                                                                                                                                                                                                                         |
 | 2026-12-15 | Permissions: roles are defined per project (a role is a name, a set of permissions, a default lens and tags it cannot see); a person holds one role per project or none; Architect, Engineer and Viewer become editable presets. Role definitions and hiding rules live in the project and travel through git; who holds which role stays in the users file. A changed definition takes effect after a person who manages people accepts it. Every project and the hub always keep one person who manages people. Hiding is enforced on the server, by tag first. |
 | 2026-12-15 | Changed: hiding rules never apply to comments and notes (REC-01).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 2026-12-17 | Built in Wave 26a: 17 project permissions and three hub permissions (held per person); presets; `architecture/roles.json` with the accepted copy `.dp/roles-accepted.json`; the last-manager guard; people and roles routes, `dp roles`, `dp users hub`. Roles have a stable ID besides the name. A corrupt accepted copy fails closed. The page stays planned (Wave 26b). |
+| 2026-12-17 | Owner answers to OQ-SEC-1 to OQ-SEC-3: every account name is visible to anyone who holds `people.manage` in a project (roles only for projects they manage); a broken accepted roles copy fails closed; role definitions, `cannotSee` included, are readable by everyone who can open the project. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -627,6 +630,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-060 to SEC-05 (commit 3038bbe).                                                             |
 | 2026-12-14 | Kept: verified as built; now also states per-project roles (the access half of HUB-07).                         |
 | 2026-12-15 | Changed: a new hub project starts from the person's hub-wide role unless the creator picks "only people I add". |
+| 2026-12-17 | Built in Wave 26a: a role in the users file is a role ID (any a project defines; one it does not define is no access); hub permissions are held in the `hub` list; "only people I add" stays planned with the page (Wave 26b). |
 
 ## SEC-06 - Integration credentials: kept by the server, outside git, write-only, optionally encrypted
 
@@ -639,6 +643,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14    | Kept: file modes in plain words; "architects only" became the `admin` permission; the optional-encryption history removed; Test connection added as "Not built".                                                      |
 | 2026-12-15    | Changed: each credential has a Test connection button and `dp credentials test NAME`, using free calls only.                                                                                                          |
 | 2026-12-16    | Built (Wave 23): Test connection for the Claude API, OpenAI API and Ollama credentials; no hint shown; `credentials` permission, with list and Test allowed on a read-only server; provider list for new credentials. |
+| 2026-12-17 | Credentials are managed with the `credentials` hub permission held by the person, not by the Architect role (Wave 26a). |
 
 ## SEC-07 - Credentials are always encrypted at rest
 
@@ -650,6 +655,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-15 | Changed: values are always sealed, with a key file when `DP_SECRET_KEY` is unset; the four-character hint is dropped; one passphrase-protected backup bundle (key, sealed values, BMO settings) can be written and restored. |
 | 2026-12-15 | Changed: the key file path is `$XDG_CONFIG_HOME/dp/`, else `~/.config/dp/`; the Windows path is gone because Windows is not supported.                                                                                       |
 | 2026-12-16 | Built (Wave 23): values always sealed, no plain-text fallback; key source order with the key file and its refusals; old plain values sealed on the first writable open; backup and restore with a passphrase; no rekey. |
+| 2026-12-17 | Restoring a backup that adds or replaces the BMO settings needs `bmo.settings` as well (Wave 26a security fix). |
 
 ## REC-01 - Comments, ideas and questions live in their own file, open to every role
 
@@ -763,6 +769,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-057 to HUB-07 (commit 3038bbe).                                                                                                         |
 | 2026-12-14 | Kept: phrased as per-project access with SEC-05's no access; the catalog-copy remark from PRO-15 folded in.                                                 |
 | 2026-12-15 | Changed: linked copies are synced only after the project's access check.                                                                                    |
+| 2026-12-17 | Built in Wave 26a: the catalog sync runs only for projects the person may open (`/api/hub`, `/api/home`, `/api/catalog/usage`, a project request after its access check). |
 
 ## COD-01 - Stage B (codebase to model) moves to the Future stage [superseded by 051]
 
@@ -839,6 +846,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21    | Renumbered from DEC-065 to COD-08 (commit 3038bbe).                                                                                                                                                                 |
 | 2026-12-14    | Kept and rewritten: BMO is on by default (was off); size rule rewritten from PRO-16, PRO-19 and PRO-23; roles as permissions (`bmo.run`, `draft.create`, `edit`, `admin`); partial apply and `via` moved to COD-02. |
 | 2026-12-15    | Changed: the digest budget follows the context window; a `command` backend (dp runs the person's own agent tool) comes after the file route is proven; `bmo.run` is a per-role permission.                          |
+| 2026-12-17 | Built in Wave 26a: `bmo.run` replaces `allowedRoles`; an old list is moved into the roles once at a writable start (unfinished until every project is moved); `bmo set --roles` removed; settings change with the hub permission `bmo.settings`. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 

@@ -21,7 +21,7 @@ BMO is on from the start. When a feature needs an LLM and none is connected, dp 
 - `HANDOFF_TASKS` has three import tasks: `import-level`, `describe-to-model`, `suggest-labels` (`src/assistant/importTasks.ts`). The text tasks (explain, challenge, ask, draft summary, decision from draft) have no handoff route.
 - The handoff writes `prompt.md`, `evidence-digest.md`, `schema.json`, `intake.json` and `feedback.json` to `architecture/import/handoff/` and expects `result.json`; a result is refused if its manifest hash does not match the prompt that was shown. The person gives their agent one line, which assumes an agent that can read and write files.
 - COD-10 (built by Wave 2) defines `enabled` as "Use an LLM", with a deterministic BMO that answers commands from the model.
-- BMO has its own `allowedRoles` list (`settings.ts`), separate from the access rules.
+- BMO had its own `allowedRoles` list (`settings.ts`), separate from the access rules; Wave 26a replaced it with `bmo.run` (moved once at a writable start).
 - `src/assistant/redact.ts` masks secret-looking values in the files that go into a prompt and lists what was masked in the preview.
 - Guarantees that exist and must stay: the server builds every prompt and picks every file; a run needs the hash of a preview; the CLI sends nothing without `--yes-send`; secrets are masked; cloud providers are pinned to their hosts; settings are outside git and readable only by the account that runs dp; the handoff backend calls no model.
 

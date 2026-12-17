@@ -100,13 +100,13 @@ test.describe("no LLM connected (the defaults)", () => {
   test.describe("without the admin permission", () => {
     test.use({ users: { list: ROLE_USERS } });
 
-    test("an engineer is told an architect can connect one", async ({ page }) => {
+    test("an engineer is told who can connect one", async ({ page }) => {
       await signIn(page, "engineer");
       await openDiagram(page, KEY);
       await page.getByTestId("bmo-menu").click();
       await page.getByTestId("bmo-explain").click();
       await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
-      await expect(page.getByTestId("bmo-explainer")).toContainText("An architect can connect one in the BMO settings.");
+      await expect(page.getByTestId("bmo-explainer")).toContainText("Someone with the bmo.settings permission can connect one in the BMO settings.");
       await expect(page.getByTestId("bmo-settings-link")).toHaveCount(0);
     });
   });
@@ -145,7 +145,7 @@ test.describe("the settings", () => {
     await page.getByTestId("bmo-endpoint").fill("");
     await page.getByTestId("bmo-model").fill("claude-test-model");
     await page.getByTestId("bmo-budget").fill("50000");
-    await page.getByTestId("bmo-role-viewer").uncheck();
+    await expect(page.getByTestId("bmo-who-runs")).toContainText("bmo.run");
     await page.getByTestId("bmo-price-in").fill("3");
     await page.getByTestId("bmo-price-out").fill("15");
     await page.getByTestId("bmo-save").click();
@@ -160,16 +160,12 @@ test.describe("the settings", () => {
       model: "claude-test-model",
       host: "api.anthropic.com",
       passBudgetTokens: 50000,
-      allowedRoles: ["architect", "engineer"],
       pricePerMTok: { input: 3, output: 15 },
     });
     expect(status.canRun).toMatchObject({ ok: false }); // no key is stored yet
     expect(fs.existsSync(path.join(server.root, ".dp", "bmo.json"))).toBe(true);
     // A key was never typed here: nothing secret is in the file.
     expect(fs.readFileSync(path.join(server.root, ".dp", "bmo.json"), "utf-8")).not.toMatch(/sk-/);
-
-    // The viewer is not allowed: its explainer says which role.
-    expect((await callAs(server, "viewer", "GET", "/bmo")).json.canRun.reason).toContain("viewer");
 
     // An engineer cannot change them.
     expect((await callAs(server, "engineer", "PUT", "/bmo/settings", { body: { enabled: false } })).status).toBe(403);

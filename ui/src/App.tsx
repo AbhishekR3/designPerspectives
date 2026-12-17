@@ -537,13 +537,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     openChoiceMenu: (at: Pt, items: MenuItem[]) => setChoiceMenu({ x: at.x, y: at.y, items, seq: ++choiceSeq.current }),
   });
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
-  const serverReadOnly = state.readOnly && !state.can.createDraft && state.me?.role !== "viewer" && !state.model.ref.startsWith("ref:");
+  const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
   // Why a code file cannot be saved here (the server decides; this says why).
   const codeNote = state.model.ref.startsWith("ref:")
     ? "An earlier version from git: read-only."
     : serverReadOnly
       ? "This server is read-only: code files cannot be changed."
-      : state.me?.role === "engineer" && state.model.ref === "main"
+      : state.can.createDraft && state.model.ref === "main"
         ? "Your role cannot change code files on the main model: read-only. Open a draft to plan code edits."
         : "Your role cannot change code files here: read-only.";
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
@@ -731,7 +731,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     <div className="float bar tools" data-testid="bar-tools">
       {state.me && (
         <>
-          <UserChip me={state.me} role={state.can.createDraft ? state.me.role : "viewer"} onSignOut={onSignOut} />
+          <UserChip me={state.me} viewOnly={!state.can.createDraft} onSignOut={onSignOut} />
           <span className="divider" />
         </>
       )}
@@ -945,10 +945,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         <div />
       )}
       <main className="main">
-        {state.me?.role === "engineer" && state.model.ref === "main" && state.can.createDraft && (
+        {state.model.ref === "main" && state.can.createDraft && !state.permissions.includes("edit") && (
           <div className="role-banner" data-testid="role-banner">
             <Icon name="layers" size={14} />
-            <span>You are viewing the main model. Engineers propose changes in a draft.</span>
+            <span>You are viewing the main model. Your role proposes changes in a draft.</span>
             <button className="primary small" onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
               Start a draft
             </button>

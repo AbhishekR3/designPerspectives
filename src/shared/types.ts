@@ -1,6 +1,10 @@
 // API contract shared by the server (src/) and the browser UI (ui/). Pure types and constants only:
 // no Node or DOM imports, so both sides can import it.
 
+import type { HubPermission, Permission, PermissionInfo, RoleDef, RoleDiff } from "./permissions.js";
+
+export * from "./permissions.js";
+
 export type Kind = "person" | "softwareSystem" | "container" | "component";
 export type NodeKind = Kind | "stage" | "file";
 export type Level = "landscape" | "context" | "container" | "component" | "code";
@@ -355,12 +359,96 @@ export interface Enums {
 
 // ------------------------------------------------------------------ sign-in and roles (Stage P4)
 
-/** What a signed-in person may do: architect (everything), engineer (drafts), viewer (read only). */
-export type Role = "architect" | "engineer" | "viewer";
+/** A role's id in one project (a slug, `RoleDef.id` in ./permissions.ts): the presets are "architect", "engineer" and
+ *  "viewer", and each project may define its own (SEC-04). What the role allows is its permissions there. */
+export type Role = string;
 
 export interface SessionUser {
   name: string;
   role: Role;
+  /** The role's name in the project the request is about (the state response; absent in /api/me and the sign-in answer). */
+  roleName?: string;
+}
+
+// ------------------------------------------------------------------ people and roles (Wave 26, SEC-04, SEC-05)
+
+/** One project column of GET /api/people: a project the caller may manage (a hub.admin holder sees every project). */
+export interface PeopleProject {
+  /** The hub project ID; null in a single project. */
+  id: string | null;
+  name: string;
+  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. */
+  roles: { id: string; name: string }[];
+  /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
+  canManage: boolean;
+}
+
+/** A person's role in one project column. */
+export interface PersonAccess {
+  project: string | null;
+  /** The role id the person acts with there ("none": no access). */
+  role: string;
+  /** The role's name there; null: no access ("none", or a role the project does not define: the page marks it). */
+  roleName: string | null;
+  /** True when the users file gives this project its own role for the person (not their role everywhere). */
+  own: boolean;
+}
+
+/** One person as GET /api/people shows them. Never a password or a hash. */
+export interface Person {
+  name: string;
+  /** Their role everywhere (the default in every hub project); shown to hub.admin holders only (else null). */
+  role: string | null;
+  /** The hub permissions they hold; shown to hub.admin holders only (else null). */
+  hub: HubPermission[] | null;
+  /** One entry per column of `PeopleList.projects`, in that order. */
+  access: PersonAccess[];
+}
+
+/** GET /api/people. */
+export interface PeopleList {
+  /** False: sign-in is off (no users file): there are no accounts; `people` and `projects` are empty. */
+  signIn: boolean;
+  /** The caller holds `hub.admin`: may add and remove accounts, reset passwords, change hub permissions and roles everywhere. */
+  hubAdmin: boolean;
+  projects: PeopleProject[];
+  people: Person[];
+}
+
+/** POST /api/people and POST /api/people/:name/password: the generated one-time password, shown once (sent with
+ *  Cache-Control: no-store, never logged, stored only as its hash). */
+export interface OneTimePasswordAnswer {
+  person: Person;
+  password: string;
+}
+
+/** GET /api/roles: what the project uses and the permissions in plain-word groups (no secrets). */
+export interface RolesInfo {
+  roles: RoleDef[];
+  /** "accepted": `.dp/roles-accepted.json`; "presets": there is no accepted copy. */
+  source: "accepted" | "presets";
+  /** The accepted copy cannot be used (nobody holds a role here until the roles are accepted again), or null. */
+  problem: string | null;
+  presets: RoleDef[];
+  groups: { group: string; permissions: PermissionInfo[] }[];
+  /** The caller holds `people.manage` here. */
+  canManage: boolean;
+  /** Whether a change waits to be accepted (null: the caller does not hold `people.manage`). */
+  pending: boolean | null;
+}
+
+/** GET /api/roles/pending (`people.manage`). */
+export interface RolesPending {
+  /** Null: nothing to accept. `problem`: architecture/roles.json is not valid (it grants nothing either way). `hash`
+   *  names what would be accepted: POST /api/roles/accept takes it back, so only what was shown is accepted. */
+  pending: { roles: RoleDef[] | null; diff: RoleDiff | null; problem: string | null; hash: string | null } | null;
+  source: "accepted" | "presets";
+  problem: string | null;
+}
+
+/** PUT /api/roles and POST /api/roles/accept: who gained and lost what (null: there was nothing to accept). */
+export interface RolesAnswer {
+  diff: RoleDiff | null;
 }
 
 /** GET /api/me (always reachable); POST /api/login returns { user }. */
@@ -380,13 +468,13 @@ export interface Permissions {
   discardDraft: boolean;
   /** Save, create or delete real code files (main model only). */
   writeCode: boolean;
-  /** Add comments, ideas and questions, reply, and resolve them (every role; not on a --read-only server). */
+  /** Add comments, ideas and questions, reply, and resolve them (`comment`; not on a --read-only server). */
   comment: boolean;
-  /** Scan the code and bring an import file in as a new draft (architects and engineers; COD-02). */
+  /** Scan the code and bring an import file in as a new draft (`import`; COD-02). */
   import: boolean;
-  /** Open intercept points and pause, change or answer live calls in the testing mode (architects and engineers; not on a --read-only server). */
+  /** Open intercept points and pause, change or answer live calls in the testing mode (`testing`; not on a --read-only server). */
   test: boolean;
-  /** Add, change, tick and delete checklist items (architects and engineers; not on a --read-only server; REC-05). */
+  /** Add, change, tick and delete checklist items (`checklist`; not on a --read-only server; REC-05). */
   checklist: boolean;
 }
 
@@ -673,8 +761,8 @@ export interface AppState {
   characteristics: CharacteristicDef[];
   costSettings: CostSettings;
   lenses: Lens[];
-  /** Lens to start in when the browser has no saved choice. With sign-in: by role (architect: "architect",
-   *  engineer: "engineer", viewer: "overview"). Without: "architect" while the model has no containers, else "engineer". */
+  /** Lens to start in when the browser has no saved choice. With sign-in: the role's `defaultLens` ("architect" when that
+   *  lens does not exist). Without: "architect" while the model has no containers, else "engineer". */
   defaultLens: string;
   flows: Flow[];
   /** Decision records of the shown version, by number. */
@@ -690,10 +778,15 @@ export interface AppState {
   canRedo: boolean;
   /** `!can.editThis`: true for git versions, a --read-only server, and versions the user's role cannot change. */
   readOnly: boolean;
+  /** The server was started with --read-only: nobody can change anything, signed in or not. */
+  readOnlyServer: boolean;
   /** The signed-in user (null when sign-in is off). */
   me: SessionUser | null;
   loginRequired: boolean;
   can: Permissions;
+  /** The permissions the request's user holds in this project (project and hub ones; a --read-only server leaves only
+   *  `open` and `bmo.run`), in the order of PERMISSION_INFO. Sign-in off: every permission. */
+  permissions: Permission[];
   /** The model shown: "main", "draft:<id>" or "ref:<git ref>" (read-only). */
   model: { ref: string; title: string };
   /** Changes whenever the shown model (or the one it is compared with) is edited or changed on disk;
@@ -987,14 +1080,14 @@ export interface HubInfo {
   projects: HubProject[];
   /** The catalog project's ID (hub mode with a catalog), or null. */
   catalog: string | null;
-  /** The signed-in user may add projects and manage credentials (an architect, or sign-in is off). */
+  /** The signed-in user holds the hub permission `hub.admin` (add projects), or sign-in is off. */
   canAdmin: boolean;
   /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
    *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
   credentials: "manage" | "check" | null;
   loginRequired: boolean;
   me: SessionUser | null;
-  /** The server was started read-only: everyone is a viewer here, whatever role the users file gives. */
+  /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
   readOnly: boolean;
 }
 
@@ -1724,7 +1817,9 @@ export interface BmoSettingsData {
   endpoint?: string;
   allowCustomEndpoint?: boolean;
   credential?: string;
-  allowedRoles: Role[];
+  /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; kept as the file has it until then, never sent by a client. */
+  allowedRoles?: Role[];
+  /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); kept as the file has it until moved, never sent by a client. */
   projects?: Record<string, { allowedRoles: Role[] }>;
   passBudgetTokens: number;
   maxOutputTokens?: number;
@@ -1751,17 +1846,16 @@ export interface BmoStatus {
   /** The stored credential's name, never its value or hint. */
   credential: string | null;
   hasCredential: boolean;
-  allowedRoles: Role[];
   passBudgetTokens: number;
   maxOutputTokens: number | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
-  /** May the caller run BMO now (settings and role), and if not, why. */
+  /** May the caller run BMO now (the settings, and `bmo.run` in a project), and if not, why. */
   canRun: { ok: boolean; reason?: string };
-  /** May the caller change the settings (architects, not on a read-only server). */
+  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
   tasks: BmoTaskInfo[];
-  /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted except for roles. */
+  /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted (`bmo.run` still applies). */
   fake: boolean;
   /** The settings file is not valid (the defaults are shown); null when it is fine. */
   problem: string | null;

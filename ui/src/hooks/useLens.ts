@@ -14,9 +14,9 @@ export function lensOverlay(l: Lens, s: AppState): OverlaySpec | null {
   return spec && specExists(spec, s, groups) ? spec : null;
 }
 
-/** The lens to start in: the saved one if it still exists, else the server's default. */
+/** The lens to start in: the saved one if it still exists, else the server's default, else "architect" (a remembered lens that is gone, such as the old Overview). */
 export function pickLens(s: AppState, saved: string | null): Lens {
-  return s.lenses.find((l) => l.id === saved) ?? s.lenses.find((l) => l.id === s.defaultLens) ?? s.lenses[0];
+  return s.lenses.find((l) => l.id === saved) ?? s.lenses.find((l) => l.id === s.defaultLens) ?? s.lenses.find((l) => l.id === "architect") ?? s.lenses[0];
 }
 
 /** The lens remembered for this project (and this person, with sign-in); without sign-in, else the one remembered before lenses were kept per project. */

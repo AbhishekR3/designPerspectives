@@ -14,6 +14,8 @@ import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
+import { parseRolesText } from "./roles.js";
+import type { RoleDef } from "../shared/permissions.js";
 import { emptyWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
 
@@ -152,6 +154,9 @@ export class GitSnapshot implements ModelSource {
   readonly workspace: Workspace;
   readonly sidecar: Sidecar;
   readonly decisions: Decision[];
+  /** `architecture/roles.json` at this commit (null: none, the presets apply). Undefined when the file there is not
+   *  valid: History and `dp diff` then leave roles out of the comparison. Never used to decide who may do what. */
+  readonly roles: RoleDef[] | null | undefined;
   readonly loadErrors: string[];
   /** False when the commit has no model files (everything then shows as added). */
   readonly present: boolean;
@@ -173,6 +178,12 @@ export class GitSnapshot implements ModelSource {
       throw new GitError(`The model in commit ${sha.slice(0, 7)} cannot be read: ${(e as Error).message}`);
     }
     this.decisions = this.present ? decisionsAt(repo, sha) : [];
+    const roles = readAt(repo, sha, ROLES_FILE_NAME);
+    try {
+      this.roles = roles === null ? null : parseRolesText(roles, `roles.json in commit ${sha.slice(0, 7)}`);
+    } catch {
+      this.roles = undefined;
+    }
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
   }
 
@@ -180,6 +191,9 @@ export class GitSnapshot implements ModelSource {
     return false;
   }
 }
+
+/** The role file's name inside the model folder (src/core/roles.ts `ROLES_FILE`, relative to `architecture/`). */
+const ROLES_FILE_NAME = "roles.json";
 
 /** Snapshots by commit hash (commits never change). */
 export class GitModels {

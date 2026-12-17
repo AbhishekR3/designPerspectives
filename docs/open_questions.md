@@ -11,7 +11,7 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
-No open questions.
+None at the moment.
 
 ## Checks that wait
 

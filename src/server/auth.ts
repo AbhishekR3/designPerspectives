@@ -1,34 +1,31 @@
 /**
- * Optional sign-in and roles (Stage P4).
+ * Optional sign-in and permissions (Stage P4, SEC-04, SEC-05, Wave 26).
  *
  * Sign-in is on when the users file (`<project>/.dp/users.json`, or `dp serve --users <file>`)
- * exists; without it every request acts as an architect, as before (a viewer under --read-only).
+ * exists; without it every request holds every permission, as before.
  * Sessions are random cookies kept in memory: a restart signs everyone out.
  *
- * Every change is decided in one place, `decide()`, from the route's action (ROUTE_RULES), the
- * user's role and the model version the request selected:
+ * A permission is a server action (src/shared/permissions.ts). Project permissions come from the person's role in the
+ * project (src/core/roles.ts: the accepted definitions, or the presets); the hub permissions (`hub.admin`,
+ * `credentials`, `bmo.settings`) are held by the person directly (`hub` in the users file, src/core/users.ts).
  *
- *   action          architect   engineer              viewer
- *   edit            yes         in own drafts only     no      model, sidecar, positions, undo/redo
- *   code            yes         in own drafts only     no      code files (main: the code folder; draft: planned edits)
- *   draft.create    yes         yes                    no
- *   draft.edit      yes         own drafts only        no      title, description, branch, link
- *   draft.discard   yes         own drafts only        no
- *   draft.apply     yes         no                     no
- *   comment         yes         yes                    yes     comments, ideas, questions, replies, resolving (own text only to change or delete; an architect any)
- *   import          yes         yes                    no      scan the code, intake, check an import file, make an import draft (COD-02)
- *   import.final    yes         no                     no      finalize or reopen an import level, the import ignore list
- *   bmo.run         yes         yes                    yes     preview and run a BMO task (COD-02); also on a read-only server. Whether the role
- *                                                              may run BMO at all is the settings' `allowedRoles` (assistant/settings.ts `canRun`), and a task
- *                                                              that makes a draft or changes one needs that draft right as well: the route asks `decide()`
- *                                                              again with "draft.create" or "edit" (routes/bmo.ts)
- *   testing         yes         yes                    no      open intercept points; pause, change, answer or resend live calls (RUN-06); any version
- *   checklist       yes         yes                    no      add, change, tick, answer and delete checklist items (REC-05); any version
- *   (unlisted)      yes         no                     no      deny by default
+ * Every change is decided in one place, `decide()`, which asks one question: does the person hold the route's permission
+ * (ROUTE_RULES)? Around it, fixed rules:
+ * - Sign-in off: every permission.
+ * - `--read-only`: `open` and `bmo.run` only (of those the person holds); `credentials.check` (list and test credentials,
+ *   which write nothing) for a signed-in holder of `credentials`.
+ * - A git version (`ref:`) is read-only: `edit` and `code` are refused there.
+ * - Drafts: `edit` and `code` inside a draft need the draft right for that draft: `draft.edit` for one's own (the draft's
+ *   author is the signed-in name, set by the server), `draft.edit.any` for anyone's (`code` needs `code` as well). The same
+ *   for `draft.discard` / `draft.discard.any`. On main, `edit`; `code` on main (the code folder itself) needs `code` and `edit`.
+ * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
+ * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again).
+ * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
+ * A refusal names the missing permission ("You need `draft.apply` here: ...").
  *
- * An engineer's own drafts are those whose author is their user name (set by the server at creation);
- * every role reads every draft. A git version (`ref:`) is read-only for everyone; --read-only makes everyone a viewer.
- * Lenses stay a default view: every role can read everything (MOD-11).
+ * The presets reproduce the three fixed roles of 0.6.0 exactly (src/shared/permissions.ts, PRESETS). A person with no
+ * access to a project (`none`, a role the project does not define, or a role without `open`) is refused everything there,
+ * reading included (`projectAccess`). Lenses stay a default view: every role reads everything (MOD-11).
  */
 
 import crypto from "node:crypto";
@@ -38,8 +35,20 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
 import { isHidden } from "../core/codeFiles.js";
+import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj, realLoose } from "../core/util.js";
-import { dummyHash, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
+import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
+import {
+  HUB_PERMISSIONS,
+  isHubPermission,
+  PERMISSION_INFO,
+  presetById,
+  PROJECT_PERMISSIONS,
+  type HubPermission,
+  type Permission,
+  type ProjectPermission,
+  type RoleDef,
+} from "../shared/permissions.js";
 import type { MeResponse, Permissions, Role, SessionUser } from "../shared/types.js";
 import type { Ctx } from "./routeContext.js";
 
@@ -57,7 +66,11 @@ export const AUTH_LIMITS = { sessions: 10_000, sessionsPerUser: 10, names: 1_000
 export const WRONG_LOGIN = "Wrong name or password.";
 export const USERS_UNAVAILABLE = "Sign-in is not available: the users file on the server is missing or not valid. See the server log.";
 export const SIGN_IN = "Sign in to continue.";
-export const READ_ONLY_SERVER = "This server is read-only (viewer role).";
+export const READ_ONLY_SERVER = "This server is read-only: you can look at everything and ask BMO, but not change anything.";
+export const NO_ACCESS_HERE = "You have no access to this project. Ask someone who manages it for access.";
+/** A broken accepted copy of the role definitions grants nobody anything (fail closed); the repair is on the server. */
+export const ROLES_BROKEN =
+  "Nobody has access to this project: its accepted role definitions (.dp/roles-accepted.json) cannot be read. Someone with access to the server repairs them with `dp roles accept` (see the server log).";
 export const READ_ONLY_VERSION = "This version of the model is read-only.";
 
 /** Routes that answer without a session. */
@@ -65,27 +78,10 @@ const OPEN_PATHS = new Set(["/api/login", "/api/logout", "/api/me", "/api/health
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * "admin": hub and server settings (adding a project); architects only. "credentials" is the hub permission
- * `credentials` (add, rotate, update, remove, backup, restore), held by architects until Wave 26;
- * "credentials.check" (list, test) writes nothing, so a read-only server allows it.
+ * The permission each route needs: a project permission, a hub permission, or "credentials.check" (list and test
+ * credentials: held with `credentials`; writes nothing, so a read-only server allows it to a signed-in holder).
  */
-export type Action =
-  | "open"
-  | "comment"
-  | "edit"
-  | "code"
-  | "draft.create"
-  | "draft.edit"
-  | "draft.discard"
-  | "draft.apply"
-  | "import"
-  | "import.final"
-  | "bmo.run"
-  | "testing"
-  | "checklist"
-  | "admin"
-  | "credentials"
-  | "credentials.check";
+export type Action = ProjectPermission | HubPermission | "credentials.check";
 
 /** `list`, which must name every Action: a missing one is a type error here. */
 const everyAction = <T extends readonly Action[]>(list: T & ([Action] extends [T[number]] ? unknown : "ACTIONS is missing an Action")): T => list;
@@ -94,25 +90,30 @@ const everyAction = <T extends readonly Action[]>(list: T & ([Action] extends [T
 export const ACTIONS = everyAction([
   "open",
   "comment",
+  "comment.moderate",
   "edit",
-  "code",
   "draft.create",
   "draft.edit",
+  "draft.edit.any",
   "draft.discard",
+  "draft.discard.any",
   "draft.apply",
+  "code",
   "import",
   "import.final",
   "bmo.run",
   "testing",
   "checklist",
-  "admin",
+  "people.manage",
+  "hub.admin",
   "credentials",
+  "bmo.settings",
   "credentials.check",
 ] as const);
 
 /**
  * What every non-GET API route does, by "METHOD path" as registered ("ALL" for app.all). A route
- * that is not listed is refused for everyone but architects (and a test fails until it is listed here).
+ * that is not listed is refused for everyone but holders of every project permission (and a test fails until it is listed here).
  */
 export const ROUTE_RULES: Record<string, Action> = {
   // auth.ts: open to everyone (sign-in works on a read-only server too)
@@ -154,7 +155,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/elements/:id/catalog": "edit",
   "POST /api/elements/:id/catalog/sync": "edit",
   "DELETE /api/elements/:id/catalog": "edit",
-  // routes/hub.ts (credentials): integration credentials, architects only (SEC-06)
+  // routes/hub.ts (credentials): integration credentials, the hub permission `credentials` (SEC-06)
   "POST /api/credentials": "credentials",
   "PUT /api/credentials/:name": "credentials",
   "PATCH /api/credentials/:name": "credentials",
@@ -211,10 +212,20 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/import/review/feedback": "edit",
   "POST /api/import/ignore": "import.final",
   "POST /api/import/levels/:level": "import.final",
-  // routes/bmo.ts: the settings are the architects' (like credentials); a run is open to every role here, see "bmo.run" in decide()
-  "PUT /api/bmo/settings": "admin",
+  // routes/bmo.ts: the settings are the hub permission `bmo.settings`; a run is `bmo.run` (a task that writes needs its draft right too)
+  "PUT /api/bmo/settings": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",
   "POST /api/bmo/run": "bmo.run",
+  // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
+  // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub
+  // or the hub permissions); the role definitions of this project are `people.manage`
+  "POST /api/people": "hub.admin",
+  "PATCH /api/people/:name": "people.manage",
+  "PUT /api/people/:name/hub": "hub.admin",
+  "DELETE /api/people/:name": "hub.admin",
+  "POST /api/people/:name/password": "hub.admin",
+  "PUT /api/roles": "people.manage",
+  "POST /api/roles/accept": "people.manage",
   // routes/drafts.ts (by draft id in the path, whatever version is selected)
   "POST /api/drafts": "draft.create",
   "PATCH /api/drafts/:id": "draft.edit",
@@ -224,12 +235,19 @@ export const ROUTE_RULES: Record<string, Action> = {
 
 /** Who is asking, as the request's middleware found it. */
 export interface Who {
-  /** The signed-in user (null when sign-in is off). */
+  /** The signed-in user (null when sign-in is off, or on a route answered without a session); `role` is their role here. */
   user: SessionUser | null;
-  /** The role the request acts with: the user's role, "architect" when sign-in is off, "viewer" under --read-only. */
+  /** The role id the request acts with in this project ("architect" when sign-in is off). */
   role: Role;
-  /** The signed-in user's own role on a read-only server (where `role` is "viewer"); only "credentials.check" uses it. */
-  signedInRole?: Role;
+  /** That role's name as the project defines it (what people see; set by `projectAccess`). Absent: refusals name the id. */
+  roleName?: string;
+  /** The project permissions the role holds here (set by `projectAccess`). Absent (a `Who` made by hand): the preset of
+   *  `role`, or every permission when sign-in is off. */
+  permissions?: readonly ProjectPermission[];
+  /** The hub permissions the person holds. Absent: derived from `role` as for a users-file entry without a `hub` list. */
+  hub?: readonly HubPermission[];
+  /** The lens the role starts in (absent: the preset's). */
+  defaultLens?: string;
   loginRequired: boolean;
   readOnlyServer: boolean;
 }
@@ -240,68 +258,100 @@ declare module "hono" {
   }
 }
 
+/** The request when sign-in is off: every permission (one person on a local server); `--read-only` still applies. */
+export const signedOutWho = (readOnlyServer: boolean): Who => ({
+  user: null,
+  role: "architect",
+  permissions: [...PROJECT_PERMISSIONS],
+  hub: [...HUB_PERMISSIONS],
+  loginRequired: false,
+  readOnlyServer,
+});
+
+/** The project permissions `who` holds (before the read-only and version rules). */
+export function heldProject(who: Who): readonly ProjectPermission[] {
+  if (who.permissions) return who.permissions;
+  if (!who.loginRequired) return PROJECT_PERMISSIONS;
+  return presetById(who.role)?.permissions ?? [];
+}
+
+/** The hub permissions `who` holds (before the read-only rule). */
+export function heldHub(who: Who): readonly HubPermission[] {
+  if (who.hub) return who.hub;
+  if (!who.loginRequired) return HUB_PERMISSIONS;
+  return hubPermissionsOf({ role: who.role });
+}
+
+/** What a refusal adds after naming the permission. */
+const HINTS: Partial<Record<Permission, string>> = {
+  "draft.apply": "You can keep working on the draft; someone who holds it applies it.",
+  "import.final": "You can import and review drafts; someone who holds it finalizes the level.",
+  credentials: "Saved credentials are shared by the whole hub.",
+  "bmo.settings": "The BMO settings are shared by the whole hub.",
+};
+
+/** The role as a refusal names it: its name in this project (what the People page shows), else its id. */
+const roleWords = (who: Who): string => who.roleName ?? who.role;
+
+/** The refusal for a missing permission: names it, and the role (or the person, for a hub permission) that lacks it. */
+export function needPermission(p: Permission, who: Who, hint: string = HINTS[p] ?? ""): string {
+  const hub = isHubPermission(p);
+  const whose = !who.user ? "" : hub ? ": you do not hold it" : `: the ${roleWords(who)} role does not hold it`;
+  return `You need ${hub ? "the hub permission " : ""}\`${p}\` here${whose}.${hint ? ` ${hint}` : ""}`;
+}
+
 const sameName = (a: string | null | undefined, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
 
 /**
- * Null if the engineer `who` started the draft whose author is `author`. With sign-in on, a draft's author
- * is always the signed-in user's name (routes/drafts.ts), and names are unique without regard to case, so
- * the author is the owner. A draft with another author, or none (made before sign-in was on), is
- * the architects' to change.
+ * Null if `who` may use the draft right `base` ("draft.edit" or "draft.discard") on the draft whose author is `author`:
+ * with `<base>.any` on any draft, with `base` on their own. With sign-in on, a draft's author is always the signed-in
+ * user's name (routes/drafts.ts), and names are unique without regard to case, so the author is the owner. A draft with
+ * another author, or none (made before sign-in was on), needs `<base>.any`.
  */
-function notOwn(who: Who, author: string | null | undefined): string | null {
+function draftRight(who: Who, has: (p: ProjectPermission) => boolean, base: "draft.edit" | "draft.discard", author: string | null | undefined): string | null {
+  const any = `${base}.any` as const;
+  if (has(any)) return null;
+  if (!has(base)) return needPermission(base, who);
   if (who.user && sameName(author, who.user.name)) return null;
+  const verb = base === "draft.edit" ? "change" : "discard";
   return author
-    ? `This draft belongs to ${author}. Start your own draft, or ask an architect.`
-    : "This draft has no recorded author, so only an architect can change it. Start your own draft, or ask an architect.";
+    ? `This draft belongs to ${author}: to ${verb} another person's draft you need \`${any}\`. Start your own draft, or ask someone who holds it.`
+    : `This draft has no recorded author, so to ${verb} it you need \`${any}\`. Start your own draft, or ask someone who holds it.`;
 }
 
 /**
- * Null if `who` may do `action` on the version `ref`; otherwise the reason, which says what the role can
- * do instead. `author`: the author of the draft concerned (the one `ref` names for edit and code, the one
- * in the path for draft.edit and draft.discard); engineers change only their own drafts.
+ * Null if `who` may do `action` on the version `ref`; otherwise the reason, which names the missing permission. `author`:
+ * the author of the draft concerned (the one `ref` names for edit and code, the one in the path for draft.edit and
+ * draft.discard).
  */
 export function decide(action: Action | undefined, who: Who, ref: string, author?: string | null): string | null {
   if (action === "open") return null;
-  // Every role and every server may ask BMO (a text answer changes nothing); the route adds the draft rights a task needs.
-  if (action === "bmo.run") return null;
-  // Listing and testing credentials write nothing, so a read-only server allows them (the rights are those of "credentials").
-  if (action === "credentials.check") return decide("credentials", { ...who, role: who.signedInRole ?? who.role, readOnlyServer: false }, ref, author);
+  const project = heldProject(who);
+  const has = (p: ProjectPermission) => project.includes(p);
+  // A text answer changes nothing, so every server allows it; the route adds the draft rights a task needs.
+  if (action === "bmo.run") return has("bmo.run") ? null : needPermission("bmo.run", who);
+  // Listing and testing credentials write nothing, so a read-only server allows them to a signed-in holder of `credentials`.
+  if (action === "credentials.check") {
+    if (who.readOnlyServer && !who.user) return READ_ONLY_SERVER;
+    return heldHub(who).includes("credentials") ? null : needPermission("credentials", who);
+  }
   if (who.readOnlyServer) return READ_ONLY_SERVER;
-  if (action === "comment") return null; // every role, on every version
-  const versioned = action === "edit" || action === "code";
-  if (versioned && ref.startsWith("ref:")) return READ_ONLY_VERSION;
-  const role = who.role;
-  if (role === "architect") return null;
-  if (role === "viewer") {
-    return "You are signed in as a viewer: you can look at everything, but not change it. Ask an architect or an engineer to make the change.";
+  if (action === undefined) {
+    return PROJECT_PERMISSIONS.every(has)
+      ? null
+      : `No permission rule covers this request, so it needs every project permission${who.user ? `: the ${roleWords(who)} role does not hold them all` : ""}.`;
   }
-  // engineer
-  const inDraft = ref.startsWith("draft:");
-  switch (action) {
-    case "edit":
-      return inDraft ? notOwn(who, author) : "Engineers cannot change the main model. Start a draft to propose the change; an architect applies it.";
-    case "code":
-      return inDraft ? notOwn(who, author) : "Engineers cannot change code files directly. Open a draft to plan code edits; an architect applies them.";
-    case "draft.create":
-      return null;
-    case "draft.edit":
-      return notOwn(who, author);
-    case "draft.discard":
-      if (who.user && sameName(author, who.user.name)) return null;
-      return `Engineers can discard only drafts they started. ${author ? `This draft was started by ${author}.` : "This draft has no author."} Ask an architect to discard it.`;
-    case "draft.apply":
-      return "Only an architect can apply a draft. You can keep working on it; ask an architect to apply it.";
-    case "checklist":
-      return null; // the checklist is not the model: an engineer works on it on any version
-    case "testing":
-      return null; // pausing and changing live calls changes no model, so the version does not matter
-    case "import":
-      return null; // an import makes a new draft of the engineer's own; nothing reaches main unreviewed
-    case "import.final":
-      return "Only an architect can finalize an import level or change what the import ignores. You can import and review drafts; ask an architect to finalize.";
-    default:
-      return "Only an architect can do this.";
+  if (isHubPermission(action)) return heldHub(who).includes(action) ? null : needPermission(action, who);
+  if (action === "edit" || action === "code") {
+    if (ref.startsWith("ref:")) return READ_ONLY_VERSION;
+    if (action === "code" && !has("code")) return needPermission("code", who);
+    if (ref.startsWith("draft:")) return draftRight(who, has, "draft.edit", author);
+    if (has("edit")) return null;
+    const instead = !has("draft.create") ? "" : action === "code" ? "Open a draft to plan code edits." : "Start a draft to propose the change.";
+    return needPermission("edit", who, instead);
   }
+  if (action === "draft.edit" || action === "draft.discard") return draftRight(who, has, action, author);
+  return has(action) ? null : needPermission(action, who);
 }
 
 /** What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. */
@@ -320,9 +370,17 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
   };
 }
 
-const LENS_BY_ROLE: Record<Role, string> = { architect: "architect", engineer: "engineer", viewer: "overview" };
-/** The lens a signed-in user starts in (null: use the model-based default). */
-export const defaultLensFor = (who: Who): string | null => (who.user ? LENS_BY_ROLE[who.user.role] : null);
+/** The permissions `who` holds here, in the order of PERMISSION_INFO: a read-only server leaves `open` and `bmo.run`. */
+export function heldPermissions(who: Who): Permission[] {
+  const project = heldProject(who);
+  const hub = heldHub(who);
+  return PERMISSION_INFO.map((i) => i.name).filter((p) =>
+    isHubPermission(p) ? !who.readOnlyServer && hub.includes(p) : project.includes(p) && (!who.readOnlyServer || p === "open" || p === "bmo.run"),
+  );
+}
+
+/** The lens a signed-in user starts in: their role's default lens (null: sign-in is off, use the model-based default). */
+export const defaultLensFor = (who: Who): string | null => (who.user ? (who.defaultLens ?? presetById(who.role)?.defaultLens ?? "architect") : null);
 
 // ---------------------------------------------------------------- users file, sessions, lockout
 
@@ -411,36 +469,44 @@ export class Auth {
     if (this.on) dummyHash(); // made now, so the first sign-in with an unknown name is not slower than the rest
   }
 
-  /** A signed-in user's own role (before any per-project role), or null when sign-in is off or there is no such user. */
-  baseRole(name: string): Role | null {
-    this.refresh();
-    return this.users.get(name.toLowerCase())?.role ?? null;
-  }
-
-  /** A signed-in user's role in a hub project (HUB-07): read live, so a change applies on the next request. */
+  /** A signed-in user's role id in a hub project (HUB-07): read live, so a change applies on the next request. */
   roleIn(name: string, project: string): ProjectRole | null {
     this.refresh();
     const u = this.users.get(name.toLowerCase());
     return u ? roleIn(u, project) : null;
   }
 
-  /** Middleware for a hub project's app (after `authenticate`): the request acts with the user's role in that
-   *  project; a user with no access to it (SEC-05) is refused everything there, reading included. */
-  projectRole(project: string): MiddlewareHandler {
+  /**
+   * The role a signed-in user acts with in the project at `root` (`project`: its ID in a hub, null for a single project),
+   * or null for no access: "none", a role the project's accepted definitions do not have, or a role without `open`.
+   */
+  access(name: string, project: string | null, root: string): RoleDef | null {
+    this.refresh();
+    const u = this.users.get(name.toLowerCase());
+    if (!u) return null;
+    const id = roleIn(u, project);
+    if (id === NO_ACCESS) return null;
+    const def = rolesFor(root).find((r) => r.id === id);
+    return def && def.permissions.includes("open") ? def : null;
+  }
+
+  /** Middleware for a project's app (after `authenticate`): the request acts with the user's role in that project and
+   *  its permissions; a user with no access to it (SEC-05) is refused everything there, reading included. */
+  projectAccess(project: string | null, root: string): MiddlewareHandler {
     return async (c, next) => {
       const w = c.get("dpWho");
-      if (w?.user) {
-        const role = this.roleIn(w.user.name, project) ?? w.role;
-        if (role === NO_ACCESS) return c.json({ detail: "You have no access to this project. Ask an architect for access." }, 403);
-        if (!w.readOnlyServer) c.set("dpWho", { ...w, role, user: { ...w.user, role } });
+      if (w?.user && !OPEN_PATHS.has(c.req.path)) {
+        const role = this.access(w.user.name, project, root);
+        if (!role) return c.json({ detail: usedRoles(root).problem ? ROLES_BROKEN : NO_ACCESS_HERE }, 403);
+        c.set("dpWho", { ...w, role: role.id, roleName: role.name, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
     };
   }
 
-  /** Whether a signed-in user may see a hub project at all (always true when sign-in is off). */
-  canSee(name: string | null | undefined, project: string): boolean {
-    return !name || this.roleIn(name, project) !== NO_ACCESS;
+  /** Whether a signed-in user may open a project at all (always true when sign-in is off). */
+  canSee(name: string | null | undefined, project: string | null, root: string): boolean {
+    return !name || this.access(name, project, root) !== null;
   }
 
   /** True when sign-in is required (the users file exists, or existed since the server started). */
@@ -509,10 +575,12 @@ export class Auth {
     return { token, s };
   }
 
+  /** The request's person before the project is known: their own role and hub permissions; the project permissions
+   *  follow in `projectAccess` (none until then). */
   private who(user: SessionUser | null): Who {
-    const own: Role = this.on ? (user?.role ?? "viewer") : this.readOnly ? "viewer" : "architect";
-    const role: Role = this.readOnly ? "viewer" : own;
-    return { user, role, ...(this.readOnly && this.on ? { signedInRole: own } : {}), loginRequired: this.on, readOnlyServer: this.readOnly };
+    if (!this.on) return signedOutWho(this.readOnly);
+    const u = user ? this.users.get(user.name.toLowerCase()) : undefined;
+    return { user, role: user?.role ?? NO_ACCESS, permissions: [], hub: u ? hubPermissionsOf(u) : [], loginRequired: true, readOnlyServer: this.readOnly };
   }
 
   /** Middleware (before the version is selected): finds the session; 401 without one when sign-in is
@@ -651,7 +719,7 @@ function isHttps(c: Context): boolean {
   return fwd === "https" || new URL(c.req.url).protocol === "https:";
 }
 
-/** Middleware (after the version is selected): refuses changes the request's role may not make. */
+/** Middleware (after the version is selected): refuses changes the request's person may not make. */
 export function authorize(ctx: Ctx): MiddlewareHandler {
   return async function dpAuthorize(c, next) {
     const method = c.req.method;
@@ -667,7 +735,9 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
     const who = c.get("dpWho");
     const { ref } = ctx.sel();
     let author: string | null = null;
-    if (who.role === "engineer" && !who.readOnlyServer) {
+    // The draft's author matters only to someone who may change (or discard) their own drafts but not anyone's.
+    const right = action === "draft.discard" ? "draft.discard" : action === "draft.edit" || ((action === "edit" || action === "code") && ref.startsWith("draft:")) ? "draft.edit" : null;
+    if (right && !who.readOnlyServer && !heldProject(who).includes(`${right}.any`)) {
       if (action === "draft.discard" || action === "draft.edit") {
         // The draft named in the path, whatever version the request shows.
         const m = /^\/api\/drafts\/([^/]+)$/.exec(c.req.path);

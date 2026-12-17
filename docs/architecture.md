@@ -76,7 +76,7 @@ Technologies from the sources: TypeScript throughout, Hono (server), commander (
 Other container-level facts:
 
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
-- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`).
+- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
 - Only `dp serve` builds the server app (`buildApp` or, with `--hub`, `createHubApp`, `src/cli.ts`). The other commands import `core/`, `import/` and `assistant/` directly and read or write the files themselves; none of them calls the server over HTTP.
 
@@ -131,7 +131,8 @@ One sentence each, from CLAUDE.md:
 - **core/decisions.ts, checklist.ts, catalog.ts, targets.ts, traces.ts, codeMap.ts, history.ts**: decision records, the checklist, the shared catalog, `holderOf` (the object a target names), OpenTelemetry traces, the code level and git history with model diffs.
 - **server/app.ts**: builds the shared context, installs middleware, mounts route modules in a fixed order and maps errors to responses.
 - **server/hub.ts**: a hub of projects; builds each project's app lazily and passes `/api/*` to the project named by `X-DP-Project`.
-- **server/routeContext.ts, requestProtection.ts, auth.ts**: the shared `Ctx`, the request protection (security headers, Host and cross-site checks, body limit, JSON only, viewer role) and sign-in, sessions and roles.
+- **server/routeContext.ts, requestProtection.ts, auth.ts**: the shared `Ctx`, the request protection (security headers, Host and cross-site checks, body limit, JSON only, read-only server) and sign-in, sessions and permissions (`decide()` and `ROUTE_RULES`); `routes/people.ts` holds the people and roles routes.
+- **core/users.ts, roles.ts, shared/permissions.ts**: the users file (who holds which role, hub permissions, the last-manager guard), each project's role definitions (`architecture/roles.json` and the accepted copy `.dp/roles-accepted.json`), and the permission names and presets.
 - **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `hub`, `import`, `bmo`, `ui`).
 - **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
 - **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, checks, importer, review; review data stays in `architecture/import/`, never in the model.

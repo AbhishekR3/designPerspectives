@@ -208,8 +208,8 @@ test("the lens chosen by default stays for this project after the first containe
   await expect(page.getByTestId("breadcrumb")).toBeVisible();
   await expect(page.getByTestId("lens-select")).toHaveValue("architect");
   // A choice is remembered per project, too.
-  await page.getByTestId("lens-select").selectOption("overview");
+  await page.getByTestId("lens-select").selectOption("engineer");
   await page.reload();
-  await expect(page.getByTestId("lens-select")).toHaveValue("overview");
+  await expect(page.getByTestId("lens-select")).toHaveValue("engineer");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dp.lens:")).length)).toBe(1);
 });

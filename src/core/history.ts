@@ -7,13 +7,14 @@
 import { diffModels, type Snapshot } from "./diff.js";
 import { logFor, parentOf, type GitModels } from "./git.js";
 import { emptySidecar } from "./designPerspectivesFile.js";
+import { rolesOnDisk } from "./roles.js";
 import type { Project } from "./project.js";
 import { emptyWorkspace } from "./workspace.js";
 import type { ChangeSummary, HistoryChange, HistoryEntry, HistoryItem } from "../shared/types.js";
 
 const MAX_ITEMS = 12;
 const cache = new Map<string, HistoryChange>();
-const empty = (): Snapshot => ({ workspace: emptyWorkspace("(none)"), sidecar: emptySidecar(), decisions: [] });
+const empty = (): Snapshot => ({ workspace: emptyWorkspace("(none)"), sidecar: emptySidecar(), decisions: [], roles: null });
 
 /** What one commit changed in the model under `models` (a project's model folder). */
 export function commitChange(project: string, models: GitModels, sha: string): HistoryChange {
@@ -37,7 +38,9 @@ export function uncommitted(project: Project, models: GitModels): ChangeSummary 
   if (!models.get()) return null;
   try {
     project.reloadIfChanged();
-    return diffModels(models.at("HEAD"), project, "HEAD").summary;
+    // The roles file on disk too, so a role change not committed yet counts (roles are never part of a draft).
+    const now: Snapshot = { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, roles: rolesOnDisk(project.root) };
+    return diffModels(models.at("HEAD"), now, "HEAD").summary;
   } catch {
     return null; // no commit yet
   }

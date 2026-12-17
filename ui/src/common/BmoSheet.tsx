@@ -134,7 +134,9 @@ export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; 
           {needsLlm ? " in the BMO settings." : "."}
         </p>
       ) : (
-        <p className="small muted">{needsLlm ? "An architect can connect one in the BMO settings." : "An architect can change this in the BMO settings."}</p>
+        <p className="small muted">
+          {needsLlm ? "Someone with the bmo.settings permission can connect one in the BMO settings." : "Someone with the bmo.settings permission can change this in the BMO settings."}
+        </p>
       )}
       {handoffNote && (
         <p className="small" data-testid="bmo-handoff-note">

@@ -1,20 +1,25 @@
 {
   "actions": [
-    "admin",
     "bmo.run",
+    "bmo.settings",
     "checklist",
     "code",
     "comment",
+    "comment.moderate",
     "credentials",
     "credentials.check",
     "draft.apply",
     "draft.create",
     "draft.discard",
+    "draft.discard.any",
     "draft.edit",
+    "draft.edit.any",
     "edit",
+    "hub.admin",
     "import",
     "import.final",
     "open",
+    "people.manage",
     "testing"
   ],
   "commands": [
@@ -139,10 +144,6 @@
         {
           "choices": ["anthropic", "openai", "ollama"],
           "flags": "--provider <provider>",
-          "value": "required"
-        },
-        {
-          "flags": "--roles <list>",
           "value": "required"
         }
       ]
@@ -437,6 +438,47 @@
       ]
     },
     {
+      "name": "dp roles"
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp roles accept",
+      "options": [
+        {
+          "flags": "--project <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp roles list",
+      "options": [
+        {
+          "flags": "--project <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
       "arguments": [
         {
           "default": ".",
@@ -556,8 +598,31 @@
           "value": "none"
         },
         {
-          "choices": ["architect", "engineer", "viewer"],
           "flags": "--role <role>",
+          "mandatory": true,
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users hub",
+      "options": [
+        {
+          "flags": "--set <permissions>",
           "mandatory": true,
           "value": "required"
         },
@@ -702,6 +767,10 @@
       "noModel": 2,
       "ok": 0,
       "problems": 1
+    },
+    "roles accept": {
+      "done": 0,
+      "refused": 1
     }
   },
   "hubRoutes": [
@@ -712,25 +781,91 @@
     }
   ],
   "importSchemaVersion": 1,
-  "roleFiles": null,
+  "roleFiles": {
+    "files": {
+      "accepted": ".dp/roles-accepted.json",
+      "roles": "architecture/roles.json"
+    },
+    "permissions": {
+      "hub": ["hub.admin", "credentials", "bmo.settings"],
+      "project": [
+        "open",
+        "comment",
+        "comment.moderate",
+        "edit",
+        "draft.create",
+        "draft.edit",
+        "draft.edit.any",
+        "draft.discard",
+        "draft.discard.any",
+        "draft.apply",
+        "code",
+        "import",
+        "import.final",
+        "bmo.run",
+        "testing",
+        "checklist",
+        "people.manage"
+      ],
+      "reserved": ["decision.propose", "reference", "attach", "commit", "push"]
+    },
+    "presets": {
+      "architect": {
+        "defaultLens": "architect",
+        "permissions": [
+          "open",
+          "comment",
+          "comment.moderate",
+          "edit",
+          "draft.create",
+          "draft.edit",
+          "draft.edit.any",
+          "draft.discard",
+          "draft.discard.any",
+          "draft.apply",
+          "code",
+          "import",
+          "import.final",
+          "bmo.run",
+          "testing",
+          "checklist",
+          "people.manage"
+        ]
+      },
+      "engineer": {
+        "defaultLens": "engineer",
+        "permissions": ["open", "comment", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
+      },
+      "viewer": {
+        "defaultLens": "architect",
+        "permissions": ["open", "comment", "bmo.run"]
+      }
+    },
+    "roleKeys": ["id", "name", "permissions", "defaultLens", "cannotSee"]
+  },
   "roles": {
     "architect": {
       "always": [
-        "admin",
         "bmo.run",
+        "bmo.settings",
         "checklist",
         "code",
         "comment",
+        "comment.moderate",
         "credentials",
         "credentials.check",
         "draft.apply",
         "draft.create",
         "draft.discard",
+        "draft.discard.any",
         "draft.edit",
+        "draft.edit.any",
         "edit",
+        "hub.admin",
         "import",
         "import.final",
         "open",
+        "people.manage",
         "testing"
       ],
       "ownDraftsOnly": []
@@ -773,7 +908,7 @@
     {
       "method": "PUT",
       "path": "/api/bmo/settings",
-      "permission": "admin"
+      "permission": "bmo.settings"
     },
     {
       "method": "GET",
@@ -1211,6 +1346,36 @@
       "permission": "open"
     },
     {
+      "method": "GET",
+      "path": "/api/people",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/people",
+      "permission": "hub.admin"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/people/:name",
+      "permission": "hub.admin"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/people/:name",
+      "permission": "people.manage"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/people/:name/hub",
+      "permission": "hub.admin"
+    },
+    {
+      "method": "POST",
+      "path": "/api/people/:name/password",
+      "permission": "hub.admin"
+    },
+    {
       "method": "POST",
       "path": "/api/redo",
       "permission": "edit"
@@ -1229,6 +1394,26 @@
       "method": "PATCH",
       "path": "/api/relationships/:id",
       "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/roles",
+      "permission": "people.manage"
+    },
+    {
+      "method": "POST",
+      "path": "/api/roles/accept",
+      "permission": "people.manage"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles/pending",
+      "permission": "open"
     },
     {
       "method": "GET",

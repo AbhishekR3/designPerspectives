@@ -15,7 +15,9 @@ import { checkProject, diffMarkdown } from "./core/cliReports.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
-import { addUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword } from "./core/users.js";
+import { addUser, changeUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword, type RoleScope } from "./core/users.js";
+import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesOnDisk, usedRoles } from "./core/roles.js";
+import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
@@ -27,7 +29,20 @@ import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import { writeImportHandoff } from "./assistant/importTasks.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
-import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, readSettingsText, ROLES, writeSettings, checkSettingsText, writeSettingsText, type BmoSettings } from "./assistant/settings.js";
+import {
+  BACKENDS,
+  canRun,
+  LEGACY_KEYS,
+  migrateAllowedRoles,
+  PROVIDERS,
+  publicStatus,
+  readSettings,
+  readSettingsText,
+  writeSettings,
+  checkSettingsText,
+  writeSettingsText,
+  type BmoSettings,
+} from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -38,7 +53,7 @@ import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { HandoffOffer } from "./shared/types.js";
-import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub } from "./server/hub.js";
+import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
 
 /** Give a new demo folder its made-up git history (skipped inside an existing repository, or without git). */
 function demoHistory(dir: string): void {
@@ -95,6 +110,8 @@ export function exposureProblem(host: string, o: { users: number; readOnly: bool
 
 /** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
+/** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
+export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 
 export function program(): Command {
   const p = new Command("dp")
@@ -459,7 +476,8 @@ export function program(): Command {
       let beforeCode: CodeSource;
       let afterCode: CodeSource = new DiskCode(project.codeRoot);
       let before: Snapshot;
-      let after: Snapshot = project;
+      // The model on disk with its roles file, so role changes show (roles are never part of a draft).
+      let after: Snapshot = { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, roles: rolesOnDisk(project.root) };
       let baseLabel: string;
       let headLabel = "the files on disk";
       try {
@@ -679,6 +697,7 @@ export function program(): Command {
 
   bmoCommands(p);
   usersCommands(p);
+  rolesCommands(p);
 
   return p;
 }
@@ -726,7 +745,7 @@ function bmoCommands(p: Command): void {
       const s = settingsOf(root);
       const creds = credentialStore(root);
       const st = publicStatus(s, creds);
-      const can = canRun(s, creds, "architect");
+      const can = canRun(s, creds);
       if (o.json) {
         console.log(JSON.stringify({ ...st, canRun: can }, null, 2));
         return;
@@ -737,7 +756,6 @@ function bmoCommands(p: Command): void {
       console.log(`  model:       ${st.model ?? "(none)"}`);
       console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
       console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
-      console.log(`  roles:       ${st.allowedRoles.join(", ") || "(none)"}`);
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
       console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
@@ -755,7 +773,6 @@ function bmoCommands(p: Command): void {
     .option("--clear-endpoint", "Go back to the provider's own address.")
     .option("--allow-custom-endpoint", "Let the Claude API or the OpenAI API be reached at --endpoint (a gateway of your own).")
     .option("--credential <name>", "The stored credential to use (dp users / the credentials page add them).")
-    .option("--roles <list>", `Roles that may run BMO, comma separated (${ROLES.join(", ")}).`)
     .option("--budget <tokens>", "Most tokens of repository text one run reads.")
     .action(
       (
@@ -770,7 +787,6 @@ function bmoCommands(p: Command): void {
           clearEndpoint?: boolean;
           allowCustomEndpoint?: boolean;
           credential?: string;
-          roles?: string;
           budget?: string;
         },
       ) => {
@@ -783,7 +799,17 @@ function bmoCommands(p: Command): void {
           process.exit(1);
         }
         const root = path.resolve(dir);
+        // Who may run BMO is `bmo.run` in each role now: an old file's `allowedRoles` is moved into the roles first. A move that
+        // could not finish for every project leaves the old fields in the file, and writeSettings keeps them as they are.
+        try {
+          migrateAllowedRoles(root, servedProjects(root));
+        } catch (e) {
+          if (!(e instanceof HubError)) throw e;
+          console.error(e.message);
+          process.exit(1);
+        }
         const next: Record<string, unknown> = { ...settingsOf(root) };
+        for (const k of LEGACY_KEYS) delete next[k]; // never sent: writeSettings keeps the file's own
         if (o.enabled) next.enabled = true;
         if (o.disabled) next.enabled = false;
         if (o.backend) next.backend = o.backend;
@@ -793,11 +819,6 @@ function bmoCommands(p: Command): void {
         if (o.clearEndpoint) delete next.endpoint;
         if (o.allowCustomEndpoint) next.allowCustomEndpoint = true;
         if (o.credential) next.credential = o.credential;
-        if (o.roles !== undefined)
-          next.allowedRoles = o.roles
-            .split(",")
-            .map((r) => r.trim())
-            .filter(Boolean);
         if (o.budget !== undefined) next.passBudgetTokens = /^\d+$/.test(o.budget) ? Number(o.budget) : o.budget;
         try {
           writeSettings(root, next);
@@ -856,8 +877,8 @@ function bmoCommands(p: Command): void {
         const project = openProject(dir, o.codeRoot);
         const settings = settingsOf(project.root);
         const creds = credentialStore(project.root);
-        // The person at the command line is the local owner: an architect, as with sign-in off.
-        const can = canRun(settings, creds, "architect");
+        // The person at the command line is the local owner: every permission, as with sign-in off.
+        const can = canRun(settings, creds);
         if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
         const drafts = new Drafts(project, gitUserName(project.dir));
         const disk = new DiskCode(project.codeRoot);
@@ -969,6 +990,15 @@ function usersCommands(p: Command): void {
     }
   };
   const reminder = (file: string) => console.log(`Reminder: never commit ${file}: it holds the password hashes.`);
+  /** The roles each project of the folder uses (a hub's projects, or the folder itself), for the last-manager guard. */
+  const scopesOf = (dir: string): RoleScope[] => {
+    try {
+      return projectScopes(servedProjects(dir));
+    } catch (e) {
+      if (e instanceof HubError) throw new UsersError(e.message);
+      throw e;
+    }
+  };
 
   users
     .command("init")
@@ -978,7 +1008,7 @@ function usersCommands(p: Command): void {
     .action((dir: string, o: { users?: string }) =>
       run(() => {
         const file = fileOf(dir, o);
-        const made = initUsers(file);
+        const made = initUsers(file, undefined, scopesOf(dir));
         console.log(`Created ${file} with ${made.length} users. Sign-in is on from the next request.`);
         printPasswords(made);
         afterCreate(dir, o);
@@ -991,14 +1021,14 @@ function usersCommands(p: Command): void {
     .description("Add a user with a random password (or one read from standard input).")
     .argument("<name>", "User name: 1 to 40 letters, digits, dots, dashes or underscores.")
     .argument("[path]", "Project folder.", ".")
-    .addOption(new Option("--role <role>", "architect, engineer or viewer.").choices(["architect", "engineer", "viewer"]).makeOptionMandatory())
+    .addOption(new Option("--role <role>", "A role id the project defines (in a hub: any of its projects): architect, engineer, viewer or one of its own.").makeOptionMandatory())
     .option("--password-stdin", "Read the password from the first line of standard input instead of generating one.")
     .addOption(fileOpt())
     .action((name: string, dir: string, o: { role: string; passwordStdin?: boolean; users?: string }) =>
       run(() => {
         const file = fileOf(dir, o);
         const existed = fs.existsSync(file);
-        const made = addUser(file, name, o.role, stdinPassword(o));
+        const made = addUser(file, name, o.role, stdinPassword(o), undefined, scopesOf(dir));
         console.log(`Added ${made.name} (${made.role}) to ${file}.`);
         if (!o.passwordStdin) printPasswords([made]);
         if (!existed) afterCreate(dir, o);
@@ -1023,13 +1053,13 @@ function usersCommands(p: Command): void {
 
   users
     .command("remove")
-    .description("Remove a user (not the last architect). Signs that user out.")
+    .description("Remove a user (not the last one who can manage a project or the hub). Signs that user out.")
     .argument("<name>", "User name.")
     .argument("[path]", "Project folder.", ".")
     .addOption(fileOpt())
     .action((name: string, dir: string, o: { users?: string }) =>
       run(() => {
-        const gone = removeUser(fileOf(dir, o), name);
+        const gone = removeUser(fileOf(dir, o), name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
       }),
     );
@@ -1038,14 +1068,35 @@ function usersCommands(p: Command): void {
     .command("role")
     .description("Set a user's role everywhere, or (with --project, in a hub) in one project; role \"default\" with --project removes that project's own role.")
     .argument("<name>", "User name.")
-    .argument("<role>", "architect, engineer or viewer; with --project also none (no access: the project is hidden) or default.")
+    .argument("<role>", "A role id the project defines (architect, engineer, viewer or one of its own); with --project also none (no access: the project is hidden) or default.")
     .argument("[path]", "Project or hub folder.", ".")
     .option("--project <id>", "A hub project's ID: the role applies there only.")
     .addOption(fileOpt())
     .action((name: string, role: string, dir: string, o: { project?: string; users?: string }) =>
       run(() => {
-        const u = setRole(fileOf(dir, o), name, role, o.project ?? null);
+        const u = setRole(fileOf(dir, o), name, role, o.project ?? null, scopesOf(dir));
         console.log(o.project ? `${u.name} is ${u.projects?.[o.project] ?? `${u.role} (their role everywhere)`} in ${o.project}.` : `${u.name} is now ${u.role}. They are signed out.`);
+      }),
+    );
+
+  users
+    .command("hub")
+    .description("Set the hub permissions a user holds directly (hub.admin, credentials, bmo.settings), unless that leaves the hub without hub.admin.")
+    .argument("<name>", "User name.")
+    .argument("[path]", "Project or hub folder.", ".")
+    .requiredOption("--set <permissions>", `Comma-separated hub permissions (${HUB_PERMISSIONS.join(", ")}), or none.`)
+    .addOption(fileOpt())
+    .action((name: string, dir: string, o: { set: string; users?: string }) =>
+      run(() => {
+        const list =
+          o.set.trim() === "none"
+            ? []
+            : o.set
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean);
+        const u = changeUser(fileOf(dir, o), name, { hub: list }, scopesOf(dir));
+        console.log(`${u.name} holds ${u.hub?.length ? u.hub.join(", ") : "no hub permissions"}.`);
       }),
     );
 
@@ -1072,6 +1123,111 @@ function usersCommands(p: Command): void {
           ]);
       }),
     );
+}
+
+/** `dp roles ...`: the role definitions of a project and the accept step, for a server with no browser (SEC-04). */
+function rolesCommands(p: Command): void {
+  const roles = p.command("roles").description("The role definitions of a project (architecture/roles.json) and the accept step: a changed file grants nothing until accepted.");
+  const fileOpt = () => new Option("--users <file>", "Users file, for who gains and loses what (default: <path>/.dp/users.json).");
+  const projectOpt = () => new Option("--project <id>", "In a hub: only this project.");
+  /** The projects of the folder (a hub's, or the folder itself), with --project applied; exits with 1 when it cannot. */
+  const placesOf = (dir: string, project: string | undefined): { id: string | null; root: string }[] => {
+    let all: { id: string | null; root: string }[];
+    try {
+      all = servedProjects(dir);
+    } catch (e) {
+      if (e instanceof HubError) {
+        console.error(e.message);
+        process.exit(ROLES_EXIT.refused);
+      }
+      throw e;
+    }
+    if (project === undefined) return all;
+    const hit = all.filter((x) => x.id === project);
+    if (!hit.length) {
+      console.error(
+        all.length === 1 && all[0]!.id === null ? "--project is for a hub: this folder is a single project." : `No project "${project}" here. Projects: ${all.map((x) => x.id).join(", ")}.`,
+      );
+      process.exit(ROLES_EXIT.refused);
+    }
+    return hit;
+  };
+  const usersOf = (dir: string, o: { users?: string }) => {
+    try {
+      return readUsers(path.resolve(o.users ?? usersPath(dir)));
+    } catch (e) {
+      if (e instanceof UsersError) {
+        console.error(e.message);
+        process.exit(ROLES_EXIT.refused);
+      }
+      throw e;
+    }
+  };
+  /** A line about one project: "Project <id>: <text>" in a hub, the text alone (capitalised) in a single project. */
+  const head = (id: string | null, text: string) => (id === null ? text[0]!.toUpperCase() + text.slice(1) : `Project ${id}: ${text}`);
+  const roleLine = (r: RoleDef) =>
+    `  ${r.name} (${r.id}): ${r.permissions.length ? r.permissions.join(", ") : "no permissions"}; starts in the ${r.defaultLens} lens${r.cannotSee.length ? `; cannot see ${r.cannotSee.join(", ")}` : ""}`;
+
+  roles
+    .command("list")
+    .description("Show the roles in use, where they come from, a problem if any, and a change on disk that waits to be accepted.")
+    .argument("[path]", "Project or hub folder.", ".")
+    .addOption(projectOpt())
+    .addOption(fileOpt())
+    .action((dir: string, o: { project?: string; users?: string }) => {
+      const users = usersOf(dir, o);
+      for (const place of placesOf(dir, o.project)) {
+        const used = usedRoles(place.root);
+        if (used.problem) {
+          console.log(head(place.id, "the accepted roles (.dp/roles-accepted.json) cannot be used."));
+          console.log(`  ${used.problem}`);
+        } else {
+          console.log(head(place.id, `roles in use, ${used.source === "accepted" ? "as accepted" : "the presets (nothing accepted yet)"}:`));
+          for (const r of used.roles) console.log(roleLine(r));
+        }
+        const pending = pendingRoles(place.root, { users, projectId: place.id });
+        if (!pending) console.log("  Nothing waits to be accepted.");
+        else if (pending.problem !== null) console.log(`  architecture/roles.json changed but cannot be accepted: ${pending.problem}`);
+        else {
+          console.log(
+            `  architecture/roles.json ${fs.existsSync(path.join(place.root, "architecture", "roles.json")) ? "differs from what is used" : "is missing: accepting goes back to the presets"}. Accepting would change:`,
+          );
+          for (const l of pending.diff.lines.length ? pending.diff.lines : ["(no permission changes)"]) console.log(`  - ${l}`);
+          console.log(`  Accept it with \`dp roles accept${o.project ? ` --project ${o.project}` : ""}\`.`);
+        }
+      }
+    });
+
+  roles
+    .command("accept")
+    .description(
+      `Accept a changed architecture/roles.json (or, with none, go back to the presets), after showing what it changes. Exit code: ${ROLES_EXIT.done} accepted or nothing to accept, ${ROLES_EXIT.refused} refused or not valid.`,
+    )
+    .argument("[path]", "Project or hub folder.", ".")
+    .addOption(projectOpt())
+    .addOption(fileOpt())
+    .action((dir: string, o: { project?: string; users?: string }) => {
+      const users = usersOf(dir, o);
+      let failed = false;
+      for (const place of placesOf(dir, o.project)) {
+        const guard = { users, projectId: place.id };
+        const pending = pendingRoles(place.root, guard);
+        if (!pending) {
+          console.log(head(place.id, "nothing to accept."));
+          continue;
+        }
+        try {
+          const diff = acceptRoles(place.root, guard, pending.hash);
+          console.log(head(place.id, "accepted."));
+          for (const l of diff?.lines.length ? diff.lines : ["(no permission changes)"]) console.log(`  - ${l}`);
+        } catch (e) {
+          if (!(e instanceof RolesError)) throw e;
+          console.error(place.id === null ? e.message : `Project ${place.id}: ${e.message}`);
+          failed = true;
+        }
+      }
+      if (failed) process.exit(ROLES_EXIT.refused);
+    });
 }
 
 /** The code at a ref, or none when the code folder is not in that repository / has no such ref. */

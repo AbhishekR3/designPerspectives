@@ -110,7 +110,6 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 
 - **Architect**: everything.
 - **Engineer**: containers, components and code.
-- **Overview**: landscape and context only, without technology or cost.
 - **Security review**: Risk overlay; sensitive data and tradeoffs first.
 - **Product owner**: landscape to containers, Lifecycle overlay, no technology.
 - **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.

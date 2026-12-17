@@ -34,7 +34,9 @@ import { buildApp, onError } from "./app.js";
 import type { AppOptions, Ctx } from "./routeContext.js";
 import { installProtection } from "./requestProtection.js";
 import { registerHubBmo } from "./routes/bmo.js";
+import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { registerPeople } from "./routes/people.js";
 import { registerUi } from "./routes/ui.js";
 import { HttpError, objBody, sealAtStart } from "./routeContext.js";
 
@@ -118,6 +120,15 @@ export function readHubFile(dir: string): HubFile {
     throw new HubError(fs.existsSync(file) ? `${file} is not valid JSON: ${(e as Error).message}` : `There is no ${HUB_FILE} in ${dir}. Create one with \`dp init --hub ${dir}\`.`);
   }
   return checkHub(dir, raw, file);
+}
+
+/** The projects a folder serves, with their folders: every project of a hub and its catalog (when `dir` holds a
+ *  `hub.json`), or the folder itself as a single project (ID null). For the guard of `dp users` and BMO's settings. */
+export function servedProjects(dir: string): { id: string | null; root: string }[] {
+  const root = path.resolve(dir);
+  if (!fs.existsSync(path.join(root, HUB_FILE))) return [{ id: null, root }];
+  const f = readHubFile(root);
+  return [...f.projects.map((p) => ({ id: p.id, root: path.resolve(root, p.path) })), ...(f.catalog ? [{ id: CATALOG_ID, root: path.resolve(root, f.catalog) }] : [])];
 }
 
 /** Check a hub file's content (`raw`, as parsed) against the folder `dir`; `file` names it in messages. */
@@ -246,10 +257,13 @@ export class Hub {
 
   entries(): HubEntry[] {
     this.reload();
-    const list: HubEntry[] = this.file.projects.map((p) => ({ id: p.id, name: p.name ?? "", path: p.path, catalog: false, ctx: () => this.load(p.id, path.resolve(this.dir, p.path)).ctx }));
+    const list: HubEntry[] = this.file.projects.map((p) => {
+      const root = path.resolve(this.dir, p.path);
+      return { id: p.id, name: p.name ?? "", path: p.path, root, catalog: false, ctx: () => this.load(p.id, root).ctx };
+    });
     if (this.file.catalog) {
       const root = path.resolve(this.dir, this.file.catalog);
-      list.push({ id: CATALOG_ID, name: "Shared catalog", path: this.file.catalog, catalog: true, ctx: () => this.load(CATALOG_ID, root).ctx });
+      list.push({ id: CATALOG_ID, name: "Shared catalog", path: this.file.catalog, root, catalog: true, ctx: () => this.load(CATALOG_ID, root).ctx });
     }
     return list;
   }
@@ -301,10 +315,12 @@ export class Hub {
   /**
    * Copy catalog changes into the projects' main models (HUB-07): every linked copy takes its catalog
    * element's name, description and technology as soon as the catalog's main model has them. Checked
-   * before each project request and after each catalog request, cheaply (by revisions). Not on a
-   * read-only server. Drafts get the change when they are applied, like any change made on main.
+   * on a project request once the person has passed its access check, on the hub pages for the projects the person
+   * may open, and after each catalog change (every project: the change is the catalog's), cheaply (by revisions). Not on
+   * a read-only server. Drafts get the change when they are applied, like any change made on main.
+   * `only`: the project IDs to bring in step (null: every project).
    */
-  syncCatalog(only: string | null = null): void {
+  syncCatalog(only: readonly string[] | null = null): void {
     if (this.opts.readOnly) return;
     this.reload();
     if (!this.file.catalog) return;
@@ -318,7 +334,7 @@ export class Hub {
     const at = new Date().toISOString();
     const run = new Map<string, CatalogUpdate>();
     for (const p of this.file.projects) {
-      if (only && p.id !== only) continue;
+      if (only && !only.includes(p.id)) continue;
       let project;
       try {
         project = this.load(p.id, path.resolve(this.dir, p.path)).ctx.project;
@@ -404,6 +420,12 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
   const readOnly = opts.readOnly ?? false;
   const auth = new Auth(hubDir, { usersFile: opts.usersFile, readOnly, codeRoot: hubDir, now: opts.now, limits: opts.authLimits });
   const hub = new Hub(hubDir, opts, auth);
+  // BMO's `allowedRoles` of before Wave 26 becomes `bmo.run` in the projects' roles, once (not on a read-only server).
+  if (!readOnly)
+    migrateAllowedRoles(
+      hubDir,
+      hub.entries().map((e) => ({ id: e.id, root: e.root })),
+    );
   const app = new Hono();
   onError(app);
   installProtection(app, { allowedHosts: opts.allowedHosts });
@@ -417,7 +439,7 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     auth,
     readOnly,
     entries: () => hub.entries(),
-    sync: () => hub.syncCatalog(),
+    sync: (projects) => hub.syncCatalog(projects),
     updates: () => hub.updates,
     get catalogId() {
       return hub.catalogId;
@@ -426,6 +448,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
   registerHub(app, hubCtx);
   registerCredentials(app, hubCtx, hub.credentials, opts.fetch ?? ((url, init) => fetch(url, init)));
   registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend);
+  // The accounts are the hub's (one users file for every project): answered here, before requests go to a project.
+  registerPeople(app, hubCtx);
 
   app.post("/api/hub/projects", async (c) => {
     needAdmin(hubCtx, c);
@@ -450,7 +474,10 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     const req = c.req.raw;
     const body = SAFE.has(req.method) ? undefined : await c.req.text();
     // A project works on a model with the catalog's latest shared fields; a catalog change reaches every project.
-    if (id !== CATALOG_ID) hub.syncCatalog(id);
+    // Only for a person who may open the project (the same check its app makes first, `projectAccess`): a person with no
+    // access there never causes a write in it (HUB-07).
+    const entry = hub.entries().find((e) => e.id === id)!;
+    if (id !== CATALOG_ID && auth.canSee(c.get("dpWho")?.user?.name, id, entry.root)) hub.syncCatalog([id]);
     const res = await target.fetch(new Request(req.url, { method: req.method, headers: req.headers, body }), c.env);
     if (id === CATALOG_ID && !SAFE.has(req.method)) hub.syncCatalog();
     return res;

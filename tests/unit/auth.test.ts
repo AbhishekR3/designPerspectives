@@ -49,7 +49,7 @@ describe("users file", () => {
       ['{"users": [1]}', /user 1 is not an object/],
       [JSON.stringify({ users: [{ name: "a b", role: "viewer", password: h }] }), /valid "name"/],
       [JSON.stringify({ users: [{ name: "x".repeat(41), role: "viewer", password: h }] }), /valid "name"/],
-      [JSON.stringify({ users: [{ name: "bob", role: "admin", password: h }] }), /"bob" has no valid "role"/],
+      [JSON.stringify({ users: [{ name: "bob", role: "none", password: h }] }), /"bob" has no valid "role"/],
       [JSON.stringify({ users: [{ name: "bob", role: "viewer", password: "secret" }] }), /"bob" has no valid "password"/],
       [good([{ name: "ANN", role: "viewer", password: h }]), /"ANN" is used twice/],
     ];
@@ -453,15 +453,15 @@ describe("roles", () => {
       }
     }
     const eng = await s.as.engineer.patch("/api/elements/atm", { name: "X" });
-    expect(eng.json().detail).toBe("Engineers cannot change the main model. Start a draft to propose the change; an architect applies it.");
+    expect(eng.json().detail).toBe("You need `edit` here: the Engineer role does not hold it. Start a draft to propose the change.");
     const view = await s.as.viewer.patch("/api/elements/atm", { name: "X" });
-    expect(view.json().detail).toMatch(/^You are signed in as a viewer: you can look at everything, but not change it\./);
+    expect(view.json().detail).toBe("You need `edit` here: the Viewer role does not hold it.");
   });
 
   it("drafts: create (architect, engineer), edit inside (architect, engineer who started it), apply (architect)", async () => {
     const s = await setup();
     for (const r of ROLES) expect((await s.as[r].post("/api/drafts", { title: `New ${r}` })).status, r).toBe(ARCH_ENG[r]);
-    expect((await s.as.viewer.post("/api/drafts", { title: "V" })).json().detail).toMatch(/viewer/);
+    expect((await s.as.viewer.post("/api/drafts", { title: "V" })).json().detail).toMatch(/the Viewer role/);
 
     const id = await s.draft("engineer");
     const rows: [string, (c: Client) => ReturnType<Client["get"]>][] = [
@@ -487,7 +487,7 @@ describe("roles", () => {
     for (const r of ["engineer", "viewer"] as const) {
       const res = await s.as[r].post(`/api/drafts/${id}/apply`, { code: false });
       expect(res.status, r).toBe(403);
-      if (r === "engineer") expect(res.json().detail).toBe("Only an architect can apply a draft. You can keep working on it; ask an architect to apply it.");
+      if (r === "engineer") expect(res.json().detail).toBe("You need `draft.apply` here: the Engineer role does not hold it. You can keep working on the draft; someone who holds it applies it.");
       expect((await s.as[r].post(`/api/drafts/${id}/apply`)).status).toBe(403);
     }
     await ok(s.as.architect.post(`/api/drafts/${id}/apply`, { code: false }));
@@ -519,7 +519,7 @@ describe("roles", () => {
         await eve.patch(`/api/drafts/${id}`, { branch: "eve" }),
       ]) {
         expect(res.status, res.text).toBe(403);
-        expect(res.json().detail).toBe(`This draft belongs to ${owner}. Start your own draft, or ask an architect.`);
+        expect(res.json().detail).toBe(`This draft belongs to ${owner}: to change another person's draft you need \`draft.edit.any\`. Start your own draft, or ask someone who holds it.`);
       }
       expect((await eve.delete(`/api/drafts/${id}`)).status).toBe(403);
       expect((await eve.post(`/api/drafts/${id}/apply`, { code: false })).status).toBe(403);
@@ -570,7 +570,7 @@ describe("roles", () => {
     expect(viewerTry.status).toBe(403);
     const engTry = await s.as.engineer.delete(`/api/drafts/${archDraft}`);
     expect(engTry.status).toBe(403);
-    expect(engTry.json().detail).toBe("Engineers can discard only drafts they started. This draft was started by architect. Ask an architect to discard it.");
+    expect(engTry.json().detail).toBe("This draft belongs to architect: to discard another person's draft you need `draft.discard.any`. Start your own draft, or ask someone who holds it.");
     expect((await s.as.engineer.delete("/api/drafts/no-such-draft")).status).toBe(404);
     await ok(s.as.engineer.delete(`/api/drafts/${engDraft}`));
     await ok(s.as.architect.delete(`/api/drafts/${archDraft}`));
@@ -586,7 +586,9 @@ describe("roles", () => {
       const res = await s.as[r].put("/api/code/file", { path: "sample_code/api/accounts.py", content: `# ${r}\n`, mtime: opened.mtime });
       expect(res.status, `${r}: ${res.text}`).toBe(ARCH[r]);
     }
-    expect((await s.as.engineer.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# x\n" })).json().detail).toMatch(/^Engineers cannot change code files directly\. Open a draft/);
+    expect((await s.as.engineer.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# x\n" })).json().detail).toMatch(
+      /^You need `edit` here: the Engineer role does not hold it\. Open a draft to plan code edits\./,
+    );
     // New files and removals outside a draft: refused by role first, then by the draft-only rule.
     expect((await s.as.engineer.post("/api/code/file", { path: "sample_code/n.py", content: "" })).status).toBe(403);
     expect((await s.as.architect.post("/api/code/file", { path: "sample_code/n.py", content: "" })).status).toBe(422);
@@ -629,7 +631,7 @@ describe("roles", () => {
     const s = await setup();
     const archDraft = await s.draft("architect");
     const engDraft = await s.draft("engineer");
-    const lens = { architect: "architect", engineer: "engineer", viewer: "overview" };
+    const lens = { architect: "architect", engineer: "engineer", viewer: "architect" };
     const main = {
       architect: { editThis: true, createDraft: true, applyDraft: true, discardDraft: false, writeCode: true, comment: true, import: true, test: true, checklist: true },
       engineer: { editThis: false, createDraft: true, applyDraft: false, discardDraft: false, writeCode: false, comment: true, import: true, test: true, checklist: true },
@@ -637,7 +639,7 @@ describe("roles", () => {
     };
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
-      expect(st.me).toEqual({ name: r, role: r });
+      expect(st.me).toEqual({ name: r, role: r, roleName: r[0]!.toUpperCase() + r.slice(1) });
       expect(st.loginRequired).toBe(true);
       expect(st.can, r).toEqual(main[r]);
       expect(st.readOnly).toBe(r !== "architect");
@@ -673,7 +675,7 @@ describe("roles", () => {
     const s = await setup({ readOnly: true });
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
-      expect(st.me).toEqual({ name: r, role: r });
+      expect(st.me).toEqual({ name: r, role: r, roleName: r[0]!.toUpperCase() + r.slice(1) });
       expect(st.readOnly).toBe(true);
       expect(st.can).toEqual({ editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: false, import: false, test: false, checklist: false });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });
@@ -700,7 +702,7 @@ describe("roles", () => {
       expect(decide("open", who(r), "ref:HEAD")).toBeNull();
     }
     expect(decide(undefined, who("architect"), "main")).toBeNull();
-    expect(decide(undefined, who("engineer"), "draft:x")).toBe("Only an architect can do this.");
+    expect(decide(undefined, who("engineer"), "draft:x")).toBe("No permission rule covers this request, so it needs every project permission: the engineer role does not hold them all.");
     expect(decide(undefined, who("viewer"), "draft:x")).toMatch(/viewer/);
   });
 
@@ -715,10 +717,11 @@ describe("roles", () => {
         expect(decide("credentials", who(r, true), ref), `credentials ${r} ${ref} read-only`).toBe(READ_ONLY_SERVER);
       }
     }
-    expect(decide("credentials", who("engineer"), "main")).toBe("Only an architect can do this.");
-    expect(decide("credentials", who("viewer"), "main")).toMatch(/viewer/);
-    expect(decide("credentials.check", who("engineer"), "main")).toBe("Only an architect can do this.");
-    expect(decide("credentials.check", who("viewer"), "main")).toMatch(/viewer/);
+    const needCredentials = "You need the hub permission `credentials` here: you do not hold it. Saved credentials are shared by the whole hub.";
+    expect(decide("credentials", who("engineer"), "main")).toBe(needCredentials);
+    expect(decide("credentials", who("viewer"), "main")).toBe(needCredentials);
+    expect(decide("credentials.check", who("engineer"), "main")).toBe(needCredentials);
+    expect(decide("credentials.check", who("viewer"), "main")).toBe(needCredentials);
     expect(decide("credentials.check", who("architect", true), "main")).toBeNull();
   });
 
@@ -750,7 +753,7 @@ describe("roles", () => {
         }
       }
     }
-    expect(decide("import.final", who("engineer"), "main")).toMatch(/Only an architect can finalize/);
+    expect(decide("import.final", who("engineer"), "main")).toMatch(/^You need `import\.final` here: the engineer role does not hold it\./);
     expect(decide("import", who("viewer"), "main")).toMatch(/viewer/);
   });
 
@@ -854,7 +857,7 @@ describe("dp users", () => {
 
     const last = dp(undefined, "users", "remove", "lead", dir);
     expect(last.status).toBe(1);
-    expect(last.stderr).toContain("last architect");
+    expect(last.stderr).toMatch(/would leave no one who can manage this project: .*`people\.manage`/);
     expect(dp(undefined, "users", "remove", "dev.one", dir).status).toBe(0);
     expect(readUsers(usersPath(dir))!.map((u) => u.name)).toEqual(["Lead"]);
     expect(dp(undefined, "users", "list", tmpDir()).stderr).toContain("dp users init");
