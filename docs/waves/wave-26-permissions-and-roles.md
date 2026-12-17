@@ -183,11 +183,11 @@ Built on `feat/w26-permissions` (steps 2 to 4 of the plan, with the UI following
 - `cannotSee` is stored, kept and shown in diffs, and enforced by nothing until Wave 19.
 - The static export function exists (`roleAccess`) and has no caller yet (Wave 21a).
 - The `dp users` commands rewrite the whole users file without a lock: two at once can lose a change (unchanged from before).
-- The roles `GET` routes show every role's definition to anyone who may open the project (OQ-SEC-3).
+- The roles `GET` routes show every role's definition to anyone who may open the project (owner's choice, SEC-04).
 
 ### Questions
 
-OQ-SEC-1 (who may see the list of accounts), OQ-SEC-2 (a broken accepted copy locks a project; fail closed was chosen), OQ-SEC-3 (role definitions are readable by everyone who can open the project) are in [../open_questions.md](../open_questions.md).
+OQ-SEC-1 (who may see the list of accounts), OQ-SEC-2 (a broken accepted copy locks a project) and OQ-SEC-3 (role definitions are readable by everyone who can open the project) were answered by the owner on 2026-12-17: keep each as built. The answers are in SEC-04.
 
 ### Notes for the release entry
 
