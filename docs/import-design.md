@@ -27,7 +27,7 @@ Everything the import produces ends in a **draft** that a person accepts, edits 
 | Import file      | The proposals travel in one strict, versioned JSON file, checked by `dp import --check`                                                                                                       | No                                                 | Built (`src/import/schema.ts`, `checks.ts`)                                      |
 | Draft and review | The file becomes a draft; each item shows its review level (verified, partly verified, unverified); unverified items need an explicit accept                                                  | No                                                 | Built (`importer.ts`, `review.ts`)                                               |
 
-Nothing blocks the import when BMO is off. The LLM is a choice, and every result carries a class ([waves/README.md](waves/README.md#determinism-classes)): the scan is _computed_, hints are _heuristic_, BMO's text is _proposed_.
+Nothing blocks the import when no LLM is connected or BMO is turned off. The LLM is a choice, and every result carries a class ([waves/README.md](waves/README.md#determinism-classes)): the scan is _computed_, hints are _heuristic_, BMO's text is _proposed_.
 
 ## 3. What matters to C4 at each level [Proposal; some rules are built, some planned]
 

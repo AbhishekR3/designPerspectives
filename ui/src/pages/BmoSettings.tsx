@@ -140,8 +140,8 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       <div>
         <h2>BMO</h2>
         <p className="muted small">
-          BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. It is off until you turn it on. What it makes is always a
-          proposal: a draft you review.
+          BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. It is on; nothing is sent until you connect an LLM and confirm
+          a preview. What it makes is always a proposal: a draft you review.
         </p>
       </div>
       {status.problem && (

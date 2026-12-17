@@ -74,15 +74,15 @@ async function ollama(answer: () => string): Promise<{ endpoint: string; request
 }
 
 describe("dp bmo status and set", () => {
-  it("is off by default and says why a run is not possible", async () => {
+  it("is on by default and says why a run is not possible", async () => {
     const dir = demoDir();
     const r = await dp("bmo", "status", dir);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("BMO is off.");
+    expect(r.stdout).toContain("BMO is on.");
     expect(r.stdout).toContain("backend:     handoff");
-    expect(r.stdout).toContain("A run is not possible: BMO is turned off in the settings.");
+    expect(r.stdout).toContain("A run is not possible: This needs an LLM: connect one.");
     const j = JSON.parse((await dp("bmo", "status", dir, "--json")).stdout);
-    expect(j).toMatchObject({ enabled: false, backend: "handoff", provider: null, canRun: { ok: false } });
+    expect(j).toMatchObject({ enabled: true, backend: "handoff", provider: null, canRun: { ok: false } });
     expect(fs.existsSync(settingsFile(dir))).toBe(false);
   });
 
@@ -92,6 +92,7 @@ describe("dp bmo status and set", () => {
     const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "anthropic", "--credential", "anthropic-key", "--roles", "architect,engineer", "--budget", "50000");
     expect(r.status, r.stderr).toBe(0);
     expect(fs.statSync(settingsFile(dir)).mode & 0o777).toBe(0o600);
+    // `enabled` is written every time.
     expect(readSettingsFile(dir)).toEqual({ enabled: true, backend: "direct", provider: "anthropic", credential: "anthropic-key", allowedRoles: ["architect", "engineer"], passBudgetTokens: 50000 });
     // A second set keeps the rest.
     expect((await dp("bmo", "set", dir, "--model", "claude-sonnet-5-5")).status).toBe(0);
@@ -104,7 +105,7 @@ describe("dp bmo status and set", () => {
     expect(st.stdout).toContain("A run is possible.");
     for (const out of [st.stdout, st.stderr, (await dp("bmo", "status", dir, "--json")).stdout, r.stdout, r.stderr]) expect(out).not.toContain(KEY);
     expect((await dp("bmo", "set", dir, "--disabled")).status).toBe(0);
-    expect(readSettingsFile(dir).enabled).toBeUndefined();
+    expect(readSettingsFile(dir).enabled).toBe(false);
   });
 
   it("refuses an endpoint the rules do not allow, and leaves the file as it was", async () => {
@@ -147,8 +148,17 @@ describe("dp bmo run", () => {
     expect(r.status, r.stderr).toBe(0);
   }
 
-  it("refuses while BMO is off", async () => {
+  it("refuses with 'This needs an LLM' by default and sends nothing", async () => {
     const dir = demoDir();
+    const r = await dp("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("BMO cannot run: This needs an LLM: connect one.");
+    expect(runFiles(dir)).toEqual([]);
+  });
+
+  it("refuses while BMO is explicitly off", async () => {
+    const dir = demoDir();
+    expect((await dp("bmo", "set", dir, "--disabled")).status).toBe(0);
     const r = await dp("bmo", "run", "explain", dir, "--diagram", "landscape");
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/BMO cannot run: BMO is turned off/);

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { BmoError, type Backend } from "../../src/assistant/backend.js";
 import { fakeBackend, type FakeAnswer } from "../../src/assistant/fakeBackend.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
-import { RUN_HEADROOM_TOKENS, runTokenLimit } from "../../src/assistant/settings.js";
+import { NEEDS_LLM, RUN_HEADROOM_TOKENS, runTokenLimit } from "../../src/assistant/settings.js";
 import type { Fetch } from "../../src/core/util.js";
 import { decide, ROUTE_RULES, type Who } from "../../src/server/auth.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
@@ -109,8 +109,8 @@ function app(opts: { users?: true; readOnly?: boolean; answers?: Record<string, 
   return { dir, backend, c };
 }
 
-describe("off by default, and the settings", () => {
-  it("is off without a settings file: the status says why, preview and run are refused, nothing is written or sent", async () => {
+describe("on by default (no LLM connected), and the settings", () => {
+  it("is on without a settings file but needs an LLM: the status says why, preview and run are refused, nothing is written or sent", async () => {
     const dir = demoDir();
     const sent: string[] = [];
     const fetch: Fetch = (url) => {
@@ -120,15 +120,15 @@ describe("off by default, and the settings", () => {
     const c = client(dir, { fetch });
     const before = tree(dir);
     const st = await ok(c.get("/api/bmo"));
-    expect(st).toMatchObject({ enabled: false, backend: "handoff", provider: null, fake: false, canAdmin: true, problem: null });
-    expect(st.canRun).toEqual({ ok: false, reason: "BMO is turned off in the settings." });
+    expect(st).toMatchObject({ enabled: true, backend: "handoff", provider: null, fake: false, canAdmin: true, problem: null });
+    expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` });
     expect(st.tasks.map((t: any) => t.id).sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "import-level", "suggest-labels"]);
     expect(st.tasks.find((t: any) => t.id === "explain")).toEqual({ id: "explain", title: "Explain", output: "text" });
-    expect(st.settings).toMatchObject({ enabled: false, allowedRoles: ["architect", "engineer", "viewer"] });
+    expect(st.settings).toMatchObject({ enabled: true, allowedRoles: ["architect", "engineer", "viewer"] });
     for (const path of ["/api/bmo/preview", "/api/bmo/run"]) {
       const r = await c.post(path, forRoute(path, BODY.explain!));
       expect(r.status, path).toBe(409);
-      expect(r.json().detail).toMatch(/turned off/);
+      expect(r.json().detail).toContain(NEEDS_LLM);
       expect(r.json().stale, path).toBeUndefined();
     }
     expect(sent).toEqual([]);
@@ -136,13 +136,29 @@ describe("off by default, and the settings", () => {
     expect(fs.existsSync(dpDir(dir))).toBe(false);
   });
 
-  it("a settings file that cannot be read is reported, not thrown", async () => {
+  it("an explicit off still answers that BMO is turned off", async () => {
+    const dir = demoDir();
+    fs.mkdirSync(dpDir(dir), { recursive: true });
+    fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), '{"enabled": false}');
+    const c = client(dir);
+    const st = await ok(c.get("/api/bmo"));
+    expect(st).toMatchObject({ enabled: false, canRun: { ok: false, reason: "BMO is turned off in the settings." } });
+    for (const path of ["/api/bmo/preview", "/api/bmo/run"]) {
+      const r = await c.post(path, forRoute(path, BODY.explain!));
+      expect(r.status, path).toBe(409);
+      expect(r.json().detail).toMatch(/turned off/);
+    }
+  });
+
+  it("a settings file that cannot be read is reported, not thrown, and BMO shows as off", async () => {
     const dir = demoDir();
     fs.mkdirSync(dpDir(dir), { recursive: true });
     fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), '{"enabled": "yes"}');
     const st = await ok(client(dir).get("/api/bmo"));
     expect(st.problem).toMatch(/enabled/);
     expect(st.canRun.ok).toBe(false);
+    // The defaults stand in for the file, with BMO shown as off.
+    expect(st.enabled).toBe(false);
   });
 
   it("architects replace the settings; the answer never holds a key; the file is private", async () => {
@@ -819,7 +835,7 @@ describe("the hub's own BMO settings routes", () => {
     expect((await base.get("/api/bmo")).status).toBe(401);
     const boss = await base.as("boss");
     const st = await ok(boss.get("/api/bmo"));
-    expect(st).toMatchObject({ canAdmin: true, enabled: false });
+    expect(st).toMatchObject({ canAdmin: true, enabled: true });
     expect(st.settings).not.toBeNull();
     expect(st.tasks.length).toBeGreaterThan(0);
     const put = await boss.put("/api/bmo/settings", { enabled: true, backend: "direct", provider: "ollama", model: "qwen3:32b", projects: { payments: { allowedRoles: ["architect"] } } });

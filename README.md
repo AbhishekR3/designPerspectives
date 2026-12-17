@@ -102,9 +102,8 @@ and `dp import --schema`, which prints the JSON Schema of the import file.
 
 ## BMO, the optional assistant
 
-BMO is the assistant in dp. It is **off by default today; it is switched on by default before the build waves
-(no LLM is called until one is connected, and every send is previewed).** Today an architect turns it on under
-**Credentials**, in the BMO section, or with `dp bmo set --enabled`. It works in one of two ways:
+BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
+To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. It works in one of two ways:
 
 - **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/`. You run the prompt
   in your own coding agent and bring the result back. dp calls no model, needs no key and makes no network

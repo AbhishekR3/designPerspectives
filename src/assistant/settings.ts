@@ -24,7 +24,10 @@ import { ModelError } from "../core/modelEdits.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import type { CredentialStore } from "../core/credentials.js";
+import { NEEDS_LLM } from "../shared/types.js";
 import type { FieldError, Role } from "../shared/types.js";
+
+export { NEEDS_LLM };
 
 export const BMO_SETTINGS_FILE = path.join(".dp", "bmo.json");
 export const PROVIDERS = ["anthropic", "openai", "ollama"] as const;
@@ -80,7 +83,7 @@ export interface BmoSettings {
 }
 
 export const DEFAULT_SETTINGS: BmoSettings = Object.freeze({
-  enabled: false,
+  enabled: true,
   backend: "handoff",
   allowedRoles: [...ROLES],
   passBudgetTokens: 100_000,
@@ -271,16 +274,23 @@ export function readSettings(root: string): BmoSettings {
   }
   const { settings, errors } = parseSettings(doc);
   if (!settings) throw new ModelError(`${BMO_SETTINGS_FILE}: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`);
+  // dp writes `enabled` every time; a file without it was written while "off" was the default (0.6.0 and
+  // earlier left the default out), so it keeps meaning off. With no file at all, BMO is on.
+  if (isObj(doc) && !("enabled" in doc)) settings.enabled = false;
   return settings;
 }
 
-/** Only what differs from the defaults is written, in a fixed key order. */
+/** `enabled` and what differs from the defaults are written, in a fixed key order (`readSettings` reads a file without `enabled` as off). */
 function toFile(s: BmoSettings): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const d = DEFAULT_SETTINGS;
   for (const k of KEYS) {
     const v = s[k as keyof BmoSettings];
     if (v === undefined) continue;
+    if (k === "enabled") {
+      out[k] = v;
+      continue;
+    }
     if (k === "allowedRoles" ? (v as Role[]).length === ROLES.length && ROLES.every((r) => (v as Role[]).includes(r)) : v === d[k as keyof BmoSettings]) continue;
     out[k] = v;
   }
@@ -356,17 +366,18 @@ export const allowedRolesFor = (s: BmoSettings, project?: string): Role[] => (pr
 
 /**
  * Whether a person with `role` may run BMO directly now: enabled, backend "direct", a provider and a model,
- * a valid endpoint, a usable credential (Ollama needs none), and the role in `allowedRoles`.
+ * a valid endpoint, a usable credential (Ollama needs none), and the role in `allowedRoles`. BMO is on by
+ * default but the backend is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
  */
 export function canRun(s: BmoSettings, creds: Credentials, role: Role, project?: string): { ok: true } | { ok: false; reason: string } {
   if (!s.enabled) return { ok: false, reason: "BMO is turned off in the settings." };
-  if (s.backend !== "direct") return { ok: false, reason: "BMO is set to hand the prompt to your own coding agent; dp calls no model." };
-  if (!s.provider) return { ok: false, reason: "No provider is chosen in the BMO settings." };
-  if (!effectiveModel(s)) return { ok: false, reason: "Name the local model to use in the BMO settings." };
+  if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
+  if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
+  if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the local model to use in the BMO settings.` };
   if (!destination(s)) return { ok: false, reason: "The endpoint in the BMO settings is not allowed." };
   if (s.provider !== "ollama") {
     const c = credentialFor(s, creds);
-    if (!c) return { ok: false, reason: s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.` };
+    if (!c) return { ok: false, reason: `${NEEDS_LLM} ${s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.`}` };
     if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
   }
   if (!allowedRolesFor(s, project).includes(role)) return { ok: false, reason: `BMO is not open to the ${role} role here.` };

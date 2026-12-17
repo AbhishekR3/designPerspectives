@@ -1854,6 +1854,9 @@ export interface BmoRunFailure {
   warnings?: FieldError[];
 }
 
+/** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */
+export const NEEDS_LLM = "This needs an LLM: connect one.";
+
 /** The 409 answer of a run whose preview is out of date (the model, the code or the settings changed since): `stale` tells it
  *  apart from the other 409s (BMO turned off, a settings problem), which say their own reason in `detail`. */
 export interface BmoStaleFailure {
