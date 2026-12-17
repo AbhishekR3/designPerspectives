@@ -153,7 +153,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A5 - 01
 
-- Status: Replaced: fully scheduled in [Wave 26](waves/wave-26-permissions-and-roles.md), "People and permissions" (a People tab, a Roles tab with presets, roles defined per project, and a check of what a person can do). Nothing is left here.
+- Status: Replaced: fully scheduled in [Wave 26](waves/wave-26-permissions-and-roles.md), "People and permissions". Wave 26a is built: roles defined per project with presets, the permissions, the accept step, the people and roles routes, `dp roles` and `dp users`. The page (a People tab, a Roles tab, and a check of what a person can do) is planned in Wave 26b. Nothing else is left here.
 - Feature Information: manage people, roles and permissions from the UI instead of only `dp users`.
 - Technical Notes:
   - Links: SEC-04, SEC-05, HUB-07.

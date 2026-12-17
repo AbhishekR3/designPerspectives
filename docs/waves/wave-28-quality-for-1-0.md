@@ -103,7 +103,7 @@ Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.t
 
 - Computing a diagram grows faster than the model: a component diagram takes about 75 ms on model M and about 600 ms on model L (4× the relationships, about 8× the time; from a profile run that was not kept). Every diagram of L would take over a minute, so the scale test computes L's diagrams not at all. It fails no budget, so it is not a "Stop and ask"; [Wave 7](wave-07-metrics.md), which works on L, should look at it first.
 
-- Role files do not exist until Wave 26, so `roleFiles` is `null` in the snapshot.
+- Role files did not exist until Wave 26a; `roleFiles` in the snapshot is now filled (the two files, the role keys, the permission names and the presets).
 - The hub-only route `POST /api/hub/projects` checks its role in the handler, so the snapshot lists it with the permission "handler" rather than a permission name.
 - Descriptions are not part of the snapshot. A change of wording in a route or flag description does not fail the test.
 - A lens `defaultOverlay` of `@work:...` still becomes none on load. This is not in the 0.6.0 fixtures.
