@@ -93,6 +93,9 @@ export function exposureProblem(host: string, o: { users: number; readOnly: bool
   );
 }
 
+/** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
+export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
+
 export function program(): Command {
   const p = new Command("dp")
     .description("designPerspectives: C4 architecture models with lenses.")
@@ -435,7 +438,7 @@ export function program(): Command {
       const { errors, warnings } = o.hub ? checkHubFolder(dir) : checkProject(openProject(dir, o.codeRoot));
       for (const e of errors) console.log(`- ${e}`);
       for (const w of warnings) console.log(`! ${w}`);
-      if (errors.length || (o.strict && warnings.length)) process.exit(1);
+      if (errors.length || (o.strict && warnings.length)) process.exit(CHECK_EXIT.problems);
       console.log(warnings.length ? `OK (${warnings.length} warning${warnings.length === 1 ? "" : "s"})` : "OK");
     });
 
@@ -1087,10 +1090,10 @@ function openProject(dir: string, codeRoot?: string): Project {
   } catch (e) {
     if (e instanceof NotFound) {
       console.error(e.message);
-      process.exit(2);
+      process.exit(CHECK_EXIT.noModel);
     }
     console.error(`Could not read the model: ${(e as Error).message}`);
-    process.exit(1);
+    process.exit(CHECK_EXIT.problems);
   }
 }
 

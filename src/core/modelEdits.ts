@@ -46,6 +46,15 @@
  *   dp.data          JSON [{"name","kind","description","owner","sensitive"}]  elements; tables, topics, buckets
  *   dp.data.access   JSON [{"asset","mode"}]                       relationships; data of the element at either
  *                    end that the relationship reads or writes (mode "read" | "write")
+ *   dp.ui.url        the older key for dp.run.url                 elements; read only, removed on the next write
+ *
+ * and on views:
+ *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
+ *   dp.flow          "true" on the dynamic views that are flows   views (flows.ts FLOW_PROPERTY)
+ *   dp.stepData      JSON {"<order>": {"example","format"}}       views; a flow's step samples (flows.ts STEP_DATA_PROPERTY)
+ *
+ * DP_PROPERTY_KEYS below lists the same keys: keep the two in step (tests/unit/surface.test.ts checks that
+ * every "dp." string in src/ is in the list).
  */
 
 import path from "node:path";
@@ -82,6 +91,40 @@ export const OTEL_SERVICE_KEY = "dp.otel.service";
 export const CATALOG_KEY = "dp.catalog";
 export const DATA_KEY = "dp.data";
 export const ACCESS_KEY = "dp.data.access";
+/**
+ * Every `dp.*` property key dp reads or writes, sorted; "dp.tag.*" stands for the keys that start with TAG_PREFIX.
+ * The same list as the header comment of this file; part of the public surface (scripts/surface.ts).
+ */
+export const DP_PROPERTY_KEYS: readonly string[] = [
+  "dp.archType",
+  "dp.catalog",
+  "dp.characteristics",
+  "dp.code.from",
+  "dp.code.paths",
+  "dp.code.to",
+  "dp.cost",
+  "dp.data",
+  "dp.data.access",
+  "dp.details",
+  "dp.endpoints",
+  "dp.example",
+  "dp.flow",
+  "dp.format",
+  "dp.kind",
+  "dp.level",
+  "dp.links",
+  "dp.notes",
+  "dp.otel.service",
+  "dp.owner",
+  "dp.run.url",
+  "dp.sensitive",
+  "dp.stages",
+  "dp.stepData",
+  "dp.tag.*",
+  "dp.tradeoffs",
+  "dp.ui.url",
+  "dp.usage",
+];
 const HTTP_METHODS = new Set(["*", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 /** Endpoints from objects ({method, path}) or lines ("GET /api/accounts/:id", "/health" = any method). */

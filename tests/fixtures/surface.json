@@ -1,0 +1,1349 @@
+{
+  "actions": [
+    "admin",
+    "bmo.run",
+    "checklist",
+    "code",
+    "comment",
+    "credentials",
+    "credentials.check",
+    "draft.apply",
+    "draft.create",
+    "draft.discard",
+    "draft.edit",
+    "edit",
+    "import",
+    "import.final",
+    "open",
+    "testing"
+  ],
+  "commands": [
+    {
+      "name": "dp",
+      "options": [
+        {
+          "flags": "--version",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "name": "dp bmo"
+    },
+    {
+      "arguments": [
+        {
+          "name": "task",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp bmo run",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--container <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--diagram <key>",
+          "value": "required"
+        },
+        {
+          "flags": "--draft <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--element <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--lens <name>",
+          "value": "required"
+        },
+        {
+          "choices": ["c1", "c2", "c3"],
+          "flags": "--level <level>",
+          "value": "required"
+        },
+        {
+          "flags": "--relationship <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--show-prompt",
+          "value": "none"
+        },
+        {
+          "flags": "--text-file <file>",
+          "value": "required"
+        },
+        {
+          "flags": "--yes-send",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp bmo set",
+      "options": [
+        {
+          "flags": "--allow-custom-endpoint",
+          "value": "none"
+        },
+        {
+          "choices": ["handoff", "direct"],
+          "flags": "--backend <backend>",
+          "value": "required"
+        },
+        {
+          "flags": "--budget <tokens>",
+          "value": "required"
+        },
+        {
+          "flags": "--clear-endpoint",
+          "value": "none"
+        },
+        {
+          "flags": "--credential <name>",
+          "value": "required"
+        },
+        {
+          "flags": "--disabled",
+          "value": "none"
+        },
+        {
+          "flags": "--enabled",
+          "value": "none"
+        },
+        {
+          "flags": "--endpoint <url>",
+          "value": "required"
+        },
+        {
+          "flags": "--model <name>",
+          "value": "required"
+        },
+        {
+          "choices": ["anthropic", "openai", "ollama"],
+          "flags": "--provider <provider>",
+          "value": "required"
+        },
+        {
+          "flags": "--roles <list>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp bmo status",
+      "options": [
+        {
+          "flags": "--json",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "aliases": ["validate"],
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp check",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--strict",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "name": "dp credentials"
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials add",
+      "options": [
+        {
+          "flags": "--note <text>",
+          "value": "required"
+        },
+        {
+          "default": "anthropic",
+          "flags": "--provider <provider>",
+          "value": "required"
+        },
+        {
+          "flags": "--scopes <list>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials backup",
+      "options": [
+        {
+          "flags": "--to <path>",
+          "mandatory": true,
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials list"
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials remove"
+    },
+    {
+      "arguments": [
+        {
+          "name": "file",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials restore",
+      "options": [
+        {
+          "flags": "--yes",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials rotate"
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "folder"
+        }
+      ],
+      "name": "dp credentials test"
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp diff",
+      "options": [
+        {
+          "flags": "--base <ref>",
+          "mandatory": true,
+          "value": "required"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--exit-code",
+          "value": "none"
+        },
+        {
+          "choices": ["md", "json"],
+          "default": "md",
+          "flags": "--format <format>",
+          "value": "required"
+        },
+        {
+          "flags": "--head <ref>",
+          "value": "required"
+        },
+        {
+          "flags": "--no-code",
+          "value": "none"
+        },
+        {
+          "flags": "--out <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "file"
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp import",
+      "options": [
+        {
+          "flags": "--check",
+          "value": "none"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--schema",
+          "value": "none"
+        },
+        {
+          "flags": "--title <title>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp init",
+      "options": [
+        {
+          "flags": "--demo",
+          "value": "none"
+        },
+        {
+          "flags": "--empty",
+          "value": "none"
+        },
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--name <name>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "draft",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp plan",
+      "options": [
+        {
+          "flags": "--against <ref>",
+          "value": "required"
+        },
+        {
+          "flags": "--check",
+          "value": "none"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "choices": ["md", "json"],
+          "default": "md",
+          "flags": "--format <format>",
+          "value": "required"
+        },
+        {
+          "flags": "--out <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp scan",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--container <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        },
+        {
+          "choices": ["c1", "c2", "c3"],
+          "flags": "--level <level>",
+          "value": "required"
+        },
+        {
+          "flags": "--plan",
+          "value": "none"
+        },
+        {
+          "flags": "--prompt",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp serve",
+      "options": [
+        {
+          "default": [],
+          "flags": "--allow-host <name>",
+          "value": "required"
+        },
+        {
+          "default": [],
+          "flags": "--allow-target-host <name>",
+          "value": "required"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--demo",
+          "value": "none"
+        },
+        {
+          "default": "127.0.0.1",
+          "flags": "--host <host>",
+          "value": "required"
+        },
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--insecure",
+          "value": "none"
+        },
+        {
+          "flags": "--no-open",
+          "value": "none"
+        },
+        {
+          "default": 8765,
+          "flags": "--port <port>",
+          "value": "required"
+        },
+        {
+          "flags": "--read-only",
+          "value": "none"
+        },
+        {
+          "flags": "--traces <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "name": "dp users"
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users add",
+      "options": [
+        {
+          "flags": "--password-stdin",
+          "value": "none"
+        },
+        {
+          "choices": ["architect", "engineer", "viewer"],
+          "flags": "--role <role>",
+          "mandatory": true,
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users init",
+      "options": [
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users list",
+      "options": [
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users passwd",
+      "options": [
+        {
+          "flags": "--password-stdin",
+          "value": "none"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users remove",
+      "options": [
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "name": "role",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp users role",
+      "options": [
+        {
+          "flags": "--project <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    }
+  ],
+  "dpPropertyKeys": [
+    "dp.archType",
+    "dp.catalog",
+    "dp.characteristics",
+    "dp.code.from",
+    "dp.code.paths",
+    "dp.code.to",
+    "dp.cost",
+    "dp.data",
+    "dp.data.access",
+    "dp.details",
+    "dp.endpoints",
+    "dp.example",
+    "dp.flow",
+    "dp.format",
+    "dp.kind",
+    "dp.level",
+    "dp.links",
+    "dp.notes",
+    "dp.otel.service",
+    "dp.owner",
+    "dp.run.url",
+    "dp.sensitive",
+    "dp.stages",
+    "dp.stepData",
+    "dp.tag.*",
+    "dp.tradeoffs",
+    "dp.ui.url",
+    "dp.usage"
+  ],
+  "exitCodes": {
+    "check": {
+      "noModel": 2,
+      "ok": 0,
+      "problems": 1
+    }
+  },
+  "hubRoutes": [
+    {
+      "method": "POST",
+      "path": "/api/hub/projects",
+      "permission": "handler"
+    }
+  ],
+  "importSchemaVersion": 1,
+  "roleFiles": null,
+  "roles": {
+    "architect": {
+      "always": [
+        "admin",
+        "bmo.run",
+        "checklist",
+        "code",
+        "comment",
+        "credentials",
+        "credentials.check",
+        "draft.apply",
+        "draft.create",
+        "draft.discard",
+        "draft.edit",
+        "edit",
+        "import",
+        "import.final",
+        "open",
+        "testing"
+      ],
+      "ownDraftsOnly": []
+    },
+    "engineer": {
+      "always": ["bmo.run", "checklist", "comment", "draft.create", "import", "open", "testing"],
+      "ownDraftsOnly": ["code", "draft.discard", "draft.edit", "edit"]
+    },
+    "viewer": {
+      "always": ["bmo.run", "comment", "open"],
+      "ownDraftsOnly": []
+    }
+  },
+  "routes": [
+    {
+      "method": "ALL",
+      "path": "/api/*",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/backtrack",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bmo",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/preview",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/run",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/bmo/settings",
+      "permission": "admin"
+    },
+    {
+      "method": "GET",
+      "path": "/api/catalog",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/catalog/usage",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/changes",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/characteristics",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/checklist",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/checklist",
+      "permission": "checklist"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/checklist/:id",
+      "permission": "checklist"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/checklist/:id",
+      "permission": "checklist"
+    },
+    {
+      "method": "POST",
+      "path": "/api/checklist/clear",
+      "permission": "checklist"
+    },
+    {
+      "method": "POST",
+      "path": "/api/checklist/starters/:id",
+      "permission": "checklist"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/code/file",
+      "permission": "code"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code/file",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code/file",
+      "permission": "code"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/code/file",
+      "permission": "code"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code/files",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code/revert",
+      "permission": "code"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code/tree",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/comments",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/comments",
+      "permission": "comment"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/comments/:id",
+      "permission": "comment"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/comments/:id",
+      "permission": "comment"
+    },
+    {
+      "method": "POST",
+      "path": "/api/comments/:id/replies",
+      "permission": "comment"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/comments/:id/replies/:rid",
+      "permission": "comment"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/cost-settings",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/credentials",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/credentials",
+      "permission": "credentials"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/credentials/:name",
+      "permission": "credentials"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/credentials/:name",
+      "permission": "credentials"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/credentials/:name",
+      "permission": "credentials"
+    },
+    {
+      "method": "POST",
+      "path": "/api/credentials/:name/test",
+      "permission": "credentials.check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/credentials/backup",
+      "permission": "credentials"
+    },
+    {
+      "method": "POST",
+      "path": "/api/credentials/restore",
+      "permission": "credentials"
+    },
+    {
+      "method": "GET",
+      "path": "/api/decisions",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/decisions",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/decisions/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/decisions/:id",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/decisions/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/decisions/:id/markdown",
+      "permission": "open"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/decisions/:id/status",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/diagrams/:key",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/diagrams/:key/layout",
+      "permission": "edit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/diagrams/:key/positions",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/drafts",
+      "permission": "draft.create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/drafts/:id",
+      "permission": "draft.discard"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/drafts/:id",
+      "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/drafts/:id/apply",
+      "permission": "draft.apply"
+    },
+    {
+      "method": "GET",
+      "path": "/api/drafts/:id/apply-preview",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/drafts/:id/plan",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/elements/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/elements/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/elements/:id/catalog",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/:id/catalog",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/:id/catalog/sync",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/:id/duplicate",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/:id/move",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/delete",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/from-catalog",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/update",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/flows",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/flows/:key",
+      "permission": "edit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/flows/:key",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/history",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/home",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/check",
+      "permission": "import"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import/example",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/file",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/handoff",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/handoff/result",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/ignore",
+      "permission": "import.final"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/import/intake",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/levels/:level",
+      "permission": "import.final"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import/review",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/review/accept-all",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/review/feedback",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/review/items/:key{.+}",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/review/verify",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/scan",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lenses",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/lenses/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/lenses/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/login",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/logout",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/redo",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/relationships",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/relationships/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/relationships/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/state",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/styles",
+      "permission": "edit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/styles/:target{.+}",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tag-groups",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/tag-groups/:name",
+      "permission": "edit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/tag-groups/:name",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/testing",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/testing/breakpoints",
+      "permission": "testing"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/testing/calls",
+      "permission": "testing"
+    },
+    {
+      "method": "GET",
+      "path": "/api/testing/calls/:id",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/testing/calls/:id/release",
+      "permission": "testing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/testing/calls/:id/resend",
+      "permission": "testing"
+    },
+    {
+      "method": "GET",
+      "path": "/api/testing/events",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/testing/options",
+      "permission": "testing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/testing/points",
+      "permission": "testing"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/testing/points/:id",
+      "permission": "testing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/testing/release-all",
+      "permission": "testing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/testing/step",
+      "permission": "testing"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/testing/watches",
+      "permission": "testing"
+    },
+    {
+      "method": "GET",
+      "path": "/api/traces",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/traces/:id",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/undo",
+      "permission": "edit"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace",
+      "permission": "edit"
+    }
+  ]
+}
