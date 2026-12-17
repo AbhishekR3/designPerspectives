@@ -14,7 +14,8 @@
  *   - DELETE /api/people/:name             hub.admin
  *   - POST   /api/people/:name/password    hub.admin: a new one-time password, in this answer only; signs the person out
  * - **Roles** (`registerRoles`): one project's definitions, so they live in the project's app (X-DP-Project in a hub).
- *   - GET    /api/roles                    anyone who can open the project: the roles used and the permissions in groups
+ *   - GET    /api/roles                    anyone who can open the project: the roles used, the permissions in groups and
+ *                                          the lenses a role may start in
  *   - PUT    /api/roles                    people.manage: save (architecture/roles.json and the accepted copy)
  *   - GET    /api/roles/pending            people.manage: what a changed roles.json on disk would change
  *   - POST   /api/roles/accept             people.manage: accept it (the `hash` shown with the pending change)
@@ -45,6 +46,7 @@ import {
   type UserEntry,
 } from "../../core/users.js";
 import { isObj, type Obj } from "../../core/util.js";
+import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
 import { decide, heldHub, heldProject, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -278,7 +280,9 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
     const canManage = heldProject(ctx.who(c)).includes("people.manage");
     let pending: boolean | null = null;
     if (canManage) pending = pendingRoles(root) !== null;
-    return c.json({ roles: used.roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending } satisfies RolesInfo);
+    ctx.project.reloadIfChanged();
+    const lenses = [...BUILTIN_LENSES, ...ctx.project.sidecar.lenses].map((l) => ({ id: l.id, name: l.name }));
+    return c.json({ roles: used.roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses } satisfies RolesInfo);
   });
 
   app.get("/api/roles/pending", (c) => {

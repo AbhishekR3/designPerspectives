@@ -22,11 +22,12 @@ import { Hono } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ModelError } from "../core/modelEdits.js";
-import { isProjectId } from "../core/users.js";
+import { isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
+import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckResult } from "../core/cliReports.js";
-import type { CatalogUpdate, ExistingModelAnswer } from "../shared/types.js";
+import type { CatalogUpdate, ExistingModelAnswer, NewProjectAnswer } from "../shared/types.js";
 import { atomicWrite, DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
@@ -35,7 +36,7 @@ import type { AppOptions, Ctx } from "./routeContext.js";
 import { installProtection } from "./requestProtection.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
-import { needAdmin, registerCredentials, registerHub, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerPeople } from "./routes/people.js";
 import { registerUi } from "./routes/ui.js";
 import { HttpError, objBody, sealAtStart } from "./routeContext.js";
@@ -44,6 +45,10 @@ export const HUB_FILE = "hub.json";
 export const CATALOG_ID = "catalog";
 
 export class HubError extends Error {}
+
+/** `POST /api/hub/projects` with `onlyPeopleIAdd` while sign-in is off. */
+export const ONLY_PEOPLE_I_ADD_OFF =
+  '"Only people I add" needs sign-in: with sign-in off there are no people to keep out, and everyone who reaches the server can open every project. Turn sign-in on with `dp users init` on the server first.';
 
 /** New project on a folder that already holds a model: refused until the caller says to use that model (`adopt`). */
 export class ExistingModel extends Error {
@@ -376,9 +381,11 @@ export class Hub {
   /**
    * Add a project folder (a new empty or demo model) and list it in hub.json. A folder that already holds a model is
    * only taken as the project with `adopt` (the model there is kept as it is; the template is not used); without it
-   * `ExistingModel` is thrown, so a person is asked first.
+   * `ExistingModel` is thrown, so a person is asked first. `beforeListing`: run once the folder holds the model and before
+   * the project is listed in hub.json (so before anyone can open it): "only people I add" writes the users file there, and
+   * when it throws the project is not listed.
    */
-  addProject(id: string, name: string, folder: string | null, template: "empty" | "demo", adopt = false): void {
+  addProject(id: string, name: string, folder: string | null, template: "empty" | "demo", adopt = false, beforeListing?: (root: string) => void): void {
     this.reload();
     if (!isProjectId(id)) throw new ModelError("A project ID uses lower-case letters, digits and dashes, and starts with a letter or digit.");
     if (id === CATALOG_ID || this.file.projects.some((p) => p.id === id)) throw new ModelError(`There is already a project "${id}".`);
@@ -407,6 +414,7 @@ export class Hub {
       }
       throw new ExistingModel(rel, found);
     }
+    beforeListing?.(root);
     writeHubFile(this.dir, next);
     this.reload();
   }
@@ -456,14 +464,33 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     const b = await objBody(c);
     const id = typeof b.id === "string" ? b.id.trim() : "";
     const template = b.template === "demo" ? "demo" : "empty";
+    if (b.onlyPeopleIAdd !== undefined && typeof b.onlyPeopleIAdd !== "boolean") throw new HttpError(422, '"onlyPeopleIAdd" must be true or false.');
+    // "Only people I add" (SEC-05): refused with sign-in off, where there are no people to keep out (the option would
+    // promise a privacy it cannot give: turning sign-in on later gives everyone their role everywhere).
+    const creator = b.onlyPeopleIAdd === true ? whoOf(hubCtx, c).user?.name : null;
+    if (b.onlyPeopleIAdd === true && (!auth.loginRequired || !creator)) throw new HttpError(422, ONLY_PEOPLE_I_ADD_OFF);
+    const done: { only: OnlyPeopleIAdd | null } = { only: null };
+    // Everyone else gets no access before the project is listed, so nobody else can open it even for a moment.
+    const restrict = creator
+      ? (root: string) => {
+          const scopes = [...projectScopes(hub.entries().map((e) => ({ id: e.id, root: e.root }))), { id, roles: rolesFor(root) }];
+          try {
+            done.only = onlyPeopleIAdd(auth.file, id, creator, scopes);
+          } catch (e) {
+            if (e instanceof UsersError) throw new HttpError(422, e.message);
+            throw e;
+          }
+        }
+      : undefined;
     try {
-      hub.addProject(id, typeof b.name === "string" ? b.name : "", typeof b.path === "string" ? b.path : null, template, b.adopt === true);
+      hub.addProject(id, typeof b.name === "string" ? b.name : "", typeof b.path === "string" ? b.path : null, template, b.adopt === true, restrict);
     } catch (e) {
       // The page asks the person and sends the request again with `adopt`.
       if (e instanceof ExistingModel) return c.json({ detail: e.message, existing: true, folder: e.folder, workspaceName: e.workspaceName } satisfies ExistingModelAnswer, 409);
       throw e;
     }
-    return c.json({ id });
+    const o = done.only;
+    return c.json({ id, onlyPeopleIAdd: o ? { role: o.role.id, roleName: o.role.name, noAccess: o.noAccess } : null } satisfies NewProjectAnswer);
   });
 
   // Everything else under /api/ belongs to one project.
