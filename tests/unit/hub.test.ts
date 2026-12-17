@@ -205,7 +205,7 @@ describe("hub", () => {
     setRole(file, "engineer", "default", "payments");
     expect((await on(eng, "payments").patch("/api/elements/ledger-worker", { owner: "y" })).status).toBe(403);
     expect(() => setRole(file, "engineer", "boss", "payments")).toThrow(UsersError);
-    expect(() => setRole(file, "architect", "viewer")).toThrow(/last architect/);
+    expect(() => setRole(file, "architect", "viewer")).toThrow(/would leave no one who (can manage|holds the hub permission `hub\.admin`)/);
   });
 
   it("no access: a project hidden from a user and refused, reading included", async () => {
@@ -406,7 +406,7 @@ describe("hub", () => {
     expect((await arch.post("/api/hub/projects", { id: "constructor" })).status).toBe(422);
     expect(roleIn({ role: "viewer" }, "constructor")).toBe("viewer");
     expect(roleIn({ role: "viewer", projects: {} }, "constructor")).toBe("viewer");
-    expect(roleIn({ role: "viewer", projects: JSON.parse('{"payments": "boss"}') }, "payments")).toBe("viewer"); // not a role
+    expect(roleIn({ role: "viewer", projects: JSON.parse('{"payments": "Boss Role"}') }, "payments")).toBe("viewer"); // not a role id
     expect(roleIn({ role: "viewer", projects: { payments: "engineer" } }, "payments")).toBe("engineer");
     expect(() => setRole(path.join(dir, ".dp", "users.json"), "viewer", "architect", "constructor")).toThrow(UsersError);
   });

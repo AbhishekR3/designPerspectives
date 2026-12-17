@@ -107,10 +107,13 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const b = await body(c);
     const { errors } = parseIntake(b);
     if (errors.length) return refuse(c, `The intake is not valid: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`, { errors });
-    // What the scan and BMO must not open, and how much they read, is the architect's to loosen; anyone who may edit the intake can tighten it.
+    // What the scan and BMO must not open, and how much they read, is loosened only with `import.final`; anyone who may edit the intake can tighten it.
     const loosened = intakeLoosened(readIntake(project.root).intake, parseIntake(b).intake);
     if (loosened.length && decide("import.final", ctx.who(c), "main", null) !== null) {
-      throw new HttpError(403, `Only an architect can loosen what the scan and BMO may open: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask an architect for the rest.`);
+      throw new HttpError(
+        403,
+        `Loosening what the scan and BMO may open needs \`import.final\`: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask someone who holds it for the rest.`,
+      );
     }
     writeIntake(project.root, b);
     return c.json(buildOverview(project, drafts));

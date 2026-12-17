@@ -1,20 +1,25 @@
 {
   "actions": [
-    "admin",
     "bmo.run",
+    "bmo.settings",
     "checklist",
     "code",
     "comment",
+    "comment.moderate",
     "credentials",
     "credentials.check",
     "draft.apply",
     "draft.create",
     "draft.discard",
+    "draft.discard.any",
     "draft.edit",
+    "draft.edit.any",
     "edit",
+    "hub.admin",
     "import",
     "import.final",
     "open",
+    "people.manage",
     "testing"
   ],
   "commands": [
@@ -139,10 +144,6 @@
         {
           "choices": ["anthropic", "openai", "ollama"],
           "flags": "--provider <provider>",
-          "value": "required"
-        },
-        {
-          "flags": "--roles <list>",
           "value": "required"
         }
       ]
@@ -716,21 +717,26 @@
   "roles": {
     "architect": {
       "always": [
-        "admin",
         "bmo.run",
+        "bmo.settings",
         "checklist",
         "code",
         "comment",
+        "comment.moderate",
         "credentials",
         "credentials.check",
         "draft.apply",
         "draft.create",
         "draft.discard",
+        "draft.discard.any",
         "draft.edit",
+        "draft.edit.any",
         "edit",
+        "hub.admin",
         "import",
         "import.final",
         "open",
+        "people.manage",
         "testing"
       ],
       "ownDraftsOnly": []
@@ -773,7 +779,7 @@
     {
       "method": "PUT",
       "path": "/api/bmo/settings",
-      "permission": "admin"
+      "permission": "bmo.settings"
     },
     {
       "method": "GET",

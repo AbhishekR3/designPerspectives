@@ -124,7 +124,8 @@ describe("on by default (no LLM connected), and the settings", () => {
     expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` });
     expect(st.tasks.map((t: any) => t.id).sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "import-level", "suggest-labels"]);
     expect(st.tasks.find((t: any) => t.id === "explain")).toEqual({ id: "explain", title: "Explain", output: "text" });
-    expect(st.settings).toMatchObject({ enabled: true, allowedRoles: ["architect", "engineer", "viewer"] });
+    expect(st.settings).toMatchObject({ enabled: true });
+    expect(st.settings).not.toHaveProperty("allowedRoles"); // who may run BMO is `bmo.run` in each role (Wave 26)
     for (const path of ["/api/bmo/preview", "/api/bmo/run"]) {
       const r = await c.post(path, forRoute(path, BODY.explain!));
       expect(r.status, path).toBe(409);
@@ -200,14 +201,16 @@ describe("on by default (no LLM connected), and the settings", () => {
       expect(st.canAdmin).toBe(false);
       expect(st.settings).toBeNull();
     }
-    expect((await arch.put("/api/bmo/settings", { allowedRoles: ["architect", "engineer"] })).status).toBe(200);
+    expect((await arch.put("/api/bmo/settings", { enabled: true })).status).toBe(200);
+    // Who may run BMO is no longer a setting: the fields that said it are refused.
+    expect((await arch.put("/api/bmo/settings", { allowedRoles: ["architect", "engineer"] })).status).toBe(422);
     const ro = app({ readOnly: true });
     expect((await ro.c.put("/api/bmo/settings", { enabled: true })).status).toBe(403);
     expect((await ok(ro.c.get("/api/bmo"))).canAdmin).toBe(false);
   });
 
   it("every non-GET BMO route is listed, and bmo.run is open to every role and server", () => {
-    expect(ROUTE_RULES["PUT /api/bmo/settings"]).toBe("admin");
+    expect(ROUTE_RULES["PUT /api/bmo/settings"]).toBe("bmo.settings");
     expect(ROUTE_RULES["POST /api/bmo/preview"]).toBe("bmo.run");
     expect(ROUTE_RULES["POST /api/bmo/run"]).toBe("bmo.run");
     for (const role of ["architect", "engineer", "viewer"] as const) {
@@ -581,19 +584,21 @@ describe("who may run what", () => {
     expect((await previewRun(arch.at(`draft:${theirs.id}`), BODY["decision-from-draft"]!)).run.status).toBe(200);
   });
 
-  it("allowedRoles restricts who runs BMO at all", async () => {
-    const { c } = app({ users: true });
+  it("a settings file of before Wave 26 whose allowedRoles leaves a role out: that role loses bmo.run and cannot run BMO", async () => {
+    const dir = demoDir();
+    fs.mkdirSync(dpDir(dir), { recursive: true });
+    fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), JSON.stringify({ enabled: true, allowedRoles: ["architect", "engineer"] }));
+    const c = client(dir, { bmoBackend: fakeBackend(answers()), users: ROLE_USERS });
     const arch = await c.as("architect");
     const eng = await c.as("engineer");
     const view = await c.as("viewer");
-    await ok(arch.put("/api/bmo/settings", { allowedRoles: ["architect", "engineer"] }));
     expect((await previewRun(eng, BODY.explain!)).run.status).toBe(200);
     expect((await previewRun(arch, BODY.explain!)).run.status).toBe(200);
     const r = await view.post("/api/bmo/preview", BODY.explain);
     expect(r.status).toBe(403);
-    expect(r.json().detail).toBe("BMO is not open to the viewer role here.");
+    expect(r.json().detail).toBe("You need `bmo.run` here: the viewer role does not hold it.");
     expect((await view.post("/api/bmo/run", { ...BODY.explain, hash: "x" })).status).toBe(403);
-    expect((await ok(view.get("/api/bmo"))).canRun).toEqual({ ok: false, reason: "BMO is not open to the viewer role here." });
+    expect((await ok(view.get("/api/bmo"))).canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the viewer role does not hold it." });
     expect((await ok(eng.get("/api/bmo"))).canRun).toEqual({ ok: true });
     // Signed out: nothing.
     expect((await new Client("", {}, c.app).get("/api/bmo")).status).toBe(401);
@@ -763,6 +768,9 @@ describe("a hub", () => {
     const dir = tmpDir();
     copyDemoHub(dir);
     writeTestUsers(dir, [...ROLE_USERS, { name: "engineer2", role: "engineer" }]);
+    // A hub settings file of before Wave 26 with a role list for one project: moved into that project's roles at start.
+    fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".dp", "bmo.json"), JSON.stringify({ enabled: true, projects: { payments: { allowedRoles: ["architect"] } } }));
     const backend: Backend & { calls: unknown[] } = fakeBackend(answers());
     const { app: hubApp } = createHubApp(dir, { bmoBackend: backend });
     const base = new Client("", {}, hubApp);
@@ -771,14 +779,14 @@ describe("a hub", () => {
     const onOnboarding = (c: Client) => new Client("", {}, c.app, { ...c.headers, "X-DP-Project": "onboarding" });
     const a = onPayments(arch);
     expect((await ok(a.get("/api/bmo"))).fake).toBe(true);
-    const put = await a.put("/api/bmo/settings", { projects: { payments: { allowedRoles: ["architect"] } } });
+    const put = await a.put("/api/bmo/settings", { enabled: true });
     expect(put.status, put.text).toBe(200);
     expect(fs.existsSync(path.join(dir, ".dp", "bmo.json"))).toBe(true);
     expect(fs.existsSync(path.join(dir, "payments", ".dp", "bmo.json"))).toBe(false);
 
     const eng = await base.as("engineer");
-    // The role list of the project applies; the other project keeps the default.
-    expect((await onPayments(eng).get("/api/bmo")).json().canRun).toEqual({ ok: false, reason: "BMO is not open to the engineer role here." });
+    // `bmo.run` of the project's roles applies; the other project keeps the presets.
+    expect((await onPayments(eng).get("/api/bmo")).json().canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the engineer role does not hold it." });
     expect((await onOnboarding(eng).get("/api/bmo")).json().canRun).toEqual({ ok: true });
     expect((await onPayments(eng).post("/api/bmo/preview", BODY.explain)).status).toBe(403);
     // An engineer cannot change the settings.
@@ -838,7 +846,7 @@ describe("the hub's own BMO settings routes", () => {
     expect(st).toMatchObject({ canAdmin: true, enabled: true });
     expect(st.settings).not.toBeNull();
     expect(st.tasks.length).toBeGreaterThan(0);
-    const put = await boss.put("/api/bmo/settings", { enabled: true, backend: "direct", provider: "ollama", model: "qwen3:32b", projects: { payments: { allowedRoles: ["architect"] } } });
+    const put = await boss.put("/api/bmo/settings", { enabled: true, backend: "direct", provider: "ollama", model: "qwen3:32b" });
     expect(put.status, put.text).toBe(200);
     expect(put.json()).toMatchObject({ enabled: true, provider: "ollama", model: "qwen3:32b" });
     expect(fs.existsSync(path.join(dir, ".dp", "bmo.json"))).toBe(true);

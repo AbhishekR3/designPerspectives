@@ -103,7 +103,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
     return out;
   };
   const dirty = JSON.stringify(body()) !== saved;
-  const toggleRole = (r: Role) => set("allowedRoles", form.allowedRoles.includes(r) ? form.allowedRoles.filter((x) => x !== r) : [...form.allowedRoles, r]);
+  const toggleRole = (r: Role) => set("allowedRoles", (form.allowedRoles ?? []).includes(r) ? (form.allowedRoles ?? []).filter((x) => x !== r) : [...(form.allowedRoles ?? []), r]);
   const save = async () => {
     setBusy(true);
     try {
@@ -268,7 +268,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
         <div className="row wrap">
           {ROLES.map((r) => (
             <label className="check" key={r.id}>
-              <input type="checkbox" checked={form.allowedRoles.includes(r.id)} onChange={() => toggleRole(r.id)} data-testid={`bmo-role-${r.id}`} />
+              <input type="checkbox" checked={(form.allowedRoles ?? []).includes(r.id)} onChange={() => toggleRole(r.id)} data-testid={`bmo-role-${r.id}`} />
               {r.label}
             </label>
           ))}

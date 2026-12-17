@@ -1,6 +1,10 @@
 // API contract shared by the server (src/) and the browser UI (ui/). Pure types and constants only:
 // no Node or DOM imports, so both sides can import it.
 
+import type { Permission } from "./permissions.js";
+
+export * from "./permissions.js";
+
 export type Kind = "person" | "softwareSystem" | "container" | "component";
 export type NodeKind = Kind | "stage" | "file";
 export type Level = "landscape" | "context" | "container" | "component" | "code";
@@ -355,8 +359,9 @@ export interface Enums {
 
 // ------------------------------------------------------------------ sign-in and roles (Stage P4)
 
-/** What a signed-in person may do: architect (everything), engineer (drafts), viewer (read only). */
-export type Role = "architect" | "engineer" | "viewer";
+/** A role's id in one project (a slug, `RoleDef.id` in ./permissions.ts): the presets are "architect", "engineer" and
+ *  "viewer", and each project may define its own (SEC-04). What the role allows is its permissions there. */
+export type Role = string;
 
 export interface SessionUser {
   name: string;
@@ -380,13 +385,13 @@ export interface Permissions {
   discardDraft: boolean;
   /** Save, create or delete real code files (main model only). */
   writeCode: boolean;
-  /** Add comments, ideas and questions, reply, and resolve them (every role; not on a --read-only server). */
+  /** Add comments, ideas and questions, reply, and resolve them (`comment`; not on a --read-only server). */
   comment: boolean;
-  /** Scan the code and bring an import file in as a new draft (architects and engineers; COD-02). */
+  /** Scan the code and bring an import file in as a new draft (`import`; COD-02). */
   import: boolean;
-  /** Open intercept points and pause, change or answer live calls in the testing mode (architects and engineers; not on a --read-only server). */
+  /** Open intercept points and pause, change or answer live calls in the testing mode (`testing`; not on a --read-only server). */
   test: boolean;
-  /** Add, change, tick and delete checklist items (architects and engineers; not on a --read-only server; REC-05). */
+  /** Add, change, tick and delete checklist items (`checklist`; not on a --read-only server; REC-05). */
   checklist: boolean;
 }
 
@@ -673,8 +678,8 @@ export interface AppState {
   characteristics: CharacteristicDef[];
   costSettings: CostSettings;
   lenses: Lens[];
-  /** Lens to start in when the browser has no saved choice. With sign-in: by role (architect: "architect",
-   *  engineer: "engineer", viewer: "overview"). Without: "architect" while the model has no containers, else "engineer". */
+  /** Lens to start in when the browser has no saved choice. With sign-in: the role's `defaultLens` ("architect" when that
+   *  lens does not exist). Without: "architect" while the model has no containers, else "engineer". */
   defaultLens: string;
   flows: Flow[];
   /** Decision records of the shown version, by number. */
@@ -694,6 +699,9 @@ export interface AppState {
   me: SessionUser | null;
   loginRequired: boolean;
   can: Permissions;
+  /** The permissions the request's user holds in this project (project and hub ones; a --read-only server leaves only
+   *  `open` and `bmo.run`), in the order of PERMISSION_INFO. Sign-in off: every permission. */
+  permissions: Permission[];
   /** The model shown: "main", "draft:<id>" or "ref:<git ref>" (read-only). */
   model: { ref: string; title: string };
   /** Changes whenever the shown model (or the one it is compared with) is edited or changed on disk;
@@ -987,14 +995,14 @@ export interface HubInfo {
   projects: HubProject[];
   /** The catalog project's ID (hub mode with a catalog), or null. */
   catalog: string | null;
-  /** The signed-in user may add projects and manage credentials (an architect, or sign-in is off). */
+  /** The signed-in user holds the hub permission `hub.admin` (add projects), or sign-in is off. */
   canAdmin: boolean;
   /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
    *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
   credentials: "manage" | "check" | null;
   loginRequired: boolean;
   me: SessionUser | null;
-  /** The server was started read-only: everyone is a viewer here, whatever role the users file gives. */
+  /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
   readOnly: boolean;
 }
 
@@ -1724,7 +1732,9 @@ export interface BmoSettingsData {
   endpoint?: string;
   allowCustomEndpoint?: boolean;
   credential?: string;
-  allowedRoles: Role[];
+  /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; never written again. */
+  allowedRoles?: Role[];
+  /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); never written again. */
   projects?: Record<string, { allowedRoles: Role[] }>;
   passBudgetTokens: number;
   maxOutputTokens?: number;
@@ -1751,17 +1761,16 @@ export interface BmoStatus {
   /** The stored credential's name, never its value or hint. */
   credential: string | null;
   hasCredential: boolean;
-  allowedRoles: Role[];
   passBudgetTokens: number;
   maxOutputTokens: number | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
-  /** May the caller run BMO now (settings and role), and if not, why. */
+  /** May the caller run BMO now (the settings, and `bmo.run` in a project), and if not, why. */
   canRun: { ok: boolean; reason?: string };
-  /** May the caller change the settings (architects, not on a read-only server). */
+  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
   tasks: BmoTaskInfo[];
-  /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted except for roles. */
+  /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted (`bmo.run` still applies). */
   fake: boolean;
   /** The settings file is not valid (the defaults are shown); null when it is fine. */
   problem: string | null;

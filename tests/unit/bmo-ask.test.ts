@@ -13,6 +13,7 @@ import { preview, TASKS, type AskInput } from "../../src/assistant/tasks.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { BMO_ASK_LIMITS } from "../../src/shared/types.js";
 import { client, demoDir, ok, type Client } from "./helpers.js";
 
@@ -303,13 +304,17 @@ describe("staying within the size limit", () => {
 });
 
 describe("who may ask", () => {
-  it("any role BMO is open to, viewers included; a role left out of allowedRoles is refused", async () => {
-    const { c } = app({ users: true });
+  it("any role that holds bmo.run, viewers included; a role without it is refused", async () => {
+    const { dir, c } = app({ users: true });
     const view = await c.as("viewer");
     const arch = await c.as("architect");
     const { run } = await previewRun(view, ASK());
     expect(run.status, run.text).toBe(200);
-    expect((await arch.put("/api/bmo/settings", { allowedRoles: ["architect", "engineer"] })).status).toBe(200);
+    saveRoles(
+      dir,
+      presetRoles().map((r) => (r.id === "viewer" ? { ...r, permissions: r.permissions.filter((p) => p !== "bmo.run") } : r)),
+      null,
+    );
     const r = await view.post("/api/bmo/preview", ASK());
     expect(r.status).toBe(403);
     expect(r.json().detail).toMatch(/viewer/);

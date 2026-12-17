@@ -7,6 +7,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import { gitUserName } from "../../core/git.js";
 import type { CommentList, CommentThread } from "../../shared/types.js";
 import { buildIndex } from "../../core/modelEdits.js";
+import { decide } from "../auth.js";
 import { HttpError, objBody, optStr, type Ctx } from "../routeContext.js";
 
 export function registerComments(app: Hono, ctx: Ctx): void {
@@ -19,13 +20,14 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     return user ? user.name : cleanAuthor(sent ?? gitName);
   };
 
-  /** May this person change or delete what `author` wrote? Their own, or anything for an architect (sign-in off: everyone is one). */
+  /** May this person change or delete what `author` wrote? Their own (the route rule has checked `comment`), or anyone's
+   *  with `comment.moderate` (sign-in off: everyone holds it). */
   const mayChange = (c: Context, author: string): boolean => {
     const w = who(c);
-    return w.role === "architect" || (!!w.user && w.user.name.toLowerCase() === author.toLowerCase());
+    return (!!w.user && w.user.name.toLowerCase() === author.toLowerCase()) || decide("comment.moderate", w, "main") === null;
   };
   const needOwner = (c: Context, author: string, what: string) => {
-    if (!mayChange(c, author)) throw new HttpError(403, `Only ${author} or an architect can ${what}.`);
+    if (!mayChange(c, author)) throw new HttpError(403, `Only ${author}, or someone who holds \`comment.moderate\`, can ${what}.`);
   };
 
   /** The threads with `missing` set for the version shown: is what each one is about in it? */
@@ -59,7 +61,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     return c.json(one(comments.reply(c.req.param("id"), { text: b.text, author: authorOf(c, optStr(b, "author")) })));
   });
 
-  /** Resolve or reopen, or place a diagram note (anyone who can comment), or change the wording or kind (its author, or an architect). */
+  /** Resolve or reopen, or place a diagram note (anyone who can comment), or change the wording or kind (its author, or a holder of `comment.moderate`). */
   app.patch("/api/comments/:id", async (c) => {
     const b = await objBody(c);
     const wording = b.text !== undefined || b.kind !== undefined;

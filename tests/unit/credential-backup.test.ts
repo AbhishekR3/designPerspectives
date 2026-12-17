@@ -71,7 +71,7 @@ describe("a backup restores a fresh machine", () => {
     expect(again.get("gpt")).toBe(V2);
     expect(again.list().credentials[0]).toMatchObject({ name: "claude", provider: "anthropic", scopes: ["models"], note: "for BMO", locked: false });
     expect(fs.readFileSync(path.join(b.root, ".dp", "bmo.json"), "utf-8")).toBe(fs.readFileSync(path.join(a.root, ".dp", "bmo.json"), "utf-8"));
-    expect(canRun(readSettings(b.root), again, "architect")).toEqual({ ok: true });
+    expect(canRun(readSettings(b.root), again)).toEqual({ ok: true });
     expect(mode(path.join(b.root, ".dp", "credentials.json"))).toBe(0o600);
     // The sealed values were kept as sealed: the same ciphertext as in the source.
     const sealed = (m: Machine) => JSON.parse(fs.readFileSync(path.join(m.root, ".dp", "credentials.json"), "utf-8")).credentials.map((c: { value: { data: string } }) => c.value.data);
@@ -103,7 +103,7 @@ describe("a backup restores a fresh machine", () => {
     expect(b.store.get("claude")).toBe(V1);
     expect(b.store.get("gpt")).toBe(V2);
     expect(fs.readFileSync(b.keyFile, "utf-8")).not.toContain("the environment secret");
-    expect(canRun(readSettings(b.root), b.store, "architect")).toEqual({ ok: true });
+    expect(canRun(readSettings(b.root), b.store)).toEqual({ ok: true });
   });
 
   it("a backup made from a key file restores onto a machine that uses DP_SECRET_KEY: no key file is made", () => {

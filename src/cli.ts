@@ -15,7 +15,8 @@ import { checkProject, diffMarkdown } from "./core/cliReports.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
-import { addUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword } from "./core/users.js";
+import { addUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword, type RoleScope } from "./core/users.js";
+import { projectScopes } from "./core/roles.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
@@ -27,7 +28,20 @@ import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import { writeImportHandoff } from "./assistant/importTasks.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
-import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, readSettingsText, ROLES, writeSettings, checkSettingsText, writeSettingsText, type BmoSettings } from "./assistant/settings.js";
+import {
+  BACKENDS,
+  canRun,
+  LEGACY_KEYS,
+  migrateAllowedRoles,
+  PROVIDERS,
+  publicStatus,
+  readSettings,
+  readSettingsText,
+  writeSettings,
+  checkSettingsText,
+  writeSettingsText,
+  type BmoSettings,
+} from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -38,7 +52,7 @@ import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { HandoffOffer } from "./shared/types.js";
-import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub } from "./server/hub.js";
+import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
 
 /** Give a new demo folder its made-up git history (skipped inside an existing repository, or without git). */
 function demoHistory(dir: string): void {
@@ -726,7 +740,7 @@ function bmoCommands(p: Command): void {
       const s = settingsOf(root);
       const creds = credentialStore(root);
       const st = publicStatus(s, creds);
-      const can = canRun(s, creds, "architect");
+      const can = canRun(s, creds);
       if (o.json) {
         console.log(JSON.stringify({ ...st, canRun: can }, null, 2));
         return;
@@ -737,7 +751,6 @@ function bmoCommands(p: Command): void {
       console.log(`  model:       ${st.model ?? "(none)"}`);
       console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
       console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
-      console.log(`  roles:       ${st.allowedRoles.join(", ") || "(none)"}`);
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
       console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
@@ -755,7 +768,6 @@ function bmoCommands(p: Command): void {
     .option("--clear-endpoint", "Go back to the provider's own address.")
     .option("--allow-custom-endpoint", "Let the Claude API or the OpenAI API be reached at --endpoint (a gateway of your own).")
     .option("--credential <name>", "The stored credential to use (dp users / the credentials page add them).")
-    .option("--roles <list>", `Roles that may run BMO, comma separated (${ROLES.join(", ")}).`)
     .option("--budget <tokens>", "Most tokens of repository text one run reads.")
     .action(
       (
@@ -770,7 +782,6 @@ function bmoCommands(p: Command): void {
           clearEndpoint?: boolean;
           allowCustomEndpoint?: boolean;
           credential?: string;
-          roles?: string;
           budget?: string;
         },
       ) => {
@@ -783,7 +794,16 @@ function bmoCommands(p: Command): void {
           process.exit(1);
         }
         const root = path.resolve(dir);
+        // Who may run BMO is `bmo.run` in each role now: an old file's `allowedRoles` is moved into the roles first.
+        try {
+          migrateAllowedRoles(root, servedProjects(root));
+        } catch (e) {
+          if (!(e instanceof HubError)) throw e;
+          console.error(e.message);
+          process.exit(1);
+        }
         const next: Record<string, unknown> = { ...settingsOf(root) };
+        for (const k of LEGACY_KEYS) delete next[k];
         if (o.enabled) next.enabled = true;
         if (o.disabled) next.enabled = false;
         if (o.backend) next.backend = o.backend;
@@ -793,11 +813,6 @@ function bmoCommands(p: Command): void {
         if (o.clearEndpoint) delete next.endpoint;
         if (o.allowCustomEndpoint) next.allowCustomEndpoint = true;
         if (o.credential) next.credential = o.credential;
-        if (o.roles !== undefined)
-          next.allowedRoles = o.roles
-            .split(",")
-            .map((r) => r.trim())
-            .filter(Boolean);
         if (o.budget !== undefined) next.passBudgetTokens = /^\d+$/.test(o.budget) ? Number(o.budget) : o.budget;
         try {
           writeSettings(root, next);
@@ -856,8 +871,8 @@ function bmoCommands(p: Command): void {
         const project = openProject(dir, o.codeRoot);
         const settings = settingsOf(project.root);
         const creds = credentialStore(project.root);
-        // The person at the command line is the local owner: an architect, as with sign-in off.
-        const can = canRun(settings, creds, "architect");
+        // The person at the command line is the local owner: every permission, as with sign-in off.
+        const can = canRun(settings, creds);
         if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
         const drafts = new Drafts(project, gitUserName(project.dir));
         const disk = new DiskCode(project.codeRoot);
@@ -969,6 +984,15 @@ function usersCommands(p: Command): void {
     }
   };
   const reminder = (file: string) => console.log(`Reminder: never commit ${file}: it holds the password hashes.`);
+  /** The roles each project of the folder uses (a hub's projects, or the folder itself), for the last-manager guard. */
+  const scopesOf = (dir: string): RoleScope[] => {
+    try {
+      return projectScopes(servedProjects(dir));
+    } catch (e) {
+      if (e instanceof HubError) throw new UsersError(e.message);
+      throw e;
+    }
+  };
 
   users
     .command("init")
@@ -998,7 +1022,7 @@ function usersCommands(p: Command): void {
       run(() => {
         const file = fileOf(dir, o);
         const existed = fs.existsSync(file);
-        const made = addUser(file, name, o.role, stdinPassword(o));
+        const made = addUser(file, name, o.role, stdinPassword(o), undefined, scopesOf(dir));
         console.log(`Added ${made.name} (${made.role}) to ${file}.`);
         if (!o.passwordStdin) printPasswords([made]);
         if (!existed) afterCreate(dir, o);
@@ -1023,13 +1047,13 @@ function usersCommands(p: Command): void {
 
   users
     .command("remove")
-    .description("Remove a user (not the last architect). Signs that user out.")
+    .description("Remove a user (not the last one who can manage a project or the hub). Signs that user out.")
     .argument("<name>", "User name.")
     .argument("[path]", "Project folder.", ".")
     .addOption(fileOpt())
     .action((name: string, dir: string, o: { users?: string }) =>
       run(() => {
-        const gone = removeUser(fileOf(dir, o), name);
+        const gone = removeUser(fileOf(dir, o), name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
       }),
     );
@@ -1044,7 +1068,7 @@ function usersCommands(p: Command): void {
     .addOption(fileOpt())
     .action((name: string, role: string, dir: string, o: { project?: string; users?: string }) =>
       run(() => {
-        const u = setRole(fileOf(dir, o), name, role, o.project ?? null);
+        const u = setRole(fileOf(dir, o), name, role, o.project ?? null, scopesOf(dir));
         console.log(o.project ? `${u.name} is ${u.projects?.[o.project] ?? `${u.role} (their role everywhere)`} in ${o.project}.` : `${u.name} is now ${u.role}. They are signed out.`);
       }),
     );

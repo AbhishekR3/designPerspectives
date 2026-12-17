@@ -89,11 +89,11 @@ describe("dp bmo status and set", () => {
   it("set writes .dp/bmo.json (mode 0600), changes only what is given, and status never shows a key", async () => {
     const dir = demoDir();
     new CredentialStore(dir).add({ name: "anthropic-key", provider: "anthropic", value: KEY });
-    const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "anthropic", "--credential", "anthropic-key", "--roles", "architect,engineer", "--budget", "50000");
+    const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "anthropic", "--credential", "anthropic-key", "--budget", "50000");
     expect(r.status, r.stderr).toBe(0);
     expect(fs.statSync(settingsFile(dir)).mode & 0o777).toBe(0o600);
     // `enabled` is written every time.
-    expect(readSettingsFile(dir)).toEqual({ enabled: true, backend: "direct", provider: "anthropic", credential: "anthropic-key", allowedRoles: ["architect", "engineer"], passBudgetTokens: 50000 });
+    expect(readSettingsFile(dir)).toEqual({ enabled: true, backend: "direct", provider: "anthropic", credential: "anthropic-key", passBudgetTokens: 50000 });
     // A second set keeps the rest.
     expect((await dp("bmo", "set", dir, "--model", "claude-sonnet-5-5")).status).toBe(0);
     expect(readSettingsFile(dir)).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", passBudgetTokens: 50000 });
@@ -101,7 +101,6 @@ describe("dp bmo status and set", () => {
     expect(st.stdout).toContain("BMO is on.");
     expect(st.stdout).toContain("sends to:    api.anthropic.com");
     expect(st.stdout).toContain("credential:  anthropic-key");
-    expect(st.stdout).toContain("roles:       architect, engineer");
     expect(st.stdout).toContain("A run is possible.");
     for (const out of [st.stdout, st.stderr, (await dp("bmo", "status", dir, "--json")).stdout, r.stdout, r.stderr]) expect(out).not.toContain(KEY);
     expect((await dp("bmo", "set", dir, "--disabled")).status).toBe(0);

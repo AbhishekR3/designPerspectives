@@ -2,20 +2,22 @@
  * BMO routes (COD-02, owner answers 3 and 4): the settings, a preview of exactly what would be sent, and a run.
  *
  *   GET  /api/bmo            the settings without anything secret, what the caller may do, the tasks
- *   PUT  /api/bmo/settings   architects only (action `admin`); replaces `.dp/bmo.json`; never answers with a key
+ *   PUT  /api/bmo/settings   the hub permission `bmo.settings`; replaces `.dp/bmo.json`; never answers with a key
  *   POST /api/bmo/preview    {task, ...selectors}: the built prompt, the files in it, where it goes, its hash
  *   POST /api/bmo/run        {task, ...selectors, hash}: sends that prompt if it is still the same and carries out the answer
  *
  * Who may do what, in one place (the route enforces what `decide()` cannot see):
- * - `bmo.run` is open to every role, on a read-only server too (auth.ts). Whether BMO may run at all is the settings:
- *   enabled, backend "direct", a credential (not Ollama), and the caller's role in `allowedRoles` (per hub project);
- *   without sign-in the one local user is an architect.
- * - A text task (explain, challenge, draft-summary, ask) changes nothing, so the role in `allowedRoles` is all it needs.
+ * - A run needs `bmo.run` in the project, on a read-only server too (auth.ts); without sign-in everyone holds it. Whether
+ *   BMO may run at all is the settings: enabled, backend "direct", a credential (not Ollama).
+ * - A text task (explain, challenge, draft-summary, ask) changes nothing, so `bmo.run` is all it needs.
  *   `ask` (the chat) takes the question, the IDs it refers to and the earlier turns as selectors; the server builds the prompt from them.
  * - A task that makes a draft (describe-to-model, import-level, suggest-labels) needs the right to create one
- *   (`decide("draft.create")`: not a viewer, not a read-only server); the refusal points to the handoff text instead.
+ *   (`decide("draft.create")`, not on a read-only server); the refusal points to the handoff text instead.
  * - decision-from-draft writes into the draft the request selects (`X-DP-Model: draft:<id>`), so it needs the right to edit
- *   that draft (`decide("edit")`: an engineer only their own).
+ *   that draft (`decide("edit")`: `draft.edit` for one's own, `draft.edit.any` for anyone's).
+ * - Until a settings file of before Wave 26 has been moved into the roles (`migrateAllowedRoles`: a read-only server
+ *   never writes it), its `allowedRoles` still refuses the roles it leaves out, as it did (`legacyRefusal`).
+ * - The settings themselves: the hub permission `bmo.settings`, held by the person (not by a role in one project).
  * The backend is never a request's choice: `AppOptions.bmoBackend` (tests), else the direct backend the settings name.
  * The settings live with the credentials (the hub's `.dp/` in a hub), not in the project or its sidecar.
  */
@@ -25,11 +27,11 @@ import type { Context, Hono } from "hono";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import { BmoInvalid, destinationOf, EFFECT, parseSelectors, planTask, previewOf, runBmo, StalePreview, taskList, type BmoEnv, type Planned, type Selectors } from "../../assistant/runTask.js";
-import { allowedRolesFor, canRun, defaultSettings, parseSettings, publicStatus, readSettings, writeSettings, type BmoSettings } from "../../assistant/settings.js";
+import { canRun, defaultSettings, LEGACY_KEYS, legacyAllowedRoles, parseSettings, publicStatus, readSettings, writeSettings, type BmoSettings } from "../../assistant/settings.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { BmoPreview, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
-import { decide } from "../auth.js";
+import { decide, type Who } from "../auth.js";
 import { whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
@@ -46,10 +48,10 @@ function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
   }
 }
 
-/** The status the settings page and the run button read; `project`: the hub project whose role list applies (none: the hub's own page). */
-function statusFor(s: BmoSettings, problem: string | null, creds: CredentialStore, g: { ok: true } | { ok: false; reason: string }, admin: boolean, fake: boolean, project?: string): BmoStatus {
+/** The status the settings page and the run button read. */
+function statusFor(s: BmoSettings, problem: string | null, creds: CredentialStore, g: { ok: true } | { ok: false; reason: string }, admin: boolean, fake: boolean): BmoStatus {
   return {
-    ...publicStatus(s, creds, project),
+    ...publicStatus(s, creds),
     canRun: g.ok ? { ok: true } : { ok: false, reason: g.reason },
     canAdmin: admin,
     tasks: taskList(),
@@ -59,40 +61,56 @@ function statusFor(s: BmoSettings, problem: string | null, creds: CredentialStor
   };
 }
 
+/** The answer to a settings change: 422 with the field errors, or null when `b` may be written. Who may run BMO is no
+ *  longer a setting (`bmo.run` in each role), so the fields that said it before Wave 26 are refused. */
+function settingsRefusal(c: Context, b: Record<string, unknown>): Response | null {
+  const legacy = LEGACY_KEYS.filter((k) => k in b).map((k) => ({
+    pointer: `/${k}`,
+    message: "Who may run BMO is the permission `bmo.run` of each role now (People and permissions), not a BMO setting.",
+  }));
+  const { settings: parsed, errors } = parseSettings(b);
+  const all = [...legacy, ...errors.filter((e) => !legacy.some((l) => e.pointer.startsWith(l.pointer)))];
+  if (parsed && !legacy.length) return null;
+  return c.json({ detail: `The settings are not valid: ${all.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`, errors: all }, 422);
+}
+
+/**
+ * While a settings file of before Wave 26 has not been moved into the roles (a read-only server, or a project that could
+ * not be written), its `allowedRoles` refuses the roles it leaves out, exactly as it did: the role it checked was the
+ * signed-in role, "viewer" on a read-only server, "architect" with sign-in off.
+ */
+function legacyRefusal(s: BmoSettings, w: Who, project: string | null): string | null {
+  const allowed = legacyAllowedRoles(s, project);
+  if (!allowed) return null;
+  const role = w.readOnlyServer ? "viewer" : w.user ? w.role : "architect";
+  return allowed.includes(role) ? null : `BMO is not open to the ${role} role here.`;
+}
+
 /**
  * The hub's own BMO routes (the settings belong to the hub, so the settings page of a hub must not depend on one
- * of its projects): `GET /api/bmo` and `PUT /api/bmo/settings` without `X-DP-Project`. Only an architect of the
- * hub (the base role, not a role in one project) may change or see the settings; the status says what the caller's
- * base role may run. The same file as the projects use (`<hub>/.dp/bmo.json`).
+ * of its projects): `GET /api/bmo` and `PUT /api/bmo/settings` without `X-DP-Project`. Only a holder of the hub
+ * permission `bmo.settings` may change or see the settings. A run always happens in a project (which checks `bmo.run`
+ * there), so the status here says only whether the settings allow one. The same file as the projects use (`<hub>/.dp/bmo.json`).
  */
 export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialStore, fake: boolean): void {
   const root = hub.dir;
-  const admin = (c: Context): boolean => {
-    const w = whoOf(hub, c);
-    return decide("admin", w, "main") === null && (!w.user || hub.auth.baseRole(w.user.name) === "architect");
-  };
+  const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null;
   const status = (c: Context): BmoStatus => {
     const { s, problem } = settingsOf(root);
-    const role = whoOf(hub, c).role;
-    // With a plugged-in backend (tests) the provider checks are skipped, as in a project; the role list still applies.
-    const g = fake
-      ? allowedRolesFor(s).includes(role)
-        ? { ok: true as const }
-        : { ok: false as const, reason: `BMO is not open to the ${role} role here.` }
-      : problem
-        ? { ok: false as const, reason: problem }
-        : canRun(s, credentials, role);
+    // With a plugged-in backend (tests) the provider checks are skipped, as in a project.
+    const g = fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
     return statusFor(s, problem, credentials, g, admin(c), fake);
   };
-  // With `X-DP-Project` the request is one project's (its role list applies): the project answers it.
+  // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
   const forProject = (c: Context): boolean => !!c.req.header("x-dp-project")?.trim();
   app.get("/api/bmo", async (c, next) => (forProject(c) ? next() : c.json(status(c))));
   app.put("/api/bmo/settings", async (c, next) => {
     if (forProject(c)) return next();
-    if (!admin(c)) throw new HttpError(403, "The BMO settings are shared by the whole hub: only an architect of the hub (not of one project only) can change them.");
+    const why = decide("bmo.settings", whoOf(hub, c), "main");
+    if (why) throw new HttpError(403, why);
     const b = await objBody(c);
-    const { settings: parsed, errors } = parseSettings(b);
-    if (!parsed) return c.json({ detail: `The settings are not valid: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`, errors }, 422);
+    const refused = settingsRefusal(c, b);
+    if (refused) return refused;
     writeSettings(root, b);
     return c.json(status(c));
   });
@@ -108,40 +126,33 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   const settings = (): { s: BmoSettings; problem: string | null } => settingsOf(root);
 
-  /** May the caller run BMO now? A plugged-in backend (tests) skips the provider checks but not the role. */
+  /** May the caller run BMO now? `bmo.run` here, then the settings; a plugged-in backend (tests) skips the provider checks. */
   const gate = (c: Context, s: BmoSettings, problem: string | null): { ok: true } | { ok: false; status: 403 | 409; reason: string } => {
-    const role = who(c).role;
-    if (!allowedRolesFor(s, ctx.projectId ?? undefined).includes(role)) return { ok: false, status: 403, reason: `BMO is not open to the ${role} role here.` };
+    const w = who(c);
+    const why = decide("bmo.run", w, "main") ?? legacyRefusal(s, w, ctx.projectId);
+    if (why) return { ok: false, status: 403, reason: why };
     if (ctx.bmoBackend) return { ok: true };
     if (problem) return { ok: false, status: 409, reason: problem };
-    const r = canRun(s, ctx.credentials, role, ctx.projectId ?? undefined);
+    const r = canRun(s, ctx.credentials);
     return r.ok ? r : { ok: false, status: 409, reason: r.reason };
   };
 
-  const canAdmin = (c: Context): boolean => decide("admin", who(c), "main") === null && hubArchitect(c) === null;
-
-  /** In a hub the settings are shared by every project: being an architect of one project is not enough. */
-  const hubArchitect = (c: Context): string | null => {
-    if (!ctx.projectId) return null;
-    const name = who(c).user?.name;
-    if (!name) return null; // sign-in is off: the one local user
-    return ctx.auth.baseRole(name) === "architect" ? null : "The BMO settings are shared by the whole hub: only an architect of the hub (not of one project only) can change them.";
-  };
+  /** The settings are the hub's (shared by every project): the hub permission `bmo.settings`, held by the person. */
+  const canAdmin = (c: Context): boolean => decide("bmo.settings", who(c), "main") === null;
 
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
-    return statusFor(s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend, ctx.projectId ?? undefined);
+    return statusFor(s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
   };
 
   app.get("/api/bmo", (c) => c.json(statusOf(c)));
 
+  // ROUTE_RULES ("bmo.settings") has refused everyone else before this runs.
   app.put("/api/bmo/settings", async (c) => {
-    const why = hubArchitect(c);
-    if (why) throw new HttpError(403, why);
     const b = await objBody(c);
-    const { settings: parsed, errors } = parseSettings(b);
-    if (!parsed) return c.json({ detail: `The settings are not valid: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`, errors }, 422);
+    const refused = settingsRefusal(c, b);
+    if (refused) return refused;
     writeSettings(root, b);
     return c.json(statusOf(c));
   });

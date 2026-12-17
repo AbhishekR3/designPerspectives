@@ -12,17 +12,16 @@ import {
   defaultSettings,
   estimateCost,
   isLoopback,
+  legacyAllowedRoles,
   parseSettings,
   publicStatus,
   readSettings,
   writeSettings,
   type BmoSettings,
 } from "../../src/assistant/settings.js";
-import type { Role } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
 
 const KEY = "sk-ant-PLANTED-SECRET-KEY-0123456789-QZXW";
-const ROLES: Role[] = ["architect", "engineer", "viewer"];
 
 function settings(v: Record<string, unknown>): BmoSettings {
   const r = parseSettings(v);
@@ -46,7 +45,7 @@ describe("BMO settings file", () => {
     expect(s).toEqual(defaultSettings());
     expect(s.enabled).toBe(true);
     expect(s.backend).toBe("handoff");
-    expect(s.allowedRoles).toEqual(ROLES);
+    expect(s).not.toHaveProperty("allowedRoles"); // who may run BMO is `bmo.run` in each role (Wave 26)
     expect(s.passBudgetTokens).toBe(100_000);
     expect(s.timeoutSeconds).toBe(180);
     expect(s.keepPrompts).toBe(false);
@@ -54,8 +53,9 @@ describe("BMO settings file", () => {
 
   it("is written atomically with mode 0600 in .dp/ (0700), enabled and what differs from the defaults, and read back", () => {
     const dir = tmpDir();
-    const input = { enabled: true, backend: "direct", provider: "anthropic", credential: "claude", allowedRoles: ["architect"], pricePerMTok: { input: 4, output: 20 } };
-    const s = writeSettings(dir, input);
+    const input = { enabled: true, backend: "direct", provider: "anthropic", credential: "claude", pricePerMTok: { input: 4, output: 20 } };
+    // The role list of before Wave 26 is read but never written (it moved into `bmo.run`).
+    const s = writeSettings(dir, { ...input, allowedRoles: ["architect"] });
     const file = path.join(dir, BMO_SETTINGS_FILE);
     expect(path.relative(dir, file)).toBe(path.join(".dp", "bmo.json"));
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
@@ -173,14 +173,14 @@ describe("canRun gates", () => {
   const ready = { enabled: true, backend: "direct", provider: "anthropic", credential: "claude" };
 
   it("passes when everything is in place", () => {
-    expect(canRun(settings(ready), store(), "viewer")).toEqual({ ok: true });
-    expect(canRun(settings({ ...ready, credential: undefined }), store(), "engineer")).toEqual({ ok: true }); // first credential of the provider
+    expect(canRun(settings(ready), store())).toEqual({ ok: true });
+    expect(canRun(settings({ ...ready, credential: undefined }), store())).toEqual({ ok: true }); // first credential of the provider
   });
 
   it("refuses for each missing piece, with a reason", () => {
     const creds = store();
-    const no = (v: Record<string, unknown>, c = creds, role: Role = "architect") => {
-      const r = canRun(settings(v), c, role);
+    const no = (v: Record<string, unknown>, c = creds) => {
+      const r = canRun(settings(v), c);
       expect(r.ok).toBe(false);
       return r.ok ? "" : r.reason;
     };
@@ -196,35 +196,23 @@ describe("canRun gates", () => {
   it("refuses a credential sealed with another key", () => {
     const dir = tmpDir();
     new CredentialStore(dir, { keys: fixedKey("first secret") }).add({ name: "claude", provider: "anthropic", value: KEY });
-    const r = canRun(settings(ready), new CredentialStore(dir, { keys: fixedKey("second secret") }), "architect");
+    const r = canRun(settings(ready), new CredentialStore(dir, { keys: fixedKey("second secret") }));
     expect(r).toEqual({ ok: false, reason: expect.stringMatching(/sealed with another key/) });
   });
 
   it("needs no credential for Ollama", () => {
-    expect(canRun(settings({ enabled: true, backend: "direct", provider: "ollama", model: "qwen3:32b" }), store([]), "viewer")).toEqual({ ok: true });
+    expect(canRun(settings({ enabled: true, backend: "direct", provider: "ollama", model: "qwen3:32b" }), store([]))).toEqual({ ok: true });
   });
 
-  it("is open to every role by default and follows a restricted allowedRoles exactly", () => {
+  it("does not look at the role lists of before Wave 26 (who may run is `bmo.run`, checked by the route); still reads them", () => {
     const creds = store();
-    for (const role of ROLES) expect(canRun(settings(ready), creds, role).ok).toBe(true);
-    for (const only of ROLES) {
-      const s = settings({ ...ready, allowedRoles: [only] });
-      for (const role of ROLES) {
-        const r = canRun(s, creds, role);
-        expect(r.ok, `${only} only, ${role}`).toBe(role === only);
-        if (!r.ok) expect(r.reason).toMatch(new RegExp(`not open to the ${role} role`));
-      }
-    }
-    expect(canRun(settings({ ...ready, allowedRoles: [] }), creds, "architect").ok).toBe(false);
-  });
-
-  it("uses a hub project's own allowedRoles", () => {
+    expect(canRun(settings({ ...ready, allowedRoles: [] }), creds).ok).toBe(true);
     const s = settings({ ...ready, allowedRoles: ["architect"], projects: { payments: { allowedRoles: ["viewer", "engineer"] } } });
-    const creds = store();
-    expect(canRun(s, creds, "viewer").ok).toBe(false);
-    expect(canRun(s, creds, "viewer", "payments").ok).toBe(true);
-    expect(canRun(s, creds, "architect", "payments").ok).toBe(false);
-    expect(canRun(s, creds, "viewer", "other").ok).toBe(false);
+    expect(canRun(s, creds).ok).toBe(true);
+    expect(legacyAllowedRoles(s)).toEqual(["architect"]);
+    expect(legacyAllowedRoles(s, "payments")).toEqual(["viewer", "engineer"]);
+    expect(legacyAllowedRoles(s, "other")).toEqual(["architect"]);
+    expect(legacyAllowedRoles(settings(ready))).toBeNull();
   });
 });
 
@@ -240,7 +228,6 @@ describe("publicStatus and cost", () => {
       host: "api.anthropic.com",
       credential: "claude",
       hasCredential: true,
-      allowedRoles: ROLES,
       passBudgetTokens: 100_000,
       maxOutputTokens: null,
       timeoutSeconds: 180,

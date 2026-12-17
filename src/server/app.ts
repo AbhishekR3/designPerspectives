@@ -8,6 +8,7 @@ import * as diagrams from "../core/diagrams.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { createContext, HttpError, type AppOptions, type Ctx } from "./routeContext.js";
+import { migrateAllowedRoles } from "../assistant/settings.js";
 import { authorize } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { registerCode } from "./routes/code.js";
@@ -56,15 +57,17 @@ export function onError(app: Hono): void {
  */
 export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}): { app: Hono; ctx: Ctx } {
   const ctx = createContext(root, opts);
+  // BMO's `allowedRoles` of before Wave 26 becomes `bmo.run` in this project's roles, once (a hub does this for its projects).
+  if (!opts.hub && !ctx.readOnly) migrateAllowedRoles(ctx.credentials.root, [{ id: null, root: ctx.project.root }]);
   const app = new Hono();
   onError(app);
 
   installProtection(app, { allowedHosts: opts.allowedHosts });
 
-  // Sign-in first (401 before anything about the model is looked at), then the model version,
-  // then the role check, which needs the version: one place decides every change (auth.ts).
+  // Sign-in first (401 before anything about the model is looked at), then the person's role in this project (no access:
+  // 403), then the model version, then the permission check, which needs the version: one place decides every change (auth.ts).
   app.use("/api/*", ctx.auth.authenticate);
-  if (opts.projectId) app.use("/api/*", ctx.auth.projectRole(opts.projectId));
+  app.use("/api/*", ctx.auth.projectAccess(opts.projectId ?? null, ctx.project.root));
   app.use("/api/*", ctx.selectVersion);
   app.use("/api/*", authorize(ctx));
 
@@ -101,6 +104,6 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
 
 /** A single project seen as a hub of one. */
 function singleHub(root: string, ctx: Ctx): HubCtx {
-  const entry = { id: "main", name: "", path: root, catalog: false, ctx: () => ctx };
+  const entry = { id: "main", name: "", path: root, root: ctx.project.root, catalog: false, ctx: () => ctx };
   return { mode: "single", name: () => ctx.project.workspace.name, dir: root, auth: ctx.auth, readOnly: ctx.readOnly, entries: () => [entry], catalogId: null };
 }

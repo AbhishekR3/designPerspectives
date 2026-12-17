@@ -545,7 +545,7 @@ describe("the intake's limits", () => {
     for (const [what, patch] of refusals) {
       const r = await put(eng, intakeOf(patch));
       expect(r.status, what).toBe(403);
-      expect(r.json().detail, what).toMatch(/architect/);
+      expect(r.json().detail, what).toMatch(/`import\.final`/);
     }
     const stored = JSON.parse(fs.readFileSync(path.join(importDir(dir), "intake.json"), "utf-8"));
     expect(stored.mustNotOpen).toEqual(["secrets/**", "keys/**", "more/**"]);
