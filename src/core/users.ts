@@ -168,7 +168,8 @@ export function generatePassword(): string {
 // ---------------------------------------------------------------- the file
 
 export function checkName(name: string): string {
-  if (!NAME_RE.test(name)) throw new UsersError(`"${name}" is not a valid user name: use 1 to 40 letters, digits, dots, dashes or underscores.`);
+  // Names of dots only ("." and "..") are refused for new names: no path is built from a name, but they read as folders.
+  if (!NAME_RE.test(name) || /^\.+$/.test(name)) throw new UsersError(`"${name}" is not a valid user name: use 1 to 40 letters, digits, dots, dashes or underscores (not dots alone).`);
   return name;
 }
 
