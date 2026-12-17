@@ -111,6 +111,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-098 to PRO-11 (commit 3038bbe).                                                                                                      |
 | 2026-12-14 | Kept and rewritten: releases follow SemVer as X.Y.Z; the 0.5.0 and 0.6.0 history and the format details were removed (the format stays in CONTRIBUTING). |
 | 2026-12-15 | Kept: versions are written X.Y.Z only.                                                                                                                   |
+| 2026-12-16 | Added: before 1.0.0 the wave plan's release names are the version numbers (0.6.1 adds features and keeps its name). |
 
 ## PRO-12 - MCP server moves to a "Future stage"
 
