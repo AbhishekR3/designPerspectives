@@ -30,6 +30,7 @@ import { FlowPanel } from "./panels/FlowPanel";
 import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { UserChip } from "./common/UserChip";
+import { peopleLink } from "./pages/PeoplePage";
 import type { LineShape } from "./canvas/lineShapes";
 import { canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
 import { canMove, MoveDialog } from "./common/MoveDialog";
@@ -338,6 +339,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as the state and a diagram are loaded
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
+  // A roles.json changed on disk waits for someone with `people.manage` to accept it (SEC-04): one cheap look when the project opens.
+  const canManageRoles = state?.permissions.includes("people.manage") ?? false;
+  const [rolesPending, setRolesPending] = useState(false);
+  useEffect(() => {
+    if (!canManageRoles) return;
+    let live = true;
+    api.roles(project).then(
+      (r) => live && setRolesPending(r.pending === true),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [canManageRoles, project]);
   /**
    * Open the decisions page (at one decision); the selection goes, so diagram keys cannot act on it unseen. Resolves
    * whether it went ahead. With `app` (a decision deleted, the page shows the list): no question, and the selection
@@ -690,6 +705,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   // What holds now, for the bell: a model that did not load cleanly, drafts behind the main model, decisions that wait.
   const standing: StandingItem[] = [
+    ...(rolesPending && canManageRoles
+      ? [{ id: "roles-pending", tone: "warn" as const, text: "The role definitions changed on disk: review and accept.", onOpen: () => void (window.location.hash = peopleLink("roles", project)) }]
+      : []),
     ...state.loadErrors.map((text, i) => ({ id: `load-${i}`, tone: "warn" as const, text })),
     ...state.drafts
       .filter((d) => d.behind > 0)
@@ -731,7 +749,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     <div className="float bar tools" data-testid="bar-tools">
       {state.me && (
         <>
-          <UserChip me={state.me} viewOnly={!state.can.createDraft} onSignOut={onSignOut} />
+          <UserChip me={state.me} viewOnly={!state.can.createDraft} onSignOut={onSignOut} permissions={state.permissions} canManagePeople={hub?.canManagePeople} />
           <span className="divider" />
         </>
       )}

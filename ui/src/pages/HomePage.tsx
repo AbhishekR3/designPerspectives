@@ -12,7 +12,7 @@ import { Modal } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { HOME_VIEW_KEY, storage } from "../preferences";
-import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard, type Thumb } from "../types";
+import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type NewProjectAnswer, type ProjectCard, type Thumb } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 
 /** "3 days ago" for an ISO date. */
@@ -281,6 +281,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       </div>
       {creating && (
         <NewProjectDialog
+          hub={hub}
           onClose={() => setCreating(false)}
           onFailed={() => {
             void onChanged();
@@ -397,14 +398,33 @@ const slug = (s: string) =>
     .slice(0, 40);
 
 /** A new project folder in the hub, from a blank model or the demo bank (like starting from a template). */
-function NewProjectDialog({ onClose, onCreated, onFailed }: { onClose(): void; onCreated(id: string): void; onFailed(): void }) {
+function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo; onClose(): void; onCreated(id: string): void; onFailed(): void }) {
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
   const [template, setTemplate] = useState<"empty" | "demo">("empty");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // "Only people I add" (SEC-05): with sign-in on, everyone else gets no access in the new project.
+  const [only, setOnly] = useState(false);
+  const [made, setMade] = useState<NewProjectAnswer | null>(null);
   const theId = idTouched ? id : slug(name);
+  if (made?.onlyPeopleIAdd) {
+    const o = made.onlyPeopleIAdd;
+    return (
+      <Modal title="Project created" onClose={() => onCreated(made.id)} testId="project-new-done">
+        <p data-testid="project-new-access">
+          Only you ({o.roleName}). Everyone else: no access. Give people access in <a href="#/people">People and permissions</a>.
+        </p>
+        {o.noAccess.length > 0 && <p className="muted small">No access: {o.noAccess.join(", ")}.</p>}
+        <div className="modal-actions">
+          <button className="primary" data-autofocus onClick={() => onCreated(made.id)} data-testid="project-new-open">
+            Open the project
+          </button>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="New project" onClose={onClose} testId="project-new-dialog">
       <form
@@ -413,7 +433,7 @@ function NewProjectDialog({ onClose, onCreated, onFailed }: { onClose(): void; o
           e.preventDefault();
           setBusy(true);
           setErr(null);
-          const add = (adopt: boolean) => api.addProject({ id: theId, name: name.trim(), template, ...(adopt ? { adopt } : {}) });
+          const add = (adopt: boolean) => api.addProject({ id: theId, name: name.trim(), template, ...(adopt ? { adopt } : {}), ...(only ? { onlyPeopleIAdd: true } : {}) });
           add(false)
             .catch(async (x) => {
               // The folder already holds a model: ask before it becomes this project (nothing is made from the template then).
@@ -428,7 +448,7 @@ function NewProjectDialog({ onClose, onCreated, onFailed }: { onClose(): void; o
               if (!yes) throw new Error("Not created. Pick another folder and ID, or use the model in the folder.");
               return add(true);
             })
-            .then(() => onCreated(theId))
+            .then((a) => (a.onlyPeopleIAdd ? setMade(a) : onCreated(theId)))
             .catch((x) => {
               setErr(errorMessage(x));
               // The request may have worked on the server all the same (a lost answer): show what is there now.
@@ -469,6 +489,11 @@ function NewProjectDialog({ onClose, onCreated, onFailed }: { onClose(): void; o
             ))}
           </div>
         </div>
+        {hub.loginRequired && (
+          <label className="check" title="Everyone else gets no access in the new project; you can give people access afterwards.">
+            <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} data-testid="project-new-only" /> Only people I add
+          </label>
+        )}
         {err && <p className="error-text">{err}</p>}
         <div className="row end">
           <button type="button" className="ghost" onClick={onClose}>

@@ -1250,3 +1250,140 @@ button.cl-chip.target:hover {
 .bmo-mention-name {
   overflow-wrap: anywhere;
 }
+
+/* ---------------------------------------------------------------- people and permissions (SEC-04, Wave 26b) */
+
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--line);
+}
+.tabbar .tab {
+  padding: var(--space-2) var(--space-4);
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tabbar .tab:hover {
+  color: var(--text);
+}
+.tabbar .tab.on {
+  color: var(--text);
+  border-bottom-color: var(--link);
+  font-weight: 600;
+}
+.tabbar .tab-note {
+  margin-left: auto;
+}
+.people-actions,
+.roles-actions {
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+.grid-scroll {
+  overflow-x: auto;
+}
+.people-grid,
+.roles-grid {
+  border-collapse: collapse;
+  width: 100%;
+}
+.people-grid th,
+.people-grid td,
+.roles-grid th,
+.roles-grid td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.people-grid thead th,
+.roles-grid thead th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.people-grid td.center,
+.roles-grid td.center {
+  text-align: center;
+}
+.people-grid .row-actions {
+  white-space: nowrap;
+}
+.roles-grid .role-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 140px;
+}
+.roles-grid .group-row th {
+  background: var(--raise);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.roles-grid .perm-text {
+  display: block;
+  font-weight: 400;
+  max-width: 48ch;
+}
+.warn-text {
+  color: var(--amber);
+}
+.danger-text {
+  color: var(--danger);
+}
+.change-lines {
+  margin: 0 0 var(--space-3);
+  padding-left: 1.2em;
+}
+.one-time-password {
+  font-size: 15px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--raise);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.what-can-do h3,
+.diff-words h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: var(--space-3) 0 var(--space-1);
+}
+.what-can-do ul,
+.diff-words ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.accept-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-bottom: var(--space-3);
+}
+.accept-panel h3 {
+  margin: 0;
+}
+.inline-field {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

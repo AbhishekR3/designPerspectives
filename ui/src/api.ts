@@ -11,6 +11,14 @@ import type {
   HistoryList,
   HomeSummary,
   HubInfo,
+  NewProjectAnswer,
+  OneTimePasswordAnswer,
+  PeopleList,
+  Person,
+  RoleDef,
+  RolesAnswer,
+  RolesInfo,
+  RolesPending,
   SharedUsage,
 } from "./types";
 import type {
@@ -264,7 +272,21 @@ export const api = {
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
-  addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean }) => request<{ id: string }>("POST", "/hub/projects", body, { hubLevel: true }),
+  addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean; onlyPeopleIAdd?: boolean }) =>
+    request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  // People and roles (SEC-04, SEC-05). People: about the server (the project a change is about is in the body). Roles: one project's
+  // definitions (`project`: its ID in a hub, null for a single project; undefined: the project open now).
+  people: () => request<PeopleList>("GET", "/people", undefined, { project: null, hubLevel: true }),
+  addPerson: (body: { name: string; role: string; projects?: Record<string, string>; hub?: string[] }) => request<OneTimePasswordAnswer>("POST", "/people", body, { project: null, hubLevel: true }),
+  changePersonRole: (name: string, body: { project?: string; role?: string; everywhere?: string }) =>
+    request<{ person: Person }>("PATCH", `/people/${enc(name)}`, body, { project: null, hubLevel: true }),
+  setPersonHub: (name: string, hubPermissions: string[]) => request<{ person: Person }>("PUT", `/people/${enc(name)}/hub`, { hub: hubPermissions }, { project: null, hubLevel: true }),
+  removePerson: (name: string) => request<{ ok: boolean }>("DELETE", `/people/${enc(name)}`, undefined, { project: null, hubLevel: true }),
+  resetPassword: (name: string) => request<OneTimePasswordAnswer>("POST", `/people/${enc(name)}/password`, undefined, { project: null, hubLevel: true }),
+  roles: (project?: string | null) => request<RolesInfo>("GET", "/roles", undefined, { project, hubLevel: true }),
+  pendingRoles: (project?: string | null) => request<RolesPending>("GET", "/roles/pending", undefined, { project, hubLevel: true }),
+  saveRoles: (project: string | null, roles: RoleDef[]) => request<RolesAnswer>("PUT", "/roles", { roles }, { project, hubLevel: true }),
+  acceptRoles: (project: string | null, hash: string) => request<RolesAnswer>("POST", "/roles/accept", { hash }, { project, hubLevel: true }),
   credentials: () => request<CredentialList>("GET", "/credentials", undefined, { hubLevel: true }),
   addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body, { hubLevel: true }),
   rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }, { hubLevel: true }),

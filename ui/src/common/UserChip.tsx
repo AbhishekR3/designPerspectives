@@ -1,14 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import type { SessionUser } from "../types";
+import { heldGroups } from "../../../src/shared/roleWords";
+import type { Permission, SessionUser } from "../types";
+import { HeldList, WhatCanDoDialog } from "./WhatCanDo";
 
 /**
  * Who is signed in: name and role in the top bar; a click opens a small menu with what the role can do and
  * Sign out. The role's name comes from the server (`roleName`, else the role id); `viewOnly` marks a person who cannot change anything here
  * (also a read-only server, whatever the users file says).
  */
-export function UserChip({ me, viewOnly, onSignOut }: { me: SessionUser; viewOnly: boolean; onSignOut(): void }) {
+export function UserChip({
+  me,
+  viewOnly,
+  onSignOut,
+  permissions,
+  canManagePeople,
+}: {
+  me: SessionUser;
+  viewOnly: boolean;
+  onSignOut(): void;
+  /** Inside a project: what the person holds here, for "What can I do here?". */
+  permissions?: Permission[];
+  /** The People and permissions page is for this person (`HubInfo.canManagePeople`). */
+  canManagePeople?: boolean;
+}) {
   const label = me.roleName ?? me.role;
   const [open, setOpen] = useState(false);
+  const [can, setCan] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -40,6 +57,23 @@ export function UserChip({ me, viewOnly, onSignOut }: { me: SessionUser; viewOnl
             Signed in as <strong>{me.name}</strong> ({label})
           </p>
           <p className="muted small">{viewOnly ? "You can look at everything but not change it." : "What your role allows is set per project (People and permissions)."}</p>
+          {permissions && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                setCan(true);
+              }}
+              data-testid="what-can-i-do"
+            >
+              What can I do here?
+            </button>
+          )}
+          {canManagePeople && (
+            <a role="menuitem" className="button-link" href="#/people" onClick={() => setOpen(false)} data-testid="people-link">
+              People and permissions
+            </a>
+          )}
           <button
             role="menuitem"
             onClick={() => {
@@ -51,6 +85,11 @@ export function UserChip({ me, viewOnly, onSignOut }: { me: SessionUser; viewOnl
             Sign out
           </button>
         </div>
+      )}
+      {can && permissions && (
+        <WhatCanDoDialog title="What can I do here?" onClose={() => setCan(false)}>
+          <HeldList held={heldGroups(permissions)} role={label} who="you" testId="what-can-i-do-list" />
+        </WhatCanDoDialog>
       )}
     </span>
   );

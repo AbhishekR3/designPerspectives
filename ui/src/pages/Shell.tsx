@@ -11,8 +11,9 @@ import { CatalogPage } from "./CatalogPage";
 import { CredentialsPage } from "./CredentialsPage";
 import { HistoryPage } from "./HistoryPage";
 import { HomePage } from "./HomePage";
+import { PeoplePage } from "./PeoplePage";
 
-export type HubPage = "home" | "catalog" | "credentials" | "history";
+export type HubPage = "home" | "catalog" | "credentials" | "history" | "people";
 
 export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; onSignOut(): void; onChanged(): Promise<void> }) {
   const projects = hub.projects.filter((p) => !p.catalog);
@@ -33,6 +34,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {nav("home", "#/home", "home", "Home", "rail-home")}
         {nav("catalog", "#/catalog", "database", hub.mode === "hub" ? "Shared catalog" : "Data", "rail-catalog")}
         {nav("history", "#/history", "restart", "History", "rail-history")}
+        {hub.canManagePeople && nav("people", "#/people", "person", "People and permissions", "rail-people")}
         {hub.credentials != null && nav("credentials", "#/settings/credentials", "gear", "Credentials", "rail-credentials")}
         <div className="rail-heading">{hub.mode === "hub" ? "Projects" : "Project"}</div>
         <div className="rail-projects">
@@ -53,7 +55,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {hub.me && (
           <div className="rail-user">
             {/* View only on a read-only server, whatever the users file says. */}
-            <UserChip me={hub.me} viewOnly={hub.readOnly} onSignOut={onSignOut} />
+            <UserChip me={hub.me} viewOnly={hub.readOnly} onSignOut={onSignOut} canManagePeople={hub.canManagePeople} />
           </div>
         )}
       </nav>
@@ -61,6 +63,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {page === "home" && <HomePage hub={hub} onChanged={onChanged} />}
         {page === "catalog" && <CatalogPage hub={hub} />}
         {page === "credentials" && <CredentialsPage hub={hub} />}
+        {page === "people" && <PeoplePage hub={hub} />}
         {page === "history" && <HistoryPage hub={hub} />}
         <div className="hub-bell">
           <NotificationBell className="float-btn icon" />

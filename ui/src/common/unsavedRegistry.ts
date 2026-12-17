@@ -67,6 +67,12 @@ export function placeOf(href: string, selection: string | null = null): Place {
   const hash = new URL(href).hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
   const bare = /^#\/(decisions(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
+  // The People and permissions page: its tab and project are part of the place (an unsaved role edit is asked about when either changes).
+  const people = /^#\/people(?:\?(.*))?$/.exec(hash);
+  if (people) {
+    const pq = new URLSearchParams(people[1] ?? "");
+    return { hub: `#/people?tab=${pq.get("tab") ?? "people"}&project=${pq.get("project") ?? ""}`, project: null, version: "", key: null, page: null, selection: null };
+  }
   if (!m && !bare && hash.length > 1) return { hub: hash.split("?")[0], project: null, version: "", key: null, page: null, selection: null };
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
   let key = m?.[1] ?? null;
