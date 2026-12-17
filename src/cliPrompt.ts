@@ -23,12 +23,53 @@ function pipedLine(): string | null {
   return pipedLines.shift() ?? null;
 }
 
-/** Read characters on a terminal without echoing them. Enter ends, Backspace deletes, Ctrl-C quits, Ctrl-D ends. */
+/** What a hidden read has so far: the typed text, and an escape sequence still being read. */
+export interface HiddenState {
+  value: string;
+  /** Characters of an escape sequence not finished yet ("" when not inside one). */
+  esc: string;
+}
+export type HiddenResult = { done: false; quit: false; value: string } | { done: true; quit: boolean; value: string; rest: string };
+
+/** Feed one chunk of terminal input. Enter or Ctrl-D ends (`rest` is what came after it, for the next read),
+ *  Ctrl-C quits, Backspace deletes, and whole escape sequences (arrow keys, Delete, Home, ...) are skipped. */
+export function feedHidden(state: HiddenState, chunk: string): HiddenResult {
+  const chars = Array.from(chunk);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    if (state.esc) {
+      state.esc += ch;
+      const second = state.esc[1];
+      if (state.esc.length === 2) {
+        if (second !== "[" && second !== "O") state.esc = ""; // a lone ESC and one byte
+      } else if (second === "O")
+        state.esc = ""; // SS3: ESC O and one byte
+      else if (ch >= "@" && ch <= "~")
+        state.esc = ""; // CSI: parameter bytes up to a final byte
+      else if (state.esc.length > 64) state.esc = "";
+      continue;
+    }
+    if (ch === "\x1b") {
+      state.esc = ch;
+      continue;
+    }
+    if (ch === "\r" || ch === "\n" || ch === "\x04") return { done: true, quit: false, value: state.value, rest: chars.slice(i + 1).join("") };
+    if (ch === "\x03") return { done: true, quit: true, value: state.value, rest: "" };
+    if (ch === "\x7f" || ch === "\b") state.value = Array.from(state.value).slice(0, -1).join("");
+    else if (ch >= " ") state.value += ch;
+  }
+  return { done: false, quit: false, value: state.value };
+}
+
+/** Bytes typed after Enter in the same chunk, kept for the next hidden read of one `readSecret` call. */
+let leftover = "";
+
+/** Read characters on a terminal without echoing them (see `feedHidden`). */
 function readHidden(prompt: string): Promise<string> {
   const stdin = process.stdin;
   return new Promise((resolve, reject) => {
     process.stderr.write(prompt);
-    let value = "";
+    const state: HiddenState = { value: "", esc: "" };
     const restore = () => {
       stdin.removeListener("data", onData);
       try {
@@ -38,27 +79,26 @@ function readHidden(prompt: string): Promise<string> {
       }
       stdin.pause();
     };
-    const onData = (chunk: Buffer) => {
-      for (const ch of chunk.toString("utf-8")) {
-        if (ch === "\r" || ch === "\n" || ch === "\x04") {
-          restore();
-          process.stderr.write("\n");
-          resolve(value);
-          return;
-        }
-        if (ch === "\x03") {
-          restore();
-          process.stderr.write("\n");
-          process.exit(130);
-        }
-        if (ch === "\x7f" || ch === "\b") value = Array.from(value).slice(0, -1).join("");
-        else if (ch >= " ") value += ch;
-      }
+    const onText = (text: string): boolean => {
+      const r = feedHidden(state, text);
+      if (!r.done) return false;
+      restore();
+      process.stderr.write("\n");
+      if (r.quit) process.exit(130);
+      leftover = r.rest;
+      resolve(r.value);
+      return true;
     };
+    const onData = (chunk: Buffer) => void onText(chunk.toString("utf-8"));
     try {
       stdin.setRawMode(true);
       stdin.resume();
       stdin.on("data", onData);
+      if (leftover) {
+        const text = leftover;
+        leftover = "";
+        onText(text);
+      }
     } catch (e) {
       restore();
       reject(e);
@@ -69,6 +109,7 @@ function readHidden(prompt: string): Promise<string> {
 /** A secret (a passphrase). With `twice` it is asked again and must match. */
 export async function readSecret(prompt: string, opts: { twice?: boolean } = {}): Promise<string> {
   if (process.stdin.isTTY) {
+    leftover = "";
     const first = await readHidden(prompt);
     if (opts.twice) {
       const again = await readHidden("Again: ");

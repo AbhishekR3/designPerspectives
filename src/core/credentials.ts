@@ -332,6 +332,26 @@ export class CredentialStore {
     return typeof s.value === "string" ? s.value : openText(key?.secret ?? null, aad(s.name, s.provider), s.value);
   }
 
+  /** Whether a sealed value opens with `key`, remembered per value and key (the boolean only: scrypt is slow, and a list
+   *  is asked for often). A new seal has a new tag and a new key a new hash, so a stale answer is never used. */
+  private readonly opens = new Map<string, boolean>();
+  private lockedWith(s: StoredCredential, key: Key | null): boolean {
+    if (typeof s.value === "string") return false;
+    const id = `${s.value.tag}|${s.value.salt}|${s.name}|${s.provider}|${key ? crypto.createHash("sha256").update(key.secret).digest("hex") : ""}`;
+    let ok = this.opens.get(id);
+    if (ok === undefined) {
+      ok = openText(key?.secret ?? null, aad(s.name, s.provider), s.value) !== null;
+      if (this.opens.size > 2000) this.opens.clear();
+      this.opens.set(id, ok);
+    }
+    return !ok;
+  }
+
+  /** True when a credential of that name is saved (no value is opened). */
+  has(name: string): boolean {
+    return this.read().some((s) => s.name === name);
+  }
+
   private info(s: StoredCredential, key: Key | null): CredentialInfo {
     return {
       name: s.name,
@@ -342,7 +362,7 @@ export class CredentialStore {
       updated: s.updated,
       lastUsed: s.lastUsed,
       lastTested: s.lastTested ?? null,
-      locked: typeof s.value !== "string" && openText(key?.secret ?? null, aad(s.name, s.provider), s.value) === null,
+      locked: this.lockedWith(s, key),
       legacy: isLegacy(s.provider),
     };
   }
@@ -406,7 +426,7 @@ export class CredentialStore {
     if (patch.provider !== undefined && patch.provider !== s.provider) {
       const provider = this.offeredProvider(patch.provider);
       if (provider !== s.provider) {
-        const plain = this.plainOf(s, this.currentKey().key);
+        const plain = this.plainOf(s, this.keys.current()); // a key that cannot be used throws its own KeyProblem
         if (plain === null) throw new ModelError(`"${name}" is locked (sealed with another key); rotate its value instead.`);
         s.provider = provider;
         s.value = sealText(this.keys.forSealing().secret, aad(s.name, provider), plain);

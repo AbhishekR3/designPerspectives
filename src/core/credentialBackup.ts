@@ -113,9 +113,17 @@ export function checkBackupPath(p: string): string {
  *  `to`, sealed with `passphrase`. Plain values left by an older dp are sealed first. A store with credentials
  *  needs a key (one is made if there is none yet, as a first save would); an empty store with no key yet is
  *  backed up without one. Refused on a read-only store. */
-export function writeBackup(store: CredentialStore, to: string, passphrase: string, bmoText: string | null): CredentialBackupAnswer {
+export function writeBackup(store: CredentialStore, to: string, passphrase: string, bmoText: string | null, checkBmo?: (text: string) => void): CredentialBackupAnswer {
   if (store.readOnly) throw new ModelError("This server is read-only: credentials cannot be backed up here.");
   checkPassphrase(passphrase);
+  if (bmoText !== null && checkBmo) {
+    try {
+      checkBmo(bmoText);
+    } catch (e) {
+      if (e instanceof ModelError) throw new ModelError(`The file .dp/bmo.json is not valid, so it cannot be backed up. Fix or remove it first. ${e.message}`);
+      throw e;
+    }
+  }
   const target = checkBackupPath(to);
   store.sealPlain();
   const credentials = store.snapshot();
@@ -140,7 +148,8 @@ export function readBackup(file: string, passphrase: string): BackupPayload {
   if (typeof passphrase !== "string" || !passphrase || passphrase.length > BACKUP_PASSPHRASE_MAX) throw new ModelError(BAD_BACKUP);
   let text: string;
   try {
-    const fd = fs.openSync(file, "r");
+    if (!fs.statSync(file).isFile()) throw new ModelError(`${file} is not a regular file.`);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
       const st = fs.fstatSync(fd);
       if (!st.isFile() || st.size > MAX_FILE) throw new ModelError(BAD_BACKUP);
@@ -280,11 +289,17 @@ function planWith(
  *  and writes the BMO settings through `writeBmo` when they are added or replaced. When this account has no
  *  key file yet and the backup's key came from a key file, that key is put in place and the values are kept
  *  as sealed; otherwise each value is opened with the backup's key in memory and sealed again under this
- *  store's key. Saved credentials not in the backup are left as they are. Refused on a read-only store. */
-export function restoreBackup(store: CredentialStore, payload: BackupPayload, opts: { confirm?: string[]; currentBmoText: string | null; writeBmo: (text: string) => void }): CredentialRestoreAnswer {
+ *  store's key. Saved credentials not in the backup are left as they are. `checkBmo` runs before any write and throws when the bundle's settings are not valid. Refused on a read-only store. */
+export function restoreBackup(
+  store: CredentialStore,
+  payload: BackupPayload,
+  opts: { confirm?: string[]; currentBmoText: string | null; checkBmo: (text: string) => void; writeBmo: (text: string) => void },
+): CredentialRestoreAnswer {
   if (store.readOnly) throw new ModelError("This server is read-only: credentials cannot be restored here.");
   const opened = openedEntries(payload);
   const plan = planWith(currentPlain(store), opened, payload, opts.currentBmoText);
+  const writesBmo = payload.bmo !== null && (plan.bmoSettings === "add" || plan.bmoSettings === "replace");
+  if (writesBmo) opts.checkBmo(payload.bmo!); // before anything is written, so a bad bundle changes nothing
   const needed = confirmationFor(plan);
   if (needed.length) {
     const given = [...(opts.confirm ?? [])].sort();
@@ -305,6 +320,6 @@ export function restoreBackup(store: CredentialStore, payload: BackupPayload, op
       .map(({ entry, plain }) => (keep ? entry : { ...entry, value: sealText(target.secret, credentialAad(entry.name, entry.provider), plain!) }));
     store.replaceEntries(entries);
   }
-  if (payload.bmo !== null && (plan.bmoSettings === "add" || plan.bmoSettings === "replace")) opts.writeBmo(payload.bmo);
+  if (writesBmo) opts.writeBmo(payload.bmo!);
   return { plan, keyInstalled };
 }

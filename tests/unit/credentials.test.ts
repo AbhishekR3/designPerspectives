@@ -1,5 +1,6 @@
 /** Integration credentials (SEC-06, SEC-07): write-only sealed values, sealing of an older plain file, the `credentials` permission, hub storage and `dp credentials`. */
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -454,5 +455,43 @@ describe("dp credentials", () => {
     expect(a.status).toBe(1);
     expect(a.stderr).toContain(keyFile);
     expect(JSON.parse(fs.readFileSync(file(dir), "utf-8")).credentials).toHaveLength(1);
+  });
+});
+
+describe("the locked check is remembered", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("list() twice opens each value once; a rotated value is checked again", () => {
+    const { keys } = freshKeys();
+    const store = new CredentialStore(tmpDir(), { keys });
+    for (const n of ["a", "b", "c"]) store.add({ name: n, provider: "anthropic", value: OLD + n });
+    const spy = vi.spyOn(crypto, "scryptSync");
+    store.list();
+    store.list();
+    expect(spy).toHaveBeenCalledTimes(3);
+    store.rotate("b", "sk-ant-api03-NEWVALUE0123456789abcdefghijk");
+    spy.mockClear();
+    expect(store.list().credentials.every((c) => !c.locked)).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("has() opens nothing", () => {
+    const { keys } = freshKeys();
+    const store = new CredentialStore(tmpDir(), { keys });
+    store.add({ name: "a", provider: "anthropic", value: OLD });
+    const spy = vi.spyOn(crypto, "scryptSync");
+    expect([store.has("a"), store.has("zz")]).toEqual([true, false]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a provider change with a key file dp refuses says why, not 'locked'", () => {
+    const { keys, dir, keyFile } = freshKeys();
+    const root = tmpDir();
+    const store = new CredentialStore(root, { keys });
+    store.add({ name: "a", provider: "anthropic", value: OLD });
+    fs.chmodSync(keyFile, 0o644);
+    const again = new CredentialStore(root, { keys: keySource({ env: null, dir }) });
+    expect(() => again.update("a", { provider: "openai" })).toThrow(keyFile);
+    expect(() => again.update("a", { provider: "openai" })).not.toThrow(/is locked/);
   });
 });

@@ -298,6 +298,27 @@ export function writeSettings(root: string, input: unknown): BmoSettings {
   return settings;
 }
 
+/** Throws a `ModelError` unless `text` is a valid settings file (used before a backup is written or restored). */
+export function checkSettingsText(text: string): void {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new ModelError("The BMO settings in this backup are not valid: the text is not JSON.");
+  }
+  const { settings, errors } = parseSettings(value);
+  if (!settings) throw new ModelError(`The BMO settings in this backup are not valid: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`);
+}
+
+/** Like `writeSettings`, but keeps the bytes of `text` as they are (a restored file compares "same" afterwards). */
+export function writeSettingsText(root: string, text: string): void {
+  checkSettingsText(text);
+  const file = settingsFile(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  atomicWrite(file, text, 0o600);
+  ensureGitignored(root);
+}
+
 // ------------------------------------------------------------------ what a run needs
 
 /** The credentials store as BMO uses it (a `CredentialStore`, or a stand-in in tests). */

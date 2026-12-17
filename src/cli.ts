@@ -27,7 +27,7 @@ import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import { writeImportHandoff } from "./assistant/importTasks.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
-import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, readSettingsText, ROLES, writeSettings, type BmoSettings } from "./assistant/settings.js";
+import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, readSettingsText, ROLES, writeSettings, checkSettingsText, writeSettingsText, type BmoSettings } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -332,7 +332,7 @@ export function program(): Command {
       try {
         const st = store(folder);
         const passphrase = await readSecret("Passphrase: ", { twice: true });
-        const a = writeBackup(st, o.to, passphrase, readSettingsText(st.root));
+        const a = writeBackup(st, o.to, passphrase, readSettingsText(st.root), checkSettingsText);
         console.log(`Wrote ${a.path}: ${a.credentials} credential${a.credentials === 1 ? "" : "s"}${a.bmoSettings ? " and the BMO settings" : ""}.`);
       } catch (e) {
         if (e instanceof Error && !(e instanceof ModelError)) {
@@ -371,7 +371,7 @@ export function program(): Command {
             process.exit(1);
           }
         }
-        const a = restoreBackup(st, payload, { confirm, currentBmoText: readSettingsText(st.root), writeBmo: (t) => void writeSettings(st.root, JSON.parse(t)) });
+        const a = restoreBackup(st, payload, { confirm, currentBmoText: readSettingsText(st.root), checkBmo: checkSettingsText, writeBmo: (t) => writeSettingsText(st.root, t) });
         console.log(`Restored: ${a.plan.add.length} added, ${a.plan.replace.length} replaced${a.keyInstalled ? "; the key file was put in place" : ""}.`);
       } catch (e) {
         if (e instanceof Error && !(e instanceof ModelError)) {

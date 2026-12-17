@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CredentialStore, fixedKey, KEY_FILE, keyDir, keySource } from "../../src/core/credentials.js";
 import { tmpDir } from "./helpers.js";
 
@@ -251,5 +251,26 @@ describe("a key file dp refuses", () => {
     expect(src.install(Buffer.alloc(32, 1).toString("base64"))).toBe(false);
     expect(src.current()?.secret).toBe(material);
     expect(fixedKey("x").install("anything")).toBe(false);
+  });
+});
+
+describe("createExclusive on a disk without hard links", () => {
+  it("falls back to O_EXCL: the file is made with mode 0600 and an existing file is still EEXIST", async () => {
+    const util = await import("../../src/core/util.js");
+    const dir = tmpDir();
+    const spy = vi.spyOn(fs, "linkSync").mockImplementation(() => {
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+    });
+    try {
+      const f = path.join(dir, "made");
+      util.createExclusive(f, "text\n");
+      expect(fs.readFileSync(f, "utf-8")).toBe("text\n");
+      expect(mode(f)).toBe(0o600);
+      expect(() => util.createExclusive(f, "other")).toThrow(expect.objectContaining({ code: "EEXIST" }));
+      expect(fs.readFileSync(f, "utf-8")).toBe("text\n");
+      expect(fs.readdirSync(dir)).toEqual(["made"]); // no temporary file left
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

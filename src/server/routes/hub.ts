@@ -7,7 +7,7 @@ import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, writeB
 import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
-import { readSettingsText, writeSettings } from "../../assistant/settings.js";
+import { checkSettingsText, readSettingsText, writeSettingsText } from "../../assistant/settings.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Fetch } from "../../core/util.js";
 import { catalogEntries, sharedUsage } from "../../core/catalog.js";
@@ -239,7 +239,7 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
     const b = await objBody(c);
     const to = text(b, "to");
     if (!path.isAbsolute(to)) throw new ModelError("Give the backup file as an absolute path.");
-    return c.json(writeBackup(store, to, text(b, "passphrase"), readSettingsText(store.root)) satisfies CredentialBackupAnswer);
+    return c.json(writeBackup(store, to, text(b, "passphrase"), readSettingsText(store.root), checkSettingsText) satisfies CredentialBackupAnswer);
   });
   app.post("/api/credentials/restore", async (c) => {
     needCredentials(hub, c, "credentials");
@@ -253,7 +253,8 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
         restoreBackup(store, payload, {
           confirm,
           currentBmoText: readSettingsText(store.root),
-          writeBmo: (t) => void writeSettings(store.root, JSON.parse(t)),
+          checkBmo: checkSettingsText,
+          writeBmo: (t) => writeSettingsText(store.root, t),
         }) satisfies CredentialRestoreAnswer,
       );
     } catch (e) {
@@ -264,7 +265,7 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
   app.post("/api/credentials/:name/test", async (c) => {
     needCredentials(hub, c, "credentials.check");
     const n = name(c.req.param("name"));
-    if (!store.list().credentials.some((x) => x.name === n)) throw new HttpError(404, `There is no credential "${n}".`);
+    if (!store.has(n)) throw new HttpError(404, `There is no credential "${n}".`);
     return c.json((await testCredential(store, n, { fetch: directFetchOf(fetchFn), root: store.root })) satisfies CredentialTestAnswer);
   });
   app.put("/api/credentials/:name", async (c) => {

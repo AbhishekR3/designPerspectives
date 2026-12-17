@@ -1,9 +1,9 @@
 /** Backup and restore of credentials (SEC-07): the key, the sealed values and .dp/bmo.json in one passphrase-protected file, written only outside projects, hubs and git folders. */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { canRun, readSettings, readSettingsText, writeSettings } from "../../src/assistant/settings.js";
+import { canRun, checkSettingsText, readSettings, readSettingsText, writeSettings, writeSettingsText } from "../../src/assistant/settings.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, RestoreNeedsConfirm, writeBackup, type BackupPayload } from "../../src/core/credentialBackup.js";
 import { CredentialStore, fixedKey, KEY_FILE, keySource, type KeySource } from "../../src/core/credentials.js";
 import { ModelError } from "../../src/core/modelEdits.js";
@@ -36,7 +36,7 @@ function source(keys?: KeySource): Machine {
 const outFile = () => path.join(tmpDir(), "backups", "creds.dpbackup");
 const backup = (m: Machine, to = outFile(), pass = PASS) => (writeBackup(m.store, to, pass, readSettingsText(m.root)), to);
 const restore = (m: Machine, payload: BackupPayload, confirm?: string[]) =>
-  restoreBackup(m.store, payload, { confirm, currentBmoText: readSettingsText(m.root), writeBmo: (t) => void writeSettings(m.root, JSON.parse(t)) });
+  restoreBackup(m.store, payload, { confirm, currentBmoText: readSettingsText(m.root), checkBmo: checkSettingsText, writeBmo: (t) => writeSettingsText(m.root, t) });
 
 /** Every file under `dirs` with its content and mode, to see that nothing changed. */
 function snapshot(...dirs: string[]): Record<string, string> {
@@ -212,6 +212,69 @@ describe("a failed restore writes nothing", () => {
   });
 });
 
+describe("BMO settings in a backup are checked before anything is written", () => {
+  /** A backup whose bmo.json text is not valid (made without the check, as an older dp or a hand edit could). */
+  function badBundle() {
+    const m = source();
+    fs.writeFileSync(path.join(m.root, ".dp", "bmo.json"), JSON.stringify({ enabled: true, provider: "nope" }));
+    const to = outFile();
+    writeBackup(m.store, to, PASS, readSettingsText(m.root));
+    return to;
+  }
+
+  it("restore stops before writing the credentials or the key", () => {
+    const to = badBundle();
+    const b = machine();
+    const before = snapshot(b.root, b.keyDir);
+    expect(() => restore(b, readBackup(to, PASS))).toThrow(/BMO settings in this backup are not valid/);
+    expect(snapshot(b.root, b.keyDir)).toEqual(before);
+  });
+
+  it("the route answers 422, not 500, and changes nothing", async () => {
+    const to = badBundle();
+    const dir = demoDir();
+    const keyDir = path.join(tmpDir(), "dp");
+    const c = client(dir, { keys: keySource({ env: null, dir: keyDir }) });
+    const before = snapshot(dir, keyDir);
+    const r = await c.post("/api/credentials/restore", { from: to, passphrase: PASS });
+    expect(r.status).toBe(422);
+    expect(snapshot(dir, keyDir)).toEqual(before);
+  });
+
+  it("restoring twice reports the settings as the same the second time (the bytes are kept)", () => {
+    const a = source();
+    const to = backup(a);
+    const b = machine();
+    const payload = readBackup(to, PASS);
+    restore(b, payload);
+    expect(readSettingsText(b.root)).toBe(payload.bmo);
+    expect(restorePlan(b.store, payload, readSettingsText(b.root)).bmoSettings).toBe("same");
+  });
+
+  it("a backup of an invalid .dp/bmo.json is refused, naming the file, and writes nothing", async () => {
+    const m = source();
+    fs.writeFileSync(path.join(m.root, ".dp", "bmo.json"), "{ not json");
+    const to = outFile();
+    expect(() => writeBackup(m.store, to, PASS, readSettingsText(m.root), checkSettingsText)).toThrow(/\.dp\/bmo\.json/);
+    expect(fs.existsSync(to)).toBe(false);
+    const dir = demoDir();
+    fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".dp", "bmo.json"), "{ not json");
+    const c = client(dir, { keys: machine().keys });
+    expect((await c.post("/api/credentials/backup", { to: outFile(), passphrase: PASS })).status).toBe(422);
+  });
+
+  it("a FIFO as the backup file is refused at once", () => {
+    const p = path.join(tmpDir(), "pipe");
+    try {
+      execFileSync("mkfifo", [p]);
+    } catch {
+      return; // no mkfifo here
+    }
+    expect(() => readBackup(p, PASS)).toThrow(/not a regular file/);
+  });
+});
+
 describe("where a backup may be written", () => {
   const git = (cwd: string) => expect(spawnSync("git", ["init", "-q"], { cwd }).status).toBe(0);
 
@@ -363,7 +426,7 @@ describe("replacing needs a confirmation", () => {
     const to = backup(source());
     const b = machine();
     const ro = new CredentialStore(b.root, { keys: b.keys, readOnly: true });
-    expect(() => restoreBackup(ro, readBackup(to, PASS), { currentBmoText: null, writeBmo: () => undefined })).toThrow(/read-only/);
+    expect(() => restoreBackup(ro, readBackup(to, PASS), { currentBmoText: null, checkBmo: () => undefined, writeBmo: () => undefined })).toThrow(/read-only/);
   });
 });
 
