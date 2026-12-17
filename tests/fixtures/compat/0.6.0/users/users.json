@@ -1,0 +1,30 @@
+{
+  "users": [
+    {
+      "name": "architect",
+      "role": "architect",
+      "password": "scrypt$32768$8$1$8F5PIBJoC4I6u-pEhWUQuQ$0j7zve9fD-DRCbuUup0Bl7wAnNhwrFpPjGCmXo4_9rg"
+    },
+    {
+      "name": "engineer",
+      "role": "engineer",
+      "password": "scrypt$32768$8$1$S1dovhTxJNLuD1-AZTNVAQ$yn520Gg2qd9u6R9La6nJOoSmCxDoyyGOLEfs9D_2Ia8"
+    },
+    {
+      "name": "viewer",
+      "role": "viewer",
+      "password": "scrypt$32768$8$1$nAuf5LzlgLhmpc82EIT1Xw$9-rNsyUybjOOlCTHaGf1YXHcPCR1igT1WvaBqv7HNZQ",
+      "projects": {
+        "onboarding": "none"
+      }
+    },
+    {
+      "name": "sam",
+      "role": "engineer",
+      "password": "scrypt$32768$8$1$AWOwNWs_YGog5zAZtpZ_vQ$h39OAxthcAPEdmXEhRzlJyDnqIV8II1JQZ-nTzfSYjM",
+      "projects": {
+        "payments": "viewer"
+      }
+    }
+  ]
+}
