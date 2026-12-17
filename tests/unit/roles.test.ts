@@ -180,7 +180,9 @@ describe("the accept step", () => {
       expect(used.roles).toEqual([]);
       expect(used.problem).toMatch(/not valid/);
       expect(used.problem).toContain("dp roles accept");
-      expect((await arch.get("/api/state")).status).toBe(403); // nobody can open the project
+      const refused = await arch.get("/api/state");
+      expect(refused.status).toBe(403); // nobody can open the project
+      expect(refused.text).toContain("dp roles accept"); // and the refusal says why and how it is repaired
       // With no roles.json the accept restores the presets.
       const p = pendingRoles(dir)!;
       expect(p.roles).toEqual(presetRoles());

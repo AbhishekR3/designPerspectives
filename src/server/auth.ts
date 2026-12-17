@@ -35,7 +35,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
 import { isHidden } from "../core/codeFiles.js";
-import { rolesFor } from "../core/roles.js";
+import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj, realLoose } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
 import {
@@ -68,6 +68,9 @@ export const USERS_UNAVAILABLE = "Sign-in is not available: the users file on th
 export const SIGN_IN = "Sign in to continue.";
 export const READ_ONLY_SERVER = "This server is read-only: you can look at everything and ask BMO, but not change anything.";
 export const NO_ACCESS_HERE = "You have no access to this project. Ask someone who manages it for access.";
+/** A broken accepted copy of the role definitions grants nobody anything (fail closed); the repair is on the server. */
+export const ROLES_BROKEN =
+  "Nobody has access to this project: its accepted role definitions (.dp/roles-accepted.json) cannot be read. Someone with access to the server repairs them with `dp roles accept` (see the server log).";
 export const READ_ONLY_VERSION = "This version of the model is read-only.";
 
 /** Routes that answer without a session. */
@@ -494,7 +497,7 @@ export class Auth {
       const w = c.get("dpWho");
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
-        if (!role) return c.json({ detail: NO_ACCESS_HERE }, 403);
+        if (!role) return c.json({ detail: usedRoles(root).problem ? ROLES_BROKEN : NO_ACCESS_HERE }, 403);
         c.set("dpWho", { ...w, role: role.id, roleName: role.name, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
