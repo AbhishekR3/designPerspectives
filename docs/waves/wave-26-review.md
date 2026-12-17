@@ -5,7 +5,7 @@
 | Wave | 26: Permissions and project roles (26a the engine, 26b the People and permissions page) |
 | Release | 0.7.0 (with Waves 24 and 21a) |
 | Branch | 26a: `feat/w26-permissions`, from `main` (merged as GitHub PR #14, `62c683a`). 26b: `feat/w26b-people-page`, from `main` at `62c683a` |
-| Merge | 26a: `62c683a` (PR #14). 26b: pending (owner's go) |
+| Merge | 26a: `62c683a` (PR #14), 2026-12-17. 26b: `3cb70b7` (PR #15), 2026-12-17 |
 | Size | Planned L (26a M–L, 26b M). 26b as built: 27 files, about 3,500 lines added and 180 removed (code, tests, the rebuilt `static/`); M |
 
 ## What was built
