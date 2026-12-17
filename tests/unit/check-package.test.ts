@@ -18,6 +18,7 @@ describe("checkPackageFiles", () => {
     ["demo/.dp/bmo.json", ".dp/"],
     ["docs/x.pdf", "PDF"],
     ["dist/foo.pdf", "PDF"],
+    ["dist/cli.js.map", "sourcemaps"],
     ["src/cli.ts", "outside"],
     ["tests/x.ts", "outside"],
     ["demo/.env", "env file"],

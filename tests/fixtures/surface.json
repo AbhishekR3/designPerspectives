@@ -1345,5 +1345,6 @@
       "path": "/api/workspace",
       "permission": "edit"
     }
-  ]
+  ],
+  "traceAttributes": ["dp.element"]
 }

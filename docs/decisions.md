@@ -164,6 +164,8 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: it is the simplest way to get a usable tool without installers or accounts.
 - Non-Technical Notes:
   - dp runs from a terminal; there is no installable desktop app. dp supports macOS and Linux only; Windows is not supported.
+- Technical Notes:
+  - The npm package holds `dist/` without sourcemaps (`src/tsconfig.json`): the maps point at `src/`, which the package does not ship, so they could not show the TypeScript source and only added about 100 files. A stack trace points at the compiled JavaScript, which `tsc` leaves readable. The package check (`scripts/check-package.ts`) refuses `.map` files.
 
 ## Model file format
 
@@ -892,6 +894,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: the model shows every possible path, a trace shows what one real request did; files keep dp local and offline, and matching by code path reuses the code mapping.
 - Technical Notes:
   - `core/traces.ts`; `dp serve --traces <folder>` (default `<project>/traces`); files are re-read when they change; the newest 2,000 traces from the last 20 MB of each file are kept. `GET /api/traces` and `GET /api/traces/:id` change nothing.
+  - `dp.element` is dp's own attribute: a person sets it in their own services' tracing to name an element by its ID. It is part of the public surface (`traceAttributes` in `tests/fixtures/surface.json`) and kept stable like a `dp.*` model key, because renaming it would silently stop matching spans that people already emit. The standard OpenTelemetry attributes dp reads (`service.name`, `peer.service`, `code.filepath`) are not dp's to promise.
   - A span matches an element by its `dp.element` attribute, then by its code file against code paths (the element that lists the file first), then by its parent span's element in the same service, then by `service.name` against `dp.otel.service`, the id or the name.
 - Non-Technical Notes:
   - A trace is as fresh as its file: nothing is collected live. Matching by file assumes a component's first code path is its main file. The demo has a sample trace.

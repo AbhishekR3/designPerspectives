@@ -1,4 +1,4 @@
-// The server and CLI. `npm run build` compiles this folder into dist/.
+// The server and CLI. `npm run build` compiles this folder into dist/. No sourcemaps: they would point at src/, which the package does not ship.
 {
   "extends": "../config/tsconfig.base.json",
   "compilerOptions": {
@@ -6,7 +6,7 @@
     "outDir": "../dist",
     "rootDir": ".",
     "declaration": false,
-    "sourceMap": true
+    "sourceMap": false
   },
   "include": ["."]
 }

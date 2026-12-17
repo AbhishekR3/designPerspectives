@@ -227,6 +227,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-006 to STK-01 (commit 3038bbe).                                                |
 | 2026-12-14 | Kept and rewritten: sign-in is optional (SEC-04); the desktop-app idea was dropped from the entry. |
 | 2026-12-15 | Changed: dp supports macOS and Linux only; Windows is not supported (a planned feature).           |
+| 2026-12-16 | Added: the npm package ships no sourcemaps (OQ-STK-2, Wave 28a). |
 
 ## STK-02 - All-TypeScript stack
 
@@ -894,6 +895,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-15    | Decided as DEC-046: Trace files are read from a folder and laid over the model.                                                                                                                                                                                                                               |
 | 2026-11-16    | Amended by RUN-05 (DEC-074): dp no longer adds a `traceparent` header.                                                                                                                                                                                                                                        |
 | by 2026-11-20 | The trace viewer is part of System Testing's screens and goes behind the same switch as the mode (PRO-20 (DEC-104), planned_features.md A8); the code and tests stay.                                                                                                                                         |
+| 2026-12-16 | Added: the span attribute `dp.element` is part of the public surface and kept stable (OQ-STK-1, Wave 28a). |
 | 2026-11-21    | Renumbered from DEC-046 to RUN-03 (commit 3038bbe).                                                                                                                                                                                                                                                           |
 | 2026-12-14    | Kept: the switch is not yet in the text (pending); the `traceparent` history line dropped.                                                                                                                                                                                                                    |
 | 2026-12-15    | Out of scope: moved to local/decisions.md; the code is kept until a later keep-or-delete choice and the trace picker leaves the Test screens.                                                                                                                                                                 |

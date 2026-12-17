@@ -23,6 +23,7 @@ function forbidden(p: string): string | undefined {
   const folder = parts.slice(0, -1).find((s) => FORBIDDEN_FOLDERS.includes(s));
   if (folder) return `${p}: private or generated folder "${folder}/" must not ship`;
   if (name.toLowerCase().endsWith(".pdf")) return `${p}: PDF files must not ship`;
+  if (name.toLowerCase().endsWith(".map")) return `${p}: sourcemaps must not ship (they point at src/, which is not in the package)`;
   if (FORBIDDEN_NAMES.includes(name)) return `${p}: "${name}" must not ship`;
   if ((name === ".env" || name.endsWith(".env") || name.startsWith(".env.")) && !name.includes(".example.")) return `${p}: env file must not ship`;
   return undefined;

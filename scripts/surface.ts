@@ -23,6 +23,8 @@
  * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
+ * - `traceAttributes`: the span attributes of dp's own that a person writes into their services' traces
+ *   (TRACE_ELEMENT_ATTRIBUTE in src/core/traces.ts); the standard OpenTelemetry attributes dp reads are not dp's to promise.
  *
  * Objects are written with sorted keys and lists sorted (command arguments keep their order), then laid out by
  * Prettier, so the same code always gives the same bytes.
@@ -36,6 +38,7 @@ import type { Command } from "commander";
 import * as prettier from "prettier";
 import { CHECK_EXIT, program } from "../src/cli.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
+import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
 import { initProject } from "../src/core/project.js";
 import { ROLES } from "../src/core/users.js";
 import { stableJson } from "../src/core/util.js";
@@ -90,6 +93,7 @@ export interface Surface {
   exitCodes: Record<string, Record<string, number>>;
   importSchemaVersion: number;
   dpPropertyKeys: string[];
+  traceAttributes: string[];
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -204,6 +208,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     exitCodes: { check: { ...CHECK_EXIT } },
     importSchemaVersion: IMPORT_SCHEMA_VERSION,
     dpPropertyKeys: [...DP_PROPERTY_KEYS].sort(byText),
+    traceAttributes: [TRACE_ELEMENT_ATTRIBUTE],
   };
 }
 
@@ -253,8 +258,9 @@ export function surfaceLines(s: Surface): string[] {
   }
   for (const [cmd, codes] of Object.entries(s.exitCodes ?? {})) for (const [name, code] of Object.entries(codes)) lines.push(`exit code dp ${cmd}: ${name} = ${code}`);
   for (const k of s.dpPropertyKeys ?? []) lines.push(`dp property ${k}`);
+  for (const k of s.traceAttributes ?? []) lines.push(`trace attribute ${k}`);
   // Anything else at the top level (roleFiles, importSchemaVersion, a key a later wave adds) as one line per key.
-  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "exitCodes", "dpPropertyKeys"]);
+  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "exitCodes", "dpPropertyKeys", "traceAttributes"]);
   for (const [k, v] of Object.entries(s)) if (!listed.has(k)) lines.push(`${k} = ${show(v)}`);
   return lines;
 }

@@ -111,13 +111,14 @@ Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.t
 
 ### Questions
 
-- **Q1 (OQ-STK-1):** `dp.element` is an OpenTelemetry span attribute that System Testing reads from trace files (`src/core/traces.ts`), not a model property. Should it be in the stable surface? The snapshot does not list it, because it is not in `DP_PROPERTY_KEYS`. Recommendation: no, keep it out of the surface for 1.0.0; basic trace files are read as they are.
-- **Q2 (OQ-STK-2):** `dist/` ships 104 `.js.map` sourcemaps in the local build. Keep them in the package (they help a stack trace point at the source) or drop them (smaller package)? The package check allows them today.
+- **Q1 (OQ-STK-1):** `dp.element` is an OpenTelemetry span attribute that System Testing reads from trace files (`src/core/traces.ts`), not a model property. Should it be in the stable surface? Options: keep it out (trace files are read as they are; dp stays free to rename it) or put it in (people write it into their own services' tracing, so a rename silently breaks them). **Answer (the owner asked the agent to decide, 2026-12-16):** in. It is dp's own contract with a person's code, as stable as a `dp.*` key; it costs one line in the snapshot. Built: `TRACE_ELEMENT_ATTRIBUTE` in `src/core/traces.ts`, `traceAttributes` in the snapshot; RUN-03.
+- **Q2 (OQ-STK-2):** `dist/` ships 104 `.js.map` sourcemaps in the local build. Keep them in the package (they help a stack trace point at the source) or drop them (smaller package)? **Answer (the owner asked the agent to decide, 2026-12-16):** drop them. The maps point at `src/*.ts`, which the package does not ship, so they could never show the source. Built: `sourceMap: false` in `src/tsconfig.json`, and the package check refuses `.map` files; the package went from 305 files (5.9 MB unpacked) to 184 (4.2 MB); STK-01.
 
 ### Notes for the release entry
 
 - Added: dp checks that the npm package holds only what it should.
 - Fixed: lens section names dp does not know, such as `work` from 0.6.0, are kept in `designperspectives.json` instead of being dropped on the next save.
+- Changed: the npm package no longer ships sourcemaps (they pointed at TypeScript files the package does not hold); it is about 120 files and 1.7 MB smaller.
 
 ## Determinism
 

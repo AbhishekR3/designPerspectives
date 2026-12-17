@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { DP_PROPERTY_KEYS } from "../../src/core/modelEdits.js";
+import { TRACE_ELEMENT_ATTRIBUTE } from "../../src/core/traces.js";
 import { buildSurface, diffSurface, SURFACE_FILE, surfaceReport, surfaceText, type Surface } from "../../scripts/surface.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** "dp." strings in src/ that are not model properties. */
+/** "dp." strings in src/ that are not model properties (trace attributes are checked against their own list). */
 const NOT_PROPERTIES: Record<string, string> = {
-  "dp.element": "an OpenTelemetry span attribute read from trace files (core/traces.ts), not a model property",
   "dp.work": "the property of linked work, removed in C-9: only cleared when an element is copied, never written",
 };
 
@@ -35,7 +35,7 @@ function dpLiterals(file: string): string[] {
   return found;
 }
 
-const known = (literal: string) => DP_PROPERTY_KEYS.some((k) => (k.endsWith(".*") ? literal.startsWith(k.slice(0, -1)) : literal === k));
+const known = (literal: string) => literal === TRACE_ELEMENT_ATTRIBUTE || DP_PROPERTY_KEYS.some((k) => (k.endsWith(".*") ? literal.startsWith(k.slice(0, -1)) : literal === k));
 
 describe("the public surface", () => {
   it("matches tests/fixtures/surface.json", async () => {
