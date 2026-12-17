@@ -1,0 +1,166 @@
+/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit and scan within time budgets. */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { checkProject } from "../../src/core/cliReports.js";
+import { checkRules } from "../../src/core/checklistRules.js";
+import { DiskCode } from "../../src/core/codeFiles.js";
+import { diagram, diagramList } from "../../src/core/diagrams.js";
+import { createElement } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
+import { defaultIntake } from "../../src/import/intake.js";
+import { scanRepo } from "../../src/import/scan.js";
+import { CHECKLIST_RULES } from "../../src/shared/types.js";
+import { client } from "./helpers.js";
+import { CODE_SIZE, hashFolder, largeCodeTree, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
+
+/**
+ * Time budgets in milliseconds: three times the time measured on the first run on the reference machine, so a slow
+ * machine does not fail and a real slowdown does. Each was measured on arm64, Apple M6 (`uname -m`,
+ * `sysctl -n machdep.cpu.brand_string`), 2026-12-16; budget = 3x. An operation that took under 80 ms gets a 250 ms
+ * floor, because timer and disk noise is larger than 3x of a few milliseconds. Each measurement was run three times
+ * (the three runs differed by under 5 percent). Re-measure when the reference machine changes, never to hide a slowdown.
+ */
+const BUDGET = {
+  open: 250, // measured 6 ms; 3x is 18 ms, raised to the 250 ms floor
+  diagrams: 26_000, // measured 8,660 ms (116 diagrams, about 75 ms each)
+  check: 250, // measured 2 ms; floor
+  checklist: 250, // measured 5 ms; floor
+  edit: 320, // measured 105 ms
+  editRoute: 310, // measured 101 ms
+  undo: 250, // measured 9 ms; floor
+  save: 250, // measured 8 ms; floor
+  largeOpen: 250, // measured 21 ms (model L); floor
+  largeCheck: 250, // measured 5 ms (model L); floor
+  scan: 1_600, // measured 523 ms (5,000 files)
+};
+const TIMEOUT = 120_000;
+/** Model L (5,000 elements, 20,000 lines) takes about a second to generate and open; set DP_SCALE_L=0 to skip it. */
+const RUN_L = process.env.DP_SCALE_L !== "0";
+
+const made: string[] = [];
+const tmp = (): string => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "dp-scale-"));
+  made.push(d);
+  return d;
+};
+afterAll(() => {
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
+async function timed<T>(label: string, budget: number, fn: () => T | Promise<T>): Promise<T> {
+  const t0 = performance.now();
+  const out = await fn();
+  const ms = performance.now() - t0;
+  console.info(`SCALE ${label}: ${Math.round(ms)} ms (budget ${budget} ms)`);
+  expect(ms, `${label} took ${Math.round(ms)} ms, budget ${budget} ms`).toBeLessThan(budget);
+  return out;
+}
+
+describe("generators", () => {
+  it("give the same bytes for the same arguments", () => {
+    const small = { people: 2, systems: 2, containersPerSystem: 3, componentsPerContainer: 4, relationships: 40 };
+    const [a, b, c] = [tmp(), tmp(), tmp()];
+    writeLargeProject(a, small);
+    writeLargeProject(b, small);
+    writeLargeProject(c, { ...small, relationships: 41 });
+    expect(hashFolder(a)).toBe(hashFolder(b));
+    expect(hashFolder(a)).not.toBe(hashFolder(c));
+    const [x, y] = [tmp(), tmp()];
+    largeCodeTree(x, { folders: 12, files: 90 });
+    largeCodeTree(y, { folders: 12, files: 90 });
+    expect(hashFolder(x)).toBe(hashFolder(y));
+  });
+
+  it("make the sizes that were asked for", () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    const p = new Project(root);
+    expect(p.loadErrors).toEqual([]);
+    const systems = p.workspace.model.softwareSystems;
+    const containers = systems.flatMap((s) => s.containers ?? []);
+    const components = containers.flatMap((c) => c.components ?? []);
+    const rels = [...p.workspace.model.people, ...systems, ...containers, ...components].reduce((n, e) => n + e.relationships.length, 0);
+    expect([systems.length, containers.length, components.length]).toEqual([5, 100, 1000]);
+    expect(rels).toBeGreaterThanOrEqual(5000);
+    expect(rels).toBeLessThan(5100);
+  });
+});
+
+describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", () => {
+  let root: string;
+  let project: Project;
+  beforeAll(() => {
+    root = tmp();
+    writeLargeProject(root, SIZE_M);
+  });
+
+  it("opens", { timeout: TIMEOUT }, async () => {
+    project = await timed("M open", BUDGET.open, () => new Project(root));
+    expect(project.loadErrors).toEqual([]);
+  });
+
+  it("computes every diagram", { timeout: TIMEOUT }, async () => {
+    const keys = diagramList(project.workspace).map((d) => d.key);
+    expect(keys.length).toBeGreaterThanOrEqual(1 + 5 * 2 + 100);
+    let drawn = 0;
+    await timed("M diagrams", BUDGET.diagrams, () => {
+      for (const k of keys) if (diagram(project.workspace, k, project.sidecar)) drawn++;
+    });
+    expect(drawn).toBe(keys.length);
+  });
+
+  it("runs dp check", { timeout: TIMEOUT }, async () => {
+    const r = await timed("M check", BUDGET.check, () => checkProject(project));
+    expect(r.errors).toEqual([]);
+  });
+
+  it("runs the checklist model rules", { timeout: TIMEOUT }, async () => {
+    const rules = CHECKLIST_RULES.filter((r) => !/^import/i.test(r));
+    const out = await timed("M checklist", BUDGET.checklist, () =>
+      checkRules(rules, { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, root, modelDir: project.dir, draftIds: [] }),
+    );
+    expect(Object.keys(out).length).toBe(rules.length);
+  });
+
+  it("makes an edit, undoes it and saves", { timeout: TIMEOUT }, async () => {
+    const before = fs.readFileSync(project.wsPath, "utf-8");
+    const id = await timed("M edit", BUDGET.edit, () => project.edit((ws) => createElement(ws, { kind: "component", parentId: "s01-c01", name: "Added by the scale test" })));
+    expect(fs.readFileSync(project.wsPath, "utf-8")).toContain(id);
+    await timed("M undo", BUDGET.undo, () => project.undo());
+    // Views are synced by the edit, so the file may differ from the original in views only; the element is gone.
+    expect(fs.readFileSync(project.wsPath, "utf-8")).not.toContain(id);
+    expect(before.length).toBeGreaterThan(0);
+    await timed("M save", BUDGET.save, () => project.write(project.workspace, project.sidecar));
+  });
+
+  it("makes an edit through the HTTP route", { timeout: TIMEOUT }, async () => {
+    const c = client(root);
+    const res = await timed("M edit via route", BUDGET.editRoute, () => c.post("/api/elements", { kind: "component", parentId: "s01-c02", name: "Added by the route" }));
+    expect(res.status).toBe(200);
+    expect((await c.post("/api/undo")).status).toBe(200);
+  });
+});
+
+describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
+  it("generates, opens and checks", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const p = await timed("L open", BUDGET.largeOpen, () => new Project(root));
+    expect(p.loadErrors).toEqual([]);
+    const r = await timed("L check", BUDGET.largeCheck, () => checkProject(p));
+    expect(r.errors).toEqual([]);
+  });
+});
+
+describe("code tree: 200 folders, 5,000 files in three languages", () => {
+  it("is scanned", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    const files = largeCodeTree(root, CODE_SIZE);
+    expect(files.length).toBe(5000);
+    const ev = await timed("scan", BUDGET.scan, () => scanRepo(new DiskCode(root), defaultIntake()));
+    expect(ev.facts.length).toBeGreaterThan(0);
+  });
+});
