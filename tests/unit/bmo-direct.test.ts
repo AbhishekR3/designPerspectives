@@ -502,7 +502,22 @@ describe("providerSchema", () => {
     expect(ollama).not.toHaveProperty("$schema");
     expect(ollama).not.toHaveProperty("$id");
     expect(tags(ollama)).toEqual(tags(IMPORT_SCHEMA as S));
-    expect({ ...ollama, $schema: IMPORT_SCHEMA.$schema, $id: IMPORT_SCHEMA.$id }).toEqual(IMPORT_SCHEMA);
+    // Everything else is kept, except what Ollama's grammar cannot take (found against Ollama 0.40.23): `items: false`
+    // after a tuple, and a list bound above 1,000 items. validate still checks both.
+    const allowed = (n: unknown): unknown => {
+      if (Array.isArray(n)) return n.map(allowed);
+      if (typeof n !== "object" || n === null) return n;
+      return Object.fromEntries(
+        Object.entries(n)
+          .filter(([k, v]) => !(k === "items" && v === false) && !(k === "maxItems" && typeof v === "number" && v > 1000))
+          .map(([k, v]) => [k, allowed(v)]),
+      );
+    };
+    expect({ ...ollama, $schema: IMPORT_SCHEMA.$schema, $id: IMPORT_SCHEMA.$id }).toEqual(allowed(IMPORT_SCHEMA));
+    const text = JSON.stringify(ollama);
+    expect(text).not.toContain('"items":false');
+    expect([...text.matchAll(/"maxItems":(\d+)/g)].every((m) => Number(m[1]) <= 1000)).toBe(true);
+    expect(text).toContain('"prefixItems"'); // the tuple itself stays
   });
 
   it("leaves text that is not JSON alone and keeps unknown keys for validate to refuse", () => {

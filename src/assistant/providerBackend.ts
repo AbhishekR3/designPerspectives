@@ -92,9 +92,13 @@ const DROP: Record<Provider, Set<string>> = {
   // OpenAI strict mode (developers.openai.com structured outputs, "Supported schemas", 2026-11-16): strings
   // keep pattern and format, numbers their bounds, arrays minItems and maxItems; nothing else.
   openai: new Set(["$schema", "$id", "title", "minLength", "maxLength", "uniqueItems", "prefixItems", "propertyNames", "minProperties", "maxProperties", "patternProperties"]),
-  // Ollama takes a JSON Schema as `format`; only the document's own metadata is left out.
+  // Ollama takes a JSON Schema as `format`; only the document's own metadata is left out (and see OLLAMA_MAX_ITEMS).
   ollama: new Set(["$schema", "$id"]),
 };
+
+/** Ollama writes a list's bounds out in its grammar: above about 1,000 items it fails ("failed to parse grammar",
+ *  Ollama 0.40.23, 2026-12-17; 1,000 works, 2,000 fails), so a larger `maxItems` is left out (validate still checks it). */
+const OLLAMA_MAX_ITEMS = 1000;
 
 const isMapNode = (s: S): boolean => isObj(s.additionalProperties);
 
@@ -120,11 +124,15 @@ function adapt(provider: Provider, node: unknown): unknown {
   const out: S = {};
   for (const [k, v] of Object.entries(node)) {
     if (DROP[provider].has(k)) continue;
+    if (provider === "ollama" && k === "maxItems" && typeof v === "number" && v > OLLAMA_MAX_ITEMS) continue;
     if (k === "properties" && isObj(v)) out.properties = Object.fromEntries(Object.entries(v).map(([p, s]) => [p, adapt(provider, s)]));
     else if (k === "$defs" && isObj(v)) out.$defs = Object.fromEntries(Object.entries(v).map(([p, s]) => [p, adapt(provider, s)]));
     else if ((k === "oneOf" || k === "anyOf" || k === "allOf") && Array.isArray(v)) out[strict && k === "oneOf" ? "anyOf" : k] = v.map((s) => adapt(provider, s));
     else if (k === "items") {
-      if (v === false && strict) continue; // the tuple form: replaced below
+      // The tuple form: replaced below for the strict providers. Ollama's schema converter refuses `items: false`
+      // ("false schema is not supported", Ollama 0.13 with gemma3:1b, 2026-12-17) and keeps prefixItems with
+      // minItems/maxItems, which say the same; validate still checks the length.
+      if (v === false) continue;
       out.items = adapt(provider, v);
     } else if (k === "const" && provider === "openai") out.enum = [v];
     else out[k] = v;
