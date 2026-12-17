@@ -1,7 +1,7 @@
 // API contract shared by the server (src/) and the browser UI (ui/). Pure types and constants only:
 // no Node or DOM imports, so both sides can import it.
 
-import type { Permission } from "./permissions.js";
+import type { HubPermission, Permission, PermissionInfo, RoleDef, RoleDiff } from "./permissions.js";
 
 export * from "./permissions.js";
 
@@ -366,6 +366,89 @@ export type Role = string;
 export interface SessionUser {
   name: string;
   role: Role;
+  /** The role's name in the project the request is about (the state response; absent in /api/me and the sign-in answer). */
+  roleName?: string;
+}
+
+// ------------------------------------------------------------------ people and roles (Wave 26, SEC-04, SEC-05)
+
+/** One project column of GET /api/people: a project the caller may manage (a hub.admin holder sees every project). */
+export interface PeopleProject {
+  /** The hub project ID; null in a single project. */
+  id: string | null;
+  name: string;
+  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. */
+  roles: { id: string; name: string }[];
+  /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
+  canManage: boolean;
+}
+
+/** A person's role in one project column. */
+export interface PersonAccess {
+  project: string | null;
+  /** The role id the person acts with there ("none": no access). */
+  role: string;
+  /** The role's name there; null: no access ("none", or a role the project does not define: the page marks it). */
+  roleName: string | null;
+  /** True when the users file gives this project its own role for the person (not their role everywhere). */
+  own: boolean;
+}
+
+/** One person as GET /api/people shows them. Never a password or a hash. */
+export interface Person {
+  name: string;
+  /** Their role everywhere (the default in every hub project); shown to hub.admin holders only (else null). */
+  role: string | null;
+  /** The hub permissions they hold; shown to hub.admin holders only (else null). */
+  hub: HubPermission[] | null;
+  /** One entry per column of `PeopleList.projects`, in that order. */
+  access: PersonAccess[];
+}
+
+/** GET /api/people. */
+export interface PeopleList {
+  /** False: sign-in is off (no users file): there are no accounts; `people` and `projects` are empty. */
+  signIn: boolean;
+  /** The caller holds `hub.admin`: may add and remove accounts, reset passwords, change hub permissions and roles everywhere. */
+  hubAdmin: boolean;
+  projects: PeopleProject[];
+  people: Person[];
+}
+
+/** POST /api/people and POST /api/people/:name/password: the generated one-time password, shown once (sent with
+ *  Cache-Control: no-store, never logged, stored only as its hash). */
+export interface OneTimePasswordAnswer {
+  person: Person;
+  password: string;
+}
+
+/** GET /api/roles: what the project uses and the permissions in plain-word groups (no secrets). */
+export interface RolesInfo {
+  roles: RoleDef[];
+  /** "accepted": `.dp/roles-accepted.json`; "presets": there is no accepted copy. */
+  source: "accepted" | "presets";
+  /** The accepted copy cannot be used (nobody holds a role here until the roles are accepted again), or null. */
+  problem: string | null;
+  presets: RoleDef[];
+  groups: { group: string; permissions: PermissionInfo[] }[];
+  /** The caller holds `people.manage` here. */
+  canManage: boolean;
+  /** Whether a change waits to be accepted (null: the caller does not hold `people.manage`). */
+  pending: boolean | null;
+}
+
+/** GET /api/roles/pending (`people.manage`). */
+export interface RolesPending {
+  /** Null: nothing to accept. `problem`: architecture/roles.json is not valid (it grants nothing either way). `hash`
+   *  names what would be accepted: POST /api/roles/accept takes it back, so only what was shown is accepted. */
+  pending: { roles: RoleDef[] | null; diff: RoleDiff | null; problem: string | null; hash: string | null } | null;
+  source: "accepted" | "presets";
+  problem: string | null;
+}
+
+/** PUT /api/roles and POST /api/roles/accept: who gained and lost what (null: there was nothing to accept). */
+export interface RolesAnswer {
+  diff: RoleDiff | null;
 }
 
 /** GET /api/me (always reachable); POST /api/login returns { user }. */

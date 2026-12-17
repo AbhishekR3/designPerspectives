@@ -202,7 +202,7 @@ describe("dp bmo run", () => {
     expect(stand.requests).toHaveLength(1);
     expect(stand.requests[0]!.url).toBe("/api/chat");
     expect(stand.requests[0]!.body.messages[1].content).toContain("Object: container api-application");
-    expect(stand.requests[0]!.body.messages[1].content).toContain("Lens: Overview");
+    expect(stand.requests[0]!.body.messages[1].content).toContain("Lens: Architect"); // the Overview lens is gone (Wave 26): asking for it means Architect
     expect(modelFiles(dir)).toEqual(before);
     const runs = runFiles(dir);
     expect(runs).toEqual(["1.json"]);

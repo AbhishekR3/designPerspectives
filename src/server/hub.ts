@@ -36,6 +36,7 @@ import { installProtection } from "./requestProtection.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { registerPeople } from "./routes/people.js";
 import { registerUi } from "./routes/ui.js";
 import { HttpError, objBody, sealAtStart } from "./routeContext.js";
 
@@ -447,6 +448,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
   registerHub(app, hubCtx);
   registerCredentials(app, hubCtx, hub.credentials, opts.fetch ?? ((url, init) => fetch(url, init)));
   registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend);
+  // The accounts are the hub's (one users file for every project): answered here, before requests go to a project.
+  registerPeople(app, hubCtx);
 
   app.post("/api/hub/projects", async (c) => {
     needAdmin(hubCtx, c);

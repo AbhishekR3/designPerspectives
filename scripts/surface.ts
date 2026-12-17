@@ -20,7 +20,7 @@
  *   a read-only server (everyone is a viewer), a git version `ref:` (no edit or code for anyone), and the BMO
  *   settings' `allowedRoles` plus the draft rights a BMO task needs on top of "bmo.run".
  * - `roleFiles`: null. Role definition files do not exist before Wave 26; that wave replaces null with their format.
- * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts).
+ * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts) and `dp roles accept` (ROLES_EXIT).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
  * - `traceAttributes`: the span attributes of dp's own that a person writes into their services' traces
@@ -36,7 +36,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import * as prettier from "prettier";
-import { CHECK_EXIT, program } from "../src/cli.js";
+import { CHECK_EXIT, program, ROLES_EXIT } from "../src/cli.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
 import { initProject } from "../src/core/project.js";
@@ -205,7 +205,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
     roleFiles: null,
-    exitCodes: { check: { ...CHECK_EXIT } },
+    exitCodes: { check: { ...CHECK_EXIT }, "roles accept": { ...ROLES_EXIT } },
     importSchemaVersion: IMPORT_SCHEMA_VERSION,
     dpPropertyKeys: [...DP_PROPERTY_KEYS].sort(byText),
     traceAttributes: [TRACE_ELEMENT_ATTRIBUTE],

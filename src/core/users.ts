@@ -350,16 +350,40 @@ export function initUsers(file: string, params?: HashParams): NewPassword[] {
  * new file must be able to manage the project and the hub (the role "architect", which holds `people.manage` and, by
  * derivation, `hub.admin`).
  */
-export function addUser(file: string, name: string, role: string, password: string | null, params?: HashParams, scopes?: readonly RoleScope[]): NewPassword {
+export function addUser(
+  file: string,
+  name: string,
+  role: string,
+  password: string | null,
+  params?: HashParams,
+  scopes?: readonly RoleScope[],
+  more: Pick<UserChange, "projects" | "hub"> = {},
+): NewPassword {
   checkName(name);
   const r = checkRole(role);
   const users = readUsers(file);
   const list = users ?? [];
   if (findUser(list, name) >= 0) throw new UsersError(`A user named "${list[findUser(list, name)]!.name}" already exists.`);
-  const sc = scopesFor(scopes, list);
+  const entry: UserEntry = { name, role: r, password: "" };
+  if (more.projects && Object.keys(more.projects).length) {
+    const map: Record<string, ProjectRole> = {};
+    for (const [project, pr] of Object.entries(more.projects)) {
+      if (!isProjectId(project)) throw new UsersError(`"${project}" is not a project ID.`);
+      if (pr !== "default") map[project] = pr === NO_ACCESS ? NO_ACCESS : checkRole(pr);
+    }
+    if (Object.keys(map).length) entry.projects = map;
+  }
+  if (more.hub) {
+    const unknown = more.hub.filter((p) => !isHubPermission(p));
+    if (unknown.length) throw new UsersError(`Not a hub permission: ${unknown.join(", ")}. Hub permissions: ${HUB_PERMISSIONS.join(", ")}.`);
+    entry.hub = canonicalHub(more.hub as HubPermission[]);
+  }
+  const sc = scopesFor(scopes, list, [entry]);
   needDefined(r, sc);
+  for (const [project, pr] of Object.entries(entry.projects ?? {})) if (pr !== NO_ACCESS) needDefined(pr, sc, project);
   const pw = password === null ? generatePassword() : checkPassword(password);
-  const next = [...list, { name, role: r, password: hashPassword(pw, params) }];
+  entry.password = hashPassword(pw, params);
+  const next = [...list, entry];
   if (users === null && guardChange(null, next, sc)) {
     throw new UsersError("The first user must be able to manage the project and the hub (`people.manage` and `hub.admin`): give them the role architect, or run `dp users init`.");
   }
@@ -392,48 +416,81 @@ export function removeUser(file: string, name: string, scopes?: readonly RoleSco
 }
 
 /**
+ * One change to a person's entry, made in one write (the People page's PATCH and the `dp users role` / `dp users hub`
+ * commands use it): `role` their role everywhere (signs them out, as the role is part of their session); `projects` a
+ * role per hub project ("default" removes that project's own role, "none" gives no access there; takes effect on their
+ * next request); `hub` the hub permissions they hold directly (writes the entry's `hub` list from now on).
+ * `keepHub`: a change of `role` must not change the hub permissions an entry without a `hub` list derives from it (a
+ * person without `hub.admin` changing a role never grants or takes a hub permission): the old ones are written down.
+ */
+export interface UserChange {
+  role?: string;
+  projects?: Readonly<Record<string, string>>;
+  hub?: readonly string[];
+  keepHub?: boolean;
+}
+
+/** What `change` says, for the guard's refusal ("Giving "ann" the role viewer ..."). */
+function changeWords(name: string, change: UserChange): string {
+  const parts: string[] = [];
+  if (change.role !== undefined) parts.push(`the role ${change.role}`);
+  for (const [p, r] of Object.entries(change.projects ?? {})) parts.push(r === "default" ? `their role everywhere in ${p}` : r === NO_ACCESS ? `no access to ${p}` : `the role ${r} in ${p}`);
+  if (parts.length) return `Giving "${name}" ${parts.join(" and ")}`;
+  return `Changing the hub permissions of "${name}"`;
+}
+
+/**
+ * Apply `change` to the user `name` (checked: the roles must be ones the projects define, the hub permissions known) and
+ * write the file once, unless the last-manager guard refuses. `scopes`: the roles of each project (default: the presets).
+ */
+export function changeUser(file: string, name: string, change: UserChange, scopes?: readonly RoleScope[]): UserEntry {
+  const users = needUsers(file);
+  const i = findUser(users, name);
+  if (i < 0) throw new UsersError(`No user named "${name}".`);
+  const was = users[i]!;
+  const u: UserEntry = { ...was };
+  if (change.role !== undefined) {
+    u.role = checkRole(change.role);
+    if (change.keepHub && !was.hub && hubPermissionsOf(was).join() !== hubPermissionsOf(u).join()) u.hub = hubPermissionsOf(was);
+  }
+  if (change.projects) {
+    const map = { ...(u.projects ?? {}) };
+    for (const [project, role] of Object.entries(change.projects)) {
+      if (!isProjectId(project)) throw new UsersError(`"${project}" is not a project ID.`);
+      if (role === "default") delete map[project];
+      else map[project] = role === NO_ACCESS ? NO_ACCESS : checkRole(role);
+    }
+    if (Object.keys(map).length) u.projects = map;
+    else delete u.projects;
+  }
+  if (change.hub) {
+    const unknown = change.hub.filter((p) => !isHubPermission(p));
+    if (unknown.length) throw new UsersError(`Not a hub permission: ${unknown.join(", ")}. Hub permissions: ${HUB_PERMISSIONS.join(", ")}.`);
+    u.hub = canonicalHub(change.hub as HubPermission[]);
+  }
+  const next = users.map((x, j) => (j === i ? u : x));
+  const sc = scopesFor(scopes, users, next);
+  if (change.role !== undefined) needDefined(change.role, sc, null);
+  for (const [project, role] of Object.entries(change.projects ?? {})) if (role !== "default" && role !== NO_ACCESS) needDefined(role, sc, project);
+  const why = guardChange(users, next, sc);
+  if (why) throw new UsersError(`${changeWords(u.name, change)} ${why}`);
+  writeUsers(file, next);
+  return u;
+}
+
+/**
  * Set a user's role everywhere (`project` null; signs them out, as the role is part of their session), or
  * in one hub project (takes effect on their next request). `role` "default" removes a project's own role, "none" gives
  * no access there. `scopes`: the roles of each project (default: the presets); the role must be one the project defines,
  * and the change must pass the last-manager guard.
  */
 export function setRole(file: string, name: string, role: string, project: string | null = null, scopes?: readonly RoleScope[]): UserEntry {
-  const users = needUsers(file);
-  const i = findUser(users, name);
-  if (i < 0) throw new UsersError(`No user named "${name}".`);
-  const u = { ...users[i]! };
-  if (project === null) {
-    u.role = checkRole(role);
-  } else {
-    if (!isProjectId(project)) throw new UsersError(`"${project}" is not a project ID.`);
-    const map = { ...(u.projects ?? {}) };
-    if (role === "default") delete map[project];
-    else map[project] = role === NO_ACCESS ? NO_ACCESS : checkRole(role);
-    u.projects = Object.keys(map).length ? map : undefined;
-    if (!u.projects) delete u.projects;
-  }
-  const next = users.map((x, j) => (j === i ? u : x));
-  const sc = scopesFor(scopes, users, next);
-  if (role !== "default" && role !== NO_ACCESS) needDefined(role, sc, project);
-  const why = guardChange(users, next, sc);
-  if (why) throw new UsersError(`Giving "${u.name}" the role ${role}${project ? ` in ${project}` : ""} ${why}`);
-  writeUsers(file, next);
-  return u;
+  return changeUser(file, name, project === null ? { role } : { projects: { [project]: role } }, scopes);
 }
 
 /** Set the hub permissions a user holds directly (writes the entry's `hub` list from now on), unless the guard refuses. */
 export function setHubPermissions(file: string, name: string, permissions: readonly string[], scopes?: readonly RoleScope[]): UserEntry {
-  const users = needUsers(file);
-  const i = findUser(users, name);
-  if (i < 0) throw new UsersError(`No user named "${name}".`);
-  const unknown = permissions.filter((p) => !isHubPermission(p));
-  if (unknown.length) throw new UsersError(`Not a hub permission: ${unknown.join(", ")}. Hub permissions: ${HUB_PERMISSIONS.join(", ")}.`);
-  const u: UserEntry = { ...users[i]!, hub: canonicalHub(permissions as HubPermission[]) };
-  const next = users.map((x, j) => (j === i ? u : x));
-  const why = guardChange(users, next, scopesFor(scopes, users));
-  if (why) throw new UsersError(`Changing the hub permissions of "${u.name}" ${why}`);
-  writeUsers(file, next);
-  return u;
+  return changeUser(file, name, { hub: permissions }, scopes);
 }
 
 export function needUsers(file: string): UserEntry[] {

@@ -78,16 +78,16 @@ export const ENGINEER: Lens = makeLens({
 });
 /** Everything: all levels and sections, technology and descriptions shown. The default for a model with no containers yet. */
 export const ARCHITECT: Lens = makeLens({ id: "architect", name: "Architect", builtin: true });
-/** For stakeholders outside engineering: the big picture, without technology, cost or code. */
-export const OVERVIEW: Lens = makeLens({
-  id: "overview",
-  name: "Overview",
-  visibleLevels: ["landscape", "context"],
-  visibleSections: SECTIONS.filter((x) => !["cost", "notes", "tradeoffs", "sensitive", "code"].includes(x)),
-  showTechnology: false,
-  builtin: true,
-});
-export const BUILTIN_LENSES: Lens[] = [ENGINEER, ARCHITECT, OVERVIEW];
+/**
+ * The built-in lenses. The Overview lens of 0.6 is gone (Wave 26, MOD-13): each role names the lens its holders start in.
+ * A role whose default lens does not exist starts in Architect (`state()` in src/server/routeContext.ts), and a BMO
+ * request for "overview" gets Architect (src/assistant/runTask.ts), unless the project defines a lens with that ID
+ * (allowed now; a sidecar that has one opens and is written back unchanged).
+ */
+export const BUILTIN_LENSES: Lens[] = [ENGINEER, ARCHITECT];
+
+/** The lens ID Overview had: asked for where it no longer exists, it means Architect. */
+export const REMOVED_LENS_IDS: readonly string[] = ["overview"];
 
 export interface Size {
   w: number;

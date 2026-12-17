@@ -133,11 +133,13 @@ describe("what a question sends", () => {
     expect(block(pv.user, "code")).toContain("### sample_code/api/sign_in.py");
     expect(block(pv.user, "code")).toContain("•••");
     expect(pv.files.reduce((n: number, f: any) => n + f.redactions, 0)).toBeGreaterThan(0);
-    const overview = await ok(c.post("/api/bmo/preview", ASK({ lens: "overview" })));
-    expect(overview.files).toEqual([]);
-    expect(blockNames(overview.user)).not.toContain("code");
-    expect(overview.ask.trimmed).toEqual(['No code excerpts: the lens "Overview" does not show code.']);
-    expect(block(overview.user, "objects")).not.toContain("Code:");
+    // A lens that does not show code (the built-in Overview lens is gone, Wave 26: a project lens instead).
+    await ok(c.post("/api/lenses", { name: "No code", visibleSections: ["technology", "details"] }));
+    const noCode = await ok(c.post("/api/bmo/preview", ASK({ lens: "no-code" })));
+    expect(noCode.files).toEqual([]);
+    expect(blockNames(noCode.user)).not.toContain("code");
+    expect(noCode.ask.trimmed).toEqual(['No code excerpts: the lens "No code" does not show code.']);
+    expect(block(noCode.user, "objects")).not.toContain("Code:");
   });
 
   it("files closed by the intake are not opened, and the preview says so", async () => {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, test } from "vitest";
-import { BUILTIN_LENSES, emptySidecar, makeLens, sidecarData } from "../../src/core/designPerspectivesFile.js";
+import { BUILTIN_LENSES, emptySidecar, makeLens, sidecarData, toSidecar } from "../../src/core/designPerspectivesFile.js";
 import { errors } from "../../src/core/validate.js";
 import { AlreadyExists, DEMO_DIR, initProject } from "../../src/core/project.js";
 import { emptyWorkspace } from "../../src/core/workspace.js";
@@ -68,42 +68,45 @@ describe("blank by default", () => {
 });
 
 describe("built-in lenses", () => {
-  test("engineer, architect and overview are listed first and flagged built-in", async () => {
+  test("engineer and architect are listed first and flagged built-in; Overview is gone (Wave 26)", async () => {
     const lenses = (await ok(new Client(demoDir()).get("/api/state"))).lenses;
-    expect(lenses.slice(0, 3).map((l: any) => [l.id, l.builtin])).toEqual([
+    expect(lenses.filter((l: any) => l.builtin).map((l: any) => l.id)).toEqual(["engineer", "architect"]);
+    expect(lenses.slice(0, 2).map((l: any) => [l.id, l.builtin])).toEqual([
       ["engineer", true],
       ["architect", true],
-      ["overview", true],
     ]);
     const arch = lenses.find((l: any) => l.id === "architect");
     expect(arch.visibleLevels).toEqual(["landscape", "context", "container", "component", "code"]);
     expect(arch.showTechnology).toBe(true);
-    const ov = lenses.find((l: any) => l.id === "overview");
-    expect(ov.visibleLevels).toEqual(["landscape", "context"]);
-    expect(ov.showTechnology).toBe(false);
-    expect(ov.showDescriptions).toBe(true);
-    for (const s of ["cost", "notes", "tradeoffs", "sensitive", "code"]) expect(ov.visibleSections).not.toContain(s);
-    expect(ov.visibleSections).toContain("technology");
+    expect(lenses.some((l: any) => l.id === "overview")).toBe(false);
   });
 
   test("they are read-only, and their ids and names are taken", async () => {
     const c = new Client(demoDir());
-    for (const id of ["architect", "overview"]) {
+    for (const id of ["architect", "engineer"]) {
       expect((await c.put(`/api/lenses/${id}`, { name: "X" })).status).toBe(403);
       expect((await c.delete(`/api/lenses/${id}`)).status).toBe(403);
     }
     expect((await c.post("/api/lenses", { name: "Architect" })).status).toBe(422);
-    expect((await c.post("/api/lenses", { name: "Overview" })).status).toBe(422);
+    expect((await c.post("/api/lenses", { name: "Engineer" })).status).toBe(422);
+    // The name and ID of the removed Overview lens are free for a project lens.
+    expect(await ok(c.post("/api/lenses", { name: "Overview" }))).toEqual({ id: "overview" });
   });
 
   test("they are not written to the sidecar file, and their ids cannot be stored", () => {
-    expect(BUILTIN_LENSES.map((l) => l.id)).toEqual(["engineer", "architect", "overview"]);
+    expect(BUILTIN_LENSES.map((l) => l.id)).toEqual(["engineer", "architect"]);
     expect(sidecarData(emptySidecar())).toEqual({ version: 1, tagGroups: [], lenses: [] });
-    for (const id of ["engineer", "architect", "overview"]) {
+    for (const id of ["engineer", "architect"]) {
       const sc = emptySidecar();
       sc.lenses = [makeLens({ id, name: `Mine ${id}` })];
       expect(errors(emptyWorkspace("W"), sc).some((e) => e.includes("reserved"))).toBe(true);
     }
+    // A sidecar with a lens "overview" (allowed since the built-in one is gone) is valid and written back as it was read.
+    const sc = emptySidecar();
+    sc.lenses = [makeLens({ id: "overview", name: "Overview" })];
+    expect(errors(emptyWorkspace("W"), sc).some((e) => e.includes("reserved"))).toBe(false);
+    const text = JSON.stringify(sidecarData(sc));
+    expect(JSON.stringify(sidecarData(toSidecar(JSON.parse(text))))).toBe(text);
   });
 });
 

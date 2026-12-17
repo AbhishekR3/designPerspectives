@@ -639,7 +639,7 @@ describe("roles", () => {
     };
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
-      expect(st.me).toEqual({ name: r, role: r });
+      expect(st.me).toEqual({ name: r, role: r, roleName: r[0]!.toUpperCase() + r.slice(1) });
       expect(st.loginRequired).toBe(true);
       expect(st.can, r).toEqual(main[r]);
       expect(st.readOnly).toBe(r !== "architect");
@@ -675,7 +675,7 @@ describe("roles", () => {
     const s = await setup({ readOnly: true });
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
-      expect(st.me).toEqual({ name: r, role: r });
+      expect(st.me).toEqual({ name: r, role: r, roleName: r[0]!.toUpperCase() + r.slice(1) });
       expect(st.readOnly).toBe(true);
       expect(st.can).toEqual({ editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: false, import: false, test: false, checklist: false });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });

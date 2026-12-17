@@ -118,9 +118,16 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     for (const c of cs.decisions) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fields(c))} |`);
     out.push("");
   }
-  if (cs.settings.length) {
+  const roles = cs.settings.filter((c) => c.kind === "role");
+  const settings = cs.settings.filter((c) => c.kind !== "role");
+  if (roles.length) {
+    out.push("### Roles", "", "Role definitions (`architecture/roles.json`): a changed file takes effect only once it is accepted.", "", "| Change | Role |", "|---|---|");
+    for (const c of roles) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    out.push("");
+  }
+  if (settings.length) {
     out.push("### Settings", "", "| Change | Setting |", "|---|---|");
-    for (const c of cs.settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
     out.push("");
   }
   if (cs.code.length) {

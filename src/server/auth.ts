@@ -213,6 +213,15 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PUT /api/bmo/settings": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",
   "POST /api/bmo/run": "bmo.run",
+  // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
+  // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub
+  // or the hub permissions); the role definitions of this project are `people.manage`
+  "POST /api/people": "hub.admin",
+  "PATCH /api/people/:name": "people.manage",
+  "DELETE /api/people/:name": "hub.admin",
+  "POST /api/people/:name/password": "hub.admin",
+  "PUT /api/roles": "people.manage",
+  "POST /api/roles/accept": "people.manage",
   // routes/drafts.ts (by draft id in the path, whatever version is selected)
   "POST /api/drafts": "draft.create",
   "PATCH /api/drafts/:id": "draft.edit",
@@ -478,7 +487,7 @@ export class Auth {
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
         if (!role) return c.json({ detail: NO_ACCESS_HERE }, 403);
-        c.set("dpWho", { ...w, role: role.id, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id } });
+        c.set("dpWho", { ...w, role: role.id, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
     };

@@ -243,7 +243,7 @@ describe("every task, preview then run", () => {
       expect(sent.user).toBe(pv.user);
       expect(sent.task).toBe("explain");
     }
-    expect(backend.calls[0]!.user).toContain("Lens: Overview");
+    expect(backend.calls[0]!.user).toContain("Lens: Architect"); // the Overview lens is gone (Wave 26): asking for it means Architect
     expect(backend.calls[0]!.user).toContain("Diagram:");
     expect(backend.calls[1]!.user).toContain("Object: container api-application");
     expect(backend.calls[2]!.user).toContain(`Relationship: ${rel}`);

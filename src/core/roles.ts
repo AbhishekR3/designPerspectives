@@ -21,6 +21,7 @@
  *   with nobody who holds `people.manage` is refused. With sign-in off (no users file) there is nobody to lock out.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "./modelEdits.js";
@@ -67,6 +68,8 @@ const TAG_MAX = 200;
 
 /** A role file that cannot be used, or a role change that is refused; the message is shown as it is (HTTP 422). */
 export class RolesError extends ModelError {}
+/** An accept of a pending change that is no longer the one shown (HTTP 409 on the routes). */
+export class RolesStale extends RolesError {}
 
 export const rolesPath = (root: string): string => path.join(path.resolve(root), ROLES_FILE);
 export const acceptedPath = (root: string): string => path.join(path.resolve(root), ACCEPTED_FILE);
@@ -155,6 +158,16 @@ export function readRolesFile(root: string): RoleDef[] | null {
   return text === null ? null : parseRolesText(text, ROLES_FILE);
 }
 
+/** `architecture/roles.json` for a diff (History, `dp diff`): its roles, null when there is none, undefined when it is
+ *  not valid (left out of the comparison). Never used to decide who may do what. */
+export function rolesOnDisk(root: string): RoleDef[] | null | undefined {
+  try {
+    return readRolesFile(root);
+  } catch {
+    return undefined;
+  }
+}
+
 // ---------------------------------------------------------------- what is used: the accepted copy, or the presets
 
 export interface UsedRoles {
@@ -176,6 +189,10 @@ function stampOf(file: string): string {
   }
 }
 
+/** What a broken accepted copy needs: said in the problem, the log line, `dp roles list` and `GET /api/roles`. */
+export const REPAIR =
+  "Nobody holds a role in this project until the roles are accepted again. With sign-in on nobody can open the project, so run `dp roles accept` on the server: it accepts a valid architecture/roles.json, or restores the presets when there is none.";
+
 /** The definitions dp acts on in the project at `root` (read again when the accepted copy changes on disk). */
 export function usedRoles(root: string): UsedRoles {
   const file = acceptedPath(root);
@@ -187,8 +204,8 @@ export function usedRoles(root: string): UsedRoles {
     const text = readText(file);
     used = text === null ? { roles: presetRoles(), source: "presets", problem: null } : { roles: parseRolesText(text, ACCEPTED_FILE), source: "accepted", problem: null };
   } catch (e) {
-    used = { roles: [], source: "accepted", problem: (e as Error).message };
-    console.error(`designPerspectives: ${used.problem} Nobody holds a role in ${path.resolve(root)} until the roles are accepted again (dp roles accept).`);
+    used = { roles: [], source: "accepted", problem: `${(e as Error).message} ${REPAIR}` };
+    console.error(`designPerspectives: ${used.problem} (Project folder: ${path.resolve(root)}.)`);
   }
   cache.set(file, { stamp, used });
   return used;
@@ -215,23 +232,28 @@ export interface RolesGuard {
   projectId: string | null;
 }
 
-export type Pending = { roles: RoleDef[]; diff: RoleDiff; problem: null } | { roles: null; diff: null; problem: string };
+/** `hash`: names the definitions that would be accepted, so an accept made after looking at a diff accepts what was shown. */
+export type Pending = { roles: RoleDef[]; diff: RoleDiff; problem: null; hash: string } | { roles: null; diff: null; problem: string; hash: null };
+
+const hashOf = (roles: readonly RoleDef[]): string => crypto.createHash("sha256").update(serializeRoles(roles)).digest("hex").slice(0, 16);
 
 /**
- * `architecture/roles.json` when it differs from what is used, with who would gain and lose what (`users`: people too);
- * `problem` when the file is not valid (it is not used either way). Null: nothing to accept (no file, or the same roles).
+ * What accepting would make the definitions dp acts on, when that differs from what is used, with who would gain and lose
+ * what (`users`: people too): `architecture/roles.json`, or the presets when there is no such file (a deleted file means
+ * "back to the presets"; with a broken accepted copy it is how the presets are restored). `problem` when the file is not
+ * valid (it is not used either way). Null: nothing to accept.
  */
 export function pendingRoles(root: string, guard: RolesGuard | null = null): Pending | null {
   let onDisk: RoleDef[] | null;
   try {
     onDisk = readRolesFile(root);
   } catch (e) {
-    return { roles: null, diff: null, problem: (e as Error).message };
+    return { roles: null, diff: null, problem: (e as Error).message, hash: null };
   }
-  if (onDisk === null) return null;
+  const target = onDisk ?? presetRoles();
   const used = usedRoles(root);
-  if (!used.problem && serializeRoles(onDisk) === serializeRoles(used.roles)) return null;
-  return { roles: canonicalRoles(onDisk), diff: diffRoles(used.roles, onDisk, guard?.users ?? undefined, guard?.projectId ?? null), problem: null };
+  if (!used.problem && serializeRoles(target) === serializeRoles(used.roles)) return null;
+  return { roles: canonicalRoles(target), diff: diffRoles(used.roles, target, guard?.users ?? undefined, guard?.projectId ?? null), problem: null, hash: hashOf(target) };
 }
 
 /** RolesError when `next` would leave the project with no manager where `before` had one (not with sign-in off). */
@@ -257,11 +279,15 @@ function writeRolesFile(root: string, roles: readonly RoleDef[]): void {
 
 /**
  * The accept step: make `architecture/roles.json` the definitions dp acts on (writes `.dp/roles-accepted.json`). Refused by
- * the guard when it would leave nobody with `people.manage` here, and when the file is not valid. Returns the diff that
- * took effect, or null when there was nothing to accept.
+ * the guard when it would leave nobody with `people.manage` here, and when the file is not valid. `expectHash`: the
+ * `hash` of the pending change that was shown (RolesStale when what is pending now differs). Returns the diff that took
+ * effect, or null when there was nothing to accept.
  */
-export function acceptRoles(root: string, guard: RolesGuard | null): RoleDiff | null {
+export function acceptRoles(root: string, guard: RolesGuard | null, expectHash: string | null = null): RoleDiff | null {
   const pending = pendingRoles(root, guard);
+  if (expectHash !== null && pending?.hash !== expectHash) {
+    throw new RolesStale("The role definitions on disk changed after you looked at them (or were accepted already): look at the changes again before accepting.");
+  }
   if (!pending) return null;
   if (pending.problem !== null) throw new RolesError(`The role definitions cannot be accepted: ${pending.problem}`);
   guardRoles(usedRoles(root).roles, pending.roles, guard, "Accepting these role definitions");
@@ -383,4 +409,18 @@ export function permissionGroups(): { group: string; permissions: PermissionInfo
     else out.push({ group: info.group, permissions: [info] });
   }
   return out;
+}
+
+/** One role's change in plain words, without Markdown (History and the change list): "Role Engineer gains draft.apply". */
+export function roleChangeText(ch: RoleChange): string {
+  if (ch.change === "added") return `New role ${ch.name}${ch.gained.length ? ` with ${ch.gained.join(", ")}` : " with no permissions"}`;
+  if (ch.change === "removed") return `Role ${ch.name} removed`;
+  const parts: string[] = [];
+  if (ch.renamed) parts.push(`renamed from ${ch.renamed.from}`);
+  if (ch.gained.length) parts.push(`gains ${ch.gained.join(", ")}`);
+  if (ch.lost.length) parts.push(`loses ${ch.lost.join(", ")}`);
+  if (ch.defaultLens) parts.push(`starts in the ${ch.defaultLens.to} lens`);
+  if (ch.cannotSee?.added.length) parts.push(`can no longer see ${ch.cannotSee.added.join(", ")}`);
+  if (ch.cannotSee?.removed.length) parts.push(`can see ${ch.cannotSee.removed.join(", ")} again`);
+  return `Role ${ch.name} ${parts.join("; ")}`;
 }

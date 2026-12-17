@@ -19,6 +19,7 @@ import { registerDrafts } from "./routes/drafts.js";
 import { registerCredentials, registerHub, type HubCtx } from "./routes/hub.js";
 import { registerBmo } from "./routes/bmo.js";
 import { registerImport } from "./routes/import.js";
+import { registerPeople, registerRoles } from "./routes/people.js";
 import { registerCatalog, registerFlows, registerModel } from "./routes/model.js";
 import { registerBacktrack, registerHistory, registerRead } from "./routes/readModel.js";
 import { registerSidecar } from "./routes/sidecar.js";
@@ -77,6 +78,7 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
     const hub = singleHub(root, ctx);
     registerHub(app, hub);
     registerCredentials(app, hub, ctx.credentials, ctx.fetch);
+    registerPeople(app, hub); // accounts are hub-level: a hub answers these itself (hub.ts)
   }
   registerRead(app, ctx);
   registerDrafts(app, ctx);
@@ -94,6 +96,7 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
   registerBacktrack(app, ctx);
   registerComments(app, ctx);
   registerChecklist(app, ctx);
+  registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)
 
   app.all("/api/*", (c) => c.json({ detail: "Not Found" }, 404));
 
