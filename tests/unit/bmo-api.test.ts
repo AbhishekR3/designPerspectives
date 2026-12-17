@@ -548,7 +548,7 @@ describe("who may run what", () => {
       for (const route of ["/api/bmo/preview", "/api/bmo/run"]) {
         const r = await view.post(route, forRoute(route, BODY[t]!));
         expect(r.status, `${t} ${route}`).toBe(403);
-        expect(r.json().detail).toMatch(/viewer/);
+        expect(r.json().detail).toMatch(/the Viewer role/);
         expect(r.json().detail).toMatch(/coding agent/);
       }
     }
@@ -596,9 +596,9 @@ describe("who may run what", () => {
     expect((await previewRun(arch, BODY.explain!)).run.status).toBe(200);
     const r = await view.post("/api/bmo/preview", BODY.explain);
     expect(r.status).toBe(403);
-    expect(r.json().detail).toBe("You need `bmo.run` here: the viewer role does not hold it.");
+    expect(r.json().detail).toBe("You need `bmo.run` here: the Viewer role does not hold it.");
     expect((await view.post("/api/bmo/run", { ...BODY.explain, hash: "x" })).status).toBe(403);
-    expect((await ok(view.get("/api/bmo"))).canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the viewer role does not hold it." });
+    expect((await ok(view.get("/api/bmo"))).canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the Viewer role does not hold it." });
     expect((await ok(eng.get("/api/bmo"))).canRun).toEqual({ ok: true });
     // Signed out: nothing.
     expect((await new Client("", {}, c.app).get("/api/bmo")).status).toBe(401);
@@ -786,7 +786,7 @@ describe("a hub", () => {
 
     const eng = await base.as("engineer");
     // `bmo.run` of the project's roles applies; the other project keeps the presets.
-    expect((await onPayments(eng).get("/api/bmo")).json().canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the engineer role does not hold it." });
+    expect((await onPayments(eng).get("/api/bmo")).json().canRun).toEqual({ ok: false, reason: "You need `bmo.run` here: the Engineer role does not hold it." });
     expect((await onOnboarding(eng).get("/api/bmo")).json().canRun).toEqual({ ok: true });
     expect((await onPayments(eng).post("/api/bmo/preview", BODY.explain)).status).toBe(403);
     // An engineer cannot change the settings.

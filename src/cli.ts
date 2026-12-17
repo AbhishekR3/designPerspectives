@@ -799,7 +799,8 @@ function bmoCommands(p: Command): void {
           process.exit(1);
         }
         const root = path.resolve(dir);
-        // Who may run BMO is `bmo.run` in each role now: an old file's `allowedRoles` is moved into the roles first.
+        // Who may run BMO is `bmo.run` in each role now: an old file's `allowedRoles` is moved into the roles first. A move that
+        // could not finish for every project leaves the old fields in the file, and writeSettings keeps them as they are.
         try {
           migrateAllowedRoles(root, servedProjects(root));
         } catch (e) {
@@ -808,7 +809,7 @@ function bmoCommands(p: Command): void {
           process.exit(1);
         }
         const next: Record<string, unknown> = { ...settingsOf(root) };
-        for (const k of LEGACY_KEYS) delete next[k];
+        for (const k of LEGACY_KEYS) delete next[k]; // never sent: writeSettings keeps the file's own
         if (o.enabled) next.enabled = true;
         if (o.disabled) next.enabled = false;
         if (o.backend) next.backend = o.backend;
@@ -1007,7 +1008,7 @@ function usersCommands(p: Command): void {
     .action((dir: string, o: { users?: string }) =>
       run(() => {
         const file = fileOf(dir, o);
-        const made = initUsers(file);
+        const made = initUsers(file, undefined, scopesOf(dir));
         console.log(`Created ${file} with ${made.length} users. Sign-in is on from the next request.`);
         printPasswords(made);
         afterCreate(dir, o);

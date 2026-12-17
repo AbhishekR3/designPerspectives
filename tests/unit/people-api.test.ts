@@ -183,7 +183,7 @@ describe("in a hub, a project role only reaches that project", () => {
     const no = await boss.patch("/api/people/viewer", { project: "onboarding", role: "engineer" });
     expect(no.status).toBe(403);
     expect(no.text).toContain("people.manage");
-    expect(no.text).toContain("onboarding");
+    expect(no.json().detail).toBe('You need `people.manage` in the project "onboarding": the Engineer role does not hold it.'); // the role's name, as the page shows it
     expect((await boss.patch("/api/people/viewer", { everywhere: "engineer" })).status).toBe(403); // everywhere is hub.admin
     expect((await boss.post("/api/people", { name: "x", role: "viewer" })).status).toBe(403);
     expect((await inProject(boss, "payments").put("/api/roles", { roles: presetRoles() })).status).toBe(200);

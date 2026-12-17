@@ -1,10 +1,12 @@
-/** Moving from dp 0.6.0 to Wave 26: the 0.6.0 users file acts as the presets and writes back byte for byte, BMO's allowedRoles moves into bmo.run once, and the Overview lens is gone. */
+/** Moving from dp 0.6.0 to Wave 26: the 0.6.0 users file acts as the presets and writes back byte for byte, BMO's allowedRoles moves into bmo.run once (and stays in bmo.json until every project could be moved), and the Overview lens is gone. */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../../src/assistant/fakeBackend.js";
-import { acceptedPath, presetRoles, rolesPath, usedRoles } from "../../src/core/roles.js";
+import { writeSettings } from "../../src/assistant/settings.js";
+import { acceptedPath, acceptRoles, presetRoles, rolesPath, saveRoles, usedRoles } from "../../src/core/roles.js";
 import { hubPermissionsOf, hashPassword, readUsers, roleIn, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { createApp } from "../../src/server/app.js";
@@ -296,6 +298,120 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     expect((await canRun(c)).status).toBe(200);
     const ro = new Client("", {}, createApp(demoDir(), { readOnly: true, bmoBackend: backend() }));
     expect((await canRun(ro)).status).toBe(200); // no settings file: nothing refuses
+  });
+});
+
+describe("a move that cannot finish stays unfinished", () => {
+  const breakAccepted = (root: string) => {
+    fs.mkdirSync(path.dirname(acceptedPath(root)), { recursive: true });
+    fs.writeFileSync(acceptedPath(root), "{ nope");
+  };
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const hubRoots = (dir: string) => Object.fromEntries((JSON.parse(read(path.join(dir, "hub.json"))).projects as { id: string; path: string }[]).map((p) => [p.id, path.resolve(dir, p.path)]));
+
+  it("single project: a broken accepted copy keeps allowedRoles in bmo.json, so presets restored later still refuse the roles it leaves out, until a start moves it", async () => {
+    const dir = demoDir();
+    writeTestUsers(dir);
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer"] });
+    breakAccepted(dir);
+    const before = read(bmoFile(dir));
+    const log = quiet();
+    let c: Client;
+    try {
+      c = new Client("", {}, createApp(dir, { bmoBackend: backend() }));
+      expect(read(bmoFile(dir))).toBe(before); // not done: the old fields stay
+      expect(log.mock.calls.join("\n")).toContain("could not move BMO's allowedRoles");
+    } finally {
+      log.mockRestore();
+    }
+    // `dp roles accept` restores the presets (viewer holds bmo.run there), on the same running server.
+    acceptRoles(dir, null);
+    expect(perms(dir, "viewer")).toContain("bmo.run");
+    const r = await canRun(await c.as("viewer"));
+    expect(r.status, r.text).toBe(403); // the old list still refuses the viewer
+    expect(r.text).toContain("viewer");
+    expect((await canRun(await c.as("engineer"))).status).toBe(200);
+    // The next start moves it.
+    createApp(dir);
+    expect(perms(dir, "viewer")).not.toContain("bmo.run");
+    expect(JSON.parse(read(bmoFile(dir)))).not.toHaveProperty("allowedRoles");
+  });
+
+  it("hub: the projects that were moved are recorded and never stripped again; the one that could not be moved keeps the old rule until it can", async () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    writeTestUsers(dir);
+    writeBmo(dir, { allowedRoles: ["architect", "engineer"] });
+    const roots = hubRoots(dir);
+    breakAccepted(roots.payments!);
+    const log = quiet();
+    let c: Client;
+    try {
+      c = new Client("", {}, createHubApp(dir, { bmoBackend: backend() }).app);
+    } finally {
+      log.mockRestore();
+    }
+    expect(perms(roots.onboarding!, "viewer")).not.toContain("bmo.run");
+    const s = JSON.parse(read(bmoFile(dir)));
+    expect(s.allowedRoles).toEqual(["architect", "engineer"]);
+    expect(s.projects.onboarding).toEqual({ allowedRoles: ["architect", "engineer", "viewer"] });
+    expect(s.projects).not.toHaveProperty("payments");
+    // payments restored to the presets: the old list still refuses its viewer.
+    acceptRoles(roots.payments!, null);
+    const pay = await canRun(inProject(await c.as("viewer"), "payments"));
+    expect(pay.status, pay.text).toBe(403);
+    // onboarding: the old list no longer decides; a manager gives the viewer bmo.run back and it holds.
+    saveRoles(
+      roots.onboarding!,
+      usedRoles(roots.onboarding!).roles.map((r) => (r.id === "viewer" ? { ...r, permissions: [...r.permissions, "bmo.run" as const] } : r)),
+      null,
+    );
+    expect((await canRun(inProject(await c.as("viewer"), "onboarding"))).status).toBe(200);
+    // The next start finishes the move: payments' viewer loses bmo.run, onboarding's keeps it, the old fields go.
+    createHubApp(dir);
+    expect(perms(roots.payments!, "viewer")).not.toContain("bmo.run");
+    expect(perms(roots.onboarding!, "viewer")).toContain("bmo.run");
+    const after = JSON.parse(read(bmoFile(dir)));
+    expect(after).not.toHaveProperty("allowedRoles");
+    expect(after).not.toHaveProperty("projects");
+  });
+
+  it("a settings save (PUT /api/bmo/settings) keeps the old fields exactly as the file has them while the move is unfinished", async () => {
+    const dir = demoDir();
+    const legacy = { allowedRoles: ["engineer", "architect", "engineer"], projects: { other: { allowedRoles: ["viewer"] } } };
+    writeBmo(dir, { enabled: true, ...legacy });
+    breakAccepted(dir);
+    const log = quiet();
+    try {
+      const c = new Client("", {}, createApp(dir, { bmoBackend: backend() })); // sign-in off: everyone holds bmo.settings
+      await ok(c.put("/api/bmo/settings", { enabled: true, backend: "handoff", passBudgetTokens: 50_000 }));
+    } finally {
+      log.mockRestore();
+    }
+    const s = JSON.parse(read(bmoFile(dir)));
+    expect(s).toEqual({ enabled: true, ...legacy, passBudgetTokens: 50_000 });
+  });
+
+  it("writeSettings keeps the file's old fields, ignores any it is given, and refuses to write over old fields it cannot read", () => {
+    const dir = tmpDir();
+    writeBmo(dir, { enabled: false, allowedRoles: ["architect"] });
+    const s = writeSettings(dir, { enabled: true, allowedRoles: ["architect", "engineer", "viewer"] });
+    expect(JSON.parse(read(bmoFile(dir)))).toEqual({ enabled: true, allowedRoles: ["architect"] });
+    expect(s.allowedRoles).toEqual(["architect"]);
+    writeBmo(dir, { enabled: true, allowedRoles: ["owner"] });
+    expect(() => writeSettings(dir, { enabled: true })).toThrow(/allowedRoles/);
+    fs.writeFileSync(bmoFile(dir), '{ "allowedRoles": ["architect"], ');
+    expect(() => writeSettings(dir, { enabled: true })).toThrow(/not valid JSON/);
+    expect(read(bmoFile(dir))).toBe('{ "allowedRoles": ["architect"], ');
+  });
+
+  it("dp bmo set keeps the old fields while the move is unfinished", () => {
+    const dir = demoDir();
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect"] });
+    breakAccepted(dir);
+    const r = spawnSync(path.resolve("node_modules", ".bin", "tsx"), ["src/cli.ts", "bmo", "set", "--budget", "50000", dir], { encoding: "utf-8" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(read(bmoFile(dir)))).toEqual({ enabled: true, allowedRoles: ["architect"], passBudgetTokens: 50_000 });
   });
 });
 

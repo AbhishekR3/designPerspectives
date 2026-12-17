@@ -453,15 +453,15 @@ describe("roles", () => {
       }
     }
     const eng = await s.as.engineer.patch("/api/elements/atm", { name: "X" });
-    expect(eng.json().detail).toBe("You need `edit` here: the engineer role does not hold it. Start a draft to propose the change.");
+    expect(eng.json().detail).toBe("You need `edit` here: the Engineer role does not hold it. Start a draft to propose the change.");
     const view = await s.as.viewer.patch("/api/elements/atm", { name: "X" });
-    expect(view.json().detail).toBe("You need `edit` here: the viewer role does not hold it.");
+    expect(view.json().detail).toBe("You need `edit` here: the Viewer role does not hold it.");
   });
 
   it("drafts: create (architect, engineer), edit inside (architect, engineer who started it), apply (architect)", async () => {
     const s = await setup();
     for (const r of ROLES) expect((await s.as[r].post("/api/drafts", { title: `New ${r}` })).status, r).toBe(ARCH_ENG[r]);
-    expect((await s.as.viewer.post("/api/drafts", { title: "V" })).json().detail).toMatch(/viewer/);
+    expect((await s.as.viewer.post("/api/drafts", { title: "V" })).json().detail).toMatch(/the Viewer role/);
 
     const id = await s.draft("engineer");
     const rows: [string, (c: Client) => ReturnType<Client["get"]>][] = [
@@ -487,7 +487,7 @@ describe("roles", () => {
     for (const r of ["engineer", "viewer"] as const) {
       const res = await s.as[r].post(`/api/drafts/${id}/apply`, { code: false });
       expect(res.status, r).toBe(403);
-      if (r === "engineer") expect(res.json().detail).toBe("You need `draft.apply` here: the engineer role does not hold it. You can keep working on the draft; someone who holds it applies it.");
+      if (r === "engineer") expect(res.json().detail).toBe("You need `draft.apply` here: the Engineer role does not hold it. You can keep working on the draft; someone who holds it applies it.");
       expect((await s.as[r].post(`/api/drafts/${id}/apply`)).status).toBe(403);
     }
     await ok(s.as.architect.post(`/api/drafts/${id}/apply`, { code: false }));
@@ -587,7 +587,7 @@ describe("roles", () => {
       expect(res.status, `${r}: ${res.text}`).toBe(ARCH[r]);
     }
     expect((await s.as.engineer.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# x\n" })).json().detail).toMatch(
-      /^You need `edit` here: the engineer role does not hold it\. Open a draft to plan code edits\./,
+      /^You need `edit` here: the Engineer role does not hold it\. Open a draft to plan code edits\./,
     );
     // New files and removals outside a draft: refused by role first, then by the draft-only rule.
     expect((await s.as.engineer.post("/api/code/file", { path: "sample_code/n.py", content: "" })).status).toBe(403);

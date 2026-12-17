@@ -19,7 +19,10 @@
  *   anyone's draft, `ownDraftsOnly` in a draft the user started. Not shown, because they do not depend on the role:
  *   a read-only server (everyone is a viewer), a git version `ref:` (no edit or code for anyone), and the BMO
  *   settings' `allowedRoles` plus the draft rights a BMO task needs on top of "bmo.run".
- * - `roleFiles`: null. Role definition files do not exist before Wave 26; that wave replaces null with their format.
+ * - `roleFiles`: the role definition files (Wave 26, src/core/roles.ts): where they live (`architecture/roles.json`, in git,
+ *   and the accepted copy `.dp/roles-accepted.json`), the keys of one role, the permission names a file may grant (project),
+ *   a person holds directly (hub) and a file may not name yet (reserved), and the presets (id: permissions, default lens).
+ *   Permissions keep the order of PROJECT_PERMISSIONS: it is the order a role file is written in.
  * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts) and `dp roles accept` (ROLES_EXIT).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
@@ -40,6 +43,7 @@ import { CHECK_EXIT, program, ROLES_EXIT } from "../src/cli.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
 import { initProject } from "../src/core/project.js";
+import { ACCEPTED_FILE, HUB_PERMISSIONS, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, ROLE_KEYS, ROLES_FILE } from "../src/core/roles.js";
 import { ROLES } from "../src/core/users.js";
 import { stableJson } from "../src/core/util.js";
 import { IMPORT_SCHEMA_VERSION } from "../src/import/schema.js";
@@ -83,13 +87,19 @@ export interface SurfaceRole {
   always: string[];
   ownDraftsOnly: string[];
 }
+export interface SurfaceRoleFiles {
+  files: { roles: string; accepted: string };
+  roleKeys: string[];
+  permissions: { project: string[]; hub: string[]; reserved: string[] };
+  presets: Record<string, { permissions: string[]; defaultLens: string }>;
+}
 export interface Surface {
   commands: SurfaceCommand[];
   routes: SurfaceRoute[];
   hubRoutes: SurfaceRoute[];
   actions: string[];
   roles: Record<string, SurfaceRole>;
-  roleFiles: null;
+  roleFiles: SurfaceRoleFiles;
   exitCodes: Record<string, Record<string, number>>;
   importSchemaVersion: number;
   dpPropertyKeys: string[];
@@ -188,6 +198,17 @@ function roleActions(): Record<string, SurfaceRole> {
   return out;
 }
 
+/** The role file format (see the file header). Paths with "/" whatever the platform. */
+function roleFiles(): SurfaceRoleFiles {
+  const posix = (p: string) => p.split(path.sep).join("/");
+  return {
+    files: { roles: posix(ROLES_FILE), accepted: posix(ACCEPTED_FILE) },
+    roleKeys: [...ROLE_KEYS],
+    permissions: { project: [...PROJECT_PERMISSIONS], hub: [...HUB_PERMISSIONS], reserved: [...RESERVED_PERMISSIONS] },
+    presets: Object.fromEntries(PRESETS.map((r) => [r.id, { permissions: [...r.permissions], defaultLens: r.defaultLens }])),
+  };
+}
+
 // ---------------------------------------------------------------- the surface
 
 /** A seam for tests/unit/guards.test.ts: a different command tree, or a hook that adds a route to the single-project app, to show the guard notices. */
@@ -204,7 +225,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     ...routeLists(inputs.extendApp),
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
-    roleFiles: null,
+    roleFiles: roleFiles(),
     exitCodes: { check: { ...CHECK_EXIT }, "roles accept": { ...ROLES_EXIT } },
     importSchemaVersion: IMPORT_SCHEMA_VERSION,
     dpPropertyKeys: [...DP_PROPERTY_KEYS].sort(byText),
@@ -257,10 +278,20 @@ export function surfaceLines(s: Surface): string[] {
     for (const a of r.ownDraftsOnly ?? []) lines.push(`role ${role}: ${a} in own drafts only`);
   }
   for (const [cmd, codes] of Object.entries(s.exitCodes ?? {})) for (const [name, code] of Object.entries(codes)) lines.push(`exit code dp ${cmd}: ${name} = ${code}`);
+  const rf = s.roleFiles as Partial<SurfaceRoleFiles> | null | undefined;
+  if (rf) {
+    for (const [what, file] of Object.entries(rf.files ?? {})) lines.push(`role file ${what}: ${file}`);
+    for (const k of rf.roleKeys ?? []) lines.push(`role file key ${k}`);
+    for (const [kind, list] of Object.entries(rf.permissions ?? {})) for (const p of list) lines.push(`role file ${kind} permission ${p}`);
+    for (const [id, p] of Object.entries(rf.presets ?? {})) {
+      lines.push(`role file preset ${id}: default lens ${p.defaultLens}`);
+      for (const x of p.permissions ?? []) lines.push(`role file preset ${id}: ${x}`);
+    }
+  } else if (rf === null) lines.push("roleFiles = null");
   for (const k of s.dpPropertyKeys ?? []) lines.push(`dp property ${k}`);
   for (const k of s.traceAttributes ?? []) lines.push(`trace attribute ${k}`);
-  // Anything else at the top level (roleFiles, importSchemaVersion, a key a later wave adds) as one line per key.
-  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "exitCodes", "dpPropertyKeys", "traceAttributes"]);
+  // Anything else at the top level (importSchemaVersion, a key a later wave adds) as one line per key.
+  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "roleFiles", "exitCodes", "dpPropertyKeys", "traceAttributes"]);
   for (const [k, v] of Object.entries(s)) if (!listed.has(k)) lines.push(`${k} = ${show(v)}`);
   return lines;
 }

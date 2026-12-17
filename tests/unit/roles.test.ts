@@ -13,6 +13,7 @@ import {
   pendingRoles,
   presetRoles,
   readRolesFile,
+  removePermission,
   roleAccess,
   RolesError,
   RolesStale,
@@ -202,6 +203,39 @@ describe("the accept step", () => {
       fs.writeFileSync(rolesPath(dir), engineerWith("edit"));
       acceptRoles(dir, guardOf(dir));
       expect(usedRoles(dir).roles[1]!.permissions).toContain("edit");
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("removePermission (the one-time move of BMO's allowedRoles)", () => {
+  const CONFLICT = '<<<<<<< HEAD\n{ "roles": [] }\n=======\n{ "roles": [1] }\n>>>>>>> theirs\n';
+
+  it("never writes a roles.json that is not valid: only the accepted copy loses the permission, the file stays as the person left it", () => {
+    const dir = demoDir();
+    saveRoles(dir, presetRoles(), null);
+    fs.writeFileSync(rolesPath(dir), CONFLICT);
+    expect(removePermission(dir, ["viewer"], "bmo.run")).toBe(true);
+    expect(fs.readFileSync(rolesPath(dir), "utf-8")).toBe(CONFLICT);
+    expect(usedRoles(dir).roles.find((r) => r.id === "viewer")!.permissions).toEqual(["open", "comment"]);
+    expect(pendingRoles(dir)!.problem).toMatch(/not JSON/); // still pending and not valid, as it was
+    // Again: nothing left to take, nothing written.
+    const accepted = fs.readFileSync(acceptedPath(dir), "utf-8");
+    expect(removePermission(dir, ["viewer"], "bmo.run")).toBe(false);
+    expect(fs.readFileSync(acceptedPath(dir), "utf-8")).toBe(accepted);
+    expect(fs.readFileSync(rolesPath(dir), "utf-8")).toBe(CONFLICT);
+  });
+
+  it("an accepted copy that cannot be used is refused (RolesError), and nothing is written", () => {
+    const dir = demoDir();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      fs.mkdirSync(path.dirname(acceptedPath(dir)), { recursive: true });
+      fs.writeFileSync(acceptedPath(dir), "{ nope");
+      expect(() => removePermission(dir, ["viewer"], "bmo.run")).toThrow(RolesError);
+      expect(fs.readFileSync(acceptedPath(dir), "utf-8")).toBe("{ nope");
+      expect(fs.existsSync(rolesPath(dir))).toBe(false);
     } finally {
       log.mockRestore();
     }

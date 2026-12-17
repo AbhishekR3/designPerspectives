@@ -7,7 +7,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { DP_PROPERTY_KEYS } from "../../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../../src/core/traces.js";
-import { buildSurface, diffSurface, SURFACE_FILE, surfaceReport, surfaceText, type Surface } from "../../scripts/surface.js";
+import { buildSurface, diffSurface, SURFACE_FILE, surfaceLines, surfaceReport, surfaceText, type Surface } from "../../scripts/surface.js";
+import { HUB_PERMISSIONS, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS } from "../../src/shared/permissions.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -43,6 +44,21 @@ describe("the public surface", () => {
     const text = fs.readFileSync(SURFACE_FILE, "utf8");
     const stored = JSON.parse(text) as Surface;
     if (text !== (await surfaceText(live))) expect.fail(surfaceReport(diffSurface(stored, live)));
+  });
+
+  it("lists the role file format (Wave 26): the files, the keys of a role, the permission names and the presets", async () => {
+    const { roleFiles } = await buildSurface();
+    expect(roleFiles.files).toEqual({ roles: "architecture/roles.json", accepted: ".dp/roles-accepted.json" });
+    expect(roleFiles.roleKeys).toEqual(["id", "name", "permissions", "defaultLens", "cannotSee"]);
+    expect(roleFiles.permissions.project).toEqual([...PROJECT_PERMISSIONS]);
+    expect(roleFiles.permissions.hub).toEqual([...HUB_PERMISSIONS]);
+    expect(roleFiles.permissions.reserved).toEqual([...RESERVED_PERMISSIONS]);
+    expect(roleFiles.presets).toEqual(Object.fromEntries(PRESETS.map((r) => [r.id, { permissions: r.permissions, defaultLens: r.defaultLens }])));
+    // Each fact is one line of the comparison, so a change names what changed.
+    const lines = surfaceLines(await buildSurface());
+    expect(lines).toContain("role file roles: architecture/roles.json");
+    expect(lines).toContain("role file preset viewer: bmo.run");
+    expect(lines).toContain("role file reserved permission push");
   });
 
   it("lists every dp.* property key used in src/ (DP_PROPERTY_KEYS, the header of modelEdits.ts)", () => {

@@ -220,6 +220,45 @@ describe("dp users with the roles a project defines", () => {
     expect(r.stderr).toContain("people.manage");
   });
 
+  it("init and a first add refuse a users file that would leave nobody able to manage the project (roles saved while sign-in was off)", () => {
+    const dir = demoDir();
+    // Saved with sign-in off (no guard): the architect loses people.manage and no role keeps it.
+    fs.writeFileSync(
+      rolesPath(dir),
+      withRoles((r) => (r[0]!.permissions = r[0]!.permissions.filter((p) => p !== "people.manage"))),
+    );
+    expect(dp("roles", "accept", dir).status).toBe(0);
+    const init = dp("users", "init", dir);
+    expect(init.status).toBe(1);
+    expect(init.stderr).toContain("Creating the users file would leave no one who can manage this project");
+    expect(init.stderr).toContain("`people.manage`");
+    expect(init.stderr).toContain("dp roles accept");
+    expect(fs.existsSync(usersPath(dir))).toBe(false);
+    const add = dp("users", "add", "lead", dir, "--role", "architect");
+    expect(add.status).toBe(1);
+    expect(add.stderr).toContain('Adding "lead" as the first user would leave no one who can manage this project');
+    expect(fs.existsSync(usersPath(dir))).toBe(false);
+    // Fixed in roles.json and accepted: init works.
+    fs.writeFileSync(rolesPath(dir), serializeRoles(presetRoles()));
+    expect(dp("roles", "accept", dir).status).toBe(0);
+    const again = dp("users", "init", dir);
+    expect(again.status, again.stderr).toBe(0);
+    expect(readUsers(usersPath(dir))!.map((u) => u.name)).toEqual(["architect", "engineer", "viewer"]);
+  });
+
+  it("hub: init names the project nobody could manage, and a broken accepted copy counts as one", () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    const roots = Object.fromEntries((JSON.parse(fs.readFileSync(path.join(dir, "hub.json"), "utf-8")).projects as { id: string; path: string }[]).map((p) => [p.id, path.resolve(dir, p.path)]));
+    fs.mkdirSync(path.dirname(acceptedPath(roots.payments!)), { recursive: true });
+    fs.writeFileSync(acceptedPath(roots.payments!), "{ nope");
+    const init = dp("users", "init", dir);
+    expect(init.status).toBe(1);
+    expect(init.stderr).toContain('would leave no one who can manage the project "payments"');
+    expect(init.stderr).not.toContain('"onboarding"');
+    expect(fs.existsSync(usersPath(dir))).toBe(false);
+  });
+
   it("dp users hub sets one person's hub permissions and only that entry gains a `hub` field", () => {
     const dir = demoDir();
     expect(dp("users", "init", dir).status).toBe(0);

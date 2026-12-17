@@ -76,7 +76,7 @@ describe("routes", () => {
     for (const url of ["/api/testing", "/api/testing/events", "/api/testing/calls/c1"]) {
       const r = await viewer.get(url);
       expect([url, r.status]).toEqual([url, 403]);
-      expect(r.json().detail).toMatch(/viewer/);
+      expect(r.json().detail).toMatch(/the Viewer role/);
     }
     expect((await viewer.post("/api/testing/points", { relationshipId: PAY })).status).toBe(403);
     expect((await viewer.put("/api/testing/breakpoints", { breakpoints: [] })).status).toBe(403);

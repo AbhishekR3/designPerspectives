@@ -781,7 +781,68 @@
     }
   ],
   "importSchemaVersion": 1,
-  "roleFiles": null,
+  "roleFiles": {
+    "files": {
+      "accepted": ".dp/roles-accepted.json",
+      "roles": "architecture/roles.json"
+    },
+    "permissions": {
+      "hub": ["hub.admin", "credentials", "bmo.settings"],
+      "project": [
+        "open",
+        "comment",
+        "comment.moderate",
+        "edit",
+        "draft.create",
+        "draft.edit",
+        "draft.edit.any",
+        "draft.discard",
+        "draft.discard.any",
+        "draft.apply",
+        "code",
+        "import",
+        "import.final",
+        "bmo.run",
+        "testing",
+        "checklist",
+        "people.manage"
+      ],
+      "reserved": ["decision.propose", "reference", "attach", "commit", "push"]
+    },
+    "presets": {
+      "architect": {
+        "defaultLens": "architect",
+        "permissions": [
+          "open",
+          "comment",
+          "comment.moderate",
+          "edit",
+          "draft.create",
+          "draft.edit",
+          "draft.edit.any",
+          "draft.discard",
+          "draft.discard.any",
+          "draft.apply",
+          "code",
+          "import",
+          "import.final",
+          "bmo.run",
+          "testing",
+          "checklist",
+          "people.manage"
+        ]
+      },
+      "engineer": {
+        "defaultLens": "engineer",
+        "permissions": ["open", "comment", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
+      },
+      "viewer": {
+        "defaultLens": "architect",
+        "permissions": ["open", "comment", "bmo.run"]
+      }
+    },
+    "roleKeys": ["id", "name", "permissions", "defaultLens", "cannotSee"]
+  },
   "roles": {
     "architect": {
       "always": [

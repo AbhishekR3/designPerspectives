@@ -40,7 +40,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
 
   /** Show these settings in the form, as saved. */
   const show = useCallback((settings: BmoSettingsData) => {
-    // allowedRoles and projects are legacy (read from an old file, never written): never shown, never sent.
+    // allowedRoles and projects are legacy (read from an old file, kept by the server until moved): never shown, never sent.
     const { allowedRoles: _roles, projects: _projects, ...current } = settings;
     setForm(current);
     setPrice({ input: settings.pricePerMTok ? String(settings.pricePerMTok.input) : "", output: settings.pricePerMTok ? String(settings.pricePerMTok.output) : "" });

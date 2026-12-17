@@ -71,7 +71,7 @@ function whoIn(hub: HubCtx, c: Context, p: Place): Who {
   const who = whoOf(hub, c);
   if (!who.user) return who;
   const role = hub.auth.access(who.user.name, p.id, p.root);
-  return { ...who, role: role?.id ?? NO_ACCESS, permissions: role ? [...role.permissions] : [] };
+  return { ...who, role: role?.id ?? NO_ACCESS, roleName: role?.name, permissions: role ? [...role.permissions] : [] };
 }
 
 const managesIn = (hub: HubCtx, c: Context, p: Place): boolean => heldProject(whoIn(hub, c, p)).includes("people.manage");

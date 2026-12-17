@@ -334,11 +334,38 @@ export interface NewPassword {
 
 export type HashParams = { N: number; r: number; p: number };
 
+/**
+ * Why a first users file (`users`) would lock people out of `scopes`, in words that say what to fix, or null. A new users
+ * file turns sign-in on, so every project must keep someone who holds `people.manage` (with `open`) there and the hub
+ * someone who holds `hub.admin`. `what`: the step, to start the sentence ("Creating the users file").
+ */
+function firstFileProblem(what: string, users: readonly UserEntry[], scopes: readonly RoleScope[]): string | null {
+  const problems = managerProblems(users, scopes);
+  if (!problems.size) return null;
+  const where = [...problems.keys()].filter((k) => k !== "hub").map((k) => (k === "project:" ? "this project" : `the project "${k.slice("project:".length)}"`));
+  const who = users.map((u) => u.name).join(", ");
+  const parts: string[] = [];
+  if (where.length) {
+    parts.push(
+      `${what} would leave no one who can manage ${where.join(" and ")}: none of ${who} holds a role there with both \`open\` and \`people.manage\`, ` +
+        "so sign-in would be on with nobody able to give anyone a role. Give a role both permissions in that project's architecture/roles.json, " +
+        "run `dp roles accept` there (it also restores the presets when the accepted roles are broken), then try again.",
+    );
+  }
+  if (problems.has("hub")) parts.push(`${what} would leave no one who holds the hub permission \`hub.admin\`: the first users file needs someone with the role architect (it derives \`hub.admin\`).`);
+  return parts.join(" ");
+}
+
 /** Create the file with the users architect, engineer and viewer (the presets), each with a random password. The user
- *  "architect" also holds the three hub permissions (derived from the role, so the file keeps the 0.6.0 shape). */
-export function initUsers(file: string, params?: HashParams): NewPassword[] {
+ *  "architect" also holds the three hub permissions (derived from the role, so the file keeps the 0.6.0 shape).
+ *  `scopes`: the roles each served project uses (default: the presets); refused when the file would leave a project with
+ *  nobody who can manage it (roles saved while sign-in was off can take `people.manage` from the architect). */
+export function initUsers(file: string, params?: HashParams, scopes?: readonly RoleScope[]): NewPassword[] {
   if (fs.existsSync(file)) throw new UsersError(`${file} already exists. Use \`dp users add\` or \`dp users passwd\`.`);
   const made = ROLES.map((role) => ({ name: role, role, password: generatePassword() }));
+  const entries = made.map((m) => ({ name: m.name, role: m.role, password: "" }));
+  const why = firstFileProblem("Creating the users file", entries, scopesFor(scopes, entries));
+  if (why) throw new UsersError(why);
   writeUsers(
     file,
     made.map((m) => ({ name: m.name, role: m.role, password: hashPassword(m.password, params) })),
@@ -386,7 +413,10 @@ export function addUser(
   entry.password = hashPassword(pw, params);
   const next = [...list, entry];
   if (users === null && guardChange(null, next, sc)) {
-    throw new UsersError("The first user must be able to manage the project and the hub (`people.manage` and `hub.admin`): give them the role architect, or run `dp users init`.");
+    const why = firstFileProblem(`Adding "${name}" as the first user`, next, sc);
+    throw new UsersError(
+      `The first user must be able to manage every project and the hub (\`people.manage\` with \`open\`, and \`hub.admin\`): give them the role architect, or run \`dp users init\`. ${why}`,
+    );
   }
   writeUsers(file, next);
   return { name, role: r, password: pw };

@@ -236,6 +236,8 @@ export interface Who {
   user: SessionUser | null;
   /** The role id the request acts with in this project ("architect" when sign-in is off). */
   role: Role;
+  /** That role's name as the project defines it (what people see; set by `projectAccess`). Absent: refusals name the id. */
+  roleName?: string;
   /** The project permissions the role holds here (set by `projectAccess`). Absent (a `Who` made by hand): the preset of
    *  `role`, or every permission when sign-in is off. */
   permissions?: readonly ProjectPermission[];
@@ -285,10 +287,13 @@ const HINTS: Partial<Record<Permission, string>> = {
   "bmo.settings": "The BMO settings are shared by the whole hub.",
 };
 
+/** The role as a refusal names it: its name in this project (what the People page shows), else its id. */
+const roleWords = (who: Who): string => who.roleName ?? who.role;
+
 /** The refusal for a missing permission: names it, and the role (or the person, for a hub permission) that lacks it. */
 export function needPermission(p: Permission, who: Who, hint: string = HINTS[p] ?? ""): string {
   const hub = isHubPermission(p);
-  const whose = !who.user ? "" : hub ? ": you do not hold it" : `: the ${who.role} role does not hold it`;
+  const whose = !who.user ? "" : hub ? ": you do not hold it" : `: the ${roleWords(who)} role does not hold it`;
   return `You need ${hub ? "the hub permission " : ""}\`${p}\` here${whose}.${hint ? ` ${hint}` : ""}`;
 }
 
@@ -329,7 +334,9 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
   }
   if (who.readOnlyServer) return READ_ONLY_SERVER;
   if (action === undefined) {
-    return PROJECT_PERMISSIONS.every(has) ? null : `No permission rule covers this request, so it needs every project permission${who.user ? `: the ${who.role} role does not hold them all` : ""}.`;
+    return PROJECT_PERMISSIONS.every(has)
+      ? null
+      : `No permission rule covers this request, so it needs every project permission${who.user ? `: the ${roleWords(who)} role does not hold them all` : ""}.`;
   }
   if (isHubPermission(action)) return heldHub(who).includes(action) ? null : needPermission(action, who);
   if (action === "edit" || action === "code") {
@@ -488,7 +495,7 @@ export class Auth {
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
         if (!role) return c.json({ detail: NO_ACCESS_HERE }, 403);
-        c.set("dpWho", { ...w, role: role.id, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
+        c.set("dpWho", { ...w, role: role.id, roleName: role.name, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
     };

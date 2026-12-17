@@ -2,7 +2,8 @@
  * BMO routes (COD-02, owner answers 3 and 4): the settings, a preview of exactly what would be sent, and a run.
  *
  *   GET  /api/bmo            the settings without anything secret, what the caller may do, the tasks
- *   PUT  /api/bmo/settings   the hub permission `bmo.settings`; replaces `.dp/bmo.json`; never answers with a key
+ *   PUT  /api/bmo/settings   the hub permission `bmo.settings`; replaces `.dp/bmo.json` (an old file's `allowedRoles` and
+ *                            `projects` are kept as they are until moved into the roles); never answers with a key
  *   POST /api/bmo/preview    {task, ...selectors}: the built prompt, the files in it, where it goes, its hash
  *   POST /api/bmo/run        {task, ...selectors, hash}: sends that prompt if it is still the same and carries out the answer
  *

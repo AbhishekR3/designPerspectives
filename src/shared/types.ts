@@ -1817,9 +1817,9 @@ export interface BmoSettingsData {
   endpoint?: string;
   allowCustomEndpoint?: boolean;
   credential?: string;
-  /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; never written again. */
+  /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; kept as the file has it until then, never sent by a client. */
   allowedRoles?: Role[];
-  /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); never written again. */
+  /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); kept as the file has it until moved, never sent by a client. */
   projects?: Record<string, { allowedRoles: Role[] }>;
   passBudgetTokens: number;
   maxOutputTokens?: number;

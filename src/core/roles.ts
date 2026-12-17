@@ -62,6 +62,9 @@ export const ROLES_FILE = path.join("architecture", "roles.json");
 /** `.dp/roles-accepted.json`, relative to the project folder: the definitions dp acts on. */
 export const ACCEPTED_FILE = path.join(USERS_DIR, "roles-accepted.json");
 
+/** The keys of one role in a role file, in the order they are written. */
+export const ROLE_KEYS = ["id", "name", "permissions", "defaultLens", "cannotSee"] as const;
+
 const NAME_MAX = 60;
 const LENS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const TAG_MAX = 200;
@@ -109,7 +112,7 @@ export function parseRoles(value: unknown, file: string = ROLES_FILE): RoleDef[]
   return value.roles.map((r, i) => {
     const at = `role ${i + 1}`;
     if (!isObj(r)) throw bad(`${at} is not an object.`);
-    for (const k of Object.keys(r)) if (!["id", "name", "permissions", "defaultLens", "cannotSee"].includes(k)) throw bad(`${at} has an unknown field "${k}".`);
+    for (const k of Object.keys(r)) if (!(ROLE_KEYS as readonly string[]).includes(k)) throw bad(`${at} has an unknown field "${k}".`);
     const { id, name, permissions, defaultLens, cannotSee } = r;
     if (!isRoleId(id)) throw bad(`${at} has no valid "id" (lower-case letters, digits and dashes, starting with a letter, up to 40; not "none" or "default").`);
     if (ids.has(id)) throw bad(`the role id "${id}" is used twice.`);
@@ -308,24 +311,30 @@ export function saveRoles(root: string, roles: unknown, guard: RolesGuard | null
 /**
  * Take `permission` away from the roles `roleIds` of the project at `root`, in what is used and in `roles.json`, without
  * asking anyone (used once, by the move of BMO's `allowedRoles` into `bmo.run`). A pending `roles.json` stays pending (the
- * permission is taken from it too). Returns whether anything changed. Never adds a right, so the guard has nothing to check.
+ * permission is taken from it too); a `roles.json` that is not valid (a hand edit, git conflict markers) is never written:
+ * only the accepted copy changes, and the file stays as the person left it. Returns whether anything changed. Never adds
+ * a right, so the guard has nothing to check. RolesError when the accepted copy cannot be used (`usedRoles().problem`):
+ * nothing can be taken from it, so the caller must treat the project as not done.
  */
 export function removePermission(root: string, roleIds: readonly string[], permission: ProjectPermission): boolean {
   const used = usedRoles(root);
-  if (used.problem) return false;
+  if (used.problem) throw new RolesError(`\`${permission}\` cannot be taken from the roles of ${path.resolve(root)}: ${used.problem}`);
   const strip = (list: readonly RoleDef[]) => list.map((r) => (roleIds.includes(r.id) ? { ...r, permissions: r.permissions.filter((p) => p !== permission) } : r));
   let onDisk: RoleDef[] | null;
+  let invalid = false;
   try {
     onDisk = readRolesFile(root);
   } catch {
     onDisk = null; // a file that is not valid is left as it is: it grants nothing until fixed and accepted
+    invalid = true;
   }
   const pending = onDisk !== null && serializeRoles(onDisk) !== serializeRoles(used.roles);
   const nextUsed = strip(used.roles);
-  const changed = serializeRoles(nextUsed) !== serializeRoles(used.roles) || (onDisk !== null && serializeRoles(strip(onDisk)) !== serializeRoles(onDisk));
-  if (!changed) return false;
-  writeRolesFile(root, pending && onDisk ? strip(onDisk) : nextUsed);
-  writeAccepted(root, nextUsed);
+  const usedChanged = serializeRoles(nextUsed) !== serializeRoles(used.roles);
+  const fileChanged = invalid ? false : onDisk === null ? usedChanged : serializeRoles(strip(onDisk)) !== serializeRoles(onDisk);
+  if (!usedChanged && !fileChanged) return false;
+  if (fileChanged) writeRolesFile(root, pending && onDisk ? strip(onDisk) : nextUsed);
+  if (usedChanged) writeAccepted(root, nextUsed);
   return true;
 }
 

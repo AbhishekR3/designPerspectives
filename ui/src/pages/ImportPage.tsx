@@ -14,6 +14,7 @@ import type { ChecklistApi } from "../hooks/useChecklist";
 import type { Analysis, AppState, ImportDraftResult, ImportOverview, LevelAnalysis, ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { ImportIntake } from "./ImportIntake";
+import { canFinalizeImport } from "./importPermissions";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
 const MAX_DESCRIPTION = 60 * 1024;
@@ -76,7 +77,7 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
   const [example, setExample] = useState<string | null>(null);
   const [made, setMade] = useState<ImportDraftResult | null>(null);
   const canImport = state.can.import;
-  const canFinal = state.permissions.includes("import.final") && !state.readOnly;
+  const canFinal = canFinalizeImport(state);
   const { status: bmo } = useBmoStatus();
 
   const load = useCallback(async () => {

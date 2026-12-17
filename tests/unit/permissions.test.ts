@@ -4,6 +4,7 @@ import { changeUser, usersPath } from "../../src/core/users.js";
 import { parseRoles, presetRoles, saveRoles } from "../../src/core/roles.js";
 import { HUB_PERMISSIONS, PERMISSION_INFO, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef } from "../../src/shared/permissions.js";
 import { decide, defaultLensFor, heldPermissions, permissions, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, type Who } from "../../src/server/auth.js";
+import { canFinalizeImport } from "../../ui/src/pages/importPermissions.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
 const role = (id: string, perms: readonly ProjectPermission[], defaultLens = "architect"): RoleDef => ({
@@ -120,6 +121,39 @@ describe("one route per permission, from ROUTE_RULES", () => {
       /No permission rule/,
     );
     expect((await most.get("/api/state")).status).toBe(200);
+  });
+});
+
+describe("refusals name the role as people see it", () => {
+  const reviewer: RoleDef = { id: "sec-review", name: "Security reviewer", permissions: ["open", "comment"], defaultLens: "architect", cannotSee: [] };
+
+  it("a missing permission names the role's name in this project, not its id", async () => {
+    const { c } = project([reviewer], [{ name: "rita", role: "sec-review" }]);
+    const r = await (await c.as("rita")).patch("/api/workspace", { name: "x" });
+    expect(r.status).toBe(403);
+    expect(r.json().detail).toBe("You need `edit` here: the Security reviewer role does not hold it.");
+  });
+
+  it("the no-rule refusal names it too, and a Who without a name falls back to the id", () => {
+    const base: Who = { user: { name: "rita", role: "sec-review" }, role: "sec-review", permissions: ["open"], loginRequired: true, readOnlyServer: false };
+    expect(decide(undefined, { ...base, roleName: "Security reviewer" }, "main")).toBe(
+      "No permission rule covers this request, so it needs every project permission: the Security reviewer role does not hold them all.",
+    );
+    expect(decide("edit", base, "main")).toBe("You need `edit` here: the sec-review role does not hold it.");
+  });
+});
+
+describe("import.final without edit (the Import page)", () => {
+  it("the server lets a role with import.final but no edit change the ignore list, and the page offers it", async () => {
+    const { c } = project([role("finisher", ["open", "import", "import.final"])], [{ name: "fin", role: "finisher" }]);
+    const fin = await c.as("fin");
+    const st = await ok(fin.get("/api/state"));
+    expect(st.readOnly).toBe(true); // no `edit`: the version shown is read-only to them
+    expect(canFinalizeImport(st)).toBe(true);
+    expect((await fin.post("/api/import/ignore", { path: "docs" })).status).not.toBe(403);
+    // Without import.final, or on a read-only server, the page does not offer it.
+    expect(canFinalizeImport({ ...st, permissions: st.permissions.filter((p: string) => p !== "import.final") })).toBe(false);
+    expect(canFinalizeImport({ ...st, readOnlyServer: true })).toBe(false);
   });
 });
 

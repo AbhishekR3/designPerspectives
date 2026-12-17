@@ -319,7 +319,7 @@ describe("who may ask", () => {
     );
     const r = await view.post("/api/bmo/preview", ASK());
     expect(r.status).toBe(403);
-    expect(r.json().detail).toMatch(/viewer/);
+    expect(r.json().detail).toMatch(/the Viewer role/);
     expect((await ok(arch.get("/api/bmo"))).tasks).toContainEqual({ id: "ask", title: "Ask", output: "text" });
   });
 });
