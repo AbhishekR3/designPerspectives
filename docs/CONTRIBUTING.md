@@ -123,7 +123,7 @@ The tag and the release are on GitHub, which holds the repository; the GitLab re
 1. **Branch.** `git switch -c release/x.y.z main`.
 2. **One small commit: the release change.** Nothing else goes in it.
    - `npm version x.y.z --no-git-tag-version` (changes `package.json` and `package-lock.json`, makes no tag).
-   - The line `Version **x.y.z**` in `README.md`.
+   - The line `Version **x.y.z**` in `README.md`, and the install link in `README.md` and `demo/README.md` (`.../releases/download/vx.y.z/designperspectives-x.y.z.tgz`).
    - Once Wave 28a is merged ([wave plan](waves/wave-28-quality-for-1-0.md)): add `tests/fixtures/compat/x.y.z/` written by the version being released: its `demo/` as `git show` of the release commit's demo folder, plus a small model written by that version (the compatibility test then keeps every released version opening byte for byte). Then run `npm run surface:check`; if it fails because the release changed the surface on purpose, run `npm run surface:update` and say why in the release's review file.
    - The section `## [x.y.z] - Month - DD - YYYY` at the top of `docs/CHANGELOG.md`, in the format of [PRO-11](decisions.md) and written from what shipped, using the "Notes for the release entry" in the review files of the group (and section 31 of the manual test plan for the older stages). The date is the day the tag is made (0.6.0 keeps the date PRO-11 gave it). Only built, tested, working things are listed.
 3. **Check.** `npm run ci` (the full run: typecheck, lint, format, tests, test list, UI build, browser tests, demo, package install). It must end with "All CI checks passed", and `static/`, `demo/` and `tests/TESTS.csv` must be unchanged from what is committed. Optional but recommended until the first GitLab pipeline has passed: push the branch to the GitLab remote (`git push gitlab release/x.y.z`) for the run on Linux with Node 20 and 22. A failure there blocks the release.
@@ -135,8 +135,8 @@ The tag and the release are on GitHub, which holds the repository; the GitLab re
    awk -v h="## [x.y.z]" 'index($0,h)==1{f=1;next} /^## \[/{f=0} f' docs/CHANGELOG.md | sed '/./,$!d' > "${TMPDIR:-/tmp}/dp-notes.md"
    gh release create vx.y.z --title "x.y.z" --notes-file "${TMPDIR:-/tmp}/dp-notes.md" --verify-tag
    ```
-   The notes are the changelog section word for word; do not use generated notes. A release is a normal release (no pre-release flag), because installs are by tag.
-8. **Check the install.** In an empty folder: `npm install -g github:AbhishekR3/designPerspectives#vx.y.z`, then `dp --version`, `dp init --demo demo-check` and `dp serve demo-check`. This is the one check that CI cannot make, and it has not been run yet (manual test plan, unverified facts). Write the result in the release's review file.
+   The notes are the changelog section word for word; do not use generated notes. A release is a normal release (no pre-release flag). Then attach the package, made from the tagged commit with a clean tree and a fresh build: `rm -rf dist && npm run build && npm pack --ignore-scripts --pack-destination "${TMPDIR:-/tmp}"`, then `gh release upload vx.y.z "${TMPDIR:-/tmp}/designperspectives-x.y.z.tgz"`. People install from that file: a global install from the git URL fails on npm 10, because npm builds the clone without its development tools (`tsc: command not found`).
+8. **Check the install.** In an empty folder: `npm install -g --prefix <a scratch folder> https://github.com/AbhishekR3/designPerspectives/releases/download/vx.y.z/designperspectives-x.y.z.tgz`, then `<prefix>/bin/dp --version`, `dp init --demo demo-check` and `dp serve demo-check`. This is the one check that CI cannot make. Write the result in the manual test plan (MT-DRAFT-165).
 9. **Close.** Delete the release branch (`git branch -d release/x.y.z`; `git push origin --delete release/x.y.z`). Mark the waves of the group done in `docs/waves/README.md`.
 
 **Rules**

@@ -33,9 +33,11 @@ the settled decisions in [docs/decisions.md](docs/decisions.md) and the run orde
 dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
 
 ```bash
-npm install -g github:AbhishekR3/designPerspectives
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.6.1/designperspectives-0.6.1.tgz
 dp --version
 ```
+
+Each [release](https://github.com/AbhishekR3/designPerspectives/releases) carries the package as a `.tgz` file; install the one you want by its link. A global install from the git URL (`npm install -g github:AbhishekR3/designPerspectives`) does not work: npm 10 builds the clone without its development tools, so the build stops at `tsc: command not found`.
 
 From a clone of the repository instead:
 

@@ -166,6 +166,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Non-Technical Notes:
   - dp runs from a terminal; there is no installable desktop app. dp supports macOS and Linux only; Windows is not supported.
 - Technical Notes:
+  - dp is installed from the package file (`.tgz`) attached to each GitHub release: `npm install -g <its link>`. It is not on the npm registry. A global install from the git URL fails on npm 10: npm passes its global setting to the step that prepares the clone, which then installs the package itself instead of its development tools, and the build stops at `tsc: command not found` (reproduced with `npm_config_global=true npm install` in a clone, 2026-12-16).
   - The npm package holds `dist/` without sourcemaps (`src/tsconfig.json`): the maps point at `src/`, which the package does not ship, so they could not show the TypeScript source and only added about 100 files. A stack trace points at the compiled JavaScript, which `tsc` leaves readable. The package check (`scripts/check-package.ts`) refuses `.map` files.
 
 ## Model file format
