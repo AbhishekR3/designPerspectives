@@ -73,9 +73,28 @@ Built on `feat/w28a-guard-rails`, committed there, not merged. The plan above st
 
 ### Time budgets
 
-(filled in by the main session)
+Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.test.ts` (spread under 5%; the diagrams 8.5 to 9.0 s). A budget is 3× the measured time. An operation measured under 80 ms has a 250 ms floor instead, because 3× of a few milliseconds is timer noise under `npm test`'s parallel runs; those budgets catch a slowdown of about 40× rather than 3×. Model M: 5 systems, 100 containers, 1,000 components, 5,005 relationships. Model L: 10 systems, 200 containers, 4,800 components, 20,010 relationships (`DP_SCALE_L=0` skips it). Code tree: 200 folders, 5,000 files.
+
+| Operation | Measured (ms) | Budget (ms) |
+|---|---|---|
+| M: open | 6 | 250 |
+| M: compute all 116 diagrams | 8,476 to 8,811 | 26,000 |
+| M: `dp check` (`checkProject`) | 2 | 250 |
+| M: the 16 checklist rules | 5 | 250 |
+| M: an edit (`Project.edit`) | 103 to 105 | 320 |
+| M: an edit through `POST /api/elements` | 95 to 101 | 310 |
+| M: undo | 8 to 9 | 250 |
+| M: save | 8 to 9 | 250 |
+| L: open | 21 to 24 | 250 |
+| L: `dp check` | 5 to 6 | 250 |
+| Code tree: scan | 503 to 523 | 1,600 |
+| Browser: a container diagram of M drawn (20 or more boxes) | 835 to 871 | 3,000 |
+
+`scale.test.ts` adds about 10 s to `npm test`; `scale.spec.ts` about 1.4 s.
 
 ### Limits
+
+- Computing a diagram grows faster than the model: a component diagram takes about 75 ms on model M and about 600 ms on model L (4× the relationships, about 8× the time; from a profile run that was not kept). Every diagram of L would take over a minute, so the scale test computes L's diagrams not at all. It fails no budget, so it is not a "Stop and ask"; [Wave 7](wave-07-metrics.md), which works on L, should look at it first.
 
 - Role files do not exist until Wave 26, so `roleFiles` is `null` in the snapshot.
 - The hub-only route `POST /api/hub/projects` checks its role in the handler, so the snapshot lists it with the permission "handler" rather than a permission name.
