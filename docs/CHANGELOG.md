@@ -2,6 +2,39 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.6.1] - December - 16 - 2026
+
+### Added
+- **Test connection for LLM credentials** (SEC-06). The Credentials page and `dp credentials test` check a Claude API, OpenAI API or Ollama credential with one free call and show the answer and when it was last tested.
+- **Back up and restore credentials** (SEC-07). `dp credentials backup --to PATH` and `dp credentials restore PATH`, and Back up and Restore on the Credentials page, write and read one passphrase-protected file that holds the key, the sealed values and the BMO settings.
+- **Colours for several boxes at once** (CAN-04). With two or more boxes selected, the panel sets their colours in one undo step and shows "mixed" where they differ (`POST /api/styles`).
+- **A warning before unsaved work is lost** (CAN-11). Every form with a Save button warns before you leave it, also on browser Back, and Delete asks first while a note is being written.
+- **Files dp could not read are listed** (REC-01, REC-05). The comments panel, the checklist and the bell name any comment or checklist file dp could not read; dp never writes over such a file.
+- **Ratings in quarter steps** with a number field (1 to 5 in steps of 0.25), and **a custom backtracking window** of 1 to 365 days (COD-04).
+- **Package contents check.** CI checks that the npm package holds only `dist/`, `static/`, `demo/`, `package.json`, `README.md` and `LICENSE`, and none of dp's local folders, credential or settings files, PDFs or sourcemaps.
+
+### Fixed
+- The home page and the top-bar badge count the same decisions, on the server's day (CAN-10).
+- A slow double-click on a box name goes inside the box instead of renaming it; the Move dialog works with the arrow keys; hub pages work after the open draft was deleted.
+- A recent commit behind one with an old committer date is no longer lost from backtracking.
+- BMO's direct backend stops reading an answer at its size cap.
+- A read-only server no longer writes "last used" to the credentials file when BMO runs.
+- Lens section names dp does not know, such as `work` from 0.6.0, stay in `designperspectives.json` instead of being dropped on the next save, so files from 0.6.0 save back unchanged.
+
+### Changed
+- **BMO is on by default** (PRO-01, COD-08). The default backend stays handoff, so nothing is sent until an LLM is connected and a preview is confirmed; a run without one says "This needs an LLM: connect one". A `.dp/bmo.json` saved by 0.6.0 with BMO off stays off.
+- **Credential values are always sealed** (SEC-06): with `DP_SECRET_KEY`, or with a key file dp makes in `~/.config/dp/` (or `$XDG_CONFIG_HOME/dp/`). Values saved as plain text are sealed the first time a writable dp opens them. The last four characters of a value are no longer stored or shown.
+- New credentials use the providers anthropic, openai, ollama, github, gitlab or other (anthropic by default). Managing credentials is the `credentials` permission (architects); on a read-only server a signed-in architect can list and test them.
+- **Comments are one file per thread and the checklist one file per item** (REC-01, REC-05). An old single file is split on the first change and kept as `*.json.migrated`.
+- Comments can be up to 6,000 characters, with a hint near the limit.
+- Ratings are 1 to 5 in steps of 0.25; any other value is refused, never cut.
+- Backtracking shows a file's last 3 commits within the window, and the window is 7 days by default.
+- Style changes for several objects merge into each style.
+- The npm package no longer ships sourcemaps (they pointed at TypeScript files the package does not hold).
+
+### Remove
+- **Linked work**: `dp work`, `dp integrations`, the Work pages, report import, status refresh from external tools, tool connections and the work overlay. A `dp.work` property or a sidecar `work` key in an existing model is kept and not shown; `.dp/integrations.json` is no longer read.
+
 ## [0.6.0] - November - 17 - 2026
 
 ### Added

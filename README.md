@@ -21,7 +21,7 @@ everywhere.
 
 ![A draft compared with the main model: one container added, one changed](docs/images/draft-changes.png)
 
-Version **0.6.0**. Changes per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). How to contribute, the code of conduct
+Version **0.6.1**. Changes per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). How to contribute, the code of conduct
 and how to report a security problem: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 This page describes what is built today. The plan to 1.0.0 is in [docs/product-vision.md](docs/product-vision.md),
