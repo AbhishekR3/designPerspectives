@@ -7,7 +7,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
-import type { BmoPreview, BmoRunResult, BmoStatus } from "../types";
+import { NEEDS_LLM, type BmoPreview, type BmoRunResult, type BmoStatus } from "../types";
 import { CopyButton } from "./CopyButton";
 
 export const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
@@ -118,22 +118,23 @@ export function BmoSheet({ title, request, onClose, handoffNote, textActions, on
 }
 
 export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; reason: string; handoffNote?: ReactNode }) {
+  const needsLlm = reason.startsWith(NEEDS_LLM);
   return (
     <div data-testid="bmo-explainer">
       <p>
-        <strong>BMO cannot run this here.</strong>
+        <strong>{needsLlm ? "This needs an LLM: connect one" : "BMO cannot run this here."}</strong>
       </p>
-      <p data-testid="bmo-explainer-reason">{reason}</p>
+      <p data-testid="bmo-explainer-reason">{needsLlm ? reason.slice(NEEDS_LLM.length).trim() : reason}</p>
       {status.canAdmin ? (
         <p className="small">
-          You can change this in the{" "}
+          {needsLlm ? "" : "You can change this in the "}
           <a href="#/settings/credentials" data-testid="bmo-settings-link">
-            BMO settings
+            {needsLlm ? "Connect one" : "BMO settings"}
           </a>
-          .
+          {needsLlm ? " in the BMO settings." : "."}
         </p>
       ) : (
-        <p className="small muted">An architect can change this in the BMO settings.</p>
+        <p className="small muted">{needsLlm ? "An architect can connect one in the BMO settings." : "An architect can change this in the BMO settings."}</p>
       )}
       {handoffNote && (
         <p className="small" data-testid="bmo-handoff-note">

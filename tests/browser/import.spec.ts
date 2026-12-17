@@ -206,7 +206,7 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("scan-result")).toBeVisible();
     await page.getByTestId("bring-level").selectOption("c2");
     await expect(page.getByTestId("tab-handoff")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("tab-bmo")).toHaveCount(0); // BMO is off: no third tab
+    await expect(page.getByTestId("tab-bmo")).toHaveCount(0); // no LLM connected: no third tab
     await page.getByTestId("bring-handoff-write").click();
     await expect(page.getByTestId("bring-handoff-instruction")).toContainText("architecture/import/handoff/prompt.md");
     await expect(page.getByTestId("bring-handoff-folder")).toHaveText("architecture/import/handoff");

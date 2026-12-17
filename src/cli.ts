@@ -694,11 +694,13 @@ function credentialStore(folder: string, seal = false): CredentialStore {
   return st;
 }
 
-/** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. Off by default; nothing is sent without `--yes-send`. */
+/** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. On by default; nothing is sent without a connected LLM and `--yes-send`. */
 function bmoCommands(p: Command): void {
   const bmo = p
     .command("bmo")
-    .description("BMO, the assistant that proposes model changes and explains the model. Off by default: dp calls no model unless the settings turn it on. Exit code: 0 OK, 1 problem, 2 no model.");
+    .description(
+      "BMO, the assistant that proposes model changes and explains the model. On by default: nothing is sent until an LLM is connected and a preview is confirmed. Exit code: 0 OK, 1 problem, 2 no model.",
+    );
   const settingsOf = (root: string): BmoSettings => {
     try {
       return readSettings(root);

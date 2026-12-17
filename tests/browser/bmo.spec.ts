@@ -58,15 +58,18 @@ async function openRightPanel(page: Page) {
   await expect(page.getByTestId("panel")).toBeVisible();
 }
 
-test.describe("BMO is off", () => {
-  test("the entry points show and open an explainer with the reason", async ({ page }) => {
+const NEEDS = "This needs an LLM: connect one";
+
+test.describe("no LLM connected (the defaults)", () => {
+  test("the entry points open an explainer that says an LLM is needed and links to the settings", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-explain").click();
     await expect(page.getByTestId("bmo-sheet")).toBeVisible();
-    await expect(page.getByTestId("bmo-explainer")).toBeVisible();
-    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO is turned off in the settings.");
-    await expect(page.getByTestId("bmo-settings-link")).toBeVisible();
+    await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
+    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO hands prompts to your own coding agent; dp calls no model.");
+    await expect(page.getByTestId("bmo-settings-link")).toHaveText("Connect one");
+    await expect(page.getByTestId("bmo-settings-link")).toHaveAttribute("href", "#/settings/credentials");
     await expect(page.getByTestId("bmo-send")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
@@ -75,14 +78,14 @@ test.describe("BMO is off", () => {
     await node(page, "mobile-app").click();
     await openRightPanel(page);
     await page.getByTestId("explain-element").click();
-    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO is turned off in the settings.");
+    await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
     await page.getByTestId("bmo-close").click();
     await page.getByTestId("new-draft").click();
     await page.getByTestId("draft-title").fill("A draft");
     await page.getByTestId("draft-create").click();
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("draft-propose-decision").click();
-    await expect(page.getByTestId("bmo-explainer")).toBeVisible();
+    await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
   });
 
   test("a task with a handoff points to it", async ({ page }) => {
@@ -90,8 +93,35 @@ test.describe("BMO is off", () => {
     await page.getByTestId("open-import").click();
     await page.getByTestId("describe-text").fill("A web shop with a payments service.");
     await page.getByTestId("describe-bmo").click();
-    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO is turned off in the settings.");
+    await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
     await expect(page.getByTestId("bmo-handoff-note")).toContainText("your own coding agent");
+  });
+
+  test.describe("without the admin permission", () => {
+    test.use({ users: { list: ROLE_USERS } });
+
+    test("an engineer is told an architect can connect one", async ({ page }) => {
+      await signIn(page, "engineer");
+      await openDiagram(page, KEY);
+      await page.getByTestId("bmo-menu").click();
+      await page.getByTestId("bmo-explain").click();
+      await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
+      await expect(page.getByTestId("bmo-explainer")).toContainText("An architect can connect one in the BMO settings.");
+      await expect(page.getByTestId("bmo-settings-link")).toHaveCount(0);
+    });
+  });
+});
+
+test.describe("BMO explicitly turned off", () => {
+  test("the explainer gives the old reason and the settings link", async ({ page, server }) => {
+    fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), json({ enabled: false }));
+    await openDiagram(page, KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-explain").click();
+    await expect(page.getByTestId("bmo-explainer")).toContainText("BMO cannot run this here.");
+    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO is turned off in the settings.");
+    await expect(page.getByTestId("bmo-settings-link")).toHaveText("BMO settings");
   });
 });
 

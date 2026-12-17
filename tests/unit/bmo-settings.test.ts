@@ -44,7 +44,7 @@ describe("BMO settings file", () => {
   it("has safe defaults when there is no file", () => {
     const s = readSettings(tmpDir());
     expect(s).toEqual(defaultSettings());
-    expect(s.enabled).toBe(false);
+    expect(s.enabled).toBe(true);
     expect(s.backend).toBe("handoff");
     expect(s.allowedRoles).toEqual(ROLES);
     expect(s.passBudgetTokens).toBe(100_000);
@@ -60,7 +60,14 @@ describe("BMO settings file", () => {
     expect(path.relative(dir, file)).toBe(path.join(".dp", "bmo.json"));
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
-    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(input);
+    // `enabled: true` is the default, so it is not written; an explicit off is.
+    const { enabled: _on, ...written } = input;
+    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(written);
+    expect(readSettings(dir).enabled).toBe(true);
+    writeSettings(dir, { enabled: false });
+    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ enabled: false });
+    expect(readSettings(dir).enabled).toBe(false);
+    writeSettings(dir, input);
     expect(readSettings(dir)).toEqual(s);
     expect(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });

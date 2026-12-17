@@ -80,7 +80,7 @@ export const test = base.extend<{
   /** Turn sign-in on with these users (null: off). Opt in with `test.use({ users: { list: ROLE_USERS } })`
    *  (wrapped, because Playwright reads an array given to `use` as a fixture/options pair). */
   users: [null, { option: true }],
-  /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (off). */
+  /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
   server: async ({ project, readOnly, users, sampleDraft, bmoFake, outsideStatus }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
