@@ -381,6 +381,9 @@ export interface PeopleProject {
   roles: { id: string; name: string }[];
   /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
   canManage: boolean;
+  /** The project was made with "Only people I add": a person without a role of their own there has no access (their
+   *  "Default" is no access, not their role everywhere). False in a single project. */
+  onlyPeopleIAdd: boolean;
 }
 
 /** A person's role in one project column. */
@@ -435,6 +438,9 @@ export interface RolesInfo {
   canManage: boolean;
   /** Whether a change waits to be accepted (null: the caller does not hold `people.manage`). */
   pending: boolean | null;
+  /** The lenses a role may start in (the built-in ones, then the project's own on main), for the default-lens choice. A
+   *  role naming a lens not listed falls back to Architect. */
+  lenses: { id: string; name: string }[];
 }
 
 /** GET /api/roles/pending (`people.manage`). */
@@ -1082,6 +1088,9 @@ export interface HubInfo {
   catalog: string | null;
   /** The signed-in user holds the hub permission `hub.admin` (add projects), or sign-in is off. */
   canAdmin: boolean;
+  /** The People and permissions page is for this user: they hold `hub.admin`, or `people.manage` in some project (before
+   *  the read-only rule: a read-only server shows the page without changes), or sign-in is off. */
+  canManagePeople: boolean;
   /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
    *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
   credentials: "manage" | "check" | null;
@@ -1089,6 +1098,14 @@ export interface HubInfo {
   me: SessionUser | null;
   /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
   readOnly: boolean;
+}
+
+/** `POST /api/hub/projects` (body `{id, name?, path?, template?, adopt?, onlyPeopleIAdd?}`): the new project's ID. */
+export interface NewProjectAnswer {
+  id: string;
+  /** Set when the body asked for "only people I add" (SEC-05): the creator's role in the new project (one that holds
+   *  `people.manage`) and the people given no access there. Null otherwise. */
+  onlyPeopleIAdd: { role: string; roleName: string; noAccess: string[] } | null;
 }
 
 /** The 409 answer of `POST /api/hub/projects` when the folder already holds a model; sending `adopt: true` uses that model. */

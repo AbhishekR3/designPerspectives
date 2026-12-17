@@ -14,7 +14,8 @@
  *   - DELETE /api/people/:name             hub.admin
  *   - POST   /api/people/:name/password    hub.admin: a new one-time password, in this answer only; signs the person out
  * - **Roles** (`registerRoles`): one project's definitions, so they live in the project's app (X-DP-Project in a hub).
- *   - GET    /api/roles                    anyone who can open the project: the roles used and the permissions in groups
+ *   - GET    /api/roles                    anyone who can open the project: the roles used, the permissions in groups and
+ *                                          the lenses a role may start in
  *   - PUT    /api/roles                    people.manage: save (architecture/roles.json and the accepted copy)
  *   - GET    /api/roles/pending            people.manage: what a changed roles.json on disk would change
  *   - POST   /api/roles/accept             people.manage: accept it (the `hash` shown with the pending change)
@@ -45,6 +46,7 @@ import {
   type UserEntry,
 } from "../../core/users.js";
 import { isObj, type Obj } from "../../core/util.js";
+import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
 import { decide, heldHub, heldProject, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -57,10 +59,17 @@ interface Place {
   id: string | null;
   name: string;
   root: string;
+  /** Made with "Only people I add" (hub.json): no access without a role of one's own there. */
+  onlyPeopleIAdd: boolean;
 }
 
 function places(hub: HubCtx): Place[] {
-  return hub.entries().map((e) => ({ id: hub.mode === "single" ? null : e.id, name: hub.mode === "single" ? hub.name() : e.name || e.id, root: e.root }));
+  return hub.entries().map((e) => ({
+    id: hub.mode === "single" ? null : e.id,
+    name: hub.mode === "single" ? hub.name() : e.name || e.id,
+    root: e.root,
+    onlyPeopleIAdd: hub.mode === "hub" && e.onlyPeopleIAdd === true,
+  }));
 }
 
 /** The roles of every project the server serves, for the last-manager guard and the role checks. */
@@ -111,7 +120,14 @@ function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: stri
   const cols = places(hub)
     .map((p) => ({ ...p, canManage: managesIn(hub, c, p) }))
     .filter((p) => hubAdmin || p.canManage)
-    .map((p) => ({ id: p.id, name: p.name, root: p.root, canManage: p.canManage, roles: usedRoles(p.root).roles.map((r) => ({ id: r.id, name: r.name })) }));
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      root: p.root,
+      canManage: p.canManage,
+      roles: usedRoles(p.root).roles.map((r) => ({ id: r.id, name: r.name })),
+      onlyPeopleIAdd: p.onlyPeopleIAdd,
+    }));
   return { cols, hubAdmin };
 }
 
@@ -122,7 +138,7 @@ function personView(u: UserEntry, cols: readonly PeopleProject[], hubAdmin: bool
     role: hubAdmin ? u.role : null,
     hub: hubAdmin ? hubPermissionsOf(u) : null,
     access: cols.map((col) => {
-      const role = roleIn(u, col.id);
+      const role = roleIn(u, col.id, col);
       return {
         project: col.id,
         role,
@@ -261,7 +277,7 @@ export function registerPeople(app: Hono, hub: HubCtx): void {
 
 /** Who to guard a roles change for: the users of the server (null with sign-in off) and this project's ID. */
 function guardOf(ctx: Ctx): RolesGuard {
-  return { users: ctx.auth.loginRequired ? readUsers(ctx.auth.file) : null, projectId: ctx.projectId };
+  return { users: ctx.auth.loginRequired ? readUsers(ctx.auth.file) : null, projectId: ctx.projectId, ...ctx.auth.projectRule(ctx.projectId) };
 }
 
 function needManage(ctx: Ctx, c: Context): void {
@@ -278,7 +294,9 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
     const canManage = heldProject(ctx.who(c)).includes("people.manage");
     let pending: boolean | null = null;
     if (canManage) pending = pendingRoles(root) !== null;
-    return c.json({ roles: used.roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending } satisfies RolesInfo);
+    ctx.project.reloadIfChanged();
+    const lenses = [...BUILTIN_LENSES, ...ctx.project.sidecar.lenses].map((l) => ({ id: l.id, name: l.name }));
+    return c.json({ roles: used.roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses } satisfies RolesInfo);
   });
 
   app.get("/api/roles/pending", (c) => {

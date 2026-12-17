@@ -16,7 +16,7 @@ import { history, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import type { Project } from "../../core/project.js";
 import type { CredentialBackupAnswer, CredentialRestoreAnswer, CredentialTestAnswer, CatalogUpdate, HistoryList, HomeSummary, HubInfo, AttentionItem, SharedUsage } from "../../shared/types.js";
-import { decide, signedOutWho, type Who } from "../auth.js";
+import { decide, heldHub, signedOutWho, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
@@ -29,6 +29,8 @@ export interface HubEntry {
   /** The project folder (absolute): its role definitions decide who may open it. */
   root: string;
   catalog: boolean;
+  /** Made with "Only people I add" (hub.json): people without a role of their own there have no access. */
+  onlyPeopleIAdd?: boolean;
   ctx(): Ctx;
 }
 
@@ -143,6 +145,9 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
     name: hub.name(),
     catalog: hub.catalogId,
     canAdmin: decide("hub.admin", who, "main") === null,
+    canManagePeople:
+      heldHub(who).includes("hub.admin") ||
+      (!!who.user && hub.entries().some((e) => !!hub.auth.access(who.user!.name, hub.mode === "single" ? null : e.id, e.root)?.permissions.includes("people.manage"))),
     credentials: decide("credentials", who, "main") === null ? "manage" : decide("credentials.check", who, "main") === null ? "check" : null,
     loginRequired: who.loginRequired,
     me: who.user,

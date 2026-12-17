@@ -249,9 +249,16 @@ decides what they can change. The server checks every change, so the browser can
 Each project defines its roles in `architecture/roles.json` (in git). A role is a name, a list of permissions
 (such as `edit`, `draft.apply`, `bmo.run`, `people.manage`) and the lens its holders start in. A person holds
 one role per project, or none. A new project has three presets, which hold the rights that the three fixed
-roles of 0.6.0 had. You can change, add or delete them; there is no page for it yet (it is planned), so use
-`PUT /api/roles`, or edit the file and run `dp roles accept`: dp uses a changed file only after it is
-accepted, so a `git pull` cannot grant anyone more rights.
+roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from your name at the top
+right, or from the side bar; it is for people who can manage a project's people or the hub): the **People** tab
+shows who holds which role in which project, the **Roles** tab shows what each role allows in plain words, and
+every change is shown in words before it is sent. "What can I do here?" in the same menu lists your own rights.
+You can also edit the file and run `dp roles accept`: dp uses a changed file only after it is accepted (the page
+has an Accept button, and people who manage the project get a notice in the bell), so a `git pull` cannot grant
+anyone more rights.
+
+When you make a project in a hub with sign-in on, tick **Only people I add** in the New project dialog: nobody
+else has access to it until you give them a role, people added later included.
 
 | Preset    | Can do                                                                                                                                               |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

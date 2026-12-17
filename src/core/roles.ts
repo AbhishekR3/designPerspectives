@@ -25,20 +25,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "./modelEdits.js";
-import { ensureGitignored, managerProblems, NO_ACCESS, roleIn, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
+import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
 import { atomicWrite, isObj } from "./util.js";
-import {
-  isRoleId,
-  PERMISSION_INFO,
-  PRESETS,
-  PROJECT_PERMISSIONS,
-  RESERVED_PERMISSIONS,
-  type PermissionInfo,
-  type ProjectPermission,
-  type RoleChange,
-  type RoleDef,
-  type RoleDiff,
-} from "../shared/permissions.js";
+import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
+import { diffRoles } from "../shared/roleWords.js";
+
+/** The diff in words is shared with the People and permissions page (src/shared/roleWords.ts), so the page shows before
+ *  saving exactly what the server writes. */
+export { diffRoles, permissionGroups, roleChangeText } from "../shared/roleWords.js";
 
 export {
   HUB_PERMISSIONS,
@@ -224,8 +218,10 @@ export function roleAccess(root: string, roleId: string): { permissions: Project
   return r ? { permissions: [...r.permissions], cannotSee: [...r.cannotSee], defaultLens: r.defaultLens } : null;
 }
 
-/** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts. */
-export const projectScopes = (projects: readonly { id: string | null; root: string }[]): RoleScope[] => projects.map((p) => ({ id: p.id, roles: rolesFor(p.root) }));
+/** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
+ *  (hub.json) goes with the project, so the guard sees who can open it. */
+export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>
+  projects.map((p) => ({ id: p.id, roles: rolesFor(p.root), ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}) }));
 
 // ---------------------------------------------------------------- pending, accept, save
 
@@ -233,7 +229,11 @@ export const projectScopes = (projects: readonly { id: string | null; root: stri
 export interface RolesGuard {
   users: readonly UserEntry[] | null;
   projectId: string | null;
+  /** The project was made with "Only people I add" (hub.json): people without a role of their own there have no access. */
+  onlyPeopleIAdd?: boolean;
 }
+
+const ruleOf = (guard: RolesGuard | null) => ({ onlyPeopleIAdd: guard?.onlyPeopleIAdd === true });
 
 /** `hash`: names the definitions that would be accepted, so an accept made after looking at a diff accepts what was shown. */
 export type Pending = { roles: RoleDef[]; diff: RoleDiff; problem: null; hash: string } | { roles: null; diff: null; problem: string; hash: null };
@@ -256,14 +256,15 @@ export function pendingRoles(root: string, guard: RolesGuard | null = null): Pen
   const target = onDisk ?? presetRoles();
   const used = usedRoles(root);
   if (!used.problem && serializeRoles(target) === serializeRoles(used.roles)) return null;
-  return { roles: canonicalRoles(target), diff: diffRoles(used.roles, target, guard?.users ?? undefined, guard?.projectId ?? null), problem: null, hash: hashOf(target) };
+  return { roles: canonicalRoles(target), diff: diffRoles(used.roles, target, guard?.users ?? undefined, guard?.projectId ?? null, ruleOf(guard)), problem: null, hash: hashOf(target) };
 }
 
 /** RolesError when `next` would leave the project with no manager where `before` had one (not with sign-in off). */
 function guardRoles(before: readonly RoleDef[], next: readonly RoleDef[], guard: RolesGuard | null, what: string): void {
   if (!guard?.users) return;
-  const was = managerProblems(guard.users, [{ id: guard.projectId, roles: before }]);
-  for (const [key, why] of managerProblems(guard.users, [{ id: guard.projectId, roles: next }])) {
+  const rule = ruleOf(guard);
+  const was = managerProblems(guard.users, [{ id: guard.projectId, roles: before, ...rule }]);
+  for (const [key, why] of managerProblems(guard.users, [{ id: guard.projectId, roles: next, ...rule }])) {
     if (key !== "hub" && !was.has(key)) throw new RolesError(`${what} ${why}`);
   }
 }
@@ -305,7 +306,7 @@ export function saveRoles(root: string, roles: unknown, guard: RolesGuard | null
   guardRoles(before, next, guard, "Saving these role definitions");
   writeRolesFile(root, next);
   writeAccepted(root, next);
-  return diffRoles(before, next, guard?.users ?? undefined, guard?.projectId ?? null);
+  return diffRoles(before, next, guard?.users ?? undefined, guard?.projectId ?? null, ruleOf(guard));
 }
 
 /**
@@ -336,100 +337,4 @@ export function removePermission(root: string, roleIds: readonly string[], permi
   if (fileChanged) writeRolesFile(root, pending && onDisk ? strip(onDisk) : nextUsed);
   if (usedChanged) writeAccepted(root, nextUsed);
   return true;
-}
-
-// ---------------------------------------------------------------- the diff
-
-const ticks = (list: readonly string[]) => list.map((p) => `\`${p}\``).join(", ");
-
-/** The permissions a role gives in effect: none without `open` (such a role cannot open the project). */
-const effective = (r: RoleDef | undefined): ProjectPermission[] => (r && r.permissions.includes("open") ? r.permissions : []);
-
-/**
- * Who gains and loses which permission when `after` replaces `before`: per role (permissions, name, default lens, "cannot
- * see"), and per person when `users` are given (their role in `projectId`; a role the project does not define, or "none",
- * gives nothing). `lines` says the same in plain words.
- */
-export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[], users?: readonly UserEntry[], projectId: string | null = null): RoleDiff {
-  const b = new Map(before.map((r) => [r.id, r]));
-  const a = new Map(after.map((r) => [r.id, r]));
-  const roles: RoleChange[] = [];
-  const lines: string[] = [];
-  const minus = <T>(x: readonly T[], y: readonly T[]) => x.filter((v) => !y.includes(v));
-  const order = (list: ProjectPermission[]) => PROJECT_PERMISSIONS.filter((p) => list.includes(p));
-  for (const id of [...b.keys(), ...[...a.keys()].filter((k) => !b.has(k))]) {
-    const was = b.get(id);
-    const now = a.get(id);
-    if (was && !now) {
-      roles.push({ id, name: was.name, change: "removed", gained: [], lost: order([...was.permissions]) });
-      lines.push(`The role ${was.name} is removed.`);
-      continue;
-    }
-    if (!was && now) {
-      roles.push({ id, name: now.name, change: "added", gained: order([...now.permissions]), lost: [] });
-      lines.push(`New role ${now.name}${now.permissions.length ? ` with ${ticks(order([...now.permissions]))}` : " with no permissions"}.`);
-      continue;
-    }
-    const x = was!;
-    const y = now!;
-    const ch: RoleChange = { id, name: y.name, change: "changed", gained: order(minus(y.permissions, x.permissions)), lost: order(minus(x.permissions, y.permissions)) };
-    if (x.name !== y.name) {
-      ch.renamed = { from: x.name, to: y.name };
-      lines.push(`${x.name} is renamed ${y.name}.`);
-    }
-    if (ch.gained.length) lines.push(`${y.name} gains ${ticks(ch.gained)}.`);
-    if (ch.lost.length) lines.push(`${y.name} loses ${ticks(ch.lost)}.`);
-    if (x.defaultLens !== y.defaultLens) {
-      ch.defaultLens = { from: x.defaultLens, to: y.defaultLens };
-      lines.push(`${y.name} starts in the ${y.defaultLens} lens instead of ${x.defaultLens}.`);
-    }
-    const hidden = minus(y.cannotSee, x.cannotSee);
-    const shown = minus(x.cannotSee, y.cannotSee);
-    if (hidden.length || shown.length) {
-      ch.cannotSee = { added: hidden, removed: shown };
-      if (hidden.length) lines.push(`${y.name} can no longer see ${hidden.join(", ")}.`);
-      if (shown.length) lines.push(`${y.name} can see ${shown.join(", ")} again.`);
-    }
-    if (ch.gained.length || ch.lost.length || ch.renamed || ch.defaultLens || ch.cannotSee) roles.push(ch);
-  }
-  const people: RoleDiff["people"] = [];
-  for (const u of users ?? []) {
-    const r = roleIn(u, projectId);
-    const from = effective(r === NO_ACCESS ? undefined : b.get(r));
-    const to = effective(r === NO_ACCESS ? undefined : a.get(r));
-    const gained = order(minus(to, from));
-    const lost = order(minus(from, to));
-    if (!gained.length && !lost.length) continue;
-    people.push({ name: u.name, gained, lost });
-    if (gained.length) lines.push(`${u.name} gains ${ticks(gained)}.`);
-    if (lost.length) lines.push(`${u.name} loses ${ticks(lost)}.`);
-  }
-  return { roles, people, lines };
-}
-
-// ---------------------------------------------------------------- for `dp roles list` and the page
-
-/** The permissions in plain-word groups, in page order (project permissions, then the hub's). */
-export function permissionGroups(): { group: string; permissions: PermissionInfo[] }[] {
-  const out: { group: string; permissions: PermissionInfo[] }[] = [];
-  for (const info of PERMISSION_INFO) {
-    const last = out[out.length - 1];
-    if (last && last.group === info.group) last.permissions.push(info);
-    else out.push({ group: info.group, permissions: [info] });
-  }
-  return out;
-}
-
-/** One role's change in plain words, without Markdown (History and the change list): "Role Engineer gains draft.apply". */
-export function roleChangeText(ch: RoleChange): string {
-  if (ch.change === "added") return `New role ${ch.name}${ch.gained.length ? ` with ${ch.gained.join(", ")}` : " with no permissions"}`;
-  if (ch.change === "removed") return `Role ${ch.name} removed`;
-  const parts: string[] = [];
-  if (ch.renamed) parts.push(`renamed from ${ch.renamed.from}`);
-  if (ch.gained.length) parts.push(`gains ${ch.gained.join(", ")}`);
-  if (ch.lost.length) parts.push(`loses ${ch.lost.join(", ")}`);
-  if (ch.defaultLens) parts.push(`starts in the ${ch.defaultLens.to} lens`);
-  if (ch.cannotSee?.added.length) parts.push(`can no longer see ${ch.cannotSee.added.join(", ")}`);
-  if (ch.cannotSee?.removed.length) parts.push(`can see ${ch.cannotSee.removed.join(", ")} again`);
-  return `Role ${ch.name} ${parts.join("; ")}`;
 }

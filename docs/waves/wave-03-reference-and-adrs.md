@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w03-reference-and-adrs`, from `main` after Wave 2 is merged                                                                                                    |
 | **Size**        | M                                                                                                                                                                    |
 | **Release**     | 0.9.0 (with Waves 16, 4, 27, 32a, 34)                                                                                                                                |
-| **Depends on**  | Wave 2a (the Markdown renderer) and [Wave 26](wave-26-permissions-and-roles.md) (the permission names)                                                               |
+| **Depends on**  | Wave 2a (the Markdown renderer) and [Wave 26](wave-26-review.md) (the permission names)                                                               |
 | **Owner items** | 4, 13 ([README.md](README.md#where-each-item-went))                                                                                                                  |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -53,7 +53,7 @@ Decision records stay on the **Decisions** page (architecture decision records, 
 
 **Permissions**
 
-- Permissions are per project ([Wave 26](wave-26-permissions-and-roles.md)): the permission table and `ROUTE_RULES` live in `src/server/auth.ts`; a route without a rule fails a test and is refused unless the person holds `people.manage`.
+- Permissions are per project ([Wave 26](wave-26-review.md)): the permission table and `ROUTE_RULES` live in `src/server/auth.ts`; a route without a rule fails a test and is refused unless the person holds `people.manage`.
 - The checklist has its own permission, `checklist`.
 
 **Decisions (REC-04)**

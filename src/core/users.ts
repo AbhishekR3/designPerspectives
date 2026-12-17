@@ -6,6 +6,8 @@
  * - `role`: the person's role id everywhere (a slug: the presets "architect", "engineer" and "viewer", or a role a project
  *   defines in its `architecture/roles.json`, src/core/roles.ts). A role a project does not define counts as no access there.
  * - `projects`: in a hub, another role id per project ID, or "none": no access at all (the project is hidden and refused, SEC-05).
+ *   In a project made with "Only people I add" (`"onlyPeopleIAdd": true` on its hub.json entry, `RoleScope.onlyPeopleIAdd`),
+ *   a person with no entry here for it has no access there, instead of their `role`.
  * - `hub`: the hub permissions the person holds directly (hub.admin, credentials, bmo.settings). An entry without the field
  *   (every entry dp 0.6.0 wrote) derives them: a hub-wide "architect" holds all three, any other role none. dp writes `hub`
  *   only once a person's hub permissions are changed (`setHubPermissions`), so a 0.6.0 file is written back byte for byte.
@@ -27,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { HUB_PERMISSIONS, isHubPermission, isRoleId, PRESET_IDS, PRESETS, type HubPermission, type RoleDef } from "../shared/permissions.js";
+import { NO_ACCESS, roleIn } from "../shared/roleWords.js";
 import type { Role } from "../shared/types.js";
 import { atomicWrite } from "./util.js";
 
@@ -55,7 +58,8 @@ export interface UserEntry {
 
 /** A role in one hub project: a role id, or "none" (the project is hidden and refused). */
 export type ProjectRole = Role | "none";
-export const NO_ACCESS = "none";
+/** "none" and `roleIn` are shared with the People and permissions page (src/shared/roleWords.ts). */
+export { NO_ACCESS, roleIn };
 
 const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -65,13 +69,6 @@ export const isProjectId = (id: string): boolean => PROJECT_ID_RE.test(id) && !(
 
 /** True for a role in one hub project: a role id, or "none". */
 const isProjectRole = (r: unknown): r is ProjectRole => r === NO_ACCESS || isRoleId(r);
-
-/** The user's role in a hub project (their role everywhere unless the users file gives another). Only the
- *  map's own entries count, so a project ID such as "constructor" never finds an inherited value. */
-export const roleIn = (u: Pick<UserEntry, "role" | "projects">, project: string | null): ProjectRole => {
-  const own = project && u.projects && Object.hasOwn(u.projects, project) ? u.projects[project] : undefined;
-  return isProjectRole(own) ? own : u.role;
-};
 
 /** The hub permissions a person holds: their `hub` list, or for an entry without one (written before Wave 26) all three
  *  for a hub-wide "architect" and none for any other role. */
@@ -267,6 +264,8 @@ const findUser = (users: UserEntry[], name: string) => users.findIndex((u) => u.
 export interface RoleScope {
   id: string | null;
   roles: readonly RoleDef[];
+  /** The project was made with "Only people I add" (hub.json): a person without a role of their own there has no access. */
+  onlyPeopleIAdd?: boolean;
 }
 
 /** Without project folders to read: the presets in a project of no ID and in every project the users file names. */
@@ -281,7 +280,7 @@ const roleOf = (scope: RoleScope, id: string): RoleDef | undefined => scope.role
 /** The people who can manage the project `scope`: they can open it and hold `people.manage` there. */
 export function managersOf(users: readonly UserEntry[], scope: RoleScope): UserEntry[] {
   return users.filter((u) => {
-    const r = roleIn(u, scope.id);
+    const r = roleIn(u, scope.id, scope);
     const def = r === NO_ACCESS ? undefined : roleOf(scope, r);
     return !!def && def.permissions.includes("open") && def.permissions.includes("people.manage");
   });
@@ -522,6 +521,71 @@ export function setRole(file: string, name: string, role: string, project: strin
 /** Set the hub permissions a user holds directly (writes the entry's `hub` list from now on), unless the guard refuses. */
 export function setHubPermissions(file: string, name: string, permissions: readonly string[], scopes?: readonly RoleScope[]): UserEntry {
   return changeUser(file, name, { hub: permissions }, scopes);
+}
+
+/** What `onlyPeopleIAdd` did: the creator's role in the new project, and who has no access there. */
+export interface OnlyPeopleIAdd {
+  role: RoleDef;
+  /** True when the users file was written (the creator was given their role there, or an old entry for the ID was removed). */
+  roleSet: boolean;
+  /** Everyone but the creator: with the project's `onlyPeopleIAdd` rule nobody else has a role there yet. */
+  noAccess: string[];
+}
+
+/**
+ * The users file's part of "Only people I add" for a new hub project (SEC-05). The restriction itself is the project's
+ * `"onlyPeopleIAdd": true` in hub.json (the caller writes it after this): there, a person without a role of their own in
+ * the users file has no access, so people added later (`dp users add`, the People page) get none either. This gives the
+ * creator the role of their own that lets them in, one that holds `people.manage` (with `open`), so somebody can give the
+ * others a role:
+ * - the role of their own they already have there, when it manages the project (their entry is not touched);
+ * - else the role they act with everywhere, when the project defines it with both (a hub-wide Architect gets
+ *   `"<id>": "architect"`);
+ * - else Architect, when the project defines it with both (the preset that holds `people.manage`);
+ * - else the first role of the project that holds both; none: UsersError, and nothing is written.
+ * Any other person's entry for the ID (left from a removed project of the same ID, or written ahead) is taken out, so
+ * only the people added after creation get in. The users file is written only when something changes there.
+ * `scopes` must hold the new project (its roles: the presets for a new folder, the accepted ones for an adopted one).
+ * One write of the file, after the last-manager guard (which sees the project with its rule).
+ */
+export function onlyPeopleIAdd(file: string, projectId: string, creator: string, scopes: readonly RoleScope[]): OnlyPeopleIAdd {
+  if (!isProjectId(projectId)) throw new UsersError(`"${projectId}" is not a project ID.`);
+  const found = scopes.find((s) => s.id === projectId);
+  if (!found) throw new UsersError(`The roles of the project "${projectId}" are not known.`);
+  const scope: RoleScope = { ...found, onlyPeopleIAdd: true };
+  const sc = scopes.map((s) => (s === found ? scope : s));
+  const users = needUsers(file);
+  const i = findUser(users, creator);
+  if (i < 0) throw new UsersError(`No user named "${creator}".`);
+  const manages = (r: RoleDef | undefined): r is RoleDef => !!r && r.permissions.includes("open") && r.permissions.includes("people.manage");
+  const me = users[i]!;
+  const ownId = me.projects && Object.hasOwn(me.projects, projectId) ? me.projects[projectId] : undefined;
+  const own = ownId === undefined || ownId === NO_ACCESS ? undefined : roleOf(scope, ownId);
+  const role = [own, roleOf(scope, me.role), roleOf(scope, "architect"), ...scope.roles].find(manages) ?? null;
+  if (!role) {
+    throw new UsersError(`The project "${projectId}" has no role that holds both \`open\` and \`people.manage\`, so nobody could give anyone access to it. Add such a role first.`);
+  }
+  let changed = false;
+  const noAccess: string[] = [];
+  const next = users.map((u, j) => {
+    if (j === i) {
+      if (role === own) return u;
+      changed = true;
+      return { ...u, projects: { ...(u.projects ?? {}), [projectId]: role.id } };
+    }
+    noAccess.push(u.name);
+    if (!u.projects || !Object.hasOwn(u.projects, projectId)) return u;
+    changed = true;
+    const { [projectId]: _old, ...rest } = u.projects;
+    const out: UserEntry = { ...u, projects: rest };
+    if (!Object.keys(rest).length) delete out.projects;
+    return out;
+  });
+  if (!changed) return { role, roleSet: false, noAccess };
+  const why = guardChange(users, next, sc);
+  if (why) throw new UsersError(`Giving only "${me.name}" access to the project "${projectId}" ${why}`);
+  writeUsers(file, next);
+  return { role, roleSet: true, noAccess };
 }
 
 export function needUsers(file: string): UserEntry[] {

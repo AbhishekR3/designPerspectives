@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w06-findings`, from `main`                                                                                                                                                                                                               |
 | **Size**        | M (was M–L)                                                                                                                                                                                                                                    |
 | **Release**     | 0.11.0 (with Waves 7, 8, 31)                                                                                                                                                                                                                   |
-| **Depends on**  | The shared `holderOf` helper (exported from `src/core/targets.ts`, moved out of the removed linked-work code before the waves) and the permission names of [Wave 26](wave-26-permissions-and-roles.md). Wave 5 (0.10.0) is merged first, so its key-code checks become Findings too |
+| **Depends on**  | The shared `holderOf` helper (exported from `src/core/targets.ts`, moved out of the removed linked-work code before the waves) and the permission names of [Wave 26](wave-26-review.md). Wave 5 (0.10.0) is merged first, so its key-code checks become Findings too |
 | **Owner items** | None of the list directly. It is the base of items 18, 19 and 22 ([README.md](README.md#where-each-item-went)); item 1 (drift) is a planned feature                                                                                            |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.

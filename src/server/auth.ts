@@ -38,6 +38,7 @@ import { isHidden } from "../core/codeFiles.js";
 import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj, realLoose } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
+import type { ProjectRule } from "../shared/roleWords.js";
 import {
   HUB_PERMISSIONS,
   isHubPermission,
@@ -469,22 +470,36 @@ export class Auth {
     if (this.on) dummyHash(); // made now, so the first sign-in with an unknown name is not slower than the rest
   }
 
+  /** Which hub projects were made with "Only people I add" (set by the hub, read live from hub.json; none in a single project). */
+  private rules: (project: string) => ProjectRule = () => ({});
+
+  /** The hub says how each project resolves a person without a role of their own there (hub.json's `onlyPeopleIAdd`). */
+  setProjectRules(rules: (project: string) => ProjectRule): void {
+    this.rules = rules;
+  }
+
+  /** The rule of a project (`project` null: a single project, which has none). */
+  projectRule(project: string | null): ProjectRule {
+    return project === null ? {} : this.rules(project);
+  }
+
   /** A signed-in user's role id in a hub project (HUB-07): read live, so a change applies on the next request. */
   roleIn(name: string, project: string): ProjectRole | null {
     this.refresh();
     const u = this.users.get(name.toLowerCase());
-    return u ? roleIn(u, project) : null;
+    return u ? roleIn(u, project, this.projectRule(project)) : null;
   }
 
   /**
    * The role a signed-in user acts with in the project at `root` (`project`: its ID in a hub, null for a single project),
-   * or null for no access: "none", a role the project's accepted definitions do not have, or a role without `open`.
+   * or null for no access: "none" (also no role of their own in a project made with "Only people I add"), a role the
+   * project's accepted definitions do not have, or a role without `open`.
    */
   access(name: string, project: string | null, root: string): RoleDef | null {
     this.refresh();
     const u = this.users.get(name.toLowerCase());
     if (!u) return null;
-    const id = roleIn(u, project);
+    const id = roleIn(u, project, this.projectRule(project));
     if (id === NO_ACCESS) return null;
     const def = rolesFor(root).find((r) => r.id === id);
     return def && def.permissions.includes("open") ? def : null;
