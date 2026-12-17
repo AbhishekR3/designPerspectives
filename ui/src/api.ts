@@ -1,5 +1,18 @@
 import { notify } from "./common/notify";
-import type { CatalogEntry, CredentialList, Decision, DecisionInput, DecisionStatus, HistoryList, HomeSummary, HubInfo, SharedUsage } from "./types";
+import type {
+  CatalogEntry,
+  CredentialBackupAnswer,
+  CredentialList,
+  CredentialRestoreAnswer,
+  CredentialTestAnswer,
+  Decision,
+  DecisionInput,
+  DecisionStatus,
+  HistoryList,
+  HomeSummary,
+  HubInfo,
+  SharedUsage,
+} from "./types";
 import type {
   AcceptAllResult,
   AppState,
@@ -256,6 +269,9 @@ export const api = {
   addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body, { hubLevel: true }),
   rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }, { hubLevel: true }),
   updateCredential: (name: string, body: { provider?: string; scopes?: string[]; note?: string }) => request("PATCH", `/credentials/${enc(name)}`, body, { hubLevel: true }),
+  testCredential: (name: string) => request<CredentialTestAnswer>("POST", `/credentials/${enc(name)}/test`, undefined, { hubLevel: true }),
+  backupCredentials: (body: { to: string; passphrase: string }) => request<CredentialBackupAnswer>("POST", "/credentials/backup", body, { hubLevel: true }),
+  restoreCredentials: (body: { from: string; passphrase: string; confirm?: string[] }) => request<CredentialRestoreAnswer>("POST", "/credentials/restore", body, { hubLevel: true }),
   removeCredential: (name: string) => request("DELETE", `/credentials/${enc(name)}`, undefined, { hubLevel: true }),
   // A project's linked copies of catalog elements; `project` given: that project's main model (the catalog page).
   fromCatalog: (catalogId: string, parentId: string | null = null, project?: string) =>
