@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CredentialStore } from "../../src/core/credentials.js";
+import { CredentialStore, fixedKey } from "../../src/core/credentials.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import {
   BMO_SETTINGS_FILE,
@@ -32,7 +32,7 @@ function settings(v: Record<string, unknown>): BmoSettings {
 
 function store(entries: { name: string; provider: string; value?: string }[] = [{ name: "claude", provider: "anthropic" }]) {
   const dir = tmpDir();
-  const s = new CredentialStore(dir, null);
+  const s = new CredentialStore(dir, { keys: fixedKey("test-key") });
   for (const e of entries) s.add({ name: e.name, provider: e.provider, value: e.value ?? KEY });
   return s;
 }
@@ -174,11 +174,11 @@ describe("canRun gates", () => {
     expect(no({ enabled: true, backend: "direct", provider: "ollama" })).toMatch(/local model/);
   });
 
-  it("refuses a credential locked by another DP_SECRET_KEY", () => {
+  it("refuses a credential sealed with another key", () => {
     const dir = tmpDir();
-    new CredentialStore(dir, "first secret").add({ name: "claude", provider: "anthropic", value: KEY });
-    const r = canRun(settings(ready), new CredentialStore(dir, "second secret"), "architect");
-    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/locked/) });
+    new CredentialStore(dir, { keys: fixedKey("first secret") }).add({ name: "claude", provider: "anthropic", value: KEY });
+    const r = canRun(settings(ready), new CredentialStore(dir, { keys: fixedKey("second secret") }), "architect");
+    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/sealed with another key/) });
   });
 
   it("needs no credential for Ollama", () => {

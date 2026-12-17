@@ -18,13 +18,16 @@ import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.
 import { addUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword } from "./core/users.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
-import { CredentialStore } from "./core/credentials.js";
+import { CredentialStore, KeyProblem } from "./core/credentials.js";
+import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
+import { testCredential } from "./assistant/connectionTest.js";
+import { confirmYes, readSecret } from "./cliPrompt.js";
 import { ModelError } from "./core/modelEdits.js";
 import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
-import { directBackend } from "./assistant/providerBackend.js";
+import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import { writeImportHandoff } from "./assistant/importTasks.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
-import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, ROLES, writeSettings, type BmoSettings } from "./assistant/settings.js";
+import { BACKENDS, canRun, PROVIDERS, publicStatus, readSettings, readSettingsText, ROLES, writeSettings, checkSettingsText, writeSettingsText, type BmoSettings } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -275,8 +278,10 @@ export function program(): Command {
       },
     );
 
-  const cred = p.command("credentials").description("Integration credentials for dp itself, in <folder>/.dp/credentials.json (never in git). Set DP_SECRET_KEY to encrypt them.");
-  const store = (folder: string) => new CredentialStore(folder);
+  const cred = p
+    .command("credentials")
+    .description("Integration credentials for dp itself, in <folder>/.dp/credentials.json (never in git). Values are always sealed with DP_SECRET_KEY or dp's own key file.");
+  const store = (folder: string) => credentialStore(folder, true);
   const fail = (e: unknown) => {
     if (e instanceof ModelError) {
       console.error(e.message);
@@ -286,21 +291,102 @@ export function program(): Command {
   };
   cred
     .command("list")
-    .description("List credentials (names, providers, scopes; never values).")
+    .description("List credentials (names, providers, scopes, last test; never values).")
     .argument("[folder]", "Project or hub folder.", ".")
     .action((folder: string) => {
-      const l = store(folder).list();
-      if (!l.credentials.length) console.log("No credentials.");
-      for (const c of l.credentials)
-        console.log(`  ${c.name.padEnd(24)} ${c.provider.padEnd(14)} ${c.hint}${c.locked ? "  (locked: another DP_SECRET_KEY)" : ""}${c.scopes.length ? `  [${c.scopes.join(", ")}]` : ""}`);
-      if (!l.encryptsNew) console.log("Values are not encrypted at rest (set DP_SECRET_KEY to encrypt new and rotated ones).");
+      try {
+        const l = store(folder).list();
+        if (!l.credentials.length) console.log("No credentials.");
+        for (const c of l.credentials) {
+          const tested = c.lastTested ? `  tested ${c.lastTested.result} ${c.lastTested.at}` : "";
+          console.log(
+            `  ${c.name.padEnd(24)} ${c.provider.padEnd(14)}${c.scopes.length ? `  [${c.scopes.join(", ")}]` : ""}${tested}${c.locked ? "  (locked: sealed with another key)" : ""}${c.legacy ? "  (old provider)" : ""}`,
+          );
+        }
+        if (l.key.problem) console.error(l.key.problem);
+      } catch (e) {
+        fail(e);
+      }
+    });
+  cred
+    .command("test")
+    .description("Check a credential with one free request to its provider (the model list; no tokens). Exit code: 0 works, 1 otherwise.")
+    .argument("<name>")
+    .argument("[folder]", "Project or hub folder.", ".")
+    .action(async (name: string, folder: string) => {
+      try {
+        const st = store(folder);
+        const a = await testCredential(st, name, { fetch: directFetchOf((url, init) => fetch(url, init)), root: st.root });
+        console.log(`${a.name}: ${a.result}. ${a.reason}`);
+        process.exit(a.result === "works" ? 0 : 1);
+      } catch (e) {
+        fail(e);
+      }
+    });
+  cred
+    .command("backup")
+    .description("Write a backup of the credentials (and the BMO settings) to a file outside any project, sealed with a passphrase read from the terminal or standard input.")
+    .argument("[folder]", "Project or hub folder.", ".")
+    .requiredOption("--to <path>", "Absolute path of the new backup file.")
+    .action(async (folder: string, o: { to: string }) => {
+      try {
+        const st = store(folder);
+        const passphrase = await readSecret("Passphrase: ", { twice: true });
+        const a = writeBackup(st, o.to, passphrase, readSettingsText(st.root), checkSettingsText);
+        console.log(`Wrote ${a.path}: ${a.credentials} credential${a.credentials === 1 ? "" : "s"}${a.bmoSettings ? " and the BMO settings" : ""}.`);
+      } catch (e) {
+        if (e instanceof Error && !(e instanceof ModelError)) {
+          console.error(e.message);
+          process.exit(1);
+        }
+        fail(e);
+      }
+    });
+  cred
+    .command("restore")
+    .description("Restore credentials (and BMO settings) from a backup file. Shows what it would change; replacing needs a yes (or --yes).")
+    .argument("<file>", "The backup file.")
+    .argument("[folder]", "Project or hub folder.", ".")
+    .option("--yes", "Confirm replacements without asking (needed when input is not a terminal).")
+    .action(async (file: string, folder: string, o: { yes?: boolean }) => {
+      try {
+        const st = store(folder);
+        const passphrase = await readSecret("Passphrase: ");
+        const payload = readBackup(path.resolve(file), passphrase);
+        const plan = restorePlan(st, payload, readSettingsText(st.root));
+        const line = (label: string, v: string[]) => console.log(`  ${label.padEnd(10)} ${v.length ? v.join(", ") : "-"}`);
+        console.log("This restore would:");
+        line("add", plan.add);
+        line("replace", plan.replace);
+        line("skipped", plan.skipped);
+        console.log(`  BMO settings: ${plan.bmoSettings}`);
+        const confirm = confirmationFor(plan);
+        if (confirm.length && !o.yes) {
+          if (!process.stdin.isTTY) {
+            console.log("Nothing was restored. Run again with --yes to replace them.");
+            process.exit(1);
+          }
+          if (!(await confirmYes("Replace these? Type yes: "))) {
+            console.log("Nothing was restored.");
+            process.exit(1);
+          }
+        }
+        const a = restoreBackup(st, payload, { confirm, currentBmoText: readSettingsText(st.root), checkBmo: checkSettingsText, writeBmo: (t) => writeSettingsText(st.root, t) });
+        console.log(`Restored: ${a.plan.add.length} added, ${a.plan.replace.length} replaced${a.keyInstalled ? "; the key file was put in place" : ""}.`);
+      } catch (e) {
+        if (e instanceof Error && !(e instanceof ModelError)) {
+          console.error(e.message);
+          process.exit(1);
+        }
+        fail(e);
+      }
     });
   cred
     .command("add")
     .description("Add a credential; the value is read from standard input (so it stays out of your shell history).")
     .argument("<name>", "e.g. github-token")
     .argument("[folder]", "Project or hub folder.", ".")
-    .option("--provider <provider>", `One of: ${CREDENTIAL_PROVIDERS.join(", ")}.`, "other")
+    .option("--provider <provider>", `One of: ${CREDENTIAL_PROVIDERS.join(", ")}.`, "anthropic")
     .option("--scopes <list>", "Comma-separated scopes, for your reference.")
     .option("--note <text>", "What it is for.")
     .action((name: string, folder: string, o: { provider: string; scopes?: string; note?: string }) => {
@@ -594,12 +680,25 @@ export function program(): Command {
   return p;
 }
 
+/** The credentials store of a folder with the key source of this account. `seal`: first seal values an older dp left plain (a key problem is printed and the command goes on). */
+function credentialStore(folder: string, seal = false): CredentialStore {
+  const st = new CredentialStore(folder);
+  if (seal) {
+    try {
+      st.sealPlain();
+    } catch (e) {
+      if (!(e instanceof KeyProblem)) throw e;
+      console.error(e.message);
+    }
+  }
+  return st;
+}
+
 /** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. Off by default; nothing is sent without `--yes-send`. */
 function bmoCommands(p: Command): void {
   const bmo = p
     .command("bmo")
     .description("BMO, the assistant that proposes model changes and explains the model. Off by default: dp calls no model unless the settings turn it on. Exit code: 0 OK, 1 problem, 2 no model.");
-  const credentialsOf = (root: string) => new CredentialStore(root, process.env.DP_SECRET_KEY || null);
   const settingsOf = (root: string): BmoSettings => {
     try {
       return readSettings(root);
@@ -620,7 +719,7 @@ function bmoCommands(p: Command): void {
     .action((dir: string, o: { json?: boolean }) => {
       const root = path.resolve(dir);
       const s = settingsOf(root);
-      const creds = credentialsOf(root);
+      const creds = credentialStore(root);
       const st = publicStatus(s, creds);
       const can = canRun(s, creds, "architect");
       if (o.json) {
@@ -751,7 +850,7 @@ function bmoCommands(p: Command): void {
         };
         const project = openProject(dir, o.codeRoot);
         const settings = settingsOf(project.root);
-        const creds = credentialsOf(project.root);
+        const creds = credentialStore(project.root);
         // The person at the command line is the local owner: an architect, as with sign-in off.
         const can = canRun(settings, creds, "architect");
         if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);

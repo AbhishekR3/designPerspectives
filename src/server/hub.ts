@@ -36,7 +36,7 @@ import { installProtection } from "./requestProtection.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { needAdmin, registerCredentials, registerHub, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerUi } from "./routes/ui.js";
-import { HttpError, objBody } from "./routeContext.js";
+import { HttpError, objBody, sealAtStart } from "./routeContext.js";
 
 export const HUB_FILE = "hub.json";
 export const CATALOG_ID = "catalog";
@@ -209,7 +209,8 @@ export class Hub {
     readonly auth: Auth,
   ) {
     this.dir = path.resolve(dir);
-    this.credentials = new CredentialStore(this.dir, opts.secretKey === undefined ? (process.env.DP_SECRET_KEY ?? null) : opts.secretKey);
+    this.credentials = new CredentialStore(this.dir, { keys: opts.keys, readOnly: opts.readOnly ?? false });
+    if (!opts.readOnly) sealAtStart(this.credentials);
     this.reload();
   }
 
@@ -423,7 +424,7 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     },
   };
   registerHub(app, hubCtx);
-  registerCredentials(app, hubCtx, opts.secretKey);
+  registerCredentials(app, hubCtx, hub.credentials, opts.fetch ?? ((url, init) => fetch(url, init)));
   registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend);
 
   app.post("/api/hub/projects", async (c) => {

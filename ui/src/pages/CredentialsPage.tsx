@@ -1,15 +1,16 @@
 /**
  * Integration credentials (SEC-06): tokens dp itself will use for other services. Values are typed
- * once and never shown again; the list shows a masked hint, scopes and dates. Architects only.
+ * once and never shown again; the list shows scopes and dates, never any part of the value.
  */
 
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
-import { CREDENTIAL_PROVIDERS, type CredentialList, type HubInfo } from "../types";
+import { Modal } from "../panels/formParts";
+import { BACKUP_PASSPHRASE_MAX, BACKUP_PASSPHRASE_MIN, CREDENTIAL_PROVIDERS, type CredentialList, type CredentialRestorePlan, type CredentialTestResult, type HubInfo } from "../types";
 import { ago } from "./HomePage";
 import { BmoSettings } from "./BmoSettings";
 
@@ -28,23 +29,30 @@ const LABEL: Record<string, string> = {
   other: "Other",
 };
 
+const RESULT_WORD: Record<CredentialTestResult, string> = { works: "Works", refused: "Refused", unreachable: "Can't reach", locked: "Locked" };
+
 export function CredentialsPage({ hub }: { hub: HubInfo }) {
   const [list, setList] = useState<CredentialList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [rotating, setRotating] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [status, setStatus] = useState<Record<string, string>>({});
 
   const load = useCallback(() => {
-    // Only an architect may ask (the server refuses anyone else).
-    if (!hub.canAdmin) return;
+    // Only someone who may manage or check credentials may ask (the server refuses anyone else).
+    if (!hub.credentials) return;
     api.credentials().then(
       (l) => (setList(l), setError(null)),
       (e) => setError(errorMessage(e)),
     );
-  }, [hub.canAdmin]);
+  }, [hub.credentials]);
   useEffect(() => load(), [load]);
 
-  if (!hub.canAdmin) return <p className="page-pad muted">Only an architect can see and manage credentials.</p>;
+  if (!hub.credentials) return <p className="page-pad muted">You do not have permission to see credentials.</p>;
+  const manage = hub.credentials === "manage";
   if (error && !list)
     return (
       <p className="page-pad error-text">
@@ -66,6 +74,22 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       return false;
     }
   };
+  const runTest = async (name: string) => {
+    setTesting(name);
+    try {
+      const a = await api.testCredential(name);
+      setStatus((x) => ({ ...x, [name]: a.reason }));
+      if (a.result === "works") notify.success(`${name}: ${a.reason}`);
+      else notify.error(`${name}: ${a.reason}`);
+      load();
+    } catch (e) {
+      const m = errorMessage(e);
+      setStatus((x) => ({ ...x, [name]: m }));
+      notify.error(m);
+    } finally {
+      setTesting(null);
+    }
+  };
 
   return (
     <div className="home" data-testid="credentials-page">
@@ -77,19 +101,42 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
           </p>
         </div>
         <span className="grow" />
-        <button className="primary" onClick={() => setAdding(true)} data-testid="credential-new">
-          <Icon name="plus" size={14} /> Add a credential
-        </button>
+        {manage && (
+          <>
+            <button onClick={() => setBackingUp(true)} data-testid="cred-backup">
+              Back up…
+            </button>
+            <button onClick={() => setRestoring(true)} data-testid="cred-restore">
+              Restore…
+            </button>
+            <button className="primary" onClick={() => setAdding(true)} data-testid="credential-new">
+              <Icon name="plus" size={14} /> Add a credential
+            </button>
+          </>
+        )}
       </header>
 
-      <p className={list.encryptsNew ? "ok-note" : "warn-note"} data-testid="credentials-encryption">
-        <Icon name={list.encryptsNew ? "check" : "warning"} size={14} />
-        {list.encryptsNew
-          ? `Stored encrypted in ${list.file} (DP_SECRET_KEY is set), readable by the server's user only.`
-          : `Stored in ${list.file}, readable by the server's user only, but not encrypted. Start the server with DP_SECRET_KEY set to encrypt new and rotated values.`}
+      <p className="muted small" data-testid="credentials-sealed">
+        Values are sealed. Only the account that runs dp can read them.{list.key.source === "environment" ? " (key from DP_SECRET_KEY)" : ""}
       </p>
+      {list.key.problem && (
+        <p className="warn-note" data-testid="credentials-key-problem">
+          <Icon name="warning" size={14} />
+          {list.key.problem}
+        </p>
+      )}
 
-      {adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
+      {manage && backingUp && <BackupDialog onClose={() => setBackingUp(false)} />}
+      {manage && restoring && (
+        <RestoreDialog
+          onClose={() => setRestoring(false)}
+          onDone={() => {
+            setRestoring(false);
+            load();
+          }}
+        />
+      )}
+      {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
         <p className="muted">No credentials yet. BMO's direct backend uses one (Claude API, OpenAI API or Ollama).</p>
@@ -100,10 +147,10 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
               <tr>
                 <th>Name</th>
                 <th>Provider</th>
-                <th>Value</th>
                 <th>Scopes</th>
-                <th>Changed</th>
+                <th>Saved</th>
                 <th>Last used</th>
+                <th>Last tested</th>
                 <th />
               </tr>
             </thead>
@@ -114,20 +161,38 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
                     <strong>{c.name}</strong>
                     {c.note && <div className="muted small">{c.note}</div>}
                   </td>
-                  <td>{LABEL[c.provider] ?? c.provider}</td>
                   <td>
-                    <code>{c.hint}</code> {c.encrypted && <Icon name="check" size={12} title="Encrypted" />}
+                    {LABEL[c.provider] ?? c.provider}
+                    {c.legacy && <span className="muted small"> (old provider)</span>}
                     {c.locked && (
-                      <span className="pill-badge err" title="Encrypted with another DP_SECRET_KEY: rotate it, or start the server with the right key">
-                        locked
-                      </span>
+                      <>
+                        {" "}
+                        <span className="pill-badge err" title="Sealed with another key (DP_SECRET_KEY or dp's key file). Rotate it to enter the value again.">
+                          locked
+                        </span>
+                      </>
                     )}
                   </td>
                   <td className="small">{c.scopes.join(", ") || <span className="muted">—</span>}</td>
                   <td className="muted small nowrap">{ago(c.updated)}</td>
                   <td className="muted small nowrap">{c.lastUsed ? ago(c.lastUsed) : "never"}</td>
+                  <td className="small nowrap">
+                    {c.lastTested ? (
+                      <>
+                        {RESULT_WORD[c.lastTested.result]} <span className="muted">{ago(c.lastTested.at)}</span>
+                      </>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                    <div className="muted small" role="status" data-testid={`cred-test-status-${c.name}`}>
+                      {status[c.name] ?? ""}
+                    </div>
+                  </td>
                   <td className="nowrap">
-                    {rotating === c.name ? (
+                    <button className="small" onClick={() => void runTest(c.name)} disabled={testing !== null} aria-busy={testing === c.name} data-testid={`cred-test-${c.name}`}>
+                      Test
+                    </button>
+                    {!manage ? null : rotating === c.name ? (
                       <RotateForm onCancel={() => setRotating(null)} onSave={(v) => act(() => api.rotateCredential(c.name, v), `Rotated ${c.name}.`).then((ok) => ok && setRotating(null))} />
                     ) : (
                       <>
@@ -166,7 +231,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
 }
 
 function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { name: string; provider: string; scopes: string[]; note: string; value: string }): Promise<unknown> }) {
-  const [f, setF] = useState({ name: "", provider: "github", scopes: "", note: "", value: "" });
+  const [f, setF] = useState({ name: "", provider: "anthropic", scopes: "", note: "", value: "" });
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   // One save at a time: a second Enter or click while the first is on its way would store the credential twice (or fail as a duplicate).
   const [busy, setBusy] = useState(false);
@@ -216,7 +281,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
       <label className="field">
         <span>Value</span>
         <input type="password" autoComplete="off" value={f.value} onChange={(e) => set("value", e.target.value)} data-testid="credential-value" />
-        <span className="muted small">Shown once, here. After saving, only the last four characters are shown.</span>
+        <span className="muted small">Shown once, here. After saving, no part of the value is shown again.</span>
       </label>
       <div className="row end">
         <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onCancel()}>
@@ -252,5 +317,140 @@ function RotateForm({ onCancel, onSave }: { onCancel(): void; onSave(v: string):
         Cancel
       </button>
     </form>
+  );
+}
+
+function BackupDialog({ onClose }: { onClose(): void }) {
+  const [to, setTo] = useState("");
+  const [pass, setPass] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const confirmLeave = useUnsavedGuard(to !== "" || pass !== "" || again !== "", { scope: "page:credentials", message: "The backup is not made.", onDiscard: onClose });
+  const valid = to.trim() !== "" && pass.length >= BACKUP_PASSPHRASE_MIN && pass.length <= BACKUP_PASSPHRASE_MAX && pass === again;
+  return (
+    <Modal title="Back up credentials" onClose={onClose} guard={confirmLeave} testId="cred-backup-dialog">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid || busy) return;
+          setBusy(true);
+          const body = { to: to.trim(), passphrase: pass };
+          setPass("");
+          setAgain("");
+          api.backupCredentials(body).then(
+            (a) => {
+              notify.success(`Saved ${a.credentials} credential${a.credentials === 1 ? "" : "s"}${a.bmoSettings ? " and the BMO settings" : ""} to ${a.path}.`);
+              setTo("");
+              onClose();
+            },
+            (err) => {
+              notify.error(errorMessage(err));
+              setBusy(false);
+            },
+          );
+        }}
+      >
+        <label className="field">
+          <span>Save to (a full path on the machine running dp)</span>
+          <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} data-testid="cred-backup-to" />
+        </label>
+        <label className="field">
+          <span>Passphrase</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            minLength={BACKUP_PASSPHRASE_MIN}
+            maxLength={BACKUP_PASSPHRASE_MAX}
+            value={pass}
+            onChange={(e) => setPass(e.target.value)}
+            data-testid="cred-backup-pass"
+          />
+          <span className="muted small">At least {BACKUP_PASSPHRASE_MIN} characters.</span>
+        </label>
+        <label className="field">
+          <span>Repeat passphrase</span>
+          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} data-testid="cred-backup-again" />
+          {again !== "" && pass !== again && <span className="error-text small">The passphrases differ.</span>}
+        </label>
+        <p className="muted small">The file holds the key and the sealed values, protected by this passphrase. It cannot be saved inside a project, a hub or a git folder.</p>
+        <div className="row end">
+          <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onClose()}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!valid || busy} aria-busy={busy} data-testid="cred-backup-save">
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RestoreDialog({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+  const [from, setFrom] = useState("");
+  const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const confirmLeave = useUnsavedGuard(from !== "" || pass !== "", { scope: "page:credentials", message: "The restore is not done.", onDiscard: onClose });
+  const submit = async () => {
+    setBusy(true);
+    const body = { from: from.trim(), passphrase: pass };
+    setPass("");
+    try {
+      let a;
+      try {
+        a = await api.restoreCredentials(body);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 409 || !e.data) throw e;
+        const plan = e.data.plan as CredentialRestorePlan;
+        const confirm = e.data.confirm as string[];
+        const names = [...plan.replace, ...(plan.bmoSettings === "replace" ? ["BMO settings"] : [])];
+        const yes = await confirmDialog({
+          title: "Replace these credentials?",
+          message: `These already exist here and would be replaced: ${names.join(", ")}.`,
+          confirmLabel: "Replace",
+          danger: true,
+        });
+        if (!yes) {
+          setBusy(false);
+          return;
+        }
+        a = await api.restoreCredentials({ ...body, confirm });
+      }
+      const parts = [`added ${a.plan.add.length}`, `replaced ${a.plan.replace.length}`];
+      if (a.plan.bmoSettings === "add" || a.plan.bmoSettings === "replace") parts.push(`BMO settings ${a.plan.bmoSettings === "add" ? "added" : "replaced"}`);
+      notify.success(`Restored: ${parts.join(", ")}.${a.keyInstalled ? " The key was installed." : ""}`);
+      setFrom("");
+      onDone();
+    } catch (e) {
+      notify.error(errorMessage(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Restore credentials" onClose={onClose} guard={confirmLeave} testId="cred-restore-dialog">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && from.trim() && pass) void submit();
+        }}
+      >
+        <label className="field">
+          <span>Backup file (full path)</span>
+          <input autoFocus value={from} onChange={(e) => setFrom(e.target.value)} data-testid="cred-restore-from" />
+        </label>
+        <label className="field">
+          <span>Passphrase</span>
+          <input type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} data-testid="cred-restore-pass" />
+        </label>
+        <div className="row end">
+          <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onClose()}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!from.trim() || !pass || busy} aria-busy={busy} data-testid="cred-restore-save">
+            Restore
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

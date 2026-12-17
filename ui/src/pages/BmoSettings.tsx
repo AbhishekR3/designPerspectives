@@ -246,7 +246,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
                 <option value="">The first key stored for this provider</option>
                 {keys.map((c) => (
                   <option key={c.name} value={c.name}>
-                    {c.name} ({c.hint})
+                    {c.name}
                   </option>
                 ))}
               </select>

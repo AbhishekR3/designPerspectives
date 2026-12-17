@@ -11,12 +11,17 @@ import { initProject, staticDir } from "../../src/core/project.js";
 import type { Role } from "../../src/shared/types.js";
 import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { createApp } from "../../src/server/app.js";
+import { keySource, type KeySource } from "../../src/core/credentials.js";
 
 export interface Server {
   url: string;
   root: string;
   /** The fake BMO backend plugged into this server (see the `bmoFake` option), with the requests it received; absent without one. */
   bmo?: FakeBackend;
+  /** The key source of the server's credentials: a key folder of its own in a temporary folder (never the home folder). */
+  keys: KeySource;
+  /** The calls the server made to other services (the stub `fetch`), as `METHOD url`. */
+  outgoing: string[];
 }
 
 /** Which project a test starts on: the demo (default) or an empty model. Opt in with `test.use({ project: "empty" })`. */
@@ -53,7 +58,21 @@ export interface BmoFakeOption {
   answers: Record<string, FakeAnswer>;
 }
 
-export const test = base.extend<{ server: Server; project: ProjectKind; readOnly: boolean; users: UsersOption | null; sampleDraft: boolean; bmoFake: BmoFakeOption | null }>({
+/** The status the stub `fetch` of the server answers to every outside call (default 401: a provider refusing the key). Wrapped like `users`. */
+export interface OutsideStatusOption {
+  status: number;
+}
+
+export const test = base.extend<{
+  server: Server;
+  project: ProjectKind;
+  readOnly: boolean;
+  users: UsersOption | null;
+  sampleDraft: boolean;
+  bmoFake: BmoFakeOption | null;
+  outsideStatus: OutsideStatusOption;
+}>({
+  outsideStatus: [{ status: 401 }, { option: true }],
   project: ["demo", { option: true }],
   /** Keep the demo's shipped sample draft (default: left out, so tests start with no drafts). */
   sampleDraft: [false, { option: true }],
@@ -63,23 +82,32 @@ export const test = base.extend<{ server: Server; project: ProjectKind; readOnly
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (off). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, bmoFake }, use, testInfo) => {
+  server: async ({ project, readOnly, users, sampleDraft, bmoFake, outsideStatus }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
     initProject(root, { demo: project === "demo" });
     if (!sampleDraft) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
     if (users) writeTestUsers(root, users.list);
     const bmo = bmoFake ? fakeBackend(bmoFake.answers) : undefined;
-    const app = createApp(root, { readOnly, ...(bmo ? { bmoBackend: bmo } : {}) });
+    const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-keys-"));
+    const keys = keySource({ env: null, dir: path.join(keyDir, "dp") });
+    const outgoing: string[] = [];
+    // No test reaches a real host: every call the server makes to another service ends here.
+    const fetchStub = async (url: string, init: { method?: string }) => {
+      outgoing.push(`${init.method ?? "GET"} ${url}`);
+      return { ok: outsideStatus.status >= 200 && outsideStatus.status < 300, status: outsideStatus.status, json: async () => ({}), text: async () => "{}" };
+    };
+    const app = createApp(root, { readOnly, keys, fetch: fetchStub, ...(bmo ? { bmoBackend: bmo } : {}) });
     const srv = await new Promise<ReturnType<typeof serve>>((resolve) => {
       const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
     });
     const { port } = srv.address() as AddressInfo;
-    await use({ url: `http://127.0.0.1:${port}/`, root, ...(bmo ? { bmo } : {}) });
+    await use({ url: `http://127.0.0.1:${port}/`, root, keys, outgoing, ...(bmo ? { bmo } : {}) });
     // Browsers keep connections open; without this, close() can wait on them until the test times out.
     (srv as { closeAllConnections?: () => void }).closeAllConnections?.();
     await new Promise((r) => srv.close(r));
     fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(keyDir, { recursive: true, force: true });
   },
   page: async ({ page, server }, use) => {
     // The app has its own dialogs; a native one (alert, confirm, prompt) is a regression.

@@ -987,6 +987,9 @@ export interface HubInfo {
   catalog: string | null;
   /** The signed-in user may add projects and manage credentials (an architect, or sign-in is off). */
   canAdmin: boolean;
+  /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
+   *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
+  credentials: "manage" | "check" | null;
   loginRequired: boolean;
   me: SessionUser | null;
   /** The server was started read-only: everyone is a viewer here, whatever role the users file gives. */
@@ -1140,11 +1143,19 @@ export interface CatalogEntry {
 
 // ------------------------------------------------------------------ integration credentials (SEC-06)
 
-/** "anthropic", "openai" and "ollama": the LLM backends BMO calls directly (COD-02); "llm" is any other. */
-export const CREDENTIAL_PROVIDERS = ["github", "gitlab", "jira", "sonarqube", "issue-tracker", "observability", "llm", "anthropic", "openai", "ollama", "ci", "other"] as const;
-export type CredentialProvider = (typeof CREDENTIAL_PROVIDERS)[number];
+/** The providers a new credential may use: "anthropic", "openai" and "ollama" are the LLM backends BMO
+ *  calls directly (COD-02); "github" and "gitlab" the git hosts; "other" anything else. */
+export const CREDENTIAL_PROVIDERS = ["anthropic", "openai", "ollama", "github", "gitlab", "other"] as const;
+/** Providers no longer offered: a saved credential with one still loads, lists, rotates and can be removed,
+ *  and can be moved to an offered provider, but no new credential uses one. */
+export const LEGACY_CREDENTIAL_PROVIDERS = ["jira", "sonarqube", "issue-tracker", "observability", "llm", "ci"] as const;
+export type CredentialProvider = (typeof CREDENTIAL_PROVIDERS)[number] | (typeof LEGACY_CREDENTIAL_PROVIDERS)[number];
 
-/** A stored credential as the API shows it: never its value. */
+/** What a connection test found: the provider took the value, refused it, could not be reached, or the
+ *  value cannot be opened with this server's key. */
+export type CredentialTestResult = "works" | "refused" | "unreachable" | "locked";
+
+/** A stored credential as the API shows it: never its value, nor any part of it. */
 export interface CredentialInfo {
   name: string;
   provider: CredentialProvider;
@@ -1153,21 +1164,58 @@ export interface CredentialInfo {
   created: string;
   updated: string;
   lastUsed: string | null;
-  /** The value's last four characters, masked: "••••abcd" (shorter values: "••••"). */
-  hint: string;
-  /** Stored encrypted (DP_SECRET_KEY). */
-  encrypted: boolean;
-  /** Encrypted with a key this server does not have: it cannot be used until DP_SECRET_KEY is set right. */
+  /** The last connection test (time and result), or null when never tested. */
+  lastTested: { at: string; result: CredentialTestResult } | null;
+  /** Sealed with a key this server does not have: it cannot be used until the right key is in place, or a new value is saved. */
   locked: boolean;
+  /** The provider is one no longer offered for new credentials (`LEGACY_CREDENTIAL_PROVIDERS`). */
+  legacy: boolean;
 }
 
 export interface CredentialList {
   credentials: CredentialInfo[];
-  /** New and rotated values are encrypted (DP_SECRET_KEY is set). */
-  encryptsNew: boolean;
+  /** Where the key that seals the values comes from: DP_SECRET_KEY, dp's own key file, or none yet (the
+   *  first save makes the key file). `problem`: why the key file cannot be used, or null. */
+  key: { source: "environment" | "file" | "none"; problem: string | null };
   /** Where they are kept, relative to the hub or project folder. */
   file: string;
 }
+
+/** The answer of a connection test (`POST /api/credentials/:name/test`). `saved`: the result was stored as
+ *  "last tested" (false on a read-only server). */
+export interface CredentialTestAnswer {
+  name: string;
+  result: CredentialTestResult;
+  reason: string;
+  at: string;
+  saved: boolean;
+}
+
+/** What a restore would do: names added, names whose saved entry would be replaced, names in the backup that
+ *  cannot be opened with its key (never restored), and what happens to the BMO settings. */
+export interface CredentialRestorePlan {
+  add: string[];
+  replace: string[];
+  skipped: string[];
+  bmoSettings: "add" | "replace" | "same" | "none";
+}
+
+/** The answer of a backup: where it was written, how many credentials it holds, and whether it holds BMO settings. */
+export interface CredentialBackupAnswer {
+  path: string;
+  credentials: number;
+  bmoSettings: boolean;
+}
+
+/** The answer of a restore. `keyInstalled`: the backup's key file was put in place (there was none). */
+export interface CredentialRestoreAnswer {
+  plan: CredentialRestorePlan;
+  keyInstalled: boolean;
+}
+
+/** The length limits of a backup passphrase (characters). */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_MAX = 1024;
 
 // ------------------------------------------------------------------ history (DRF-06)
 

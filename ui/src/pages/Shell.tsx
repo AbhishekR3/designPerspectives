@@ -33,7 +33,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {nav("home", "#/home", "home", "Home", "rail-home")}
         {nav("catalog", "#/catalog", "database", hub.mode === "hub" ? "Shared catalog" : "Data", "rail-catalog")}
         {nav("history", "#/history", "restart", "History", "rail-history")}
-        {hub.canAdmin && nav("credentials", "#/settings/credentials", "gear", "Credentials", "rail-credentials")}
+        {hub.credentials != null && nav("credentials", "#/settings/credentials", "gear", "Credentials", "rail-credentials")}
         <div className="rail-heading">{hub.mode === "hub" ? "Projects" : "Project"}</div>
         <div className="rail-projects">
           {projects.map((p) => (

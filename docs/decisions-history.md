@@ -634,6 +634,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21    | Renumbered from DEC-056 to SEC-06 (commit 3038bbe).                                                                                                                                                                   |
 | 2026-12-14    | Kept: file modes in plain words; "architects only" became the `admin` permission; the optional-encryption history removed; Test connection added as "Not built".                                                      |
 | 2026-12-15    | Changed: each credential has a Test connection button and `dp credentials test NAME`, using free calls only.                                                                                                          |
+| 2026-12-16    | Built (Wave 23): Test connection for the Claude API, OpenAI API and Ollama credentials; no hint shown; `credentials` permission, with list and Test allowed on a read-only server; provider list for new credentials. |
 
 ## SEC-07 - Credentials are always encrypted at rest
 
@@ -644,6 +645,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: the "existing plain values" migration removed; key backup added; the keychain alternative moved to local/ideas.md.                                                                                                     |
 | 2026-12-15 | Changed: values are always sealed, with a key file when `DP_SECRET_KEY` is unset; the four-character hint is dropped; one passphrase-protected backup bundle (key, sealed values, BMO settings) can be written and restored. |
 | 2026-12-15 | Changed: the key file path is `$XDG_CONFIG_HOME/dp/`, else `~/.config/dp/`; the Windows path is gone because Windows is not supported.                                                                                       |
+| 2026-12-16 | Built (Wave 23): values always sealed, no plain-text fallback; key source order with the key file and its refusals; old plain values sealed on the first writable open; backup and restore with a passphrase; no rekey. |
 
 ## REC-01 - Comments, ideas and questions live in their own file, open to every role
 

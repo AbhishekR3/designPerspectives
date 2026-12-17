@@ -220,6 +220,15 @@ BMO is the assistant. It is off until an architect turns it on in the **BMO** se
 
 When BMO is off, or your role is not allowed to run it, these buttons still open a short note that says why.
 
+### 16. Credentials
+
+Credentials are the keys dp uses to reach other services, such as the Claude API that BMO can call. Open **Credentials** from the side bar (the gear icon).
+
+1. Press **Add a credential**. Name it `claude-demo` and keep the provider **anthropic** (the Claude API), which is the default. Type the value `sk-ant-demo-not-a-real-key`. It is a fake key, so nothing will accept it.
+2. The list shows the name, provider, scopes, the date saved, and "last used" and "last tested". The value is never shown again, and there is no hint of its end.
+3. Open `.dp/credentials.json` in the demo folder: it holds the sealed value, not the key. The key is a separate file, `credentials.key`, in `~/.config/dp/` (or `$XDG_CONFIG_HOME/dp/`), outside the demo folder. dp creates it on the first save.
+4. Press **Test**. The answer is **refused** when you are online (the provider rejects the fake key) or **can't reach** when you are offline. Either way the test makes one free request for the model list and nothing else: no cost.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

@@ -23,7 +23,7 @@
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
-import { directBackend, type DirectFetch } from "../../assistant/providerBackend.js";
+import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import { BmoInvalid, destinationOf, EFFECT, parseSelectors, planTask, previewOf, runBmo, StalePreview, taskList, type BmoEnv, type Planned, type Selectors } from "../../assistant/runTask.js";
 import { allowedRolesFor, canRun, defaultSettings, parseSettings, publicStatus, readSettings, writeSettings, type BmoSettings } from "../../assistant/settings.js";
 import { ModelError } from "../../core/modelEdits.js";
@@ -183,13 +183,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const backendFor = (s: BmoSettings): Backend => {
     if (ctx.bmoBackend) return ctx.bmoBackend;
     // The server's own fetch (tests stub it); the key goes only to the settings' host (providerBackend.ts).
-    const doFetch: DirectFetch = async (url, init) => {
-      const r = await ctx.fetch(url, init);
-      const headers = (r as { headers?: { get(name: string): string | null } }).headers;
-      // The body stream lets readCapped stop at its byte cap instead of buffering the whole answer.
-      const body = (r as { body?: Awaited<ReturnType<DirectFetch>>["body"] }).body;
-      return { ok: r.ok, status: r.status, ...(headers ? { headers } : {}), ...(body ? { body } : {}), text: async () => (r.text ? r.text() : JSON.stringify(await r.json())) };
-    };
+    const doFetch = directFetchOf(ctx.fetch);
     return directBackend(s, ctx.credentials, { fetch: doFetch });
   };
 

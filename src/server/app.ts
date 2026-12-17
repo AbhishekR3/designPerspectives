@@ -73,7 +73,7 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
   if (!opts.hub) {
     const hub = singleHub(root, ctx);
     registerHub(app, hub);
-    registerCredentials(app, hub, opts.secretKey);
+    registerCredentials(app, hub, ctx.credentials, ctx.fetch);
   }
   registerRead(app, ctx);
   registerDrafts(app, ctx);

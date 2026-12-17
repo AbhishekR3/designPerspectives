@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CredentialStore } from "../../src/core/credentials.js";
+import { CredentialStore, fixedKey } from "../../src/core/credentials.js";
 import { IMPORT_SCHEMA, parseImportFile } from "../../src/import/schema.js";
 import { BmoError, type BmoRequest } from "../../src/assistant/backend.js";
 import {
@@ -35,7 +35,7 @@ function settings(v: Record<string, unknown>): BmoSettings {
 }
 
 function creds(provider: string) {
-  const s = new CredentialStore(tmpDir(), null);
+  const s = new CredentialStore(tmpDir(), { keys: fixedKey("test-key") });
   s.add({ name: "llm", provider, value: KEY });
   return s;
 }
@@ -146,7 +146,7 @@ describe("Claude API", () => {
       "anthropic-beta": "server-side-fallback-2026-07-01",
     });
     expect(ANTHROPIC_VERSION).toBe("2026-10-21");
-    const body = JSON.parse(init.body);
+    const body = JSON.parse(init.body!);
     expect(body).toEqual({
       model: "claude-opus-5-5",
       max_tokens: 20_000,
@@ -167,11 +167,11 @@ describe("Claude API", () => {
     await directBackend(settings({ provider: "anthropic", model: "claude-haiku-5-5" }), creds("anthropic"), st).run(req());
     for (const c of st.calls) {
       expect(c.init.headers).not.toHaveProperty("anthropic-beta");
-      expect(JSON.parse(c.init.body)).not.toHaveProperty("output_config");
-      expect(JSON.parse(c.init.body)).not.toHaveProperty("fallbacks");
+      expect(JSON.parse(c.init.body!)).not.toHaveProperty("output_config");
+      expect(JSON.parse(c.init.body!)).not.toHaveProperty("fallbacks");
     }
-    expect(JSON.parse(st.calls[0]!.init.body).max_tokens).toBe(2000);
-    expect(JSON.parse(st.calls[1]!.init.body).model).toBe("claude-haiku-5-5");
+    expect(JSON.parse(st.calls[0]!.init.body!).max_tokens).toBe(2000);
+    expect(JSON.parse(st.calls[1]!.init.body!).model).toBe("claude-haiku-5-5");
   });
 
   it("reads a plain JSON message too, and only the text after a fallback switch", async () => {
@@ -242,7 +242,7 @@ describe("OpenAI API", () => {
     expect(init.method).toBe("POST");
     expect(init.redirect).toBe("error");
     expect(init.headers).toEqual({ "content-type": "application/json", authorization: `Bearer ${KEY}` });
-    expect(JSON.parse(init.body)).toEqual({
+    expect(JSON.parse(init.body!)).toEqual({
       model: "gpt-6-astra",
       messages: [
         { role: "developer", content: "SYSTEM-TEXT" },
@@ -289,7 +289,7 @@ describe("Ollama", () => {
     expect(init.redirect).toBe("error");
     expect(init.headers).toEqual({ "content-type": "application/json" });
     expect(JSON.stringify(init)).not.toContain(KEY);
-    const body = JSON.parse(init.body);
+    const body = JSON.parse(init.body!);
     expect(body).toMatchObject({
       model: "qwen3:32b",
       messages: [

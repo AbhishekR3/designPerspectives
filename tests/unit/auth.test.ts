@@ -704,6 +704,37 @@ describe("roles", () => {
     expect(decide(undefined, who("viewer"), "draft:x")).toMatch(/viewer/);
   });
 
+  it("decide(): credentials are the architects'; credentials.check also on a read-only server", () => {
+    const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, loginRequired: true, readOnlyServer });
+    for (const ref of ["main", "draft:x", "ref:HEAD"]) {
+      for (const r of ROLES) {
+        const arch = r === "architect";
+        expect(decide("credentials", who(r), ref) === null, `credentials ${r} ${ref}`).toBe(arch);
+        expect(decide("credentials.check", who(r), ref) === null, `credentials.check ${r} ${ref}`).toBe(arch);
+        // Changing, backing up and restoring write: a read-only server refuses everyone.
+        expect(decide("credentials", who(r, true), ref), `credentials ${r} ${ref} read-only`).toBe(READ_ONLY_SERVER);
+      }
+    }
+    expect(decide("credentials", who("engineer"), "main")).toBe("Only an architect can do this.");
+    expect(decide("credentials", who("viewer"), "main")).toMatch(/viewer/);
+    expect(decide("credentials.check", who("engineer"), "main")).toBe("Only an architect can do this.");
+    expect(decide("credentials.check", who("viewer"), "main")).toMatch(/viewer/);
+    expect(decide("credentials.check", who("architect", true), "main")).toBeNull();
+  });
+
+  it("ROUTE_RULES: every credentials route has a rule, and only the test route is a check", () => {
+    const rules = Object.entries(ROUTE_RULES).filter(([k]) => k.includes("/api/credentials"));
+    expect(Object.fromEntries(rules)).toEqual({
+      "POST /api/credentials": "credentials",
+      "PUT /api/credentials/:name": "credentials",
+      "PATCH /api/credentials/:name": "credentials",
+      "DELETE /api/credentials/:name": "credentials",
+      "POST /api/credentials/backup": "credentials",
+      "POST /api/credentials/restore": "credentials",
+      "POST /api/credentials/:name/test": "credentials.check",
+    });
+  });
+
   it("decide(): import for architects and engineers on any version, import.final for architects; neither on a read-only server", () => {
     const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, loginRequired: true, readOnlyServer });
     const expected: Record<string, Record<Who["role"], boolean>> = {

@@ -334,7 +334,8 @@ export function ensureGitignored(root: string): "present" | "added" | "created" 
   return "created";
 }
 
-function inGitWorkTree(dir: string): boolean {
+/** True if `dir` (an existing folder) is inside a git working tree (false when git is missing). */
+export function inGitWorkTree(dir: string): boolean {
   try {
     return execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim() === "true";
   } catch {
