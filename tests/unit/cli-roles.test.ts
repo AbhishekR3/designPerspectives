@@ -246,6 +246,40 @@ describe("dp users with the roles a project defines", () => {
     expect(readUsers(usersPath(dir))!.map((u) => u.name)).toEqual(["architect", "engineer", "viewer"]);
   });
 
+  it('hub: a person added with `dp users add` has no access to a project made with "Only people I add"; list, role and the guard know it', async () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    writeTestUsers(dir);
+    const { app, hub } = createHubApp(dir);
+    const arch = await new Client("", {}, app).as("architect");
+    await ok(arch.post("/api/hub/projects", { id: "cards", onlyPeopleIAdd: true }));
+    const root = (id: string) => hub.entries().find((e) => e.id === id)!.root;
+
+    const add = dp("users", "add", "sam", dir, "--role", "architect");
+    expect(add.status, add.stderr).toBe(0);
+    expect(add.stdout).toContain("No access to cards: only the people given a role there have access.");
+    expect(readUsers(usersPath(dir))!.find((u) => u.name === "sam")!.projects).toBeUndefined();
+    // On the server: no access there, their role everywhere elsewhere.
+    expect(hub.auth.access("sam", "cards", root("cards"))).toBeNull();
+    expect(hub.auth.access("sam", "onboarding", root("onboarding"))?.id).toBe("architect");
+
+    const list = dp("users", "list", dir);
+    expect(list.stdout).toMatch(/architect +architect +cards: architect/);
+    expect(list.stdout).toMatch(/sam +architect +cards: none \(only people added\)/);
+    expect(list.stdout).toContain("Only the people given a role there have access to cards.");
+
+    // The creator is the only manager there: a hub-wide Architect without a role of their own there does not count.
+    const back = dp("users", "role", "architect", "default", dir, "--project", "cards");
+    expect(back.status).toBe(1);
+    expect(back.stderr).toContain('the project "cards"');
+    const give = dp("users", "role", "sam", "engineer", dir, "--project", "cards");
+    expect(give.stdout).toContain("sam is engineer in cards.");
+    expect(hub.auth.access("sam", "cards", root("cards"))?.id).toBe("engineer");
+    const take = dp("users", "role", "sam", "default", dir, "--project", "cards");
+    expect(take.stdout).toContain("sam is none (no role of their own, and only the people given a role there have access) in cards.");
+    expect(hub.auth.access("sam", "cards", root("cards"))).toBeNull();
+  });
+
   it("hub: init names the project nobody could manage, and a broken accepted copy counts as one", () => {
     const dir = tmpDir();
     copyDemoHub(dir);

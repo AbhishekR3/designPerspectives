@@ -29,6 +29,8 @@ export interface HubEntry {
   /** The project folder (absolute): its role definitions decide who may open it. */
   root: string;
   catalog: boolean;
+  /** Made with "Only people I add" (hub.json): people without a role of their own there have no access. */
+  onlyPeopleIAdd?: boolean;
   ctx(): Ctx;
 }
 

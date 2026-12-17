@@ -15,7 +15,22 @@ import { checkProject, diffMarkdown } from "./core/cliReports.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
-import { addUser, changeUser, setRole, ensureGitignored, initUsers, needUsers, readUsers, removeUser, setPassword, usersPath, UsersError, type NewPassword, type RoleScope } from "./core/users.js";
+import {
+  addUser,
+  changeUser,
+  setRole,
+  ensureGitignored,
+  initUsers,
+  needUsers,
+  NO_ACCESS,
+  readUsers,
+  removeUser,
+  setPassword,
+  usersPath,
+  UsersError,
+  type NewPassword,
+  type RoleScope,
+} from "./core/users.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
@@ -990,6 +1005,8 @@ function usersCommands(p: Command): void {
     }
   };
   const reminder = (file: string) => console.log(`Reminder: never commit ${file}: it holds the password hashes.`);
+  /** The IDs of the projects made with "Only people I add" (hub.json). */
+  const onlyAddedIds = (scopes: readonly RoleScope[]): string[] => scopes.filter((s) => s.onlyPeopleIAdd && s.id !== null).map((s) => s.id!);
   /** The roles each project of the folder uses (a hub's projects, or the folder itself), for the last-manager guard. */
   const scopesOf = (dir: string): RoleScope[] => {
     try {
@@ -1028,8 +1045,11 @@ function usersCommands(p: Command): void {
       run(() => {
         const file = fileOf(dir, o);
         const existed = fs.existsSync(file);
-        const made = addUser(file, name, o.role, stdinPassword(o), undefined, scopesOf(dir));
+        const scopes = scopesOf(dir);
+        const made = addUser(file, name, o.role, stdinPassword(o), undefined, scopes);
         console.log(`Added ${made.name} (${made.role}) to ${file}.`);
+        const closed = onlyAddedIds(scopes);
+        if (closed.length) console.log(`No access to ${closed.join(", ")}: only the people given a role there have access. Give one with \`dp users role ${made.name} <role> --project <id>\`.`);
         if (!o.passwordStdin) printPasswords([made]);
         if (!existed) afterCreate(dir, o);
         reminder(file);
@@ -1074,8 +1094,16 @@ function usersCommands(p: Command): void {
     .addOption(fileOpt())
     .action((name: string, role: string, dir: string, o: { project?: string; users?: string }) =>
       run(() => {
-        const u = setRole(fileOf(dir, o), name, role, o.project ?? null, scopesOf(dir));
-        console.log(o.project ? `${u.name} is ${u.projects?.[o.project] ?? `${u.role} (their role everywhere)`} in ${o.project}.` : `${u.name} is now ${u.role}. They are signed out.`);
+        const scopes = scopesOf(dir);
+        const u = setRole(fileOf(dir, o), name, role, o.project ?? null, scopes);
+        if (!o.project) console.log(`${u.name} is now ${u.role}. They are signed out.`);
+        else {
+          const own = u.projects?.[o.project];
+          const closed = onlyAddedIds(scopes).includes(o.project);
+          console.log(
+            `${u.name} is ${own ?? (closed ? `${NO_ACCESS} (no role of their own, and only the people given a role there have access)` : `${u.role} (their role everywhere)`)} in ${o.project}.`,
+          );
+        }
       }),
     );
 
@@ -1108,19 +1136,22 @@ function usersCommands(p: Command): void {
     .action((dir: string, o: { users?: string }) =>
       run(() => {
         const list = needUsers(fileOf(dir, o));
+        // Projects made with "Only people I add": a person without a role of their own there has none.
+        const closed = list.length ? onlyAddedIds(scopesOf(dir)) : [];
         if (!list.length) console.log("No users: nobody can sign in. Add one with `dp users add <name> --role architect`.");
-        else if (!list.some((u) => u.projects)) table([["name", "role"], ...list.map((u) => [u.name, u.role])]);
+        else if (!list.some((u) => u.projects) && !closed.length) table([["name", "role"], ...list.map((u) => [u.name, u.role])]);
         else
           table([
             ["name", "role", "in projects"],
             ...list.map((u) => [
               u.name,
               u.role,
-              Object.entries(u.projects ?? {})
+              [...Object.entries(u.projects ?? {}), ...closed.filter((p) => !u.projects || !Object.hasOwn(u.projects, p)).map((p) => [p, `${NO_ACCESS} (only people added)`])]
                 .map(([p, r]) => `${p}: ${r}`)
                 .join(", "),
             ]),
           ]);
+        if (closed.length) console.log(`Only the people given a role there have access to ${closed.join(", ")}.`);
       }),
     );
 }
@@ -1131,8 +1162,8 @@ function rolesCommands(p: Command): void {
   const fileOpt = () => new Option("--users <file>", "Users file, for who gains and loses what (default: <path>/.dp/users.json).");
   const projectOpt = () => new Option("--project <id>", "In a hub: only this project.");
   /** The projects of the folder (a hub's, or the folder itself), with --project applied; exits with 1 when it cannot. */
-  const placesOf = (dir: string, project: string | undefined): { id: string | null; root: string }[] => {
-    let all: { id: string | null; root: string }[];
+  const placesOf = (dir: string, project: string | undefined): { id: string | null; root: string; onlyPeopleIAdd?: boolean }[] => {
+    let all: { id: string | null; root: string; onlyPeopleIAdd?: boolean }[];
     try {
       all = servedProjects(dir);
     } catch (e) {
@@ -1185,7 +1216,7 @@ function rolesCommands(p: Command): void {
           console.log(head(place.id, `roles in use, ${used.source === "accepted" ? "as accepted" : "the presets (nothing accepted yet)"}:`));
           for (const r of used.roles) console.log(roleLine(r));
         }
-        const pending = pendingRoles(place.root, { users, projectId: place.id });
+        const pending = pendingRoles(place.root, { users, projectId: place.id, onlyPeopleIAdd: place.onlyPeopleIAdd === true });
         if (!pending) console.log("  Nothing waits to be accepted.");
         else if (pending.problem !== null) console.log(`  architecture/roles.json changed but cannot be accepted: ${pending.problem}`);
         else {
@@ -1210,7 +1241,7 @@ function rolesCommands(p: Command): void {
       const users = usersOf(dir, o);
       let failed = false;
       for (const place of placesOf(dir, o.project)) {
-        const guard = { users, projectId: place.id };
+        const guard = { users, projectId: place.id, onlyPeopleIAdd: place.onlyPeopleIAdd === true };
         const pending = pendingRoles(place.root, guard);
         if (!pending) {
           console.log(head(place.id, "nothing to accept."));

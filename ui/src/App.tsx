@@ -339,8 +339,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as the state and a diagram are loaded
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
-  // A roles.json changed on disk waits for someone with `people.manage` to accept it (SEC-04): one cheap look when the project opens.
+  // A roles.json changed on disk waits for someone with `people.manage` to accept it (SEC-04): one cheap look when the project
+  // opens, and again whenever the model shown changes (an edit, or a change on disk such as a pull, which the window-focus
+  // check finds): not on every focus, which asks for the state only.
   const canManageRoles = state?.permissions.includes("people.manage") ?? false;
+  const modelVersion = state?.version;
   const [rolesPending, setRolesPending] = useState(false);
   useEffect(() => {
     if (!canManageRoles) return;
@@ -352,7 +355,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     return () => {
       live = false;
     };
-  }, [canManageRoles, project]);
+  }, [canManageRoles, project, modelVersion]);
   /**
    * Open the decisions page (at one decision); the selection goes, so diagram keys cannot act on it unseen. Resolves
    * whether it went ahead. With `app` (a decision deleted, the page shows the list): no question, and the selection

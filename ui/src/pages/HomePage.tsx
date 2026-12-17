@@ -14,6 +14,7 @@ import { errorMessage, notify } from "../common/notify";
 import { HOME_VIEW_KEY, storage } from "../preferences";
 import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type NewProjectAnswer, type ProjectCard, type Thumb } from "../types";
 import { projectLink } from "../hooks/useNavigation";
+import { peopleLink } from "./PeoplePage";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -287,11 +288,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
             void onChanged();
             load();
           }}
-          onCreated={(id) => {
+          onCreated={(id, to) => {
             setCreating(false);
             notify.success("Project created.");
-            // The hub's project list first, so the new project is known when its page opens.
-            void onChanged().then(() => (window.location.hash = projectLink(id)));
+            // The hub's project list first, so the new project is known where the person goes (its page, or People and permissions).
+            void onChanged().then(() => (window.location.hash = to ?? projectLink(id)));
           }}
         />
       )}
@@ -398,7 +399,7 @@ const slug = (s: string) =>
     .slice(0, 40);
 
 /** A new project folder in the hub, from a blank model or the demo bank (like starting from a template). */
-function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo; onClose(): void; onCreated(id: string): void; onFailed(): void }) {
+function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo; onClose(): void; onCreated(id: string, to?: string): void; onFailed(): void }) {
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
@@ -414,7 +415,17 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
     return (
       <Modal title="Project created" onClose={() => onCreated(made.id)} testId="project-new-done">
         <p data-testid="project-new-access">
-          Only you ({o.roleName}). Everyone else: no access. Give people access in <a href="#/people">People and permissions</a>.
+          Only you ({o.roleName}). Everyone else: no access. Give people access in{" "}
+          <a
+            href={peopleLink("people")}
+            onClick={(e) => {
+              e.preventDefault();
+              onCreated(made.id, peopleLink("people"));
+            }}
+          >
+            People and permissions
+          </a>
+          .
         </p>
         {o.noAccess.length > 0 && <p className="muted small">No access: {o.noAccess.join(", ")}.</p>}
         <div className="modal-actions">

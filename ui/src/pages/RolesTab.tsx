@@ -5,27 +5,14 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { diffRoles, holdersIn, roleChangeText } from "../../../src/shared/roleWords";
+import { diffRoles, holdersIn, roleChangeText, roleIdFor } from "../../../src/shared/roleWords";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
-import { isRoleId, PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
+import { PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
 import { peopleLink } from "./PeoplePage";
 import { Words } from "./PeopleTab";
-
-/** A role id from a name: a lower-case slug that is not taken, not reserved and not an inherited object name. */
-function roleIdFor(name: string, taken: readonly string[]): string {
-  let base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 36);
-  if (!/^[a-z]/.test(base)) base = `role-${base}`.replace(/-+$/, "");
-  let id = base;
-  for (let n = 2; !isRoleId(id) || taken.includes(id); n++) id = `${base}-${n}`;
-  return id;
-}
 
 const sameRoles = (a: readonly RoleDef[], b: readonly RoleDef[]) => JSON.stringify(a) === JSON.stringify(b);
 const copyRole = (r: RoleDef): RoleDef => ({ ...r, permissions: [...r.permissions], cannotSee: [...r.cannotSee] });
@@ -472,6 +459,10 @@ function NewRoleDialog({
       name.trim(),
       draft.map((r) => r.id),
     );
+    if (!id) {
+      setErr("No role id is free for this name: give the role another name.");
+      return;
+    }
     onAdd(source ? { ...copyRole(source), id, name: name.trim() } : { id, name: name.trim(), permissions: [], defaultLens: "architect", cannotSee: [] });
   };
   return (

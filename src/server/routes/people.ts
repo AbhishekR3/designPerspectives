@@ -59,10 +59,17 @@ interface Place {
   id: string | null;
   name: string;
   root: string;
+  /** Made with "Only people I add" (hub.json): no access without a role of one's own there. */
+  onlyPeopleIAdd: boolean;
 }
 
 function places(hub: HubCtx): Place[] {
-  return hub.entries().map((e) => ({ id: hub.mode === "single" ? null : e.id, name: hub.mode === "single" ? hub.name() : e.name || e.id, root: e.root }));
+  return hub.entries().map((e) => ({
+    id: hub.mode === "single" ? null : e.id,
+    name: hub.mode === "single" ? hub.name() : e.name || e.id,
+    root: e.root,
+    onlyPeopleIAdd: hub.mode === "hub" && e.onlyPeopleIAdd === true,
+  }));
 }
 
 /** The roles of every project the server serves, for the last-manager guard and the role checks. */
@@ -113,7 +120,14 @@ function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: stri
   const cols = places(hub)
     .map((p) => ({ ...p, canManage: managesIn(hub, c, p) }))
     .filter((p) => hubAdmin || p.canManage)
-    .map((p) => ({ id: p.id, name: p.name, root: p.root, canManage: p.canManage, roles: usedRoles(p.root).roles.map((r) => ({ id: r.id, name: r.name })) }));
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      root: p.root,
+      canManage: p.canManage,
+      roles: usedRoles(p.root).roles.map((r) => ({ id: r.id, name: r.name })),
+      onlyPeopleIAdd: p.onlyPeopleIAdd,
+    }));
   return { cols, hubAdmin };
 }
 
@@ -124,7 +138,7 @@ function personView(u: UserEntry, cols: readonly PeopleProject[], hubAdmin: bool
     role: hubAdmin ? u.role : null,
     hub: hubAdmin ? hubPermissionsOf(u) : null,
     access: cols.map((col) => {
-      const role = roleIn(u, col.id);
+      const role = roleIn(u, col.id, col);
       return {
         project: col.id,
         role,
@@ -263,7 +277,7 @@ export function registerPeople(app: Hono, hub: HubCtx): void {
 
 /** Who to guard a roles change for: the users of the server (null with sign-in off) and this project's ID. */
 function guardOf(ctx: Ctx): RolesGuard {
-  return { users: ctx.auth.loginRequired ? readUsers(ctx.auth.file) : null, projectId: ctx.projectId };
+  return { users: ctx.auth.loginRequired ? readUsers(ctx.auth.file) : null, projectId: ctx.projectId, ...ctx.auth.projectRule(ctx.projectId) };
 }
 
 function needManage(ctx: Ctx, c: Context): void {

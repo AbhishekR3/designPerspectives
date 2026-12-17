@@ -39,12 +39,47 @@ export interface RoleHolder {
 /** True for a role in one hub project: a role id, or "none". */
 const isProjectRole = (r: unknown): r is string => r === NO_ACCESS || isRoleId(r);
 
-/** The person's role in a hub project (their role everywhere unless the users file gives another; `project` null: a
- *  single project). Only the map's own entries count, so a project ID such as "constructor" never finds an inherited value. */
-export const roleIn = (u: Pick<RoleHolder, "role" | "projects">, project: string | null): string => {
+/**
+ * How a hub project treats a person the users file gives no role of its own there. `onlyPeopleIAdd` (the project's entry in
+ * hub.json says `"onlyPeopleIAdd": true`, set by "Only people I add" when it was created, SEC-05): no access, instead of
+ * their role everywhere; only the people given a role there (in the users file's `projects`) can open it.
+ */
+export interface ProjectRule {
+  onlyPeopleIAdd?: boolean;
+}
+
+/** The person's role in a hub project (`project` null: a single project): the users file's role for that project, else
+ *  their role everywhere, or "none" in a project with `onlyPeopleIAdd`. Only the map's own entries count, so a project ID
+ *  such as "constructor" never finds an inherited value. */
+export const roleIn = (u: Pick<RoleHolder, "role" | "projects">, project: string | null, rule: ProjectRule = {}): string => {
   const own = project && u.projects && Object.hasOwn(u.projects, project) ? u.projects[project] : undefined;
-  return isProjectRole(own) ? own : u.role;
+  if (isProjectRole(own)) return own;
+  return project !== null && rule.onlyPeopleIAdd === true ? NO_ACCESS : u.role;
 };
+
+/** The longest role id (`isRoleId`). */
+const ROLE_ID_MAX = 40;
+
+/**
+ * A role id for a new role named `name` (the Roles tab's New role): a lower-case slug of the name that is a valid role id
+ * (`isRoleId`: starts with a letter, at most 40 characters, not "none", "default" or an inherited object name) and not in
+ * `taken`; "role-" goes first when the name does not start with a Latin letter (or has none). A taken id gets "-2", "-3",
+ * ...; the slug is shortened for each try so the id always fits. Null when no id is free after `tries` (the caller says so).
+ */
+export function roleIdFor(name: string, taken: readonly string[], tries = 1000): string | null {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const prefix = /^[a-z]/.test(slug) ? "" : "role-";
+  for (let n = 1; n <= tries; n++) {
+    const suffix = n === 1 ? "" : `-${n}`;
+    const room = ROLE_ID_MAX - prefix.length - suffix.length;
+    const id = `${prefix}${slug.slice(0, Math.max(0, room))}`.replace(/-+$/, "") + suffix;
+    if (isRoleId(id) && !taken.includes(id)) return id;
+  }
+  return null;
+}
 
 /** `list` in the canonical order of PROJECT_PERMISSIONS. */
 const order = (list: readonly ProjectPermission[]): ProjectPermission[] => PROJECT_PERMISSIONS.filter((p) => list.includes(p));
@@ -58,11 +93,11 @@ const effective = (r: { permissions: readonly ProjectPermission[] } | undefined)
 
 /**
  * Who gains and loses which permission when `after` replaces `before`: per role (permissions, name, default lens, "cannot
- * see"), and per person when `users` are given (their role in `projectId`; a role the project does not define, or "none",
- * gives nothing). `lines` says the same in plain words. The server writes this on save and accept; the page computes it
+ * see"), and per person when `users` are given (their role in `projectId` under `rule`; a role the project does not
+ * define, or "none", gives nothing). `lines` says the same in plain words. The server writes this on save and accept; the page computes it
  * before saving (with the people of GET /api/people, `holdersIn`) and gets the same lines.
  */
-export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[], users?: readonly RoleHolder[], projectId: string | null = null): RoleDiff {
+export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[], users?: readonly RoleHolder[], projectId: string | null = null, rule: ProjectRule = {}): RoleDiff {
   const b = new Map(before.map((r) => [r.id, r]));
   const a = new Map(after.map((r) => [r.id, r]));
   const roles: RoleChange[] = [];
@@ -104,7 +139,7 @@ export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[],
   }
   const people: RoleDiff["people"] = [];
   for (const u of users ?? []) {
-    const r = roleIn(u, projectId);
+    const r = roleIn(u, projectId, rule);
     const from = effective(r === NO_ACCESS ? undefined : b.get(r));
     const to = effective(r === NO_ACCESS ? undefined : a.get(r));
     const gained = order(minus(to, from));

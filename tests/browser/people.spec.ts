@@ -207,6 +207,22 @@ test.describe("the People tab", () => {
     await dana.close();
   });
 
+  test("Add person: changing only the role counts as unsaved, so closing asks first", async ({ page, hub }) => {
+    await signInHub(page, hub.url, "architect", undefined, "#/people");
+    await page.getByTestId("person-add").click();
+    const add = page.getByTestId("person-add-dialog");
+    await page.getByTestId("person-add-role").selectOption({ label: "Architect" });
+    await add.getByRole("button", { name: "Close" }).click();
+    const ask = page.getByTestId("dialog");
+    await expect(ask).toBeVisible();
+    await page.getByTestId("dialog-cancel").click();
+    await expect(add).toBeVisible();
+    await expect(page.getByTestId("person-add-role")).toHaveValue("architect");
+    await add.getByRole("button", { name: "Close" }).click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(add).toHaveCount(0);
+  });
+
   test("a name that is taken is refused with the reason, and no password is shown", async ({ page, hub }) => {
     await signInHub(page, hub.url, "architect", undefined, "#/people");
     await page.getByTestId("person-add").click();
@@ -358,6 +374,23 @@ test.describe("the Roles tab", () => {
     await expect(page.getByTestId("cell-viewer-payments").locator("option", { hasText: "Reviewer" })).toHaveCount(1);
   });
 
+  test("a new role whose long name starts with a digit gets an id that fits, twice (the page does not hang)", async ({ page, hub }) => {
+    await signInHub(page, hub.url, "architect", undefined, "#/people?tab=roles&project=payments");
+    const name = "2026 quarterly architecture review board member";
+    for (let i = 0; i < 2; i++) {
+      await page.getByTestId("role-new").click();
+      await page.getByTestId("role-new-name").fill(name);
+      await page.getByTestId("role-new-empty").check();
+      await page.getByTestId("role-new-add").click();
+      await expect(page.getByTestId("role-new-dialog")).toHaveCount(0);
+    }
+    const names = page.locator('[data-testid^="role-name-role-"]');
+    await expect(names).toHaveCount(2);
+    const ids = (await names.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice("role-name-".length)))).sort();
+    expect(ids).toEqual(["role-2026-quarterly-architecture-revie-2", "role-2026-quarterly-architecture-review"]);
+    for (const id of ids) expect(id.length).toBeLessThanOrEqual(40);
+  });
+
   test("unsaved role edits: switching project asks first, and so does Back; Cancel keeps the edit", async ({ page, hub }) => {
     await signInHub(page, hub.url, "architect", undefined, "#/people?tab=roles&project=payments");
     const box = page.getByTestId("perm-viewer-edit");
@@ -453,6 +486,27 @@ test.describe("the accept panel", () => {
   });
 });
 
+test("the bell notice for changed role definitions comes when the model shown changes, without reopening the project", async ({ page, hub }) => {
+  await signInHub(page, hub.url, "architect", undefined, "#/home");
+  await page.goto(`${hub.url}?pr=payments#/d/landscape?pr=payments`);
+  await page.getByTestId("ws-name").waitFor();
+  await page.getByTestId("notifications").click();
+  await expect(page.getByTestId("notifications-panel")).not.toContainText("The role definitions changed on disk");
+  await page.getByTestId("notifications").click();
+
+  // A pull: roles.json and the model change on disk together.
+  const roles = PRESETS.map((r) => (r.id === "engineer" ? { ...r, permissions: [...r.permissions, "draft.apply" as const] } : r));
+  fs.writeFileSync(path.join(hub.root, "payments", "architecture", "roles.json"), serializeRoles(roles));
+  const ws = path.join(hub.root, "payments", "architecture", "workspace.json");
+  const model = JSON.parse(fs.readFileSync(ws, "utf-8"));
+  model.name = "Payments (pulled)";
+  fs.writeFileSync(ws, JSON.stringify(model, null, 2) + "\n");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("ws-name")).toHaveText("Payments (pulled)");
+  await page.getByTestId("notifications").click();
+  await expect(page.getByTestId("notifications-panel")).toContainText("The role definitions changed on disk: review and accept");
+});
+
 test.describe("What can I do here?", () => {
   test("in a project, the user menu lists the role and the permissions held there", async ({ page, hub }) => {
     await signInHub(page, hub.url, "engineer", undefined, "#/home");
@@ -497,6 +551,36 @@ test.describe("a new project with Only people I add", () => {
     await expect(page).toHaveURL(/pr=cards/);
     await expect(page.getByTestId("ws-name")).toHaveText("Cards");
     expect(await permissionsOf(page, hub.url, "cards")).toContain("people.manage");
+  });
+
+  test("the done dialog's People and permissions link: the hub list is fresh there, and the project's Default is no access", async ({ page, hub }) => {
+    await signInHub(page, hub.url, "architect", undefined, "#/home");
+    await page.getByTestId("project-new").click();
+    await page.getByTestId("project-new-name").fill("Cards");
+    await page.getByTestId("project-new-only").check();
+    await page.getByTestId("project-new-create").click();
+    await page.getByTestId("project-new-access").getByRole("link", { name: "People and permissions" }).click();
+    await expect(page).toHaveURL(/#\/people/);
+    await expect(page.getByTestId("project-new-done")).toHaveCount(0);
+    // The rail knows the new project without a reload or a focus.
+    await expect(page.getByTestId("rail-project-cards")).toBeVisible();
+    await expect(page.locator("body")).toContainText("Project created.");
+    // In Cards, "Default" is no access (not their role everywhere); elsewhere it is their role everywhere.
+    await expect(page.getByTestId("people-col-cards")).toBeVisible();
+    const cell = page.getByTestId("cell-engineer-cards");
+    await expect(cell).toHaveValue("default");
+    await expect(cell.locator("option").first()).toHaveText("Default (no access: only people added)");
+    await expect(page.getByTestId("cell-engineer-payments").locator("option").first()).toContainText("Default (their role everywhere");
+    // Giving the engineer a role there, then Default again: the words say they have no access there.
+    expect(await chooseCell(page, "engineer", "cards", "Engineer")).toContain("engineer: Engineer in Cards (had no access).");
+    await page.getByTestId("people-confirm-apply").click();
+    await expect(cell).toHaveValue("engineer");
+    expect(await chooseCell(page, "engineer", "cards", "Default (no access: only people added)")).toContain("engineer: no access in Cards (was Engineer).");
+    await page.getByTestId("people-confirm-apply").click();
+    await expect(cell).toHaveValue("default");
+    // A person added later gets no access there.
+    await page.getByTestId("person-add").click();
+    await expect(page.getByTestId("person-add-project-cards").locator("option").first()).toHaveText("Default (no access: only people added)");
   });
 
   test("without the tick box everyone keeps their role", async ({ page, hub, browser }) => {

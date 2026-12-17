@@ -381,6 +381,9 @@ export interface PeopleProject {
   roles: { id: string; name: string }[];
   /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
   canManage: boolean;
+  /** The project was made with "Only people I add": a person without a role of their own there has no access (their
+   *  "Default" is no access, not their role everywhere). False in a single project. */
+  onlyPeopleIAdd: boolean;
 }
 
 /** A person's role in one project column. */

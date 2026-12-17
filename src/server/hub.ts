@@ -1,7 +1,7 @@
 /**
  * A hub of projects (HUB-04): `dp serve --hub DIR` serves several project folders from one server.
  *
- *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?}]}
+ *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?, "onlyPeopleIAdd"?}]}
  *   DIR/catalog/            the shared catalog: a normal project folder (H4)
  *   DIR/.dp/users.json      one sign-in for every project (optional)
  *   DIR/.dp/credentials.json  integration credentials (H5)
@@ -14,6 +14,11 @@
  * folder may be hidden (such as `.dp` or `.git`), as written or through a link (`folderProblem`). Folders
  * are compared by their real names, so letter case cannot make one folder look like two (on a disk that
  * ignores case, `PAYMENTS` is the folder `payments`).
+ *
+ * `"onlyPeopleIAdd": true` on a project (written only for a project made with "Only people I add", SEC-05): a person the
+ * users file gives no role of its own there has no access to it, instead of their role everywhere (`roleIn`,
+ * src/shared/roleWords.ts), so people added later get no access either. Fields dp does not know, at the top and on each
+ * project, are kept as they are when dp writes the file.
  */
 
 import fs from "node:fs";
@@ -28,7 +33,8 @@ import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckResult } from "../core/cliReports.js";
 import type { CatalogUpdate, ExistingModelAnswer, NewProjectAnswer } from "../shared/types.js";
-import { atomicWrite, DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
+import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
+import { DECISIONS_DIR } from "../core/decisions.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
 import { buildApp, onError } from "./app.js";
@@ -61,12 +67,34 @@ export class ExistingModel extends Error {
   }
 }
 
+/** One project of hub.json. */
+export interface HubProject {
+  id: string;
+  path: string;
+  name?: string;
+  /** Made with "Only people I add": people without a role of their own there have no access (written only when true). */
+  onlyPeopleIAdd?: true;
+  /** Fields dp does not know, kept as they are. */
+  extra?: Record<string, unknown>;
+}
+
 export interface HubFile {
   version: 1;
   name: string;
   /** Folder of the shared catalog, relative to the hub (null: no catalog). */
   catalog: string | null;
-  projects: { id: string; path: string; name?: string }[];
+  projects: HubProject[];
+  /** Fields dp does not know, kept as they are. */
+  extra?: Record<string, unknown>;
+}
+
+const HUB_KEYS = ["version", "name", "catalog", "projects"];
+const PROJECT_KEYS = ["id", "path", "name", "onlyPeopleIAdd"];
+
+/** The fields of `o` that are not in `known` (undefined when there are none). */
+function extraOf(o: Record<string, unknown>, known: readonly string[]): Record<string, unknown> | undefined {
+  const rest = Object.entries(o).filter(([k]) => !known.includes(k));
+  return rest.length ? Object.fromEntries(rest) : undefined;
 }
 
 /** Comparison of resolved folders: `fold` (a disk that ignores letter case) compares ignoring case. */
@@ -128,12 +156,16 @@ export function readHubFile(dir: string): HubFile {
 }
 
 /** The projects a folder serves, with their folders: every project of a hub and its catalog (when `dir` holds a
- *  `hub.json`), or the folder itself as a single project (ID null). For the guard of `dp users` and BMO's settings. */
-export function servedProjects(dir: string): { id: string | null; root: string }[] {
+ *  `hub.json`), or the folder itself as a single project (ID null); `onlyPeopleIAdd` for a project made with "Only people
+ *  I add". For the guard of `dp users` and BMO's settings. */
+export function servedProjects(dir: string): { id: string | null; root: string; onlyPeopleIAdd?: boolean }[] {
   const root = path.resolve(dir);
   if (!fs.existsSync(path.join(root, HUB_FILE))) return [{ id: null, root }];
   const f = readHubFile(root);
-  return [...f.projects.map((p) => ({ id: p.id, root: path.resolve(root, p.path) })), ...(f.catalog ? [{ id: CATALOG_ID, root: path.resolve(root, f.catalog) }] : [])];
+  return [
+    ...f.projects.map((p) => ({ id: p.id, root: path.resolve(root, p.path), ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}) })),
+    ...(f.catalog ? [{ id: CATALOG_ID, root: path.resolve(root, f.catalog) }] : []),
+  ];
 }
 
 /** Check a hub file's content (`raw`, as parsed) against the folder `dir`; `file` names it in messages. */
@@ -156,9 +188,20 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
     if (ids.has(p.id)) throw new HubError(`Two projects in ${file} have the ID "${p.id}".`);
     const why = folderProblem(dir, p.path, false);
     if (why) throw new HubError(`Project "${p.id}" in ${file}: the folder "${p.path}" ${why}.`);
+    // Who may open the project depends on it: a value that is not true or false is refused, never read as false.
+    if (p.onlyPeopleIAdd !== undefined && typeof p.onlyPeopleIAdd !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "onlyPeopleIAdd" must be true or false.`);
     ids.add(p.id);
-    out.projects.push({ id: p.id, path: p.path, ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}) });
+    const extra = extraOf(p, PROJECT_KEYS);
+    out.projects.push({
+      id: p.id,
+      path: p.path,
+      ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}),
+      ...(p.onlyPeopleIAdd === true ? { onlyPeopleIAdd: true as const } : {}),
+      ...(extra ? { extra } : {}),
+    });
   }
+  const extra = extraOf(raw, HUB_KEYS);
+  if (extra) out.extra = extra;
   // Folders: none may hold the hub folder or another project (code routes of one could then write the
   // other). Compared after following links, so a link cannot hide that one folder holds another.
   const ci = caseInsensitiveDisk(dir);
@@ -171,8 +214,10 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
   return out;
 }
 
+/** Write hub.json: the known fields in a fixed order, `onlyPeopleIAdd` only where it is true, then the unknown ones. */
 export function writeHubFile(dir: string, hub: HubFile): void {
-  atomicWrite(path.join(dir, HUB_FILE), stableJson({ version: 1, name: hub.name, catalog: hub.catalog, projects: hub.projects }));
+  const projects = hub.projects.map((p) => ({ id: p.id, path: p.path, ...(p.name ? { name: p.name } : {}), ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}), ...p.extra }));
+  atomicWrite(path.join(dir, HUB_FILE), stableJson({ version: 1, name: hub.name, catalog: hub.catalog, projects, ...hub.extra }));
 }
 
 /** The project a new hub starts with: the demo model ("Demo bank"), so the home screen has something to open. */
@@ -228,6 +273,14 @@ export class Hub {
     this.credentials = new CredentialStore(this.dir, { keys: opts.keys, readOnly: opts.readOnly ?? false });
     if (!opts.readOnly) sealAtStart(this.credentials);
     this.reload();
+    // Who may open a project made with "Only people I add" depends on hub.json, read live like the users file.
+    auth.setProjectRules((id) => ({ onlyPeopleIAdd: this.onlyPeopleIAdd(id) }));
+  }
+
+  /** True when hub.json says the project was made with "Only people I add" (SEC-05). */
+  onlyPeopleIAdd(id: string): boolean {
+    this.reload();
+    return this.file.projects.some((p) => p.id === id && p.onlyPeopleIAdd === true);
   }
 
   /** `hub.json` again when it changed on disk. A broken file keeps the last good one (and is logged). */
@@ -264,11 +317,11 @@ export class Hub {
     this.reload();
     const list: HubEntry[] = this.file.projects.map((p) => {
       const root = path.resolve(this.dir, p.path);
-      return { id: p.id, name: p.name ?? "", path: p.path, root, catalog: false, ctx: () => this.load(p.id, root).ctx };
+      return { id: p.id, name: p.name ?? "", path: p.path, root, catalog: false, onlyPeopleIAdd: p.onlyPeopleIAdd === true, ctx: () => this.load(p.id, root).ctx };
     });
     if (this.file.catalog) {
       const root = path.resolve(this.dir, this.file.catalog);
-      list.push({ id: CATALOG_ID, name: "Shared catalog", path: this.file.catalog, root, catalog: true, ctx: () => this.load(CATALOG_ID, root).ctx });
+      list.push({ id: CATALOG_ID, name: "Shared catalog", path: this.file.catalog, root, catalog: true, onlyPeopleIAdd: false, ctx: () => this.load(CATALOG_ID, root).ctx });
     }
     return list;
   }
@@ -381,11 +434,26 @@ export class Hub {
   /**
    * Add a project folder (a new empty or demo model) and list it in hub.json. A folder that already holds a model is
    * only taken as the project with `adopt` (the model there is kept as it is; the template is not used); without it
-   * `ExistingModel` is thrown, so a person is asked first. `beforeListing`: run once the folder holds the model and before
-   * the project is listed in hub.json (so before anyone can open it): "only people I add" writes the users file there, and
-   * when it throws the project is not listed.
+   * `ExistingModel` is thrown, so a person is asked first. `onlyPeopleIAdd`: the project is listed with
+   * `"onlyPeopleIAdd": true` (people without a role of their own there have no access).
+   *
+   * `beforeListing`: run once the folder holds the model and before the project is listed in hub.json (so before anyone
+   * can open it): "only people I add" gives the creator their role there in the users file. `keepFiles`: the files it may
+   * change. When it throws, or hub.json cannot be written, the project is not listed and what this call did is undone:
+   * each file of `keepFiles` gets its bytes back (or is removed when it did not exist), and what `initProject` made here
+   * is removed: the first folder on the way to the project folder that did not exist before (all of it is new), or, in a
+   * folder that existed, the parts of the model that did not exist before. Nothing that was there before is deleted, so
+   * an adopted folder is never touched, and the same request can be sent again.
    */
-  addProject(id: string, name: string, folder: string | null, template: "empty" | "demo", adopt = false, beforeListing?: (root: string) => void): void {
+  addProject(
+    id: string,
+    name: string,
+    folder: string | null,
+    template: "empty" | "demo",
+    adopt = false,
+    beforeListing?: (root: string) => void,
+    opts: { onlyPeopleIAdd?: boolean; keepFiles?: readonly string[] } = {},
+  ): void {
     this.reload();
     if (!isProjectId(id)) throw new ModelError("A project ID uses lower-case letters, digits and dashes, and starts with a letter or digit.");
     if (id === CATALOG_ID || this.file.projects.some((p) => p.id === id)) throw new ModelError(`There is already a project "${id}".`);
@@ -393,7 +461,8 @@ export class Hub {
     // From the browser: a new folder inside the hub only (hub.json itself may list folders elsewhere).
     const why = folderProblem(this.dir, rel, true);
     if (why) throw new ModelError(`The project folder "${rel}" ${why}.`);
-    const next: HubFile = { ...this.file, projects: [...this.file.projects, { id, path: rel, ...(name.trim() ? { name: name.trim() } : {}) }] };
+    const entry: HubProject = { id, path: rel, ...(name.trim() ? { name: name.trim() } : {}), ...(opts.onlyPeopleIAdd ? { onlyPeopleIAdd: true as const } : {}) };
+    const next: HubFile = { ...this.file, projects: [...this.file.projects, entry] };
     // Check the new layout before touching the disk.
     try {
       checkHub(this.dir, next);
@@ -402,9 +471,17 @@ export class Hub {
       throw e;
     }
     const root = path.resolve(this.dir, rel);
-    const wsFile = path.join(root, "architecture", "workspace.json");
-    if (!fs.existsSync(wsFile)) initProject(root, { demo: template === "demo", name: name.trim() || id });
-    else if (!adopt) {
+    const wsFile = path.join(root, ARCH_DIR, WORKSPACE_FILE);
+    let made: string[] = [];
+    if (!fs.existsSync(wsFile)) {
+      made = newPaths(this.dir, root);
+      try {
+        initProject(root, { demo: template === "demo", name: name.trim() || id });
+      } catch (e) {
+        removePaths(made);
+        throw e;
+      }
+    } else if (!adopt) {
       let found = "";
       try {
         const n = (JSON.parse(fs.readFileSync(wsFile, "utf-8")) as { name?: unknown }).name;
@@ -414,9 +491,72 @@ export class Hub {
       }
       throw new ExistingModel(rel, found);
     }
-    beforeListing?.(root);
-    writeHubFile(this.dir, next);
+    const kept = (opts.keepFiles ?? []).map((f) => ({ file: f, text: fs.existsSync(f) ? fs.readFileSync(f) : null, mode: fs.existsSync(f) ? fs.statSync(f).mode & 0o777 : 0 }));
+    try {
+      beforeListing?.(root);
+      writeHubFile(this.dir, next);
+    } catch (e) {
+      for (const k of kept) {
+        try {
+          if (k.text === null) fs.rmSync(k.file, { force: true });
+          else if (!fs.existsSync(k.file) || !fs.readFileSync(k.file).equals(k.text)) restoreFile(k.file, k.text, k.mode);
+        } catch (u) {
+          console.error(`Could not put ${k.file} back after a failed new project: ${(u as Error).message}`);
+        }
+      }
+      removePaths(made);
+      throw e;
+    }
     this.reload();
+  }
+}
+
+/** Write `bytes` back to `file` (atomically, with its old mode). */
+function restoreFile(file: string, bytes: Buffer, mode: number): void {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.restore`);
+  try {
+    fs.writeFileSync(tmp, bytes, { mode });
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** True when something (a file, a folder, a link, even a broken one) is at `p`. */
+const present = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+
+/**
+ * What `initProject(root)` may make that is not there now, to remove when the new project is not listed: the first folder
+ * on the way from the hub folder to `root` that does not exist (everything in it will be new), or, when `root` exists, the
+ * parts of a model that do not exist in it yet (`architecture/` or its files and folders, the demo's `sample_code/` and
+ * `traces/sample.jsonl`). Never anything that exists now.
+ */
+function newPaths(hubDir: string, root: string): string[] {
+  const rel = path.relative(hubDir, root);
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    let at = hubDir;
+    for (const part of rel.split(path.sep)) {
+      at = path.join(at, part);
+      if (!present(at)) return [at];
+    }
+  } else if (!present(root)) return [];
+  const arch = path.join(root, ARCH_DIR);
+  const traces = path.join(root, "traces");
+  const demoParts = [path.join(root, "sample_code"), present(traces) ? path.join(traces, "sample.jsonl") : traces];
+  const model = present(arch) ? [WORKSPACE_FILE, SIDECAR_FILE, DECISIONS_DIR, "drafts"].map((f) => path.join(arch, f)) : [arch];
+  return [...model, ...demoParts].filter((p) => !present(p));
+}
+
+/** Remove what `newPaths` listed (each was not there before; a failure is logged, not thrown). */
+function removePaths(paths: readonly string[]): void {
+  for (const p of paths) {
+    try {
+      fs.rmSync(p, { recursive: true, force: true });
+    } catch (e) {
+      console.error(`Could not remove ${p} after a failed new project: ${(e as Error).message}`);
+    }
   }
 }
 
@@ -470,10 +610,11 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     const creator = b.onlyPeopleIAdd === true ? whoOf(hubCtx, c).user?.name : null;
     if (b.onlyPeopleIAdd === true && (!auth.loginRequired || !creator)) throw new HttpError(422, ONLY_PEOPLE_I_ADD_OFF);
     const done: { only: OnlyPeopleIAdd | null } = { only: null };
-    // Everyone else gets no access before the project is listed, so nobody else can open it even for a moment.
+    // The project is listed with "onlyPeopleIAdd": true, so nobody without a role of their own there can open it, now or
+    // after they are added; the creator's role there is written before it is listed (and taken back if it cannot be).
     const restrict = creator
       ? (root: string) => {
-          const scopes = [...projectScopes(hub.entries().map((e) => ({ id: e.id, root: e.root }))), { id, roles: rolesFor(root) }];
+          const scopes = [...projectScopes(hub.entries()), { id, roles: rolesFor(root), onlyPeopleIAdd: true }];
           try {
             done.only = onlyPeopleIAdd(auth.file, id, creator, scopes);
           } catch (e) {
@@ -483,7 +624,10 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
         }
       : undefined;
     try {
-      hub.addProject(id, typeof b.name === "string" ? b.name : "", typeof b.path === "string" ? b.path : null, template, b.adopt === true, restrict);
+      hub.addProject(id, typeof b.name === "string" ? b.name : "", typeof b.path === "string" ? b.path : null, template, b.adopt === true, restrict, {
+        onlyPeopleIAdd: !!creator,
+        keepFiles: creator ? [auth.file] : [],
+      });
     } catch (e) {
       // The page asks the person and sends the request again with `adopt`.
       if (e instanceof ExistingModel) return c.json({ detail: e.message, existing: true, folder: e.folder, workspaceName: e.workspaceName } satisfies ExistingModelAnswer, 409);

@@ -17,6 +17,8 @@ import { HUB_PERMISSIONS, type HubInfo, type HubPermission, type PeopleList, typ
 
 const NONE = "none";
 const DEFAULT = "default";
+/** "Default" in a project made with "Only people I add": a person without a role of their own there has no access. */
+const ONLY_ADDED_DEFAULT = "Default (no access: only people added)";
 
 /** Text with `code` spans (the words of roleWords.ts mark permission names with backticks). */
 export function Words({ text }: { text: string }) {
@@ -135,7 +137,8 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
   };
 
   const changeCell = async (p: Person, col: PeopleProject, choice: string) => {
-    const to = choice === DEFAULT ? p.role : choice;
+    // "Default" in a project made with "Only people I add" is no access, not their role everywhere (as on the server).
+    const to = choice === DEFAULT ? (col.onlyPeopleIAdd ? NONE : p.role) : choice;
     const here = p.access[list.projects.indexOf(col)];
     const from = here.role;
     const roles = await roleDefs(col);
@@ -143,9 +146,11 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
     const ch = to === null ? null : accessChange(p.name, from, to, roles, where);
     const lines =
       ch?.lines ??
-      (choice === DEFAULT
-        ? [`${p.name}: follows their role everywhere${where ? ` in ${where}` : ""}${to === null ? "." : " (no change in what they can do)."}`]
-        : [`${p.name}: ${roleLabel(choice, col)}${where ? ` in ${where}` : ""} (no change in what they can do).`]);
+      (choice === DEFAULT && col.onlyPeopleIAdd
+        ? [`${p.name}: no role of their own${where ? ` in ${where}` : ""}, where only people added have access (no change in what they can do).`]
+        : choice === DEFAULT
+          ? [`${p.name}: follows their role everywhere${where ? ` in ${where}` : ""}${to === null ? "." : " (no change in what they can do)."}`]
+          : [`${p.name}: ${roleLabel(choice, col)}${where ? ` in ${where}` : ""} (no change in what they can do).`]);
     setPending({
       title: "Change access",
       lines,
@@ -369,9 +374,11 @@ function Cell({
       <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={unknown || undefined} data-testid={testId}>
         {!single && (
           <option value={DEFAULT}>
-            {person.role
-              ? `Default (their role everywhere: ${roleLabel(person.role, col)}${col.roles.some((r) => r.id === person.role) ? "" : ", not a role here: no access"})`
-              : "Default (their role everywhere)"}
+            {col.onlyPeopleIAdd
+              ? ONLY_ADDED_DEFAULT
+              : person.role
+                ? `Default (their role everywhere: ${roleLabel(person.role, col)}${col.roles.some((r) => r.id === person.role) ? "" : ", not a role here: no access"})`
+                : "Default (their role everywhere)"}
           </option>
         )}
         {col.roles.map((r) => (
@@ -419,7 +426,7 @@ function AddPersonDialog({ list, single, onClose, onAdded }: { list: PeopleList;
   const [hubPerms, setHubPerms] = useState<HubPermission[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const confirmLeave = useUnsavedGuard(useChanged({ name, perProject, hubPerms }), { scope: "dialog", message: "The person is not added.", onDiscard: onClose });
+  const confirmLeave = useUnsavedGuard(useChanged({ name, role, perProject, hubPerms }), { scope: "dialog", message: "The person is not added.", onDiscard: onClose });
   const submit = async () => {
     setBusy(true);
     setErr(null);
@@ -461,7 +468,7 @@ function AddPersonDialog({ list, single, onClose, onAdded }: { list: PeopleList;
             <label className="field" key={colKey(c)}>
               <span>In {c.name}</span>
               <select value={perProject[colKey(c)] ?? DEFAULT} onChange={(e) => setPerProject({ ...perProject, [colKey(c)]: e.target.value })} data-testid={`person-add-project-${c.id}`}>
-                <option value={DEFAULT}>Default (their role everywhere)</option>
+                <option value={DEFAULT}>{c.onlyPeopleIAdd ? ONLY_ADDED_DEFAULT : "Default (their role everywhere)"}</option>
                 {c.roles.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}

@@ -218,8 +218,10 @@ export function roleAccess(root: string, roleId: string): { permissions: Project
   return r ? { permissions: [...r.permissions], cannotSee: [...r.cannotSee], defaultLens: r.defaultLens } : null;
 }
 
-/** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts. */
-export const projectScopes = (projects: readonly { id: string | null; root: string }[]): RoleScope[] => projects.map((p) => ({ id: p.id, roles: rolesFor(p.root) }));
+/** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
+ *  (hub.json) goes with the project, so the guard sees who can open it. */
+export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>
+  projects.map((p) => ({ id: p.id, roles: rolesFor(p.root), ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}) }));
 
 // ---------------------------------------------------------------- pending, accept, save
 
@@ -227,7 +229,11 @@ export const projectScopes = (projects: readonly { id: string | null; root: stri
 export interface RolesGuard {
   users: readonly UserEntry[] | null;
   projectId: string | null;
+  /** The project was made with "Only people I add" (hub.json): people without a role of their own there have no access. */
+  onlyPeopleIAdd?: boolean;
 }
+
+const ruleOf = (guard: RolesGuard | null) => ({ onlyPeopleIAdd: guard?.onlyPeopleIAdd === true });
 
 /** `hash`: names the definitions that would be accepted, so an accept made after looking at a diff accepts what was shown. */
 export type Pending = { roles: RoleDef[]; diff: RoleDiff; problem: null; hash: string } | { roles: null; diff: null; problem: string; hash: null };
@@ -250,14 +256,15 @@ export function pendingRoles(root: string, guard: RolesGuard | null = null): Pen
   const target = onDisk ?? presetRoles();
   const used = usedRoles(root);
   if (!used.problem && serializeRoles(target) === serializeRoles(used.roles)) return null;
-  return { roles: canonicalRoles(target), diff: diffRoles(used.roles, target, guard?.users ?? undefined, guard?.projectId ?? null), problem: null, hash: hashOf(target) };
+  return { roles: canonicalRoles(target), diff: diffRoles(used.roles, target, guard?.users ?? undefined, guard?.projectId ?? null, ruleOf(guard)), problem: null, hash: hashOf(target) };
 }
 
 /** RolesError when `next` would leave the project with no manager where `before` had one (not with sign-in off). */
 function guardRoles(before: readonly RoleDef[], next: readonly RoleDef[], guard: RolesGuard | null, what: string): void {
   if (!guard?.users) return;
-  const was = managerProblems(guard.users, [{ id: guard.projectId, roles: before }]);
-  for (const [key, why] of managerProblems(guard.users, [{ id: guard.projectId, roles: next }])) {
+  const rule = ruleOf(guard);
+  const was = managerProblems(guard.users, [{ id: guard.projectId, roles: before, ...rule }]);
+  for (const [key, why] of managerProblems(guard.users, [{ id: guard.projectId, roles: next, ...rule }])) {
     if (key !== "hub" && !was.has(key)) throw new RolesError(`${what} ${why}`);
   }
 }
@@ -299,7 +306,7 @@ export function saveRoles(root: string, roles: unknown, guard: RolesGuard | null
   guardRoles(before, next, guard, "Saving these role definitions");
   writeRolesFile(root, next);
   writeAccepted(root, next);
-  return diffRoles(before, next, guard?.users ?? undefined, guard?.projectId ?? null);
+  return diffRoles(before, next, guard?.users ?? undefined, guard?.projectId ?? null, ruleOf(guard));
 }
 
 /**
