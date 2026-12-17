@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Planned. The 1.0.0 checklist ([../release-1.0.0-checklist.md](../release-1.0.0-checklist.md)) names work that no feature wave carries: guards for file formats and the public surface, a scale check, an accessibility audit, a statement of what 1.0.0 keeps stable, and a check of what the package contains. **Two runs: 28a (guard rails) runs early; 28b (accessibility and the stable surface) runs last, after Wave 32b** |
+| **Status**      | **28a built** on `feat/w28a-guard-rails` (see "Part 28a as built" below); 28b planned. The 1.0.0 checklist ([../release-1.0.0-checklist.md](../release-1.0.0-checklist.md)) names work that no feature wave carries: guards for file formats and the public surface, a scale check, an accessibility audit, a statement of what 1.0.0 keeps stable, and a check of what the package contains. **Two runs: 28a (guard rails) runs early; 28b (accessibility and the stable surface) runs last, after Wave 32b** |
 | **Branch**      | `feat/w28a-guard-rails`, from `main` after the 0.6.0 release change; and, later, `feat/w28b-accessibility`, from `main` after Wave 32b                                                                                                                                                                                                                                                                                           |
 | **Size**        | M in all. 28a S–M (steps 2 to 5), 28b S–M (steps 6 to 8). The file stays until both parts are built; write "28a built" in the README table in between                                                                                                                                                                                                                                                                            |
 | **Release**     | **28a: 0.6.1** (with Wave 23). **28b: 0.15.0** (with Wave 32b), the 1.0.0 candidate                                                                                                                                                                                                                                                                                                                                              |
@@ -50,6 +50,75 @@ Make the quality checks of the 1.0.0 checklist that can be repeated into checks 
    8a. **A look at real diagrams, then the line-routing decision.** During this wave the owner opens real diagrams of their own models. From what they see the owner decides whether the second stage of line routing is built (it is not planned, and no routing work is done until then). If yes it is a plan of its own, not part of this wave. This is an item of the 1.0.0 checklist ("open real diagrams, note what looks wrong in the lines, and decide whether line routing stage 2 is needed"), done before 1.0.0 is published.
    8b. **Release checklist lines.** Add to `docs/release-1.0.0-checklist.md`: re-read `docs/architecture.md` against the final code; the real-run gate includes two people editing one model; the Structurizr-tools check (manual test plan section 30) and the README wording that follows its result; the COD-03 re-check.
 9. **Known limits in the README:** dark only (no light theme); a width limit **only if Wave 32a leaves one** (the fixed 760 px limit is replaced by what 32a tunes and states); screen-reader support as far as the audit shows. Nothing in the README claims more than the audit found.
+
+## Part 28a as built
+
+Built on `feat/w28a-guard-rails` and merged into `main` through GitHub PR #11 on 2026-12-16. The plan above stays as the plan; this part says what exists and where it differs.
+
+### What was built
+
+1. **Compatibility fixtures.** `tests/fixtures/compat/0.6.0/demo/architecture/` (the demo as 0.6.0 wrote it, with its decision files) and `tests/fixtures/compat/0.6.0/small/architecture/` (a small model made with the 0.6.0 code, with unknown fields added by hand). `tests/unit/compat.test.ts` runs over every folder under `tests/fixtures/compat/<version>/<name>/` and checks that it opens (also through the API), that also through the API; `dp check` gives the recorded result, that a save with no edit writes the same bytes, that unknown fields survive an edit, that a diff of the folder with itself is empty; the fixture is never written, the test works on a copy). The fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`).
+2. **The public surface snapshot.** `scripts/surface.ts` writes and checks `tests/fixtures/surface.json`; `tests/unit/surface.test.ts` reads it. `npm run surface:update` rewrites the file and `npm run surface:check` compares. `ACTIONS` (`src/server/auth.ts`), `CHECK_EXIT` (`src/cli.ts`) and `DP_PROPERTY_KEYS` (`src/core/modelEdits.ts`) are exported for it. A second test checks that every `"dp."` string in `src/` is in `DP_PROPERTY_KEYS`.
+3. **The package contents check.** `scripts/check-package.ts` runs `npm pack --dry-run --json` and is tested by `tests/unit/check-package.test.ts`. It is the "Package contents" step of `npm run ci` (`scripts/ci-local.ts`) and of `.gitlab-ci.yml` (Node 22).
+4. **The scale tests.** `tests/unit/largeModel.ts` (a generator with no random numbers), `tests/unit/scale.test.ts` and `tests/browser/scale.spec.ts`: a generated model of 100 or more containers, a generated code folder, each test with a time budget.
+5. **Docs.** `tests/README.md` has a "Guard rails" section; `.claude/CLAUDE.md` has the surface commands, the fixtures in the Tests paragraph, the new scripts and a working rule on the snapshot and the fixtures; `docs/CONTRIBUTING.md` has "Compatibility and the public surface", the fixture step in "Making a release" and the package allowlist in the security model; `docs/README.md` points to the guard rails; the manual test plan's U24 points to the scale tests.
+
+### Differences from the plan
+
+- **Lens sections dp does not know are kept.** The plan did not say this. A lens section name that dp does not know (such as `work` in 0.6.0 files) stays in `designperspectives.json` and is not dropped on the next save. This was the owner's choice; it is STK-04 in [decisions.md](../decisions.md).
+- **How the 0.6.0 fixtures were made.** They were written by running the 0.6.0 code in a temporary worktree at `v0.6.0`, not by copying from a checkout; the steps are in the message of commit `d57f18f`. The unknown fields in the small fixture were added by hand, as the commit message lists.
+- **No determinism file yet.** `docs/determinism.md` does not exist yet (Wave 1 writes it), so its row is here:
+
+| Guard rails: fixtures, snapshot, package check, scale budgets | computed | same input, same result; budgets relative to a measured run |
+
+### How it was checked
+
+- `CI=1 npm run ci` passed after the guard tests (1,253 unit and API tests, 296 browser tests, the new "Package contents" step) and again after the review fixes.
+- Each guard is shown to fail when it should (`tests/unit/guards.test.ts`, written by an agent that did not write the guards).
+- `/code-review` (high) found 4 important points and 4 small ones, all fixed in 98d8de2: the scale tests failed when one was run alone; the budgets had no allowance for slower CI runners (now `DP_SCALE_FACTOR`, 4 in `.gitlab-ci.yml`); a lens key `rawSections` in the file could reach the internal field; the package check did nothing when run through a symbolic link, and ran `prepare`; a wrong comment; the STK-04 history row; a lost test for new lenses.
+- `/security-review` of the branch: no findings (the package check runs `npm pack` with fixed arguments and no shell, fails closed on an empty or unreadable list, and refuses the real secret file names; `rawSections` cannot be set from a file or a request and never reaches the API).
+
+### Time budgets
+
+Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.test.ts` (spread under 5%; the diagrams 8.5 to 9.0 s). A budget is 3× the measured time. An operation measured under 80 ms has a 250 ms floor instead, because 3× of a few milliseconds is timer noise under `npm test`'s parallel runs; those budgets catch a slowdown of about 40× rather than 3×. Model M: 5 systems, 100 containers, 1,000 components, 5,005 relationships. Model L: 10 systems, 200 containers, 4,800 components, 20,010 relationships (`DP_SCALE_L=0` skips it). Code tree: 200 folders, 5,000 files.
+
+| Operation | Measured (ms) | Budget (ms) |
+|---|---|---|
+| M: open | 6 | 250 |
+| M: compute all 116 diagrams | 8,476 to 8,811 | 26,000 |
+| M: `dp check` (`checkProject`) | 2 | 250 |
+| M: the 16 checklist rules | 5 | 250 |
+| M: an edit (`Project.edit`) | 103 to 105 | 320 |
+| M: an edit through `POST /api/elements` | 95 to 101 | 310 |
+| M: undo | 8 to 9 | 250 |
+| M: save | 8 to 9 | 250 |
+| L: open | 21 to 24 | 250 |
+| L: `dp check` | 5 to 6 | 250 |
+| Code tree: scan | 503 to 523 | 1,600 |
+| Browser: a container diagram of M drawn (20 or more boxes) | 835 to 871 | 3,000 |
+
+`scale.test.ts` adds about 10 s to `npm test`; `scale.spec.ts` about 1.4 s.
+
+### Limits
+
+- Computing a diagram grows faster than the model: a component diagram takes about 75 ms on model M and about 600 ms on model L (4× the relationships, about 8× the time; from a profile run that was not kept). Every diagram of L would take over a minute, so the scale test computes L's diagrams not at all. It fails no budget, so it is not a "Stop and ask"; [Wave 7](wave-07-metrics.md), which works on L, should look at it first.
+
+- Role files do not exist until Wave 26, so `roleFiles` is `null` in the snapshot.
+- The hub-only route `POST /api/hub/projects` checks its role in the handler, so the snapshot lists it with the permission "handler" rather than a permission name.
+- Descriptions are not part of the snapshot. A change of wording in a route or flag description does not fail the test.
+- A lens `defaultOverlay` of `@work:...` still becomes none on load. This is not in the 0.6.0 fixtures.
+- The `.gitlab-ci.yml` step (the package check on Node 22) was never run on GitLab.
+
+### Questions
+
+- **Q1 (OQ-STK-1):** `dp.element` is an OpenTelemetry span attribute that System Testing reads from trace files (`src/core/traces.ts`), not a model property. Should it be in the stable surface? Options: keep it out (trace files are read as they are; dp stays free to rename it) or put it in (people write it into their own services' tracing, so a rename silently breaks them). **Answer (the owner asked the agent to decide, 2026-12-16):** in. It is dp's own contract with a person's code, as stable as a `dp.*` key; it costs one line in the snapshot. Built: `TRACE_ELEMENT_ATTRIBUTE` in `src/core/traces.ts`, `traceAttributes` in the snapshot; RUN-03.
+- **Q2 (OQ-STK-2):** `dist/` ships 104 `.js.map` sourcemaps in the local build. Keep them in the package (they help a stack trace point at the source) or drop them (smaller package)? **Answer (the owner asked the agent to decide, 2026-12-16):** drop them. The maps point at `src/*.ts`, which the package does not ship, so they could never show the source. Built: `sourceMap: false` in `src/tsconfig.json`, and the package check refuses `.map` files; the package went from 305 files (5.9 MB unpacked) to 184 (4.2 MB); STK-01.
+
+### Notes for the release entry
+
+- Added: dp checks that the npm package holds only what it should.
+- Fixed: lens section names dp does not know, such as `work` from 0.6.0, are kept in `designperspectives.json` instead of being dropped on the next save.
+- Changed: the npm package no longer ships sourcemaps (they pointed at TypeScript files the package does not hold); it is about 120 files and 1.7 MB smaller.
 
 ## Determinism
 

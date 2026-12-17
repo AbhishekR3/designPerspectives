@@ -50,7 +50,8 @@ export function defaultCost(): CostSettings {
   };
 }
 
-/** The section names dp knows, in their given order; others (a removed section such as "work") are dropped. */
+/** The section names dp knows, in their given order; others (a removed section such as "work") are left out.
+ *  `lensSectionsToWrite` keeps the others in the file. */
 export function knownSections(v: readonly unknown[]): Section[] {
   return v.filter((x): x is Section => typeof x === "string" && (SECTIONS as readonly string[]).includes(x));
 }
@@ -189,9 +190,16 @@ export function toSidecar(data: unknown): Sidecar {
     const o = objOr(l);
     needStr(o, "id", "Lens");
     needStr(o, "name", "Lens");
-    const lens = makeLens({ ...(o as Partial<Lens>), id: o.id as string, name: o.name as string });
+    // `rawSections` is computed below, never copied: a file key of that name would collide with the internal field, so it is ignored.
+    const { rawSections: _ignored, ...fileLens } = o;
+    const lens = makeLens({ ...(fileLens as Partial<Lens>), id: o.id as string, name: o.name as string });
     lens.builtin = false;
-    if (Array.isArray(lens.visibleSections)) lens.visibleSections = knownSections(lens.visibleSections);
+    if (Array.isArray(lens.visibleSections)) {
+      // Names dp does not know (a removed section such as "work") stay in the file but are never shown: the list as read is kept.
+      const raw = lens.visibleSections as unknown[];
+      lens.visibleSections = knownSections(raw);
+      if (raw.some((x) => typeof x === "string" && !lens.visibleSections.includes(x as Section))) lens.rawSections = raw.filter((x): x is string => typeof x === "string");
+    }
     // An overlay of removed linked work (`@work:<type>`) falls back to none.
     if (typeof lens.defaultOverlay === "string" && lens.defaultOverlay.startsWith("@work:")) lens.defaultOverlay = null;
     return lens;
@@ -237,9 +245,27 @@ function costData(c: CostSettings): Obj {
   return ordered({ ...c, bands: c.bands.map((b) => ordered(b as unknown as Obj, ["name", "max", "color"])) } as Obj, ["currency", "bands"]);
 }
 
+/** The lens as the API shows it: only sections dp knows. */
 export function lensData(lens: Lens): Obj {
-  const { builtin: _b, ...rest } = lens;
+  const { builtin: _b, rawSections: _r, ...rest } = lens;
   return ordered(rest as Obj, LENS_KEYS);
+}
+
+/** The section list written to the file: the names dp does not know stay. Unchanged known sections keep the list as read
+ *  (same order); after an edit the unknown names follow the known ones. */
+export function lensSectionsToWrite(lens: Lens): string[] {
+  const raw = lens.rawSections;
+  if (!raw) return lens.visibleSections;
+  const known = knownSections(raw);
+  if (known.length === lens.visibleSections.length && known.every((x, i) => x === lens.visibleSections[i])) return raw;
+  return [...lens.visibleSections, ...raw.filter((x) => !(SECTIONS as readonly string[]).includes(x))];
+}
+
+/** The lens as written to the file. */
+function lensFileData(lens: Lens): Obj {
+  const d = lensData(lens);
+  if (lens.rawSections) d.visibleSections = lensSectionsToWrite(lens);
+  return d;
 }
 
 /** The sidecar as written to disk. Defaults (characteristics list, cost settings) and empty
@@ -264,7 +290,7 @@ export function sidecarData(sc: Sidecar): Obj {
     tagGroups: sc.tagGroups.map((g) => ordered({ ...g, values: g.values.map((v) => ordered(v as unknown as Obj, ["name", "color"])) } as Obj, ["name", "values"])),
     characteristics: sc.characteristics.map((c) => ordered(c as unknown as Obj, ["name", "description"])),
     cost: costData(sc.cost),
-    lenses: sc.lenses.map(lensData),
+    lenses: sc.lenses.map(lensFileData),
     styles,
     layouts,
   };

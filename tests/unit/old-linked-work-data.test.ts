@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { sidecarData, toSidecar } from "../../src/core/designPerspectivesFile.js";
+import { lensData, sidecarData, toSidecar } from "../../src/core/designPerspectivesFile.js";
 import { errors } from "../../src/core/validate.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { client, demoDir, element, ok } from "./helpers.js";
@@ -56,19 +56,80 @@ describe("old sidecar settings", () => {
     expect(JSON.parse(fs.readFileSync(scFile, "utf8")).work).toEqual({ severity: { security: "high" } });
   });
 
-  test("a lens with a work section loads without it; unknown sections are dropped", () => {
+  test("a lens with a work section loads without it, but the file keeps every name in order", () => {
     const sc = toSidecar({ lenses: [{ id: "x", name: "X", visibleSections: ["cost", "work", "bogus", "notes"] }] });
     expect(sc.lenses[0]!.visibleSections).toEqual(["cost", "notes"]);
+    expect((sidecarData(sc).lenses as any[])[0].visibleSections).toEqual(["cost", "work", "bogus", "notes"]);
+    expect(lensData(sc.lenses[0]!).visibleSections).toEqual(["cost", "notes"]);
+    expect(lensData(sc.lenses[0]!)).not.toHaveProperty("rawSections");
   });
 
-  test("the lens routes drop the work section", async () => {
-    const c = client();
-    const r = await ok(c.post("/api/lenses", { name: "Mine", visibleSections: ["work", "cost"] }));
-    const lens = (r.lenses ?? (await ok(c.get("/api/state"))).lenses).find((l: any) => l.name === "Mine");
+  test("after the sections of a lens are edited the unknown names follow the known ones", () => {
+    const sc = toSidecar({ lenses: [{ id: "x", name: "X", visibleSections: ["cost", "work", "notes"] }] });
+    sc.lenses[0]!.visibleSections = ["notes", "details"];
+    expect((sidecarData(sc).lenses as any[])[0].visibleSections).toEqual(["notes", "details", "work"]);
+    const plain = toSidecar({ lenses: [{ id: "y", name: "Y", visibleSections: ["notes", "cost"] }] });
+    expect((sidecarData(plain).lenses as any[])[0].visibleSections).toEqual(["notes", "cost"]);
+  });
+
+  function withLens(sections: string[]) {
+    const dir = demoDir();
+    const scFile = path.join(dir, "architecture", "designperspectives.json");
+    const sc = JSON.parse(fs.readFileSync(scFile, "utf8"));
+    sc.lenses = [{ id: "mine", name: "Mine", visibleSections: sections }];
+    fs.writeFileSync(scFile, JSON.stringify(sc, null, 2) + "\n");
+    return { dir, scFile, disk: () => JSON.parse(fs.readFileSync(scFile, "utf8")).lenses.find((l: any) => l.id === "mine") };
+  }
+
+  test("the lens routes never show an unknown section and keep it through an edit", async () => {
+    const { dir, disk } = withLens(["work", "cost", "bogus"]);
+    const c = client(dir);
+    const lens = (await ok(c.get("/api/state"))).lenses.find((l: any) => l.id === "mine");
     expect(lens.visibleSections).toEqual(["cost"]);
-    await ok(c.put(`/api/lenses/${lens.id}`, { name: "Mine", visibleSections: ["work", "notes"] }));
-    const again = (await ok(c.get("/api/state"))).lenses.find((l: any) => l.id === lens.id);
-    expect(again.visibleSections).toEqual(["notes"]);
+    expect(lens).not.toHaveProperty("rawSections");
+    await ok(c.put("/api/lenses/mine", { name: "Mine", visibleSections: ["notes", "cost"] }));
+    expect(disk().visibleSections).toEqual(["notes", "cost", "work", "bogus"]);
+    const again = (await ok(c.get("/api/state"))).lenses.find((l: any) => l.id === "mine");
+    expect(again.visibleSections).toEqual(["notes", "cost"]);
+  });
+
+  test("a lens file key named rawSections is ignored: the sections are written unchanged", async () => {
+    for (const bad of ["x", ["a"]]) {
+      const sc = toSidecar({ lenses: [{ id: "x", name: "X", visibleSections: ["cost", "work"], rawSections: bad }] });
+      expect(sc.lenses[0]!.visibleSections).toEqual(["cost"]);
+      expect((sidecarData(sc).lenses as any[])[0].visibleSections).toEqual(["cost", "work"]);
+      expect((sidecarData(sc).lenses as any[])[0]).not.toHaveProperty("rawSections");
+    }
+    const plain = toSidecar({ lenses: [{ id: "y", name: "Y", visibleSections: ["cost"], rawSections: "x" }] });
+    expect((sidecarData(plain).lenses as any[])[0].visibleSections).toEqual(["cost"]);
+    const { dir } = withLens(["cost", "work"]);
+    const scFile = path.join(dir, "architecture", "designperspectives.json");
+    const f = JSON.parse(fs.readFileSync(scFile, "utf8"));
+    f.lenses[0].rawSections = "x";
+    fs.writeFileSync(scFile, JSON.stringify(f, null, 2) + "\n");
+    const c = client(dir);
+    await ok(c.put("/api/lenses/mine", { name: "Mine", visibleSections: ["cost"] }));
+    expect(JSON.parse(fs.readFileSync(scFile, "utf8")).lenses[0].visibleSections).toEqual(["cost", "work"]);
+  });
+
+  test("a new lens drops a work section: API and file show only the known ones", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/lenses", { name: "Fresh", visibleSections: ["work", "cost"] }));
+    expect((await ok(c.get("/api/state"))).lenses.find((l: any) => l.id === id).visibleSections).toEqual(["cost"]);
+    const file = JSON.parse(fs.readFileSync(path.join(dir, "architecture", "designperspectives.json"), "utf8"));
+    const entry = file.lenses.find((l: any) => l.id === id);
+    expect(entry.visibleSections).toEqual(["cost"]);
+    expect(entry).not.toHaveProperty("rawSections");
+  });
+
+  test("an unknown section survives applying a draft", async () => {
+    const { dir, disk } = withLens(["cost", "work", "notes"]);
+    const c = client(dir);
+    const d = await ok(c.post("/api/drafts", { title: "Lens draft" }));
+    await ok(c.at(`draft:${d.id}`).patch("/api/elements/web-application", { description: "Changed in the draft" }));
+    await ok(c.post(`/api/drafts/${d.id}/apply`, {}));
+    expect(disk().visibleSections).toEqual(["cost", "work", "notes"]);
   });
 
   test("a lens default overlay @work:... loads as none, without a warning", () => {

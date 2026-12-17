@@ -79,6 +79,15 @@ built-UI, test list, demo and package checks run with Node 22 only. To run it, a
 remote and push to it (`git remote add gitlab <url>`, then `git push gitlab <branch>`); GitHub stays the main
 remote and runs no checks.
 
+## Compatibility and the public surface
+
+Three checks keep later changes from breaking people without anyone noticing. They run in `npm test` and in `npm run ci`; the reasons and the update steps are in [tests/README.md](../tests/README.md#guard-rails).
+
+- **Files promised from 0.6.0.** `architecture/workspace.json` (the Structurizr workspace) and `architecture/designperspectives.json` (the sidecar) open and save again with the same bytes, and unknown fields survive an edit. Each released version has a folder of project files under `tests/fixtures/compat/<version>/`, which the compatibility test reads and never writes. A change to either file must be additive (unknown fields are kept) or come with a tested migration. Never edit a fixture to make a test pass.
+- **Files promised from the release candidate.** dp's own files (comment files, checklist files, decision files, role definition files) are not promised yet. They change before 1.0.0, so the test only checks that today's demo round-trips. Their fixtures are added once their format has settled, and from then on they are promised the same way.
+- **The public surface snapshot.** `tests/fixtures/surface.json` lists the `dp` commands and flags, the `/api` routes with the permission each one needs, the permission names and the starter roles, the `dp check` exit codes, the import schema version and the `dp.*` property keys. A change to any of them fails the test with "The public surface changed". Run `npm run surface:update` (or `npm run surface:check` to compare only) and say in the wave's review file why the change was made. The snapshot does not record descriptions.
+- **The package check.** `scripts/check-package.ts` runs `npm pack --dry-run` and fails if the npm package holds a path outside its allowlist, or lacks the files a working install needs. See the security model below.
+
 ## Git process
 
 - Branch from `main` for each change. Do not commit to `main`.
@@ -115,7 +124,7 @@ The tag and the release are on GitHub, which holds the repository; the GitLab re
 2. **One small commit: the release change.** Nothing else goes in it.
    - `npm version x.y.z --no-git-tag-version` (changes `package.json` and `package-lock.json`, makes no tag).
    - The line `Version **x.y.z**` in `README.md`.
-   - Once Wave 28a is merged ([wave plan](waves/wave-28-quality-for-1-0.md)): a compatibility fixture folder for the version being released, `tests/fixtures/compat/x.y.z/`, copied from a project that version wrote (the compatibility test then keeps every released version opening byte for byte), and a regenerated public-surface snapshot (`npm run surface:update`) if the release changed it on purpose.
+   - Once Wave 28a is merged ([wave plan](waves/wave-28-quality-for-1-0.md)): add `tests/fixtures/compat/x.y.z/` written by the version being released: its `demo/` as `git show` of the release commit's demo folder, plus a small model written by that version (the compatibility test then keeps every released version opening byte for byte). Then run `npm run surface:check`; if it fails because the release changed the surface on purpose, run `npm run surface:update` and say why in the release's review file.
    - The section `## [x.y.z] - Month - DD - YYYY` at the top of `docs/CHANGELOG.md`, in the format of [PRO-11](decisions.md) and written from what shipped, using the "Notes for the release entry" in the review files of the group (and section 31 of the manual test plan for the older stages). The date is the day the tag is made (0.6.0 keeps the date PRO-11 gave it). Only built, tested, working things are listed.
 3. **Check.** `npm run ci` (the full run: typecheck, lint, format, tests, test list, UI build, browser tests, demo, package install). It must end with "All CI checks passed", and `static/`, `demo/` and `tests/TESTS.csv` must be unchanged from what is committed. Optional but recommended until the first GitLab pipeline has passed: push the branch to the GitLab remote (`git push gitlab release/x.y.z`) for the run on Linux with Node 20 and 22. A failure there blocks the release.
 4. **Walk the manual test plan** for what changed in this group ([manual-test-plan.md](manual-test-plan.md)), and at least the demo tour (`npm run dp -- serve --demo`). Write the result in the plan's Result column. A row that fails is fixed before the tag, or the release notes name it.
@@ -251,6 +260,7 @@ designPerspectives is a local tool. In plain words:
 - Backup and restore: `dp credentials backup --to PATH` and `dp credentials restore PATH` (and the Back up… and Restore… buttons, `POST /api/credentials/backup` and `POST /api/credentials/restore`) write and read one file holding the key in use, the sealed values and `.dp/bmo.json`, protected by a passphrase typed at a prompt (12 to 1024 characters). The passphrase travels in the body of a request to dp's own local API, the same as a sign-in password; request bodies are never logged. PATH must be absolute and is refused inside a project folder, a hub folder or a git working tree, and when the file already exists. A wrong passphrase writes nothing. There is no rekey: a lost key means entering the values again.
 - Test connection (`POST /api/credentials/:name/test`, `dp credentials test NAME`) makes one outbound call per test: the model list of the Claude API or the OpenAI API (`GET` on the pinned host, no redirects, 10 second timeout), or Ollama's tags list on the local endpoint. Error text is masked as BMO's is. Other providers have no test.
 - The server reaches out to the network in these cases only, each started by a person: a BMO run with the `direct` backend (below), a connection test of a credential (above), and a call that passes an intercept point in System Testing (below). Nothing else makes an outbound call.
+- The npm package ships only what its allowlist names (`dist/`, `static/`, `demo/`, `package.json`, `README.md`, `LICENSE`). `scripts/check-package.ts` checks the file list in CI and fails on any other path, and on a local folder, a `.dp/` folder, test results, PDFs, credential or BMO settings files, users files, a `.env` file (except one with `.example.` in its name), or a sourcemap (`.map`). The check reads the list `npm pack` would ship; it does not look inside the files.
 
 ## System Testing mode
 

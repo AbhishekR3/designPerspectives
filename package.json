@@ -37,6 +37,8 @@
     "hooks:install": "tsx scripts/install-hooks.ts",
     "dp": "tsx src/cli.ts",
     "make-demo": "tsx scripts/make-demo.ts",
+    "surface:update": "tsx scripts/surface.ts --write",
+    "surface:check": "tsx scripts/surface.ts --check",
     "ui:install": "npm --prefix ui ci",
     "ui:build": "npm --prefix ui run build"
   },

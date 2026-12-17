@@ -21,6 +21,8 @@ test:
     npm_config_cache: $CI_PROJECT_DIR/.npm
     npm_config_audit: "false"
     npm_config_fund: "false"
+    # The budgets were measured on the reference machine (tests/unit/scale.test.ts); shared runners are slower and run test files in parallel. Never run yet: set from the first pipeline's times.
+    DP_SCALE_FACTOR: "4"
   cache:
     key:
       files:
@@ -50,6 +52,8 @@ test:
     - '[ "$NODE" != "22" ] || { npm run make-demo && git diff --exit-code demo/; }'
     # Demo model, its sample draft and its code mapping check clean
     - '[ "$NODE" != "22" ] || { npm run dp -- init --demo /tmp/demo-check && npm run dp -- check --strict /tmp/demo-check; }'
+    # Package contents
+    - '[ "$NODE" != "22" ] || npx tsx scripts/check-package.ts'
     # Package installs and runs
     - |
       if [ "$NODE" = "22" ]; then

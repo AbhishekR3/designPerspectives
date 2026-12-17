@@ -338,6 +338,8 @@ export interface Lens {
   defaultOverlay: string | null;
   hiddenTagGroups: string[];
   visibleSections: Section[];
+  /** Server only, never sent: the section list as read from the file when it holds names dp does not know (kept when written). */
+  rawSections?: string[];
   showTechnology: boolean;
   showDescriptions: boolean;
   builtin: boolean;

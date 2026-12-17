@@ -28,6 +28,9 @@ import type { Workspace } from "./workspace.js";
 import { MASK, SECRET_FIELD } from "../shared/secretFields.js";
 import type { ObservedHop, ObservedSpan, ObservedTrace, TraceList, TraceSummary } from "../shared/types.js";
 
+/** The span attribute a person sets in their own services to name an element (its ID). Part of the public surface (scripts/surface.ts): kept stable, like a dp.* model key. */
+export const TRACE_ELEMENT_ATTRIBUTE = "dp.element";
+
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_TRACES = 2000;
 const MAX_ATTRIBUTES = 24;
@@ -354,7 +357,8 @@ export function observe(ws: Workspace, codeRoot: string | null, spans: Span[], u
   function resolve(s: Span): string | null {
     if (elementOf.has(s.spanId)) return elementOf.get(s.spanId)!;
     elementOf.set(s.spanId, null); // guards against a cycle in bad data
-    const explicit = typeof s.attributes["dp.element"] === "string" && idx.elements.has(s.attributes["dp.element"]) ? (s.attributes["dp.element"] as string) : null;
+    const named = s.attributes[TRACE_ELEMENT_ATTRIBUTE];
+    const explicit = typeof named === "string" && idx.elements.has(named) ? named : null;
     const file = s.attributes["code.filepath"] ?? s.attributes["code.file.path"];
     // No file of its own: the span runs where its parent runs (same service), else the service is the element.
     const parent = s.parentId ? byId.get(s.parentId) : undefined;

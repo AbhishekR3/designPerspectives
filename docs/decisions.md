@@ -65,7 +65,6 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | Entry          | What is not built                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PRO-18         | The static export as a folder: the snapshot, the report and the second build target (Wave 21a); the single file (Wave 21b); `--as ROLE` for a project with hiding rules (Wave 19)                                                                                                                                                                                                                               |
-| STK-04         | Fixtures that prove workspace and sidecar files from 0.6.0 still open (Wave 28a)                                                                                                                                                                                                                                                                                                                                |
 | MOD-02         | The "used by" badge and list on a shared element (Wave 27)                                                                                                                                                                                                                                                                                                                                                      |
 | MOD-16         | Warnings per C4 level for empty fields in `dp check` and the checklist rules (Wave 8)                                                                                                                                                                                                                                                                                                                           |
 | MOD-13         | Overview leaves the built-in lenses and each role names its default lens (Wave 26); the Business, Security and DevOps lenses (Wave 19)                                                                                                                                                                                                                                                                          |
@@ -165,6 +164,8 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: it is the simplest way to get a usable tool without installers or accounts.
 - Non-Technical Notes:
   - dp runs from a terminal; there is no installable desktop app. dp supports macOS and Linux only; Windows is not supported.
+- Technical Notes:
+  - The npm package holds `dist/` without sourcemaps (`src/tsconfig.json`): the maps point at `src/`, which the package does not ship, so they could not show the TypeScript source and only added about 100 files. A stack trace points at the compiled JavaScript, which `tsc` leaves readable. The package check (`scripts/check-package.ts`) refuses `.map` files.
 
 ## Model file format
 
@@ -173,9 +174,9 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Decision: `architecture/workspace.json` is a Structurizr workspace; `architecture/designperspectives.json` (the sidecar) holds what Structurizr has no field for; per-object extras are `dp.*` properties inside the workspace. Deployment nodes in a workspace are kept whole so the file round-trips. Workspace and sidecar files written since 0.6.0 keep opening; dp's own files (comments, checklist, decision records, role files) keep opening from the 1.0.0 release candidate on.
 - Why: Structurizr's format is open, plain JSON and widely understood, so dp adds no new C4 format, and people must be able to trust that a model they wrote still opens.
 - Technical Notes:
-  - The sidecar holds tag groups, lenses, the characteristics list, cost settings, styles and layouts. Structurizr's numeric ids are replaced by readable slugs; unknown fields are kept.
+  - The sidecar holds tag groups, lenses, the characteristics list, cost settings, styles and layouts. Structurizr's numeric ids are replaced by readable slugs; unknown fields are kept, and so are unknown section names in a lens's list of sections (for example `work`, from the removed linked work): they stay in the file in their order, and dp ignores them and never shows them.
+  - Fixtures of files written by 0.6.0 (`tests/fixtures/compat/`) are opened, checked, saved with no change (same bytes) and edited by a test; a later release adds its own folder.
   - The Structurizr DSL is not the stored format: canvas edits would have to be written back into DSL text.
-  - Not built: fixtures of files from 0.6.0 that a test opens and saves (Wave 28a).
 - Non-Technical Notes:
   - A model is one workspace file in 1.0.0, so two branches that change the same or neighbouring lines of it can conflict in git; drafts merge by object (DRF-01).
   - Opening dp's files in Structurizr's own tools is checked once before 1.0.0, and the README states what that check found.
@@ -893,6 +894,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: the model shows every possible path, a trace shows what one real request did; files keep dp local and offline, and matching by code path reuses the code mapping.
 - Technical Notes:
   - `core/traces.ts`; `dp serve --traces <folder>` (default `<project>/traces`); files are re-read when they change; the newest 2,000 traces from the last 20 MB of each file are kept. `GET /api/traces` and `GET /api/traces/:id` change nothing.
+  - `dp.element` is dp's own attribute: a person sets it in their own services' tracing to name an element by its ID. It is part of the public surface (`traceAttributes` in `tests/fixtures/surface.json`) and kept stable like a `dp.*` model key, because renaming it would silently stop matching spans that people already emit. The standard OpenTelemetry attributes dp reads (`service.name`, `peer.service`, `code.filepath`) are not dp's to promise.
   - A span matches an element by its `dp.element` attribute, then by its code file against code paths (the element that lists the file first), then by its parent span's element in the same service, then by `service.name` against `dp.otel.service`, the id or the name.
 - Non-Technical Notes:
   - A trace is as fresh as its file: nothing is collected live. Matching by file assumes a component's first code path is its main file. The demo has a sample trace.

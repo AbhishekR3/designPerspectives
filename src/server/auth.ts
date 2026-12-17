@@ -87,6 +87,29 @@ export type Action =
   | "credentials"
   | "credentials.check";
 
+/** `list`, which must name every Action: a missing one is a type error here. */
+const everyAction = <T extends readonly Action[]>(list: T & ([Action] extends [T[number]] ? unknown : "ACTIONS is missing an Action")): T => list;
+
+/** Every Action, for the public surface snapshot (scripts/surface.ts). */
+export const ACTIONS = everyAction([
+  "open",
+  "comment",
+  "edit",
+  "code",
+  "draft.create",
+  "draft.edit",
+  "draft.discard",
+  "draft.apply",
+  "import",
+  "import.final",
+  "bmo.run",
+  "testing",
+  "checklist",
+  "admin",
+  "credentials",
+  "credentials.check",
+] as const);
+
 /**
  * What every non-GET API route does, by "METHOD path" as registered ("ALL" for app.all). A route
  * that is not listed is refused for everyone but architects (and a test fails until it is listed here).

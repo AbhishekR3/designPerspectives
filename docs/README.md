@@ -22,7 +22,7 @@
 Elsewhere:
 
 - [../demo/README.md](../demo/README.md): the guided tour of the demo, what each demo file is, and the demo's credits. Example CI jobs (`dp check`, `dp diff`) are in [../demo/ci-examples/](../demo/ci-examples/).
-- [../tests/README.md](../tests/README.md): the two kinds of tests and `TESTS.csv`, the list of every test.
+- [../tests/README.md](../tests/README.md): the two kinds of tests, `TESTS.csv`, the list of every test, and the guard rails (compatibility fixtures, the public-surface snapshot, the package check, the scale tests).
 - [../.claude/CLAUDE.md](../.claude/CLAUDE.md): the map of the source code (each folder and file and its job).
 
 The notes are paraphrased and keep the books' page numbers. Lines starting with `→ designPerspectives` are interpretation, not the authors' text.

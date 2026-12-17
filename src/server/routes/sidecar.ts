@@ -201,7 +201,9 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       if (i < 0) throw new ModelError(`No lens with ID "${lensId}".`);
       const name = needStr(b, "name").trim();
       if ([...BUILTIN_LENSES, ...sc.lenses].some((o) => o.name === name && o.id !== lensId)) throw new ModelError(`A lens named "${name}" already exists.`);
+      const old = sc.lenses[i]!;
       sc.lenses[i] = lensIn(b, lensId);
+      if (old.rawSections) sc.lenses[i]!.rawSections = old.rawSections;
     });
     return ok(c);
   });
