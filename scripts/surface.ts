@@ -149,10 +149,12 @@ function inTemp<T>(fn: (dir: string) => T): T {
   }
 }
 
-function routeLists(): { routes: SurfaceRoute[]; hubRoutes: SurfaceRoute[] } {
+function routeLists(extend?: (app: ReturnType<typeof createApp>) => void): { routes: SurfaceRoute[]; hubRoutes: SurfaceRoute[] } {
   const routes = inTemp((dir) => {
     initProject(dir);
-    return apiRoutes(createApp(dir).routes, "dpAuthorize").map(({ method, path: p }) => ({
+    const app = createApp(dir);
+    extend?.(app);
+    return apiRoutes(app.routes, "dpAuthorize").map(({ method, path: p }) => ({
       method,
       path: p,
       permission: ROUTE_RULES[`${method} ${p}`] ?? (method === "GET" ? "open" : "unlisted"),
@@ -184,12 +186,18 @@ function roleActions(): Record<string, SurfaceRole> {
 
 // ---------------------------------------------------------------- the surface
 
+/** A seam for tests/unit/guards.test.ts: a different command tree, or a hook that adds a route to the single-project app, to show the guard notices. */
+export interface BuildInputs {
+  program?: Command;
+  extendApp?: (app: ReturnType<typeof createApp>) => void;
+}
+
 /** The live public surface. Writes nothing in the repository (the routes are read from apps over temporary folders). */
-export async function buildSurface(): Promise<Surface> {
-  const commands = commandTree(program(), "dp", []).sort((a, b) => byText(a.name, b.name));
+export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
+  const commands = commandTree(inputs.program ?? program(), "dp", []).sort((a, b) => byText(a.name, b.name));
   return {
     commands,
-    ...routeLists(),
+    ...routeLists(inputs.extendApp),
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
     roleFiles: null,
