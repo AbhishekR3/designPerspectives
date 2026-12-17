@@ -18,6 +18,27 @@ export function atomicWrite(file: string, text: string, mode?: number): void {
   }
 }
 
+/** Create `file` with `text` only if nothing is there yet, never half-written: the text goes to a temporary
+ *  file beside it (created with `mode`, so it is never readable with wider permissions), is flushed to disk,
+ *  and is then hard-linked into place, which fails if `file` exists. The folder must exist. When `file`
+ *  already exists the error is the link's own (`code` "EEXIST"), so callers can word it. */
+export function createExclusive(file: string, text: string, mode = 0o600): void {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
+  try {
+    const fd = fs.openSync(tmp, "wx", mode);
+    try {
+      fs.fchmodSync(fd, mode);
+      fs.writeFileSync(fd, text, "utf-8");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.linkSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** `p` made absolute with every existing part resolved to its real name (symlinks, and letter case on
  *  case-insensitive disks: `realpathSync.native` asks the operating system, plain `realpathSync` keeps the
  *  case as typed); the parts that do not exist yet are kept as given. */

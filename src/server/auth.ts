@@ -64,8 +64,28 @@ export const READ_ONLY_VERSION = "This version of the model is read-only.";
 const OPEN_PATHS = new Set(["/api/login", "/api/logout", "/api/me", "/api/health"]);
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** "admin": hub and server settings (adding a project, credentials); architects only. */
-export type Action = "open" | "comment" | "edit" | "code" | "draft.create" | "draft.edit" | "draft.discard" | "draft.apply" | "import" | "import.final" | "bmo.run" | "testing" | "checklist" | "admin";
+/**
+ * "admin": hub and server settings (adding a project); architects only. "credentials" is the hub permission
+ * `credentials` (add, rotate, update, remove, backup, restore), held by architects until Wave 26;
+ * "credentials.check" (list, test) writes nothing, so a read-only server allows it.
+ */
+export type Action =
+  | "open"
+  | "comment"
+  | "edit"
+  | "code"
+  | "draft.create"
+  | "draft.edit"
+  | "draft.discard"
+  | "draft.apply"
+  | "import"
+  | "import.final"
+  | "bmo.run"
+  | "testing"
+  | "checklist"
+  | "admin"
+  | "credentials"
+  | "credentials.check";
 
 /**
  * What every non-GET API route does, by "METHOD path" as registered ("ALL" for app.all). A route
@@ -112,10 +132,13 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/elements/:id/catalog/sync": "edit",
   "DELETE /api/elements/:id/catalog": "edit",
   // routes/hub.ts (credentials): integration credentials, architects only (SEC-06)
-  "POST /api/credentials": "admin",
-  "PUT /api/credentials/:name": "admin",
-  "PATCH /api/credentials/:name": "admin",
-  "DELETE /api/credentials/:name": "admin",
+  "POST /api/credentials": "credentials",
+  "PUT /api/credentials/:name": "credentials",
+  "PATCH /api/credentials/:name": "credentials",
+  "DELETE /api/credentials/:name": "credentials",
+  "POST /api/credentials/backup": "credentials",
+  "POST /api/credentials/restore": "credentials",
+  "POST /api/credentials/:name/test": "credentials.check",
   // routes/decisions.ts: decision records are part of the model (REC-04)
   "POST /api/decisions": "edit",
   "PUT /api/decisions/:id": "edit",
@@ -182,6 +205,8 @@ export interface Who {
   user: SessionUser | null;
   /** The role the request acts with: the user's role, "architect" when sign-in is off, "viewer" under --read-only. */
   role: Role;
+  /** The signed-in user's own role on a read-only server (where `role` is "viewer"); only "credentials.check" uses it. */
+  signedInRole?: Role;
   loginRequired: boolean;
   readOnlyServer: boolean;
 }
@@ -216,6 +241,8 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
   if (action === "open") return null;
   // Every role and every server may ask BMO (a text answer changes nothing); the route adds the draft rights a task needs.
   if (action === "bmo.run") return null;
+  // Listing and testing credentials write nothing, so a read-only server allows them (the rights are those of "credentials").
+  if (action === "credentials.check") return decide("credentials", { ...who, role: who.signedInRole ?? who.role, readOnlyServer: false }, ref, author);
   if (who.readOnlyServer) return READ_ONLY_SERVER;
   if (action === "comment") return null; // every role, on every version
   const versioned = action === "edit" || action === "code";
@@ -460,8 +487,9 @@ export class Auth {
   }
 
   private who(user: SessionUser | null): Who {
-    const role: Role = this.readOnly ? "viewer" : this.on ? (user?.role ?? "viewer") : "architect";
-    return { user, role, loginRequired: this.on, readOnlyServer: this.readOnly };
+    const own: Role = this.on ? (user?.role ?? "viewer") : this.readOnly ? "viewer" : "architect";
+    const role: Role = this.readOnly ? "viewer" : own;
+    return { user, role, ...(this.readOnly && this.on ? { signedInRole: own } : {}), loginRequired: this.on, readOnlyServer: this.readOnly };
   }
 
   /** Middleware (before the version is selected): finds the session; 401 without one when sign-in is

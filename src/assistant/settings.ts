@@ -241,6 +241,16 @@ export function parseSettings(value: unknown): { settings?: BmoSettings; errors:
   return errors.length ? { errors } : { settings: s, errors };
 }
 
+/** The raw text of the settings file, or null when there is none (the credential backup keeps it as it is). */
+export function readSettingsText(root: string): string | null {
+  try {
+    return fs.readFileSync(settingsFile(root), "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
 const settingsFile = (root: string) => path.join(path.resolve(root), BMO_SETTINGS_FILE);
 
 /** The settings of a hub or project folder (defaults when there is no file). Throws `ModelError` for a bad file. */
@@ -336,7 +346,7 @@ export function canRun(s: BmoSettings, creds: Credentials, role: Role, project?:
   if (s.provider !== "ollama") {
     const c = credentialFor(s, creds);
     if (!c) return { ok: false, reason: s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.` };
-    if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or locked by another DP_SECRET_KEY).` };
+    if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
   }
   if (!allowedRolesFor(s, project).includes(role)) return { ok: false, reason: `BMO is not open to the ${role} role here.` };
   return { ok: true };

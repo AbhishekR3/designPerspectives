@@ -22,14 +22,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, isObj } from "../core/util.js";
+import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
 import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, type BmoSettings, type Credentials, type Provider } from "./settings.js";
 
 /** The `fetch` the direct backend uses (the global `fetch` fits; tests inject a stub). */
 export type DirectFetch = (
   url: string,
-  init: { method: "POST"; headers: Record<string, string>; body: string; signal: AbortSignal; redirect: "error" },
+  init: { method: "GET" | "POST"; headers: Record<string, string>; body?: string; signal: AbortSignal; redirect: "error" },
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -257,6 +257,24 @@ class Retryable extends Error {
 }
 
 const cut = (s: string) => (s.length > ERROR_TEXT ? `${s.slice(0, ERROR_TEXT)}…` : s);
+/** A message that may leave dp: the key and anything shaped like one replaced, cut short. */
+export function cleanError(s: string, key: string): string {
+  let t = s;
+  if (key) t = t.split(key).join("[key]");
+  return cut(t.replace(/\b(sk|key)-[A-Za-z0-9_*.-]{6,}/g, "[key]"));
+}
+
+/** A server `Fetch` (tests stub it) as the `fetch` the direct backend and the connection test use. */
+export function directFetchOf(f: Fetch): DirectFetch {
+  return async (url, init) => {
+    const r = await f(url, init);
+    const headers = (r as { headers?: { get(name: string): string | null } }).headers;
+    // The body stream lets readCapped stop at its byte cap instead of buffering the whole answer.
+    const body = (r as { body?: Awaited<ReturnType<DirectFetch>>["body"] }).body;
+    return { ok: r.ok, status: r.status, ...(headers ? { headers } : {}), ...(body ? { body } : {}), text: async () => (r.text ? r.text() : JSON.stringify(await r.json())) };
+  };
+}
+
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 function jsonOrNull(text: string): unknown {
@@ -563,11 +581,7 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
         key = v;
       }
       /** Every message that leaves this function goes through here: no key, cut short. */
-      const clean = (s: string) => {
-        let t = s;
-        if (key) t = t.split(key).join("[key]");
-        return cut(t.replace(/\b(sk|key)-[A-Za-z0-9_*.-]{6,}/g, "[key]"));
-      };
+      const clean = (s: string) => cleanError(s, key);
       const maxOut = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, MAX_OUTPUT_LIMIT));
       const call =
         provider === "anthropic" ? anthropicCall(base, model, key, req, maxOut, settings) : provider === "openai" ? openaiCall(base, model, key, req, maxOut) : ollamaCall(base, model, req, maxOut);

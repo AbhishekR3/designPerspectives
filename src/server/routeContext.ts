@@ -10,7 +10,7 @@ import { DiskCode, NO_CODE, type CodeSource } from "../core/codeFiles.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
-import { CredentialStore } from "../core/credentials.js";
+import { CredentialStore, type KeySource } from "../core/credentials.js";
 import type { Backend } from "../assistant/backend.js";
 import * as flows from "../core/flows.js";
 import { isObj, type Fetch, type Obj } from "../core/util.js";
@@ -217,8 +217,8 @@ export interface AppOptions {
   projectId?: string | null;
   /** The hub's shared catalog model (HUB-06); absent or null: no catalog. */
   catalog?: () => Workspace | null;
-  /** Key for credentials at rest (SEC-06); default: the DP_SECRET_KEY environment variable (tests set it). */
-  secretKey?: string | null;
+  /** Where the key for credentials comes from; default: DP_SECRET_KEY, else dp's key file (tests inject a fixed key). */
+  keys?: KeySource;
   /** Where credentials are kept (a hub's store); default: this project's `.dp/credentials.json`. */
   credentials?: CredentialStore;
   /** How the server calls other services (tests replace it); default: the global fetch. */
@@ -268,6 +268,15 @@ export interface Ctx {
   bmoBackend: Backend | null;
 }
 
+/** Seal values an older dp left plain. A key that cannot be used is logged (its message, never a key) and the server goes on. */
+export function sealAtStart(store: CredentialStore): void {
+  try {
+    store.sealPlain();
+  } catch (e) {
+    console.error(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
+  }
+}
+
 export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const readOnly = opts.readOnly ?? false;
   const project = new Project(root, opts.codeRoot);
@@ -277,6 +286,11 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const gitCodes = new GitCodes(project.codeRoot);
   const disk = new DiskCode(project.codeRoot);
   const ok = (c: Context) => c.json({ ok: true });
+  let credentials = opts.credentials;
+  if (!credentials) {
+    credentials = new CredentialStore(project.root, { keys: opts.keys, readOnly });
+    if (!readOnly) sealAtStart(credentials);
+  }
 
   // Each request selects a model version; handlers read it from here (requests interleave at
   // `await`, so this cannot be a plain variable).
@@ -381,7 +395,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     comments: new CommentStore(commentsPath(project.root), { now: opts.now, readOnly }),
     checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
     catalog: opts.catalog ?? (() => null),
-    credentials: opts.credentials ?? new CredentialStore(project.root, opts.secretKey === undefined ? (process.env.DP_SECRET_KEY ?? null) : opts.secretKey),
+    credentials,
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
     projectId: opts.projectId ?? null,
     bmoBackend: opts.bmoBackend ?? null,

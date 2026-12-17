@@ -1,14 +1,21 @@
 /** Hub-level routes (HUB-03, HUB-04): what the server serves and the home page summary, plus the integration
  *  credentials (SEC-06). The same routes answer for a single project (`dp serve PATH`) and for a hub (`dp serve --hub DIR`). */
 
+import path from "node:path";
 import type { Context, Hono } from "hono";
-import { CredentialStore } from "../../core/credentials.js";
+import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, writeBackup } from "../../core/credentialBackup.js";
+import type { CredentialStore } from "../../core/credentials.js";
+import { testCredential } from "../../assistant/connectionTest.js";
+import { directFetchOf } from "../../assistant/providerBackend.js";
+import { readSettingsText, writeSettings } from "../../assistant/settings.js";
+import { ModelError } from "../../core/modelEdits.js";
+import type { Fetch } from "../../core/util.js";
 import { catalogEntries, sharedUsage } from "../../core/catalog.js";
 import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { history, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import type { Project } from "../../core/project.js";
-import type { CatalogUpdate, HistoryList, HomeSummary, HubInfo, AttentionItem, SharedUsage } from "../../shared/types.js";
+import type { CredentialBackupAnswer, CredentialRestoreAnswer, CredentialTestAnswer, CatalogUpdate, HistoryList, HomeSummary, HubInfo, AttentionItem, SharedUsage } from "../../shared/types.js";
 import { decide, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
@@ -118,6 +125,12 @@ export function needAdmin(hub: HubCtx, c: Context): void {
   if (why) throw new HttpError(403, why);
 }
 
+/** 403 unless the request may do `action` on credentials ("credentials": change them, back up, restore; "credentials.check": list, test). */
+export function needCredentials(hub: HubCtx, c: Context, action: "credentials" | "credentials.check"): void {
+  const why = decide(action, whoOf(hub, c), "main");
+  if (why) throw new HttpError(403, why);
+}
+
 export function hubInfo(hub: HubCtx, c: Context): HubInfo {
   const who = whoOf(hub, c);
   return {
@@ -125,6 +138,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
     name: hub.name(),
     catalog: hub.catalogId,
     canAdmin: decide("admin", who, "main") === null,
+    credentials: decide("credentials", who, "main") === null ? "manage" : decide("credentials.check", who, "main") === null ? "check" : null,
     loginRequired: who.loginRequired,
     me: who.user,
     readOnly: !!who.readOnlyServer,
@@ -201,32 +215,70 @@ export function registerHub(app: Hono, hub: HubCtx): void {
   });
 }
 
-/** Integration credentials (SEC-06): architects list, add, rotate, edit and remove them. Values are write-only. */
-export function registerCredentials(app: Hono, hub: HubCtx, secret?: string | null): void {
-  const store = new CredentialStore(hub.dir, secret === undefined ? (process.env.DP_SECRET_KEY ?? null) : secret);
+/** Integration credentials (SEC-06): who may do what is `credentials` and `credentials.check` (auth.ts). Values are write-only. */
+export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialStore, fetchFn: Fetch): void {
   const name = (n: string) => decodeURIComponent(n);
+  const text = (b: Record<string, unknown>, key: string): string => {
+    const v = b[key];
+    if (typeof v !== "string" || !v) throw new ModelError(`"${key}" must be text.`);
+    return v;
+  };
 
   app.get("/api/credentials", (c) => {
-    needAdmin(hub, c);
+    needCredentials(hub, c, "credentials.check");
     return c.json(store.list());
   });
   app.post("/api/credentials", async (c) => {
-    needAdmin(hub, c);
+    needCredentials(hub, c, "credentials");
     store.add(await objBody(c));
     return c.json({ ok: true });
   });
+  // The fixed paths come before the `:name` routes.
+  app.post("/api/credentials/backup", async (c) => {
+    needCredentials(hub, c, "credentials");
+    const b = await objBody(c);
+    const to = text(b, "to");
+    if (!path.isAbsolute(to)) throw new ModelError("Give the backup file as an absolute path.");
+    return c.json(writeBackup(store, to, text(b, "passphrase"), readSettingsText(store.root)) satisfies CredentialBackupAnswer);
+  });
+  app.post("/api/credentials/restore", async (c) => {
+    needCredentials(hub, c, "credentials");
+    const b = await objBody(c);
+    const from = text(b, "from");
+    if (!path.isAbsolute(from)) throw new ModelError("Give the backup file as an absolute path.");
+    const confirm = Array.isArray(b.confirm) && b.confirm.every((x) => typeof x === "string") ? (b.confirm as string[]) : undefined;
+    const payload = readBackup(from, text(b, "passphrase"));
+    try {
+      return c.json(
+        restoreBackup(store, payload, {
+          confirm,
+          currentBmoText: readSettingsText(store.root),
+          writeBmo: (t) => void writeSettings(store.root, JSON.parse(t)),
+        }) satisfies CredentialRestoreAnswer,
+      );
+    } catch (e) {
+      if (e instanceof RestoreNeedsConfirm) return c.json({ detail: e.message, plan: e.plan, confirm: confirmationFor(e.plan) }, 409);
+      throw e;
+    }
+  });
+  app.post("/api/credentials/:name/test", async (c) => {
+    needCredentials(hub, c, "credentials.check");
+    const n = name(c.req.param("name"));
+    if (!store.list().credentials.some((x) => x.name === n)) throw new HttpError(404, `There is no credential "${n}".`);
+    return c.json((await testCredential(store, n, { fetch: directFetchOf(fetchFn), root: store.root })) satisfies CredentialTestAnswer);
+  });
   app.put("/api/credentials/:name", async (c) => {
-    needAdmin(hub, c);
+    needCredentials(hub, c, "credentials");
     store.rotate(name(c.req.param("name")), (await objBody(c)).value);
     return c.json({ ok: true });
   });
   app.patch("/api/credentials/:name", async (c) => {
-    needAdmin(hub, c);
+    needCredentials(hub, c, "credentials");
     store.update(name(c.req.param("name")), await objBody(c));
     return c.json({ ok: true });
   });
   app.delete("/api/credentials/:name", (c) => {
-    needAdmin(hub, c);
+    needCredentials(hub, c, "credentials");
     store.remove(name(c.req.param("name")));
     return c.json({ ok: true });
   });
