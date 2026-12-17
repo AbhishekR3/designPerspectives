@@ -8,8 +8,9 @@
  *   X-DP-Project header, so one page can show every project the caller may manage.
  *   - GET    /api/people                   people.manage in some project (those columns), or hub.admin (every project)
  *   - POST   /api/people                   hub.admin: a new account; the one-time password is in this answer only
- *   - PATCH  /api/people/:name             a role in a project: people.manage there; the role everywhere (hub) or the
- *                                          hub permissions: hub.admin
+ *   - PATCH  /api/people/:name             a role in a project: people.manage there; the role everywhere (hub): hub.admin
+ *   - PUT    /api/people/:name/hub         hub.admin: the person's hub permissions (a route of its own, so its rule is
+ *                                          hub.admin and a hub.admin holder without people.manage can use it)
  *   - DELETE /api/people/:name             hub.admin
  *   - POST   /api/people/:name/password    hub.admin: a new one-time password, in this answer only; signs the person out
  * - **Roles** (`registerRoles`): one project's definitions, so they live in the project's app (X-DP-Project in a hub).
@@ -191,9 +192,9 @@ export function registerPeople(app: Hono, hub: HubCtx): void {
     const name = nameParam(c);
     const b = await objBody(c);
     const single = hub.mode === "single";
-    onlyKeys(b, single ? ["role", "hub"] : ["project", "role", "everywhere", "hub"]);
-    if (b.role === undefined && b.everywhere === undefined && b.hub === undefined)
-      throw new HttpError(422, `Say what to change: ${single ? '"role" or "hub"' : '"role" with "project", "everywhere" or "hub"'}.`);
+    onlyKeys(b, single ? ["role"] : ["project", "role", "everywhere"]);
+    if (b.role === undefined && b.everywhere === undefined)
+      throw new HttpError(422, `Say what to change: ${single ? '"role"' : '"role" with "project", or "everywhere"'} (hub permissions: PUT /api/people/:name/hub).`);
     const change: UserChange = {};
     if (b.role !== undefined) {
       if (typeof b.role !== "string") throw new HttpError(422, '"role" must be a role id.');
@@ -213,14 +214,22 @@ export function registerPeople(app: Hono, hub: HubCtx): void {
       need(hub, c, "hub.admin");
       change.role = b.everywhere;
     }
-    if (b.hub !== undefined) {
-      need(hub, c, "hub.admin");
-      change.hub = strList(b.hub, "hub");
-    }
     // A person without hub.admin never grants or takes a hub permission through a role change (single project: the role
     // is also the one an entry without a `hub` list derives its hub permissions from).
     change.keepHub = !holdsHubAdmin(hub, c);
     const u = usersCall(() => changeUser(hub.auth.file, name, change, scopesOf(hub)));
+    const { cols, hubAdmin } = columns(hub, c);
+    return c.json({ person: personView(u, cols, hubAdmin) });
+  });
+
+  app.put("/api/people/:name/hub", async (c) => {
+    needSignIn(hub);
+    need(hub, c, "hub.admin");
+    const name = nameParam(c);
+    const b = await objBody(c);
+    onlyKeys(b, ["hub"]);
+    if (b.hub === undefined) throw new HttpError(422, '"hub" is required: the list of hub permissions the person holds.');
+    const u = usersCall(() => changeUser(hub.auth.file, name, { hub: strList(b.hub, "hub") }, scopesOf(hub)));
     const { cols, hubAdmin } = columns(hub, c);
     return c.json({ person: personView(u, cols, hubAdmin) });
   });

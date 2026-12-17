@@ -218,6 +218,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   // or the hub permissions); the role definitions of this project are `people.manage`
   "POST /api/people": "hub.admin",
   "PATCH /api/people/:name": "people.manage",
+  "PUT /api/people/:name/hub": "hub.admin",
   "DELETE /api/people/:name": "hub.admin",
   "POST /api/people/:name/password": "hub.admin",
   "PUT /api/roles": "people.manage",

@@ -79,7 +79,7 @@ describe("people routes, single project", () => {
     expect(r.status, r.text).toBe(200);
     expect(r.json().person.hub).toBeNull(); // not shown without hub.admin
     expect(readUsers(usersPath(dir))!.find((u) => u.name === "viewer")).toMatchObject({ role: "architect", hub: [] });
-    expect((await lead.patch("/api/people/viewer", { hub: ["credentials"] })).status).toBe(403);
+    expect((await lead.put("/api/people/viewer/hub", { hub: ["credentials"] })).status).toBe(403);
     expect((await lead.post("/api/people", { name: "x", role: "viewer" })).status).toBe(403);
   });
 
@@ -137,7 +137,7 @@ describe("people routes in a hub", () => {
     const pay = list.projects.findIndex((p: any) => p.id === "payments");
     expect(r.person.access[pay]).toMatchObject({ role: "none", roleName: null, own: true });
     expect((await arch.patch("/api/people/engineer", { project: "nowhere", role: "viewer" })).status).toBe(404);
-    await ok(arch.patch("/api/people/viewer", { hub: ["credentials"] }));
+    await ok(arch.put("/api/people/viewer/hub", { hub: ["credentials"] }));
     expect(readUsers(usersPath(dir))!.find((u) => u.name === "viewer")!.hub).toEqual(["credentials"]);
     const eng = await c.as("engineer");
     expect((await eng.get("/api/people")).status).toBe(403);

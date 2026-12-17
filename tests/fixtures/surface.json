@@ -1305,6 +1305,11 @@
       "permission": "people.manage"
     },
     {
+      "method": "PUT",
+      "path": "/api/people/:name/hub",
+      "permission": "hub.admin"
+    },
+    {
       "method": "POST",
       "path": "/api/people/:name/password",
       "permission": "hub.admin"
