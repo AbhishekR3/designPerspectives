@@ -190,7 +190,9 @@ export function toSidecar(data: unknown): Sidecar {
     const o = objOr(l);
     needStr(o, "id", "Lens");
     needStr(o, "name", "Lens");
-    const lens = makeLens({ ...(o as Partial<Lens>), id: o.id as string, name: o.name as string });
+    // `rawSections` is computed below, never copied: a file key of that name would collide with the internal field, so it is ignored.
+    const { rawSections: _ignored, ...fileLens } = o;
+    const lens = makeLens({ ...(fileLens as Partial<Lens>), id: o.id as string, name: o.name as string });
     lens.builtin = false;
     if (Array.isArray(lens.visibleSections)) {
       // Names dp does not know (a removed section such as "work") stay in the file but are never shown: the list as read is kept.

@@ -41,12 +41,12 @@ export function checkPackageFiles(paths: string[], folders: string[] = ALLOWED_F
   return problems;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { files?: string[] };
   const listed = (pkg.files ?? []).map((f) => f.replace(/\/$/, ""));
   const folders = listed.filter((f) => !f.includes("."));
-  const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+  const out = execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
   const info = (JSON.parse(out) as { files: { path: string }[]; unpackedSize: number }[])[0];
   if (!info) throw new Error("npm pack --json gave no result");
   const problems = checkPackageFiles(

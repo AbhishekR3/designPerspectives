@@ -222,8 +222,8 @@ function sortKeys(v: unknown): unknown {
 
 /**
  * The file's text: sorted keys, laid out by Prettier with the repository's settings, so `npm run format:check`
- * accepts it as written (config/prettierignore's "tests/fixtures" line does not apply: Prettier reads that file's
- * patterns relative to config/).
+ * accepts it as written (config/prettierignore ignores tests/fixtures, so format:check skips the file and this
+ * function lays it out itself).
  */
 export async function surfaceText(s: Surface): Promise<string> {
   const options = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "prettier.json"), "utf8")) as prettier.Options;

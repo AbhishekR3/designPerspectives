@@ -3,11 +3,11 @@
 import path from "node:path";
 import { atomicWrite } from "../../src/core/project.js";
 import { dumpWorkspace } from "../../src/core/workspace.js";
-import { SIZE_M, largeWorkspace } from "../unit/largeModel.js";
+import { SIZE_M, largeWorkspace, scaleFactor } from "../unit/largeModel.js";
 import { expect, test } from "./fixtures.js";
 
 /** Milliseconds from loading the page to the 20 boxes of the diagram being drawn: three times the time measured on arm64, Apple M6, 2026-12-16 (measured 835 to 853 ms in three runs; 3x is about 2,550 ms, rounded up to 3,000). */
-const BUDGET_MS = 3000;
+const BUDGET_MS = 3000 * scaleFactor; // DP_SCALE_FACTOR multiplies it (see tests/unit/scale.test.ts)
 
 test.use({ project: "empty" });
 

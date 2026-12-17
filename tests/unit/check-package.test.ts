@@ -39,7 +39,7 @@ describe("checkPackageFiles", () => {
   it.skipIf(!fs.existsSync(path.join(ROOT, "dist/cli.js")))(
     "passes on the real npm pack list",
     () => {
-      const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+      const out = execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
       const paths = (JSON.parse(out) as { files: { path: string }[] }[])[0]?.files.map((f) => f.path) ?? [];
       expect(checkPackageFiles(paths)).toEqual([]);
     },

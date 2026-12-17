@@ -152,3 +152,12 @@ export function hashFolder(root: string): string {
   walk(root);
   return h.digest("hex");
 }
+
+/** Multiplies every time budget: `DP_SCALE_FACTOR`, a positive number (default 1 = the reference machine). */
+function parseScaleFactor(raw: string | undefined): number {
+  if (raw === undefined || raw === "") return 1;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`DP_SCALE_FACTOR must be a positive number, got "${raw}".`);
+  return n;
+}
+export const scaleFactor = parseScaleFactor(process.env.DP_SCALE_FACTOR);

@@ -14,7 +14,7 @@ import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { CHECKLIST_RULES } from "../../src/shared/types.js";
 import { client } from "./helpers.js";
-import { CODE_SIZE, hashFolder, largeCodeTree, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
+import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
 /**
  * Time budgets in milliseconds: three times the time measured on the first run on the reference machine, so a slow
@@ -22,8 +22,9 @@ import { CODE_SIZE, hashFolder, largeCodeTree, SIZE_L, SIZE_M, writeLargeProject
  * `sysctl -n machdep.cpu.brand_string`), 2026-12-16; budget = 3x. An operation that took under 80 ms gets a 250 ms
  * floor, because timer and disk noise is larger than 3x of a few milliseconds. Each measurement was run three times
  * (the three runs differed by under 5 percent). Re-measure when the reference machine changes, never to hide a slowdown.
+ * On a slower machine set DP_SCALE_FACTOR (a positive number, default 1): every budget is multiplied by it (CI sets it).
  */
-const BUDGET = {
+const BASE_BUDGET = {
   open: 250, // measured 6 ms; 3x is 18 ms, raised to the 250 ms floor
   diagrams: 26_000, // measured 8,660 ms (116 diagrams, about 75 ms each)
   check: 250, // measured 2 ms; floor
@@ -36,6 +37,7 @@ const BUDGET = {
   largeCheck: 250, // measured 5 ms (model L); floor
   scan: 1_600, // measured 523 ms (5,000 files)
 };
+const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
 /** Model L (5,000 elements, 20,000 lines) takes about a second to generate and open; set DP_SCALE_L=0 to skip it. */
 const RUN_L = process.env.DP_SCALE_L !== "0";
@@ -95,11 +97,12 @@ describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", ()
   beforeAll(() => {
     root = tmp();
     writeLargeProject(root, SIZE_M);
+    project = new Project(root);
   });
 
   it("opens", { timeout: TIMEOUT }, async () => {
-    project = await timed("M open", BUDGET.open, () => new Project(root));
-    expect(project.loadErrors).toEqual([]);
+    const fresh = await timed("M open", BUDGET.open, () => new Project(root));
+    expect(fresh.loadErrors).toEqual([]);
   });
 
   it("computes every diagram", { timeout: TIMEOUT }, async () => {

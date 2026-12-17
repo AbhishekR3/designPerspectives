@@ -255,6 +255,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-007 to STK-04 (commit 3038bbe).                                                                                                                                                                                                                                       |
 | 2026-12-14 | Kept and rewritten: "deployment nodes are kept whole" added; rejected alternatives shortened.                                                                                                                                                                                             |
 | 2026-12-15 | Kept: one workspace file for 1.0.0; "two people editing one model" joins the real-run gate; the check with the format's own tools is a 1.0.0 checklist item; `workspace.json` and `designperspectives.json` keep opening from 0.6.0, and dp's own files from the 1.0.0 release candidate. |
+| 2026-12-16 | Unknown lens section names (such as `work` from 0.6.0) are kept in the sidecar; the 0.6.0 fixtures are tested (Wave 28a).                                                                                                                                                                 |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 

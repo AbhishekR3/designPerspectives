@@ -21,6 +21,8 @@ test:
     npm_config_cache: $CI_PROJECT_DIR/.npm
     npm_config_audit: "false"
     npm_config_fund: "false"
+    # The budgets were measured on the reference machine (tests/unit/scale.test.ts); shared runners are slower and run test files in parallel. Never run yet: set from the first pipeline's times.
+    DP_SCALE_FACTOR: "4"
   cache:
     key:
       files:

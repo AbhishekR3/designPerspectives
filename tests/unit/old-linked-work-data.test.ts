@@ -93,6 +93,36 @@ describe("old sidecar settings", () => {
     expect(again.visibleSections).toEqual(["notes", "cost"]);
   });
 
+  test("a lens file key named rawSections is ignored: the sections are written unchanged", async () => {
+    for (const bad of ["x", ["a"]]) {
+      const sc = toSidecar({ lenses: [{ id: "x", name: "X", visibleSections: ["cost", "work"], rawSections: bad }] });
+      expect(sc.lenses[0]!.visibleSections).toEqual(["cost"]);
+      expect((sidecarData(sc).lenses as any[])[0].visibleSections).toEqual(["cost", "work"]);
+      expect((sidecarData(sc).lenses as any[])[0]).not.toHaveProperty("rawSections");
+    }
+    const plain = toSidecar({ lenses: [{ id: "y", name: "Y", visibleSections: ["cost"], rawSections: "x" }] });
+    expect((sidecarData(plain).lenses as any[])[0].visibleSections).toEqual(["cost"]);
+    const { dir } = withLens(["cost", "work"]);
+    const scFile = path.join(dir, "architecture", "designperspectives.json");
+    const f = JSON.parse(fs.readFileSync(scFile, "utf8"));
+    f.lenses[0].rawSections = "x";
+    fs.writeFileSync(scFile, JSON.stringify(f, null, 2) + "\n");
+    const c = client(dir);
+    await ok(c.put("/api/lenses/mine", { name: "Mine", visibleSections: ["cost"] }));
+    expect(JSON.parse(fs.readFileSync(scFile, "utf8")).lenses[0].visibleSections).toEqual(["cost", "work"]);
+  });
+
+  test("a new lens drops a work section: API and file show only the known ones", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/lenses", { name: "Fresh", visibleSections: ["work", "cost"] }));
+    expect((await ok(c.get("/api/state"))).lenses.find((l: any) => l.id === id).visibleSections).toEqual(["cost"]);
+    const file = JSON.parse(fs.readFileSync(path.join(dir, "architecture", "designperspectives.json"), "utf8"));
+    const entry = file.lenses.find((l: any) => l.id === id);
+    expect(entry.visibleSections).toEqual(["cost"]);
+    expect(entry).not.toHaveProperty("rawSections");
+  });
+
   test("an unknown section survives applying a draft", async () => {
     const { dir, disk } = withLens(["cost", "work", "notes"]);
     const c = client(dir);
