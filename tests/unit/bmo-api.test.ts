@@ -150,13 +150,15 @@ describe("on by default (no LLM connected), and the settings", () => {
     }
   });
 
-  it("a settings file that cannot be read is reported, not thrown", async () => {
+  it("a settings file that cannot be read is reported, not thrown, and BMO shows as off", async () => {
     const dir = demoDir();
     fs.mkdirSync(dpDir(dir), { recursive: true });
     fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), '{"enabled": "yes"}');
     const st = await ok(client(dir).get("/api/bmo"));
     expect(st.problem).toMatch(/enabled/);
     expect(st.canRun.ok).toBe(false);
+    // The defaults stand in for the file, with BMO shown as off.
+    expect(st.enabled).toBe(false);
   });
 
   it("architects replace the settings; the answer never holds a key; the file is private", async () => {

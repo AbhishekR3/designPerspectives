@@ -52,7 +52,7 @@ describe("BMO settings file", () => {
     expect(s.keepPrompts).toBe(false);
   });
 
-  it("is written atomically with mode 0600 in .dp/ (0700), only what differs from the defaults, and read back", () => {
+  it("is written atomically with mode 0600 in .dp/ (0700), enabled and what differs from the defaults, and read back", () => {
     const dir = tmpDir();
     const input = { enabled: true, backend: "direct", provider: "anthropic", credential: "claude", allowedRoles: ["architect"], pricePerMTok: { input: 4, output: 20 } };
     const s = writeSettings(dir, input);
@@ -60,9 +60,8 @@ describe("BMO settings file", () => {
     expect(path.relative(dir, file)).toBe(path.join(".dp", "bmo.json"));
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
-    // `enabled: true` is the default, so it is not written; an explicit off is.
-    const { enabled: _on, ...written } = input;
-    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(written);
+    // `enabled` is written every time, on or off.
+    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(input);
     expect(readSettings(dir).enabled).toBe(true);
     writeSettings(dir, { enabled: false });
     expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ enabled: false });
@@ -70,6 +69,19 @@ describe("BMO settings file", () => {
     writeSettings(dir, input);
     expect(readSettings(dir)).toEqual(s);
     expect(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("reads a file without enabled as off (written while off was the default), and no file as on", () => {
+    const dir = tmpDir();
+    expect(readSettings(dir).enabled).toBe(true);
+    fs.mkdirSync(path.join(dir, ".dp"));
+    // What 0.6.0's `dp bmo set --disabled` left after a direct setup: no `enabled` key.
+    fs.writeFileSync(path.join(dir, BMO_SETTINGS_FILE), JSON.stringify({ backend: "direct", provider: "anthropic", credential: "claude" }));
+    expect(readSettings(dir).enabled).toBe(false);
+    fs.writeFileSync(path.join(dir, BMO_SETTINGS_FILE), "{}");
+    expect(readSettings(dir).enabled).toBe(false);
+    fs.writeFileSync(path.join(dir, BMO_SETTINGS_FILE), JSON.stringify({ enabled: true }));
+    expect(readSettings(dir).enabled).toBe(true);
   });
 
   it("refuses to write bad settings and leaves the file alone", () => {

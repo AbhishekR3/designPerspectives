@@ -36,12 +36,12 @@ import { HttpError, objBody, type Ctx } from "../routeContext.js";
 /** Where the plain-language refusals of a draft task point: the handoff, which needs no model call. */
 const HANDOFF_HINT = "BMO can still write the prompt for you to run in your own coding agent (the Import page, or dp scan --prompt); the result comes back through the import file.";
 
-/** The settings of a hub or project folder; a file that cannot be read gives the defaults and says why (`problem`). */
+/** The settings of a hub or project folder; a file that cannot be read gives the defaults with BMO off and says why (`problem`). */
 function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
   try {
     return { s: readSettings(root), problem: null };
   } catch (e) {
-    if (e instanceof ModelError) return { s: defaultSettings(), problem: e.message };
+    if (e instanceof ModelError) return { s: { ...defaultSettings(), enabled: false }, problem: e.message };
     throw e;
   }
 }

@@ -92,8 +92,8 @@ describe("dp bmo status and set", () => {
     const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "anthropic", "--credential", "anthropic-key", "--roles", "architect,engineer", "--budget", "50000");
     expect(r.status, r.stderr).toBe(0);
     expect(fs.statSync(settingsFile(dir)).mode & 0o777).toBe(0o600);
-    // `enabled: true` is the default and is not written.
-    expect(readSettingsFile(dir)).toEqual({ backend: "direct", provider: "anthropic", credential: "anthropic-key", allowedRoles: ["architect", "engineer"], passBudgetTokens: 50000 });
+    // `enabled` is written every time.
+    expect(readSettingsFile(dir)).toEqual({ enabled: true, backend: "direct", provider: "anthropic", credential: "anthropic-key", allowedRoles: ["architect", "engineer"], passBudgetTokens: 50000 });
     // A second set keeps the rest.
     expect((await dp("bmo", "set", dir, "--model", "claude-sonnet-5-5")).status).toBe(0);
     expect(readSettingsFile(dir)).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", passBudgetTokens: 50000 });

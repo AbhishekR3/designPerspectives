@@ -122,7 +122,7 @@ export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; 
   return (
     <div data-testid="bmo-explainer">
       <p>
-        <strong>{needsLlm ? "This needs an LLM: connect one" : "BMO cannot run this here."}</strong>
+        <strong>{needsLlm ? NEEDS_LLM.replace(/\.$/, "") : "BMO cannot run this here."}</strong>
       </p>
       <p data-testid="bmo-explainer-reason">{needsLlm ? reason.slice(NEEDS_LLM.length).trim() : reason}</p>
       {status.canAdmin ? (

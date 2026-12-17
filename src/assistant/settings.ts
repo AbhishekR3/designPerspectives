@@ -274,16 +274,23 @@ export function readSettings(root: string): BmoSettings {
   }
   const { settings, errors } = parseSettings(doc);
   if (!settings) throw new ModelError(`${BMO_SETTINGS_FILE}: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`);
+  // dp writes `enabled` every time; a file without it was written while "off" was the default (0.6.0 and
+  // earlier left the default out), so it keeps meaning off. With no file at all, BMO is on.
+  if (isObj(doc) && !("enabled" in doc)) settings.enabled = false;
   return settings;
 }
 
-/** Only what differs from the defaults is written, in a fixed key order. */
+/** `enabled` and what differs from the defaults are written, in a fixed key order (`readSettings` reads a file without `enabled` as off). */
 function toFile(s: BmoSettings): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const d = DEFAULT_SETTINGS;
   for (const k of KEYS) {
     const v = s[k as keyof BmoSettings];
     if (v === undefined) continue;
+    if (k === "enabled") {
+      out[k] = v;
+      continue;
+    }
     if (k === "allowedRoles" ? (v as Role[]).length === ROLES.length && ROLES.every((r) => (v as Role[]).includes(r)) : v === d[k as keyof BmoSettings]) continue;
     out[k] = v;
   }
@@ -366,7 +373,7 @@ export function canRun(s: BmoSettings, creds: Credentials, role: Role, project?:
   if (!s.enabled) return { ok: false, reason: "BMO is turned off in the settings." };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
-  if (!effectiveModel(s)) return { ok: false, reason: "Name the local model to use in the BMO settings." };
+  if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the local model to use in the BMO settings.` };
   if (!destination(s)) return { ok: false, reason: "The endpoint in the BMO settings is not allowed." };
   if (s.provider !== "ollama") {
     const c = credentialFor(s, creds);
