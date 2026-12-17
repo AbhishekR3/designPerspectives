@@ -11,7 +11,8 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
-No open questions.
+- **OQ-STK-1. Is `dp.element` part of the stable surface?** It is the OpenTelemetry span attribute that System Testing reads from trace files (`src/core/traces.ts`), not a model property, so the public surface snapshot does not list it (it is not in `DP_PROPERTY_KEYS`). It affects the stable-surface decision in Wave 28b and the trace reader's documented format. Recommendation (not decided): keep it out of the stable surface for 1.0.0 and read trace files as they are. Raised by [Wave 28a](waves/wave-28-quality-for-1-0.md) ("Part 28a as built", Questions).
+- **OQ-STK-2. Should the npm package keep the `.js.map` sourcemaps?** The local build of `dist/` has 104 of them. They let a stack trace point to the TypeScript source; they also make the package larger. The package check (`scripts/check-package.ts`) allows them today. It affects the package contents check and the "package contents" item of the 1.0.0 checklist. No recommendation yet. Raised by [Wave 28a](waves/wave-28-quality-for-1-0.md) ("Part 28a as built", Questions).
 
 ## Checks that wait
 

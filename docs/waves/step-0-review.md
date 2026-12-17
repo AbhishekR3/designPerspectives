@@ -4,8 +4,8 @@
 |---|---|
 | Step | 0: the 0.6.0 release change, the docs rewrite, the pre-wave code batch C-1 to C-11, `local/` and `CLAUDE.local.md`, the small chores |
 | Release | 0.6.0 (the release change); the code batch goes into 0.6.1 with Waves 23 and 28a |
-| Branches | `release/0.6.0`, `chore/step0-chores`, `feat/c9-remove-linked-work`, `feat/c10-comment-checklist-files`, `fix/line-editing-flake`, `feat/c4-comment-limits`, `feat/c1-rating-steps`, `feat/c3-backtrack-window`, `feat/c5-needs-a-look`, `feat/c6-multi-styles`, `feat/c7-unsaved-guard`, `feat/c8-ui-bugs`, `feat/c2-bmo-on` (each merged to `main` with a merge commit and deleted) |
-| Merge commits | 0.6.0 `e77c081` (PR #8, tag `v0.6.0`); C-11 and chores `5d37056`; C-9 `2646185`; C-10 `b5b68a1`; line-editing test `6b279a9`; C-4 `71e9e1d`; C-1 `793ee67`; C-3 `5451cd4`; C-5 `4a9f7ee`; C-6 `0f91c2b`; C-7 `15b8bad`; C-8 ``39c371c``. Dates 2026-12-15 to 2026-12-16 |
+| Branches | `release/0.6.0`, `chore/step0-chores`, `feat/c9-remove-linked-work`, `feat/c10-comment-checklist-files`, `fix/line-editing-flake`, `feat/c4-comment-limits`, `feat/c1-rating-steps`, `feat/c3-backtrack-window`, `feat/c5-needs-a-look`, `feat/c6-multi-styles`, `feat/c7-unsaved-guard`, `feat/c8-ui-bugs`, `feat/c2-bmo-on` (each merged to `main` with a merge commit and deleted); `feat/c2-bmo-on` and `feat/w23-sealed-credentials` merged through GitHub PRs #10 and #9, branches kept |
+| Merge commits | 0.6.0 `e77c081` (PR #8, tag `v0.6.0`); C-11 and chores `5d37056`; C-9 `2646185`; C-10 `b5b68a1`; line-editing test `6b279a9`; C-4 `71e9e1d`; C-1 `793ee67`; C-3 `5451cd4`; C-5 `4a9f7ee`; C-6 `0f91c2b`; C-7 `15b8bad`; C-8 ``39c371c``; C-2 `6888bce` (PR #10). Dates 2026-12-15 to 2026-12-16 |
 | Not done here | C-2 (BMO on by default): built after Wave 23 on `feat/c2-bmo-on`; see the C-2 section |
 | Size | Planned "S each". As built: C-9 removed about 6,200 lines; C-7 grew into a navigation gate over five review rounds (about 1,500 lines changed); the other items were S to M |
 
