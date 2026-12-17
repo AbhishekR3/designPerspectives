@@ -13,3 +13,4 @@ docs
 package-lock.json
 ui/package-lock.json
 tests/TESTS.csv
+tests/fixtures

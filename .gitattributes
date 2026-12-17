@@ -1,1 +1,3 @@
 static/** -diff linguist-generated=true
+# Compatibility fixtures are bytes written by an older dp: never convert them.
+tests/fixtures/compat/** -text
