@@ -37,7 +37,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | MOD - Model and diagrams                | Model structure                    | A10                            |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (in Wave 26), A6            |
-| SEC - Security, sign-in and permissions | Secrets                            | A7                             |
+| SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
 | REC - Collaboration and records         | Comments                           | A12, A13                       |
 | REC - Collaboration and records         | Decisions                          | A25                            |
 | REC - Collaboration and records         | Working together                   | A6 (A17 merged)                |
@@ -189,23 +189,14 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A7 - 01
 
-- Status: Accepted, not built; scheduled in [Wave 23](waves/wave-23-sealed-credentials.md) (SEC-07)
-- Feature Information: Every saved secret is sealed with a key, with no setup step. The key comes from `DP_SECRET_KEY`, else from a key file dp creates (32 random bytes, mode 0600, in a mode 0700 folder under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/`; never in a project or hub folder). Saving is refused, with the reason, when neither source works; there is never a fallback to plain text. Existing plain values are sealed the first time a writable server or a `dp credentials` command opens the store, and `dp credentials seal` does it on request; `dp check` and the page warn until then.
-- Feature Value to this tool: Two features keep secrets in the credentials store: BMO's provider keys and, from Wave 17c, a git token. Without `DP_SECRET_KEY` the values sit in `.dp/credentials.json` as plain text (mode 0600). Credentials should be saved in the tool, encrypted and secure, without a setup step.
-- Current Implementation: The encryption exists but is optional.
-  - `src/core/credentials.ts`: AES-256-GCM, a key from scrypt with a fresh salt per value, name and provider as associated data; `seal` and `open`. The store takes the secret as a constructor argument, defaulting to `process.env.DP_SECRET_KEY`; with none, `stored()` writes the value as plain text.
-  - Places that build the store from the variable: `src/server/routeContext.ts:384`, `src/server/hub.ts:216`, `src/server/routes/hub.ts:210`, `src/cli.ts:655`.
-  - The list carries `encryptsNew` (`src/shared/types.ts`, near line 1290) and the page and `dp credentials list` say the values are not encrypted when it is false (`src/cli.ts:300`).
-  - A value sealed with another key shows as `locked`; a masked hint (the last four characters of a value of 12 or more) is stored in plain text beside the value. The hint is dropped.
-  - Documented in `README.md` (lines 222, 272), `docs/CONTRIBUTING.md` (security model), `.claude/CLAUDE.md` and the manual test plan (MT-DRAFT-163, MT-DRAFT-181, gap G-36).
-- Proposal: [interpretation] One small change in `credentials.ts` (a `KeySource` with the two routes, injected for tests) and the call sites above; `encryptsNew` goes away and a new `plainValues` count takes its place. Build it before the first real provider call is made (manual test plan U1), so the first key ever saved is already sealed. Validate with tests that pass the key or the key file's path, so none touches a real home folder: a new key, a missing folder, a read-only folder, an old plain file, another key (locked), and file modes. Change the documents above in the same commit.
+- Status: Built in [Wave 23](waves/wave-23-sealed-credentials.md) (SEC-07)
+- Feature Information: Every saved secret is sealed with a key, with no setup step. The key comes from `DP_SECRET_KEY`, else from a key file dp creates on the first save (32 random bytes, mode 0600, in a mode 0700 folder under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/`; never in a project or hub folder). Saving is refused, with the reason, when neither source works; there is never a fallback to plain text.
+- Feature Value to this tool: Two features keep secrets in the credentials store: BMO's provider keys and, from Wave 17c, a git token. Credentials are saved in the tool, encrypted and secure, without a setup step.
 - Technical Notes:
   - Size: S to M.
-  - Links: SEC-06, SEC-07; manual test plan section 29 (U1).
-  - Trade-offs: the key file is on the same machine as the values, so this protects against the folder leaving the machine (a commit, a zip, a backup elsewhere), not against someone on the account; `DP_SECRET_KEY` from a secret manager is the stronger setting. Losing the key file locks every value. An operating-system keychain is better protection and needs per-system code; it can be a third key source later.
-  - Decided: the four-character hint is dropped; there is no `rekey`. Backup is one passphrase-protected bundle (the key, the sealed values and BMO's settings file) made by `dp credentials backup --to PATH` and read by `dp credentials restore`, with a button on the Credentials page; it is refused inside a project, a hub or a git working tree. An operating-system keychain is an idea.
+  - Links: SEC-06, SEC-07; manual test plan MT-DRAFT-163, MT-DRAFT-181 and gap G-36.
+  - Trade-offs: the key file is on the same machine as the values, so this protects against the folder leaving the machine (a commit, a zip, a backup elsewhere), not against someone on the account; `DP_SECRET_KEY` from a secret manager is the stronger setting. Losing the key file locks every value until it is restored from a backup or entered again. An operating-system keychain is better protection and needs per-system code; it is an idea, not planned.
 - Non-Technical Notes: Built before any real provider call is made, and before BMO is switched on by default.
-
 ---
 
 # A8 - System Testing switch (obsolete)
