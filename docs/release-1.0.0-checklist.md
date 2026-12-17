@@ -145,7 +145,7 @@ The owner reviews these at the end, before 1.0.0 goes live.
 
 The owner's list, one line each, with where it is planned today.
 
-- [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-remove-project-from-hub.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-sealed-credentials.md) (sealed credentials, with a backup bundle).
+- [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-remove-project-from-hub.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
 - [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-bmo-evaluation.md).
 - [ ] BMO on by default (A2): [Wave 25](waves/wave-25-bmo-own-subscription.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
@@ -188,5 +188,5 @@ _Fact:_ every step follows [Making a release](CONTRIBUTING.md#making-a-release) 
 ## What I could not confirm from the files
 
 - Whether the GitHub repository has branch protection, and whether the README badges, repository description and topics are set. These live on GitHub, not in the files.
-- Whether SEC-07 (always-encrypted credentials) is built: it is planned as A7 and built by [Wave 23](waves/wave-23-sealed-credentials.md) (0.6.1); the box in section 5 stays unticked until it is.
+- SEC-07 (always-encrypted credentials) is built: A7, [Wave 23](waves/wave-23-review.md) (0.6.1).
 - Which of section 4's checks truly block 1.0.0. I marked two as blocking (install from the tag, one real run per BMO backend) because the README and CONTRIBUTING promise them and nothing has ever run them; that is a judgement, and the owner may relax it.
