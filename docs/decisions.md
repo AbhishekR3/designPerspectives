@@ -139,6 +139,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: people can trust the changelog and read meaning into a version number.
 - Technical Notes:
   - The changelog has no "Unreleased" section and never lists planned work. Its format and the numbering rules are in [CONTRIBUTING.md](CONTRIBUTING.md#changelog-standard).
+  - Before 1.0.0, the release names in the wave plan ([waves/README.md](waves/README.md), "Releases") are the version numbers, even where the rule "a group that adds features raises X" would give another: 0.6.1 adds features and keeps its planned name, so the later names stay as planned.
 
 ## Sharing
 
