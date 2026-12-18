@@ -3,6 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import type { BmoRequest } from "../../src/assistant/backend.js";
+import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -10,14 +12,23 @@ const json = (v: unknown) => JSON.stringify(v);
 const user = (note: string) => [{ kind: "user" as const, note }];
 
 const EXPLAIN = "This diagram shows the Internet Banking System and what it is made of.";
-const CHALLENGE = "1. Why does the web application not call the mainframe through the API?\n2. Who owns the Session Cache?";
+const CHALLENGE = "Why does the web application not call the mainframe through the API?";
+const CHALLENGE2 = "Who owns the Session Cache?";
 const SUMMARY = "Adds a Ledger container to the Internet Banking System.";
-const ASK = "The **Internet Banking System** lets customers bank online.\n\n- It has a web and a mobile front end.";
+const IBS = [{ kind: "model" as const, ref: "internet-banking-system" }];
+const ASK = "The **Internet Banking System** lets customers bank online.";
+const ASK2 = "It has a web and a mobile front end.";
 const ANSWERS = {
-  ask: ASK,
-  explain: EXPLAIN,
-  challenge: CHALLENGE,
-  "draft-summary": SUMMARY,
+  ask: citedAnswer([
+    { text: ASK, cites: IBS },
+    { text: ASK2, cites: IBS },
+  ]),
+  explain: (req: BmoRequest) => citedAnswer([{ text: EXPLAIN, cites: [{ kind: "model", ref: (req as { element?: string }).element ?? "internet-banking-system" }] }]),
+  challenge: citedAnswer([
+    { text: CHALLENGE, cites: IBS },
+    { text: CHALLENGE2, cites: IBS },
+  ]),
+  "draft-summary": citedAnswer([{ text: SUMMARY, cites: [...IBS, { kind: "model", ref: "ledger" }] }]),
   "decision-from-draft": json({
     title: "Add a separate ledger",
     context: "The API writes balances directly.",
@@ -197,12 +208,12 @@ test.describe("with the fake backend", () => {
     await expect(page.getByTestId("bmo-prompt-user")).toContainText("Internet Banking System");
     expect(server.bmo!.calls).toHaveLength(0); // nothing is sent before the person says so
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     expect(server.bmo!.calls).toHaveLength(1);
     expect(server.bmo!.calls[0]!.user).toContain("Internet Banking System");
     await page.getByTestId("bmo-copy").click();
     await expect(page.getByTestId("bmo-copy")).toHaveText("Copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EXPLAIN);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- ${EXPLAIN}`);
     await page.getByTestId("bmo-close").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
   });
@@ -223,7 +234,7 @@ test.describe("with the fake backend", () => {
     await page.getByTestId("explain-element").click();
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     await page.getByTestId("bmo-use-description").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
     await waitUntil(async () => (await call(server, "GET", "/state")).elements.find((e: any) => e.id === "mobile-app").description === EXPLAIN);
@@ -235,7 +246,7 @@ test.describe("with the fake backend", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-challenge").click();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(CHALLENGE);
+    await expect(page.getByTestId("bmo-statement").first()).toContainText(CHALLENGE);
     await page.getByTestId("bmo-add-question").click();
     await expect(page.getByTestId("toast-success")).toContainText("Added as a question");
     const t = await waitUntil(async () => (await call(server, "GET", "/comments")).threads[0]);
@@ -269,7 +280,7 @@ test.describe("with the fake backend", () => {
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
     await expect(page.getByTestId("bmo-sheet")).toBeVisible();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(SUMMARY);
+    await expect(page.getByTestId("bmo-statement")).toContainText(SUMMARY);
     expect(server.bmo!.calls[0]!.user).toContain("Ledger");
     await page.getByTestId("bmo-close").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
@@ -356,9 +367,10 @@ test.describe("with the fake backend", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("bmo-chat-preview")).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("bmo-chat-answer")).toContainText("lets customers bank online");
-    await expect(page.getByTestId("bmo-chat-answer").locator("strong")).toHaveText("Internet Banking System");
-    await expect(page.getByTestId("bmo-chat-answer").locator("li")).toHaveText("It has a web and a mobile front end.");
+    const answer = page.getByTestId("bmo-cited-answer");
+    await expect(answer).toContainText("lets customers bank online");
+    await expect(answer.locator("strong")).toHaveText("Internet Banking System");
+    await expect(answer.getByTestId("bmo-statement").nth(1)).toContainText("It has a web and a mobile front end.");
     await expect(input).toHaveValue("");
     expect(server.bmo!.calls).toHaveLength(1);
     expect(server.bmo!.calls[0]!.task).toBe("ask");
@@ -410,7 +422,7 @@ test.describe("roles with the fake backend", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-explain").click();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     await expect(page.getByTestId("bmo-use-description")).toHaveCount(0); // a viewer cannot change anything
     await page.getByTestId("bmo-close").click();
 

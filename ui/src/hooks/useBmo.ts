@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import type { BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
+import type { BmoCitedAnswer, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
 
 /** What a BMO task is asked to work on: only these selectors are sent; the server builds the prompt and picks the model. */
 export interface BmoRequest {
@@ -26,6 +26,10 @@ export interface BmoChatMessage {
   id: number;
   role: "you" | "bmo" | "note";
   text: string;
+  /** BMO's answer after the citation check; older messages have only `text`. */
+  answer?: BmoCitedAnswer;
+  /** The model that wrote the answer. */
+  model?: string | null;
   /** Your message: the objects it referred to. */
   refs?: { id: string; name: string }[];
   /** BMO's answer: the model and the tokens used. */

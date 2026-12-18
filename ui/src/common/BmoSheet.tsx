@@ -8,6 +8,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
 import { NEEDS_LLM, type BmoPreview, type BmoRunResult, type BmoStatus } from "../types";
+import { BmoAnswer } from "./BmoAnswer";
 import { CopyButton } from "./CopyButton";
 
 export const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
@@ -26,9 +27,13 @@ interface Props {
   onOpenDecisions?(): void;
   /** A run succeeded (the caller reloads what the result changed). */
   onDone?(result: BmoRunResult): void;
+  /** A chip of a cited answer: show an object, open a file at the cited lines, open a decision. The sheet closes first. */
+  onReveal?(id: string): void;
+  onOpenFile?(path: string, lines?: { from: number; to: number }): void;
+  onOpenDecision?(id: string): void;
 }
 
-export function BmoSheet({ title, request, onClose, handoffNote, textActions, onOpenDraft, onOpenDecisions, onDone }: Props) {
+export function BmoSheet({ title, request, onClose, handoffNote, textActions, onOpenDraft, onOpenDecisions, onDone, onReveal, onOpenFile, onOpenDecision }: Props) {
   const { status, error: statusError } = useBmoStatus();
   const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
   const { phase, send, cancel, previewAgain } = useBmoRun(request, !!status && !blocked);
@@ -59,7 +64,18 @@ export function BmoSheet({ title, request, onClose, handoffNote, textActions, on
           <span className="spinner" aria-hidden="true" /> BMO is working. You can cancel; nothing is changed until the answer is checked.
         </p>
       )}
-      {phase.name === "done" && <ResultView result={phase.result} onClose={onClose} textActions={textActions} onOpenDraft={onOpenDraft} onOpenDecisions={onOpenDecisions} />}
+      {phase.name === "done" && (
+        <ResultView
+          result={phase.result}
+          onClose={onClose}
+          textActions={textActions}
+          onOpenDraft={onOpenDraft}
+          onOpenDecisions={onOpenDecisions}
+          onReveal={onReveal && ((id) => (onClose(), onReveal(id)))}
+          onOpenFile={onOpenFile && ((path, lines) => (onClose(), onOpenFile(path, lines)))}
+          onOpenDecision={onOpenDecision && ((id) => (onClose(), onOpenDecision(id)))}
+        />
+      )}
       {phase.name === "failed" && (
         <div data-testid="bmo-failed">
           <p className="error-text" role="alert" data-testid="bmo-failed-detail">
@@ -159,6 +175,7 @@ function PreviewView({ status, preview, cancelled }: { status: BmoStatus; previe
       )}
       <h4>Where it goes</h4>
       <p data-testid="bmo-destination">{where}</p>
+      <PreviewMeta preview={preview} />
       {status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
           dp sends the prompt and the listed file excerpts to {d.host} with your key.
@@ -223,8 +240,14 @@ function ResultView({
   textActions,
   onOpenDraft,
   onOpenDecisions,
+  onReveal,
+  onOpenFile,
+  onOpenDecision,
 }: {
   result: BmoRunResult;
+  onReveal?(id: string): void;
+  onOpenFile?(path: string, lines?: { from: number; to: number }): void;
+  onOpenDecision?(id: string): void;
   onClose(): void;
   textActions?(text: string, close: () => void): ReactNode;
   onOpenDraft?(draftId: string): void;
@@ -239,9 +262,7 @@ function ResultView({
     <div data-testid="bmo-result">
       {result.output === "text" && (
         <>
-          <pre className="bmo-text" data-testid="bmo-text">
-            {result.text}
-          </pre>
+          <BmoAnswer answer={result.answer} model={result.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} />
           <div className="row wrap">
             <CopyButton text={result.text} testId="bmo-copy" />
             {textActions?.(result.text, onClose)}
@@ -293,6 +314,37 @@ function ResultView({
           {[result.model, usage].filter(Boolean).join(" · ")}
           {result.estCost && ` · about ${result.estCost.total.toFixed(4)}`}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** What built the prompt: the template, the diagram and lens it was built from, and what the context pack left out. Small, and shared with the chat. */
+export function PreviewMeta({ preview }: { preview: BmoPreview }) {
+  const { diagram, lens } = preview.scope;
+  const left = preview.pack.leftOut;
+  return (
+    <div className="small muted bmo-preview-meta" data-testid="bmo-preview-meta">
+      <p data-testid="bmo-template">
+        Template <code>{preview.template}</code>
+        {(diagram || lens) && (
+          <span data-testid="bmo-scope">
+            {" · "}
+            {[diagram && `diagram “${diagram.title}”`, lens && `lens ${lens.name}`].filter(Boolean).join(", ")}
+          </span>
+        )}
+      </p>
+      {left.length > 0 && (
+        <details data-testid="bmo-left-out">
+          <summary>Left out: {left.length}</summary>
+          <ul>
+            {left.map((l, i) => (
+              <li key={i}>
+                {l.what} — {l.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

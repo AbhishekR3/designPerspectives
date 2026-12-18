@@ -238,6 +238,9 @@ export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.p
 /** One decision record as an item: its number, title, status and the text a person wrote. */
 export function decisionItem(d: Decision): PackItem {
   const out = [`### Decision ${d.id}: ${oneLineOf(d.title, 300)}`, `Status: ${d.status} (${d.kind})`];
+  // Who wrote it (COD-11: text written by people carries its author); the record names deciders, not roles.
+  if (d.deciders.length) out.push(`Decided by: ${d.deciders.map((x) => oneLineOf(x, 100)).join(", ")}`);
+  if (d.date) out.push(`Date: ${d.date}`);
   if (d.affects.length) out.push(`About: ${d.affects.join(", ")}`);
   if (d.context.trim()) out.push(`Context: ${oneLineOf(d.context, 1500)}`);
   if (d.decision.trim()) out.push(`Decision: ${oneLineOf(d.decision, 1500)}`);

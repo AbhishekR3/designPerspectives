@@ -11,7 +11,7 @@
  *   React elements (never as HTML).
  */
 
-import type { BmoTurn, ElementSummary, Relationship } from "../../../src/shared/types.js";
+import type { BmoCheckedCite, BmoCitedAnswer, BmoTurn, ElementSummary, Relationship } from "../../../src/shared/types.js";
 
 export interface MentionTarget {
   id: string;
@@ -240,4 +240,34 @@ export function inlineParts(text: string): MdInline[] {
   }
   if (i < text.length) out.push({ type: "text", text: text.slice(i) });
   return out;
+}
+
+// ------------------------------------------------------------------ cited answers (Wave 1)
+
+/** "N of M statements cited" (N counts fully cited statements only); the wording of the server's `citedCountText`. */
+export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
+
+/** The label over every answer: who wrote it, how much of it is cited, and that no person checked it. */
+export function labelText(answer: BmoCitedAnswer, who: { provider?: string | null; model?: string | null } = {}): string {
+  const by = who.provider && who.model ? `${who.provider}/${who.model}` : who.model || who.provider || "";
+  return ["BMO", by, citedCountText(answer.counts), "not checked by a person"].filter(Boolean).join(" · ");
+}
+
+/** A cite as a short plain-text mark, the wording of the server's `citeMark`: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`. */
+export function chipLabel(c: BmoCheckedCite): string {
+  const t = c.target;
+  if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
+  if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
+  if (t?.to === "decision") return `[decision ${t.id}]`;
+  return `[${c.kind}: ${c.ref.replace(/\s+/g, " ").trim()}]`;
+}
+
+/** What goes back to BMO as an earlier turn of its own: the shown statements (one per line), then its questions as "BMO asked: …". Held-back claims never go back. */
+export function historyText(answer: BmoCitedAnswer): string {
+  const lines = answer.shown.map((s) => s.text.replace(/\s+/g, " ").trim()).filter(Boolean);
+  for (const u of answer.unknowns) {
+    const q = u.replace(/\s+/g, " ").trim();
+    if (q) lines.push(`BMO asked: ${q}`);
+  }
+  return lines.join("\n");
 }

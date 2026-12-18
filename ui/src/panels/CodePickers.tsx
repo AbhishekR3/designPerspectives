@@ -1,5 +1,5 @@
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { confirmDialog, promptDialog } from "../common/dialogs";
@@ -187,12 +187,15 @@ const PLANNED_TEXT: Record<string, string> = {
 /** Edit one source file. Saves back to the file on disk; in a draft, to the draft's planned edits. */
 export function FileEditor({
   path,
+  lines,
   onClose,
   inDraft = false,
   onChanged,
   readOnlyNote = "Read-only.",
 }: {
   path: string;
+  /** Lines to scroll to and select when the file opens (a cited range). */
+  lines?: { from: number; to: number };
   onClose(): void;
   inDraft?: boolean;
   onChanged?(): void;
@@ -231,6 +234,23 @@ export function FileEditor({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const shownLines = useRef<string | null>(null);
+  useEffect(() => {
+    // Once per file and range: scroll to the cited lines and select them.
+    const el = editor.current;
+    if (!lines || content === null || !el || shownLines.current === `${path}:${lines.from}-${lines.to}`) return;
+    shownLines.current = `${path}:${lines.from}-${lines.to}`;
+    const rows = content.split("\n");
+    const from = Math.max(1, Math.min(lines.from, rows.length));
+    const to = Math.max(from, Math.min(lines.to, rows.length));
+    const start = rows.slice(0, from - 1).reduce((n, r) => n + r.length + 1, 0);
+    const end = rows.slice(0, to).reduce((n, r) => n + r.length + 1, 0) - 1;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(start, Math.max(start, end));
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
+    el.scrollTop = Math.max(0, (from - 3) * lh);
+  }, [content, lines, path]);
   const dirty = content !== null && content !== orig;
   const frozen = readOnly || planned === "deleted";
   const canSave = dirty && !readOnly && planned !== "deleted";
@@ -302,6 +322,7 @@ export function FileEditor({
       )}
       {content !== null && (
         <textarea
+          ref={editor}
           className="code-editor"
           value={content}
           readOnly={frozen}
