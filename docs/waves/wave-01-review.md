@@ -5,7 +5,7 @@
 | **Wave**              | 1, Grounded BMO answers                                                               |
 | **Release**           | 0.8.0 (with Waves 30, 2, 25)                                                          |
 | **Branch**            | `feat/w01-grounded-bmo`, from `main` at `8e54c7e`                                     |
-| **Merge**             | not merged yet                                                                        |
+| **Merge**             | PR #21, merge commit `4791af1`, 2026-12-18                                            |
 | **Size**              | planned M–L; built L (52 files, about 5,500 lines added, most of them tests)          |
 | **Real-run gate**     | passed, 2026-12-18, through the handoff route (see "The real-run gate")               |
 
