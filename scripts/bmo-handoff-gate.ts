@@ -1,0 +1,118 @@
+/**
+ * The real-run gate of Wave 1 through the handoff route (not shipped: scripts/ is not in the package). It builds a
+ * BMO text task exactly as the server does, writes the handoff folder, and after a person's own chat app or coding
+ * agent has written `result.json`, checks the answer on the real path: `runBmo` with the handoff backend, so the
+ * task's `validate` and the citation check (`citations.ts`) run as they do for a direct answer.
+ *
+ *   npx tsx scripts/bmo-handoff-gate.ts write <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT]
+ *   npx tsx scripts/bmo-handoff-gate.ts check <projectDir> <task> <the same selectors>
+ *
+ * For ask, --question is the question and --element / --relationship become its "refs".
+ *
+ * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
+ * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
+ * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
+ * BMO's questions back. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * to `<projectDir>/.dp/bmo/runs/` like any run.
+ */
+
+import path from "node:path";
+import { BmoError } from "../src/assistant/backend.js";
+import { citeMark, citedCountText } from "../src/assistant/citations.js";
+import { HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
+import { handoffBackend, handoffDir, writeHandoff } from "../src/assistant/handoffBackend.js";
+import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
+import { readSettings } from "../src/assistant/settings.js";
+import { preview } from "../src/assistant/tasks.js";
+import { DiskCode } from "../src/core/codeFiles.js";
+import { Drafts } from "../src/core/drafts.js";
+import { ModelError } from "../src/core/modelEdits.js";
+import { NotFound, Project } from "../src/core/project.js";
+import type { BmoCheckedCite, BmoStatement } from "../src/shared/types.js";
+
+const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT]";
+
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+function parseArgs(argv: string[]): { mode: "write" | "check"; dir: string; body: Record<string, unknown> } {
+  const [mode, dir, task, ...rest] = argv;
+  if ((mode !== "write" && mode !== "check") || !dir || !task) fail(USAGE);
+  const body: Record<string, unknown> = { task };
+  const flags: Record<string, string> = { "--element": "element", "--relationship": "relationship", "--diagram": "diagram", "--lens": "lens", "--question": "text" };
+  for (let i = 0; i < rest.length; i += 2) {
+    const key = flags[rest[i]!];
+    const value = rest[i + 1];
+    if (!key || value === undefined) fail(USAGE);
+    // ask refers to objects through "refs" (it refuses "element" and "relationship").
+    if (task === "ask" && (key === "element" || key === "relationship")) body.refs = [...((body.refs as string[] | undefined) ?? []), value];
+    else body[key] = value;
+  }
+  // As `dp bmo run`: explain reads the model through a lens, the Architect lens unless one is named.
+  if (task === "explain" && body.lens === undefined) body.lens = "architect";
+  return { mode, dir: path.resolve(dir), body };
+}
+
+const where = (c: BmoCheckedCite): string => (c.ok ? citeMark(c) : `${citeMark(c)} (${c.problem ?? "does not hold"})`);
+
+function printStatement(s: BmoStatement): void {
+  console.log(`- [${s.status}] ${s.text}`);
+  for (const c of s.cites) console.log(`    ${c.ok ? "ok " : "bad"} ${where(c)}`);
+  if (s.refersTo.length) console.log(`    refers to: ${s.refersTo.join(", ")}`);
+}
+
+async function main(): Promise<void> {
+  const { mode, dir, body } = parseArgs(process.argv.slice(2));
+  const project = new Project(dir, null);
+  const drafts = new Drafts(project);
+  const disk = new DiskCode(project.codeRoot);
+  // The model on disk, as the routes build it for X-DP-Model: main (src/server/routes/bmo.ts, `env`).
+  const env: BmoEnv = { project, drafts, disk, view: { src: project, ref: "main", code: disk } };
+  const settings = readSettings(project.root);
+  const selectors = parseSelectors(body);
+  const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, variant: "handoff" });
+  const template = templateRef(plan.template);
+  if (plan.task.output !== "text") fail(`The gate is for text tasks; ${plan.task.id} answers with ${plan.task.output}.`);
+
+  if (mode === "write") {
+    const built = preview(plan.task, plan.inputs, plan.context);
+    writeHandoff(project.root, plan.task, built, { template });
+    console.log(`Wrote ${handoffDir(project.root)} (${HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
+    console.log(`Give ${HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);
+    return;
+  }
+
+  const backend = handoffBackend(project.root);
+  const dest = destinationOf(settings, backend);
+  const pv = previewOf(plan, settings, dest);
+  const result = await runBmo({ env, settings, backend, dest, dpDir: path.join(project.root, ".dp"), who: null }, plan, pv.hash);
+  if (result.output !== "text") fail(`Unexpected answer kind: ${result.output}.`);
+  const a = result.answer;
+  console.log(`BMO · handoff · ${citedCountText(a.counts)} · not checked by a person`);
+  console.log(`template ${a.template}; ${a.counts.partly} partly cited, ${a.counts.general} general, ${a.counts.heldBack} held back`);
+  console.log("");
+  for (const s of a.shown) printStatement(s);
+  if (a.heldBack.length) {
+    console.log("");
+    console.log(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation:`);
+    for (const s of a.heldBack) printStatement(s);
+  }
+  if (a.unknowns.length) {
+    console.log("");
+    console.log("BMO asks:");
+    for (const u of a.unknowns) console.log(`- ${u}`);
+  }
+}
+
+main().catch((e: unknown) => {
+  if (e instanceof BmoInvalid) {
+    console.error(e.message);
+    for (const x of e.errors) console.error(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`);
+    console.error(`\nTo ask again, give BMO this:\n${e.pasteBack}`);
+    process.exit(1);
+  }
+  if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) fail(e.message);
+  throw e;
+});

@@ -1768,6 +1768,8 @@ export type BmoTaskOutput = "import-file" | "text" | "decision";
 export interface HandoffManifest {
   task: BmoTaskId;
   promptVersion: string;
+  /** The template, `id@version` (handoffs written before Wave 1 have none). */
+  template?: string;
   output: BmoTaskOutput;
   /** sha1 over the system and user text. */
   hash: string;
@@ -1926,6 +1928,12 @@ export interface BmoPreview {
   task: BmoTaskId;
   output: BmoTaskOutput;
   promptVersion: string;
+  /** The template that built the prompt, `id@version` (code only, never generated). */
+  template: string;
+  /** The context pack: blocks, budgets and what was left out. */
+  pack: BmoPackInfo;
+  /** The diagram and lens the prompt was built from, when one was used. */
+  scope: { diagram: { key: string; title: string } | null; lens: { id: string; name: string } | null };
   hash: string;
   estTokens: number;
   /** The most input tokens a run takes (a prompt over it is refused as too large), or null. */
@@ -1982,9 +1990,69 @@ export interface BmoRunInfo {
   estCost: BmoCost | null;
 }
 
-/** `POST /api/bmo/run`: text goes to the caller only (not stored); an import file becomes a draft; a decision is written into the selected draft as proposed. */
+// ------------------------------------------------------------------ cited answers (Wave 1)
+
+/** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact. */
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact";
+
+/** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
+export interface BmoCite {
+  kind: BmoCiteKind;
+  ref: string;
+  lines?: string;
+  quote?: string;
+}
+
+/** Where a valid cite leads, resolved by the server from the material sent. Never a URL: a chip only moves inside dp. */
+export type BmoCiteTarget = { to: "object"; id: string; name: string; kind: string } | { to: "file"; path: string; from: number; to_: number } | { to: "decision"; id: string; title: string };
+
+/** A cite after dp checked it against the material sent. */
+export interface BmoCheckedCite extends BmoCite {
+  ok: boolean;
+  /** Why the cite does not hold, in words (set when `ok` is false). */
+  problem?: string;
+  target?: BmoCiteTarget;
+}
+
+/**
+ * cited: every cite holds. partly-cited: some hold, some do not. general: no cite and the statement names nothing in the material.
+ * no-citation: names something in the material but has no cite. bad-cite: has cites, none holds. The last two are held back.
+ */
+export type BmoStatementStatus = "cited" | "partly-cited" | "general" | "no-citation" | "bad-cite";
+
+export interface BmoStatement {
+  /** Position in BMO's answer, from 0. */
+  index: number;
+  text: string;
+  status: BmoStatementStatus;
+  cites: BmoCheckedCite[];
+  /** What the statement names from the material (names, ids, paths, decision numbers, numbers, counts), as matched. */
+  refersTo: string[];
+}
+
+/** A text answer after the citation check: what is shown, what is held back, BMO's questions back. Labelled in the UI; never stored. */
+export interface BmoCitedAnswer {
+  /** The template that built the prompt, `id@version`. */
+  template: string;
+  shown: BmoStatement[];
+  heldBack: BmoStatement[];
+  /** Questions BMO asks back. */
+  unknowns: string[];
+  counts: { total: number; cited: number; partly: number; general: number; heldBack: number };
+}
+
+/** What the context pack of a prompt holds: per block its items, tokens and budget; what was left out and why (never what a person may not see). */
+export interface BmoPackInfo {
+  /** sha1 over the pack's blocks. */
+  hash: string;
+  blocks: { name: string; items: number; tokens: number; budget: number | null }[];
+  leftOut: { what: string; reason: string }[];
+}
+
+/** `POST /api/bmo/run`: text goes to the caller only (not stored); an import file becomes a draft; a decision is written into the selected draft as proposed.
+ *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
-  ({ output: "text"; text: string } | ({ output: "import-file" } & ImportDraftResult) | { output: "decision"; decision: { id: string; file: string; title: string } });
+  ({ output: "text"; text: string; answer: BmoCitedAnswer } | ({ output: "import-file" } & ImportDraftResult) | { output: "decision"; decision: { id: string; file: string; title: string } });
 
 /** The 422 answer when the answer cannot be used: nothing was repaired; `pasteBack` is the text to send back to BMO. */
 export interface BmoRunFailure {

@@ -6,14 +6,16 @@
  *
  * Files written (atomically, with no dates or other varying content, so the same prompt gives the same files):
  * - `prompt.md`: the instructions (system text) and the material (user text) in one file;
- * - `handoff.json`: which task and prompt the folder is for, and the prompt's hash;
- * - `schema.json`: the JSON Schema of the result (import files and decisions);
+ * - `handoff.json`: which task, template (`id@version`) and prompt the folder is for, and the prompt's hash;
+ * - `schema.json`: the JSON Schema of the result (import files, decisions, and the cited statements of a text answer);
  * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
  * `readHandoffResult` reads `result.json` (a plain file of at most `MAX_ANSWER_BYTES`), and `handoffBackend`
- * presents it as a `Backend`, refusing a result written for another prompt.
+ * presents it as a `Backend`, refusing a result written for another prompt. A text answer read this way is
+ * checked like a direct one: the task's `validate`, then the citation check (`citations.ts`) against the pack the
+ * prompt was built from.
  */
 
 import fs from "node:fs";
@@ -41,17 +43,23 @@ function resultSection(output: TaskOutput): string {
     ].join("\n");
   if (output === "decision")
     return 'Write one JSON object to `result.json`: `{"title": ..., "context": ..., "decision": ..., "alternatives": [{"name": ..., "whyNot": ...}], "affects": [IDs]}`, following `schema.json` in this folder. dp adds it to the draft as a proposed decision when a person accepts it.';
-  return 'Write `{"text": "<your answer>"}` to `result.json`. dp shows the text; it is not stored.';
+  return 'Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind","ref","lines","quote"}]}], "unknowns": [...]}. Cite only the material in this file; dp checks every cite and holds back statements about the model, code, docs or decisions without a valid one.';
+}
+
+export interface HandoffOptions {
+  /** The template that built the prompt, `id@version`: shown in the heading of `prompt.md` and kept in `handoff.json`. */
+  template?: string;
 }
 
 /** The text of `prompt.md`: a short note for the person and the agent, the result format, the instructions, the material. */
-export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt): string {
+export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): string {
+  const t = opts.template;
   return [
-    `# BMO: ${task.title}`,
+    `# BMO: ${task.title}${t ? ` (\`${t}\`)` : ""}`,
     "",
     `Read this file and follow it; write the result to \`result.json\` in this folder (\`${HANDOFF_FOLDER}/\`).`,
     "",
-    `This file was written by designPerspectives (dp) for the task \`${task.id}\`, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${HANDOFF_FOLDER}/\`) can hold excerpts of your code, so it is not committed to git: dp lists it in \`architecture/import/.gitignore\`.`,
+    `This file was written by designPerspectives (dp) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${HANDOFF_FOLDER}/\`) can hold excerpts of your code, so it is not committed to git: dp lists it in \`architecture/import/.gitignore\`.`,
     "",
     "## The result",
     "",
@@ -72,10 +80,10 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt): string {
  * Write the handoff folder for a prompt built with `variant: "handoff"`. Returns the manifest. Files from an
  * earlier handoff that are not part of this one (and any `result.json`) are removed.
  */
-export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt): HandoffManifest {
+export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): HandoffManifest {
   const dir = handoffDir(projectDir);
   const files = new Map<string, string>();
-  files.set("prompt.md", handoffPrompt(task, built));
+  files.set("prompt.md", handoffPrompt(task, built, opts));
   const schema = answerSchema(task.output);
   if (schema) files.set("schema.json", stableJson(schema));
   for (const [name, text] of Object.entries(built.handoffFiles ?? {})) {
@@ -87,6 +95,7 @@ export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltP
   const manifest: HandoffManifest = {
     task: task.id,
     promptVersion: task.promptVersion,
+    ...(opts.template ? { template: opts.template } : {}),
     output: task.output,
     hash: promptHash(built.system, built.user),
     files: [...files.keys(), MANIFEST_FILE].sort(),
@@ -105,7 +114,15 @@ export function readManifest(projectDir: string): HandoffManifest | null {
     const v: unknown = JSON.parse(fs.readFileSync(path.join(handoffDir(projectDir), MANIFEST_FILE), "utf-8"));
     if (!isObj(v) || typeof v.task !== "string" || !(TASK_IDS as string[]).includes(v.task) || typeof v.hash !== "string" || typeof v.promptVersion !== "string") return null;
     if (v.output !== "import-file" && v.output !== "text" && v.output !== "decision") return null;
-    return { task: v.task as TaskId, promptVersion: v.promptVersion, output: v.output, hash: v.hash, files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [] };
+    // `template` is optional: a handoff written before Wave 1 has none and is still read.
+    return {
+      task: v.task as TaskId,
+      promptVersion: v.promptVersion,
+      ...(typeof v.template === "string" ? { template: v.template } : {}),
+      output: v.output,
+      hash: v.hash,
+      files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [],
+    };
   } catch {
     return null;
   }

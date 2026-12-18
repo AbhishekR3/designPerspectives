@@ -1,0 +1,391 @@
+/**
+ * The citation check of BMO's text answers (Wave 1, ★Q1.1). A text answer is a list of statements, each with
+ * cites; dp checks every cite against the context pack that was actually sent (after redaction), never against
+ * the repository or the model as a whole, and holds back a statement that names something in the material
+ * without a valid cite. No LLM is involved: names, ids, paths, decision numbers, numbers and counts are matched
+ * by fixed rules (approximate: a paraphrase is missed; see docs/determinism.md).
+ *
+ * The pack builder (`contextPack.ts`) fills a `CiteIndex` from the same redacted text it places in the blocks.
+ */
+
+import { findIn } from "../import/review.js";
+import type { BmoCheckedCite, BmoCite, BmoCitedAnswer, BmoCiteTarget, BmoStatement, BmoStatementStatus } from "../shared/types.js";
+
+/** One excerpt of a file or a section of a Markdown doc, as sent: `lines[0]` is line `first` of the file. */
+export interface CiteFile {
+  path: string;
+  first: number;
+  /** The line texts as sent (after redaction, without the `N: ` prefix). */
+  lines: string[];
+  /** Set for a Markdown doc section: its heading. */
+  doc?: { heading: string };
+}
+
+/** A name, id, path or decision number from the material that a statement may refer to. */
+export interface Matchable {
+  /** The text matched in a statement. */
+  text: string;
+  /** What it stands for, shown in `refersTo` (e.g. `model:api`, `file:src/x.ts`, `decision:0003`). */
+  ref: string;
+  /** Match case-sensitively (short or all-caps names, ids). */
+  exactCase: boolean;
+}
+
+/** Everything a cite may point at, built by the pack builder from what was placed in the blocks. */
+export interface CiteIndex {
+  /** Object (element or relationship) ids that appear in a sent model block, with what the chip shows and the text sent about it. */
+  objects: Map<string, { name: string; kind: string; text: string }>;
+  /** Object id → its notes as sent (notes have no ids of their own until Wave 2). */
+  notes: Map<string, string>;
+  /** Code excerpts and doc sections sent (a path may have several). */
+  files: CiteFile[];
+  /** Decision id ("0003") → its title and the text sent. */
+  decisions: Map<string, { title: string; text: string }>;
+  /** Scan fact id → the fact line sent. */
+  facts: Map<string, string>;
+  /** Names, ids, paths and decision numbers a statement may refer to. */
+  names: Matchable[];
+  /** Numbers that appear in sent field values and excerpt content (not line prefixes, headers or ids). */
+  numbers: Set<string>;
+}
+
+/** The answer as BMO wrote it (after the schema check). */
+export interface CitedAnswerInput {
+  statements: { text: string; cites: BmoCite[] }[];
+  unknowns: string[];
+}
+
+export interface VerifyOptions {
+  /** The template, `id@version`. */
+  template: string;
+  /** Whether an id exists in the model version the prompt was built from (for a clearer "not in this version" message). */
+  inVersion?: (id: string) => boolean;
+}
+
+export type { BmoCitedAnswer };
+
+// ------------------------------------------------------------------ one cite
+
+const NOT_SENT = "not in the material sent";
+const NOT_IN_VERSION = "not in this version of the model";
+const QUOTE_MISSING = "the quote is not in the cited material";
+
+/** Whitespace normalised (runs of spaces, tabs and line breaks become one space) and trimmed. */
+const squashSpace = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** The cite as written, with only the fields of the contract (nothing else BMO may have added is carried on). */
+function copyOf(c: BmoCite): BmoCite {
+  const out: BmoCite = { kind: c.kind, ref: c.ref };
+  if (c.lines !== undefined) out.lines = c.lines;
+  if (c.quote !== undefined) out.quote = c.quote;
+  return out;
+}
+const bad = (c: BmoCite, problem: string): BmoCheckedCite => ({ ...copyOf(c), ok: false, problem });
+const good = (c: BmoCite, target?: BmoCiteTarget): BmoCheckedCite => ({ ...copyOf(c), ok: true, ...(target ? { target } : {}) });
+
+/** The quote to look for, or undefined when there is none (an empty or blank quote counts as none). */
+const quoteOf = (c: BmoCite): string | undefined => (typeof c.quote === "string" && c.quote.trim() ? c.quote : undefined);
+
+/** Whether `quote` is in `text` (spaces and letter case ignored, may span lines). */
+const inText = (text: string, quote: string): boolean => findIn(text.split("\n"), 1, quote) !== null;
+
+/** The decision id ("0003") a ref names: "3", "0003", "ADR-3", "decision 3", "0003-use-a-queue.md"; null for anything else. */
+export function decisionId(ref: string): string | null {
+  const m = /^(?:adr|decision)?[\s#-]*0*(\d{1,6})(?:-[\p{L}\p{N}_.-]*)?$/iu.exec(squashSpace(ref));
+  return m ? m[1]!.padStart(4, "0") : null;
+}
+
+/** "a" or "a-b" (spaces and an en dash allowed) as [a, b] with 1 ≤ a ≤ b, or null. */
+function parseLines(s: string): [number, number] | null {
+  const m = /^\s*(\d{1,6})\s*(?:[-–]\s*(\d{1,6}))?\s*$/.exec(s);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = m[2] === undefined ? a : Number(m[2]);
+  return a >= 1 && b >= a ? [a, b] : null;
+}
+
+/**
+ * A file or doc ref as BMO may write it: `src/x.ts`, `./src/x.ts`, `src/x.ts:10-20`, `docs/a.md § Heading`, or the
+ * block title itself (`### docs/a.md § Heading (lines 3-9)`). Only the path, the heading and the lines are taken.
+ */
+function parseFileRef(ref: string): { path: string; heading?: string; lines?: string } {
+  let r = squashSpace(ref).replace(/^#{1,6}\s+/, "");
+  let lines: string | undefined;
+  const lm = /\s*\(lines? (\d{1,6}(?:\s*[-–]\s*\d{1,6})?)\)$/i.exec(r);
+  if (lm) {
+    lines = lm[1];
+    r = r.slice(0, lm.index);
+  }
+  let heading: string | undefined;
+  const sm = /^(.*?)\s*§\s*(.*)$/.exec(r);
+  if (sm) {
+    r = sm[1]!;
+    heading = sm[2]!.trim() || undefined;
+  }
+  if (lines === undefined) {
+    const cm = /^(.*\S):(\d{1,6}(?:-\d{1,6})?)$/.exec(r);
+    if (cm) {
+      r = cm[1]!;
+      lines = cm[2];
+    }
+  }
+  return { path: r.replace(/^(\.\/)+/, ""), ...(heading ? { heading } : {}), ...(lines !== undefined ? { lines } : {}) };
+}
+
+const lastLine = (f: CiteFile): number => f.first + Math.max(f.lines.length, 1) - 1;
+const fileTarget = (path: string, from: number, to: number): BmoCiteTarget => ({ to: "file", path, from, to_: to });
+
+function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
+  const ref = parseFileRef(c.ref);
+  let excerpts = idx.files.filter((f) => f.path === ref.path);
+  // A path that was not sent (a hidden path never is) fails here, whatever the lines or quote say.
+  if (excerpts.length === 0) return bad(c, NOT_SENT);
+  if (c.kind === "doc" && excerpts.some((f) => f.doc)) excerpts = excerpts.filter((f) => f.doc);
+  if (ref.heading) {
+    const h = squashSpace(ref.heading).toLowerCase();
+    excerpts = excerpts.filter((f) => f.doc && squashSpace(f.doc.heading).toLowerCase() === h);
+    if (excerpts.length === 0) return bad(c, `the section "${ref.heading}" was not sent`);
+  }
+  const linesText = c.lines ?? ref.lines;
+  let range: [number, number] | null = null;
+  if (linesText !== undefined) {
+    range = parseLines(linesText);
+    if (!range) return bad(c, `"${linesText}" is not a line or a range of lines`);
+  }
+  const within = range ? excerpts.filter((f) => f.lines.length > 0 && f.first <= range[0] && range[1] <= lastLine(f)) : excerpts;
+  if (within.length === 0) return bad(c, range![0] === range![1] ? `line ${range![0]} was not sent` : `lines ${range![0]}-${range![1]} were not sent`);
+  const quote = quoteOf(c);
+  if (quote === undefined) {
+    const f = within[0]!;
+    return good(c, range ? fileTarget(f.path, range[0], range[1]) : fileTarget(f.path, f.first, lastLine(f)));
+  }
+  for (const f of within) {
+    const [a, b] = range ?? [f.first, lastLine(f)];
+    const at = findIn(f.lines.slice(a - f.first, b - f.first + 1), a, quote);
+    if (at !== null) return good(c, range ? fileTarget(f.path, a, b) : fileTarget(f.path, at, at));
+  }
+  return bad(c, QUOTE_MISSING);
+}
+
+function objectTarget(idx: CiteIndex, id: string): BmoCiteTarget {
+  const o = idx.objects.get(id);
+  return { to: "object", id, name: o?.name ?? id, kind: o?.kind ?? "object" };
+}
+
+/**
+ * Check one cite against the material that was sent. A cite holds only when what it points at was in a block
+ * of this prompt and its quote (if any) is inside that item: a quote is never looked for anywhere else, so text
+ * that only looks like a cite (in a code comment, a doc or a description) counts for nothing. The target comes
+ * from the index, never from the cite, and is never a URL.
+ */
+export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoCheckedCite {
+  const quote = quoteOf(c);
+  const ref = typeof c.ref === "string" ? c.ref : "";
+  switch (c.kind) {
+    case "model": {
+      const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
+      const o = idx.objects.get(id);
+      if (!o) return bad(c, opts.inVersion && !opts.inVersion(id) ? NOT_IN_VERSION : NOT_SENT);
+      if (quote !== undefined && !inText(o.text, quote)) return bad(c, QUOTE_MISSING);
+      return good(c, objectTarget(idx, id));
+    }
+    case "note": {
+      const id = squashSpace(ref).replace(/^(?:note|model):\s*/i, "");
+      const text = idx.notes.get(id);
+      if (text === undefined) return bad(c, opts.inVersion && !opts.inVersion(id) ? NOT_IN_VERSION : NOT_SENT);
+      if (quote !== undefined && !inText(text, quote)) return bad(c, QUOTE_MISSING);
+      return good(c, objectTarget(idx, id));
+    }
+    case "decision": {
+      const id = decisionId(ref);
+      const d = id === null ? undefined : idx.decisions.get(id);
+      if (!d || id === null) return bad(c, NOT_SENT);
+      if (quote !== undefined && !inText(d.text, quote)) return bad(c, QUOTE_MISSING);
+      return good(c, { to: "decision", id, title: d.title });
+    }
+    case "fact": {
+      const id = squashSpace(ref);
+      const line = idx.facts.get(id);
+      if (line === undefined) return bad(c, NOT_SENT);
+      if (quote !== undefined && !inText(line, quote)) return bad(c, QUOTE_MISSING);
+      return good(c); // a scan fact has no place of its own to open
+    }
+    case "file":
+    case "doc":
+      return checkFile(c, idx);
+    default:
+      return bad(c, "not a kind of cite dp knows");
+  }
+}
+
+// ------------------------------------------------------------------ what a statement refers to
+
+const BEFORE = "(?<![\\p{L}\\p{N}_])";
+const AFTER = "(?![\\p{L}\\p{N}_])";
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+interface Pattern {
+  re: RegExp;
+  ref: string;
+}
+
+/** Short names (4 characters or fewer) and all-caps names match with their exact case; others in any case. */
+function exactCase(text: string, given: boolean): boolean {
+  return given || [...text].length <= 4 || (/\p{L}/u.test(text) && text === text.toUpperCase());
+}
+
+const patternCache = new WeakMap<CiteIndex, Pattern[]>();
+const numberCache = new WeakMap<CiteIndex, Set<string>>();
+
+/** The fixed patterns of an index: its names, ids and paths, plus the object names and ids, sent paths, unique basenames and long decision titles. */
+function patternsOf(idx: CiteIndex): Pattern[] {
+  const cached = patternCache.get(idx);
+  if (cached) return cached;
+  const out: Pattern[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string, ref: string, exact: boolean) => {
+    const text = squashSpace(raw);
+    if ([...text].length < 2) return; // names under 2 characters are ignored
+    const cs = exactCase(text, exact);
+    const key = `${cs ? "c" : "i"}\u0000${cs ? text : text.toLowerCase()}\u0000${ref}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ re: new RegExp(`${BEFORE}${escapeRe(text).replace(/ /g, "\\s+")}${AFTER}`, cs ? "u" : "iu"), ref });
+  };
+  for (const m of idx.names) add(m.text, m.ref, m.exactCase);
+  for (const [id, o] of [...idx.objects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (id.length >= 3) add(id, `model:${id}`, true);
+    add(o.name, `model:${id}`, false);
+  }
+  const paths = [...new Set(idx.files.map((f) => f.path))].sort();
+  const baseCount = new Map<string, number>();
+  const baseOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  for (const p of paths) baseCount.set(baseOf(p), (baseCount.get(baseOf(p)) ?? 0) + 1);
+  for (const p of paths) {
+    add(p, `file:${p}`, true);
+    const base = baseOf(p);
+    // A basename counts only when no other sent file has it and it has a dot (so "index" or "Makefile" alone do not).
+    if (base !== p && base.includes(".") && baseCount.get(base) === 1) add(base, `file:${p}`, true);
+  }
+  for (const [id, d] of [...idx.decisions].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (squashSpace(d.title).split(" ").length >= 3) add(d.title, `decision:${id}`, false);
+  }
+  patternCache.set(idx, out);
+  return out;
+}
+
+const numberKey = (s: string): string => s.replace(/,/g, "");
+
+function numbersOf(idx: CiteIndex): Set<string> {
+  let s = numberCache.get(idx);
+  if (!s) {
+    s = new Set([...idx.numbers].map(numberKey));
+    numberCache.set(idx, s);
+  }
+  return s;
+}
+
+/** Units that let a single digit count as a number ("5 ms", "3GB", "2x"). */
+const UNITS = new Set(
+  (
+    "% percent ms msec s sec secs second seconds min mins minute minutes h hr hrs hour hours d day days week weeks month months year years " +
+    "b kb mb gb tb pb kib mib gib tib k m x rps qps tps req reqs request requests token tokens cpu cpus vcpu vcpus core cores " +
+    "replica replicas instance instances node nodes pod pods user users"
+  ).split(" "),
+);
+const CURRENCY = new Set(["$", "€", "£", "¥"]);
+
+const NUMBER_RE = /(?<![\p{L}\p{N}_./:#-])(\d[\d,]*(?:\.\d+)?)(%|\p{L}{1,8})?(?![\p{L}\p{N}_])/gu;
+const DECISION_RE = /(?<![\p{L}\p{N}_])(?:ADR|decision)[\s#-]*0*(\d{1,6})(?![\p{L}\p{N}_])/giu;
+const COUNT_RE =
+  /(?<![\p{L}\p{N}_])(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(containers?|components?|systems?|people|persons?|relationships?|files?|decisions?|services?)(?![\p{L}\p{N}_])/giu;
+
+/**
+ * What a statement names from the material, by fixed rules (approximate; it leans to finding too much, so a
+ * claim is held back rather than shown unchecked): object and relationship names and ids, sent paths (and a
+ * unique basename with a dot), long decision titles, decision numbers ("ADR-3", "decision 0003") that exist,
+ * numbers that appear in the material (a single digit only with a unit or a currency sign), and counts of things
+ * ("three containers"), which always count. Returns refs such as `model:api`, `file:src/x.ts`, `decision:0003`,
+ * `number:250`, `count:three containers`, in the order they appear.
+ */
+export function refersTo(text: string, idx: CiteIndex): string[] {
+  const t = squashSpace(text);
+  const hits = new Map<string, number>();
+  const hit = (ref: string, pos: number) => {
+    const p = hits.get(ref);
+    if (p === undefined || pos < p) hits.set(ref, pos);
+  };
+  for (const p of patternsOf(idx)) {
+    const m = p.re.exec(t);
+    if (m) hit(p.ref, m.index);
+  }
+  for (const m of t.matchAll(DECISION_RE)) {
+    const id = m[1]!.padStart(4, "0");
+    if (idx.decisions.has(id)) hit(`decision:${id}`, m.index);
+  }
+  const nums = numbersOf(idx);
+  for (const m of t.matchAll(NUMBER_RE)) {
+    const raw = m[1]!.replace(/,+$/, "");
+    const suffix = m[2];
+    if (suffix !== undefined && !UNITS.has(suffix.toLowerCase())) continue; // "2nd", "4xx", "3d"-like words
+    const end = m.index + raw.length;
+    // A list marker ("1." or "2)" at the start) is not a number of the material.
+    if (m.index === 0 && suffix === undefined && (t[end] === "." || t[end] === ")")) continue;
+    const key = numberKey(raw);
+    if (/^\d$/.test(key)) {
+      const unitAfter = /^\s+(\p{L}+|%)/u.exec(t.slice(end));
+      const withUnit = suffix !== undefined || CURRENCY.has(t[m.index - 1] ?? "") || (!!unitAfter && UNITS.has(unitAfter[1]!.toLowerCase()));
+      if (!withUnit) continue;
+    }
+    if (nums.has(key)) hit(`number:${key}`, m.index);
+  }
+  for (const m of t.matchAll(COUNT_RE)) hit(`count:${m[0].replace(/\s+/g, " ").toLowerCase()}`, m.index);
+  return [...hits].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([ref]) => ref);
+}
+
+// ------------------------------------------------------------------ the whole answer
+
+/** The statuses that are held back (listed under "N claims without a valid citation", not shown in the answer). */
+export const HELD_BACK: ReadonlySet<BmoStatementStatus> = new Set<BmoStatementStatus>(["no-citation", "bad-cite"]);
+
+/**
+ * Check every statement of an answer (★Q1.1): cited (every cite holds), partly cited (some hold), general (no
+ * cite and names nothing in the material), no citation (names something, no cite) and bad cite (cites, none
+ * holds). The last two are held back. Whether a cite covers everything a statement names is not checked. A
+ * statement with no text is left out (its index is kept by the others). `unknowns` are BMO's questions back and
+ * are not checked.
+ */
+export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOptions): BmoCitedAnswer {
+  const shown: BmoStatement[] = [];
+  const heldBack: BmoStatement[] = [];
+  a.statements.forEach((s, index) => {
+    const text = typeof s.text === "string" ? s.text.trim() : "";
+    if (!text) return;
+    const cites = (Array.isArray(s.cites) ? s.cites : []).map((c) => checkCite(c, idx, opts));
+    const refs = refersTo(text, idx);
+    const valid = cites.filter((c) => c.ok).length;
+    const status: BmoStatementStatus = cites.length > 0 ? (valid === cites.length ? "cited" : valid > 0 ? "partly-cited" : "bad-cite") : refs.length > 0 ? "no-citation" : "general";
+    (HELD_BACK.has(status) ? heldBack : shown).push({ index, text, status, cites, refersTo: refs });
+  });
+  const unknowns = a.unknowns.map((u) => u.trim()).filter(Boolean);
+  const count = (st: BmoStatementStatus) => shown.filter((s) => s.status === st).length;
+  return {
+    template: opts.template,
+    shown,
+    heldBack,
+    unknowns,
+    counts: { total: shown.length + heldBack.length, cited: count("cited"), partly: count("partly-cited"), general: count("general"), heldBack: heldBack.length },
+  };
+}
+
+/** "N of M statements cited" (N counts fully cited statements only). */
+export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
+
+/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`. */
+export function citeMark(c: BmoCheckedCite): string {
+  const t = c.target;
+  if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
+  if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
+  if (t?.to === "decision") return `[decision ${t.id}]`;
+  return `[${c.kind}: ${squashSpace(c.ref)}]`;
+}

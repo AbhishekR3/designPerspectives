@@ -147,7 +147,7 @@ function factRelates(f: Fact, item: ReviewSubject): boolean {
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 
 /** The first line (1-based, from `first`) of `lines` that holds `needle` (spaces and letter case ignored), or null. */
-function findIn(lines: string[], first: number, needle: string): number | null {
+export function findIn(lines: string[], first: number, needle: string): number | null {
   const n = squash(needle);
   if (!n) return null;
   for (let i = 0; i < lines.length; i++) if (squash(lines[i]!).includes(n)) return first + i;
