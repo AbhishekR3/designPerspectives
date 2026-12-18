@@ -16,6 +16,7 @@
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { BmoError } from "../src/assistant/backend.js";
 import { citeMark, citedCountText } from "../src/assistant/citations.js";
@@ -90,6 +91,8 @@ async function main(): Promise<void> {
   const result = await runBmo({ env, settings, backend, dest, dpDir: path.join(project.root, ".dp"), who: null }, plan, pv.hash);
   if (result.output !== "text") fail(`Unexpected answer kind: ${result.output}.`);
   const a = result.answer;
+  // DP_GATE_JSON=<file>: also write the whole run result, so the answer can be checked in the UI as it came back.
+  if (process.env.DP_GATE_JSON) fs.writeFileSync(process.env.DP_GATE_JSON, JSON.stringify(result, null, 2) + "\n");
   console.log(`BMO · handoff · ${citedCountText(a.counts)} · not checked by a person`);
   console.log(`template ${a.template}; ${a.counts.partly} partly cited, ${a.counts.general} general, ${a.counts.heldBack} held back`);
   console.log("");
