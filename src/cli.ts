@@ -59,6 +59,7 @@ import {
   type BmoSettings,
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
+import { citeMark, citedCountText } from "./assistant/citations.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
@@ -992,10 +993,11 @@ function bmoCommands(p: Command): void {
             ...(o.relationship ? { relationship: o.relationship } : {}),
             ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
           });
-          const plan = planTask(env, selectors, settings.passBudgetTokens);
+          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens });
           const dest = destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
-          err(`BMO task ${pv.task} (prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+          err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+          if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
           for (const f of pv.files) err(`  ${f.path}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
@@ -1010,8 +1012,24 @@ function bmoCommands(p: Command): void {
             err(
               `Used ${result.usage.inputTokens ?? "?"} input and ${result.usage.outputTokens ?? "?"} output tokens${result.estCost ? `, about ${result.estCost.total.toFixed(4)} in the price's currency` : ""}.`,
             );
-          if (result.output === "text") process.stdout.write(result.text.endsWith("\n") ? result.text : `${result.text}\n`);
-          else if (result.output === "import-file") {
+          if (result.output === "text") {
+            // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
+            const a = result.answer;
+            err(`BMO · ${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"} · ${citedCountText(a.counts)} · not checked by a person`);
+            for (const st of a.shown) {
+              const marks = st.cites.filter((c) => c.ok).map(citeMark);
+              const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
+              process.stdout.write(`- ${st.text.replace(/\s*\n\s*/g, " ")}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}\n`);
+            }
+            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => `- ${u}`).join("\n")}\n`);
+            if (a.heldBack.length) {
+              err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
+              for (const st of a.heldBack) {
+                const why = st.cites.find((c) => !c.ok)?.problem;
+                err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text.replace(/\s*\n\s*/g, " ")}${why ? ` (${why})` : ""}`);
+              }
+            }
+          } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
             for (const w of result.warnings) err(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`);
             console.log(result.draftId);

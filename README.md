@@ -120,7 +120,7 @@ summarise a draft for a pull request, and suggest labels for relationships that 
 
 Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were
 hidden, and the full prompt. You send it or cancel. Code excerpts leave the machine only in direct mode, and
-only after this step. Answers are proposals: a text answer is shown and not stored; an import file or a
+only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](docs/determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored; an import file or a
 decision goes into a draft that you review and apply.
 
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`

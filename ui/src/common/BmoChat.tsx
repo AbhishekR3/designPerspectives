@@ -15,9 +15,11 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { api, ApiError } from "../api";
 import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
 import { BMO_ASK_LIMITS, type AppState, type BmoPreview, type BmoRunResult, type Diagram, type Lens } from "../types";
-import { Explainer, kb } from "./BmoSheet";
+import { BmoAnswer } from "./BmoAnswer";
+import { Explainer, kb, PreviewMeta } from "./BmoSheet";
 import {
   activeMention,
+  historyText,
   historyToSend,
   inlineParts,
   insertMention,
@@ -46,6 +48,9 @@ interface Props {
   seed: BmoChatSeed | null;
   /** Show an element or relationship on the diagram. */
   onReveal(id: string): void;
+  /** A chip of a cited answer: open a file at the cited lines, open a decision. */
+  onOpenFile?(path: string, lines?: { from: number; to: number }): void;
+  onOpenDecision?(id: string): void;
   onClose(): void;
 }
 
@@ -60,7 +65,7 @@ type Phase =
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function BmoChat({ state, diagram, lens, log, seed, onReveal, onClose }: Props) {
+export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
   const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
   const [text, setText] = useState("");
@@ -82,7 +87,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onClose }: 
   const history = useMemo(
     () =>
       historyToSend(
-        log.messages.filter((m) => m.role !== "note").map((m) => ({ role: m.role as "you" | "bmo", text: m.text })),
+        log.messages.filter((m) => m.role !== "note").map((m) => ({ role: m.role as "you" | "bmo", text: m.answer ? historyText(m.answer) : m.text })),
         BMO_ASK_LIMITS,
       ),
     [log.messages],
@@ -171,7 +176,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onClose }: 
           const usage = r.usage
             ? [r.usage.inputTokens && `${r.usage.inputTokens.toLocaleString()} tokens in`, r.usage.outputTokens && `${r.usage.outputTokens.toLocaleString()} out`].filter(Boolean).join(", ")
             : "";
-          log.add({ role: "bmo", text: r.text, meta: [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ") });
+          log.add({ role: "bmo", text: r.text, answer: r.answer, model: r.model, meta: [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ") });
         }
         setPhase({ name: "idle" });
       } catch (e) {
@@ -252,7 +257,15 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onClose }: 
         )}
         {log.messages.map((m) => (
           <div key={m.id} className={`bmo-msg ${m.role}`} data-testid="bmo-chat-message" data-role={m.role}>
-            {m.role === "bmo" ? <Markdown text={m.text} /> : <p className="bmo-msg-text">{m.text}</p>}
+            {m.role === "bmo" ? (
+              m.answer ? (
+                <BmoAnswer answer={m.answer} model={m.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} />
+              ) : (
+                <Markdown text={m.text} />
+              )
+            ) : (
+              <p className="bmo-msg-text">{m.text}</p>
+            )}
             {m.refs && m.refs.length > 0 && (
               <div className="bmo-chat-chips">
                 {m.refs.map((r) => (
@@ -407,6 +420,7 @@ function PreviewCard({ preview, diagram, onSend, onDiscard, onReveal }: { previe
       <p className="bmo-chat-card-title">
         <strong>Ready to send</strong> <span className="muted small">to {where}</span>
       </p>
+      <PreviewMeta preview={preview} />
       {ask && ask.objects.length > 0 && (
         <div className="bmo-chat-chips" data-testid="bmo-chat-preview-objects">
           <span className="muted small">With the details of</span>

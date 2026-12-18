@@ -73,7 +73,7 @@ const dirOf = (rel: string): string => (posix.dirname(rel) === "." ? "" : posix.
 const depthOf = (rel: string): number => rel.split("/").length;
 const bytesOf = (s: string): number => Buffer.byteLength(s, "utf-8");
 
-function factLine(f: Fact): string {
+export function factLine(f: Fact): string {
   const at = f.line ? `${f.path}:${f.line}` : f.path;
   return `- ${f.id} | ${f.kind} ${JSON.stringify(f.name)} at ${at}${f.detail ? ` (${f.detail})` : ""}${f.system ? ` -> known service ${JSON.stringify(f.system)}` : ""}`;
 }

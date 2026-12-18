@@ -61,7 +61,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 
 **BMO**
 
-- [ ] **Blocks.** One real run with each backend you ship: the Claude API, the OpenAI API and Ollama (U1, U3). Check the default model ids against each provider's current list first (U2). **The first of these runs is the real-run gate of [Wave 1](waves/wave-01-grounded-bmo.md)** (one route the owner uses, before the wave closes); the other providers stay here.
+- [ ] **Blocks.** One real run with each backend you ship: the Claude API, the OpenAI API and Ollama (U1, U3). Check the default model ids against each provider's current list first (U2). **The first of these runs is the real-run gate of [Wave 1](waves/wave-01-review.md)** (one route the owner uses, before the wave closes); the other providers stay here.
 - [ ] Run the C3 candidate task on a real repository to check the folder-skip list, and record whether BMO was on (U26).
 - [ ] Read the context window from a running Ollama server before dp relies on it (U27).
 - [ ] **Blocks.** A BMO evaluation run with a real model ([Wave 30](waves/wave-30-bmo-evaluation.md)): the evaluation cases and the runner, with the result written down, and the harness section of `docs/determinism.md` written and current.
@@ -150,7 +150,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] BMO on by default (A2): [Wave 25](waves/wave-25-bmo-own-subscription.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
 - [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md).
-- [ ] The real-run gate of [Wave 1](waves/wave-01-grounded-bmo.md) comes first, then Wave 30's evaluation.
+- [ ] The real-run gate of [Wave 1](waves/wave-01-review.md) comes first, then Wave 30's evaluation.
 - [ ] Metrics such as instability: [Wave 7](waves/wave-07-metrics.md) builds model metrics, a Metrics page and a brownfield view from scan facts; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
 - [ ] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-characteristics-table.md) adds the characteristics table, extensibility as a rated characteristic and a computed vitality row.
 - [ ] Using an LLM subscription so data moves between BMO and a chat or local app more easily, and a `command` backend for a person's own agent (A4): [Wave 25](waves/wave-25-bmo-own-subscription.md).

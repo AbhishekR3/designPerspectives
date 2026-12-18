@@ -9,7 +9,10 @@
  * - "import-file": the JSON is taken from the answer (a fenced code block or leading prose is tolerated,
  *   nothing cleverer), then `parseImportFile`, the task's own rules, and `checkImport`;
  * - "decision": a strict JSON object checked by the import schema's decision rules;
- * - "text": shown, never stored.
+ * - "text": the citation contract (`CITED_TEXT_SCHEMA`): statements with cites, checked against the context pack
+ *   that was sent (`citations.ts`); shown, never stored.
+ * Every prompt is built from a template of the registry (`prompts.ts`, `templateFor`) and a context pack
+ * (`contextPack.ts`): the template gives the system text, the block order and the budget shares; the pack the blocks.
  * Problems come back as `{ok: false, errors, pasteBack}`: the text a person copies back to BMO. Nothing is
  * ever repaired. `runTask` throws only `BmoError`.
  */
@@ -21,28 +24,13 @@ import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { stableJson } from "../core/util.js";
 
-import type { ChangeSet, FieldError, ImportFile, ImportObjectType } from "../shared/types.js";
+import type { BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportFile, ImportObjectType } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
+import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
+import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
-import {
-  askSystem,
-  challengeSystem,
-  dataBlock,
-  DECISION_FIELDS,
-  DECISION_SCHEMA,
-  decisionSystem,
-  describeSystem,
-  draftSummarySystem,
-  explainSystem,
-  importLevelSystem,
-  intakeText,
-  PROMPT_VERSION,
-  suggestLabelsSystem,
-  userText,
-  type Block,
-  type Variant,
-} from "./prompts.js";
+import { CITED_TEXT_SCHEMA, DECISION_FIELDS, DECISION_SCHEMA, intakeText, PROMPT_VERSION, TEMPLATES, templateRef, userText, type Template, type Variant } from "./prompts.js";
 import { redactValue, secretIn } from "./redact.js";
 
 export type { Sent };
@@ -56,11 +44,17 @@ export interface TaskContext {
   code: CodeSource | null;
   /** "direct" (default): the backend gets only this prompt. "handoff": a person's own coding agent runs it. */
   variant?: Variant;
-  /** A run whose prompt is larger than this (estimated tokens) is refused as too large. */
+  /** A run whose prompt is larger than this (estimated tokens) is refused as too large. The pack's budget is this minus the system text. */
   maxInputTokens?: number;
+  /** What the person may not see (Wave 19); empty until then. */
+  hidden?: VisibilityRule;
 }
 
 export interface BuiltPrompt {
+  /** The template that built it, `id@version`. */
+  template: string;
+  /** The context pack: the blocks, the manifest, the cite index. */
+  pack: ContextPack;
   system: string;
   user: string;
   /** Exactly the file excerpts the prompt includes (after redaction and cutting). */
@@ -92,7 +86,8 @@ export interface DecisionProposal {
 export type TaskResult =
   | { ok: true; output: "import-file"; file: ImportFile; warnings: FieldError[] }
   | { ok: true; output: "decision"; decision: DecisionProposal; warnings: FieldError[] }
-  | { ok: true; output: "text"; text: string }
+  /** `text`: the shown statements as Markdown bullets (for Copy); `answer`: every statement with its citation status. */
+  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer }
   | { ok: false; output: TaskOutput; errors: FieldError[]; pasteBack: string };
 
 export interface Task<I> {
@@ -103,8 +98,14 @@ export interface Task<I> {
   output: TaskOutput;
   maxOutputTokens: number;
   build(inputs: I, ctx: TaskContext): BuiltPrompt;
-  /** Check an answer. `inputs` are the ones the prompt was built from (the level, the relationships asked about). */
-  validate(raw: string, ctx: TaskContext, inputs: I): TaskResult;
+  /** The template `build` uses for these inputs. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  templateOf(inputs: I): Template<any>;
+  /**
+   * Check an answer. `inputs` are the ones the prompt was built from (the level, the relationships asked about); `built`
+   * is the prompt that was sent (a text answer's cites are checked against its pack; rebuilt from the inputs when not given).
+   */
+  validate(raw: string, ctx: TaskContext, inputs: I, built?: BuiltPrompt): TaskResult;
 }
 
 // ------------------------------------------------------------------ inputs
@@ -135,10 +136,31 @@ export interface DescribeInput {
   modelSummary: string;
 }
 
+/**
+ * What a text task's pack holds besides its core blocks, each list in rank order (best first): items dropped for the
+ * budget go from the end. `leftOut`: what the caller already left out (files not opened, sections the lens hides).
+ */
+export interface PackExtras {
+  decisions?: PackItem[];
+  facts?: PackItem[];
+  code?: PackItem[];
+  docs?: PackItem[];
+  leftOut?: LeftOut[];
+  /** The code block's cap (tokens), besides its share. */
+  codeCapTokens?: number;
+}
+
 export interface ExplainInput {
-  /** `diagramText` or `objectText`. */
+  /** `diagramText`, `objectText` or `relationshipText`. */
   subject: string;
   lens: { name: string; sections: readonly string[] };
+  /** What the subject is (the template): default from its first line ("Object:", "Relationship:", else a diagram). */
+  of?: "object" | "relationship" | "diagram";
+  /** explain-relationship: the two ends as text. */
+  ends?: string[];
+  /** The object IDs the subject is about (the visibility check). */
+  ids?: string[];
+  extras?: PackExtras;
 }
 
 export interface DraftChangesInput {
@@ -146,6 +168,8 @@ export interface DraftChangesInput {
   changes: ChangeSet;
   /** `diffMarkdown` of the same changes, when the route has it. */
   markdown?: string;
+  /** draft-summary: decision records about the changed objects. */
+  extras?: PackExtras;
 }
 
 export interface ChallengeInput {
@@ -153,6 +177,7 @@ export interface ChallengeInput {
   subject: string;
   /** Problems dp found by rule (model errors, `dp check` warnings). */
   lints: string[];
+  extras?: PackExtras;
 }
 
 export interface SuggestLabelsInput {
@@ -178,10 +203,10 @@ export interface AskInput {
   context?: string;
   /** When objects are referenced and a diagram is being viewed: one line naming it. */
   viewing?: string;
-  /** Earlier turns, oldest first. */
+  /** Earlier turns, oldest first (the newest are kept first when the budget is short). */
   history: AskTurn[];
-  /** Excerpts of the referenced objects' code (already redacted), and the text of the code block. */
-  code?: { text: string; attachments: Sent[] };
+  /** Decisions, facts, code excerpts and doc sections about the referenced objects. */
+  extras?: PackExtras;
 }
 
 export interface TaskInputs {
@@ -197,24 +222,53 @@ export interface TaskInputs {
 export type TaskId = keyof TaskInputs;
 
 export const MAX_DESCRIPTION_BYTES = 60 * 1024;
+/** Characters of a text answer's statements (shown and held back together) that are read, at most. */
 export const MAX_TEXT_ANSWER = 100_000;
 /** Answers longer than this are not read (an import file is at most 2 MB). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024 + 64 * 1024;
 
 // ------------------------------------------------------------------ helpers
 
-function built(system: string, blocks: Block[], attachments: Sent[] = [], handoffFiles?: Record<string, string>): BuiltPrompt {
-  const user = userText(blocks);
+/** The pack's budget: the run size limit minus the system text and the fixed lead line (null: no limit). */
+const packBudget = (system: string, ctx: TaskContext): number | null => (ctx.maxInputTokens === undefined ? null : Math.max(0, ctx.maxInputTokens - estimateTokens(system) - 20));
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: { extras?: PackExtras; handoffFiles?: Record<string, string> } = {}): BuiltPrompt {
+  const x = opts.extras ?? {};
+  const all = [...blocks];
+  const extra = (name: "decisions" | "facts" | "code" | "docs", head: string, joiner: string) => {
+    const items = x[name];
+    if (items?.length) all.push({ name, items, head, joiner });
+  };
+  extra("decisions", "Decision records (cite one by its number):", "\n");
+  extra("facts", 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
+  extra("code", "File excerpts; values that looked secret are shown as •••", "\n\n");
+  extra("docs", "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");
+  const pack = buildPack({
+    template,
+    blocks: all,
+    totalTokens: packBudget(system, ctx),
+    codeCapTokens: x.codeCapTokens ?? null,
+    hidden: ctx.hidden ?? NO_HIDDEN,
+    leftOut: x.leftOut ?? [],
+    workspace: ctx.model.workspace,
+  });
+  const user = userText(pack.blocks);
   const out: BuiltPrompt = {
+    template: templateRef(template),
+    pack,
     system,
     user,
-    attachments,
+    attachments: pack.attachments,
     estTokens: estimateTokens(system) + estimateTokens(user),
-    redactions: blocks.reduce((n, b) => n + b.redactions, 0),
+    redactions: pack.blocks.reduce((n, b) => n + b.redactions, 0),
   };
-  if (handoffFiles) out.handoffFiles = handoffFiles;
+  if (opts.handoffFiles) out.handoffFiles = opts.handoffFiles;
   return out;
 }
+
+/** One block of one item (the core blocks of most tasks). */
+const one = (name: PackBlockInput["name"], item: PackItem): PackBlockInput => ({ name, items: [item] });
 
 const feedbackText = (notes: FeedbackNote[]): string =>
   notes.length ? notes.map((n) => `- ${n.id ? `about ${n.id}` : "about the whole draft"}: ${n.text.replace(/\s+/g, " ").trim()}`).join("\n") + "\n" : "(no feedback yet)\n";
@@ -268,23 +322,100 @@ function validateImport(taskId: TaskId, raw: string, ctx: TaskContext, rules: (f
   return { ok: true, output: "import-file", file, warnings };
 }
 
-function validateText(taskId: TaskId, raw: string, ctx: TaskContext): TaskResult {
-  let t = raw.replace(/^\uFEFF/, "").trim();
-  // A handoff agent writes {"text": "..."} to result.json.
-  if (ctx.variant === "handoff" && t.startsWith("{")) {
-    try {
-      const v: unknown = JSON.parse(t);
-      if (v && typeof v === "object" && typeof (v as { text?: unknown }).text === "string") t = ((v as { text: string }).text ?? "").trim();
-    } catch {
-      // Not JSON: the text as written.
-    }
+const CITE_KINDS = ["model", "file", "decision", "note", "doc", "fact"];
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The schema errors of a cited answer (CITED_TEXT_SCHEMA, checked by hand: unknown fields, wrong types, too many). */
+function citedErrors(v: unknown): FieldError[] {
+  const errs: FieldError[] = [];
+  const e = (p: string, m: string) => errs.push({ pointer: p, message: m });
+  const only = (o: Record<string, unknown>, at: string, keys: string[]) => {
+    for (const k of Object.keys(o)) if (!keys.includes(k)) e(pointer(at, k), `Unknown field "${k}". Allowed here: ${keys.join(", ")}.`);
+  };
+  const str = (x: unknown, at: string, min: number, max: number) => {
+    if (typeof x !== "string") return e(at, "Must be text (a JSON string).");
+    if (x.trim().length < min) e(at, "Must not be empty.");
+    if (x.length > max) e(at, `At most ${max} characters (this has ${x.length}).`);
+  };
+  if (!isRecord(v)) return [{ pointer: "", message: 'Must be one JSON object: {"statements": [...], "unknowns": [...]}.' }];
+  only(v, "", ["statements", "unknowns"]);
+  for (const k of ["statements", "unknowns"]) if (!(k in v)) e(pointer("", k), `"${k}" is required.`);
+  if ("statements" in v) {
+    const ss = v.statements;
+    if (!Array.isArray(ss)) e("/statements", "Must be a list.");
+    else if (ss.length > 60) e("/statements", `At most 60 items (this has ${ss.length}).`);
+    else
+      ss.forEach((s, i) => {
+        const at = pointer("/statements", i);
+        if (!isRecord(s)) return e(at, "Must be an object.");
+        only(s, at, ["text", "cites"]);
+        if (!("text" in s)) e(pointer(at, "text"), '"text" is required.');
+        else str(s.text, pointer(at, "text"), 1, 2000);
+        if (!("cites" in s)) return e(pointer(at, "cites"), '"cites" is required.');
+        if (!Array.isArray(s.cites)) return e(pointer(at, "cites"), "Must be a list.");
+        if (s.cites.length > 8) return e(pointer(at, "cites"), `At most 8 items (this has ${s.cites.length}).`);
+        s.cites.forEach((c: unknown, j: number) => {
+          const ca = pointer(pointer(at, "cites"), j);
+          if (!isRecord(c)) return e(ca, "Must be an object.");
+          only(c, ca, ["kind", "ref", "lines", "quote"]);
+          if (!CITE_KINDS.includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${CITE_KINDS.join(", ")}.`);
+          if (!("ref" in c)) e(pointer(ca, "ref"), '"ref" is required.');
+          else str(c.ref, pointer(ca, "ref"), 1, 500);
+          if (c.lines !== undefined && (typeof c.lines !== "string" || !/^[0-9]{1,6}(-[0-9]{1,6})?$/.test(c.lines)))
+            e(pointer(ca, "lines"), 'Must be a line or a range of lines, such as "12" or "12-20".');
+          if (c.quote !== undefined) str(c.quote, pointer(ca, "quote"), 0, 300);
+        });
+      });
   }
-  // The whole answer in one fence: unwrap it.
-  const fenced = /^```[A-Za-z0-9_-]*[ \t]*\n([\s\S]*?)\n?```$/.exec(t);
-  if (fenced) t = fenced[1]!.trim();
+  if ("unknowns" in v) {
+    const us = v.unknowns;
+    if (!Array.isArray(us)) e("/unknowns", "Must be a list.");
+    else if (us.length > 10) e("/unknowns", `At most 10 items (this has ${us.length}).`);
+    else us.forEach((u, i) => str(u, pointer("/unknowns", i), 0, 500));
+  }
+  return errs;
+}
+
+/** The shown statements as Markdown, one bullet each (what Copy takes). */
+export const answerMarkdown = (a: BmoCitedAnswer): string => a.shown.map((s) => `- ${s.text.replace(/\s*\n\s*/g, " ").trim()}`).join("\n");
+
+/**
+ * A text answer (the citation contract): the JSON is taken from the answer (a fence or leading prose is tolerated),
+ * checked against CITED_TEXT_SCHEMA, then every cite is checked against the pack that was sent (`verifyAnswer`).
+ * A plain-text answer, the old {"text": ...} or a schema error is refused with the text to paste back.
+ */
+function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPrompt): TaskResult {
+  const big = tooLong(raw);
+  if (big) return fail(taskId, "text", [big]);
+  const t = raw.replace(/^\uFEFF/, "").trim();
   if (!t) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
-  if (t.length > MAX_TEXT_ANSWER) return fail(taskId, "text", [{ pointer: "", message: `The answer has ${t.length} characters; at most ${MAX_TEXT_ANSWER} are shown. Answer more briefly.` }]);
-  return { ok: true, output: "text", text: t };
+  const shape = 'Answer with one JSON object: {"statements": [{"text": ..., "cites": [{"kind": ..., "ref": ..., "lines": ..., "quote": ...}]}], "unknowns": [...]}.';
+  let v: unknown;
+  try {
+    v = JSON.parse(extractJson(t));
+  } catch (e) {
+    return fail(taskId, "text", [{ pointer: "", message: `Not valid JSON (${(e as Error).message.slice(0, 200)}). ${shape}` }]);
+  }
+  if (isRecord(v) && "text" in v && !("statements" in v))
+    return fail(taskId, "text", [{ pointer: "", message: `An answer is a list of statements with their citations now, not {"text": ...}. ${shape}` }]);
+  const errs = citedErrors(v);
+  if (errs.length) return fail(taskId, "text", errs.slice(0, 50));
+  const o = v as { statements: { text: string; cites: BmoCite[] }[]; unknowns: string[] };
+  if (!o.statements.some((s) => s.text.trim()) && !o.unknowns.some((u) => u.trim())) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
+  const chars = o.statements
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join("\n").length;
+  if (chars > MAX_TEXT_ANSWER)
+    return fail(taskId, "text", [{ pointer: "/statements", message: `The statements have ${chars} characters together; at most ${MAX_TEXT_ANSWER} are read. Answer more briefly.` }]);
+  const m = buildIndex(ctx.model.workspace);
+  const answer = verifyAnswer({ statements: o.statements, unknowns: o.unknowns }, b.pack.index, { template: b.template, inVersion: (id) => m.elements.has(id) || m.relationships.has(id) });
+  return { ok: true, output: "text", text: answerMarkdown(answer), answer };
+}
+
+/** The validate of a text task: against the prompt that was sent, or the one these inputs build. */
+function textValidate<I>(task: Task<I>): Task<I>["validate"] {
+  return (raw, ctx, inputs, b) => validateCited(task.id, raw, ctx, b ?? task.build(inputs, ctx));
 }
 
 const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
@@ -311,24 +442,29 @@ const importLevel: Task<ImportLevelInput> = {
     if (i.digest.level !== i.level) throw new BmoError("refused", `The evidence digest is for ${i.digest.level.toUpperCase()}, not ${i.level.toUpperCase()}.`);
     const variant = ctx.variant ?? "direct";
     const mustNotOpen = [...i.intake.mustNotOpen, ...i.intake.scope.exclude, ...(i.ignore ?? []).filter((g) => !g.includes(":"))];
-    const blocks = [
-      dataBlock("intake", intakeText(i.intake)),
-      ...(i.container ? [dataBlock("container", `Container for this turn: ${i.container.id} ${JSON.stringify(i.container.name)}\n`)] : []),
-      dataBlock("model", i.modelSummary),
-      dataBlock("feedback", feedbackText(i.feedback)),
-      ...(variant === "handoff" ? [dataBlock("must-not-open", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n")] : []),
-      dataBlock("evidence-digest", i.digest.text),
+    const t = TEMPLATES["import-level"];
+    const blocks: PackBlockInput[] = [
+      one("intake", plainItem("intake", "the intake", intakeText(i.intake))),
+      ...(i.container ? [one("container", plainItem("container", "the container", `Container for this turn: ${i.container.id} ${JSON.stringify(i.container.name)}\n`))] : []),
+      one("model", modelItem("model", "the model", i.modelSummary)),
+      one("feedback", plainItem("feedback", "the feedback", feedbackText(i.feedback))),
+      ...(variant === "handoff"
+        ? [one("must-not-open", plainItem("must-not-open", "the must-not-open list", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n"))]
+        : []),
+      one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)),
     ];
-    const files =
-      variant === "handoff"
-        ? {
-            "evidence-digest.md": blocks[blocks.length - 1]!.text.split("\n").slice(1, -1).join("\n") + "\n",
-            "intake.json": stableJson(redactValue(intakeData(i.intake))),
-            "feedback.json": stableJson(redactValue(i.feedback.map((n) => ({ id: n.id, text: n.text })))),
-          }
-        : undefined;
-    return built(importLevelSystem(i.level, variant), blocks, i.digest.attachments, files);
+    const b = built(t, t.system(variant, i.level), ctx, blocks);
+    // The digest's excerpts are what the preview lists (the digest is one item of the pack).
+    b.attachments = i.digest.attachments;
+    if (variant === "handoff")
+      b.handoffFiles = {
+        "evidence-digest.md": b.pack.blocks[b.pack.blocks.length - 1]!.text.split("\n").slice(1, -1).join("\n") + "\n",
+        "intake.json": stableJson(redactValue(intakeData(i.intake))),
+        "feedback.json": stableJson(redactValue(i.feedback.map((n) => ({ id: n.id, text: n.text })))),
+      };
+    return b;
   },
+  templateOf: () => TEMPLATES["import-level"],
   validate(raw, ctx, i) {
     return validateImport("import-level", raw, ctx, (file, err, warn) => {
       if (file.level !== i.level) err("/level", `This turn is ${i.level.toUpperCase()}: "level" must be "${i.level}".`);
@@ -354,8 +490,10 @@ const describeToModel: Task<DescribeInput> = {
     const bytes = Buffer.byteLength(i.text, "utf-8");
     if (bytes > MAX_DESCRIPTION_BYTES) throw new BmoError("too-large", `The description is ${bytes} bytes; at most ${MAX_DESCRIPTION_BYTES} (60 KB) can be sent. Shorten it or send it in parts.`);
     if (!i.text.trim()) throw new BmoError("refused", "The description is empty.");
-    return built(describeSystem(ctx.variant ?? "direct"), [dataBlock("model", i.modelSummary), dataBlock("description", i.text)]);
+    const t = TEMPLATES["describe-to-model"];
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, [one("model", modelItem("model", "the model", i.modelSummary)), one("description", plainItem("description", "the description", i.text))]);
   },
+  templateOf: () => TEMPLATES["describe-to-model"],
   validate(raw, ctx) {
     return validateImport("describe-to-model", raw, ctx, (file, err) => {
       const onlyUser = (at: string, ev: { kind: string }[] | undefined) => {
@@ -393,10 +531,14 @@ const suggestLabels: Task<SuggestLabelsInput> = {
         ].join("\n"),
       )
       .join("\n");
-    const blocks = [dataBlock("relationships", list + "\n")];
-    if (i.digest) blocks.push(dataBlock("evidence-digest", i.digest.text));
-    return built(suggestLabelsSystem(ctx.variant ?? "direct"), blocks, i.digest?.attachments ?? []);
+    const t = TEMPLATES["suggest-labels"];
+    const blocks: PackBlockInput[] = [one("relationships", modelItem("relationships", "the relationships", list + "\n"))];
+    if (i.digest) blocks.push(one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)));
+    const b = built(t, t.system(ctx.variant ?? "direct"), ctx, blocks);
+    b.attachments = i.digest?.attachments ?? [];
+    return b;
   },
+  templateOf: () => TEMPLATES["suggest-labels"],
   validate(raw, ctx, i) {
     const asked = new Map(i.relationships.map((r) => [r.id, r]));
     return validateImport("suggest-labels", raw, ctx, (file, err, warn) => {
@@ -417,22 +559,31 @@ const suggestLabels: Task<SuggestLabelsInput> = {
   },
 };
 
+const lensText = (l: { name: string; sections: readonly string[] }): string =>
+  `Lens: ${l.name}\nSections this audience sees: ${l.sections.length ? l.sections.join(", ") : "(none beyond names and descriptions)"}\n`;
+
+const explainOf = (i: ExplainInput): "object" | "relationship" | "diagram" => i.of ?? (/^Object: /.test(i.subject) ? "object" : /^Relationship: /.test(i.subject) ? "relationship" : "diagram");
+
 const explain: Task<ExplainInput> = {
   id: "explain",
   title: "Explain",
   promptVersion: PROMPT_VERSION,
   output: "text",
-  maxOutputTokens: 2_000,
+  maxOutputTokens: 3_000,
+  templateOf: (i) => TEMPLATES[`explain-${explainOf(i)}`],
   build(i, ctx) {
-    const lens = `Lens: ${i.lens.name}\nSections this audience sees: ${i.lens.sections.length ? i.lens.sections.join(", ") : "(none beyond names and descriptions)"}\n`;
-    return built(explainSystem(ctx.variant ?? "direct"), [dataBlock("lens", lens), dataBlock("subject", i.subject)]);
+    const t = explain.templateOf(i);
+    const blocks: PackBlockInput[] = [one("lens", plainItem("lens", "the lens", lensText(i.lens))), one("subject", modelItem("subject", "the subject", i.subject, i.ids ?? []))];
+    if (t.id === "explain-relationship" && i.ends?.length)
+      blocks.push({ name: "ends", items: i.ends.map((e, n) => modelItem(`end:${n}`, n === 0 ? "the source end" : "the destination end", e)), joiner: "\n" });
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
   },
-  validate: (raw, ctx) => validateText("explain", raw, ctx),
+  validate: (raw, ctx, inputs, b) => textValidate(explain)(raw, ctx, inputs, b),
 };
 
-const draftBlocks = (i: DraftChangesInput): Block[] => {
+const draftBlocks = (i: DraftChangesInput): PackBlockInput[] => {
   const head = `Draft: ${i.draft.title}\n${i.draft.description ? `Description: ${i.draft.description}\n` : ""}`;
-  return [dataBlock("draft", head), dataBlock("changes", changesText(i.changes) + (i.markdown ? `\n${i.markdown}` : ""))];
+  return [one("draft", plainItem("draft", "the draft", head)), one("changes", modelItem("changes", "the changes", changesText(i.changes) + (i.markdown ? `\n${i.markdown}` : "")))];
 };
 
 const decisionFromDraft: Task<DraftChangesInput> = {
@@ -441,7 +592,8 @@ const decisionFromDraft: Task<DraftChangesInput> = {
   promptVersion: PROMPT_VERSION,
   output: "decision",
   maxOutputTokens: 4_000,
-  build: (i, ctx) => built(decisionSystem(ctx.variant ?? "direct"), draftBlocks(i)),
+  templateOf: () => TEMPLATES["decision-from-draft"],
+  build: (i, ctx) => built(TEMPLATES["decision-from-draft"], TEMPLATES["decision-from-draft"].system(ctx.variant ?? "direct"), ctx, draftBlocks(i)),
   validate(raw, ctx) {
     const id = "decision-from-draft";
     const big = tooLong(raw);
@@ -501,9 +653,10 @@ const draftSummary: Task<DraftChangesInput> = {
   title: "Summary for a pull request",
   promptVersion: PROMPT_VERSION,
   output: "text",
-  maxOutputTokens: 2_000,
-  build: (i, ctx) => built(draftSummarySystem(ctx.variant ?? "direct"), draftBlocks(i)),
-  validate: (raw, ctx) => validateText("draft-summary", raw, ctx),
+  maxOutputTokens: 3_000,
+  templateOf: () => TEMPLATES["draft-summary"],
+  build: (i, ctx) => built(TEMPLATES["draft-summary"], TEMPLATES["draft-summary"].system(ctx.variant ?? "direct"), ctx, draftBlocks(i), i.extras ? { extras: i.extras } : {}),
+  validate: (raw, ctx, inputs, b) => textValidate(draftSummary)(raw, ctx, inputs, b),
 };
 
 const challenge: Task<ChallengeInput> = {
@@ -511,34 +664,54 @@ const challenge: Task<ChallengeInput> = {
   title: "Challenge",
   promptVersion: PROMPT_VERSION,
   output: "text",
-  maxOutputTokens: 2_000,
+  maxOutputTokens: 3_000,
+  templateOf: () => TEMPLATES.challenge,
   build(i, ctx) {
     const lints = i.lints.length ? i.lints.map((l) => `- ${l.replace(/\s+/g, " ").trim()}`).join("\n") + "\n" : "(dp found no problems by rule)\n";
-    return built(challengeSystem(ctx.variant ?? "direct"), [dataBlock("subject", i.subject), dataBlock("lint", lints)]);
+    return built(
+      TEMPLATES.challenge,
+      TEMPLATES.challenge.system(ctx.variant ?? "direct"),
+      ctx,
+      [one("subject", modelItem("subject", "the subject", i.subject)), one("lint", plainItem("lint", "the lint", lints))],
+      i.extras ? { extras: i.extras } : {},
+    );
   },
-  validate: (raw, ctx) => validateText("challenge", raw, ctx),
+  validate: (raw, ctx, inputs, b) => textValidate(challenge)(raw, ctx, inputs, b),
 };
 
-const turnsText = (turns: AskTurn[]): string => turns.map((t) => `${t.role === "you" ? "The person wrote:" : "BMO answered:"}\n${t.text.replace(/\r\n/g, "\n").trim()}`).join("\n\n---\n\n") + "\n";
+const turnText = (t: AskTurn): string => `${t.role === "you" ? "The person wrote:" : "BMO answered:"}\n${t.text.replace(/\r\n/g, "\n").trim()}`;
+
+const firstLine = (s: string): string => s.split("\n", 1)[0]!.slice(0, 200);
 
 const ask: Task<AskInput> = {
   id: "ask",
   title: "Ask",
   promptVersion: PROMPT_VERSION,
   output: "text",
-  maxOutputTokens: 3_000,
+  maxOutputTokens: 4_000,
+  templateOf: () => TEMPLATES.ask,
   build(i, ctx) {
     if (!i.question.trim()) throw new BmoError("refused", "The question is empty.");
-    const lens = `Lens: ${i.lens.name}\nSections this audience sees: ${i.lens.sections.length ? i.lens.sections.join(", ") : "(none beyond names and descriptions)"}\n`;
-    const blocks = [dataBlock("lens", lens)];
-    if (i.history.length) blocks.push(dataBlock("earlier-conversation", turnsText(i.history)));
-    if (i.objects.length) blocks.push(dataBlock("objects", (i.viewing ? `${i.viewing}\n\n` : "") + i.objects.join("\n")));
-    if (i.context) blocks.push(dataBlock("context", i.context));
-    if (i.code) blocks.push(dataBlock("code", i.code.text));
-    blocks.push(dataBlock("question", i.question.trim() + "\n"));
-    return built(askSystem(ctx.variant ?? "direct"), blocks, i.code?.attachments ?? []);
+    const blocks: PackBlockInput[] = [one("lens", plainItem("lens", "the lens", lensText(i.lens)))];
+    if (i.history.length)
+      blocks.push({
+        name: "earlier-conversation",
+        items: i.history.map((t, n) => ({ ...plainItem(`turn:${n + 1}`, `earlier turn ${n + 1}`, turnText(t)), typed: true })),
+        joiner: "\n\n---\n\n",
+        rankFrom: "end",
+      });
+    if (i.objects.length)
+      blocks.push({
+        name: "objects",
+        items: i.objects.map((o, n) => modelItem(`object:${n + 1}`, `the referenced object "${firstLine(o)}"`, o)),
+        ...(i.viewing ? { head: i.viewing } : {}),
+        joiner: "\n",
+      });
+    if (i.context) blocks.push(one("context", modelItem("context", "the context", i.context)));
+    blocks.push(one("question", { ...plainItem("question", "the question", i.question.trim() + "\n"), typed: true }));
+    return built(TEMPLATES.ask, TEMPLATES.ask.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
   },
-  validate: (raw, ctx) => validateText("ask", raw, ctx),
+  validate: (raw, ctx, inputs, b) => textValidate(ask)(raw, ctx, inputs, b),
 };
 
 /** Every task, by ID. */
@@ -559,9 +732,9 @@ export function getTask(id: string): Task<TaskInputs[TaskId]> {
   return TASKS[id as TaskId] as Task<TaskInputs[TaskId]>;
 }
 
-/** The JSON Schema an answer must follow (handed to backends that enforce one), or undefined for text. */
+/** The JSON Schema an answer must follow (handed to backends that enforce one; the handoff writes it as schema.json). */
 export function answerSchema(output: TaskOutput): object | undefined {
-  return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : undefined;
+  return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
 }
 
 // ------------------------------------------------------------------ preview and run
@@ -615,7 +788,7 @@ export async function runTask<I>(task: Task<I>, inputs: I, ctx: TaskContext, bac
   if (!res || typeof res.text !== "string") throw new BmoError("invalid-output", "The backend returned no text.");
   let result: TaskResult;
   try {
-    result = task.validate(res.text, ctx, inputs);
+    result = task.validate(res.text, ctx, inputs, p);
   } catch (e) {
     if (e instanceof BmoError) throw e;
     throw new BmoError("invalid-output", `The answer could not be checked: ${e instanceof Error ? e.message.slice(0, 300) : String(e)}`);

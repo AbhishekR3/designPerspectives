@@ -182,6 +182,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const chatLog = useBmoChatLog();
   const [modal, setModal] = useState<ModalState>(null);
   const [openFile, setOpenFile] = useState<string | null>(null);
+  // The lines a BMO chip cited in `openFile` (only used while that path is the open one).
+  const [openFileLines, setOpenFileLines] = useState<{ path: string; from: number; to: number } | null>(null);
+  // Every way of opening or closing the file editor goes through these two, so cited lines never outlive their chip.
+  const openFileAt = useCallback((path: string, lines?: { from: number; to: number }) => {
+    setOpenFileLines(lines ? { path, ...lines } : null);
+    setOpenFile(path);
+  }, []);
+  const closeFile = useCallback(() => {
+    setOpenFile(null);
+    setOpenFileLines(null);
+  }, []);
+  const openFilePlain = useCallback((path: string) => openFileAt(path), [openFileAt]);
   const [backtrackQ, setBacktrackQ] = useState<BacktrackQuery | null>(null);
   // The "Move to…" dialog (the element being moved), and the move just done, waiting for the model to reload so the element can be shown.
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -614,7 +626,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         select,
         setFocusName,
         setRenameId,
-        setOpenFile,
+        setOpenFile: openFilePlain,
         clip,
         nodeActions,
         deleteRelationship,
@@ -657,7 +669,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onDeleteRelationship: deleteRelationship,
     onOpen: open,
     onReveal: reveal,
-    onOpenFile: setOpenFile,
+    onOpenFile: openFilePlain,
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onExplain: exportView
@@ -1057,7 +1069,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onConnect={connect}
                 onPositions={savePositions}
                 onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
-                onOpenFile={setOpenFile}
+                onOpenFile={openFilePlain}
                 onContextMenu={testingOn ? () => undefined : openMenuAsk}
                 handleRef={canvasRef}
                 commentCounts={comments.counts}
@@ -1202,7 +1214,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           </div>
           {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} />}
           {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
-          {chatOpen && !exportView && <BmoChat state={state} diagram={diagram} lens={lens} log={chatLog} seed={chatSeed} onReveal={revealRef} onClose={() => setChatOpen(false)} />}
+          {chatOpen && !exportView && (
+            <BmoChat
+              state={state}
+              diagram={diagram}
+              lens={lens}
+              log={chatLog}
+              seed={chatSeed}
+              onReveal={revealRef}
+              onOpenFile={openFileAt}
+              onOpenDecision={(id) => void openDecision(id)}
+              onClose={() => setChatOpen(false)}
+            />
+          )}
 
           <div className="left-stack">
             {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (
@@ -1443,8 +1467,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         />
       )}
       {testingUsable && pointsOpen && tx.state && <SetupHelper state={state} testing={tx.state} actions={tx.actions} onReveal={revealRef} onClose={() => setPointsOpen(false)} />}
-      {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={setOpenFile} onReveal={reveal} />}
-      {openFile && <FileEditor path={openFile} onClose={() => setOpenFile(null)} inDraft={!!draftId} onChanged={() => void refresh().catch(() => undefined)} readOnlyNote={codeNote} />}
+      {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} />}
+      {openFile && (
+        <FileEditor
+          path={openFile}
+          lines={openFileLines?.path === openFile ? openFileLines : undefined}
+          onClose={closeFile}
+          inDraft={!!draftId}
+          onChanged={() => void refresh().catch(() => undefined)}
+          readOnlyNote={codeNote}
+        />
+      )}
       {modal?.type === "plan" && <PlanDialog state={state} draftId={modal.draftId} onClose={() => setModal(null)} onSaved={() => void refresh().catch(() => undefined)} />}
       {searchOpen && (
         <SearchBox
@@ -1516,6 +1549,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           request={bmoSheet.request}
           onClose={() => setBmoSheet(null)}
           onOpenDecisions={() => openDecision(null)}
+          onReveal={revealRef}
+          onOpenFile={openFileAt}
+          onOpenDecision={(id) => void openDecision(id)}
           onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
           textActions={(text, close) => (
             <>
@@ -1538,7 +1574,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 <button
                   onClick={async () => {
                     const id = bmoSheet.describes!.id;
-                    if (await mutate(() => api.updateElement(id, { description: text.slice(0, 2000) }))) close();
+                    if (await mutate(() => api.updateElement(id, { description: text.replace(/^- /gm, "").slice(0, 2000) }))) close();
                   }}
                   data-testid="bmo-use-description"
                 >

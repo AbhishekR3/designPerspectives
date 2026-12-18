@@ -188,7 +188,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (!g.ok) throw new HttpError(g.status, g.reason);
     needRights(c, selectors);
     // The budget caps the digest; a prompt over runTokenLimit(budget) is refused as too large (settings.ts).
-    const plan = planTask(env(), selectors, s.passBudgetTokens);
+    const plan = planTask(env(), selectors, { passBudgetTokens: s.passBudgetTokens });
     return { selectors, s, plan };
   };
 

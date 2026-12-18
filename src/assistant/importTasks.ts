@@ -156,13 +156,13 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
     if (e instanceof BmoError) throw new ModelError(e.message);
     throw e;
   }
-  const manifest = writeHandoff(project.root, task, built);
+  const manifest = writeHandoff(project.root, task, built, { template: built.template });
   const { text: _text, ...rest } = req;
   atomicWrite(requestPath(project.root), stableJson({ ...rest, hash: manifest.hash }));
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
   if (req.task === "describe-to-model") atomicWrite(descriptionPath(project.root), req.text ?? "");
   else fs.rmSync(descriptionPath(project.root), { force: true });
-  return { ...manifest, prompt: handoffPrompt(task, built), folder: HANDOFF_FOLDER, instruction: HANDOFF_INSTRUCTION, estTokens: built.estTokens };
+  return { ...manifest, prompt: handoffPrompt(task, built, { template: built.template }), folder: HANDOFF_FOLDER, instruction: HANDOFF_INSTRUCTION, estTokens: built.estTokens };
 }
 
 interface StoredRequest extends Omit<HandoffRequest, "text"> {

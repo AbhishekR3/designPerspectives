@@ -16,8 +16,12 @@
  * - errors carry the provider's message cut to 300 characters, never a header, the key or the prompt.
  *
  * `logRun` keeps a record of each run in `.dp/bmo/runs/<n>.json` (not in `architecture/`: prompts hold code
- * excerpts): the task, the prompt's hash, provider, model, host, who, when, usage, outcome and the files sent
- * with their sizes; the prompt itself only with `keepPrompts`.
+ * excerpts): the task, the template and prompt version, the prompt's hash, provider, model, host, the sampling
+ * asked for, who, when, the conversation, usage, outcome, the files sent with their sizes, the context pack (hash,
+ * blocks, what was left out) and the citation counts; the prompt itself only with `keepPrompts`.
+ *
+ * Sampling (Q1.4): temperature 0 where the API takes it and a seed where it has one (`samplingFor`); nothing
+ * promises that a run can be repeated.
  */
 
 import fs from "node:fs";
@@ -245,6 +249,39 @@ export function toProviderValue(provider: Provider, schema: object, value: unkno
   return fwd(schema, value);
 }
 
+// ------------------------------------------------------------------ sampling (Q1.4)
+
+/** The seed sent where the API has one (OpenAI, Ollama). A seed makes a repeat more likely, never certain. */
+export const BMO_SEED = 1;
+
+/** What a run asks for: temperature and seed, or null where the request leaves it out (the run log records both). */
+export interface Sampling {
+  temperature: number | null;
+  seed: number | null;
+}
+
+/**
+ * OpenAI models known to take `temperature` and `seed` on Chat Completions. Reasoning models may refuse sampling
+ * settings, and the current reference does not say which do (checked 2026-12-18: the model page of the default
+ * `gpt-6-astra` lists it as a reasoning model; the Chat Completions reference says support varies by model), so only
+ * these older non-reasoning families get them [Training]; every other model gets neither and the log says null.
+ */
+const OPENAI_SAMPLING_MODELS = /^(gpt-4o|gpt-4\.1)(?:-|$)/;
+
+/**
+ * Temperature 0 where the API takes it and a seed where it has one (Q1.4; nothing promises a repeatable run).
+ * - Claude API: none. On the API version dp sends (2026-10-21) a Messages request with `temperature`, `top_p` or
+ *   `top_k` is refused (400) on every model, and the API has no seed (claude-api reference, checked 2026-12-18).
+ * - OpenAI: temperature 0 and `BMO_SEED` for the models in `OPENAI_SAMPLING_MODELS` only.
+ * - Ollama: `options.temperature` 0 and `options.seed` (docs.ollama.com /api/chat ModelOptions, checked 2026-12-18).
+ * - Anything else (the handoff, a fake backend): none.
+ */
+export function samplingFor(provider: Provider | string | null | undefined, model: string | null | undefined): Sampling {
+  if (provider === "ollama") return { temperature: 0, seed: BMO_SEED };
+  if (provider === "openai" && model && OPENAI_SAMPLING_MODELS.test(model)) return { temperature: 0, seed: BMO_SEED };
+  return { temperature: null, seed: null };
+}
+
 // ------------------------------------------------------------------ requests
 
 interface Call {
@@ -347,6 +384,7 @@ function anthropicCall(base: string, model: string, key: string, req: BmoRequest
   // streaming, so this asks for a stream (SSE) and assembles it; usage input_tokens/output_tokens (+ cache
   // fields); stop_reason "refusal" and "max_tokens"; errors {type: "error", error: {type, message}}.
   const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION };
+  // No temperature and no seed: see samplingFor.
   const body: S = { model, max_tokens: maxOut, stream: true, system: req.system, messages: [{ role: "user", content: req.user }] };
   if (req.schema) body.output_config = { format: { type: "json_schema", schema: providerSchema("anthropic", req.schema) } };
   if (s.anthropicFallback && ANTHROPIC_FALLBACK_MODELS.has(model)) {
@@ -469,6 +507,9 @@ function openaiCall(base: string, model: string, key: string, req: BmoRequest, m
     max_completion_tokens: maxOut,
     store: false,
   };
+  const sampling = samplingFor("openai", model);
+  if (sampling.temperature !== null) body.temperature = sampling.temperature;
+  if (sampling.seed !== null) body.seed = sampling.seed;
   if (req.schema) body.response_format = { type: "json_schema", json_schema: { name: "dp_answer", strict: true, schema: providerSchema("openai", req.schema) } };
   return {
     url: `${base}${PROVIDER_PATH.openai}`,
@@ -503,6 +544,8 @@ function ollamaCall(base: string, model: string, req: BmoRequest, maxOut: number
   // messages, stream false, `format` a JSON schema, options.num_predict; message.content, done, done_reason,
   // prompt_eval_count, eval_count; errors {error: "..."}. Not verified: done_reason "length" at num_predict,
   // and options.num_ctx (set so a long prompt is not cut silently at the small default context).
+  // options.temperature and options.seed: checked 2026-12-18 (ModelOptions of /api/chat).
+  const sampling = samplingFor("ollama", model);
   const body: S = {
     model,
     messages: [
@@ -510,7 +553,12 @@ function ollamaCall(base: string, model: string, req: BmoRequest, maxOut: number
       { role: "user", content: req.user },
     ],
     stream: false,
-    options: { num_predict: maxOut, num_ctx: Math.min(262_144, estimateTokens(req.system) + estimateTokens(req.user) + maxOut + 1024) },
+    options: {
+      num_predict: maxOut,
+      num_ctx: Math.min(262_144, estimateTokens(req.system) + estimateTokens(req.user) + maxOut + 1024),
+      temperature: sampling.temperature,
+      seed: sampling.seed,
+    },
   };
   if (req.schema) body.format = providerSchema("ollama", req.schema);
   return { url: `${base}${PROVIDER_PATH.ollama}`, headers: { "content-type": "application/json" }, body, parse: (text) => parseOllama(text) };
@@ -658,20 +706,32 @@ export const RUNS_KEPT = 200;
 
 export interface RunLogEntry {
   task: string;
+  /** The template that built the prompt, `id@version` (Wave 1). */
+  template?: string;
+  /** PROMPT_VERSION of the dp that built the prompt. */
+  promptVersion?: string;
   promptHash: string;
   provider: Provider | "handoff" | string;
   model: string | null;
   host: string | null;
+  /** What the run asked for (`samplingFor`): null where the request left it out. */
+  sampling?: Sampling;
   /** The signed-in user (or null with sign-in off). */
   who: string | null;
   /** ISO time the run started. */
   when: string;
+  /** The conversation the turn belongs to (the `conversation` selector of ask); never placed in the prompt. */
+  conversation?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
   outcome: "ok" | "invalid" | BmoError["kind"];
   /** The error message (already free of keys), when the run failed. */
   error?: string;
   /** The file excerpts sent, by path and size. */
   attachments: { path: string; bytes: number }[];
+  /** The context pack of this turn: its hash, its blocks and what was left out (no names of hidden items ever reach it). */
+  pack?: { hash: string; blocks: { name: string; items: number; tokens: number; budget: number | null }[]; leftOut: { what: string; reason: string }[] };
+  /** The citation counts of a text answer (verifyAnswer). */
+  citations?: { total: number; cited: number; partly: number; general: number; heldBack: number };
   /** The prompt itself; written only when `keepPrompts` is set. */
   prompt?: { system: string; user: string };
 }
@@ -689,19 +749,33 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
     .map((m) => Number(m[1]))
     .sort((a, b) => a - b);
   const n = (nums.at(-1) ?? 0) + 1;
-  const record: Record<string, unknown> = {
-    task: entry.task,
-    promptHash: entry.promptHash,
-    provider: entry.provider,
-    model: entry.model,
-    host: entry.host,
-    who: entry.who,
-    when: entry.when,
-    usage: entry.usage ?? null,
-    outcome: entry.outcome,
-    attachments: entry.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
-  };
+  // One fixed key order (the optional keys only when given), so two records of the same run read the same.
+  const record: Record<string, unknown> = { task: entry.task };
+  if (entry.template !== undefined) record.template = entry.template;
+  if (entry.promptVersion !== undefined) record.promptVersion = entry.promptVersion;
+  record.promptHash = entry.promptHash;
+  record.provider = entry.provider;
+  record.model = entry.model;
+  record.host = entry.host;
+  if (entry.sampling) record.sampling = { temperature: entry.sampling.temperature, seed: entry.sampling.seed };
+  record.who = entry.who;
+  record.when = entry.when;
+  if (entry.conversation !== undefined) record.conversation = entry.conversation;
+  record.usage = entry.usage ?? null;
+  record.outcome = entry.outcome;
   if (entry.error) record.error = cut(entry.error);
+  record.attachments = entry.attachments.map((a) => ({ path: a.path, bytes: a.bytes }));
+  if (entry.pack) {
+    record.pack = {
+      hash: entry.pack.hash,
+      blocks: entry.pack.blocks.map((b) => ({ name: b.name, items: b.items, tokens: b.tokens, budget: b.budget })),
+      leftOut: entry.pack.leftOut.map((l) => ({ what: l.what, reason: l.reason })),
+    };
+  }
+  if (entry.citations) {
+    const c = entry.citations;
+    record.citations = { total: c.total, cited: c.cited, partly: c.partly, general: c.general, heldBack: c.heldBack };
+  }
   if (keepPrompts && entry.prompt) record.prompt = { system: entry.prompt.system, user: entry.prompt.user };
   const file = path.join(dir, `${n}.json`);
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n", 0o600);

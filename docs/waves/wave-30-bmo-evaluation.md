@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w30-bmo-evaluation`, from `main`                                                                                                                                                 |
 | **Size**        | M                                                                                                                                                                                      |
 | **Release**     | 0.8.0 (with Waves 1, 2, 25). Runs right after Wave 1                                                                                                                                   |
-| **Depends on**  | [Wave 1](wave-01-grounded-bmo.md): the answer shape with citations, the citation checker, the fixed templates and packs, and its real-run gate (which becomes this wave's first cases) |
+| **Depends on**  | [Wave 1](wave-01-review.md): the answer shape with citations, the citation checker, the fixed templates and packs, and its real-run gate (which becomes this wave's first cases) |
 | **Owner items** | "Testing/Evaluation BMO" and "Harness Engineering", both needed before 1.0.0                                                                                                           |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.

@@ -3,6 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import type { BmoRequest } from "../../src/assistant/backend.js";
+import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -10,14 +12,23 @@ const json = (v: unknown) => JSON.stringify(v);
 const user = (note: string) => [{ kind: "user" as const, note }];
 
 const EXPLAIN = "This diagram shows the Internet Banking System and what it is made of.";
-const CHALLENGE = "1. Why does the web application not call the mainframe through the API?\n2. Who owns the Session Cache?";
+const CHALLENGE = "Why does the web application not call the mainframe through the API?";
+const CHALLENGE2 = "Who owns the Session Cache?";
 const SUMMARY = "Adds a Ledger container to the Internet Banking System.";
-const ASK = "The **Internet Banking System** lets customers bank online.\n\n- It has a web and a mobile front end.";
+const IBS = [{ kind: "model" as const, ref: "internet-banking-system" }];
+const ASK = "The **Internet Banking System** lets customers bank online.";
+const ASK2 = "It has a web and a mobile front end.";
 const ANSWERS = {
-  ask: ASK,
-  explain: EXPLAIN,
-  challenge: CHALLENGE,
-  "draft-summary": SUMMARY,
+  ask: citedAnswer([
+    { text: ASK, cites: IBS },
+    { text: ASK2, cites: IBS },
+  ]),
+  explain: (req: BmoRequest) => citedAnswer([{ text: EXPLAIN, cites: [{ kind: "model", ref: (req as { element?: string }).element ?? "internet-banking-system" }] }]),
+  challenge: citedAnswer([
+    { text: CHALLENGE, cites: IBS },
+    { text: CHALLENGE2, cites: IBS },
+  ]),
+  "draft-summary": citedAnswer([{ text: SUMMARY, cites: [...IBS, { kind: "model", ref: "ledger" }] }]),
   "decision-from-draft": json({
     title: "Add a separate ledger",
     context: "The API writes balances directly.",
@@ -197,12 +208,12 @@ test.describe("with the fake backend", () => {
     await expect(page.getByTestId("bmo-prompt-user")).toContainText("Internet Banking System");
     expect(server.bmo!.calls).toHaveLength(0); // nothing is sent before the person says so
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     expect(server.bmo!.calls).toHaveLength(1);
     expect(server.bmo!.calls[0]!.user).toContain("Internet Banking System");
     await page.getByTestId("bmo-copy").click();
     await expect(page.getByTestId("bmo-copy")).toHaveText("Copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(EXPLAIN);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- ${EXPLAIN}`);
     await page.getByTestId("bmo-close").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
   });
@@ -223,7 +234,7 @@ test.describe("with the fake backend", () => {
     await page.getByTestId("explain-element").click();
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     await page.getByTestId("bmo-use-description").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
     await waitUntil(async () => (await call(server, "GET", "/state")).elements.find((e: any) => e.id === "mobile-app").description === EXPLAIN);
@@ -235,7 +246,7 @@ test.describe("with the fake backend", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-challenge").click();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(CHALLENGE);
+    await expect(page.getByTestId("bmo-statement").first()).toContainText(CHALLENGE);
     await page.getByTestId("bmo-add-question").click();
     await expect(page.getByTestId("toast-success")).toContainText("Added as a question");
     const t = await waitUntil(async () => (await call(server, "GET", "/comments")).threads[0]);
@@ -269,7 +280,7 @@ test.describe("with the fake backend", () => {
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
     await expect(page.getByTestId("bmo-sheet")).toBeVisible();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(SUMMARY);
+    await expect(page.getByTestId("bmo-statement")).toContainText(SUMMARY);
     expect(server.bmo!.calls[0]!.user).toContain("Ledger");
     await page.getByTestId("bmo-close").click();
     await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
@@ -356,9 +367,10 @@ test.describe("with the fake backend", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("bmo-chat-preview")).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("bmo-chat-answer")).toContainText("lets customers bank online");
-    await expect(page.getByTestId("bmo-chat-answer").locator("strong")).toHaveText("Internet Banking System");
-    await expect(page.getByTestId("bmo-chat-answer").locator("li")).toHaveText("It has a web and a mobile front end.");
+    const answer = page.getByTestId("bmo-cited-answer");
+    await expect(answer).toContainText("lets customers bank online");
+    await expect(answer.locator("strong")).toHaveText("Internet Banking System");
+    await expect(answer.getByTestId("bmo-statement").nth(1)).toContainText("It has a web and a mobile front end.");
     await expect(input).toHaveValue("");
     expect(server.bmo!.calls).toHaveLength(1);
     expect(server.bmo!.calls[0]!.task).toBe("ask");
@@ -410,7 +422,7 @@ test.describe("roles with the fake backend", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-explain").click();
     await page.getByTestId("bmo-send").click();
-    await expect(page.getByTestId("bmo-text")).toHaveText(EXPLAIN);
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
     await expect(page.getByTestId("bmo-use-description")).toHaveCount(0); // a viewer cannot change anything
     await page.getByTestId("bmo-close").click();
 
@@ -421,5 +433,203 @@ test.describe("roles with the fake backend", () => {
     await expect(page.getByTestId("bmo-explainer-reason")).toContainText("This task makes a draft");
     await expect(page.getByTestId("bmo-handoff-note")).toBeVisible();
     expect(server.bmo!.calls).toHaveLength(1); // only the explain
+  });
+});
+
+const PO = "payment-orchestrator";
+const ORCH = "sample_code/payments/orchestrator.ts";
+const ORCH_ANSWER = citedAnswer(
+  [
+    {
+      text: "The Payment Orchestrator validates each payment and then checks fraud.",
+      cites: [
+        { kind: "model", ref: PO },
+        { kind: "file", ref: ORCH, lines: "12-14" },
+      ],
+    },
+    {
+      text: "Each step runs once per payment.",
+      cites: [
+        { kind: "model", ref: PO },
+        { kind: "file", ref: "sample_code/payments/not-sent.ts" },
+      ],
+    },
+    { text: "Keeping steps apart is a common way to make code easier to change." },
+    { text: "The Mainframe Banking System receives approved payments." },
+    { text: "The Payment Validator rejects bad payments.", cites: [{ kind: "file", ref: "sample_code/payments/forged.ts", lines: "1-5" }] },
+  ],
+  ["Is the hold threshold set per customer?"],
+);
+
+async function openOrchestratorExplain(page: Page) {
+  await openDiagram(page, "components-payments-service");
+  await node(page, PO).click();
+  await openRightPanel(page);
+  await page.getByTestId("explain-element").click();
+  await expect(page.getByTestId("bmo-preview")).toBeVisible();
+}
+
+async function sendAndWait(page: Page) {
+  await page.getByTestId("bmo-send").click();
+  await expect(page.getByTestId("bmo-cited-answer")).toBeVisible();
+}
+
+test.describe("cited answers (Wave 1)", () => {
+  test.use({ bmoFake: { answers: { explain: ORCH_ANSWER } } });
+
+  test("the preview names the template as id@version", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
+    await expect(page.getByTestId("bmo-left-out")).toContainText("Left out:");
+  });
+
+  test("the label, the statuses and the general mark", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    const label = page.getByTestId("bmo-answer-label");
+    await expect(label).toContainText("1 of 5 statements cited");
+    await expect(label).toContainText("not checked by a person");
+    await expect(label).toContainText("BMO");
+    const statements = page.getByTestId("bmo-statement");
+    await expect(statements).toHaveCount(3);
+    await expect(statements.nth(0)).toHaveAttribute("data-status", "cited");
+    await expect(statements.nth(1)).toHaveAttribute("data-status", "partly-cited");
+    await expect(statements.nth(1)).toContainText("partly cited");
+    await expect(statements.nth(1).getByTestId("bmo-cite-bad")).toContainText("not in the material sent");
+    await expect(statements.nth(2)).toHaveAttribute("data-status", "general");
+    await expect(statements.nth(2)).toContainText("general");
+    await expect(page.getByTestId("bmo-asks")).toContainText("Is the hold threshold set per customer?");
+  });
+
+  test("an object chip shows the object, a file chip opens the code at the cited lines", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    const first = page.getByTestId("bmo-statement").first();
+    await first.locator('[data-cite-to="file"]').click();
+    const editor = page.getByTestId("code-editor");
+    await expect(editor).toBeVisible();
+    const area = editor;
+    await waitUntil(async () => {
+      const sel = await area.evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+      return sel.length > 0;
+    });
+    const selected = await area.evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+    expect(selected).toContain("const paymentId = payment.idempotencyKey;");
+    expect(selected).toContain("if (problem) return publishOutcome");
+    expect(selected).not.toContain("HOLD_THRESHOLD = 0.8");
+    expect(selected).not.toContain("const score = await fraudScore");
+  });
+
+  test("cited lines do not outlive the chip: closed, then the same file opened from the code diagram has no selection", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    await page.getByTestId("bmo-statement").first().locator('[data-cite-to="file"]').click();
+    const editor = page.getByTestId("code-editor");
+    const selection = () => editor.evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+    await waitUntil(async () => (await selection()).length > 0);
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+    // Close BMO's sheet if it is still open, then open the same file another way.
+    if (await page.getByTestId("bmo-cited-answer").isVisible()) await page.keyboard.press("Escape");
+    await openDiagram(page, `code-${PO}`);
+    await node(page, `file:${ORCH}`).dblclick();
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue(/const paymentId = payment\.idempotencyKey;/);
+    await page.waitForTimeout(400);
+    expect(await selection()).toBe("");
+    expect(await editor.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(0);
+  });
+
+  test("an object chip reveals the object", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    await page.getByTestId("bmo-statement").first().locator('[data-cite-to="object"]').click();
+    await expect(page.getByTestId("object-panel").getByTestId("field-name")).toHaveValue("Payment Orchestrator");
+  });
+
+  test("held-back claims are not shown; the toggle opens with the keyboard and lists both with their marks", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    const answer = page.getByTestId("bmo-cited-answer");
+    const shown = page.getByTestId("bmo-statement");
+    await expect(shown.filter({ hasText: "Mainframe Banking System" })).toHaveCount(0);
+    await expect(shown.filter({ hasText: "Payment Validator rejects" })).toHaveCount(0);
+    await expect(answer.getByTestId("bmo-cite").filter({ hasText: "forged.ts" })).toHaveCount(0);
+    const toggle = page.getByTestId("bmo-held-toggle");
+    await expect(toggle).toHaveText("2 claims without a valid citation");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("bmo-held-list")).toHaveCount(0);
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const held = page.getByTestId("bmo-held");
+    await expect(held).toHaveCount(2);
+    await expect(held.filter({ hasText: "Mainframe Banking System" })).toContainText("no citation");
+    await expect(held.filter({ hasText: "Payment Validator rejects" })).toContainText("bad cite");
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("chips and the toggle are reached with Tab and used with Enter or Space; the answer has no link", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    const answer = page.getByTestId("bmo-cited-answer");
+    await expect(answer.locator("a")).toHaveCount(0);
+    const chips = answer.getByTestId("bmo-cite");
+    expect(await chips.count()).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < (await chips.count()); i++) expect(await chips.nth(i).evaluate((e) => e.tagName)).toBe("BUTTON");
+
+    // Tab from before the answer reaches the chips in order, then the toggle.
+    await page.getByTestId("bmo-answer-label").evaluate((e) => (e.setAttribute("tabindex", "-1"), (e as HTMLElement).focus()));
+    const reached: string[] = [];
+    for (let i = 0; i < 6 && !reached.includes("bmo-held-toggle"); i++) {
+      await page.keyboard.press("Tab");
+      reached.push(await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? ""));
+    }
+    expect(reached.filter((t) => t === "bmo-cite").length).toBeGreaterThanOrEqual(3);
+    expect(reached[reached.length - 1]).toBe("bmo-held-toggle");
+
+    // Space opens the list; Enter on a chip follows it.
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("bmo-held-list")).toBeVisible();
+    await chips
+      .filter({ has: page.locator("xpath=self::*[@data-cite-to='object']") })
+      .first()
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("object-panel").getByTestId("field-name")).toHaveValue("Payment Orchestrator");
+  });
+});
+
+test.describe("cited answers: a decision chip", () => {
+  test.use({
+    bmoFake: {
+      answers: {
+        explain: citedAnswer([
+          {
+            text: "The Payments Service publishes one event per payment state change.",
+            cites: [
+              { kind: "model", ref: "payments-service" },
+              { kind: "decision", ref: "0002" },
+            ],
+          },
+        ]),
+      },
+    },
+  });
+
+  test("opens the decisions page at that decision", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await node(page, "payments-service").click();
+    await openRightPanel(page);
+    await page.getByTestId("explain-element").click();
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
+    await sendAndWait(page);
+    const chip = page.getByTestId("bmo-statement").locator('[data-cite-to="decision"]');
+    await expect(chip).toHaveText("[decision 0002]");
+    await chip.click();
+    await expect(page.getByTestId("decisions-page")).toBeVisible();
+    await expect(page).toHaveURL(/p=decisions(\/|%2F)0002/);
+    await expect(page.getByTestId("decisions-page")).toContainText("Publish payment events on Kafka");
   });
 });

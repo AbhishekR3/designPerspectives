@@ -109,7 +109,7 @@ export interface MenuContext {
   select(s: Selection): void;
   setFocusName: (on: boolean) => void;
   setRenameId: Dispatch<SetStateAction<string | null>>;
-  setOpenFile: Dispatch<SetStateAction<string | null>>;
+  setOpenFile: (path: string) => void;
   clip: Clipboard;
   nodeActions: NodeActions | null;
   deleteRelationship(relId: string): void;

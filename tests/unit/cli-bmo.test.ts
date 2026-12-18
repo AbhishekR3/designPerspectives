@@ -6,6 +6,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { citedAnswer } from "../../src/assistant/fakeBackend.js";
+import { PROMPT_VERSION, TEMPLATES } from "../../src/assistant/prompts.js";
 import { CredentialStore } from "../../src/core/credentials.js";
 import { demoDir } from "./helpers.js";
 
@@ -170,7 +172,7 @@ describe("dp bmo run", () => {
     const r = await dp("bmo", "run", "explain", dir, "--diagram", "containers-internet-banking-system");
     expect(r.status).toBe(1);
     const host = new URL(stand.endpoint).host;
-    expect(r.stderr).toContain(`task explain (prompt 1.0.0) would be sent to ollama llama3 at ${host}.`);
+    expect(r.stderr).toContain(`task explain (template explain-diagram@${TEMPLATES["explain-diagram"].version}, prompt ${PROMPT_VERSION}) would be sent to ollama llama3 at ${host}.`);
     expect(r.stderr).toMatch(/Files in the prompt: 0\./);
     expect(r.stderr).toMatch(/Estimated input: about \d+ tokens/);
     expect(r.stderr).toContain("Nothing was sent. Run the same command with --yes-send");
@@ -192,12 +194,14 @@ describe("dp bmo run", () => {
 
   it("with --yes-send sends exactly the shown prompt, prints a text answer to stdout, stores nothing but the run log", async () => {
     const dir = demoDir();
-    const stand = await ollama(() => "Two boxes talk to each other.");
+    const stand = await ollama(() => citedAnswer([{ text: "Two boxes talk to each other." }]));
     await enable(dir, stand.endpoint);
     const before = modelFiles(dir);
     const r = await dp("bmo", "run", "explain", dir, "--element", "api-application", "--lens", "overview", "--yes-send");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe("Two boxes talk to each other.\n");
+    // Standard output: the statements shown, with their cite marks ("general": it names nothing from the material).
+    expect(r.stdout).toBe("- Two boxes talk to each other. (general)\n");
+    expect(r.stderr).toContain("BMO · ollama/llama3 · 0 of 1 statement cited · not checked by a person");
     expect(r.stderr).toContain("Used 321 input and 12 output tokens");
     expect(stand.requests).toHaveLength(1);
     expect(stand.requests[0]!.url).toBe("/api/chat");
@@ -209,7 +213,8 @@ describe("dp bmo run", () => {
     const log = fs.readFileSync(path.join(dir, ".dp", "bmo", "runs", "1.json"), "utf-8");
     expect(JSON.parse(log)).toMatchObject({ task: "explain", provider: "ollama", model: "llama3", outcome: "ok", usage: { inputTokens: 321, outputTokens: 12 } });
     expect(log).not.toContain("Two boxes");
-    expect(log).not.toContain("api-application");
+    // The prompt is not in the log (the pack's manifest names what was left out, by ID, but not the text sent).
+    expect(log).not.toContain("Object: container api-application");
   });
 
   it("describe-to-model reads --text-file and prints the new draft's ID; an unusable answer exits 1 with the text to paste back", async () => {

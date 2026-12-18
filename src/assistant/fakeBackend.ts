@@ -4,6 +4,7 @@
  * code, never from a request.
  */
 
+import type { BmoCite } from "../shared/types.js";
 import { BmoError, type Backend, type BmoRequest } from "./backend.js";
 
 export type FakeAnswer = string | ((req: BmoRequest) => string);
@@ -31,4 +32,9 @@ export function fakeBackend(answers: Record<string, FakeAnswer>, id = "fake"): F
       }
     },
   };
+}
+
+/** The JSON text of a cited text answer (the citation contract), for canned answers in tests. */
+export function citedAnswer(statements: { text: string; cites?: BmoCite[] }[], unknowns: string[] = []): string {
+  return JSON.stringify({ statements: statements.map((s) => ({ text: s.text, cites: s.cites ?? [] })), unknowns });
 }

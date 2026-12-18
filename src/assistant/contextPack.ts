@@ -1,0 +1,688 @@
+/**
+ * Context packs (Wave 1, design item 2): the data blocks of one BMO prompt, built by a pure function from items
+ * the caller assembled (model text, earlier turns, decision records, scan facts, code excerpts, doc sections).
+ *
+ * - The blocks come in the template's fixed order, and the first block is a **manifest**: what the material holds
+ *   (items and tokens per block, and the block's budget) and what was left out and why.
+ * - Budget: `totalTokens` is an input (the run size limit minus the system text; no number is hard-coded here). A
+ *   block the template gives a share (`Template.shares`) may use at most that fraction of it (the code block also
+ *   at most `codeCapTokens`); an unused share does not pass on. Items go in first-fit in the order given (their
+ *   rank), whole: an item is never cut here, and each item that does not fit is named in the manifest. A block with
+ *   no share is a required core block: it is never dropped (a prompt over the size limit is refused by `runTask`).
+ * - Redaction: every item is redacted (`redactText`) before it is measured, and the same text goes into the block
+ *   and into the cite index. The assembled block must need no further redaction, or the prompt is refused, so the
+ *   index always equals what was sent.
+ * - Visibility: items a `VisibilityRule` hides (by object ID or path) never enter a pack; lines of dp's own text (model
+ *   text, lints, decisions) that name a hidden ID, a hidden element's quoted name, a relationship touching one, or a hidden
+ *   path are taken out (what the person typed is kept as typed); and the manifest never names them (a non-empty rule adds one line, with no names
+ *   or counts). The rule is empty until Wave 19.
+ * - Same input, same bytes: no dates, items in the order given, maps sorted where they become text.
+ *
+ * `PACK_FIELDS` says, for every field a panel shows about an object (the core fields and every `dp.*` key), where
+ * it goes in a pack: always, under a lens section, or left out (named in the manifest with the reason). A new kind
+ * of data is added there, in one place.
+ */
+
+import { createHash } from "node:crypto";
+import type { CodeSource } from "../core/codeFiles.js";
+import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
+import type { Workspace } from "../core/workspace.js";
+import type { BmoPackInfo, Decision, Section } from "../shared/types.js";
+import { BmoError, estimateTokens } from "./backend.js";
+import type { CiteFile, CiteIndex, Matchable } from "./citations.js";
+import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
+import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
+import { MASK } from "../shared/secretFields.js";
+import { redactText, type FileSelector } from "./redact.js";
+
+// ------------------------------------------------------------------ inputs
+
+/** What a person may not see (Wave 19 supplies it from their role): object IDs and path prefixes. Empty until then. */
+export interface VisibilityRule {
+  ids: ReadonlySet<string>;
+  paths: readonly string[];
+}
+
+export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
+
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "plain";
+
+/** One item of a block, placed whole or left out whole. */
+export interface PackItem {
+  /** Unique in the pack, stable: `object:api`, `file:src/x.ts`, `doc:README.md:12`, `decision:0003`, `turn:2`. */
+  key: string;
+  /** What the manifest calls it when it is left out ("the file src/x.ts"). */
+  what: string;
+  /** The text as placed (before redaction; the pack redacts it). */
+  text: string;
+  kind: PackItemKind;
+  /** file, doc, fact: the path it comes from (the visibility rule's path check). */
+  path?: string;
+  /** doc: the section heading. */
+  heading?: string;
+  /** decision: the number ("0003"); fact: the fact ID. */
+  id?: string;
+  /** decision: its title. */
+  title?: string;
+  /** model: the object IDs the item is about (the visibility rule's ID check). */
+  ids?: readonly string[];
+  /** file, doc: what the preview lists. */
+  sent?: Sent;
+  /** Typed by the person (the question, earlier turns): placed as written, never filtered line by line. */
+  typed?: boolean;
+}
+
+export interface PackBlockInput {
+  name: BlockName;
+  items: PackItem[];
+  /** A fixed line placed before the items (written by dp, never content). */
+  head?: string;
+  /** Between items; default "\n". */
+  joiner?: string;
+  /**
+   * "end": the last item has the best rank (earlier turns: newest first), and the items kept are one unbroken tail: from
+   * the first item (from the end) that does not fit, every earlier one is left out too, so no turn is skipped between
+   * kept turns. The items are still placed in the order given. "start" (the default): first-fit in rank order.
+   */
+  rankFrom?: "start" | "end";
+}
+
+/** One thing left out of a pack, and why. `block` and `cut` are for the caller's own summaries; only `what` and `reason` are shown. */
+export interface LeftOut {
+  what: string;
+  /** Starts with one of: "budget", "lens", "not opened", "left out on purpose", "not carried yet". */
+  reason: string;
+  block?: BlockName;
+  /** The item was sent, cut: this names the part after the cut. */
+  cut?: boolean;
+  /** A budget drop: "share" (the block's share of the size limit) or "cap" (the code cap). */
+  by?: "share" | "cap";
+}
+
+export interface PackInput {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  template: Template<any>;
+  blocks: PackBlockInput[];
+  /** Tokens the blocks may use together (the run size limit minus the system text), or null: no limit. */
+  totalTokens: number | null;
+  /** The code block uses at most this many tokens as well (the ask task's cap), or null/undefined: only its share. */
+  codeCapTokens?: number | null;
+  hidden?: VisibilityRule;
+  /** What the caller already left out (files not opened, sections the lens hides, fields left out on purpose). */
+  leftOut?: LeftOut[];
+  /** The model version the prompt is built from: IDs in model text resolve against it for the cite index. */
+  workspace?: Workspace;
+}
+
+export interface PackManifest {
+  included: { block: BlockName; items: number; tokens: number; budget: number | null }[];
+  leftOut: LeftOut[];
+}
+
+export interface ContextPack {
+  /** The data blocks, manifest first, as placed in the user text. */
+  blocks: Block[];
+  /** The file excerpts and doc sections placed (what the preview lists). */
+  attachments: Sent[];
+  /** Everything a cite may point at: built from the same redacted text as the blocks. */
+  index: CiteIndex;
+  manifest: PackManifest;
+  /** What the preview and the run log show. */
+  info: BmoPackInfo;
+  /** sha1 over the blocks' text. */
+  hash: string;
+}
+
+// ------------------------------------------------------------------ the fields an object's panels show (screen parity, COD-11)
+
+type FieldScope = "element" | "relationship" | "flow" | "diagram";
+type FieldPack = "always" | { section: Section } | { leftOut: string };
+
+const ON_PURPOSE_SECRET = "left out on purpose: it may hold secrets, tokens or personal data";
+const NOT_YET = "not carried yet";
+
+/**
+ * Every field a panel shows about an element, a relationship, a flow or a diagram, and where a pack carries it. The
+ * keys are the core fields and every key of `DP_PROPERTY_KEYS` (tests/unit check both lists stay covered).
+ */
+export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack }> = {
+  name: { scopes: ["element", "relationship", "flow", "diagram"], pack: "always" },
+  description: { scopes: ["element", "relationship", "flow", "diagram"], pack: "always" },
+  technology: { scopes: ["element", "relationship"], pack: "always" },
+  tags: { scopes: ["element"], pack: "always" },
+  url: { scopes: ["element", "relationship"], pack: { leftOut: "left out on purpose: a link may hold a token" } },
+  parent: { scopes: ["element"], pack: "always" },
+  relationships: { scopes: ["element"], pack: "always" },
+  decisions: { scopes: ["element", "relationship"], pack: "always" },
+  comments: { scopes: ["element", "relationship", "flow", "diagram"], pack: { leftOut: NOT_YET } },
+  "sticky notes": { scopes: ["diagram"], pack: { leftOut: NOT_YET } },
+  attachments: { scopes: ["element", "relationship"], pack: { leftOut: NOT_YET } },
+  "dp.archType": { scopes: ["element"], pack: "always" },
+  "dp.catalog": { scopes: ["element"], pack: "always" },
+  "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
+  "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.code.paths": { scopes: ["element", "relationship"], pack: { section: "code" } },
+  "dp.code.to": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.cost": { scopes: ["element"], pack: { section: "cost" } },
+  "dp.data": { scopes: ["element"], pack: "always" },
+  "dp.data.access": { scopes: ["relationship"], pack: "always" },
+  "dp.details": { scopes: ["element"], pack: { leftOut: "left out on purpose: detail tables often hold connection settings" } },
+  "dp.endpoints": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.example": { scopes: ["relationship"], pack: { leftOut: "left out on purpose: sample payloads may hold real data" } },
+  "dp.flow": { scopes: ["flow"], pack: "always" },
+  "dp.format": { scopes: ["relationship"], pack: "always" },
+  "dp.kind": { scopes: ["relationship"], pack: "always" },
+  "dp.level": { scopes: ["diagram"], pack: "always" },
+  "dp.links": { scopes: ["element"], pack: { leftOut: "left out on purpose: a link may hold a token" } },
+  "dp.notes": { scopes: ["element", "relationship"], pack: { section: "notes" } },
+  "dp.otel.service": { scopes: ["element"], pack: { section: "code" } },
+  "dp.owner": { scopes: ["element"], pack: "always" },
+  "dp.run.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },
+  "dp.sensitive": { scopes: ["element", "relationship"], pack: { leftOut: ON_PURPOSE_SECRET } },
+  "dp.stages": { scopes: ["relationship"], pack: "always" },
+  "dp.stepData": { scopes: ["flow"], pack: { leftOut: "left out on purpose: sample payloads may hold real data" } },
+  "dp.tag.*": { scopes: ["element"], pack: "always" },
+  "dp.tradeoffs": { scopes: ["element"], pack: { section: "tradeoffs" } },
+  "dp.ui.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },
+  "dp.usage": { scopes: ["element"], pack: { section: "usage" } },
+};
+
+/** The core fields of PACK_FIELDS (the rest are `dp.*` keys). */
+export const CORE_FIELDS = ["name", "description", "technology", "tags", "url", "parent", "relationships", "decisions", "comments", "sticky notes", "attachments"] as const;
+
+/** Kinds of data no pack carries yet, named once in every text pack's manifest. */
+export const NOT_CARRIED_YET = ["comments", "sticky notes", "attachments"] as const;
+
+/**
+ * What a pack leaves out about one element or relationship: the fields it holds that the lens hides or that are left
+ * out on purpose, each named with its key and the reason. Fields it does not hold are not named.
+ */
+export function fieldLeftOuts(ws: Workspace, id: string, sections: readonly string[], lensName: string | null): LeftOut[] {
+  const idx = buildIndex(ws);
+  const el = idx.elements.get(id);
+  const rel = el ? undefined : idx.relationships.get(id);
+  const obj = el ?? rel;
+  if (!obj) return [];
+  const scope: FieldScope = el ? "element" : "relationship";
+  const props = getProps(obj);
+  const has = (key: string): boolean => {
+    if (key === "url") return !!obj.url;
+    if (key === "dp.tag.*") return Object.keys(props).some((k) => k.startsWith(TAG_PREFIX));
+    if ((CORE_FIELDS as readonly string[]).includes(key)) return false;
+    const v = props[key];
+    return v !== undefined && v.trim() !== "" && v.trim() !== "[]";
+  };
+  const out: LeftOut[] = [];
+  for (const key of Object.keys(PACK_FIELDS).sort()) {
+    const f = PACK_FIELDS[key]!;
+    if (!f.scopes.includes(scope) || f.pack === "always" || !has(key)) continue;
+    if ("section" in f.pack) {
+      if (!sections.includes(f.pack.section)) out.push({ what: `${key} of ${id}`, reason: `lens: ${lensName ? `the lens "${lensName}"` : "this task"} does not show ${f.pack.section}` });
+    } else out.push({ what: `${key} of ${id}`, reason: f.pack.leftOut });
+  }
+  // A stage's sample payload is left out with the other samples; its name and description are sent.
+  if (rel && /"example"\s*:/.test(props["dp.stages"] ?? "")) out.push({ what: `stage examples (dp.stages) of ${id}`, reason: "left out on purpose: sample payloads may hold real data" });
+  return out;
+}
+
+// ------------------------------------------------------------------ items
+
+const oneLineOf = (s: string | undefined, max: number): string => {
+  const t = (s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
+
+export const plainItem = (key: string, what: string, text: string): PackItem => ({ key, what, text, kind: "plain" });
+
+export const modelItem = (key: string, what: string, text: string, ids: readonly string[] = []): PackItem => ({ key, what, text, kind: "model", ids });
+
+/** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
+export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.path}`, what: `the file ${e.sent.path}`, text: e.block, kind: "file", path: e.sent.path, sent: e.sent });
+
+/** One decision record as an item: its number, title, status and the text a person wrote. */
+export function decisionItem(d: Decision): PackItem {
+  const out = [`### Decision ${d.id}: ${oneLineOf(d.title, 300)}`, `Status: ${d.status} (${d.kind})`];
+  // Who wrote it (COD-11: text written by people carries its author); the record names deciders, not roles.
+  if (d.deciders.length) out.push(`Decided by: ${d.deciders.map((x) => oneLineOf(x, 100)).join(", ")}`);
+  if (d.date) out.push(`Date: ${d.date}`);
+  if (d.affects.length) out.push(`About: ${d.affects.join(", ")}`);
+  if (d.context.trim()) out.push(`Context: ${oneLineOf(d.context, 1500)}`);
+  if (d.decision.trim()) out.push(`Decision: ${oneLineOf(d.decision, 1500)}`);
+  if (d.alternatives.length) out.push("Alternatives:", ...d.alternatives.map((a) => `- ${oneLineOf(a.name, 200)}${a.whyNot ? `: ${oneLineOf(a.whyNot, 400)}` : ""}`));
+  if (d.consequences.trim()) out.push(`Consequences: ${oneLineOf(d.consequences, 1500)}`);
+  if (d.supersedes.length) out.push(`Replaces: ${d.supersedes.join(", ")}`);
+  if (d.supersededBy.length) out.push(`Replaced by: ${d.supersededBy.join(", ")}`);
+  return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: out.join("\n") + "\n", kind: "decision", id: d.id, title: d.title };
+}
+
+/** One scan fact (its line as the evidence digest writes it) as an item. */
+export const factItem = (id: string, line: string, path: string): PackItem => ({ key: `fact:${id}`, what: `the scan fact ${id}`, text: line, kind: "fact", id, path });
+
+// ------------------------------------------------------------------ Markdown docs under the code root
+
+export interface DocOptions {
+  /** Names and IDs of the subject: a section is a candidate when it mentions one (rank: how many it mentions). */
+  terms: string[];
+  /** Paths a person picked (the `docs` selector): every section of them, first. */
+  selected?: string[];
+  /** Folder entries looked at, at most (default 200). */
+  maxEntries?: number;
+  /** Bytes of one section that are sent, at most (default 6,000): the rest is cut, and the manifest says where. */
+  maxSectionBytes?: number;
+  /** Sections offered to the pack, at most (default 30). */
+  maxSections?: number;
+  /**
+   * Folders, relative to the code root, that are never walked: the project's own `architecture/` folder and its handoff
+   * folder. "" closes the whole walk (the code root is inside one of them).
+   */
+  skip?: string[];
+}
+
+/** A dp model folder: `architecture/` holding a `workspace.json`, or any folder holding a `workspace.json` with dp's `designperspectives.json` beside it. */
+function isModelFolder(code: CodeSource, rel: string, name: string): boolean {
+  const at = (f: string) => (rel ? `${rel}/${f}` : f);
+  if (code.kind(at("workspace.json")) !== "file") return false;
+  return name === "architecture" || code.kind(at("designperspectives.json")) === "file";
+}
+
+const bytesOf = (s: string): number => Buffer.byteLength(s, "utf-8");
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const isMd = (p: string): boolean => /\.md$/i.test(p);
+
+interface Section0 {
+  heading: string;
+  start: number;
+  lines: string[];
+}
+
+/** The sections of a Markdown text: a heading and the lines up to the next heading (headings inside code fences do not count). */
+function sectionsOf(text: string): Section0[] {
+  const all = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+  const out: Section0[] = [];
+  let cur: Section0 = { heading: "(top of the file)", start: 1, lines: [] };
+  let fence: string | null = null;
+  all.forEach((l, i) => {
+    const f = /^\s{0,3}(```|~~~)/.exec(l);
+    if (f) fence = fence === null ? f[1]! : fence === f[1] ? null : fence;
+    const h = fence === null && !f ? /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(l) : null;
+    if (h) {
+      if (cur.lines.some((x) => x.trim())) out.push(cur);
+      cur = { heading: h[1]!.trim(), start: i + 1, lines: [l] };
+    } else cur.lines.push(l);
+  });
+  if (cur.lines.some((x) => x.trim())) out.push(cur);
+  return out;
+}
+
+/**
+ * Sections of the Markdown files (`*.md`) under the code root, read through the file gate (the deny-list,
+ * must-not-open, the ignore list, hidden paths) and redacted by it: ranked by how many of `terms` they mention,
+ * then by path and line, or every section of the files a person picked. Each is one item, titled
+ * `### path § Heading (lines a-b)` with the file's own line numbers. Deterministic for the same files and terms.
+ * dp's model folders are not walked, at any depth (an `architecture/` folder holding `workspace.json`, or any folder
+ * holding `workspace.json` and `designperspectives.json`), nor the folders in `skip` (the project's own model folder and
+ * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation.
+ */
+export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): { items: PackItem[]; leftOut: LeftOut[] } {
+  const leftOut: LeftOut[] = [];
+  if (!code.hasRoot) return { items: [], leftOut };
+  const maxEntries = opts.maxEntries ?? 200;
+  const maxBytes = opts.maxSectionBytes ?? 6000;
+  const maxSections = opts.maxSections ?? 30;
+  const selected = [...new Set((opts.selected ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "")))];
+  const found: string[] = [];
+  const skip = new Set((opts.skip ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")));
+  if (opts.terms.length && !skip.has("") && !isModelFolder(code, "", "")) {
+    const queue = [""];
+    let walked = 0;
+    while (queue.length && walked < maxEntries) {
+      const d = queue.shift()!;
+      for (const e of [...code.list(d)].sort((a, b) => cmp(a.name, b.name))) {
+        if (e.name.startsWith(".") || e.name === "node_modules") continue;
+        const rel = d ? `${d}/${e.name}` : e.name;
+        if (++walked > maxEntries) break;
+        if (e.type === "dir") {
+          if (skip.has(rel) || isModelFolder(code, rel, e.name)) continue;
+          queue.push(rel);
+        } else if (isMd(rel)) found.push(rel);
+      }
+    }
+  }
+  const terms = [...new Set(opts.terms.map((t) => t.trim()).filter((t) => t.length >= 3))].sort(cmp);
+  const res = terms.map((t) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(t).replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}_])`, "iu"));
+  type Cand = { path: string; sec: Section0; score: number; pick: number };
+  const cands: Cand[] = [];
+  let closed = 0;
+  const read = (rel: string, pick: number) => {
+    const r = gate.read(rel);
+    if ("refused" in r) {
+      if (pick >= 0) leftOut.push({ what: `the doc ${rel}`, reason: `not opened: ${r.refused}`, block: "docs" });
+      else closed++;
+      return;
+    }
+    for (const sec of sectionsOf(r.text)) {
+      const body = sec.lines.join("\n");
+      const score = pick >= 0 ? Infinity : res.filter((re) => re.test(body)).length;
+      if (score > 0) cands.push({ path: rel, sec, score, pick });
+    }
+  };
+  selected.forEach((rel, i) => {
+    if (!isMd(rel)) leftOut.push({ what: `the doc ${rel}`, reason: "not opened: only Markdown files (.md) are read as docs", block: "docs" });
+    else read(rel, i);
+  });
+  for (const rel of found) if (!selected.includes(rel)) read(rel, -1);
+  if (closed)
+    leftOut.push({
+      what: `${closed} Markdown file${closed === 1 ? "" : "s"}`,
+      reason: "not opened: closed by the file rules (hidden, closed by the intake or the ignore list, or likely to hold secrets)",
+      block: "docs",
+    });
+  cands.sort((a, b) => {
+    if (a.pick >= 0 || b.pick >= 0) return (a.pick < 0 ? Infinity : a.pick) - (b.pick < 0 ? Infinity : b.pick) || a.sec.start - b.sec.start;
+    return b.score - a.score || cmp(a.path, b.path) || a.sec.start - b.sec.start;
+  });
+  const items: PackItem[] = [];
+  for (const c of cands.slice(0, maxSections)) {
+    const kept: string[] = [];
+    let used = 0;
+    for (const l of c.sec.lines) {
+      const b = bytesOf(l) + 1;
+      if (used + b > maxBytes && kept.length) break;
+      kept.push(l.length > maxBytes ? l.slice(0, maxBytes) : l);
+      used += b;
+    }
+    const first = c.sec.start;
+    const last = first + c.sec.lines.length - 1;
+    const sentLast = first + kept.length - 1;
+    const heading = oneLineOf(c.sec.heading, 200);
+    const label = `${c.path} § ${heading}`;
+    const body = kept.map((l, i) => `${first + i}: ${l}`).join("\n");
+    const text = `### ${label} (lines ${first}-${sentLast})\n\`\`\`\n${body}\n\`\`\``;
+    if (sentLast < last) leftOut.push({ what: `${label}, lines ${sentLast + 1}-${last}`, reason: `budget: cut after line ${sentLast}`, block: "docs", cut: true });
+    const content = kept.join("\n");
+    items.push({
+      key: `doc:${c.path}:${first}`,
+      what: `the doc section ${label}`,
+      text,
+      kind: "doc",
+      path: c.path,
+      heading,
+      sent: { path: c.path, bytes: bytesOf(content), lines: kept.length, redactions: content.split(MASK).length - 1 },
+    });
+  }
+  if (cands.length > maxSections)
+    leftOut.push({ what: `${cands.length - maxSections} more doc sections that mention the subject`, reason: `budget: only the best ${maxSections} are considered`, block: "docs" });
+  return { items, leftOut };
+}
+
+// ------------------------------------------------------------------ building a pack
+
+const fmt = (n: number): string => n.toLocaleString("en-US");
+const MAX_MANIFEST_LINES = 60;
+
+/** The rule as the pack applies it: the hidden IDs plus the relationships that touch a hidden element, and the hidden elements' names as the model text quotes them. */
+interface Hidden extends VisibilityRule {
+  names: string[];
+}
+
+function expand(rule: VisibilityRule, ws: Workspace | undefined): Hidden {
+  if (!rule.ids.size || !ws) return { ...rule, names: [] };
+  const m = buildIndex(ws);
+  const ids = new Set(rule.ids);
+  for (const r of m.relationships.values()) if (ids.has(r.sourceId) || ids.has(r.destinationId)) ids.add(r.id);
+  const names = [...rule.ids].filter((id) => m.elements.has(id)).map((id) => JSON.stringify(m.elements.get(id)!.name));
+  return { ids, paths: rule.paths, names: [...new Set(names)].sort(cmp) };
+}
+
+const isHiddenPath = (p: string | undefined, rule: VisibilityRule): boolean =>
+  !!p &&
+  rule.paths.some((h) => {
+    const x = h.replace(/\/+$/, "");
+    return x !== "" && (p === x || p.startsWith(`${x}/`));
+  });
+
+/** Word tokens of model text that could be IDs: runs without spaces, quotes, brackets or separators. */
+const idTokens = (text: string): string[] => text.match(/[^\s"'`(),;[\]{}<>=]+/g)?.map((t) => t.replace(/[:.]+$/, "")) ?? [];
+
+/** Whether a line of text names a hidden ID, a hidden element by its quoted name, or a hidden path (or a path inside a hidden folder). */
+const mentionsHidden = (line: string, rule: Hidden): boolean => rule.names.some((n) => line.includes(n)) || idTokens(line).some((t) => rule.ids.has(t) || isHiddenPath(t, rule));
+
+/** Text without the lines that name something hidden. */
+function withoutHidden(text: string, rule: Hidden): string {
+  if (!rule.ids.size && !rule.paths.length) return text;
+  return text
+    .split("\n")
+    .filter((l) => !mentionsHidden(l, rule))
+    .join("\n");
+}
+
+const NUMBER = /(?<![\p{L}\p{N}_./:#-])\d[\d,]*(?:\.\d+)?(?![\p{L}\p{N}_])/gu;
+
+function addNumbers(into: Set<string>, text: string): void {
+  for (const m of text.matchAll(NUMBER)) {
+    const raw = m[0].replace(/,+$/, "");
+    into.add(raw);
+    into.add(raw.replace(/,/g, ""));
+  }
+}
+
+/** The numbered lines of a `### title` + fenced excerpt as sent: the first line number and the line texts. */
+function excerptLines(text: string): { first: number; lines: string[] } {
+  const all = text.split("\n");
+  const open = all.findIndex((l) => l === "```");
+  const close = all.lastIndexOf("```");
+  const body = open >= 0 && close > open ? all.slice(open + 1, close) : [];
+  let first = 0;
+  const lines = body.map((l) => {
+    const m = /^(\d+):(?: (.*))?$/.exec(l);
+    if (m && !first) first = Number(m[1]);
+    return m ? (m[2] ?? "") : l;
+  });
+  return { first: first || 1, lines };
+}
+
+interface Placed {
+  item: PackItem;
+  red: string;
+  redactions: number;
+}
+
+/** The cite index of the placed items (see `CiteIndex`): from the redacted text exactly as sent. */
+function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
+  const idx: CiteIndex = { objects: new Map(), notes: new Map(), files: [], decisions: new Map(), facts: new Map(), names: [], numbers: new Set() };
+  const m = ws ? buildIndex(ws) : null;
+  const objectTexts = new Map<string, string[]>();
+  const names = new Map<string, Matchable>();
+  const addName = (x: Matchable) => names.set(`${x.ref}\u0000${x.text}`, x);
+  for (const p of placed) {
+    const { item, red } = p;
+    if (item.kind === "model") {
+      const ids = new Set<string>();
+      if (m) for (const t of idTokens(red)) if (m.elements.has(t) || m.relationships.has(t)) ids.add(t);
+      let rest = red;
+      for (const id of ids) {
+        objectTexts.set(id, [...(objectTexts.get(id) ?? []), red]);
+        rest = rest.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(id)}(?![A-Za-z0-9_-])`, "g"), " ");
+      }
+      addNumbers(
+        idx.numbers,
+        rest
+          .split("\n")
+          .map((l) => l.replace(/^\s*(?:[-*]|\d+\.)\s+/, ""))
+          .join("\n"),
+      );
+    } else if (item.kind === "file" || item.kind === "doc") {
+      const { first, lines } = excerptLines(red);
+      const f: CiteFile = { path: item.path!, first, lines };
+      if (item.kind === "doc") f.doc = { heading: item.heading ?? "" };
+      idx.files.push(f);
+      for (const l of lines) addNumbers(idx.numbers, l);
+    } else if (item.kind === "decision" && item.id) {
+      idx.decisions.set(item.id, { title: item.title ?? "", text: red });
+      addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
+    } else if (item.kind === "fact" && item.id) {
+      idx.facts.set(item.id, red);
+      addNumbers(idx.numbers, red.replace(item.id, " "));
+    }
+  }
+  if (m) {
+    for (const id of [...objectTexts.keys()].sort(cmp)) {
+      const text = objectTexts.get(id)!.join("\n");
+      const el = m.elements.get(id);
+      if (el) {
+        idx.objects.set(id, { name: el.name, kind: m.kindOf(id), text });
+      } else {
+        const r = m.relationships.get(id)!;
+        const nm = (e: string) => m.elements.get(e)?.name ?? e;
+        const desc = (r.description ?? "").trim();
+        idx.objects.set(id, { name: `${nm(r.sourceId)} → ${nm(r.destinationId)}${desc ? `: ${desc}` : ""}`, kind: "relationship", text });
+        if (desc.split(/\s+/).length >= 3) addName({ text: desc, ref: `model:${id}`, exactCase: false });
+      }
+      // The object's notes count as sent when the text that was sent holds them.
+      const notes = getProps(el ?? m.relationships.get(id)!)["dp.notes"];
+      if (notes?.trim()) {
+        for (const max of [2000, 400]) {
+          const r = redactText(oneLineOf(notes, max));
+          if (!r.failed && r.text && text.includes(r.text)) {
+            idx.notes.set(id, r.text);
+            break;
+          }
+        }
+      }
+    }
+  }
+  idx.names = [...names.values()].sort((a, b) => cmp(a.ref, b.ref) || cmp(a.text, b.text));
+  return idx;
+}
+
+function manifestText(included: PackManifest["included"], leftOut: LeftOut[], hiddenLine: boolean): string {
+  const out = ["dp wrote this manifest. The data blocks after it hold:"];
+  for (const b of included) out.push(`- ${b.block}: ${b.items} item${b.items === 1 ? "" : "s"}, about ${fmt(b.tokens)} tokens${b.budget === null ? "" : ` (budget ${fmt(b.budget)} tokens)`}`);
+  if (leftOut.length) {
+    out.push("", `Left out (${leftOut.length}):`);
+    for (const l of leftOut.slice(0, MAX_MANIFEST_LINES)) out.push(`- ${l.what} — ${l.reason}`);
+    if (leftOut.length > MAX_MANIFEST_LINES) out.push(`- and ${leftOut.length - MAX_MANIFEST_LINES} more`);
+  } else out.push("", "Nothing was left out.");
+  if (hiddenLine) out.push("", "Some items are not shown to you and were not sent.");
+  return out.join("\n") + "\n";
+}
+
+function redacted(name: string, text: string): { text: string; count: number } {
+  const r = redactText(text);
+  if (r.failed) throw new BmoError("refused", `Part of the ${name} could not be redacted, so nothing was sent.`);
+  return { text: r.text, count: r.count };
+}
+
+/**
+ * A data block whose content was redacted item by item: refused if redacting the assembled text would change it (a
+ * secret only visible across items), so what the index holds is exactly what was sent. (The text is compared, not
+ * the count: masking an already masked value counts again but changes nothing.)
+ */
+function placedBlock(name: string, content: string, redactions: number): Block {
+  const again = redactText(content);
+  if (again.failed || again.text !== content) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
+  return { text: dataBlock(name, content).text, redactions };
+}
+
+/**
+ * Build the pack: the blocks in the template's order, the manifest first, each optional block within its share, the
+ * cite index from what was placed. Throws `BmoError("refused")` when redaction fails, and a plain Error for a block the
+ * template does not have (a programming error).
+ */
+export function buildPack(i: PackInput): ContextPack {
+  const t = i.template;
+  const ruleSet = !!i.hidden && (i.hidden.ids.size > 0 || i.hidden.paths.length > 0);
+  const hidden = expand(i.hidden ?? NO_HIDDEN, i.workspace);
+  const order = new Map(t.blocks.map((b, n) => [b, n] as const));
+  for (const b of i.blocks) if (!order.has(b.name)) throw new Error(`The template ${t.id} has no block "${b.name}".`);
+  if (new Set(i.blocks.map((b) => b.name)).size !== i.blocks.length) throw new Error(`A block is given twice for the template ${t.id}.`);
+  const blocks = [...i.blocks].sort((a, b) => order.get(a.name)! - order.get(b.name)!);
+  const total = i.totalTokens === null ? null : Math.max(0, Math.floor(i.totalTokens));
+  const leftOut: LeftOut[] = [];
+  // What the caller left out is never named when it is about something hidden.
+  for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
+
+  const placedAll: Placed[] = [];
+  const built: { name: BlockName; content: string; redactions: number; items: number; tokens: number; budget: number | null }[] = [];
+  for (const b of blocks) {
+    const share = t.shares[b.name];
+    const required = share === undefined;
+    let budget: number | null = null;
+    let by: "share" | "cap" = "share";
+    if (!required) {
+      budget = total === null ? null : Math.floor(share * total);
+      const cap = b.name === "code" ? i.codeCapTokens : null;
+      if (cap !== null && cap !== undefined && (budget === null || cap <= budget)) {
+        budget = Math.max(0, Math.floor(cap));
+        by = "cap";
+      }
+    }
+    const joiner = b.joiner ?? "\n";
+    // Visibility first: a hidden item is not measured, not placed and not named.
+    const visible = b.items
+      .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
+      .map((it) => (it.kind === "file" || it.kind === "doc" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
+    const red = visible.map((it) => {
+      const r = redacted(b.name, it.text);
+      return { item: it, red: r.text, redactions: r.count, tokens: estimateTokens(r.text + joiner) };
+    });
+    const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()];
+    const keep = new Set<number>();
+    let used = 0;
+    let full = false;
+    for (const n of rank) {
+      const x = red[n]!;
+      if (budget === null) {
+        keep.add(n);
+      } else if (!full && used + x.tokens <= budget) {
+        keep.add(n);
+        used += x.tokens;
+      } else {
+        // A tail block stops at the first item that does not fit (no gap between the items kept).
+        if (b.rankFrom === "end") full = true;
+        leftOut.push({
+          what: x.item.what,
+          reason: by === "cap" ? `budget: did not fit in the code budget of ${fmt(budget)} tokens` : "budget: left out to stay within the size limit",
+          block: b.name,
+          by,
+        });
+      }
+    }
+    const placed = red.filter((_, n) => keep.has(n));
+    if (!placed.length) continue;
+    const head = b.head ? redacted(b.name, b.head) : null;
+    const content = [head?.text, placed.map((p) => p.red).join(joiner)].filter((x): x is string => x !== undefined && x !== "").join("\n\n");
+    placedAll.push(...placed);
+    built.push({
+      name: b.name,
+      content,
+      redactions: placed.reduce((n, p) => n + p.redactions, 0) + (head?.count ?? 0),
+      items: placed.length,
+      tokens: estimateTokens(content),
+      budget,
+    });
+  }
+  if (t.output === "text") for (const w of NOT_CARRIED_YET) leftOut.push({ what: w, reason: NOT_YET });
+
+  const included: PackManifest["included"] = built.map((b) => ({ block: b.name, items: b.items, tokens: b.tokens, budget: b.budget }));
+  const manifest = redacted("manifest", manifestText(included, leftOut, ruleSet));
+  const out: Block[] = [placedBlock("manifest", manifest.text, manifest.count), ...built.map((b) => placedBlock(b.name, b.content, b.redactions))];
+  const hash = createHash("sha1")
+    .update(out.map((b) => b.text).join("\n\n"), "utf-8")
+    .digest("hex");
+  const manifestTokens = estimateTokens(manifest.text);
+  const shownLeftOut = leftOut.map((l) => ({ what: l.what, reason: l.reason }));
+  return {
+    blocks: out,
+    attachments: placedAll.filter((p) => p.item.sent).map((p) => p.item.sent!),
+    index: indexOf(placedAll, i.workspace),
+    manifest: { included: [{ block: "manifest", items: 1, tokens: manifestTokens, budget: null }, ...included], leftOut },
+    info: {
+      hash,
+      blocks: [{ name: "manifest", items: 1, tokens: manifestTokens, budget: null }, ...included.map((b) => ({ name: b.block, items: b.items, tokens: b.tokens, budget: b.budget }))],
+      leftOut: shownLeftOut,
+    },
+    hash,
+  };
+}

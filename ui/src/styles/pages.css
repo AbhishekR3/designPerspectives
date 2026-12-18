@@ -1387,3 +1387,47 @@ button.cl-chip.target:hover {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* A cited BMO answer (BmoAnswer.tsx) */
+.bmo-answer-label {
+  margin: 0 0 var(--space-2);
+}
+.bmo-statements,
+.bmo-held-list,
+.bmo-asks ul {
+  margin: 0 0 var(--space-2);
+  padding-left: 18px;
+}
+.bmo-statement {
+  margin-bottom: var(--space-1);
+}
+.bmo-cites {
+  display: inline;
+}
+.chip.bmo-cite {
+  font-size: 11px;
+  padding: 0 6px;
+  margin-right: 4px;
+  cursor: pointer;
+}
+.chip.bmo-cite:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+span.bmo-cite {
+  font-size: 11px;
+  margin-right: 4px;
+}
+.bmo-cite.bad {
+  text-decoration: line-through;
+}
+.bmo-cite.bad .muted {
+  text-decoration: none;
+}
+.bmo-held {
+  margin: var(--space-2) 0;
+}
+.bmo-held button:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}

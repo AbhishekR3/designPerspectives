@@ -325,6 +325,8 @@ add the path to the must-not-open list.
 - `.dp/bmo.json` (the settings) and `.dp/bmo/runs/` (the run log, which holds code excerpts from direct runs)
   are in `.dp/`, which is not committed. The settings file is mode 0600 and changed only by people with the hub permission `bmo.settings`. Who may run BMO is the project permission `bmo.run`.
 
+**Citations stay inside dp.** A cite in a text answer is checked against the pack that was sent (`src/assistant/citations.ts`); a chip in the UI uses a target dp resolved itself (an object, a file and lines, a decision), never an address the model wrote, and a quote or cite-shaped text inside a code comment counts for nothing. Text from the repository, the model and people stays in data blocks, never in system text. A pack never names an item a person may not see (the visibility rule, empty until Wave 19), and the manifest names what was left out on purpose (`dp.sensitive`, `dp.details`, run addresses, links, samples). `scripts/bmo-handoff-gate.ts` is not shipped and calls no network and changes no BMO setting; it writes the handoff folder and a run record into the project folder it is given, so run it on a scratch copy.
+
 **Model output is untrusted.** A model's answer must match the import schema, and dp checks it with its own
 rules. The review level is computed by dp from checkable evidence, not taken from the answer. An item dp
 cannot verify stays unverified until a person accepts it. Nothing in an answer chooses an address, a provider,
