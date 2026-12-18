@@ -344,6 +344,58 @@
       ]
     },
     {
+      "name": "dp export"
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp export html",
+      "options": [
+        {
+          "flags": "--allow-secret-looking <field>",
+          "value": "required"
+        },
+        {
+          "flags": "--as <role>",
+          "value": "required"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--date <day>",
+          "value": "required"
+        },
+        {
+          "default": "main",
+          "flags": "--model <version>",
+          "value": "required"
+        },
+        {
+          "flags": "--out <folder>",
+          "mandatory": true,
+          "value": "required"
+        },
+        {
+          "flags": "--with <list>",
+          "value": "required"
+        },
+        {
+          "flags": "--without <list>",
+          "value": "required"
+        },
+        {
+          "flags": "--yes",
+          "value": "none"
+        }
+      ]
+    },
+    {
       "arguments": [
         {
           "name": "file"
@@ -767,6 +819,11 @@
       "noModel": 2,
       "ok": 0,
       "problems": 1
+    },
+    "export html": {
+      "noModel": 2,
+      "ok": 0,
+      "refused": 1
     },
     "roles accept": {
       "done": 0,

@@ -27,6 +27,7 @@ import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
 import { withoutProperties } from "../core/modelEdits.js";
 import { ARCH_DIR, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
+import type { RoleDef } from "../shared/permissions.js";
 import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices } from "./options.js";
 
 export interface MaterialiseOptions {
@@ -44,6 +45,9 @@ export interface Materialised {
     sha: string | null;
     /** The commit's date, YYYY-MM-DD; null for main. */
     commitDate: string | null;
+    /** For a git ref, `architecture/roles.json` at that commit: null when there is none, undefined when it is not
+     *  valid (git.ts `GitSnapshot.roles`). Always null for main (the export reads the roles on disk itself). */
+    roles: RoleDef[] | null | undefined;
   };
   /** Remove the temporary folder. */
   cleanup(): void;
@@ -99,7 +103,7 @@ function fromDisk(root: string, choices: ExportChoices): Copied[] {
   return out;
 }
 
-function fromGit(root: string, ref: string, choices: ExportChoices): { files: Copied[]; sha: string; date: string | null } {
+function fromGit(root: string, ref: string, choices: ExportChoices): { files: Copied[]; sha: string; date: string | null; roles: RoleDef[] | null | undefined } {
   const found = findRepo(root);
   if (!found) throw new GitError(`${path.basename(root)}/ is not in a git repository (or git is not installed).`);
   const repo: Repo = { cwd: found.cwd, prefix: `${found.prefix}${ARCH_DIR}/` };
@@ -118,7 +122,7 @@ function fromGit(root: string, ref: string, choices: ExportChoices): { files: Co
     const legacy = f.legacy ? top.get(f.legacy) : undefined;
     if (f.legacy && legacy) files.push({ rel: f.legacy, data: legacy });
   }
-  return { files, sha, date: commitDay(repo, sha) };
+  return { files, sha, date: commitDay(repo, sha), roles: snap.roles };
 }
 
 /** Copy the chosen version of the project at `projectRoot` into a new temporary project, with the `--without` choices applied. */
@@ -130,7 +134,7 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
   const ref = isRef ? opts.version.slice("ref:".length) : "main";
   if (isRef && !ref.trim()) throw new GitError('"ref:" needs a git ref, e.g. ref:HEAD.');
   // Read first: a version that cannot be read leaves nothing behind.
-  const read = isRef ? fromGit(root, ref, opts.choices) : { files: fromDisk(root, opts.choices), sha: null, date: null };
+  const read = isRef ? fromGit(root, ref, opts.choices) : { files: fromDisk(root, opts.choices), sha: null, date: null, roles: null };
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-export-"));
   const cleanup = () => fs.rmSync(tmp, { recursive: true, force: true });
@@ -153,5 +157,5 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
     cleanup();
     throw e;
   }
-  return { dir: tmp, source: { ref, sha: read.sha, commitDate: read.date }, cleanup };
+  return { dir: tmp, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, cleanup };
 }

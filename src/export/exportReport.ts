@@ -1,0 +1,457 @@
+/**
+ * The review report of a static export (PRO-18, Wave 21a): what will leave the machine, shown before anything is
+ * written, and the secret check that refuses an export.
+ *
+ * Everything is computed from what will actually be exported: the temporary project that materialise.ts made (with
+ * the `--without` choices already applied) and the files the export would write. The answers are read back from the
+ * data files themselves, so the counts and the lists describe the bytes, not the project on disk.
+ *
+ * The secret check runs `secretIn` (COD-03's rules, src/assistant/redact.ts) over every text field of the exported
+ * model, each named stably, then over every string inside the data files as a backstop. Any hit refuses the export
+ * unless the person names that field with `--allow-secret-looking`. Only field names and reasons are ever shown,
+ * never the value.
+ */
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { secretIn } from "../assistant/redact.js";
+import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
+import type { Project } from "../core/project.js";
+import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
+import { buildIndex } from "../core/modelEdits.js";
+import { isObj } from "../core/util.js";
+import type { AppState, ChecklistResponse, CommentList, ExportData, ExportMeta } from "../shared/types.js";
+import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
+
+// ---------------------------------------------------------------- the report's shape
+
+export interface SecretHit {
+  /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. */
+  field: string;
+  /** Why it was flagged, in words; never the value. */
+  reason: string;
+}
+
+export interface MayNotLeave {
+  heading: string;
+  /** How many there are. */
+  count: number;
+  /** The first five, as "object: value" with the value shortened. */
+  examples: string[];
+  /** A sentence after the list: how to leave them out, or that there is no switch. */
+  note: string;
+}
+
+export interface ExportReport {
+  project: string;
+  /** "main" or "ref:<git ref>". */
+  version: string;
+  commit: string | null;
+  date: string | null;
+  out: string;
+  counts: {
+    elements: { label: string; count: number }[];
+    relationships: number;
+    diagrams: number;
+    flows: number;
+    decisions: { status: string; count: number }[];
+    notes: number;
+    commentThreads: number;
+    commentReplies: number;
+    /** Null when the checklist is not in the export (no `--with checklist`). */
+    checklistItems: number | null;
+  };
+  mayNotLeave: MayNotLeave[];
+  audience: { role: string | null; lines: string[] };
+  leftOut: { byChoice: string[]; byDefault: string[]; never: string[] };
+  secrets: { refused: SecretHit[]; allowed: SecretHit[]; allowNotFound: string[] };
+  files: number;
+  bytes: number;
+  /** SHA-256 over the sorted lines `<relPath>\0<sha256 hex of the bytes>\n` of every file the export writes. */
+  hash: string;
+}
+
+export interface ReportInput {
+  /** The temporary project (materialise.ts), with the choices applied. */
+  project: Project;
+  /** Every file the export writes, by relative path. */
+  files: ReadonlyMap<string, Buffer>;
+  meta: ExportMeta;
+  choices: ExportChoices;
+  /** The role named with --as: its ID and name. */
+  role: { id: string; name: string } | null;
+  /** The field names given with --allow-secret-looking. */
+  allow: readonly string[];
+  /** The folder the export is written to, as shown to the person. */
+  out: string;
+}
+
+// ---------------------------------------------------------------- reading the data files back
+
+const INDEX_RE = /^window\.__DP_EXPORT__ = ([\s\S]*);\n$/;
+const LAZY_RE = /^window\.__DP_EXPORT__\.answers\[("(?:[^"\\]|\\.)*")\] = ([\s\S]*);\n$/;
+
+/** The answers the data files hold, by API path (`/state`, `/diagrams/<key>`), and the meta of `data/index.js`. */
+export function readAnswers(files: ReadonlyMap<string, Buffer>): { meta: ExportMeta; answers: Map<string, unknown> } {
+  const index = files.get("data/index.js");
+  const m = index ? INDEX_RE.exec(index.toString("utf8")) : null;
+  if (!m) throw new Error("The export has no readable data/index.js.");
+  const data = JSON.parse(m[1]!) as ExportData;
+  const answers = new Map<string, unknown>(Object.entries(data.answers));
+  for (const [rel, buf] of files) {
+    if (!rel.startsWith("data/") || rel === "data/index.js") continue;
+    const lm = LAZY_RE.exec(buf.toString("utf8"));
+    if (!lm) throw new Error(`The export's ${rel} is not a data file it can read.`);
+    answers.set(JSON.parse(lm[1]!) as string, JSON.parse(lm[2]!));
+  }
+  return { meta: data.meta, answers };
+}
+
+// ---------------------------------------------------------------- the content hash
+
+const sha256 = (b: Buffer | string): string => crypto.createHash("sha256").update(b).digest("hex");
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** SHA-256 over the sorted lines `<relPath>\0<sha256 hex>\n`: the same files give the same hash. */
+export function contentHash(files: ReadonlyMap<string, Buffer>): string {
+  const lines = [...files.keys()].sort(byText).map((rel) => `${rel}\0${sha256(files.get(rel)!)}\n`);
+  return sha256(lines.join(""));
+}
+
+// ---------------------------------------------------------------- the secret check
+
+interface Named {
+  field: string;
+  text: string;
+}
+
+/** Every string inside `value`, with its path: an array item with a string `id` or `key` is named by it, else by its index. */
+function walkStrings(value: unknown, at: string, visit: (at: string, text: string) => void): void {
+  if (typeof value === "string") {
+    if (value) visit(at, value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((x, i) => {
+      const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
+      walkStrings(x, `${at}[${id ?? i}]`, visit);
+    });
+    return;
+  }
+  if (isObj(value)) for (const [k, x] of Object.entries(value)) walkStrings(x, `${at}.${k}`, visit);
+}
+
+/** The strings of a field's text: the text, and the string leaves when it holds JSON (a dp.* property). */
+function piecesOf(text: string): string[] {
+  const out = [text];
+  const t = text.trim();
+  if (t.startsWith("[") || t.startsWith("{")) {
+    try {
+      walkStrings(JSON.parse(t), "", (_at, s) => out.push(s));
+    } catch {
+      /* not JSON: the text alone */
+    }
+  }
+  return out;
+}
+
+/** Every text field of the exported model, named stably (see the file header). */
+export function namedTexts(project: Project, answers: ReadonlyMap<string, unknown>): Named[] {
+  const out: Named[] = [];
+  const add = (field: string, text: unknown) => {
+    if (typeof text === "string" && text) out.push({ field, text });
+  };
+  const props = (prefix: string, p: Record<string, string> | null | undefined) => {
+    for (const [k, v] of Object.entries(p ?? {})) add(`${prefix}.${k}`, v);
+  };
+  const ws = project.workspace;
+  add("workspace.name", ws.name);
+  add("workspace.description", ws.description);
+  props("workspace", ws.properties);
+
+  const idx = buildIndex(ws);
+  const plain = (prefix: string, o: Element | WsRelationship) => {
+    for (const f of ["name", "description", "technology", "url", "tags", "location"] as const) add(`${prefix}.${f}`, (o as unknown as Record<string, unknown>)[f]);
+    props(prefix, o.properties);
+  };
+  for (const el of idx.elements.values()) plain(`element:${el.id}`, el);
+  for (const r of idx.relationships.values()) plain(`relationship:${r.id}`, r);
+  for (const v of allViews(ws)) {
+    add(`view:${v.key}.title`, v.title);
+    add(`view:${v.key}.description`, v.description);
+    props(`view:${v.key}`, v.properties);
+    for (const rv of v.relationships ?? []) add(`view:${v.key}.${rv.order ? `step${rv.order}` : rv.id}.description`, rv.description);
+  }
+
+  // The decision files as they are (every field of a record is in its text).
+  const ddir = path.join(project.dir, DECISIONS_DIR);
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(ddir).sort(byText);
+  } catch {
+    /* none */
+  }
+  for (const name of names) if (DECISION_FILE_RE.test(name)) add(`decision:${name}`, fs.readFileSync(path.join(ddir, name), "utf8"));
+
+  const comments = answers.get("/comments") as CommentList | undefined;
+  for (const t of comments?.threads ?? []) {
+    const { replies, ...thread } = t;
+    walkStrings(thread, "", (_at, s) => add(`comment:${t.id}`, s));
+    for (const r of replies ?? []) walkStrings(r, "", (_at, s) => add(`comment:${t.id}.${r.id}`, s));
+  }
+  const checklist = answers.get("/checklist") as ChecklistResponse | undefined;
+  for (const item of checklist?.items ?? []) walkStrings(item, "", (_at, s) => add(`checklist:${item.id}`, s));
+
+  walkStrings(project.sidecar, "sidecar", add);
+  return out;
+}
+
+/**
+ * The secret-looking values in what will be exported: the named fields first, then every string of the data files.
+ * A data string that a flagged named field explains (one holds the other) is not listed again.
+ */
+export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string, unknown>, meta: ExportMeta): SecretHit[] {
+  const memo = new Map<string, string | null>();
+  const check = (text: string): string | null => {
+    let r = memo.get(text);
+    if (r === undefined) {
+      r = secretIn(text);
+      memo.set(text, r);
+    }
+    return r;
+  };
+  const hits = new Map<string, string>();
+  const flagged: string[] = [];
+  for (const n of named) {
+    // The text, and each string inside it when it holds JSON: a multi-line value is one line in its JSON text.
+    // Only the pieces that are flagged themselves explain a data string: a harmless piece ("JSON") would explain too much.
+    const pieces = piecesOf(n.text).filter((p) => check(p) !== null);
+    if (!pieces.length) continue;
+    if (!hits.has(n.field)) hits.set(n.field, check(pieces[0]!)!);
+    flagged.push(...pieces);
+  }
+  const explained = (s: string) => flagged.some((p) => p.includes(s) || s.includes(p));
+  const backstop = (at: string, s: string) => {
+    const why = check(s);
+    if (!why || explained(s)) return;
+    const field = `data:${at}`;
+    if (!hits.has(field)) hits.set(field, why);
+  };
+  walkStrings(meta, "meta", backstop);
+  for (const key of [...answers.keys()].sort(byText)) walkStrings(answers.get(key), key, backstop);
+  return [...hits].map(([field, reason]) => ({ field, reason }));
+}
+
+// ---------------------------------------------------------------- counts and lists
+
+const KIND_LABEL: Record<string, [string, string]> = {
+  person: ["person", "people"],
+  softwareSystem: ["software system", "software systems"],
+  container: ["container", "containers"],
+  component: ["component", "components"],
+};
+const KIND_ORDER = ["person", "softwareSystem", "container", "component"];
+
+/** A value as the report shows it: one line, at most 60 characters, and never a value that looks like a secret. */
+function shown(value: string): string {
+  if (secretIn(value)) return "(hidden: it looks like a secret)";
+  const one = value.replace(/\s+/g, " ").trim();
+  return one.length > 60 ? `${one.slice(0, 57)}...` : one;
+}
+
+const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
+
+function list(heading: string, items: string[], note: string): MayNotLeave {
+  return { heading, count: items.length, examples: items.slice(0, 5), note };
+}
+
+const WITHOUT_WORDS: Record<WithoutName, string> = {
+  notes: "notes on elements and relationships",
+  decisions: "decision records",
+  comments: "comments and their authors",
+  costs: "cost lines",
+  links: "links",
+  owners: "owners",
+  addresses: "run addresses",
+  "local-paths": "the path text of local file references",
+  library: "the library",
+  keycode: "key code",
+  findings: "findings and acknowledgements",
+  contracts: "contract references",
+};
+
+const WITH_WORDS: Record<WithName, string> = {
+  attachments: "attached files (add with --with attachments: not available yet)",
+  code: "code files from the code folder (add with --with code: not available yet)",
+  checklist: "the checklist (add with --with checklist)",
+  "import-review": "the import review data (add with --with import-review: not available yet)",
+  "bmo-runs": "the assistant's runs (add with --with bmo-runs: not available yet)",
+};
+
+export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing state, the assistant's settings)", "credentials", "users and role assignments", "drafts", "sign-in data"];
+
+/** The report of an export, from the temporary project and the files that will be written. */
+export function buildReport(input: ReportInput): ExportReport {
+  const { answers } = readAnswers(input.files);
+  const state = answers.get("/state") as AppState;
+  const comments = (answers.get("/comments") as CommentList | undefined)?.threads ?? [];
+  const checklist = answers.get("/checklist") as ChecklistResponse | undefined;
+  const meta = input.meta;
+
+  const byKind = new Map<string, number>();
+  for (const e of state.elements) byKind.set(e.kind, (byKind.get(e.kind) ?? 0) + 1);
+  const kinds = [...KIND_ORDER.filter((k) => byKind.has(k)), ...[...byKind.keys()].filter((k) => !KIND_ORDER.includes(k)).sort(byText)];
+  const byStatus = new Map<string, number>();
+  for (const d of state.decisions) {
+    const s = d.error ? "could not be read" : d.status;
+    byStatus.set(s, (byStatus.get(s) ?? 0) + 1);
+  }
+
+  // What commonly should not leave the team.
+  const name = new Map(state.elements.map((e) => [e.id, e.name]));
+  const relName = (r: { sourceId: string; destinationId: string; description: string }) => `${name.get(r.sourceId) ?? r.sourceId} -> ${name.get(r.destinationId) ?? r.destinationId}`;
+  const authors = new Map<string, number>();
+  const count = (a: string | undefined) => {
+    if (a) authors.set(a, (authors.get(a) ?? 0) + 1);
+  };
+  for (const t of comments) {
+    count(t.author);
+    count(t.resolvedBy);
+    for (const r of t.replies ?? []) count(r.author);
+  }
+  const cur = state.costSettings?.currency ?? "";
+  const costs = state.elements.flatMap((e) => e.cost.map((c) => `${e.name}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
+  const sensitive = [
+    ...state.elements.flatMap((e) => e.sensitive.map((s) => `${e.name}: ${shown(s.item)} (${s.level})`)),
+    ...state.relationships.flatMap((r) => r.sensitive.map((s) => `${relName(r)}: ${shown(s.item)} (${s.level})`)),
+  ];
+  const data = state.elements.flatMap((e) =>
+    (e.data ?? []).map((d) => `${e.name}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
+  );
+  const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${e.name}: ${shown(e.runUrl)}`);
+  const links = state.elements.flatMap((e) => e.links.map((l) => `${e.name}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`));
+  const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
+  const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
+  const mayNotLeave = [
+    list(
+      "Comment authors",
+      [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),
+      "Leave the comments out with --without comments.",
+    ),
+    list("Cost lines", costs, "Leave them out with --without costs."),
+    list("Sensitive-data markers", sensitive, "There is no switch: change the model to leave them out."),
+    list("Data and its owners", data, "There is no switch: change the model to leave them out."),
+    list("Run addresses", addresses, "Leave them out with --without addresses."),
+    list("Links", links, "Leave them out with --without links."),
+    list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
+  ];
+
+  // Who it is for. A project with a hiding rule is refused before this (exportHtml.ts), so there is none here.
+  const audience = input.role
+    ? { role: input.role.name, lines: [`Exported as ${input.role.name} (${input.role.id}).`, "This project has no hiding rules, so that role sees everything in the model."] }
+    : { role: null, lines: ["No hiding rules: everything in the model is in the export."] };
+
+  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
+  const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
+  byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
+
+  // The secret check: named fields, then every string of the data files.
+  const hits = findSecrets(namedTexts(input.project, answers), answers, meta);
+  const allow = new Set(input.allow);
+  const refused = hits.filter((h) => !allow.has(h.field));
+  const allowed = hits.filter((h) => allow.has(h.field));
+  const allowNotFound = [...allow].filter((f) => !hits.some((h) => h.field === f)).sort(byText);
+
+  let bytes = 0;
+  for (const b of input.files.values()) bytes += b.length;
+  return {
+    project: meta.project,
+    version: meta.ref,
+    commit: meta.commit,
+    date: meta.date,
+    out: input.out,
+    counts: {
+      elements: kinds.map((k) => ({ label: (KIND_LABEL[k] ?? [k, k])[byKind.get(k) === 1 ? 0 : 1], count: byKind.get(k)! })),
+      relationships: state.relationships.length,
+      diagrams: state.diagrams.length,
+      flows: state.flows.length,
+      decisions: [...byStatus].sort(([a], [b]) => byText(a, b)).map(([status, n]) => ({ status, count: n })),
+      notes: state.elements.filter((e) => e.notes).length + state.relationships.filter((r) => r.notes).length,
+      commentThreads: comments.length,
+      commentReplies: comments.reduce((a, t) => a + (t.replies?.length ?? 0), 0),
+      checklistItems: input.choices.with.has("checklist") ? (checklist?.items.length ?? 0) : null,
+    },
+    mayNotLeave,
+    audience,
+    leftOut: { byChoice, byDefault, never: [...NEVER_EXPORTED] },
+    secrets: { refused, allowed, allowNotFound },
+    files: input.files.size,
+    bytes,
+    hash: contentHash(input.files),
+  };
+}
+
+// ---------------------------------------------------------------- as text
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function size(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The report as plain text for the terminal. */
+export function formatReport(r: ExportReport): string {
+  const out: string[] = [];
+  const line = (s = "") => out.push(s);
+  const version = r.version === "main" ? "the model on disk" : `${r.version}${r.commit ? ` (commit ${r.commit.slice(0, 12)})` : ""}`;
+  const project = secretIn(r.project) ? "(name hidden: it looks like a secret)" : r.project;
+  line(`Static export of "${project}": ${version}${r.date ? `, dated ${r.date}` : ", no date"}.`);
+  line(`Into: ${r.out}`);
+  line();
+  line("In the export");
+  const c = r.counts;
+  line(`  Elements: ${c.elements.length ? c.elements.map((e) => `${e.count} ${e.label}`).join(", ") : "none"}`);
+  line(`  Relationships: ${c.relationships}`);
+  line(`  Diagrams: ${c.diagrams}; flows: ${c.flows}`);
+  line(`  Decisions: ${c.decisions.length ? c.decisions.map((d) => `${d.count} ${d.status}`).join(", ") : "none"}`);
+  line(`  Notes: ${c.notes}`);
+  line(`  Comment threads: ${c.commentThreads} (${plural(c.commentReplies, "reply", "replies")})`);
+  if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
+  line();
+  line("Commonly should not leave the team");
+  for (const m of r.mayNotLeave) {
+    line(`  ${m.heading}: ${m.count}`);
+    if (!m.count) continue;
+    for (const e of m.examples) line(`    - ${e}`);
+    if (m.count > m.examples.length) line(`    ... and ${m.count - m.examples.length} more`);
+    line(`    ${m.note}`);
+  }
+  line();
+  line("Who it is for");
+  for (const l of r.audience.lines) line(`  ${l}`);
+  line();
+  line("Left out");
+  if (r.leftOut.byChoice.length) {
+    line("  By your choice:");
+    for (const l of r.leftOut.byChoice) line(`    - ${l}`);
+  }
+  line("  By default:");
+  for (const l of r.leftOut.byDefault) line(`    - ${l}`);
+  line("  Never exported:");
+  for (const l of r.leftOut.never) line(`    - ${l}`);
+  line();
+  line("Secret-looking values");
+  if (!r.secrets.refused.length && !r.secrets.allowed.length) line("  None found.");
+  for (const h of r.secrets.refused) line(`  - ${h.field}: ${h.reason}`);
+  for (const h of r.secrets.allowed) line(`  - ${h.field}: ${h.reason} (allowed by you)`);
+  for (const f of r.secrets.allowNotFound) line(`  ! --allow-secret-looking ${f}: no secret-looking value has that name`);
+  if (r.secrets.refused.length) {
+    line(`  The export is refused: change ${r.secrets.refused.length === 1 ? "that field" : "those fields"}, or name each one with --allow-secret-looking FIELD to export it as it is.`);
+  }
+  line();
+  line(`Files: ${r.files} (${size(r.bytes)}); content hash ${r.hash}`);
+  return out.join("\n") + "\n";
+}
