@@ -119,6 +119,16 @@ function decisionsAt(repo: Repo, sha: string): Decision[] {
   } catch {
     return [];
   }
+  const decs: Decision[] = [];
+  blobsAt(repo, sha, names).forEach((b, i) => {
+    if (b) decs.push(parseDecision(path.posix.basename(names[i]!), b.toString("utf-8")));
+  });
+  return decs;
+}
+
+/** The contents of files in a commit (paths from the repository root), in one `cat-file --batch`; null for one
+ *  that is not a file there. Empty when git fails. */
+function blobsAt(repo: Repo, sha: string, names: string[]): (Buffer | null)[] {
   if (!names.length) return [];
   let out: Buffer;
   try {
@@ -133,19 +143,66 @@ function decisionsAt(repo: Repo, sha: string): Decision[] {
     return [];
   }
   // Each object: "<oid> blob <size>\n<content>\n"; a missing one: "<name> missing\n".
-  const decs: Decision[] = [];
+  const blobs: (Buffer | null)[] = [];
   let at = 0;
-  for (const name of names) {
+  for (let i = 0; i < names.length; i++) {
     const nl = out.indexOf(10, at);
     if (nl < 0) break;
     const header = out.subarray(at, nl).toString("utf-8").split(" ");
     at = nl + 1;
-    if (header[1] !== "blob") continue;
+    if (header[1] !== "blob") {
+      blobs.push(null);
+      continue;
+    }
     const size = Number(header[2]);
-    decs.push(parseDecision(path.posix.basename(name), out.subarray(at, at + size).toString("utf-8")));
+    blobs.push(out.subarray(at, at + size));
     at += size + 1;
   }
-  return decs;
+  return blobs;
+}
+
+/**
+ * The plain files directly in a folder of the model folder in a commit (`relDir` "" for the model folder itself, else
+ * e.g. "comments"), sorted by name, with their bytes as committed. Links (mode 120000), sub-folders, submodules and
+ * names starting with "." are left out. Empty when the folder is not in that commit. One `ls-tree`, one `cat-file --batch`.
+ */
+export function recordFilesAt(repo: Repo, sha: string, relDir: string): { name: string; data: Buffer }[] {
+  const dir = relDir ? `${repo.prefix}${relDir.replace(/\/+$/, "")}/` : repo.prefix;
+  let entries: string[];
+  try {
+    entries = git(repo.cwd, ["ls-tree", "-z", "--full-tree", checkRef(sha), "--", dir || "."]).split("\0");
+  } catch {
+    return [];
+  }
+  // "<mode> <type> <oid>\t<path>"
+  const names: string[] = [];
+  for (const e of entries) {
+    const tab = e.indexOf("\t");
+    if (tab < 0) continue;
+    const [mode, type] = e.slice(0, tab).split(" ");
+    const name = e.slice(tab + 1);
+    if (type !== "blob" || (mode !== "100644" && mode !== "100755") || path.posix.basename(name).startsWith(".")) continue;
+    if (`${path.posix.dirname(name)}/` !== (dir || "./")) continue; // only the folder's own entries
+    names.push(name);
+  }
+  names.sort();
+  const blobs = blobsAt(repo, sha, names);
+  const out: { name: string; data: Buffer }[] = [];
+  names.forEach((n, i) => {
+    const b = blobs[i];
+    if (b) out.push({ name: path.posix.basename(n), data: b });
+  });
+  return out;
+}
+
+/** The committer date of a commit as YYYY-MM-DD (the committer's own time zone), or null. */
+export function commitDay(repo: Repo, sha: string): string | null {
+  try {
+    const d = git(repo.cwd, ["show", "-s", "--format=%cs", checkRef(sha)]).trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The model in one commit (read-only). A commit without the model shows an empty model. */

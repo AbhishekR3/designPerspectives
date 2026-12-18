@@ -2137,3 +2137,34 @@ export type ReleaseAction =
   | { do: "drop" }
   | { do: "reply"; status: number; headers?: [string, string][]; body?: string; delayMs?: number }
   | { do: "continue-response"; response?: Partial<CallMessage>; step?: boolean };
+
+// ------------------------------------------------------------------ static export (PRO-18, Wave 21a)
+
+/** What the banner of an exported page shows, and what made it. Never a clock value: the same input gives the same bytes. */
+export interface ExportMeta {
+  /** The project's name as the banner shows it. */
+  project: string;
+  /** The version exported: "main" or "ref:<git ref>" as given. */
+  ref: string;
+  /** The commit hash when a git ref was exported, else null. */
+  commit: string | null;
+  /** YYYY-MM-DD: given with --date, or the commit's date for a git ref; null for main without --date (the banner shows none). */
+  date: string | null;
+  /** The role the export was made as (--as), or null. */
+  role: string | null;
+  /** "designPerspectives <version>". */
+  generator: string;
+}
+
+/**
+ * `window.__DP_EXPORT__` in an exported page (`data/index.js`): the API answers of a snapshot, keyed by the path after
+ * `/api` (e.g. "/state", "/diagrams/landscape" with the key URI-encoded as `api.ts` sends it). `lazy` names the data
+ * file that adds each diagram's answer to `answers` when it is loaded with a script tag.
+ */
+export interface ExportData {
+  format: 1;
+  meta: ExportMeta;
+  answers: Record<string, unknown>;
+  /** Path → data file relative to the page, e.g. "data/d-0123456789abcdef.js". */
+  lazy: Record<string, string>;
+}

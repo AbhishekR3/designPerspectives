@@ -231,6 +231,9 @@ export interface AppOptions {
   credentials?: CredentialStore;
   /** How the server calls other services (tests replace it); default: the global fetch. */
   fetch?: Fetch;
+  /** Internal (the static export, src/export/): read no code folder at all. Code diagrams then show the mapped file names only,
+   *  and nothing outside the model folder is read as code. Not a CLI option and not part of the public surface. */
+  noCode?: boolean;
   /** A backend for BMO runs, plugged in by code (tests and e2e: a fake). Never chosen by a request or the settings; without it BMO uses the direct backend the settings name. */
   bmoBackend?: Backend;
 }
@@ -291,8 +294,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const auth = opts.auth ?? new Auth(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits });
   const drafts = new Drafts(project, gitUserName(project.dir));
   const gitModels = new GitModels(project.dir);
-  const gitCodes = new GitCodes(project.codeRoot);
-  const disk = new DiskCode(project.codeRoot);
+  const gitCodes = new GitCodes(opts.noCode ? null : project.codeRoot);
+  const disk = new DiskCode(opts.noCode ? null : project.codeRoot);
   const ok = (c: Context) => c.json({ ok: true });
   let credentials = opts.credentials;
   if (!credentials) {
