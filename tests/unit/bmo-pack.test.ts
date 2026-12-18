@@ -5,6 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../../src/assistant/backend.js";
+import { checkCite } from "../../src/assistant/citations.js";
 import { buildPack, CORE_FIELDS, modelItem, NO_HIDDEN, PACK_FIELDS, plainItem, type ContextPack, type PackItem } from "../../src/assistant/contextPack.js";
 import { TEMPLATES } from "../../src/assistant/prompts.js";
 import { ASK_CODE_TOKENS, planAsk, planTask, type BmoEnv, type Planned, type Selectors } from "../../src/assistant/runTask.js";
@@ -15,7 +16,7 @@ import { listFlows } from "../../src/core/flows.js";
 import { buildIndex, DP_PROPERTY_KEYS, getProps } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { writeIntake } from "../../src/import/intake.js";
-import { demoDir } from "./helpers.js";
+import { demoDir, tmpDir } from "./helpers.js";
 
 function env(dir = demoDir()): BmoEnv {
   const project = new Project(dir);
@@ -177,6 +178,18 @@ describe("budget shares", () => {
     expect(pack.manifest.leftOut.some((l) => l.what === "earlier turn 0")).toBe(true);
   });
 
+  it("history keeps one unbroken tail: a large recent turn that does not fit stops it, and every older turn is left out and named", () => {
+    // Turns 0-3 small, turn 4 too large for the share, turn 5 (newest) small: first-fit would keep 5 and 0-3, with a gap.
+    const turns = [0, 1, 2, 3, 4, 5].map((n) => plainItem(`turn:${n}`, `earlier turn ${n}`, n === 4 ? words(`Turn ${n}`, 900) : words(`Turn ${n}`, 20)));
+    const pack = buildPack({ template: TEMPLATES.ask, totalTokens: 4000, blocks: [{ name: "earlier-conversation", items: turns, rankFrom: "end" }] });
+    const content = blockOf(pack, "earlier-conversation");
+    expect(content).toContain("Turn 5");
+    for (const n of [0, 1, 2, 3, 4]) expect(content, `turn ${n}`).not.toContain(`Turn ${n} `);
+    const dropped = pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").map((l) => l.what);
+    expect(dropped).toEqual(["earlier turn 4", "earlier turn 3", "earlier turn 2", "earlier turn 1", "earlier turn 0"]);
+    for (const w of dropped) expect(blockOf(pack, "manifest")).toContain(`- ${w} — budget`);
+  });
+
   it("the shares of the registry are what the design says", () => {
     expect(TEMPLATES["explain-object"].shares).toEqual({ decisions: 0.1, facts: 0.05, code: 0.45, docs: 0.2 });
     expect(TEMPLATES["explain-relationship"].shares).toEqual({ ends: 0.15, decisions: 0.1, code: 0.4, docs: 0.15 });
@@ -230,6 +243,46 @@ describe("budget shares", () => {
     }
     const dropped = pack.manifest.leftOut.filter((l) => l.what.startsWith("the file ") && l.reason.startsWith("budget"));
     for (const l of dropped) expect(code).not.toContain(`### ${l.what.slice("the file ".length)} (`);
+  });
+});
+
+describe("line numbers are the file's own after redaction", () => {
+  /** 9 plain lines, a 31-line PEM block at lines 10-40, then line 41 with a marker and a few more lines. */
+  const withPem = (marker: string): string =>
+    [
+      ...Array.from({ length: 9 }, (_, i) => `# line ${i + 1}`),
+      "-----BEGIN RSA PRIVATE KEY-----",
+      ...Array.from({ length: 29 }, () => "MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu"),
+      "-----END RSA PRIVATE KEY-----",
+      marker,
+      "# line 42",
+      "",
+    ].join("\n");
+
+  it("a code excerpt with a 30-line PEM block at lines 10-40 numbers line 41 as 41, and a cite to 41 holds with target 41", () => {
+    const dir = demoDir();
+    fs.writeFileSync(path.join(dir, "sample_code", "api", "store.py"), withPem("MARKER_FORTY_ONE = True"));
+    const pack = packOf(planTask(env(dir), EXPLAIN_OBJECT()));
+    const code = blockOf(pack, "code");
+    expect(code).toContain("\n41: MARKER_FORTY_ONE = True\n");
+    expect(code).toContain("\n10: •••\n");
+    expect(code).toContain("\n40: •••\n");
+    expect(code).not.toContain("MIIBOgIBAAJBAKj34");
+    expect(code).toMatch(/### sample_code\/api\/store\.py \(42 lines; 1 value hidden\)/);
+    const c = checkCite({ kind: "file", ref: "sample_code/api/store.py", lines: "41", quote: "MARKER_FORTY_ONE = True" }, pack.index, { template: "explain-object@2" });
+    expect(c).toMatchObject({ ok: true, target: { to: "file", path: "sample_code/api/store.py", from: 41, to_: 41 } });
+  });
+
+  it("a doc section after a PEM block keeps the file's own line numbers", () => {
+    const dir = demoDir();
+    fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "docs", "keys.md"), withPem("## Sign In Controller\n\nThe Sign In Controller reads the key at start."));
+    const pack = packOf(planTask(env(dir), EXPLAIN_OBJECT()));
+    const docs = blockOf(pack, "docs");
+    expect(docs).toContain("### docs/keys.md § Sign In Controller (lines 41-43)");
+    expect(docs).toContain("43: The Sign In Controller reads the key at start.");
+    const c = checkCite({ kind: "doc", ref: "docs/keys.md § Sign In Controller", lines: "43", quote: "reads the key at start" }, pack.index, { template: "explain-object@2" });
+    expect(c).toMatchObject({ ok: true, target: { to: "file", path: "docs/keys.md", from: 43, to_: 43 } });
   });
 });
 
@@ -411,6 +464,46 @@ describe("docs go through the file gate", () => {
     expect(all).not.toContain("PrivateCloudX");
     expect(all).not.toContain("DenyNameLeak");
     expect(blockOf(pack, "manifest")).toMatch(/the doc docs\/private\/plan\.md — not opened/);
+  });
+
+  it("with the code root above the project, no dp model folder is walked at any depth, nor the project's own or its handoff folder", () => {
+    const top = tmpDir();
+    const proj = path.join(top, "proj");
+    fs.cpSync(demoDir(), proj, { recursive: true });
+    const put = (rel: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(top, rel)), { recursive: true });
+      fs.writeFileSync(path.join(top, rel), body);
+    };
+    const doc = (word: string) => `# API Application\n\nThe API Application note ${word}.\n`;
+    put("docs/api.md", doc("KeptDocWord"));
+    put("proj/architecture/notes.md", doc("OwnModelFolderLeak"));
+    put("proj/architecture/import/handoff/prompt.md", doc("HandoffLeak"));
+    put("other/architecture/workspace.json", "{}");
+    put("other/architecture/readme.md", doc("OtherArchitectureLeak"));
+    put("deep/er/model/workspace.json", "{}");
+    put("deep/er/model/designperspectives.json", "{}");
+    put("deep/er/model/guide.md", doc("SidecarFolderLeak"));
+    // A folder with only a workspace.json and another name is not a dp model folder: its docs are read.
+    put("plain/workspace.json", "{}");
+    put("plain/readme.md", doc("PlainFolderWord"));
+    const project = new Project(proj, top);
+    const disk = new DiskCode(top);
+    const e: BmoEnv = { project, drafts: new Drafts(project, null), disk, view: { src: project, ref: "main", code: disk } };
+    const all = text(packOf(planTask(e, EXPLAIN_OBJECT("api-application", "architect"))));
+    expect(all).toContain("KeptDocWord");
+    expect(all).toContain("PlainFolderWord");
+    for (const leak of ["OwnModelFolderLeak", "HandoffLeak", "OtherArchitectureLeak", "SidecarFolderLeak"]) expect(all, leak).not.toContain(leak);
+  });
+
+  it("with the code root inside the project's own model folder, nothing there is walked as docs", () => {
+    const dir = demoDir();
+    const root = path.join(dir, "architecture", "import");
+    fs.mkdirSync(path.join(root, "handoff"), { recursive: true });
+    fs.writeFileSync(path.join(root, "handoff", "prompt.md"), "# API Application\n\nThe API Application handoff HandoffLeak.\n");
+    const project = new Project(dir, root);
+    const disk = new DiskCode(root);
+    const e: BmoEnv = { project, drafts: new Drafts(project, null), disk, view: { src: project, ref: "main", code: disk } };
+    expect(text(packOf(planTask(e, EXPLAIN_OBJECT("api-application", "architect"))))).not.toContain("HandoffLeak");
   });
 
   it("without code to read, docs are not opened and the pack says so only through the manifest", () => {

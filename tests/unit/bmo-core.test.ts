@@ -12,11 +12,12 @@ import { Project } from "../../src/core/project.js";
 import { deepClone } from "../../src/core/util.js";
 import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { IMPORT_SCHEMA } from "../../src/import/schema.js";
-import { scanRepo } from "../../src/import/scan.js";
+import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { BmoError, promptHash, type Backend } from "../../src/assistant/backend.js";
 import { buildDigest } from "../../src/assistant/codeExcerpts.js";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
 import { handoffBackend, handoffDir, readHandoffResult, writeHandoff, HANDOFF_FILES } from "../../src/assistant/handoffBackend.js";
+import { writeImportHandoff } from "../../src/assistant/importTasks.js";
 import { changesText, diagramText, modelText, objectText, unlabelledRelationships } from "../../src/assistant/modelText.js";
 import { DATA_RULE, PROMPT_VERSION, TEMPLATE_IDS, TEMPLATES, templateFor, templateRef } from "../../src/assistant/prompts.js";
 import { destinationOf, planAsk, planTask, previewOf, type BmoEnv, type Selectors } from "../../src/assistant/runTask.js";
@@ -488,12 +489,12 @@ describe("model text", () => {
  * the preview, the handoff and the run log show, so a text that changed under the same version would be a lie.
  */
 const TEMPLATE_HASHES: Record<string, string> = {
-  "explain-object@1": "e1ae6a029bc746326ec30b2569315bbacb3f3667",
-  "explain-relationship@1": "d15f94cf9b82fe8f6bd88bfea32762e71c63d203",
-  "explain-diagram@1": "1977f35bb2ed1ab03d378c31522877c53f69b033",
-  "ask@1": "31817f2dea9d91c3333f25683451007b08bba0d6",
-  "challenge@1": "ebdd370e1164ae5d06485f016cab8fde0bd28f6d",
-  "draft-summary@1": "d49432b75d1030a4cc831f5c638a65d855438a41",
+  "explain-object@2": "0cab6ffd5c6b70697d81546dc9d2724ab47104fc",
+  "explain-relationship@2": "f8a43f667b9c03ccb8f0cc8c16c7a4dfbffc3b5e",
+  "explain-diagram@2": "06d1598369730f92a049a1666ec4e9fde158d36d",
+  "ask@2": "5470c36fcedd75df5e3235ef7df69aa0bd6e42cc",
+  "challenge@2": "8168dde12f3d639557ec139e978bc07c49387be8",
+  "draft-summary@2": "8e9cad10b7911219550d3b0e253002e8f0ced030",
   "decision-from-draft@1": "56ab3dd827d5dee63253ae845919bc0f47737717",
   "import-level@1": "64d80382973e689400aa8d51eb9928adea9bd74c",
   "describe-to-model@1": "41911d3f83b4a94a4c6a4907ed8f582c0ebf9453",
@@ -700,6 +701,19 @@ describe("the preview carries the template and the scope", () => {
     // The preview is what a run would send: its pack hash is the pack of the prompt, and the hash changes with the pack.
     expect(obj.hash).not.toBe(diagram.hash);
     expect(destinationOf(defaultSettings(), null)).toBeTruthy();
+  });
+
+  it("an import handoff records its template too: in the offer, handoff.json and the prompt heading", () => {
+    const dir = demoDir();
+    const project = new Project(dir);
+    const disk = new DiskCode(project.codeRoot);
+    writeEvidence(dir, scanRepo(disk, defaultIntake()));
+    const offer = writeImportHandoff(project, new Drafts(project, null), disk, { task: "import-level", level: "c2" });
+    const ref = templateRef(TEMPLATES["import-level"]);
+    expect(offer.template).toBe(ref);
+    expect(JSON.parse(fs.readFileSync(path.join(handoffDir(dir), "handoff.json"), "utf-8")).template).toBe(ref);
+    expect(offer.prompt.split("\n")[0]).toContain(`(\`${ref}\`)`);
+    expect(fs.readFileSync(path.join(handoffDir(dir), "prompt.md"), "utf-8")).toBe(offer.prompt);
   });
 
   it("the handoff names the template in the prompt heading and in handoff.json", () => {

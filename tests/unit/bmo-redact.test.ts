@@ -146,9 +146,34 @@ describe("redactText", () => {
     expect(redactText("see https://bob:pa55w0rd@example.com/x").text).toBe(`see https://${MASK}@example.com/x`);
   });
 
-  it("hides an unterminated PEM block to the end", () => {
+  it("hides an unterminated PEM block to the end, one mask line per line", () => {
     const r = redactText("a\n-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n");
-    expect(r.text).toBe(`a\n${MASK}`);
+    expect(r.text).toBe(`a\n${MASK}\n${MASK}\n`);
+    expect(r.count).toBe(1);
+  });
+
+  it("keeps the line count for every rule that masks over several lines, and leaves no secret line unmasked", () => {
+    const cases: [string, string, string[]][] = [
+      ["PEM block", "a\n-----BEGIN RSA PRIVATE KEY-----\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0123\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo4567\n-----END RSA PRIVATE KEY----- tail\nz", ["QUJDREVG"]],
+      ["YAML block scalar", "password: |\n  hunter2hunter2\n  second-secret-line\nnext: 1", ["hunter2hunter2", "second-secret-line"]],
+      ["TOML triple-quoted string", 'api_key = """\nfirstsecretpart\nsecondsecretpart\n"""\nnext = 1', ["firstsecretpart", "secondsecretpart"]],
+      ["quoted string over lines", 'password = "opens-here\nmiddle-secret\nends-here"\nnext = 1', ["opens-here", "middle-secret", "ends-here"]],
+      ["XML value over lines", '<add key="ApiKey" value="xmlfirst\nxmlsecond"/>\nnext', ["xmlfirst", "xmlsecond"]],
+      ["XML element over lines", "<password>\n  xmlelementsecret\n</password>\nnext", ["xmlelementsecret"]],
+      ["Bearer on the next line", "Authorization: Bearer\n  abcdefghijklmnopqrstuv\nnext", ["abcdefghijklmnopqrstuv"]],
+    ];
+    for (const [what, text, secrets] of cases) {
+      const r = redactText(text);
+      expect(r.failed, what).toBeFalsy();
+      expect(r.text.split("\n"), what).toHaveLength(text.split("\n").length);
+      for (const x of secrets) expect(r.text, what).not.toContain(x);
+      expect(r.text.split("\n").at(-1), what).toBe(text.split("\n").at(-1));
+    }
+    // A 30-line PEM block is one value hidden, on 30 mask lines.
+    const pem = ["-----BEGIN PRIVATE KEY-----", ...Array.from({ length: 28 }, () => "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0123"), "-----END PRIVATE KEY-----"].join("\n");
+    const r = redactText(`before\n${pem}\nafter`);
+    expect(r.count).toBe(1);
+    expect(r.text).toBe(["before", ...Array.from({ length: 30 }, () => MASK), "after"].join("\n"));
   });
 
   it("redacts every string of a JSON value and keeps its shape", () => {

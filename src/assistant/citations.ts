@@ -106,7 +106,8 @@ function parseLines(s: string): [number, number] | null {
 
 /**
  * A file or doc ref as BMO may write it: `src/x.ts`, `./src/x.ts`, `src/x.ts:10-20`, `docs/a.md § Heading`, or the
- * block title itself (`### docs/a.md § Heading (lines 3-9)`). Only the path, the heading and the lines are taken.
+ * block title itself (`### docs/a.md § Heading (lines 3-9)`, `### src/x.ts (first 400 of 900 lines; 2 values hidden)`).
+ * Only the path, the heading and the lines are taken: a size note in brackets at the end is dropped.
  */
 function parseFileRef(ref: string): { path: string; heading?: string; lines?: string } {
   let r = squashSpace(ref).replace(/^#{1,6}\s+/, "");
@@ -115,6 +116,10 @@ function parseFileRef(ref: string): { path: string; heading?: string; lines?: st
   if (lm) {
     lines = lm[1];
     r = r.slice(0, lm.index);
+  } else {
+    // The size note of a code excerpt's title: `(120 lines)`, `(first 400 of 900 lines; 2 values hidden)`.
+    const sm = /\s*\([^()]*\blines?\b[^()]*\)$/i.exec(r);
+    if (sm) r = r.slice(0, sm.index);
   }
   let heading: string | undefined;
   const sm = /^(.*?)\s*§\s*(.*)$/.exec(r);

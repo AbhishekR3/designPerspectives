@@ -79,7 +79,11 @@ export interface PackBlockInput {
   head?: string;
   /** Between items; default "\n". */
   joiner?: string;
-  /** "end": the last item has the best rank (earlier turns: newest first); the items are still placed in the order given. */
+  /**
+   * "end": the last item has the best rank (earlier turns: newest first), and the items kept are one unbroken tail: from
+   * the first item (from the end) that does not fit, every earlier one is left out too, so no turn is skipped between
+   * kept turns. The items are still placed in the order given. "start" (the default): first-fit in rank order.
+   */
   rankFrom?: "start" | "end";
 }
 
@@ -267,6 +271,18 @@ export interface DocOptions {
   maxSectionBytes?: number;
   /** Sections offered to the pack, at most (default 30). */
   maxSections?: number;
+  /**
+   * Folders, relative to the code root, that are never walked: the project's own `architecture/` folder and its handoff
+   * folder. "" closes the whole walk (the code root is inside one of them).
+   */
+  skip?: string[];
+}
+
+/** A dp model folder: `architecture/` holding a `workspace.json`, or any folder holding a `workspace.json` with dp's `designperspectives.json` beside it. */
+function isModelFolder(code: CodeSource, rel: string, name: string): boolean {
+  const at = (f: string) => (rel ? `${rel}/${f}` : f);
+  if (code.kind(at("workspace.json")) !== "file") return false;
+  return name === "architecture" || code.kind(at("designperspectives.json")) === "file";
 }
 
 const bytesOf = (s: string): number => Buffer.byteLength(s, "utf-8");
@@ -304,7 +320,9 @@ function sectionsOf(text: string): Section0[] {
  * must-not-open, the ignore list, hidden paths) and redacted by it: ranked by how many of `terms` they mention,
  * then by path and line, or every section of the files a person picked. Each is one item, titled
  * `### path § Heading (lines a-b)` with the file's own line numbers. Deterministic for the same files and terms.
- * dp's own model folder (`architecture/` holding `workspace.json`) is not walked: its decisions come as decisions.
+ * dp's model folders are not walked, at any depth (an `architecture/` folder holding `workspace.json`, or any folder
+ * holding `workspace.json` and `designperspectives.json`), nor the folders in `skip` (the project's own model folder and
+ * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation.
  */
 export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): { items: PackItem[]; leftOut: LeftOut[] } {
   const leftOut: LeftOut[] = [];
@@ -314,7 +332,8 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
   const maxSections = opts.maxSections ?? 30;
   const selected = [...new Set((opts.selected ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "")))];
   const found: string[] = [];
-  if (opts.terms.length) {
+  const skip = new Set((opts.skip ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")));
+  if (opts.terms.length && !skip.has("") && !isModelFolder(code, "", "")) {
     const queue = [""];
     let walked = 0;
     while (queue.length && walked < maxEntries) {
@@ -324,7 +343,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
         const rel = d ? `${d}/${e.name}` : e.name;
         if (++walked > maxEntries) break;
         if (e.type === "dir") {
-          if (rel === "architecture" && code.kind("architecture/workspace.json") === "file") continue;
+          if (skip.has(rel) || isModelFolder(code, rel, e.name)) continue;
           queue.push(rel);
         } else if (isMd(rel)) found.push(rel);
       }
@@ -611,12 +630,17 @@ export function buildPack(i: PackInput): ContextPack {
     const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()];
     const keep = new Set<number>();
     let used = 0;
+    let full = false;
     for (const n of rank) {
       const x = red[n]!;
-      if (budget === null || used + x.tokens <= budget) {
+      if (budget === null) {
+        keep.add(n);
+      } else if (!full && used + x.tokens <= budget) {
         keep.add(n);
         used += x.tokens;
       } else {
+        // A tail block stops at the first item that does not fit (no gap between the items kept).
+        if (b.rankFrom === "end") full = true;
         leftOut.push({
           what: x.item.what,
           reason: by === "cap" ? `budget: did not fit in the code budget of ${fmt(budget)} tokens` : "budget: left out to stay within the size limit",

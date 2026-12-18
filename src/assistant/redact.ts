@@ -24,6 +24,9 @@
  * ahead are bounded), because the text comes from a repository.
  * Then every line is checked again with `secretLike`; a line that still looks like it holds a secret is
  * masked whole. Any failure masks the whole text (fail closed): raw text is never returned on an error.
+ * Redaction keeps the line count: a value masked over several lines (a PEM block, a YAML block scalar, a string
+ * that runs over lines) becomes one mask line per line, so line numbers of the redacted text are the file's own
+ * (excerpts and citations number the redacted text). A result with another line count is a failure.
  *
  * What it does not do: it cannot know that an ordinary word is a password (`password = "letmein"` is caught
  * by its key; `connect("db", "letmein")` is not), and it does not read binary files or images at all.
@@ -172,7 +175,7 @@ export interface Redacted {
 const SAFE_VALUE =
   /^(|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\{\{\s*[\w.]+\s*\}\}|\*+|x{3,}|•+|\.\.\.|changeme|example|redacted|none|null|nil|undefined|true|false|required|optional|string|str|number|int|integer|boolean|bool|bytes|any|unknown|secretstr|\[\]|\{\}|""|'')$/i;
 
-const BEARER = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/-]{12,}=*/g;
+const BEARER = /\b(Bearer|Basic|Token)(\s+)[A-Za-z0-9._~+/-]{12,}=*/g;
 const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 const TOKENS = TOKEN_SHAPES.filter(([re]) => !re.source.includes("BEGIN")).map(([re]) => new RegExp(re.source, "g"));
 const RUN = /[A-Za-z0-9+=_-]{32,}/g;
@@ -246,25 +249,32 @@ const isSafe = (v: string): boolean => {
   const bare = unquote(v.trim().replace(/[,;]$/, "").trim());
   return SAFE_VALUE.test(bare) || isColumnType(bare) || ENV_REF.test(v.trim());
 };
+/** One MASK per line of `v` (an empty line after the first stays empty): a masked value keeps the number of lines it had. */
+const maskLines = (v: string): string =>
+  v
+    .split("\n")
+    .map((l, i) => (i > 0 && l.trim() === "" ? "" : MASK))
+    .join("\n");
 const quotedMask = (v: string): string => {
   const q = v.trim()[0];
-  return q === '"' || q === "'" || q === "`" ? `${q}${MASK}${q}` : MASK;
+  return q === '"' || q === "'" || q === "`" ? `${q}${maskLines(v.trim())}${q}` : maskLines(v.trim());
 };
 const indentOf = (line: string): number => line.length - line.trimStart().length;
 
-/** PEM blocks, found with `indexOf` (a pattern for them is quadratic on repeated BEGIN lines): from a BEGIN line to the END line; with no END, to the end of the text. */
+/** PEM blocks, found with `indexOf` (a pattern for them is quadratic on repeated BEGIN lines): from a BEGIN line to the END line; with no END, to the end of the text. Each line of a block becomes one mask line; a block counts as one value. */
 function maskPem(text: string, bump: () => void): string {
   let out = "";
   let pos = 0;
   for (;;) {
     const begin = text.indexOf("-----BEGIN", pos);
     if (begin < 0) break;
-    out += text.slice(pos, begin) + MASK;
     bump();
     const end = text.indexOf("-----END", begin + 10);
-    if (end < 0) return out;
+    if (end < 0) return out + text.slice(pos, begin) + maskLines(text.slice(begin));
     const close = text.indexOf("-----", end + 8);
-    pos = close < 0 ? text.length : close + 5;
+    const stop = close < 0 ? text.length : close + 5;
+    out += text.slice(pos, begin) + maskLines(text.slice(begin, stop));
+    pos = stop;
   }
   return out + text.slice(pos);
 }
@@ -312,13 +322,13 @@ function maskXml(text: string, bump: () => void): string {
     return tag.replace(XML_ATTR, (m, name: string, value: string) => {
       if (name.toLowerCase() !== "value" || isSafe(value)) return m;
       bump();
-      return `${name}=${quotedMask(value)}`;
+      return `${m.slice(0, m.length - value.length)}${quotedMask(value)}`;
     });
   });
   t = t.replace(XML_ELEMENT, (m, name: string, content: string) => {
     if (!isSecretName(name) || isSafe(content.trim())) return m;
     bump();
-    return m.replace(content, MASK);
+    return m.replace(content, () => maskLines(content));
   });
   return t;
 }
@@ -504,7 +514,7 @@ function redactUnsafe(text: string): Redacted {
     bump();
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   });
-  t = t.replace(BEARER, (_m, word: string) => (bump(), `${word} ${MASK}`));
+  t = t.replace(BEARER, (_m, word: string, sep: string) => (bump(), `${word}${sep.includes("\n") ? sep : " "}${MASK}`));
   t = t.replace(JWT, () => (bump(), MASK));
   for (const re of TOKENS) t = t.replace(re, () => (bump(), MASK));
   t = maskHex(t, bump);
@@ -518,6 +528,8 @@ function redactUnsafe(text: string): Redacted {
       return `${line.slice(0, line.length - line.trimStart().length)}${MASK} (line hidden: it looked like it held a secret)`;
     })
     .join("\n");
+  // Line numbers of the redacted text must be the file's own: a rule that joined or split lines is a failure.
+  if (t.split("\n").length !== text.split("\n").length) throw new Error("redaction changed the number of lines");
   return { text: t, count };
 }
 

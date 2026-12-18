@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { PROMPT_VERSION } from "../../src/assistant/prompts.js";
+import { PROMPT_VERSION, TEMPLATES } from "../../src/assistant/prompts.js";
 import { CredentialStore } from "../../src/core/credentials.js";
 import { demoDir } from "./helpers.js";
 
@@ -172,7 +172,7 @@ describe("dp bmo run", () => {
     const r = await dp("bmo", "run", "explain", dir, "--diagram", "containers-internet-banking-system");
     expect(r.status).toBe(1);
     const host = new URL(stand.endpoint).host;
-    expect(r.stderr).toContain(`task explain (template explain-diagram@1, prompt ${PROMPT_VERSION}) would be sent to ollama llama3 at ${host}.`);
+    expect(r.stderr).toContain(`task explain (template explain-diagram@${TEMPLATES["explain-diagram"].version}, prompt ${PROMPT_VERSION}) would be sent to ollama llama3 at ${host}.`);
     expect(r.stderr).toMatch(/Files in the prompt: 0\./);
     expect(r.stderr).toMatch(/Estimated input: about \d+ tokens/);
     expect(r.stderr).toContain("Nothing was sent. Run the same command with --yes-send");

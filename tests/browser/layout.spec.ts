@@ -1,5 +1,6 @@
 /** Stage P5: nothing spills, overlaps or is cut off at the usual window sizes, with long names. Geometry, not pixels. */
 import { type Locator, type Page } from "@playwright/test";
+import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { clickEmptyCanvas, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -508,7 +509,8 @@ const IMPORT_FILE = {
 
 for (const size of SIZES) {
   test.describe(`import and BMO at ${size.width}x${size.height}`, () => {
-    test.use({ viewport: size, bmoFake: { answers: { explain: `A long answer. ${TOKEN} `.repeat(200) } } });
+    // A long cited answer: many general statements, each with a long unbroken run.
+    test.use({ viewport: size, bmoFake: { answers: { explain: citedAnswer(Array.from({ length: 40 }, () => ({ text: `A long answer. ${TOKEN} `.repeat(5).trim() }))) } } });
     const view = { x: 0, y: 0, width: size.width, height: size.height };
 
     test("the import page: sections, tables and the paste box fit", async ({ page }) => {
@@ -571,7 +573,8 @@ for (const size of SIZES) {
       expect(inside(await box(dialog), view, 0.5)).toBe(true);
       expect(inside(await box(byId(page, "bmo-send")), view, 0.5)).toBe(true);
       await byId(page, "bmo-send").click();
-      await expect(byId(page, "bmo-text")).toBeVisible();
+      await expect(byId(page, "bmo-cited-answer")).toBeVisible();
+      await expect(byId(page, "bmo-statement")).toHaveCount(40);
       expect(inside(await box(dialog), view, 0.5)).toBe(true);
       expect(inside(await box(byId(page, "bmo-close")), view, 0.5)).toBe(true);
       expect(await noScrollX(dialog)).toBe(true);

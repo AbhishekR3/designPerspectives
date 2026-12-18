@@ -239,7 +239,7 @@ export const CITE_RULES = [
   "- Write short statements, one point each, in plain words. Simple Markdown inside a statement is fine (bold, code); no HTML and no links.",
   '- Cite only the material in the data blocks of this message. Each cite has a "kind" and a "ref":',
   '  - "model": an object or relationship of the model, by its ID as the blocks write it;',
-  '  - "file": a code excerpt, by its path as written after "### ", with "lines" ("12" or "12-20") from the numbered lines of that excerpt;',
+  '  - "file": a code excerpt, by its path as written after "### " (without the part in brackets), with "lines" ("12" or "12-20") from the numbered lines of that excerpt;',
   '  - "doc": a section of a Markdown document, by its path as written after "### " (before "§"), with "lines" from the numbered lines of that section;',
   '  - "decision": a decision record, by its number ("0003");',
   '  - "note": the notes of an object, by the object\'s ID;',
@@ -443,9 +443,12 @@ export interface Template<P = void> {
   schema: object | undefined;
 }
 
+/** The version of every text template: they share CITE_RULES, so a change to it raises them all (2: a file is cited by its path without the part in brackets). */
+const TEXT_TEMPLATE_VERSION = 2;
+
 const text = (id: TemplateId, task: TaskId, sys: (v: Variant) => string, blocks: BlockName[], shares: Partial<Record<BlockName, number>>): Template => ({
   id,
-  version: 1,
+  version: TEXT_TEMPLATE_VERSION,
   task,
   output: "text",
   system: (v) => sys(v),

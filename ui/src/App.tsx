@@ -184,10 +184,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [openFile, setOpenFile] = useState<string | null>(null);
   // The lines a BMO chip cited in `openFile` (only used while that path is the open one).
   const [openFileLines, setOpenFileLines] = useState<{ path: string; from: number; to: number } | null>(null);
-  const openFileAt = (path: string, lines?: { from: number; to: number }) => {
+  // Every way of opening or closing the file editor goes through these two, so cited lines never outlive their chip.
+  const openFileAt = useCallback((path: string, lines?: { from: number; to: number }) => {
     setOpenFileLines(lines ? { path, ...lines } : null);
     setOpenFile(path);
-  };
+  }, []);
+  const closeFile = useCallback(() => {
+    setOpenFile(null);
+    setOpenFileLines(null);
+  }, []);
+  const openFilePlain = useCallback((path: string) => openFileAt(path), [openFileAt]);
   const [backtrackQ, setBacktrackQ] = useState<BacktrackQuery | null>(null);
   // The "Move to…" dialog (the element being moved), and the move just done, waiting for the model to reload so the element can be shown.
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -620,7 +626,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         select,
         setFocusName,
         setRenameId,
-        setOpenFile,
+        setOpenFile: openFilePlain,
         clip,
         nodeActions,
         deleteRelationship,
@@ -663,7 +669,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onDeleteRelationship: deleteRelationship,
     onOpen: open,
     onReveal: reveal,
-    onOpenFile: setOpenFile,
+    onOpenFile: openFilePlain,
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onExplain: exportView
@@ -1063,7 +1069,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onConnect={connect}
                 onPositions={savePositions}
                 onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
-                onOpenFile={setOpenFile}
+                onOpenFile={openFilePlain}
                 onContextMenu={testingOn ? () => undefined : openMenuAsk}
                 handleRef={canvasRef}
                 commentCounts={comments.counts}
@@ -1461,12 +1467,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         />
       )}
       {testingUsable && pointsOpen && tx.state && <SetupHelper state={state} testing={tx.state} actions={tx.actions} onReveal={revealRef} onClose={() => setPointsOpen(false)} />}
-      {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={setOpenFile} onReveal={reveal} />}
+      {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} />}
       {openFile && (
         <FileEditor
           path={openFile}
           lines={openFileLines?.path === openFile ? openFileLines : undefined}
-          onClose={() => setOpenFile(null)}
+          onClose={closeFile}
           inDraft={!!draftId}
           onChanged={() => void refresh().catch(() => undefined)}
           readOnlyNote={codeNote}

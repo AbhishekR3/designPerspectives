@@ -479,7 +479,7 @@ test.describe("cited answers (Wave 1)", () => {
 
   test("the preview names the template as id@version", async ({ page }) => {
     await openOrchestratorExplain(page);
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@1");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
     await expect(page.getByTestId("bmo-left-out")).toContainText("Left out:");
   });
 
@@ -518,6 +518,26 @@ test.describe("cited answers (Wave 1)", () => {
     expect(selected).toContain("if (problem) return publishOutcome");
     expect(selected).not.toContain("HOLD_THRESHOLD = 0.8");
     expect(selected).not.toContain("const score = await fraudScore");
+  });
+
+  test("cited lines do not outlive the chip: closed, then the same file opened from the code diagram has no selection", async ({ page }) => {
+    await openOrchestratorExplain(page);
+    await sendAndWait(page);
+    await page.getByTestId("bmo-statement").first().locator('[data-cite-to="file"]').click();
+    const editor = page.getByTestId("code-editor");
+    const selection = () => editor.evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+    await waitUntil(async () => (await selection()).length > 0);
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+    // Close BMO's sheet if it is still open, then open the same file another way.
+    if (await page.getByTestId("bmo-cited-answer").isVisible()) await page.keyboard.press("Escape");
+    await openDiagram(page, `code-${PO}`);
+    await node(page, `file:${ORCH}`).dblclick();
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue(/const paymentId = payment\.idempotencyKey;/);
+    await page.waitForTimeout(400);
+    expect(await selection()).toBe("");
+    expect(await editor.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(0);
   });
 
   test("an object chip reveals the object", async ({ page }) => {
@@ -603,7 +623,7 @@ test.describe("cited answers: a decision chip", () => {
     await node(page, "payments-service").click();
     await openRightPanel(page);
     await page.getByTestId("explain-element").click();
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@1");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
     await sendAndWait(page);
     const chip = page.getByTestId("bmo-statement").locator('[data-cite-to="decision"]');
     await expect(chip).toHaveText("[decision 0002]");

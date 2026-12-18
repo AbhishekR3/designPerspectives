@@ -222,6 +222,7 @@ export interface TaskInputs {
 export type TaskId = keyof TaskInputs;
 
 export const MAX_DESCRIPTION_BYTES = 60 * 1024;
+/** Characters of a text answer's statements (shown and held back together) that are read, at most. */
 export const MAX_TEXT_ANSWER = 100_000;
 /** Answers longer than this are not read (an import file is at most 2 MB). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024 + 64 * 1024;
@@ -401,6 +402,12 @@ function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPr
   if (errs.length) return fail(taskId, "text", errs.slice(0, 50));
   const o = v as { statements: { text: string; cites: BmoCite[] }[]; unknowns: string[] };
   if (!o.statements.some((s) => s.text.trim()) && !o.unknowns.some((u) => u.trim())) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
+  const chars = o.statements
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join("\n").length;
+  if (chars > MAX_TEXT_ANSWER)
+    return fail(taskId, "text", [{ pointer: "/statements", message: `The statements have ${chars} characters together; at most ${MAX_TEXT_ANSWER} are read. Answer more briefly.` }]);
   const m = buildIndex(ctx.model.workspace);
   const answer = verifyAnswer({ statements: o.statements, unknowns: o.unknowns }, b.pack.index, { template: b.template, inVersion: (id) => m.elements.has(id) || m.relationships.has(id) });
   return { ok: true, output: "text", text: answerMarkdown(answer), answer };

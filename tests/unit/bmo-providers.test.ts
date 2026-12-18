@@ -10,7 +10,7 @@ import { CITED_TEXT_SCHEMA, PROMPT_VERSION, templateRef } from "../../src/assist
 import { BMO_SEED, directBackend, providerSchema, restoreAnswer, runsDir, samplingFor, toProviderValue, type DirectFetch } from "../../src/assistant/providerBackend.js";
 import { BmoInvalid, destinationOf, parseSelectors, planAsk, planTask, previewOf, runBmo, type BmoEnv, type Selectors } from "../../src/assistant/runTask.js";
 import { defaultSettings, parseSettings, type BmoSettings } from "../../src/assistant/settings.js";
-import { answerSchema, extractJson, preview, TASKS } from "../../src/assistant/tasks.js";
+import { answerSchema, extractJson, MAX_TEXT_ANSWER, preview, TASKS } from "../../src/assistant/tasks.js";
 import { CredentialStore, fixedKey } from "../../src/core/credentials.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
@@ -434,6 +434,14 @@ describe("an answer is a cited JSON object, whichever backend wrote it", () => {
         name,
       ).toContain(pointerAt);
     }
+  });
+
+  it(`statements longer than ${MAX_TEXT_ANSWER} characters together are refused with the text to paste back; just under is read`, () => {
+    const long = (n: number) => citedAnswer(Array.from({ length: n }, (_, i) => ({ text: `${i} ${"word ".repeat(400)}`.slice(0, 2000) })));
+    const r = refused(long(60));
+    expect(r.errors[0]).toMatchObject({ pointer: "/statements" });
+    expect(r.errors[0]!.message).toMatch(/at most 100000 are read/);
+    expect(validate(long(49)).ok).toBe(true);
   });
 
   it("an answer that is over the size limit is refused before it is parsed", () => {

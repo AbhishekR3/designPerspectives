@@ -22,12 +22,13 @@
  */
 
 import { createHash } from "node:crypto";
+import path from "node:path";
 import type { CodeSource } from "../core/codeFiles.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
-import { NotFound, type ModelSource, type Project } from "../core/project.js";
+import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { readState } from "../import/analysis.js";
@@ -40,8 +41,8 @@ import { buildInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, objectExcerpts } from "./codeExcerpts.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, type ContextPack, type LeftOut } from "./contextPack.js";
-import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
-import { templateFor, type Template, type Variant } from "./prompts.js";
+import { diagramText, objectText, oneLine, overviewText, parentChain } from "./modelText.js";
+import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
 import { selectFiles, type FileSelector } from "./redact.js";
 import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
@@ -275,7 +276,8 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
           `- ${JSON.stringify(st.name)}${st.technologies?.length ? ` [${st.technologies.join(", ")}]` : ""}${st.description ? `: ${st.description.replace(/\s+/g, " ").trim().slice(0, 400)}` : ""}`,
       ),
     );
-  if (sections.includes("notes") && s.notes) out.push(`Notes: ${s.notes.replace(/\s+/g, " ").trim().slice(0, 2000)}`);
+  // Written as objectText writes notes (one line, an ellipsis when cut), which is how the cite index finds them.
+  if (sections.includes("notes") && s.notes) out.push(`Notes: ${oneLine(s.notes, 2000)}`);
   if (sections.includes("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
   if (sections.includes("code") && s.codeFrom) out.push(`Leaves the source in: ${s.codeFrom}`);
   if (sections.includes("code") && s.codeTo) out.push(`Arrives in the destination in: ${s.codeTo}`);
@@ -350,6 +352,20 @@ function fileGate(env: BmoEnv): { gate: FileSelector; intake: Intake; ignore: st
 }
 
 /**
+ * The project's own model folder and its handoff folder, relative to the code root, for the doc walk to skip ("" when
+ * the code root is inside one of them; none when they are outside the code root).
+ */
+function ownFolders(env: BmoEnv): string[] {
+  const out: string[] = [];
+  for (const abs of [path.join(env.project.root, ARCH_DIR), path.join(env.project.root, HANDOFF_FOLDER)]) {
+    const rel = path.relative(env.project.codeRoot, abs).split(path.sep).join("/");
+    if (rel === "" || rel.split("/").every((s) => s === "..")) out.push("");
+    else if (rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) out.push(rel);
+  }
+  return [...new Set(out)];
+}
+
+/**
  * What a text prompt holds besides its core blocks, for some objects: the decisions about them, scan facts and code
  * excerpts under their code paths (when the lens shows code), and Markdown doc sections that mention them (not lens
  * limited), each with what was left out and why. Everything is read through the file gate and redacted.
@@ -415,7 +431,7 @@ function extrasFor(
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
     else if (env.view.code.hasRoot) {
-      const d = docItems(env.view.code, gate.gate, { terms: o.terms.slice(0, MAX_DOC_TERMS), ...(o.selectedDocs ? { selected: o.selectedDocs } : {}) });
+      const d = docItems(env.view.code, gate.gate, { terms: o.terms.slice(0, MAX_DOC_TERMS), skip: ownFolders(env), ...(o.selectedDocs ? { selected: o.selectedDocs } : {}) });
       if (d.items.length) out.docs = d.items;
       leftOut.push(...d.leftOut);
     }
@@ -657,7 +673,8 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
  * The ask task: the question, the objects referred to (each with its neighbourhood), the context when none is,
  * decisions, scan facts and code excerpts of those objects (code when the lens shows it), doc sections that mention
  * them, and the earlier turns. The pack keeps each block within its share of the size limit (`maxInputTokens` minus
- * the system text): the oldest turns go first, then the last-ranked excerpts; the preview says what went.
+ * the system text): the turns kept are the newest, unbroken (from the newest turn that does not fit, every older turn
+ * goes too), then the last-ranked excerpts go; the preview says what went, and the manifest names each turn left out.
  * `passBudgetTokens`: the settings' budget, which (with the intake's and ASK_CODE_TOKENS) caps the excerpts.
  */
 export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number; variant?: Variant } = {}): Planned {
