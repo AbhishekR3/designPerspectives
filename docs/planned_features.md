@@ -526,7 +526,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: A person with the `bmo.settings` permission switches, per source (comments, notes, decisions, attachments' text), whether the text written by some accounts is sent to BMO.
 - Feature Value to this tool: A team that does not trust text from every account can keep it out of a prompt.
-- Current Implementation: BMO reads comments whose author may edit the project; other threads only when a person picks them (REC-03). Every block is labelled, cited and shown in the preview; text is not vetted and BMO treats it as data (COD-11).
+- Current Implementation: BMO reads comments whose author may edit the project; other threads only when a person picks them (REC-03). Every block is labelled and shown in the preview, and text answers carry citations that dp checks against the pack sent (`src/assistant/citations.ts`); text is not vetted and BMO treats it as data (COD-11).
 - Proposal: [interpretation] A per-source, per-role list in BMO's settings; the preview shows what was left out and why. Validate with tests that an excluded source never reaches a prompt.
 - Technical Notes:
   - Size: S to M.

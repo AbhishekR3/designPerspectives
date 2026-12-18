@@ -862,6 +862,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21    | Renumbered from DEC-073 to COD-09 (commit 3038bbe).                                                                                                                           |
 | 2026-12-14    | Kept: the dropped cap is shown as "Not built" (it is still in the code); provenance removed.                                                                                  |
 | 2026-12-15    | Changed: diagram and lens are optional and the preview names them; the 10-object limit becomes a size-only rule once the window exists; the 24,000-token code cap is removed. |
+| 2026-12-18 | Built (Wave 1): the preview names the diagram, the lens and the template; the answer is cited statements. The chat by handoff stays in Wave 25. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -871,6 +872,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-093 to COD-10 (commit 3038bbe).                                                           |
 | 2026-12-14 | Kept: no "off by default"; the determinism classes and the import step badges folded in.                      |
 | 2026-12-15 | Changed: each BMO task names its computed parts first.                                                        |
+| 2026-12-18 | Built (Wave 1): the result classes, `docs/determinism.md`, citation checks on text answers, one fixed template per situation, sampling in the run log. Evaluation and the commands are still not built. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -880,6 +882,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-094 to COD-11 (commit 3038bbe).                                                                                                               |
 | 2026-12-14 | Kept: decisions, comments, roles and permissions are searchable; a rule for files outside dp added; the attachment exception kept.                                |
 | 2026-12-15 | Changed: each data block names its author and role, and the entry says the text is not vetted; attachments: text files are read (masked), other files are listed. |
+| 2026-12-18 | Built in part (Wave 1): the context pack builder, the manifest, the screen-parity test and docs under the code root. An author and role per block moves to Wave 2, because model fields have no author of their own. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
