@@ -60,6 +60,7 @@ The class column is [Proposal]: import-design.md section 8 gives "Exact?" (yes, 
 | Citation check on text answers (`src/assistant/citations.ts`)                          | computed; the "refers to a thing" test is approximate | A cite is valid only if it points into the pack that was actually sent: an id in the model version, a path and lines inside a sent excerpt, a quote found there (whitespace normalised), a decision, note or fact in the pack. Whether a statement refers to a thing is decided by fixed rules on names, ids, paths, decision numbers, numbers in the pack and count claims such as "three containers". It leans to holding back, so it can hold back a statement that is fine (false positive) and show as "general" one that refers to something it cannot match (false negative). It does not check that a cite covers every thing a statement names, and it does not check that the claim is true of the cited text. |
 | BMO text answers (explain, ask, challenge, draft summary)                              | proposed                             | Shown with the label "BMO · provider/model · N of M statements cited · not checked by a person". Per statement: cited, partly cited, general (shown, marked), no citation or bad cite (held back under "N claims without a valid citation"). Not stored.                                                                                                                                  |
 | BMO import, description and label answers                                              | proposed                             | Checked by the import checks above; the review level is computed.                                                                                                                                                                                                                                                                                                                         |
+| Evaluation score (`dp bmo eval`, `src/assistant/evalScore.ts`) | computed; the unknowns part approximate; the answers scored: proposed | Scores a proposal on cites, expected facts, forbidden references and complete replies; never on wording. See "The harness". |
 | Sampling settings of a run                                                             | recorded, not a promise              | See below.                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Each BMO task: what dp computes first, what BMO proposes
@@ -111,4 +112,34 @@ The wave's real run went through the handoff route with the owner's own coding a
 
 ## The harness
 
-[Wave 30](waves/wave-30-bmo-evaluation.md) adds the evaluation harness (cases, scorer, runner). Its section is added here when that wave is built. Until then no measure of BMO's answer quality exists beyond the unit tests of dp's own code with canned answers.
+The harness has two sides. A **guide** steers the model before it answers. A **sensor** checks after. Both are dp's own code; the harness section is [Wave 30](waves/wave-30-bmo-evaluation.md)'s.
+
+**Guides**
+
+| Guide | File | What it does | Gap |
+| ----- | ---- | ------------ | --- |
+| Fixed templates, `PROMPT_VERSION` | `src/assistant/prompts.ts` | One template per situation, `id@version`, code only, never generated | The wording is not tested for effect except by the eval cases |
+| Context packs with budgets | `src/assistant/contextPack.ts` | Fixed block order, budget shares, items dropped whole, a manifest of what is left out | A person's own smaller budget is not what eval measures (it builds with a fixed budget, `EVAL_BUDGET_TOKENS`) |
+| The file gate and `ownFolders` | `src/assistant/runTask.ts` | The server chooses every file that may be read; a client sends only selectors | None known |
+| Redaction | `src/assistant/redact.ts` | Picks files and masks secret values | Pattern-based and fails closed on an error; a secret in a form no pattern knows is not seen |
+| The window rule for earlier turns | `src/assistant/contextPack.ts` | Newest turns first, one unbroken tail: no turn is skipped between kept ones | Not evaluated: eval cases are single turns |
+| Sampling | `src/assistant/providerBackend.ts` | See "Sampling" above | Nothing promises a repeatable run |
+
+**Sensors**
+
+| Sensor | File | What it catches | Gap |
+| ------ | ---- | --------------- | --- |
+| Task validators | `src/assistant/tasks.ts` | An answer that is not the task's shape (import file schema, decision fields, a forged id) | Checks shape and ids, not whether the content is good |
+| Citation check | `src/assistant/citations.ts` | A cite to something not in the pack that was sent; a statement about the material with no valid cite is held back | It does not ask whether a cite supports the whole statement; "refers to a thing" is approximate |
+| Preview hash and confirm hash | `src/assistant/runTask.ts` | A run whose prompt differs from the one previewed is refused | None known |
+| Evaluation cases and scorer | `src/assistant/eval.ts`, `src/assistant/evalScore.ts`, cases in `demo/bmo-eval/` | A change that makes answers cite less, miss an expected fact, invent a reference or stop short; run with `dp bmo eval` | Below |
+
+Gaps of the evaluation:
+
+- Eval builds the direct prompt. The handoff variant's wording is not evaluated, though a handoff run is scored when its `result.json` is read.
+- Expected unknowns are matched by whole terms in the answer: approximate.
+- A score measures one proposal from one run. A low score never changes the exit code; only a refused run (a bad case file, a wrong hash, a backend error) does.
+- Cases run over a temporary copy of the demo model, so they measure BMO on that model, not on yours.
+- `dp bmo eval --canned` scores shipped canned answers: it checks the scorer and the cases, not a model.
+
+Real runs: the owner's answers (2026-12-18) are the handoff route (answered by the person's own coding agent) and a local Ollama model (gemma3:1b). Results are written in the wave's review file, not here.

@@ -123,6 +123,8 @@ hidden, and the full prompt. You send it or cancel. Code excerpts leave the mach
 only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](docs/determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored; an import file or a
 decision goes into a draft that you review and apply.
 
+`dp bmo eval` measures BMO on fixed cases in `demo/bmo-eval/` over a temporary copy of the demo model: `--canned` scores the shipped answers with no network, `--preview` writes every prompt and one combined hash, and `--yes-send HASH` sends them. Answers are scored on citations and expected facts, never on wording; reports go to `.dp/bmo/eval/`.
+
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
 permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
 presets hold it by default. Text tasks (explain, challenge, the summary) work for every role that holds it,

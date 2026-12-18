@@ -168,6 +168,7 @@ See PRO-11. `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org
 ## Rules that surprise people
 
 - The built UI in `static/` is committed. After a UI change, run `cd ui && npm run build` and commit the new `static/` files. The file names are fixed (`app.js`, `app.css`, `diagram-layout.js`). CI fails if `static/` is out of date. Skip `static/` in review: `.gitattributes` folds it, so review the sources in `ui/src/` instead.
+- A change to a BMO task, template, pack or the demo model refreshes its evaluation cases in `demo/bmo-eval/`; run `npm run dp -- bmo eval --canned` and make it pass.
 - `demo/` must be regenerated (`npm run make-demo`) when model code changes. CI fails if it is out of date.
 - Everything is TypeScript. Do not add code in other languages.
 - All edits to the model go through `src/core/modelEdits.ts`. Routes in `src/server/routes/` call it.
@@ -324,6 +325,8 @@ add the path to the must-not-open list.
   lists: `handoff/`, `handoff-description.txt` and `files/*.source.txt` (the text typed for a description draft).
 - `.dp/bmo.json` (the settings) and `.dp/bmo/runs/` (the run log, which holds code excerpts from direct runs)
   are in `.dp/`, which is not committed. The settings file is mode 0600 and changed only by people with the hub permission `bmo.settings`. Who may run BMO is the project permission `bmo.run`.
+
+**The evaluation.** `dp bmo eval` sends nothing without the combined hash of every prompt (`--preview` prints it, `--yes-send HASH` must match). A direct send is logged in `.dp/bmo/runs/` with the hash. Reports stay in `.dp/bmo/eval/`, outside git. `--canned` makes no network call.
 
 **Citations stay inside dp.** A cite in a text answer is checked against the pack that was sent (`src/assistant/citations.ts`); a chip in the UI uses a target dp resolved itself (an object, a file and lines, a decision), never an address the model wrote, and a quote or cite-shaped text inside a code comment counts for nothing. Text from the repository, the model and people stays in data blocks, never in system text. A pack never names an item a person may not see (the visibility rule, empty until Wave 19), and the manifest names what was left out on purpose (`dp.sensitive`, `dp.details`, run addresses, links, samples). `scripts/bmo-handoff-gate.ts` is not shipped and calls no network and changes no BMO setting; it writes the handoff folder and a run record into the project folder it is given, so run it on a scratch copy.
 

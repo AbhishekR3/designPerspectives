@@ -170,7 +170,7 @@ Releases follow SemVer as `X.Y.Z` (PRO-11). Before 1.0.0 every release is `0.X.Y
 - New routes and outbound calls are added to the security model in `docs/CONTRIBUTING.md`. Connected services in 1.0.0 are LLM providers and git hosting only.
 - **The static export** ([Wave 21](wave-21-static-export.md)) is built early (21a). A wave that adds data a person reads adds its row to Wave 21's table (in by default or not) and extends the export test.
 - **The demo** shows the wave's feature, and the tour in `demo/README.md` says where.
-- A BMO task a wave adds or changes gets evaluation cases ([Wave 30](wave-30-bmo-evaluation.md)).
+- A BMO task a wave adds or changes gets evaluation cases in `demo/bmo-eval/` ([Wave 30](wave-30-bmo-evaluation.md)), and `dp bmo eval --canned` must pass.
 
 **Git and checks**
 
