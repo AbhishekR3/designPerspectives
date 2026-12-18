@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Planned. **21a is built early** (folder, snapshot, report, second build target) and later waves add rows to it; 21b (single file, CI examples) is built late. Ready after Wave 26 for 21a                                                                                                                                                                                                                                                                                                                                        |
+| **Status**      | **21a built** on `feat/w21a-static-export` (see "Part 21a as built" below); 21b planned. **21a is built early** (folder, snapshot, report, second build target) and later waves add rows to it; 21b (single file, CI examples) is built late. Ready after Wave 26 for 21a                                                                                                                                                                                                                                                                                                                                        |
 | **Branch**      | `feat/w21-static-export`, from `main` (one branch for 21a, another for 21b)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Size**        | M–L. **21a** M: the export build, the folder form, the review report and the second build target. **21b** S–M: the single file and the CI examples                                                                                                                                                                                                                                                                                                                                                                               |
 | **Release**     | **21a: 0.7.0** (with Waves 26 and 24). **21b: 0.14.0** (with Wave 29). [Wave 28b](wave-28-quality-for-1-0.md) (0.15.0) follows, because its accessibility audit also audits the exported single file                                                                                                                                                                                                                                                                                                                             |
@@ -144,6 +144,72 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
 - A live, auto-updating site (that is `dp serve --read-only`).
 - Exporting a hub as one site, or a folder per project with an index page (planned feature A9).
 - Search over the code, System Testing, BMO, drafts, the History page and anything else that needs a server or git.
+
+## Part 21a as built
+
+Built on `feat/w21a-static-export`; not merged yet. The plan above stays as the plan for 21b; this part says what exists and where it differs. 21b (the single file, the CI examples) is not built, so this file stays.
+
+### What was built
+
+1. **`dp export html`** (`src/cli.ts`, `src/export/exportHtml.ts`): `dp export html [PATH] --out DIR [--model main|ref:<git ref>] [--as ROLE] [--with LIST] [--without LIST] [--date YYYY-MM-DD] [--allow-secret-looking FIELD] [--code-root DIR] [--yes]`. Exit codes 0 (written, or the report of an export that would be written), 1 (refused), 2 (no model, or the git ref cannot be read). Without `--yes` it prints the report and writes nothing. The folder is written whole into a sibling temporary folder and then swapped in; an earlier export is replaced only when its folder holds nothing but an export.
+2. **The snapshot** (`src/export/materialise.ts`, `src/export/snapshot.ts`): the chosen version is copied into a temporary project (the workspace, the sidecar, decisions, comments, and the checklist with `--with checklist`; never drafts, the import folder, roles or `.dp/`), the `--without` choices are applied to that copy as model edits (`withoutProperties` in `src/core/modelEdits.ts`), and the real app answers every read in process (`buildApp(…, {readOnly: true, noCode: true})`; `noCode` is an internal option: no code folder is read). The keys are `/me`, `/hub`, `/catalog`, `/state`, `/comments`, `/checklist`, `/decisions`, every diagram and flow, and the diagrams those link to (drill-downs and line details). A typed cleaning table blanks folder paths, the clock, git, drafts and permissions in `/state` and `/hub`; a field a later wave adds fails `tsc` until it is classified. The build refuses if any file holds the project, code, temporary or home folder path. Files: `index.html` (a fixed page with a Content-Security-Policy), `assets/` (copied from `static-export/assets`), `data/index.js` and one `data/d-<hash>.js` per diagram, loaded by a script tag when it is first opened. `ref:` reads the model, the decision files and the comment and checklist files at that commit (`recordFilesAt`, `commitDay` in `src/core/git.ts`).
+3. **The report and the refusals** (`src/export/exportReport.ts`): counts; what commonly should not leave the team (comment authors, cost lines, sensitive-data markers and data owners, run addresses, links, owners with an e-mail-like value flagged); who it is for; what was left out; secret-looking values; files, size and a content hash (sha256 over the sorted `path\0sha256` lines). A secret-looking value (COD-03's rules) refuses the export unless each field is named with `--allow-secret-looking`; the report names the field, never the value. Any hiding rule (a role with `cannotSee` in `roles.json`, the accepted copy, or the exported commit) refuses the export until Wave 19.
+4. **The second build target** (`ui/vite.export.config.ts`, `ui/src/buildFlags.d.ts`): one classic script (`static-export/assets/app.js`), `app.css`, and elkjs as a classic script (`diagram-layout.js`) that `ui/src/canvas/layout.ts` loads with a script tag in that build. Committed and shipped like `static/` (`package.json` `files`, `scripts/check-package.ts`), and checked to be current by `npm run ci` and `.gitlab-ci.yml`. `static/` is byte-identical to before.
+5. **The UI's export mode** (`ui/src/exportMode.ts`, `ui/src/api.ts`, `ui/src/common/SnapshotBanner.tsx`, `ui/src/App.tsx`, `ui/src/Router.tsx`): reads are answered from the snapshot and any change is refused with no request; the banner ("Read-only snapshot of <project> · commit · date · as role") cannot be dismissed; BMO, System Testing, Import, drafts and versions, backtracking and the hub pages are left out.
+6. **The demo**: its sample values use placeholders (no token, password hash or IBAN), so it exports with no secret-looking value; the redaction rules treat a database column type (`VARCHAR2(128)`, `NUMBER(10, 2)`) as a type name (`isColumnType` in `src/shared/secretFields.ts`).
+7. **Docs**: PRO-18 states the export as built; the security model in `docs/CONTRIBUTING.md`; README; the CLAUDE.md map; manual test rows MT-DRAFT-287 to 298; demo tour stop 19.
+
+### Differences from the plan
+
+- **`--model`, not `--version`.** `--version` is dp's own flag (it prints the version), and taking it for the export would have changed how every command reads its options. `--model` takes the values of the `X-DP-Model` header (`main`, `ref:<git ref>`).
+- **`src/export/`, not `src/core/`.** The snapshot builds the server app, and `src/core` never imports `src/server`; the folder sits beside `src/import/` and `src/assistant/`.
+- **`--code-root`** was added: the `--out` rules need to know the code folder (default: the project folder). The export never reads it.
+- **Owner answers (2026-12-17):** `--out` may be a subfolder of the project (such as `./public`), not `architecture/`, `.dp/`, the project or code folder, or a parent of either. `--with attachments|code|import-review|bmo-runs` are accepted names and refused with "not available yet". The date is `--date`, else the commit date for `ref:`, else none (the page's today is `0000-01-01`, so no decision shows overdue). Playwright's Firefox does not start on the owner's macOS ("Could not find profile folder", also when started by hand), so the Firefox run of the export test is left to CI on Linux.
+- **Stop and ask that fired:** the secret check found six secret-looking values in the demo. Answer: fix the demo (placeholders), and, for the one hit that was the rule over-reaching (a `VARCHAR2(128)` column type), treat database column types as type names.
+- **`--without costs`** removes the cost lines (`dp.cost`) and keeps the sidecar's cost bands and currency (settings, not costs). **`--without links`** removes `dp.links` and the main link (`url`) of elements and relationships.
+- **Code diagrams** draw no boxes in an export (they are computed from the code, which is not exported); the panel lists the mapped file names and says "Code files are not part of this snapshot."
+- **No determinism file yet** (`docs/determinism.md` is written by Wave 1), so the rows are here:
+
+| Output | Class |
+| --- | --- |
+| The files of an export (same input, same bytes, no clock) | computed |
+| The report's counts and its hash | computed |
+| Secret-looking values found | approximate (COD-03's rules, known to miss cases) |
+| "Commonly should not leave" lists | heuristic (by field name) |
+
+### How it was checked
+
+- **The `file:` check (step 1)**, in a throwaway page with the export's Content-Security-Policy: a classic script, a script added at run time, elkjs as a classic script, `localStorage` and the address hash all work from `file:` in Chromium and WebKit. A `style` attribute set by `setAttribute` is blocked by `style-src 'self'`; React sets styles through the DOM, which is allowed.
+- **Tests** (by agents that did not write the code): `tests/unit/export-snapshot.test.ts`, `export-report.test.ts`, `export-cli.test.ts`, `export-scale.test.ts` (shared fixture `tests/unit/exportFixture.ts`), and `tests/browser/export.spec.ts` (Chromium and WebKit; Firefox on CI): every one of the demo's 125 diagram and flow keys opens from disk and draws, the page asks for nothing the snapshot lacks, every request is a `file:` GET, no write control is shown, Delete and Ctrl+Z send nothing.
+- `CI=1 npm run ci` passed (1,645 unit and API tests, 333 browser tests).
+- `/code-review` (high) found 5 important points and 3 small ones, all fixed: `--without links` kept the main link; the path guard matched a path prefix without a boundary (a project at `/app` refused `/apps/1`); backtracking was offered in an export and always failed; an unquoted `VARCHAR2(128)` was still masked; the new WebKit and Firefox test projects broke a Chromium-only setup (they now run when installed, and CI sets `DP_E2E_ALL_BROWSERS=1`); a `.DS_Store` made an empty `--out` "not empty"; the package list in the security model lacked `static-export/`; this section records why the public surface changed.
+- `/security-review`: see below.
+- **The public surface** (`tests/fixtures/surface.json`) adds the `dp export` group, `dp export html` with its flags, and its exit codes, because the wave adds that command.
+
+### Performance
+
+Measured on 2026-12-17 on an Apple M6 (arm64), `tests/unit/export-scale.test.ts`: a generated project of 2,010 elements, 4,005 lines and 211 diagrams exports in about 27 s (writing the folder: 14 ms), 221 files, 15.6 MB. The budget is 3× that (81 s) × `DP_SCALE_FACTOR`; `DP_SCALE_EXPORT=0` skips the test. Almost all the time is the app computing each diagram, the same cost as opening them one by one in `dp serve`. The demo exports in about 0.1 s (130 files, 3.3 MB).
+
+### Limits and not verified
+
+- Firefox was not run on this machine (see above); the `.gitlab-ci.yml` steps (the `static-export/` check, three browsers) were never run on GitLab.
+- Safari itself was not driven; WebKit (its engine) was.
+- WebKit refuses more than 100 address changes in 10 seconds; the browser test paces itself there. A person clicking through diagrams very fast in Safari could meet that limit.
+- An exported page has no search over code, no History, no backtracking and no System Testing (they need a server or git).
+- A hub is exported one project at a time; a whole-hub export is planned feature A9.
+- `--as ROLE` names the role in the page and the report; the filter that keeps a role's hidden data out is Wave 19, and until then a project with a hiding rule is refused.
+
+### Notes for the release entry
+
+- Added: `dp export html` writes a read-only snapshot of one project (the model on disk, or a git commit) as a folder that opens in a browser with no server, from a web host or from disk. Without `--yes` it prints a report of what the export holds and writes nothing; `--without` and `--with` choose what goes in; a secret-looking value or a hiding rule refuses the export.
+- Changed: the demo's sample values use placeholders instead of token-shaped values.
+- Fixed: BMO's masking no longer hides a database column type (such as `VARCHAR2(128)`) next to a column named like a secret.
+
+### Questions
+
+None open.
+
+### Feedback
 
 ## Start prompt
 

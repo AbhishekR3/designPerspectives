@@ -137,6 +137,27 @@ test.describe("an exported page", () => {
     await expect(page.getByRole("button", { name: /^(add|new|delete|import)/i })).toHaveCount(0);
   });
 
+  test("shows no backtrack control on a flow step or a connector stage", async ({ page, site }) => {
+    await page.goto(`${site.url}#/d/flow-sign-in`);
+    await page.getByTestId("breadcrumb").waitFor();
+    await page.getByTestId("step-next").click();
+    await expect(page.getByTestId("step-data")).toBeVisible();
+    await expect(page.getByTestId("flow-backtrack")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /backtrack/i })).toHaveCount(0);
+
+    const connector = "connector-mainframe-banking-system--statement-store";
+    await page.goto(`${site.url}#/d/${connector}`);
+    await page.reload();
+    await page.getByTestId("breadcrumb").waitFor();
+    const stages = page.locator('[data-testid^="node-stage:"]');
+    await expect(stages.first()).toBeVisible();
+    await stages.first().click();
+    await expect(page.getByTestId("stage-sample").or(page.getByTestId("step-details")).first()).toBeVisible();
+    await expect(page.getByTestId("stage-backtrack")).toHaveCount(0);
+    await expect(page.getByTestId("pd-backtrack-0")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /backtrack/i })).toHaveCount(0);
+  });
+
   test("sends nothing and changes nothing on Delete and Ctrl+Z with a box selected", async ({ page, site }) => {
     const w = watch(page);
     await open(page, site);

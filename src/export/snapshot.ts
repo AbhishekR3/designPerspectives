@@ -255,6 +255,15 @@ function forms(p: string): string[] {
   return [...new Set([abs, real])];
 }
 
+/** Whether `text` holds `p` as a path: the next character is a separator, a quote, white space, or the text ends (so `/app` is not found in `/apps/1`). */
+function holdsPath(text: string, p: string): boolean {
+  for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
+    const next = text[i + p.length];
+    if (next === undefined || /[/\\"'`\s]/.test(next)) return true;
+  }
+  return false;
+}
+
 /** Refuse when a file holds one of the folders, as text or as it appears inside a JSON string. The root folder is never checked. */
 export function guardPaths(files: ReadonlyMap<string, string>, folders: readonly { label: string; path: string }[]): void {
   const needles: { label: string; text: string }[] = [];
@@ -266,7 +275,7 @@ export function guardPaths(files: ReadonlyMap<string, string>, folders: readonly
     }
   }
   for (const [file, text] of files) {
-    const hit = needles.find((n) => text.includes(n.text));
+    const hit = needles.find((n) => holdsPath(text, n.text));
     if (hit) throw new Error(`The export would carry a local path (${hit.label}) in ${file}; nothing was written.`);
   }
 }

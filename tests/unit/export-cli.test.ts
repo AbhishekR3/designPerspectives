@@ -77,6 +77,14 @@ describe("the --out rules", () => {
     expect(refused(demoDir(), p)).toContain("not empty");
   });
 
+  it("treats a folder with only a .DS_Store as empty", () => {
+    const o = tmpDir();
+    fs.writeFileSync(path.join(o, ".DS_Store"), "x");
+    const r = exp(demoDir(), o, "--yes");
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(path.join(o, "index.html"))).toBe(true);
+  });
+
   it("refuses an earlier export with an extra file in it", () => {
     const o = out();
     expect(exp(demoDir(), o, "--yes").status).toBe(0);

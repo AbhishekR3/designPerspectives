@@ -160,8 +160,12 @@ export function roleFor(root: string, id: string): { id: string; name: string } 
 const inside = (child: string, parent: string) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 
 /** Whether `dir` holds an earlier export and nothing else: index.html with the generator marker, assets/ and data/ with their files. */
+const ignorable = (n: string) => n === ".DS_Store";
+
+/** Whether a folder has anything besides a .DS_Store. */
+const hasContent = (dir: string): boolean => fs.readdirSync(dir).some((n) => !ignorable(n));
+
 export function isEarlierExport(dir: string): boolean {
-  const ignorable = (n: string) => n === ".DS_Store";
   const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !ignorable(e.name));
   const allowed: Record<string, "file" | "dir"> = { "index.html": "file", assets: "dir", data: "dir" };
   for (const e of entries) {
@@ -209,7 +213,7 @@ export function checkOut(out: string, root: string, codeRoot: string): string {
     if (real === p) throw new ExportRefused(`--out ${out} is the ${what}: choose a new folder (a subfolder such as ./public is fine).`);
     if (inside(p, real)) throw new ExportRefused(`--out ${out} holds the ${what}: choose a new folder (a subfolder such as ./public is fine).`);
   }
-  if (st && fs.readdirSync(given).length && !isEarlierExport(given)) {
+  if (st && hasContent(given) && !isEarlierExport(given)) {
     throw new ExportRefused(`--out ${out} is not empty and does not hold an earlier export: choose an empty or new folder.`);
   }
   return real;
@@ -243,7 +247,7 @@ export function writeExport(outDir: string, files: ReadonlyMap<string, Buffer>):
     }
     if (st) {
       // Checked again just before the swap: only an earlier export is ever replaced.
-      if (!st.isDirectory() || st.isSymbolicLink() || (fs.readdirSync(outDir).length && !isEarlierExport(outDir))) {
+      if (!st.isDirectory() || st.isSymbolicLink() || (hasContent(outDir) && !isEarlierExport(outDir))) {
         throw new ExportRefused(`${outDir} changed and no longer holds only an earlier export; nothing was written.`);
       }
       aside = fresh("old-");

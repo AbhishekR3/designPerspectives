@@ -1,6 +1,8 @@
 /** The report of `dp export html`: counts, what commonly should not leave the team, the --without and --with choices, the content hash and the secret refusal. */
 
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatReport } from "../../src/export/exportReport.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
@@ -81,6 +83,40 @@ describe("--without", () => {
     const { files } = await runExport(dir);
     expect(filesWith(files, PLANT.comment)).toContain("data/index.js");
     expect(filesWith(files, PLANT.cost).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the Structurizr url of elements and lines", () => {
+  const ELURL = "https://wiki.example.org/plantedurl-element";
+  const RELURL = "https://wiki.example.org/plantedurl-line";
+  async function withUrls() {
+    const p = await richProject();
+    await p.c.patch(`/api/elements/${p.ids.web}`, { url: ELURL });
+    const file = path.join(p.dir, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf8"));
+    const walk = (o: unknown): void => {
+      if (Array.isArray(o)) o.forEach(walk);
+      else if (o && typeof o === "object") {
+        const r = o as Record<string, unknown>;
+        if (r.id === p.ids.r2) r.url = RELURL;
+        Object.values(r).forEach(walk);
+      }
+    };
+    walk(ws);
+    fs.writeFileSync(file, JSON.stringify(ws, null, 2));
+    return p;
+  }
+
+  it("are listed under Links and removed from every file by --without links", async () => {
+    const { dir } = await withUrls();
+    const before = await runExport(dir);
+    const links = heading(before.report, "Links").examples.join("\n");
+    expect(links).toContain(ELURL);
+    expect(links).toContain(RELURL);
+    expect(filesWith(before.files, ELURL)).not.toEqual([]); // a line's url is in the report only: the app state does not carry it
+    const after = await runExport(dir, { without: ["links"] });
+    for (const s of [ELURL, RELURL, PLANT.link]) expect(filesWith(after.files, s), s).toEqual([]);
+    expect(heading(after.report, "Links").count).toBe(0);
   });
 });
 

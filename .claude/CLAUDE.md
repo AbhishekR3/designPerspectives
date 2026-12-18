@@ -36,7 +36,7 @@ npm run typecheck
 npm run build      # typecheck + vite build -> ../static/
 
 # Browser tests (need the built UI; skip themselves if static/ is missing)
-npx playwright install chromium             # or set DP_E2E_CHROME to a Chrome binary
+npx playwright install chromium             # or set DP_E2E_CHROME to a Chrome binary; `npx playwright install chromium webkit firefox` also runs the export spec in all three (CI sets DP_E2E_ALL_BROWSERS=1)
 npm run test:browser                        # Playwright, tests/browser/
 
 npm run make-demo                           # regenerate bundled demo model (demo/)

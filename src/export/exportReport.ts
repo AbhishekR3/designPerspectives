@@ -330,7 +330,13 @@ export function buildReport(input: ReportInput): ExportReport {
     (e.data ?? []).map((d) => `${e.name}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
   );
   const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${e.name}: ${shown(e.runUrl)}`);
-  const links = state.elements.flatMap((e) => e.links.map((l) => `${e.name}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`));
+  const links = [
+    ...state.elements.flatMap((e) => e.links.map((l) => `${e.name}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`)),
+    ...state.elements.filter((e) => e.url).map((e) => `${e.name}: ${shown(e.url)}`),
+    ...[...buildIndex(input.project.workspace).relationships.values()]
+      .filter((r) => r.url)
+      .map((r) => `${relName({ sourceId: r.sourceId, destinationId: r.destinationId, description: r.description ?? "" })}: ${shown(r.url ?? "")}`),
+  ];
   const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
   const mayNotLeave = [

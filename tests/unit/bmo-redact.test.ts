@@ -134,11 +134,12 @@ describe("redactText", () => {
   });
 
   it("keeps a database column type next to a column named like a secret", () => {
-    const t = ['[["PASSWORD_HASH", "VARCHAR2(128)", "no", "Salted hash"]]', "api_token = text"].join("\n");
+    const t = ['[["PASSWORD_HASH", "VARCHAR2(128)", "no", "Salted hash"]]', "api_token = text", "PASSWORD_HASH: VARCHAR2(128)", "password_hash = NUMBER(10, 2)", 'secret: "TIMESTAMP"'].join("\n");
     const r = redactText(t);
     expect(r.text).toBe(t);
     expect(r.count).toBe(0);
     expect(redactText("password: VARCHAR2(128)x9Qz").count).toBe(1);
+    expect(redactText("password: number(9f2c41d07a3b5e68").count).toBe(1);
   });
 
   it("hides URL credentials but keeps the host", () => {

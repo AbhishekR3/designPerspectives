@@ -658,7 +658,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onOpen: open,
     onReveal: reveal,
     onOpenFile: setOpenFile,
-    onBacktrack: setBacktrackQ,
+    onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onExplain: exportView
       ? undefined
@@ -1359,7 +1359,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onDeleted={() => open("landscape")}
                 flowStep={flowStep}
                 setFlowStep={setFlowStep}
-                onBacktrack={setBacktrackQ}
+                onBacktrack={exportView ? undefined : setBacktrackQ}
                 onOpenDiagram={open}
                 testing={flowTesting}
               />

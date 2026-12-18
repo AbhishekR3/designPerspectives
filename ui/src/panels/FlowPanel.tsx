@@ -24,7 +24,7 @@ export function FlowPanel({
   onDeleted(): void;
   flowStep: number | null;
   setFlowStep(n: number | null): void;
-  onBacktrack(q: { flow: string; step: number }): void;
+  onBacktrack?(q: { flow: string; step: number }): void;
   /** Open a diagram (the code diagram of an end of the step). */
   onOpenDiagram?(key: string): void;
   /** System testing mode: each step's liveness, its breakpoint, and a way into its pipeline. */
@@ -212,7 +212,7 @@ function StepView({
   info: StepInfo;
   flow: Flow;
   readOnly: boolean;
-  onBacktrack(q: { flow: string; step: number }): void;
+  onBacktrack?(q: { flow: string; step: number }): void;
   onOpenDiagram?(key: string): void;
 }) {
   const { sender, receiver, output, input } = info;
@@ -321,9 +321,11 @@ function StepView({
           ))}
         </dl>
       )}
-      <button onClick={() => onBacktrack({ flow: flow.key, step: info.number })} data-testid="flow-backtrack">
-        Backtrack from this step
-      </button>
+      {onBacktrack && (
+        <button onClick={() => onBacktrack({ flow: flow.key, step: info.number })} data-testid="flow-backtrack">
+          Backtrack from this step
+        </button>
+      )}
     </div>
   );
 }

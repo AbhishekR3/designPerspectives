@@ -142,12 +142,18 @@ function highEntropyRun(s: string): boolean {
 const ASSIGN = /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)([A-Za-z_][A-Za-z0-9_.-]{0,60})\s*[:=]\s*["']?([^\s"',;)]{4,})/g;
 const PLACEHOLDER = /^(<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*+|x{3,}|•+|\.\.\.|changeme|example|redacted|none|null|true|false|required|optional)$/i;
 
+/** A database column type, such as `VARCHAR2(128)` or `NUMBER(10, 2)`: the type of a column named like a secret, not its value.
+ *  The closing part may be missing: an unquoted value is cut at `)` or `,` (`password: VARCHAR2(128)` gives `VARCHAR2(128`). */
+const COLUMN_TYPE =
+  /^(?:n?varchar2?|n?char|character(?: varying)?|text|clob|blob|number|numeric|decimal|smallint|bigint|tinyint|integer|float|double(?: precision)?|timestamp(?:tz)?|datetime|date|boolean|uuid|jsonb?|bytea|varbinary|binary|serial|bigserial)(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\)?)?$/i;
+export const isColumnType = (v: string): boolean => COLUMN_TYPE.test(v.trim());
+
 /** What makes `s` look like it holds a secret value, or null. The secret itself is never part of the answer. */
 export function secretLike(s: string): string | null {
   for (const [re, what] of TOKEN_SHAPES) if (re.test(s)) return `looks like ${what}`;
   for (const m of s.matchAll(ASSIGN)) {
     const value = m[2]!;
-    if (isSecretName(m[1]!) && !PLACEHOLDER.test(value) && value.length >= 6 && /[^A-Za-z]/.test(value)) return `gives a value for "${m[1]}"`;
+    if (isSecretName(m[1]!) && !PLACEHOLDER.test(value) && !isColumnType(value) && value.length >= 6 && /[^A-Za-z]/.test(value)) return `gives a value for "${m[1]}"`;
   }
   if (highEntropyRun(s)) return "holds a long random-looking string (a key or token?)";
   return null;

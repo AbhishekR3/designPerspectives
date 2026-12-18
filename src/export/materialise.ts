@@ -146,12 +146,13 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
       fs.writeFileSync(to, f.data);
     }
     const keys = removedProperties(opts.choices);
-    if (keys.length) {
+    const urls = opts.choices.without.has("links");
+    if (keys.length || urls) {
       const project = new Project(tmp);
       // Only when something is removed: a choice that finds nothing leaves the copy as it was, byte for byte.
       const probe = structuredClone(project.workspace);
-      withoutProperties(probe, keys);
-      if (JSON.stringify(probe) !== JSON.stringify(project.workspace)) project.edit((ws) => withoutProperties(ws, keys), false);
+      withoutProperties(probe, keys, { urls });
+      if (JSON.stringify(probe) !== JSON.stringify(project.workspace)) project.edit((ws) => withoutProperties(ws, keys, { urls }), false);
     }
   } catch (e) {
     cleanup();

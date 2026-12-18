@@ -186,7 +186,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
       </button>
       <h4>{r.stages.length ? "Data through this connector" : "Example data"}</h4>
-      <PipelineData rel={r} state={state} onBacktrack={r.stages.length ? (stage) => p.onBacktrack({ connector: r.id, stage }) : undefined} />
+      <PipelineData rel={r} state={state} onBacktrack={r.stages.length && p.onBacktrack ? (stage) => p.onBacktrack!({ connector: r.id, stage }) : undefined} />
       {!state.readOnly && (
         <Section title={r.stages.length ? "Sample entering the connector" : "Edit example data"} count={r.example ? 1 : 0} testId="sec-rel-example">
           <ExampleFields example={r.example} format={r.format} onSave={save} testId="rel-example" />

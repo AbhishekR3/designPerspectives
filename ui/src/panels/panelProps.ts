@@ -20,7 +20,8 @@ export interface Common {
   onReveal(elementId: string): void;
   onOpenFile(path: string): void;
   /** Backtrack from a connector stage (0 = the data entering it) or a flow step. */
-  onBacktrack(q: BacktrackQuery): void;
+  /** Absent in an exported page: there is no code or history to read. */
+  onBacktrack?(q: BacktrackQuery): void;
   /** Open a decision record on the decisions page. */
   onOpenDecision(id: string): void;
   /** Ask BMO to explain an element or a relationship (opens the BMO sheet). */

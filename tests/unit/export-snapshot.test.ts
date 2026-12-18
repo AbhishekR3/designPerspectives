@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { initProject } from "../../src/core/project.js";
 import { readAnswers } from "../../src/export/exportReport.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
-import { filesWith, gitCommit, readFolder, runExport, snapshotOfFolder, stateOf, writeOut } from "./exportFixture.js";
+import { filesWith, gitCommit, readFolder, runExport, smallProject, snapshotOfFolder, stateOf, writeOut } from "./exportFixture.js";
 
 const treeOf = (dir: string): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -84,6 +84,16 @@ describe("the demo export", () => {
     await runExport(dir, { with: ["checklist"] });
     expect(treeOf(dir)).toEqual(before);
     expect(fs.existsSync(path.join(dir, ".dp"))).toBe(false);
+  });
+});
+
+describe("the local-path guard", () => {
+  it("refuses the project folder as a path in a note, but not a longer name that starts the same", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: `see ${dir}x/y for more` }));
+    await expect(runExport(dir)).resolves.toBeDefined(); // same prefix, no boundary
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: `see ${dir}/architecture for more` }));
+    await expect(runExport(dir)).rejects.toThrow(/local path/);
   });
 });
 

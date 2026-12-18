@@ -48,7 +48,7 @@ test:
     - '[ "$NODE" != "22" ] || { git diff --exit-code --stat static-export/ && test -z "$(git status --porcelain static-export/)"; }'
     # Browser tests
     - npx playwright install --with-deps chromium firefox webkit
-    - npm run test:browser
+    - DP_E2E_ALL_BROWSERS=1 npm run test:browser
     # Demo model is up to date
     - '[ "$NODE" != "22" ] || { npm run make-demo && git diff --exit-code demo/; }'
     # Demo model, its sample draft and its code mapping check clean
