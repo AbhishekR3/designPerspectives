@@ -132,7 +132,7 @@
 - Answers given by the owner in planning (2026-12-16):
   - **The provider list was trimmed for new credentials.** Step 0 left it to this wave.
   - **On a read-only server, Test works for someone holding `credentials` and writes nothing.** With sign-in off, the person there is a viewer and Test is refused.
-  - **`docs/determinism.md` is not created here.** The row is below, and `wave-01-grounded-bmo.md` carries it over.
+  - **`docs/determinism.md` is not created here.** The row is below, and Wave 1 carried it over into [`docs/determinism.md`](../determinism.md).
 - Added, not in the wave file:
   - `peek()`, and the read-only fix to `get()`.
   - The scrypt cost limits on bundles.
