@@ -1,0 +1,115 @@
+/**
+ * What "also delete the files" may delete when a project is removed from a hub (Wave 24, HUB-05).
+ *
+ * The folder is exactly the one `hub.json` names for the project (resolved against the hub folder): it is never searched
+ * for or guessed. What goes depends on who made it:
+ *
+ * - **Made by dp** (`"madeByDp": true` in `hub.json`) and its real folder strictly inside the hub's real folder: the
+ *   whole folder goes.
+ * - **Anything else** (an adopted folder, a hand-written entry, a folder outside the hub, a code repository that holds
+ *   `architecture/`): only `architecture/` and `.dp/` go, those of them that exist, and the folder itself stays. A
+ *   `.git` that dp made for such a project is not recorded yet, so it stays too.
+ *
+ * The delete step is refused (the project can still be unlisted) when the folder is missing or not a folder, when the
+ * folder itself is a link (its own name, by lstat or because its real path differs from its parent's real path plus its
+ * name; links higher up, such as `/var` on macOS, are fine), when it has no `architecture/` that is a real folder, when
+ * its `.dp` is a link, or when it is the hub folder or holds the hub folder, the catalog or another listed project.
+ * A refused plan lists no paths: it deletes nothing.
+ *
+ * Deleting never follows a link: `fs.rmSync` looks at each entry with lstat, so a link inside the folder is removed as a
+ * link and what it points to is left alone.
+ *
+ * Only fs and path here: no server imports.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { caseInsensitiveDisk, realLoose } from "./util.js";
+
+/** What the delete step of a removal would take. */
+export interface RemovalPlan {
+  /** The project folder (absolute), exactly as `hub.json` names it. */
+  folder: string;
+  /** `hub.json` says dp made the folder. */
+  madeByDp: boolean;
+  /** The whole folder goes (made by dp and inside the hub); otherwise only `architecture/` and `.dp/`. */
+  whole: boolean;
+  /** Absolute paths that would be deleted, in a fixed order (the folder, or `architecture/` then `.dp/`); empty when refused. */
+  paths: string[];
+  /** Why the delete step is refused (a plain sentence), or null. Unlisting works either way. */
+  refused: string | null;
+}
+
+/** Folders compared as written by the disk: `ci` (a disk that ignores letter case) compares ignoring case. */
+const fold = (p: string, ci: boolean) => (ci ? p.toLowerCase() : p);
+
+/** True when `child` is `parent` or inside it (both resolved). */
+export function insideFolder(parent: string, child: string, ci = false): boolean {
+  const rel = path.relative(fold(parent, ci), fold(child, ci));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+const lstat = (p: string): fs.Stats | undefined => fs.lstatSync(p, { throwIfNoEntry: false });
+
+/**
+ * The delete step for the project `entry` of the hub `hubDir`. `otherRoots`: the folders of the other listed projects
+ * and of the catalog (any form; compared by their real paths).
+ */
+export function removalPlan(hubDir: string, entry: { path: string; madeByDp?: boolean }, otherRoots: readonly string[]): RemovalPlan {
+  const folder = path.resolve(hubDir, entry.path);
+  const madeByDp = entry.madeByDp === true;
+  const refuse = (why: string, whole = false): RemovalPlan => ({ folder, madeByDp, whole, paths: [], refused: why });
+
+  const st = lstat(folder);
+  if (!st) return refuse(`The folder ${folder} does not exist.`);
+  if (st.isSymbolicLink()) return refuse(`The folder ${folder} is a link; dp does not delete through links.`);
+  if (!st.isDirectory()) return refuse(`${folder} is not a folder.`);
+
+  const ci = caseInsensitiveDisk(hubDir);
+  let real: string;
+  let expected: string;
+  try {
+    real = fs.realpathSync.native(folder);
+    expected = path.join(fs.realpathSync.native(path.dirname(folder)), path.basename(folder));
+  } catch (e) {
+    return refuse(`The folder ${folder} cannot be read: ${(e as Error).message}`);
+  }
+  // Its own name leads somewhere else (a link that lstat did not see, such as a path with ".." through a link).
+  if (fold(real, ci) !== fold(expected, ci)) return refuse(`The folder ${folder} leads to ${real} through a link; dp does not delete through links.`);
+
+  const hub = realLoose(hubDir);
+  if (insideFolder(real, hub, ci)) return refuse(`The folder ${folder} is or holds the hub folder.`);
+  const whole = madeByDp && insideFolder(hub, real, ci);
+
+  // A folder that holds the catalog or another project (hub.json refuses such a layout; checked again here).
+  for (const other of otherRoots) {
+    if (insideFolder(real, realLoose(other), ci)) return refuse(`The folder ${folder} holds ${other}, which belongs to another project or the catalog.`, whole);
+  }
+
+  const arch = path.join(folder, "architecture");
+  const a = lstat(arch);
+  if (!a) return refuse(`The folder ${folder} has no architecture/ folder, so dp does not take it for a project folder.`, whole);
+  if (a.isSymbolicLink()) return refuse(`${arch} is a link; dp does not delete through links.`, whole);
+  if (!a.isDirectory()) return refuse(`${arch} is not a folder.`, whole);
+  const dp = path.join(folder, ".dp");
+  const d = lstat(dp);
+  if (d?.isSymbolicLink()) return refuse(`${dp} is a link; dp does not delete through links.`, whole);
+
+  const paths = whole ? [folder] : d ? [arch, dp] : [arch];
+  return { folder, madeByDp, whole, paths, refused: null };
+}
+
+/** Delete each path (a folder with all it holds; links inside are removed as links, never followed). A failure is reported, not thrown. */
+export function deletePaths(paths: readonly string[]): { deleted: string[]; failed: { path: string; error: string }[] } {
+  const deleted: string[] = [];
+  const failed: { path: string; error: string }[] = [];
+  for (const p of paths) {
+    try {
+      fs.rmSync(p, { recursive: true, force: false });
+      deleted.push(p);
+    } catch (e) {
+      failed.push({ path: p, error: (e as Error).message });
+    }
+  }
+  return { deleted, failed };
+}

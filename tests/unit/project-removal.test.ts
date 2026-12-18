@@ -1,0 +1,321 @@
+/** Removing a project from a hub (Wave 24, HUB-05): the "made by dp" flag in hub.json, what the delete step may take (whole folder or only architecture/ and .dp/), links never followed, refusals, unlisting before deleting, and a copy of a project. */
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { copyDemoHub, createHubApp, HUB_FILE, initHub, readHubFile, RemovalChanged, writeHubFile, checkHub } from "../../src/server/hub.js";
+import { deletePaths, removalPlan } from "../../src/core/projectRemoval.js";
+import { initProject, NotFound, Project } from "../../src/core/project.js";
+import { ModelError } from "../../src/core/modelEdits.js";
+import { Client, tmpDir } from "./helpers.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A new hub (`dp init --hub`): the demo project, made by dp, and an empty catalog. */
+function newHub(): string {
+  const dir = path.join(tmpDir(), "hub");
+  initHub(dir, { name: "Test hub" });
+  return dir;
+}
+
+const hubText = (dir: string) => fs.readFileSync(path.join(dir, HUB_FILE), "utf-8");
+const listed = (dir: string) => readHubFile(dir).projects.map((p) => p.id);
+const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+/** List a folder in hub.json by hand (as a person editing the file would), with or without the flag. */
+function listByHand(dir: string, id: string, folder: string, madeByDp = false): void {
+  const f = readHubFile(dir);
+  writeHubFile(dir, { ...f, projects: [...f.projects, { id, path: folder, ...(madeByDp ? { madeByDp: true as const } : {}) }] });
+}
+
+describe("the made-by-dp flag in hub.json", () => {
+  it("dp init --hub marks the demo; a new folder is marked, an existing folder or an adopted one is not", () => {
+    const dir = newHub();
+    expect(readHubFile(dir).projects).toEqual([{ id: "demo", path: "demo", name: "Demo bank", madeByDp: true }]);
+    const { hub } = createHubApp(dir);
+    hub.addProject("fresh", "Fresh", null, "empty");
+    fs.mkdirSync(path.join(dir, "repo", "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "repo", "src", "main.ts"), "export {};\n");
+    hub.addProject("repo", "Repo", "repo", "empty");
+    initProject(path.join(dir, "old"), { name: "Old" });
+    hub.addProject("old", "Old", "old", "empty", true);
+    const flags = Object.fromEntries(readHubFile(dir).projects.map((p) => [p.id, p.madeByDp ?? false]));
+    expect(flags).toEqual({ demo: true, fresh: true, repo: false, old: false });
+  });
+
+  it("dp init --hub on a folder whose demo folder already exists does not mark it", () => {
+    const dir = path.join(tmpDir(), "hub");
+    fs.mkdirSync(path.join(dir, "demo"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "demo", "mine.txt"), "mine\n");
+    initHub(dir);
+    expect(readHubFile(dir).projects[0]!.madeByDp).toBeUndefined();
+  });
+
+  it("the demo hub copy marks only the project folders it created; the shipped demo/hub/hub.json has no flag", () => {
+    const dir = tmpDir();
+    fs.mkdirSync(path.join(dir, "payments"));
+    copyDemoHub(dir);
+    const flags = Object.fromEntries(readHubFile(dir).projects.map((p) => [p.id, p.madeByDp ?? false]));
+    expect(flags).toEqual({ onboarding: true, payments: false });
+    expect(fs.readFileSync(path.join(__dirname, "..", "..", "demo", "hub", HUB_FILE), "utf-8")).not.toContain("madeByDp");
+  });
+
+  it("an old hub.json without the flag is read as not made by dp and written back byte for byte; a value that is not true or false is refused", () => {
+    const dir = tmpDir();
+    const original =
+      JSON.stringify(
+        {
+          version: 1,
+          name: "Old",
+          catalog: null,
+          projects: [
+            { id: "a", path: "a", name: "A", onlyPeopleIAdd: true, note: "kept" },
+            { id: "b", path: "b" },
+          ],
+        },
+        null,
+        2,
+      ) + "\n";
+    fs.writeFileSync(path.join(dir, HUB_FILE), original);
+    const f = readHubFile(dir);
+    expect(f.projects.map((p) => p.madeByDp)).toEqual([undefined, undefined]);
+    writeHubFile(dir, f);
+    expect(hubText(dir)).toBe(original);
+    expect(() => checkHub(dir, { projects: [{ id: "a", path: "a", madeByDp: "yes" }] })).toThrow(/"madeByDp" must be true or false/);
+    // false is read as not made by dp and not written back; true goes after onlyPeopleIAdd, before unknown fields.
+    expect(checkHub(dir, { projects: [{ id: "a", path: "a", madeByDp: false }] }).projects[0]).toEqual({ id: "a", path: "a" });
+    writeHubFile(dir, { ...f, projects: [{ ...f.projects[0]!, madeByDp: true }] });
+    expect(Object.keys(JSON.parse(hubText(dir)).projects[0])).toEqual(["id", "path", "name", "onlyPeopleIAdd", "madeByDp", "note"]);
+  });
+});
+
+describe("what the delete step may take", () => {
+  it("made by dp, inside the hub: the whole folder goes; the project is unlisted; one line on standard error", async () => {
+    const dir = newHub();
+    const { hub } = createHubApp(dir);
+    const demo = path.join(dir, "demo");
+    expect(hub.removalPlan("demo")).toEqual({ folder: demo, madeByDp: true, whole: true, paths: [demo], refused: null });
+    const log = quiet();
+    expect(await hub.removeProject("demo", { deleteFiles: true, expected: [demo], who: "sam" })).toEqual({ deleted: [demo], failed: [] });
+    expect(fs.existsSync(demo)).toBe(false);
+    expect(listed(dir)).toEqual([]);
+    expect(fs.existsSync(path.join(dir, "catalog", "architecture"))).toBe(true);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]![0]).toBe(`Removed project "demo" from the hub ${dir} (by sam); deleted: ${demo}`);
+  });
+
+  it("not made by dp: only architecture/ and .dp/ go; the code and the folder stay", async () => {
+    const dir = newHub();
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "main.ts"), "export {};\n");
+    const { hub } = createHubApp(dir);
+    hub.addProject("repo", "Repo", "repo", "empty");
+    fs.mkdirSync(path.join(repo, ".dp"));
+    fs.writeFileSync(path.join(repo, ".dp", "testing.json"), "{}\n");
+    const plan = hub.removalPlan("repo");
+    expect(plan).toMatchObject({ madeByDp: false, whole: false, refused: null, paths: [path.join(repo, "architecture"), path.join(repo, ".dp")] });
+    quiet();
+    await hub.removeProject("repo", { deleteFiles: true, expected: plan.paths });
+    expect(fs.readdirSync(repo)).toEqual(["src"]);
+    expect(fs.readFileSync(path.join(repo, "src", "main.ts"), "utf-8")).toBe("export {};\n");
+    expect(listed(dir)).toEqual(["demo"]);
+  });
+
+  it("a folder outside the hub is never deleted whole, even when hub.json says made by dp", () => {
+    const dir = newHub();
+    const outside = path.join(tmpDir(), "elsewhere");
+    initProject(outside, { name: "Elsewhere" });
+    listByHand(dir, "elsewhere", outside, true);
+    const plan = createHubApp(dir).hub.removalPlan("elsewhere");
+    expect(plan).toMatchObject({ madeByDp: true, whole: false, refused: null, paths: [path.join(outside, "architecture")] });
+  });
+
+  it("a link inside the folder is removed as a link: what it points to survives", async () => {
+    const dir = newHub();
+    const target = path.join(tmpDir(), "precious");
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, "keep.txt"), "keep\n");
+    fs.symlinkSync(target, path.join(dir, "demo", "link-to-precious"));
+    fs.symlinkSync(target, path.join(dir, "demo", "architecture", "link-in-model"));
+    const { hub } = createHubApp(dir);
+    quiet();
+    await hub.removeProject("demo", { deleteFiles: true });
+    expect(fs.existsSync(path.join(dir, "demo"))).toBe(false);
+    expect(fs.readFileSync(path.join(target, "keep.txt"), "utf-8")).toBe("keep\n");
+    // The same for deletePaths on its own, with a link inside a limited delete's architecture/.
+    const repo = tmpDir();
+    initProject(repo);
+    fs.symlinkSync(target, path.join(repo, "architecture", "link"));
+    expect(deletePaths([path.join(repo, "architecture")]).failed).toEqual([]);
+    expect(fs.readdirSync(target)).toEqual(["keep.txt"]);
+  });
+
+  it("refused, nothing deleted: the folder is a link, architecture/ is a link, .dp is a link, no architecture/, a missing folder", async () => {
+    const dir = newHub();
+    const real = path.join(tmpDir(), "real");
+    initProject(real);
+    fs.symlinkSync(real, path.join(dir, "lnk"));
+    listByHand(dir, "lnk", "lnk", true);
+
+    const archLink = path.join(dir, "arch-link");
+    fs.mkdirSync(archLink);
+    fs.symlinkSync(path.join(real, "architecture"), path.join(archLink, "architecture"));
+    listByHand(dir, "arch-link", "arch-link", true);
+
+    const dpLink = path.join(dir, "dp-link");
+    initProject(dpLink);
+    fs.mkdirSync(path.join(real, "dp-target"));
+    fs.symlinkSync(path.join(real, "dp-target"), path.join(dpLink, ".dp"));
+    listByHand(dir, "dp-link", "dp-link", true);
+
+    const bare = path.join(dir, "bare");
+    fs.mkdirSync(bare);
+    fs.writeFileSync(path.join(bare, "notes.txt"), "mine\n");
+    listByHand(dir, "bare", "bare", true);
+
+    listByHand(dir, "gone", "gone", true);
+
+    const { hub } = createHubApp(dir);
+    const reasons = {
+      lnk: /is a link/,
+      "arch-link": /architecture is a link/,
+      "dp-link": /\.dp is a link/,
+      bare: /has no architecture\/ folder/,
+      gone: /does not exist/,
+    };
+    for (const [id, why] of Object.entries(reasons)) {
+      const plan = hub.removalPlan(id);
+      expect(plan.refused, id).toMatch(why);
+      expect(plan.paths, id).toEqual([]);
+      await expect(hub.removeProject(id, { deleteFiles: true }), id).rejects.toThrow(ModelError);
+    }
+    expect(listed(dir)).toEqual(["demo", "lnk", "arch-link", "dp-link", "bare", "gone"]);
+    expect(fs.existsSync(path.join(real, "architecture", "workspace.json"))).toBe(true);
+    expect(fs.existsSync(path.join(real, "dp-target"))).toBe(true);
+    expect(fs.readFileSync(path.join(bare, "notes.txt"), "utf-8")).toBe("mine\n");
+    // Unlisting without the delete step still works, and keeps the files.
+    quiet();
+    expect(await hub.removeProject("lnk")).toEqual({ deleted: [], failed: [] });
+    expect(listed(dir)).not.toContain("lnk");
+    expect(fs.lstatSync(path.join(dir, "lnk")).isSymbolicLink()).toBe(true);
+  });
+
+  it("refused when the folder is the hub folder or holds another project", () => {
+    const dir = tmpDir();
+    initProject(dir);
+    expect(removalPlan(dir, { path: ".", madeByDp: true }, []).refused).toMatch(/is or holds the hub folder/);
+    const hub = newHub();
+    const parent = path.join(hub, "parent");
+    initProject(parent);
+    expect(removalPlan(hub, { path: "parent", madeByDp: true }, [path.join(parent, "child")]).refused).toMatch(/holds .*child/);
+  });
+});
+
+describe("removeProject", () => {
+  it("refuses the catalog and an unknown ID, and changes nothing", async () => {
+    const dir = newHub();
+    const { hub } = createHubApp(dir);
+    const before = hubText(dir);
+    await expect(hub.removeProject("catalog", { deleteFiles: true })).rejects.toThrow("The shared catalog cannot be removed.");
+    await expect(hub.removeProject("nope")).rejects.toThrow(NotFound);
+    expect(() => hub.removalPlan("catalog")).toThrow(ModelError);
+    expect(hubText(dir)).toBe(before);
+  });
+
+  it("paths that differ from the plan: RemovalChanged, nothing unlisted or deleted", async () => {
+    const dir = newHub();
+    const { hub } = createHubApp(dir);
+    const before = hubText(dir);
+    // The person was shown the limited list, but the plan now takes the whole folder.
+    const shown = [path.join(dir, "demo", "architecture")];
+    await expect(hub.removeProject("demo", { deleteFiles: true, expected: shown })).rejects.toThrow(RemovalChanged);
+    expect(hubText(dir)).toBe(before);
+    expect(fs.existsSync(path.join(dir, "demo", "architecture", "workspace.json"))).toBe(true);
+  });
+
+  it("unlists before deleting: a delete that fails leaves the project unlisted and says what was not deleted", async () => {
+    if (process.getuid?.() === 0) return; // root can delete in a read-only folder
+    const dir = newHub();
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(repo);
+    const { hub } = createHubApp(dir);
+    hub.addProject("repo", "Repo", "repo", "empty");
+    fs.chmodSync(repo, 0o555);
+    try {
+      const log = quiet();
+      const done = await hub.removeProject("repo", { deleteFiles: true });
+      expect(done.deleted).toEqual([]);
+      expect(done.failed.map((f) => f.path)).toEqual([path.join(repo, "architecture")]);
+      expect(listed(dir)).toEqual(["demo"]);
+      expect(log.mock.calls[0]![0]).toMatch(/\(by sign-in off\); deleted: nothing; not deleted: .*architecture/);
+    } finally {
+      fs.chmodSync(repo, 0o755);
+    }
+  });
+
+  it("a removed project's app is dropped: a request for it is refused", async () => {
+    const dir = newHub();
+    const { app, hub } = createHubApp(dir);
+    const c = new Client("", {}, app, { "X-DP-Project": "demo" });
+    expect((await c.get("/api/state")).status).toBe(200);
+    quiet();
+    await hub.removeProject("demo");
+    expect((await c.get("/api/state")).status).toBe(404);
+    expect(fs.existsSync(path.join(dir, "demo", "architecture"))).toBe(true);
+  });
+});
+
+describe("the routes", () => {
+  it("preview paths are relative to the hub; DELETE takes them back, 409 when they changed, 422 on a bad body", async () => {
+    const dir = newHub();
+    const { app } = createHubApp(dir);
+    const c = new Client("", {}, app);
+    const preview = (await c.get("/api/hub/projects/demo/removal")).json();
+    expect(preview).toEqual({ id: "demo", name: "Demo bank", folder: "demo", madeByDp: true, whole: true, onlyPeopleIAdd: false, paths: ["demo"], refused: null });
+    expect((await c.get("/api/hub/projects/catalog/removal")).status).toBe(422);
+    expect((await c.get("/api/hub/projects/nope/removal")).status).toBe(404);
+    expect((await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: "yes" })).status).toBe(422);
+    expect((await c.req("DELETE", "/api/hub/projects/demo", { paths: [1] })).status).toBe(422);
+    const changed = await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: ["demo/architecture"] });
+    expect(changed.status).toBe(409);
+    expect(changed.json().detail).toBe("The files to delete changed since the list was shown. Look again.");
+    quiet();
+    const done = await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: preview.paths });
+    expect(done.json()).toEqual({ removed: "demo", deleted: ["demo"], failed: [] });
+    expect(fs.existsSync(path.join(dir, "demo"))).toBe(false);
+    // With no body: unlisted, files kept (here: nothing left to list).
+    expect((await c.req("DELETE", "/api/hub/projects/demo")).status).toBe(404);
+  });
+});
+
+describe("start from a copy of a project", () => {
+  it("copies the workspace, sidecar and decisions into a new folder made by dp, and nothing else", async () => {
+    const dir = newHub();
+    const { app } = createHubApp(dir);
+    const c = new Client("", {}, app);
+    const demo = path.join(dir, "demo");
+    fs.mkdirSync(path.join(demo, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(demo, ".dp", "testing.json"), "{}\n");
+    const r = await c.post("/api/hub/projects", { id: "copy", name: "Copy", template: "copy", from: "demo" });
+    expect(r.status, r.text).toBe(200);
+    const src = new Project(demo);
+    const dst = new Project(path.join(dir, "copy"));
+    // The same model, named for the new project rather than after its source.
+    expect(dst.workspace).toEqual({ ...src.workspace, name: "Copy" });
+    expect(dst.sidecar).toEqual(src.sidecar);
+    expect(src.decisions.length).toBeGreaterThan(0);
+    expect(dst.decisions).toEqual(src.decisions);
+    expect(fs.readdirSync(path.join(dir, "copy")).sort()).toEqual(["architecture"]);
+    expect(fs.readdirSync(path.join(dir, "copy", "architecture")).sort()).toEqual(["decisions", "designperspectives.json", "workspace.json"]);
+    expect(readHubFile(dir).projects.find((p) => p.id === "copy")).toEqual({ id: "copy", path: "copy", name: "Copy", madeByDp: true });
+    // The catalog, an unknown project and a folder that already holds a model are refused.
+    expect((await c.post("/api/hub/projects", { id: "x", template: "copy", from: "catalog" })).status).toBe(422);
+    expect((await c.post("/api/hub/projects", { id: "x", template: "copy", from: "nope" })).status).toBe(422);
+    expect((await c.post("/api/hub/projects", { id: "x", template: "copy" })).status).toBe(422);
+    initProject(path.join(dir, "taken"));
+    expect((await c.post("/api/hub/projects", { id: "taken", template: "copy", from: "demo", adopt: true })).status).toBe(422);
+    expect(listed(dir)).toEqual(["demo", "copy"]);
+  });
+});

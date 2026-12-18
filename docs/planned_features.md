@@ -94,25 +94,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A3 - 01
 
-- Status: Proposed, fully scheduled in [Wave 24](waves/wave-24-remove-project-from-hub.md). Remove from the hub, plus an optional, separately confirmed step that also deletes the files.
+- Status: Built in [Wave 24](waves/wave-24-review.md). Remove from the hub, plus an optional, separately confirmed step that also deletes the files.
 - Feature Information: A Remove action on the home-page project cards. Two confirmations: "Remove from this hub", then, separately, "also delete the files", which names the folder. Behind it, `Hub.removeProject(id, {deleteFolder})` and `DELETE /api/hub/projects/:id` for architects.
 - Feature Value to this tool: A new hub includes the demo project (HUB-05). A person must be able to remove it, or any other project, without editing `hub.json` by hand.
-- Current Implementation: None for removal; adding exists.
-  - `initHub` adds the demo project to a new hub (`src/server/hub.ts`, lines 172 to 193). A single-project `dp serve` starts empty unless `--demo` is given (`src/cli.ts`; HUB-01).
-  - There is no `Hub` method, route, button or command that removes a project. HUB-05 says the project "can be removed by hand from `hub.json`".
-  - Adding a project is `Hub.addProject` and `POST /api/hub/projects`. The new-project dialog already offers "Demo bank" as a template, so a removed demo can be added again.
-  - The hub keeps one app per project (`apps` in `src/server/hub.ts`), each with a System Testing session that must be closed.
-- Proposal: [interpretation]
-  - `Hub.removeProject(id, {deleteFolder})`: refuse the shared catalog and an unknown id; close the project's app and testing session; drop its sync keys; rewrite `hub.json` (`writeHubFile`).
-  - `DELETE /api/hub/projects/:id` for architects, registered in `src/server/auth.ts`.
-  - The two-step confirmation in `ui/src/pages/HomePage.tsx` (the `confirmDialog` pattern).
-  - Guards for deleting files: the whole folder only for a project dp created inside the hub (a "made by dp" flag in `hub.json`); otherwise only `architecture/`, `.dp/` and a `.git` dp created; the dialog lists every path; never follow a symlink.
-  - Tests: remove, remove with files, catalog refused, a folder outside the hub kept, an unknown id, and viewers and engineers refused.
+- Current Implementation: Built in Wave 24.
+  - A Remove button on each project card on the home page (not the shared catalog), also in list view, for people with the hub permission `hub.admin`. Step 1, "Remove from this hub", takes the project out of `hub.json`; its files stay, and its app and System Testing session are closed. Step 2, "also delete the files", is a separate confirmation that lists every path first.
+  - `Hub.removalPlan` and `Hub.removeProject` in `src/server/hub.ts`; the delete rules in `src/core/projectRemoval.ts`; routes `GET /api/hub/projects/:id/removal` and `DELETE /api/hub/projects/:id` (rules and refusals in HUB-05). Only a project entry with `"madeByDp": true` in `hub.json` can have its whole folder deleted.
+  - A removed demo can be added again from New project ("Demo bank"). A project removed with its files kept is added back by adopting its folder.
+  - Left as they are: the project's role assignments in the users file and its entries in `.dp/bmo.json` (harmless; picked up again if the ID is added again).
+- Proposal: [interpretation] Built as proposed, with these differences: the removal is `Hub.removeProject(id, {deleteFiles, expected})`; the routes are in `src/server/hub.ts`, not `src/server/auth.ts`; the dialog is `ui/src/pages/RemoveProjectDialog.tsx`, not part of `HomePage.tsx`; the delete guard is the "made by dp" flag and the exact-path check in HUB-05.
 - Technical Notes:
   - Size: M.
-  - Links: HUB-01, HUB-04, HUB-05, HUB-07. A new decision would amend HUB-05.
-  - Trade-offs: unlisting is safe and reversible; deleting files is not, so it is a separate step. A removed project's entries in the users file and in `.dp/bmo.json` (`projects`) are either left (harmless, stale) or cleaned (more code).
-- Non-Technical Notes: Open: what to do with those stale entries; whether a single-project server should offer the demo from its home page.
+  - Links: HUB-01, HUB-04, HUB-05, HUB-07. HUB-05 states the built rules.
+  - Trade-offs: unlisting is safe and reversible; deleting files is not, so it is a separate step. Leaving the users file and `.dp/bmo.json` entries alone was chosen over cleaning them (less code, no effect on the project's files).
+  - Tests: `tests/unit/project-removal.test.ts`, `tests/unit/hub.test.ts`.
+- Non-Technical Notes: Whether a single-project server should offer the demo from its home page is still open; it is a separate change.
 
 ---
 

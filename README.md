@@ -214,7 +214,11 @@ A **hub** serves several projects from one folder:
 ```
 
 Each project is an ordinary project folder, inside the hub folder. Architects can add one from the
-home page (blank or the demo), and it is created as a folder inside the hub. A `hub.json` you write by
+home page (blank, the demo, or a copy of another project's model), and it is created as a folder
+inside the hub. An architect (the hub permission `hub.admin`) can remove a project from the home
+page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
+files can be deleted too. Only a folder dp made inside the hub goes whole; for any other project only
+`architecture/` and `.dp/` are deleted, and links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
 trust (see the [security model](docs/CONTRIBUTING.md#security-model)).
 

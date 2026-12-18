@@ -418,7 +418,7 @@ describe("hub", () => {
       version: 1,
       name: "Mine",
       catalog: "catalog",
-      projects: [{ id: "demo", path: "demo", name: "Demo bank" }],
+      projects: [{ id: "demo", path: "demo", name: "Demo bank", madeByDp: true }],
     });
     expect(fs.existsSync(path.join(dir, "demo", "architecture", "workspace.json"))).toBe(true);
     expect(() => initHub(dir)).toThrow(HubError);

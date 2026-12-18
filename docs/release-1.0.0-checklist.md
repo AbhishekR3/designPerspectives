@@ -145,7 +145,7 @@ The owner reviews these at the end, before 1.0.0 goes live.
 
 The owner's list, one line each, with where it is planned today.
 
-- [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-remove-project-from-hub.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
+- [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-review.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
 - [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-bmo-evaluation.md).
 - [ ] BMO on by default (A2): [Wave 25](waves/wave-25-bmo-own-subscription.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
