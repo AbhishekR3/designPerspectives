@@ -1,0 +1,162 @@
+/** The report of `dp export html`: counts, what commonly should not leave the team, the --without and --with choices, the content hash and the secret refusal. */
+
+import crypto from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { formatReport } from "../../src/export/exportReport.js";
+import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
+
+const heading = (r: Awaited<ReturnType<typeof runExport>>["report"], h: string) => r.mayNotLeave.find((m) => m.heading === h)!;
+
+describe("the report of a small model", () => {
+  it("counts what a hand count gives", async () => {
+    const { dir } = await smallProject();
+    const { report } = await runExport(dir);
+    // 1 person, 1 system, 3 containers, 2 components; 3 lines; landscape + context + containers + components of Api = 4 diagrams
+    expect(report.counts.elements).toEqual([
+      { label: "person", count: 1 },
+      { label: "software system", count: 1 },
+      { label: "containers", count: 3 },
+      { label: "components", count: 2 },
+    ]);
+    expect(report.counts.relationships).toBe(3);
+    expect(report.counts.diagrams).toBe(4);
+    expect(report.counts.flows).toBe(0);
+    expect(report.counts.decisions).toEqual([]);
+    expect(report.counts.notes).toBe(0);
+    expect(report.counts.commentThreads).toBe(0);
+    expect(report.counts.checklistItems).toBeNull();
+    expect(formatReport(report)).toContain("Elements: 1 person, 1 software system, 3 containers, 2 components");
+  });
+
+  it("counts notes, comment threads and replies", async () => {
+    const { dir } = await richProject();
+    const { report } = await runExport(dir);
+    expect(report.counts.notes).toBe(2); // the note on Web and the note on Web -> Api
+    expect(report.counts.commentThreads).toBe(1);
+    expect(report.counts.commentReplies).toBe(1);
+  });
+
+  it("lists a cost line, a comment author, a run address, a link and an owner e-mail under their headings", async () => {
+    const { dir } = await richProject();
+    const { report } = await runExport(dir);
+    expect(heading(report, "Cost lines").examples.join("\n")).toContain(PLANT.cost);
+    const authors = heading(report, "Comment authors");
+    expect(authors.count).toBe(2);
+    expect(authors.examples.join("\n")).toContain(PLANT.author);
+    expect(authors.examples.join("\n")).toContain(PLANT.replier);
+    expect(heading(report, "Run addresses").examples.join("\n")).toContain("localhost:4710");
+    expect(heading(report, "Links").examples.join("\n")).toContain(PLANT.link);
+    const owners = heading(report, "Owners");
+    expect(owners.examples.join("\n")).toContain(PLANT.owner);
+    expect(owners.examples.join("\n")).toContain("e-mail");
+    const text = formatReport(report);
+    for (const s of [PLANT.cost, PLANT.author, "localhost:4710", PLANT.link, PLANT.owner]) expect(text).toContain(s);
+  });
+});
+
+describe("--without", () => {
+  const cases: [string, string[], string][] = [
+    ["comments", [PLANT.comment, PLANT.author, PLANT.replier], "Comment authors"],
+    ["costs", [PLANT.cost], "Cost lines"],
+    ["links", [PLANT.link], "Links"],
+    ["owners", [PLANT.owner], "Owners"],
+    ["addresses", ["localhost:4710"], "Run addresses"],
+    ["notes", [PLANT.note, PLANT.relNote], ""],
+  ];
+  for (const [name, planted, headingName] of cases) {
+    it(`${name} removes the data from every file and the report lists it as left out`, async () => {
+      const { dir } = await richProject();
+      const before = await runExport(dir);
+      for (const s of planted) expect(filesWith(before.files, s), s).not.toEqual([]); // the data is there by default
+      const after = await runExport(dir, { without: [name] });
+      for (const s of planted) expect(filesWith(after.files, s), s).toEqual([]);
+      expect(after.report.leftOut.byChoice.join("\n")).toContain(`--without ${name}`);
+      expect(formatReport(after.report)).toContain("By your choice");
+      if (headingName) expect(heading(after.report, headingName).count).toBe(0);
+    });
+  }
+
+  it("comments and costs are in the files by default", async () => {
+    const { dir } = await richProject();
+    const { files } = await runExport(dir);
+    expect(filesWith(files, PLANT.comment)).toContain("data/index.js");
+    expect(filesWith(files, PLANT.cost).length).toBeGreaterThan(0);
+  });
+});
+
+describe("--with checklist", () => {
+  it("leaves the checklist out by default and adds it with --with checklist", async () => {
+    const { dir } = await richProject();
+    const off = await runExport(dir);
+    expect(filesWith(off.files, PLANT.checklist)).toEqual([]);
+    expect(off.report.counts.checklistItems).toBeNull();
+    expect(off.report.leftOut.byDefault.join("\n")).toContain("the checklist");
+    const on = await runExport(dir, { with: ["checklist"] });
+    expect(filesWith(on.files, PLANT.checklist)).toContain("data/index.js");
+    expect(on.report.counts.checklistItems).toBe(1);
+    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the checklist");
+  });
+});
+
+describe("the content hash", () => {
+  it("is stable and is sha256 over the sorted `path\\0sha256\\n` lines of the files", async () => {
+    const { dir } = await richProject();
+    const a = await runExport(dir);
+    const b = await runExport(dir);
+    expect(a.report.hash).toBe(b.report.hash);
+    const lines = [...a.files.keys()]
+      .sort()
+      .map((rel) => `${rel}\0${crypto.createHash("sha256").update(a.files.get(rel)!).digest("hex")}\n`)
+      .join("");
+    expect(a.report.hash).toBe(crypto.createHash("sha256").update(lines).digest("hex"));
+    expect(a.report.files).toBe(a.files.size);
+    expect(a.report.bytes).toBe([...a.files.values()].reduce((n, f) => n + f.length, 0));
+  });
+
+  it("changes when the data changes", async () => {
+    const { dir } = await richProject();
+    const a = await runExport(dir);
+    const b = await runExport(dir, { without: ["notes"] });
+    expect(a.report.hash).not.toBe(b.report.hash);
+  });
+});
+
+describe("the secret check", () => {
+  const TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+
+  it("refuses a token-shaped note, names the field, and never prints or writes the value", async () => {
+    const { dir, c, ids } = await smallProject();
+    const r = await c.patch(`/api/elements/${ids.web}`, { notes: `Deploy with ${TOKEN} please` });
+    expect(r.status, r.text).toBe(200);
+    const { report, files } = await runExport(dir);
+    expect(report.secrets.refused.map((h) => h.field)).toContain("element:web.dp.notes");
+    const text = formatReport(report);
+    expect(text).toContain("element:web.dp.notes");
+    expect(text).not.toContain(TOKEN);
+    expect(JSON.stringify(report)).not.toContain(TOKEN);
+    // the files are built in memory, never written by exportHtml; the refusal is the caller's: the CLI test checks nothing is written
+    expect(files.size).toBeGreaterThan(0);
+  });
+
+  it("goes ahead when the field is named with --allow-secret-looking", async () => {
+    const { dir, c, ids } = await smallProject();
+    await c.patch(`/api/elements/${ids.web}`, { notes: `Deploy with ${TOKEN} please` });
+    const { report } = await runExport(dir, { allowSecretLooking: ["element:web.dp.notes"] });
+    expect(report.secrets.refused).toEqual([]);
+    expect(report.secrets.allowed.map((h) => h.field)).toContain("element:web.dp.notes");
+    expect(formatReport(report)).not.toContain(TOKEN);
+  });
+
+  it("says when an allowed name matches nothing", async () => {
+    const { dir } = await smallProject();
+    const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });
+    expect(report.secrets.allowNotFound).toEqual(["element:nothing.dp.notes"]);
+  });
+
+  it("is clean for a model with no secret-looking value", async () => {
+    const { dir } = await richProject();
+    const { report } = await runExport(dir);
+    expect(report.secrets.refused).toEqual([]);
+    expect(stateOf((await runExport(dir)).files).elements.length).toBe(7);
+  });
+});

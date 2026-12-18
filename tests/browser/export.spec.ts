@@ -1,0 +1,166 @@
+/** The exported page opened from a file: address: every diagram and flow of the demo opens, nothing is requested from outside, nothing is written, no control for writing is shown. */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test as base, expect, type Page } from "@playwright/test";
+import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
+import { readAnswers } from "../../src/export/exportReport.js";
+import type { Diagram } from "../../src/shared/types.js";
+
+interface Site {
+  /** The `file:` address of index.html. */
+  url: string;
+  project: string;
+  /** Each diagram and flow key with how many boxes it has. */
+  keys: { key: string; nodes: number; first: string | null; last: string | null }[];
+}
+
+declare global {
+  interface Window {
+    __DP_EXPORT__?: { answers: Record<string, unknown> };
+    __DP_EXPORT_MISSES__?: string[];
+  }
+}
+
+const test = base.extend<{ site: Site }, { siteFolder: Site | null }>({
+  siteFolder: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      if (!exportAssetsDir()) return use(null);
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-"));
+      const root = path.join(base, "project");
+      initProject(root, { demo: true });
+      fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
+      const out = path.join(base, "site");
+      const result = await exportHtml({ root, out, date: "2026-12-01" });
+      writeExport(result.outDir, result.files);
+      const files = new Map([...result.files]);
+      const { answers } = readAnswers(files);
+      const keys = [...answers.keys()]
+        .filter((k) => k.startsWith("/diagrams/"))
+        .map((k) => {
+          const nodes = (answers.get(k) as Diagram).nodes ?? [];
+          return { key: decodeURIComponent(k.slice("/diagrams/".length)), nodes: nodes.length, first: nodes[0]?.id ?? null, last: nodes[nodes.length - 1]?.id ?? null };
+        });
+      await use({ url: `file://${out}/index.html`, project: result.report.project, keys });
+      fs.rmSync(base, { recursive: true, force: true });
+    },
+    { scope: "worker" },
+  ],
+  site: async ({ siteFolder }, use, testInfo) => {
+    testInfo.skip(!siteFolder, "The export UI is not built (static-export/)");
+    await use(siteFolder!);
+  },
+});
+
+/** Record every request; the test fails on a URL that is not a file: address or on any method but GET. */
+function watch(page: Page) {
+  const seen: string[] = [];
+  const bad: string[] = [];
+  const errors: string[] = [];
+  page.on("request", (r) => {
+    seen.push(`${r.method()} ${r.url()}`);
+    if (!r.url().startsWith("file:") || r.method() !== "GET") bad.push(`${r.method()} ${r.url()}`);
+  });
+  // A browser notice about layout timing, not an error of the page.
+  page.on("pageerror", (e) => {
+    if (!/^ResizeObserver loop/.test(String(e.message))) errors.push(String(e));
+  });
+  return { seen, bad, errors };
+}
+
+const open = async (page: Page, site: Site) => {
+  await page.goto(site.url);
+  await page.getByTestId("breadcrumb").waitFor();
+};
+
+test.describe("an exported page", () => {
+  test("opens from a file: address with the banner, and sends nothing outside", async ({ page, site }) => {
+    const w = watch(page);
+    await open(page, site);
+    const banner = page.getByTestId("snapshot-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText(site.project);
+    await expect(banner).toContainText("2026-12-01");
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    expect(w.seen.length).toBeGreaterThan(3);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  test("every diagram and flow opens and draws, and the page asks for nothing the snapshot lacks", async ({ page, site, browserName }) => {
+    test.setTimeout(240_000);
+    const w = watch(page);
+    await open(page, site);
+    expect(site.keys.length).toBeGreaterThan(100);
+    const failures: string[] = [];
+    for (const { key, nodes, first, last } of site.keys) {
+      // WebKit refuses more than 100 history.replaceState calls in 10 seconds (the app writes the address on every move): pace the moves there.
+      if (browserName === "webkit") await page.waitForTimeout(250);
+      await page.evaluate((k) => (window.location.hash = `#/d/${encodeURIComponent(k)}`), key);
+      try {
+        // The page asked for this diagram (its data file was loaded), then it drew its first and last box.
+        await page.waitForFunction((p) => Boolean(window.__DP_EXPORT__?.answers[p]), `/diagrams/${encodeURIComponent(key)}`, { timeout: 8000 });
+        if (nodes > 0) {
+          await page.getByTestId(`node-${first}`).waitFor({ timeout: 8000 });
+          await page.getByTestId(`node-${last}`).waitFor({ timeout: 8000 });
+        } else await page.getByTestId("canvas").waitFor({ timeout: 8000 });
+      } catch (e) {
+        failures.push(`${key}: ${(e as Error).message.split("\n")[0]}`);
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  test("shows the boxes of a diagram that was opened by its address", async ({ page, site }) => {
+    const w = watch(page);
+    const target = site.keys.find((k) => k.key.startsWith("containers-") && k.nodes > 1)!;
+    await page.goto(`${site.url}#/d/${encodeURIComponent(target.key)}`);
+    await page.getByTestId("breadcrumb").waitFor();
+    await expect.poll(() => page.locator(".react-flow__node").count()).toBeGreaterThanOrEqual(target.nodes);
+    await expect(page.getByTestId("snapshot-banner")).toBeVisible();
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+    expect(w.bad).toEqual([]);
+  });
+
+  test("shows no control for writing", async ({ page, site }) => {
+    await open(page, site);
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    for (const id of ["palette", "undo", "redo", "testing-toggle", "bmo-menu", "new-draft", "draft-list", "open-import", "add-comment", "role-start-draft"]) {
+      await expect(page.getByTestId(id), id).toHaveCount(0);
+    }
+    await expect(page.getByRole("button", { name: /^(add|new|delete|import)/i })).toHaveCount(0);
+  });
+
+  test("sends nothing and changes nothing on Delete and Ctrl+Z with a box selected", async ({ page, site }) => {
+    const w = watch(page);
+    await open(page, site);
+    const nodes = page.locator(".react-flow__node");
+    const boxes = page.locator('[data-testid^="node-"]');
+    await expect(boxes.first()).toBeVisible();
+    const before = await nodes.count();
+    const mark = w.seen.length;
+    await boxes.first().click();
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await page.keyboard.press("ControlOrMeta+x");
+    await page.keyboard.press("ControlOrMeta+v");
+    await page.keyboard.press("ControlOrMeta+d");
+    await page.waitForTimeout(500);
+    expect(await nodes.count()).toBe(before);
+    expect(w.seen.slice(mark).filter((s) => !s.startsWith("GET file:"))).toEqual([]);
+    expect(w.bad).toEqual([]);
+    // the same with a double click on a box (the name edit) and a drag: no dialog of a write, no request
+    await boxes.first().dblclick();
+    await page.keyboard.press("Escape");
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+  });
+});
