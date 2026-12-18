@@ -1,0 +1,15 @@
+{
+  "title": "Tell customers by message when a payment is held",
+  "context": "A payment held for fraud review leaves the customer wondering. The draft adds a way to send them a short message when it is held, and another when it is released or blocked.",
+  "decision": "The Payments Service reports each hold, release and block to a new Held Payment Notifier container.",
+  "alternatives": [
+    {
+      "name": "Do nothing",
+      "whyNot": "Not stated in the draft."
+    }
+  ],
+  "affects": [
+    "held-payment-notifier",
+    "payments-service--held-payment-notifier"
+  ]
+}

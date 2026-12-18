@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "c3",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "fraud-check-client",
+      "type": "component",
+      "name": "Fraud Check Client",
+      "parent": "payments-service",
+      "codePaths": [
+        "sample_code/payments/fraud-client.ts"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/fraud-client.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "export async function fraudScore"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "event-publisher",
+      "type": "component",
+      "name": "Event Publisher",
+      "parent": "payments-service",
+      "codePaths": [
+        "sample_code/payments/publisher.ts"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/publisher.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": ""
+        }
+      ],
+      "confidence": "medium"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "payment-orchestrator--fraud-check-client",
+      "source": "payment-orchestrator",
+      "target": "fraud-check-client",
+      "description": "Checks fraud risk using",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/orchestrator.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import { fraudScore } from \"./fraud-client\";"
+        }
+      ],
+      "confidence": "medium"
+    }
+  ],
+  "questions": [],
+  "assumptions": []
+}

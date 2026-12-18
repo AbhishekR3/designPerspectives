@@ -1,0 +1,29 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client asks the Fraud Detection System for a risk score; the line is labelled \"Requests a risk score from\".",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "Requests a risk score from"
+        }
+      ]
+    },
+    {
+      "text": "The call is JSON over HTTPS to POST /score.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "POST /score"
+        }
+      ]
+    },
+    {
+      "text": "If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "If no score arrives within 300 ms the payment is scored 0.5

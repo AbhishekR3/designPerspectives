@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [],
+  "relationships": [
+    {
+      "id": "reset-password-controller--e-mail-component",
+      "source": "reset-password-controller",
+      "target": "e-mail-component",
+      "description": "Sends password reset e-mails with",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/api/reset_password.py",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "send(email, \"Reset your password\""
+        },
+        {
+          "kind": "file",
+          "path": "sample_code/api/email_sender.py",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "def send(to: str, subject: str, body: str) -> None:"
+        }
+      ],
+      "confidence": "medium"
+    }
+  ],
+  "questions": [
+    "The staff relationships (customer-service-staff--mainframe-banking-system and back-office-staff--mainframe-banking-system) have no code here: what do those people do with the mainframe?"
+  ],
+  "assumptions": []
+}

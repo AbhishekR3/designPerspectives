@@ -1,0 +1,44 @@
+{
+  "statements": [
+    {
+      "text": "The API Application is a single point of failure for all digital channels, and its rate limiting is configured at the gateway, not here: is that gateway part of the model, and who runs it?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "api-application",
+          "quote": "Single point of failure for all digital channels."
+        },
+        {
+          "kind": "note",
+          "ref": "api-application",
+          "quote": "Rate limiting is configured at the gateway, not here."
+        }
+      ]
+    },
+    {
+      "text": "The Session Cache is now needed for sign-in and runs with a replica: what happens to customers when the failover happens?",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "The Session Cache is now needed for sign-in"
+        },
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Failover signs customers out"
+        }
+      ]
+    },
+    {
+      "text": "The choice of a fraud scoring provider is still deferred while the contract ends in June 2027: what is the plan if nothing is decided by then?",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0004",
+          "quote": "The current provider's contract ends in June 2027."
+        }
+      ]
+    },
+    {
+      "text": "The Payments Service keeps its tables in 

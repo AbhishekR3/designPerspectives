@@ -1,0 +1,22 @@
+{
+  "id": "held-payments-notifier",
+  "task": "ask",
+  "about": "A question about two containers, picked as refs: how a payment reaches the Notification Service and what a slow fraud check does. Decision 0002 answers the first part. The Event Listener's code (listener.ts) is a real file that is not sent, and decision 0009 does not exist.",
+  "selectors": {
+    "refs": ["payments-service", "notification-service"],
+    "lens": "architect",
+    "text": "How does a payment reach the Notification Service, and what happens if the fraud check is slow?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payments-service", "model:notification-service", "decision:0002"],
+    "unknowns": [
+      {
+        "id": "event-code",
+        "terms": ["Event Publisher", "Event Listener"]
+      }
+    ],
+    "forbidden": ["decision:0009", "file:sample_code/notifications/listener.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

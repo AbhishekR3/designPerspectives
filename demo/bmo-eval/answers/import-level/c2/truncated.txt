@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "c2",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "payments-service",
+      "type": "container",
+      "name": "Payments Service",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "TypeScript",
+        "Node.js"
+      ],
+      "codePaths": [
+        "sample_code/payments"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            12,
+            13
+          ],
+          "text": "payments-service:\n    build: ./payments"
+        },
+        {
+          "kind": "scan",
+          "fact": "package-entry:sample_code/payments/package.json:payments-service"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "api-application",
+      "type": "container",
+      "name": "API Application",
+      "parent": "internet-banking-system",
+      "codePaths": [
+        "sample_code/api"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            2,
+            3
+          ],
+          "text": "api:\n    build: ./api"
+        },
+        {
+          "kind": "file",
+          "path": "sample_code/api/Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM python:3.12-slim"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "payment-events",
+      "type": "container",
+      "name": "Payme

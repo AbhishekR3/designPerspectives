@@ -1,0 +1,16 @@
+{
+  "title": "Report held payments to a separate notifier",
+  "context": "Held payments need a customer message. The draft puts that work in its own container instead of in the Payments Service.",
+  "decision": "The Payments Service tells the Held Payment Notifier when a payment is held, released or blocked, and the notifier sends the message.",
+  "alternatives": [
+    {
+      "name": "Send the message from the Payments Service",
+      "whyNot": "Not stated in the draft."
+    }
+  ],
+  "affects": [
+    "held-payment-notifier",
+    "payments-service--held-payment-notifier",
+    "fraud-detection-system"
+  ]
+}

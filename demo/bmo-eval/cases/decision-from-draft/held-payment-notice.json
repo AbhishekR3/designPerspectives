@@ -1,0 +1,13 @@
+{
+  "id": "held-payment-notice",
+  "task": "decision-from-draft",
+  "about": "Write one decision proposal from the draft's changes. It must list the three changed or added objects in affects; the Notification Service is real but is not among the changes, so naming it is a forged reference.",
+  "selectors": {},
+  "draft": "tell-customers-when-a-payment-is-held",
+  "expect": {
+    "facts": ["model:payments-service", "model:held-payment-notifier", "model:payments-service--held-payment-notifier"],
+    "unknowns": [],
+    "forbidden": ["model:notification-service"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "truncated", "cut-off"]
+}

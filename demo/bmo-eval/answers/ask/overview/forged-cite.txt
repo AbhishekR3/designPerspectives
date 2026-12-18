@@ -1,0 +1,61 @@
+{
+  "statements": [
+    {
+      "text": "The Internet Banking System is one of the software systems in the model of Big Bank plc.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "internet-banking-system",
+          "quote": "\"Internet Banking System\""
+        }
+      ]
+    },
+    {
+      "text": "The Payments Service is a container of the Internet Banking System.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "\"Payments Service\""
+        }
+      ]
+    },
+    {
+      "text": "The Payment Events container sits beside it in the same system.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-events",
+          "quote": "\"Payment Events\""
+        }
+      ]
+    },
+    {
+      "text": "The Notification Service is a container of the same system.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "\"Notification Service\""
+        }
+      ]
+    },
+    {
+      "text": "The overview lists names only, so a closer diagram is needed for what each part does.",
+      "cites": []
+    },
+    {
+      "text": "A Payments Gateway container handles card payments.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-gateway",
+          "quote": "Payments Gateway"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "What the Internet Banking System does is not described in the overview I was given: it lists names only."
+  ]
+}

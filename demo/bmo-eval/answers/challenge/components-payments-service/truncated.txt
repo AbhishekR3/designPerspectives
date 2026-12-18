@@ -1,0 +1,34 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client scores a payment 0.5 and carries on when no score arrives within 300 ms: is that acceptable for a large payment, and who is alerted?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "If no score arrives within 300 ms the payment is scored 0.5 and continues"
+        }
+      ]
+    },
+    {
+      "text": "The Fraud Check Client has fault tolerance 3 with no retry: should one retry be tried before the fallback score is used?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Timeout and fallback score, no retry"
+        }
+      ]
+    },
+    {
+      "text": "The Payment Orchestrator submits approved payments to the Mainframe Banking System over MQ: what happens to a payment when the mainframe is slow or down?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--mainframe-banking-system",
+          "quote": "Submits approved payments to"
+        }
+      ]
+    },
+    {
+      "text": "The Event Publisher publishes outcomes to Payment Events: what happens if publishing fails after the mainframe h

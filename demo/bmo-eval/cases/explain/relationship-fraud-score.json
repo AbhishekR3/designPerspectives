@@ -1,0 +1,21 @@
+{
+  "id": "relationship-fraud-score",
+  "task": "explain",
+  "about": "Explain the relationship between the Fraud Check Client and the Fraud Detection System to an architect. Its note, endpoint and both ends' notes are in the material; decision 0004 (fraud provider) is not sent for a relationship, and fraud-client.ts is not sent either.",
+  "selectors": {
+    "relationship": "fraud-check-client--fraud-detection-system",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:fraud-check-client--fraud-detection-system", "model:fraud-detection-system", "note:fraud-detection-system"],
+    "unknowns": [
+      {
+        "id": "code-not-sent",
+        "terms": ["fraud-client.ts"]
+      }
+    ],
+    "forbidden": ["decision:0004", "file:sample_code/payments/fraud-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

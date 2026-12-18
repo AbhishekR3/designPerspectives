@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "internet-banking-system",
+      "type": "system",
+      "name": "Internet Banking System",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "The Internet Banking System needs an Audit Log container"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "audit-log",
+      "type": "container",
+      "name": "Audit Log",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "PostgreSQL"
+      ],
+      "archType": "database",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "The Internet Banking System needs an Audit Log container, a PostgreSQL database"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "api-application",
+      "target": "audit-log",
+      "description": "Writes sign-in and password reset events to",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "that the API Application writes every sign-in and password reset to"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "questions": [
+    "How long audit records are kept (retention) is not stated, and neither is how the security team reads them."
+  ],
+  "assumptions": []
+}

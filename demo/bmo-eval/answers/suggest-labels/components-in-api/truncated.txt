@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [],
+  "relationships": [
+    {
+      "id": "sign-in-controller--security-component",
+      "source": "sign-in-controller",
+      "target": "security-component",
+      "description": "Asks to check sign-in credentials with",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/api/sign_in.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "from .security import authenticate"
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "id": "reset-password-controller--security-component",
+      "source": "reset-password-contro

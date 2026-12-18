@@ -1,0 +1,24 @@
+{
+  "id": "c2",
+  "task": "import-level",
+  "about": "The import gate's case: C2 of the demo with the scan of sample_code. A good file restates the Payments Service and the API Application with their source folders, evidence from the compose file and scan facts, one relationship, and asks about the PostgreSQL/Oracle mismatch and the stripe and twilio dependencies. card-vault and stripe-client.ts do not exist.",
+  "selectors": {
+    "level": "c2"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payments-service", "model:api-application", "model:payment-events", "file:sample_code/docker-compose.yml"],
+    "unknowns": [
+      {
+        "id": "datastore-mismatch",
+        "terms": ["PostgreSQL", "postgres"]
+      },
+      {
+        "id": "package-dependencies",
+        "terms": ["stripe", "twilio"]
+      }
+    ],
+    "forbidden": ["model:card-vault", "file:sample_code/payments/stripe-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

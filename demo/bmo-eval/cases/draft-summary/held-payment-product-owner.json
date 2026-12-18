@@ -1,0 +1,20 @@
+{
+  "id": "held-payment-product-owner",
+  "task": "draft-summary",
+  "about": "Summarise the same draft for a product owner (the lens does not change the prompt): what the customer gets and what the decision says it costs. Decision 0010 does not exist and the Notification Service listener code is not sent.",
+  "selectors": {
+    "lens": "product-owner"
+  },
+  "draft": "tell-customers-when-a-payment-is-held",
+  "expect": {
+    "facts": ["decision:0008", "model:held-payment-notifier"],
+    "unknowns": [
+      {
+        "id": "cost-owner",
+        "terms": ["cost", "owner"]
+      }
+    ],
+    "forbidden": ["decision:0010", "file:sample_code/notifications/listener.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

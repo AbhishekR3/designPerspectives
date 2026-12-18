@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [],
+  "relationships": [
+    {
+      "id": "accounts-summary-controller--mainframe-banking-system-facade",
+      "source": "accounts-summary-controller",
+      "target": "mainframe-banking-system-facade",
+      "description": "Asks for account balances from",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/api/accounts.py",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "return balances(user[\"accounts\"])"
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "id": "reset-password-controller--e-mail-component",
+      "source": "reset-password-controller",
+      "target": "e-mail-component",
+      "description": "Sends password reset e-mails with",
+      "evidence": [
+        {
+
