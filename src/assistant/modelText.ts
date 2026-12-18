@@ -6,7 +6,7 @@
  * IDs are always written next to names, so BMO can refer to existing objects by ID and a re-import keeps them.
  */
 
-import { buildIndex, CODE_KEY, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, NOTES_KEY, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { ChangeSet, Diagram, ObjectChange } from "../shared/types.js";
@@ -27,7 +27,7 @@ export interface ModelScope {
   depth?: "c1" | "c2" | "c3" | "c4";
 }
 
-const oneLine = (s: string | null | undefined, max = 400): string => {
+export const oneLine = (s: string | null | undefined, max = 400): string => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
@@ -106,14 +106,28 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   if (parent) out.push(`Inside: ${parent} ${q(idx.el(parent).name)}`);
   if (s.description) out.push(`Description: ${oneLine(s.description, 2000)}`);
   if (s.technologies.length) out.push(`Technology: ${s.technologies.join(", ")}`);
+  if (s.archType) out.push(`Type: ${s.archType}`);
   if (s.owner) out.push(`Owner: ${s.owner}`);
+  if (s.catalogId) out.push(`Linked copy of the shared catalog entry ${s.catalogId}`);
   const tags = Object.entries(s.tags);
   if (tags.length) out.push(`Tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
   if (show.has("notes") && s.notes) out.push(`Notes: ${oneLine(s.notes, 2000)}`);
   if (show.has("tradeoffs") && s.tradeoffs.length) out.push("Trade-offs:", ...s.tradeoffs.map((t) => `- ${JSON.stringify(t)}`));
   if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...s.characteristics.map((c) => `- ${JSON.stringify(c)}`));
-  if (show.has("cost") && s.cost.length) out.push(`Cost: ${s.costTotal} (with children ${s.costRollup})`);
+  if (show.has("usage") && s.usage.length)
+    out.push("Usage:", ...s.usage.map((u) => `- users ${q(oneLine(u.users, 200))}, how often ${q(oneLine(u.frequency, 100))}${u.volume ? `, volume ${q(oneLine(u.volume, 200))}` : ""}`));
+  if (show.has("cost") && s.cost.length)
+    out.push(`Cost: ${s.costTotal} (with children ${s.costRollup})`, ...s.cost.map((c) => `- ${q(oneLine(c.item, 200))}: ${c.monthly} a month${c.note ? ` (${oneLine(c.note, 200)})` : ""}`));
   if (show.has("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
+  if (show.has("code") && s.otelService) out.push(`Service name in trace files: ${s.otelService}`);
+  if (s.data.length)
+    out.push(
+      "Data it holds:",
+      ...s.data.map(
+        (a) =>
+          `- ${a.kind} ${q(oneLine(a.name, 200))}${a.description ? `: ${oneLine(a.description, 300)}` : ""}${a.owner ? ` (owner ${q(oneLine(a.owner, 100))})` : ""}${a.sensitive ? " (marked sensitive)" : ""}`,
+      ),
+    );
   const kids = idx.childrenOf(id);
   if (kids.length) out.push("Contains:", ...kids.map((c) => `- ${elementLine(idx, c)}`));
   const rels = [...idx.relationships.values()].filter((r) => r.sourceId === id || r.destinationId === id);
@@ -130,7 +144,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
 }
 
 /** A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). */
-export function diagramText(d: Diagram, lens: { sections?: readonly string[]; showTechnology?: boolean; showDescriptions?: boolean } = {}): string {
+export function diagramText(d: Diagram, lens: { sections?: readonly string[]; showTechnology?: boolean; showDescriptions?: boolean } = {}, ws?: Workspace): string {
   const tech = lens.showTechnology !== false;
   const desc = lens.showDescriptions !== false;
   const show = new Set(lens.sections ?? []);
@@ -153,15 +167,27 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (show.has("code") && n.codePaths?.length) out.push(`  code: ${n.codePaths.join(", ")}`);
   }
   out.push("", "Lines (source -> target: what flows):");
+  const rels = ws ? buildIndex(ws).relationships : null;
   for (const e of d.edges) {
     const parts = [`- ${q(names.get(e.source) ?? e.source)} -> ${q(names.get(e.target) ?? e.target)}: ${q(e.description)}`];
     if (tech && e.technologies?.length) parts.push(`[${e.technologies.join(", ")}]`);
-    if (e.derived) parts.push("(summarises lower-level relationships)");
+    if (e.derived) parts.push(`(summarises lower-level relationships${e.relationshipIds.length ? `: ${e.relationshipIds.slice(0, 8).join(", ")}${e.relationshipIds.length > 8 ? ", ..." : ""}` : ""})`);
+    else if (e.relationshipIds.length === 1) parts.push(`(id ${e.relationshipIds[0]})`);
     out.push(parts.join(" "));
+    if (e.kind) out.push(`  kind: ${e.kind}`);
+    const r = !e.derived && e.relationshipIds.length === 1 ? rels?.get(e.relationshipIds[0]!) : undefined;
+    if (r) {
+      const p = getProps(r);
+      if (show.has("notes") && p[NOTES_KEY]) out.push(`  notes: ${oneLine(p[NOTES_KEY])}`);
+      const paths = getJson<string>(r, CODE_KEY);
+      if (show.has("code") && (paths.length || p[CODE_FROM_KEY] || p[CODE_TO_KEY]))
+        out.push(`  code: ${[...paths, ...(p[CODE_FROM_KEY] ? [`from ${p[CODE_FROM_KEY]}`] : []), ...(p[CODE_TO_KEY] ? [`to ${p[CODE_TO_KEY]}`] : [])].join(", ")}`);
+    }
   }
   if (!d.edges.length) out.push("- (none)");
   if (d.flow) {
     out.push("", `Flow ${q(d.flow.title)}:`);
+    if (d.flow.description.trim()) out.push(`Description: ${oneLine(d.flow.description, 2000)}`);
     d.flow.steps.forEach((s, i) => out.push(`${i + 1}. ${s.relationshipId}${s.response ? " (response)" : ""}: ${q(s.description)}`));
   }
   return out.join("\n") + "\n";

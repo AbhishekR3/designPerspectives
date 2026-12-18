@@ -13,7 +13,7 @@ import { IMPORT_SCHEMA } from "../../src/import/schema.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { BmoError, promptHash, type Backend } from "../../src/assistant/backend.js";
 import { buildDigest } from "../../src/assistant/codeExcerpts.js";
-import { fakeBackend } from "../../src/assistant/fakeBackend.js";
+import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
 import { handoffBackend, handoffDir, readHandoffResult, writeHandoff, HANDOFF_FILES } from "../../src/assistant/handoffBackend.js";
 import { changesText, diagramText, modelText, objectText, unlabelledRelationships } from "../../src/assistant/modelText.js";
 import { DATA_RULE, PROMPT_VERSION } from "../../src/assistant/prompts.js";
@@ -137,13 +137,13 @@ describe("preview and run", () => {
     const { project, ctx } = setup();
     const inputs = { subject: objectText(project.workspace, project.sidecar, "api-application"), lens: { name: "Overview", sections: [] } };
     const p = preview(TASKS.explain, inputs, ctx);
-    const backend = fakeBackend({ explain: "It serves the API." });
+    const backend = fakeBackend({ explain: citedAnswer([{ text: "It serves the API." }]) });
     const changed = { ...inputs, lens: { name: "Engineer", sections: ["technology"] } };
     await expect(runTask(TASKS.explain, changed, ctx, backend, p.hash)).rejects.toMatchObject({ kind: "refused" });
     await expect(runTask(TASKS.explain, inputs, ctx, backend, "")).rejects.toMatchObject({ kind: "refused" });
     expect(backend.calls).toHaveLength(0);
     const ok = await runTask(TASKS.explain, inputs, ctx, backend, p.hash);
-    expect(ok.result).toEqual({ ok: true, output: "text", text: "It serves the API." });
+    expect(ok.result).toMatchObject({ ok: true, output: "text", text: "- It serves the API.", answer: { counts: { total: 1, general: 1 } } });
     expect(ok.backend).toBe("fake");
     expect(ok.usage?.outputTokens).toBeGreaterThan(0);
   });
@@ -285,7 +285,7 @@ describe("the seven tasks, end to end with the fake backend", () => {
     expect(errorsOf(withObject).map((e) => e.pointer)).toContain("/objects");
   });
 
-  it("explain, draft-summary and challenge return plain text only", async () => {
+  it("explain, draft-summary and challenge return cited statements only", async () => {
     const { project, ctx } = setup();
     const d = diagram(project.workspace, "containers-internet-banking-system", project.sidecar)!;
     const subject = diagramText(d, { sections: ["technology"] });
@@ -297,10 +297,11 @@ describe("the seven tasks, end to end with the fake backend", () => {
       ["challenge", { subject, lints: ['A relationship says "Uses".'] }],
     ];
     for (const [id, inputs] of cases) {
-      const r = await run(id, inputs, ctx, "```markdown\n**Summary**: one\n\n- two\n```");
-      expect(Object.keys(r).sort()).toEqual(["ok", "output", "text"]);
-      expect(r).toEqual({ ok: true, output: "text", text: "**Summary**: one\n\n- two" });
+      const r = await run(id, inputs, ctx, "```json\n" + citedAnswer([{ text: "**Summary**: one" }, { text: "two" }]) + "\n```");
+      expect(Object.keys(r).sort()).toEqual(["answer", "ok", "output", "text"]);
+      expect(r).toMatchObject({ ok: true, output: "text", text: "- **Summary**: one\n- two" });
       expect(errorsOf(await run(id, inputs, ctx, "   "))[0]!.message).toMatch(/empty/);
+      expect(errorsOf(await run(id, inputs, ctx, "**Summary**: one"))[0]!.message).toMatch(/Not valid JSON/);
     }
   });
 
@@ -405,7 +406,7 @@ describe("the handoff", () => {
     fs.writeFileSync(path.join(handoffDir(a.dir), "notes.txt"), "mine");
     const pe = preview(TASKS.explain, { subject: "Object: x", lens: { name: "Overview", sections: [] } }, { ...a.ctx, variant: "handoff" });
     writeHandoff(a.dir, TASKS.explain, pe);
-    expect(Object.keys(handoffFiles(a.dir)).sort()).toEqual(["handoff.json", "notes.txt", "prompt.md"]);
+    expect(Object.keys(handoffFiles(a.dir)).sort()).toEqual(["handoff.json", "notes.txt", "prompt.md", "schema.json"]);
     expect(HANDOFF_FILES).toContain("result.json");
   });
 
@@ -435,12 +436,12 @@ describe("the handoff", () => {
     const po = preview(TASKS["import-level"], other, hctx);
     await expect(runTask(TASKS["import-level"], other, hctx, handoffBackend(dir), po.hash)).rejects.toMatchObject({ kind: "refused" });
 
-    // A text task's result is {"text": ...}.
+    // A text task's result is the cited answer (statements and unknowns).
     const ei = { subject: "Object: x", lens: { name: "Overview", sections: [] } };
     const pe = preview(TASKS.explain, ei, hctx);
     writeHandoff(dir, TASKS.explain, pe);
-    fs.writeFileSync(path.join(handoffDir(dir), "result.json"), json({ text: "It is x." }));
-    expect((await runTask(TASKS.explain, ei, hctx, handoffBackend(dir), pe.hash)).result).toEqual({ ok: true, output: "text", text: "It is x." });
+    fs.writeFileSync(path.join(handoffDir(dir), "result.json"), citedAnswer([{ text: "It is x." }]));
+    expect((await runTask(TASKS.explain, ei, hctx, handoffBackend(dir), pe.hash)).result).toMatchObject({ ok: true, output: "text", text: "- It is x." });
   });
 
   it("refuses a result.json that is a link or too large", () => {

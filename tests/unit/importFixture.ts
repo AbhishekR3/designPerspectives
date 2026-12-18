@@ -2,12 +2,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { PROMPT_VERSION } from "../../src/assistant/prompts.js";
 import type { ImportFile } from "../../src/shared/types.js";
 
 export function sampleImport(): ImportFile {
   return {
     schemaVersion: 1,
-    promptVersion: "1.0.0",
+    promptVersion: PROMPT_VERSION,
     level: "c2",
     source: { kind: "hand" },
     objects: [

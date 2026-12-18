@@ -6,15 +6,19 @@
  * a provider, a model or a file to read; the selectors are checked strictly and unknown fields are refused.
  *
  * Where the answers go:
- * - "text": returned to the caller only. Not stored in a file and not in the run log.
+ * - "text": returned to the caller only, with every statement's citation status (`citations.ts`). Not stored in a file and not
+ *   in the run log (the log has the template, the pack's hash and blocks, and the citation counts).
  *   The chat (`ask`) is the same: the conversation lives in the browser tab; earlier turns come back as selectors, are
  *   checked and capped, and are placed in a data block marked as earlier conversation, never in the system text.
  * - "import-file": `importToDraft` makes a draft (credited to the caller); the file's `source` is set by the server.
  * - "decision": `createDecision` in the selected draft, status proposed, one undo step.
  * An answer that cannot be used is `BmoInvalid` (errors and the text to paste back); nothing is repaired.
  *
- * Every run that reached the backend is logged (`logRun`): who, task, hash, destination, usage, outcome and the files
- * sent; never the key, and the prompt only with `keepPrompts`.
+ * Every run that reached the backend is logged (`logRun`): who, task, template, hash, destination, sampling, usage, outcome,
+ * the files sent and the pack; never the key, and the prompt only with `keepPrompts`.
+ *
+ * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
+ * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
  */
 
 import { createHash } from "node:crypto";
@@ -27,14 +31,18 @@ import { NotFound, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { readState } from "../import/analysis.js";
-import { readIntake } from "../import/intake.js";
+import { readIntake, type Intake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
-import { BMO_ASK_LIMITS, type BmoAskInfo, type BmoPreview, type BmoRunResult, type Diagram, type FieldError, type ImportFile, type Lens } from "../shared/types.js";
+import { readEvidence } from "../import/scan.js";
+import { BMO_ASK_LIMITS, type BmoAskInfo, type BmoPreview, type BmoRunResult, type Decision, type Diagram, type FieldError, type ImportFile, type Lens } from "../shared/types.js";
 import { asBmoError, BmoError, type Backend } from "./backend.js";
 import { buildInputs, parseHandoffRequest } from "./importTasks.js";
-import { logRun } from "./providerBackend.js";
-import { objectExcerpts, objectExcerptText, type ObjectExcerpts } from "./codeExcerpts.js";
+import { logRun, samplingFor } from "./providerBackend.js";
+import { factLine, objectExcerpts } from "./codeExcerpts.js";
+import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, type ContextPack, type LeftOut } from "./contextPack.js";
 import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
+import { templateFor, type Template, type Variant } from "./prompts.js";
+import { selectFiles, type FileSelector } from "./redact.js";
 import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
   getTask,
@@ -48,6 +56,7 @@ import {
   type ChallengeInput,
   type DraftChangesInput,
   type ExplainInput,
+  type PackExtras,
   type Task,
   type TaskContext,
   type TaskId,
@@ -76,9 +85,16 @@ export interface Selectors {
   refs?: string[];
   /** ask: earlier turns of the chat, oldest first (at most BMO_ASK_LIMITS.turns). */
   history?: AskTurn[];
+  /** ask: the conversation's ID (`^[a-z0-9-]{1,40}$`, made by the client). Recorded in the run log; never in the prompt. */
+  conversation?: string;
+  /** explain, ask, challenge: Markdown files under the code root a person picked (at most MAX_DOCS); read through the file gate. */
+  docs?: string[];
 }
 
-const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history"] as const;
+const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs"] as const;
+/** The most docs a person may pick for one run. */
+export const MAX_DOCS = 5;
+const CONVERSATION_ID = /^[a-z0-9-]{1,40}$/;
 const MAX_SELECTOR = 500;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -111,6 +127,22 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
   if ((b.refs !== undefined || b.history !== undefined) && task !== "ask") throw new ModelError('"refs" and "history" are only for the task "ask".');
   if (b.refs !== undefined) out.refs = parseRefs(b.refs);
   if (b.history !== undefined) out.history = parseHistory(b.history);
+  if (b.conversation !== undefined) {
+    if (task !== "ask") throw new ModelError('"conversation" is only for the task "ask".');
+    if (typeof b.conversation !== "string" || !CONVERSATION_ID.test(b.conversation)) throw new ModelError('"conversation" must be 1 to 40 lower-case letters, digits or dashes.');
+    out.conversation = b.conversation;
+  }
+  if (b.docs !== undefined) {
+    if (task !== "explain" && task !== "ask" && task !== "challenge") throw new ModelError('"docs" is only for the tasks "explain", "ask" and "challenge".');
+    if (!Array.isArray(b.docs) || b.docs.length > MAX_DOCS) throw new ModelError(`"docs" must be a list of at most ${MAX_DOCS} paths of Markdown files under the code folder.`);
+    const docs: string[] = [];
+    for (const d of b.docs) {
+      if (typeof d !== "string" || !d.trim() || d.length > MAX_SELECTOR) throw new ModelError(`Every entry of "docs" must be a path (text up to ${MAX_SELECTOR} characters).`);
+      if (!/\.md$/i.test(d.trim())) throw new ModelError(`"docs" takes Markdown files (.md) only; "${d.trim().slice(0, 80)}" is not one.`);
+      if (!docs.includes(d.trim())) docs.push(d.trim());
+    }
+    out.docs = docs;
+  }
   return out;
 }
 
@@ -176,6 +208,9 @@ export interface BmoEnv {
 
 export interface Planned {
   task: Task<unknown>;
+  /** The template the prompt is built from (`templateRef` gives `id@version`). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  template: Template<any>;
   inputs: unknown;
   context: TaskContext;
   effect: Effect;
@@ -183,6 +218,19 @@ export interface Planned {
   draftId?: string;
   /** ask: what the question carries besides itself (shown in the preview). */
   ask?: BmoAskInfo;
+  /** The context pack these inputs build (undefined when the prompt cannot be built: the preview then says why). */
+  pack?: ContextPack;
+  /** The diagram and lens the prompt was built from. */
+  scope: BmoPreview["scope"];
+  /** ask: the conversation's ID, for the run log only. */
+  conversation?: string;
+}
+
+/** How a plan is built: the settings' budget (it caps the code and sets the size over which a run is refused) and the variant. */
+export interface PlanOptions {
+  passBudgetTokens?: number;
+  /** "direct" (default): the backend gets only the prompt. "handoff": the prompt is written for a person's own agent. */
+  variant?: Variant;
 }
 
 const draftOf = (env: BmoEnv): string => {
@@ -217,8 +265,21 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
   const out = [`Relationship: ${s.id}`, `From: ${end(s.sourceId)}`, `To: ${end(s.destinationId)}`, `Label: ${JSON.stringify(s.description)}`];
   if (s.technologies.length) out.push(`Technology: ${s.technologies.join(", ")}`);
   if (s.kind) out.push(`Kind: ${s.kind}`);
+  if (s.format) out.push(`Data format: ${s.format.replace(/\s+/g, " ").trim().slice(0, 300)}`);
+  if (s.dataAccess.length) out.push(`Data it reads or writes: ${s.dataAccess.map((a) => `${a.mode} ${JSON.stringify(a.asset)}`).join(", ")}`);
+  if (s.stages.length)
+    out.push(
+      "Stages:",
+      ...s.stages.map(
+        (st) =>
+          `- ${JSON.stringify(st.name)}${st.technologies?.length ? ` [${st.technologies.join(", ")}]` : ""}${st.description ? `: ${st.description.replace(/\s+/g, " ").trim().slice(0, 400)}` : ""}`,
+      ),
+    );
   if (sections.includes("notes") && s.notes) out.push(`Notes: ${s.notes.replace(/\s+/g, " ").trim().slice(0, 2000)}`);
   if (sections.includes("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
+  if (sections.includes("code") && s.codeFrom) out.push(`Leaves the source in: ${s.codeFrom}`);
+  if (sections.includes("code") && s.codeTo) out.push(`Arrives in the destination in: ${s.codeTo}`);
+  if (sections.includes("code") && s.endpoints.length) out.push(`Endpoints: ${s.endpoints.map((e) => `${e.method} ${e.path}`).join(", ")}`);
   return out.join("\n") + "\n";
 }
 
@@ -266,19 +327,167 @@ function draftChanges(env: BmoEnv, id: string): DraftChangesInput {
   };
 }
 
+/** The ask task's code excerpts use at most this many tokens (and at most the settings' and the intake's budget): one question, not a whole level. */
+export const ASK_CODE_TOKENS = 24_000;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const MAX_PART_RELATIONSHIPS = 80;
+/** Docs are ranked by these many names of the subject at most. */
+const MAX_DOC_TERMS = 30;
+
+/** The file gate of a project (the same as the import digest's), or why there is none. */
+function fileGate(env: BmoEnv): { gate: FileSelector; intake: Intake; ignore: string[] } | { problem: string } {
+  const { intake, errors } = readIntake(env.project.root);
+  let ignore: string[] | null;
+  try {
+    ignore = readState(env.project.root).ignore;
+  } catch {
+    ignore = null;
+  }
+  if (errors.length || ignore === null) return { problem: "the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page." };
+  return { gate: selectFiles(env.view.code, intake, ignore), intake, ignore };
+}
+
+/**
+ * What a text prompt holds besides its core blocks, for some objects: the decisions about them, scan facts and code
+ * excerpts under their code paths (when the lens shows code), and Markdown doc sections that mention them (not lens
+ * limited), each with what was left out and why. Everything is read through the file gate and redacted.
+ */
+function extrasFor(
+  env: BmoEnv,
+  o: {
+    ids: string[];
+    /** The subjects whose fields the manifest names when the pack leaves them out (screen parity): an explained object, the objects referred to. */
+    fieldsOf?: string[];
+    codePaths: string[];
+    terms: string[];
+    sections: readonly string[];
+    lensName: string | null;
+    code: boolean;
+    facts: boolean;
+    docs: boolean;
+    selectedDocs?: string[];
+    codeCap?: number;
+  },
+): PackExtras {
+  const src = env.view.src;
+  const leftOut: LeftOut[] = [];
+  const out: PackExtras = { leftOut };
+  // Decisions: every decision record about one of the objects, by number.
+  const seen = new Set<string>();
+  const decs: Decision[] = [];
+  for (const id of o.ids) for (const d of decisions.decisionsAbout(src.decisions, id)) if (!d.error && !seen.has(d.id) && seen.add(d.id)) decs.push(d);
+  decs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (decs.length) out.decisions = decs.map(decisionItem);
+  const paths = [...new Set(o.codePaths.map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter((p) => p && p !== "."))];
+  const showsCode = o.sections.includes("code");
+  const gate = (o.code && paths.length && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
+  if (o.code && paths.length) {
+    if (!showsCode) leftOut.push({ what: "code excerpts", reason: `lens: the lens "${o.lensName ?? "of this task"}" does not show code`, block: "code" });
+    else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
+    else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
+    else if (gate) {
+      const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
+      const ex = objectExcerpts(env.view.code, gate.intake, paths, { budgetTokens: cap, ignore: gate.ignore });
+      out.code = ex.entries.map(fileItem);
+      out.codeCapTokens = cap;
+      for (const l of ex.leftOut)
+        leftOut.push({
+          what: l.path === "(more files)" ? "more files under the code paths" : `the file ${l.path}`,
+          reason: l.reason.startsWith("not opened") ? l.reason : `budget: ${l.reason.replace(/^did not fit in the budget of/, "did not fit in the code budget of")}`,
+          block: "code",
+          ...(l.reason.startsWith("did not fit") ? { by: "cap" as const } : {}),
+        });
+      for (const e of ex.entries) {
+        const m = /\(first (\d+) of (\d+) lines/.exec(e.block.split("\n", 1)[0]!);
+        if (m) leftOut.push({ what: `${e.sent.path}, lines ${Number(m[1]) + 1}-${m[2]}`, reason: `budget: cut after line ${m[1]}`, block: "code", cut: true });
+      }
+    }
+  }
+  // Scan facts about the code paths (dp's own scan; only when the lens shows code).
+  if (o.facts && paths.length && showsCode) {
+    const ev = readEvidence(env.project.root);
+    const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
+    const facts = (ev?.facts ?? []).filter((f) => under(f.path)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (facts.length) out.facts = facts.map((f) => factItem(f.id, factLine(f), f.path));
+  }
+  if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
+    if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
+    else if (env.view.code.hasRoot) {
+      const d = docItems(env.view.code, gate.gate, { terms: o.terms.slice(0, MAX_DOC_TERMS), ...(o.selectedDocs ? { selected: o.selectedDocs } : {}) });
+      if (d.items.length) out.docs = d.items;
+      leftOut.push(...d.leftOut);
+    }
+  }
+  for (const id of o.fieldsOf ?? []) leftOut.push(...fieldLeftOuts(src.workspace, id, o.sections, o.lensName));
+  return out;
+}
+
+/** Names and IDs to rank doc sections by: the objects' own names and IDs. */
+function termsOf(src: ModelSource, ids: string[]): string[] {
+  const idx = buildIndex(src.workspace);
+  const out: string[] = [];
+  for (const id of ids) {
+    const el = idx.elements.get(id);
+    if (el) out.push(el.name, id);
+    else if (idx.relationships.has(id)) {
+      const r = idx.relationships.get(id)!;
+      for (const e of [r.sourceId, r.destinationId]) if (idx.elements.has(e)) out.push(idx.elements.get(e)!.name);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** The element IDs among `ids`. */
+const elementsOf = (src: ModelSource, ids: string[]): string[] => {
+  const idx = buildIndex(src.workspace);
+  return ids.filter((id) => idx.elements.has(id));
+};
+
+/** The IDs a diagram shows: its boxes in scope and the relationships of its lines. */
+const diagramIds = (d: Diagram): string[] => [
+  ...new Set([...d.nodes.filter((n) => n.inScope && !n.ghost).map((n) => n.id), ...d.edges.filter((e) => !e.derived && !e.ghost).flatMap((e) => e.relationshipIds)]),
+];
+
+/** A flow's step samples are left out on purpose: say so when it has any. */
+const STEP_DATA_KEY = "dp.stepData";
+const flowLeftOut = (d: Diagram): LeftOut[] =>
+  d.flow?.steps.some((s) => s.example) ? [{ what: `${STEP_DATA_KEY} of ${d.key}`, reason: "left out on purpose: sample payloads may hold real data" }] : [];
+
+const withExtra = (x: PackExtras, more: LeftOut[]): PackExtras => ({ ...x, leftOut: [...(x.leftOut ?? []), ...more] });
+
+/** The pack a plan builds, or undefined when the prompt cannot be built (the preview says why). */
+function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): ContextPack | undefined {
+  try {
+    return task.build(inputs, ctx).pack;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The task and its inputs, assembled from the selectors and the model: the one place that decides what a prompt
- * is made of. Throws ModelError / NotFound for a missing or wrong selector. `passBudgetTokens`: the settings' budget,
- * which caps the code digest and sets the size over which a run is refused (`runTokenLimit`).
+ * is made of. Throws ModelError / NotFound for a missing or wrong selector. `opts.passBudgetTokens`: the settings' budget,
+ * which caps the code digest and sets the size over which a run is refused (`runTokenLimit`); the pack's budget is that
+ * size minus the system text. `opts.variant`: "direct" (default) or "handoff".
  */
-export function planTask(env: BmoEnv, sel: Selectors, passBudgetTokens?: number): Planned {
+export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): Planned {
+  const { passBudgetTokens } = opts;
+  const variant: Variant = opts.variant ?? "direct";
   const task = getTask(sel.task) as Task<unknown>;
+  const template = templateFor(sel.task, sel);
   const effect = EFFECT[sel.task];
   const maxInputTokens = passBudgetTokens === undefined ? undefined : runTokenLimit(passBudgetTokens);
   const withMax = (c: TaskContext): TaskContext => (maxInputTokens === undefined ? c : { ...c, maxInputTokens });
-  const mainContext = (): TaskContext => withMax({ model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions }, code: env.disk, variant: "direct" });
-  const viewContext = (): TaskContext =>
-    withMax({ model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions }, code: env.view.code, variant: "direct" });
+  const mainContext = (): TaskContext => withMax({ model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions }, code: env.disk, variant });
+  const viewContext = (): TaskContext => withMax({ model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions }, code: env.view.code, variant });
+  const noScope: Planned["scope"] = { diagram: null, lens: null };
+  const done = (p: Omit<Planned, "template" | "pack">): Planned => {
+    const pack = template.output === "text" ? packOf(p.task, p.inputs, p.context) : undefined;
+    return { ...p, template, ...(pack ? { pack } : {}) };
+  };
+  const src = env.view.src;
   switch (sel.task) {
     case "import-level":
     case "describe-to-model":
@@ -289,44 +498,94 @@ export function planTask(env: BmoEnv, sel: Selectors, passBudgetTokens?: number)
         ...(sel.container ? { container: sel.container } : {}),
         ...(sel.text !== undefined ? { text: sel.text } : {}),
       });
-      return { task, inputs: buildInputs(env.project, env.drafts, env.disk, req, passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens }), context: mainContext(), effect };
+      const inputs = buildInputs(env.project, env.drafts, env.disk, req, passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens });
+      return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "explain": {
       const given = [sel.diagram, sel.element, sel.relationship].filter((x) => x !== undefined).length;
       if (given !== 1) throw new ModelError('Say what to explain: exactly one of "diagram", "element" or "relationship".');
-      const lens = lensOf(env.view.src, sel.lens);
+      const lens = lensOf(src, sel.lens);
       const sections = lens.visibleSections;
-      let subject: string;
-      if (sel.diagram) subject = diagramText(diagramFor(env, sel.diagram), { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions });
-      else if (sel.element) {
-        if (!buildIndex(env.view.src.workspace).elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
-        subject = objectText(env.view.src.workspace, env.view.src.sidecar, sel.element, sections);
-      } else subject = relationshipText(env.view.src, sel.relationship!, sections);
-      const inputs: ExplainInput = { subject, lens: { name: lens.name, sections } };
-      return { task, inputs, context: viewContext(), effect };
+      const lensScope = { id: lens.id, name: lens.name };
+      const base = { sections, lensName: lens.name, docs: true, ...(sel.docs ? { selectedDocs: sel.docs } : {}) };
+      let inputs: ExplainInput;
+      let diagram: Planned["scope"]["diagram"] = null;
+      if (sel.diagram) {
+        const d = diagramFor(env, sel.diagram);
+        diagram = { key: d.key, title: d.title };
+        const ids = diagramIds(d);
+        const x = extrasFor(env, {
+          ...base,
+          ids,
+          codePaths: [],
+          terms: termsOf(src, elementsOf(src, ids)),
+          code: false,
+          facts: false,
+        });
+        inputs = {
+          of: "diagram",
+          subject: diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace),
+          lens: { name: lens.name, sections },
+          extras: withExtra(x, flowLeftOut(d)),
+        };
+      } else if (sel.element) {
+        const idx = buildIndex(src.workspace);
+        if (!idx.elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
+        const s = elementSummary(idx, sel.element);
+        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true });
+        inputs = { of: "object", subject: objectText(src.workspace, src.sidecar, sel.element, sections), lens: { name: lens.name, sections }, ids: [sel.element], extras: x };
+      } else {
+        const id = sel.relationship!;
+        const subject = relationshipText(src, id, sections);
+        const r = relationshipSummary(buildIndex(src.workspace).relationships.get(id)!);
+        const ends = [r.sourceId, r.destinationId].filter((e) => buildIndex(src.workspace).elements.has(e));
+        const x = extrasFor(env, {
+          ...base,
+          ids: [id],
+          fieldsOf: [id],
+          codePaths: [...r.codePaths, ...(r.codeFrom ? [r.codeFrom] : []), ...(r.codeTo ? [r.codeTo] : [])],
+          terms: termsOf(src, [id]),
+          code: true,
+          facts: false,
+        });
+        inputs = { of: "relationship", subject, ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)), lens: { name: lens.name, sections }, ids: [id], extras: x };
+      }
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope } });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
       const d = diagramFor(env, sel.diagram);
-      const inputs: ChallengeInput = { subject: diagramText(d, { sections: SECTIONS }), lints: challengeLints(env, d) };
-      return { task, inputs, context: viewContext(), effect };
+      const ids = diagramIds(d);
+      const x = extrasFor(env, {
+        ids,
+        codePaths: [],
+        terms: termsOf(src, elementsOf(src, ids)),
+        sections: SECTIONS,
+        lensName: null,
+        code: false,
+        facts: false,
+        docs: true,
+        ...(sel.docs ? { selectedDocs: sel.docs } : {}),
+      });
+      const inputs: ChallengeInput = { subject: diagramText(d, { sections: SECTIONS }, src.workspace), lints: challengeLints(env, d), extras: withExtra(x, flowLeftOut(d)) };
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null } });
     }
     case "decision-from-draft":
     case "draft-summary": {
       const id = draftOf(env);
-      return { task, inputs: draftChanges(env, id), context: viewContext(), effect, draftId: id };
+      const inputs = draftChanges(env, id);
+      if (sel.task === "draft-summary") {
+        const ids = [...inputs.changes.elements, ...inputs.changes.relationships].map((c) => c.id);
+        const x = extrasFor(env, { ids, codePaths: [], terms: [], sections: SECTIONS, lensName: null, code: false, facts: false, docs: false });
+        // The changes block already says what changed; only the decisions are added (no field list per object).
+        inputs.extras = { ...(x.decisions ? { decisions: x.decisions } : {}), leftOut: [] };
+      }
+      return done({ task, inputs, context: viewContext(), effect, draftId: id, scope: noScope });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }) });
+      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant });
   }
 }
-
-/** The ask task's code excerpts use at most this many tokens (and at most the settings' and the intake's budget): one question, not a whole level. */
-export const ASK_CODE_TOKENS = 24_000;
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-const MAX_PART_RELATIONSHIPS = 80;
 
 /**
  * One referenced element as text: `objectText`, the chain of its parents, and (for a system or container) the
@@ -367,20 +626,48 @@ function askRelationshipText(src: ModelSource, id: string, sections: readonly st
   return relationshipText(src, id, sections) + `${end("Source", r.sourceId)}\n${end("Destination", r.destinationId)}\n`;
 }
 
+/** The preview's words for what a question's pack left out (the wording the chat has shown since before the packs). */
+function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: string): string[] {
+  const out: string[] = [];
+  const all = pack ? pack.manifest.leftOut : pre;
+  const code = all.filter((l) => l.block === "code" && !l.cut);
+  const whole = code.find((l) => l.what === "code excerpts");
+  if (whole?.reason.startsWith("lens:")) out.push(`No code excerpts: ${whole.reason.slice("lens: ".length)}.`);
+  else if (whole?.reason.includes("intake or ignore list"))
+    out.push("No code excerpts: the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.");
+  else if (whole) out.push(`No code excerpts: there is no code to read in ${codeLabel}.`);
+  const closed = code.filter((l) => l.what !== "code excerpts" && l.reason.startsWith("not opened")).length;
+  const capped = code.filter((l) => l.by === "cap");
+  if (closed) out.push(`${plural(closed, "file")} under the code paths ${closed === 1 ? "was" : "were"} not opened (hidden, closed by the intake, or likely to hold secrets).`);
+  if (capped.length) {
+    const m = /code budget of ([\d,]+) tokens/.exec(capped[0]!.reason);
+    out.push(`${plural(capped.length, "file")} under the code paths did not fit in the code budget of ${m ? m[1] : "the"} tokens.`);
+  }
+  const shared = (b: string) => all.filter((l) => l.block === b && l.by === "share").length;
+  const turns = shared("earlier-conversation");
+  if (turns) out.push(`${plural(turns, "earlier turn")} left out to stay within the size limit.`);
+  const excerpts = shared("code");
+  if (excerpts) out.push(`${plural(excerpts, "code excerpt")} left out to stay within the size limit.`);
+  const objects = shared("objects");
+  if (objects) out.push(`${plural(objects, "referenced object")} left out to stay within the size limit.`);
+  return out;
+}
+
 /**
  * The ask task: the question, the objects referred to (each with its neighbourhood), the context when none is,
- * the code excerpts of those objects when the lens shows code, and the earlier turns. When the prompt is over the
- * run size limit (`maxInputTokens`), the oldest turns go first, then the last-ranked excerpts; the preview says what went.
+ * decisions, scan facts and code excerpts of those objects (code when the lens shows it), doc sections that mention
+ * them, and the earlier turns. The pack keeps each block within its share of the size limit (`maxInputTokens` minus
+ * the system text): the oldest turns go first, then the last-ranked excerpts; the preview says what went.
  * `passBudgetTokens`: the settings' budget, which (with the intake's and ASK_CODE_TOKENS) caps the excerpts.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number } = {}): Planned {
+export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number; variant?: Variant } = {}): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
   const context: TaskContext = {
     model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions },
     code: env.view.code,
-    variant: "direct",
+    variant: opts.variant ?? "direct",
     ...(opts.maxInputTokens === undefined ? {} : { maxInputTokens: opts.maxInputTokens }),
   };
   const question = (sel.text ?? "").trim();
@@ -412,12 +699,11 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     } else throw new ModelError(`There is no element or relationship "${id}" in this version of the model.`);
   }
   const d = sel.diagram ? diagramFor(env, sel.diagram) : null;
-  const trimmed: string[] = [];
   let ctxText: string | undefined;
   let kind: BmoAskInfo["context"] = "objects";
   if (!objects.length) {
     if (d) {
-      ctxText = diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions });
+      ctxText = diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace);
       kind = "diagram";
     } else {
       ctxText = overviewText(src.workspace);
@@ -425,62 +711,50 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     }
   }
   const viewing = objects.length && d ? `The person is looking at the diagram ${JSON.stringify(d.title)} (key ${d.key}).` : undefined;
-
-  // Code excerpts: only when the lens shows code, and only through the same gate and redaction as the import digest.
-  let excerpts: ObjectExcerpts | null = null;
-  if (sections.includes("code") && codePaths.length) {
-    const { intake, errors } = readIntake(env.project.root);
-    let ignore: string[] | null;
-    try {
-      ignore = readState(env.project.root).ignore;
-    } catch {
-      ignore = null;
-    }
-    if (errors.length || ignore === null) trimmed.push("No code excerpts: the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.");
-    else if (!env.view.code.hasRoot) trimmed.push(`No code excerpts: there is no code to read in ${env.view.code.label}.`);
-    else {
-      const budgetTokens = Math.min(ASK_CODE_TOKENS, intake.settings.passBudgetTokens, passBudgetTokens ?? Infinity);
-      excerpts = objectExcerpts(env.view.code, intake, codePaths, { budgetTokens, ignore });
-      const closed = excerpts.leftOut.filter((l) => l.reason.startsWith("not opened")).length;
-      const over = excerpts.leftOut.length - closed;
-      if (closed) trimmed.push(`${plural(closed, "file")} under the code paths ${closed === 1 ? "was" : "were"} not opened (hidden, closed by the intake, or likely to hold secrets).`);
-      if (over) trimmed.push(`${plural(over, "file")} under the code paths did not fit in the code budget of ${budgetTokens.toLocaleString("en-US")} tokens.`);
-    }
-  } else if (codePaths.length) trimmed.push(`No code excerpts: the lens "${lens.name}" does not show code.`);
-
+  // Decisions, facts and docs are about the objects referred to; with none, about the diagram's boxes.
+  const about = refs.length ? refs : d ? diagramIds(d) : [];
+  const codeCap = Math.min(ASK_CODE_TOKENS, passBudgetTokens ?? Infinity);
+  const extras = extrasFor(env, {
+    ids: about,
+    fieldsOf: refs,
+    codePaths,
+    terms: termsOf(
+      src,
+      about.filter((id) => refs.includes(id) || idx.elements.has(id)),
+    ),
+    sections,
+    lensName: lens.name,
+    code: true,
+    facts: true,
+    docs: true,
+    codeCap,
+    ...(sel.docs ? { selectedDocs: sel.docs } : {}),
+  });
+  if (!refs.length && d) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(d)];
   const given = sel.history ?? [];
-  let history = [...given];
-  let entries = excerpts?.entries ?? [];
-  const inputsOf = (): AskInput => ({
+  const inputs: AskInput = {
     question,
     lens: { name: lens.name, sections },
     objects: texts,
     ...(ctxText !== undefined ? { context: ctxText } : {}),
     ...(viewing ? { viewing } : {}),
-    history,
-    ...(excerpts && entries.length ? { code: { text: objectExcerptText(entries, excerpts.leftOut), attachments: entries.map((e) => e.sent) } } : {}),
-  });
-  const max = context.maxInputTokens;
-  const tokens = () => buildSafeTokens(task, inputsOf(), context);
-  if (max !== undefined && tokens() > max) {
-    while (history.length && tokens() > max) history = history.slice(1);
-    const droppedTurns = given.length - history.length;
-    if (droppedTurns) trimmed.push(`${plural(droppedTurns, "earlier turn")} left out to stay within the size limit.`);
-    const had = entries.length;
-    while (entries.length && tokens() > max) entries = entries.slice(0, -1);
-    if (had > entries.length) trimmed.push(`${plural(had - entries.length, "code excerpt")} left out to stay within the size limit.`);
-  }
-  const ask: BmoAskInfo = { objects, context: kind, history: { sent: history.length, given: given.length }, trimmed };
-  return { task, inputs: inputsOf(), context, effect: EFFECT.ask, ask };
-}
-
-/** The estimated tokens of a task's prompt (0 when it cannot be built: the preview then says why). */
-function buildSafeTokens(task: Task<unknown>, inputs: unknown, ctx: TaskContext): number {
-  try {
-    return task.build(inputs, ctx).estTokens;
-  } catch {
-    return 0;
-  }
+    history: [...given],
+    extras,
+  };
+  const pack = packOf(task, inputs, context);
+  const droppedTurns = pack ? pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").length : 0;
+  const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
+  return {
+    task,
+    template: templateFor("ask", sel),
+    inputs,
+    context,
+    effect: EFFECT.ask,
+    ask,
+    ...(pack ? { pack } : {}),
+    scope: { diagram: d ? { key: d.key, title: d.title } : null, lens: { id: lens.id, name: lens.name } },
+    ...(sel.conversation ? { conversation: sel.conversation } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ preview and run
@@ -513,6 +787,9 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     task: p.task,
     output: p.output,
     promptVersion: p.promptVersion,
+    template: p.template,
+    pack: p.pack.info,
+    scope: plan.scope,
     hash: confirmHashOf(p.hash, dest),
     estTokens: p.estTokens,
     maxInputTokens: plan.context.maxInputTokens ?? null,
@@ -606,12 +883,20 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   const p = preview(plan.task, plan.inputs, plan.context);
   if (!confirmHash || confirmHash !== confirmHashOf(p.hash, deps.dest)) throw new StalePreview();
   const when = new Date().toISOString();
-  const log = (outcome: Parameters<typeof logRun>[1]["outcome"], extra: { error?: string; usage?: { inputTokens?: number; outputTokens?: number } } = {}) => {
+  const log = (
+    outcome: Parameters<typeof logRun>[1]["outcome"],
+    extra: { error?: string; usage?: { inputTokens?: number; outputTokens?: number }; citations?: Parameters<typeof logRun>[1]["citations"] } = {},
+  ) => {
     try {
       logRun(
         deps.dpDir,
         {
           task: plan.task.id,
+          template: p.template,
+          promptVersion: plan.task.promptVersion,
+          sampling: samplingFor(deps.dest.provider ?? deps.backend.id, deps.dest.model),
+          ...(plan.conversation ? { conversation: plan.conversation } : {}),
+          pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
           promptHash: p.hash,
           provider: deps.dest.provider ?? deps.backend.id,
           model: deps.dest.model,
@@ -648,7 +933,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   }
   try {
     let result: BmoRunResult;
-    if (res.output === "text") result = { output: "text", text: res.text, ...info };
+    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...info };
     else if (res.output === "import-file") result = { output: "import-file", ...makeImportDraft(deps, plan, res.file, info.model), ...info };
     else {
       const id = plan.draftId!;
@@ -659,7 +944,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       });
       result = { output: "decision", decision: made, ...info };
     }
-    log("ok", usage ? { usage } : {});
+    log("ok", { ...(usage ? { usage } : {}), ...(res.output === "text" ? { citations: res.answer.counts } : {}) });
     return result;
   } catch (e) {
     log("invalid", { ...(usage ? { usage } : {}), error: e instanceof Error ? e.message : "The answer could not be carried out." });

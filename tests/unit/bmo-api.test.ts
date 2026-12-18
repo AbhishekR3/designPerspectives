@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BmoError, type Backend } from "../../src/assistant/backend.js";
-import { fakeBackend, type FakeAnswer } from "../../src/assistant/fakeBackend.js";
+import { citedAnswer, fakeBackend, type FakeAnswer } from "../../src/assistant/fakeBackend.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
 import { NEEDS_LLM, RUN_HEADROOM_TOKENS, runTokenLimit } from "../../src/assistant/settings.js";
 import type { Fetch } from "../../src/core/util.js";
@@ -40,7 +40,9 @@ const decisionAnswer = () =>
 const labelsAnswer = (id: string, source: string, target: string) =>
   json({ schemaVersion: 1, level: "all", objects: [], relationships: [{ id, source, target, description: "Looks up customer accounts in", evidence: user("staff do this") }] });
 
-const TEXT = "**Summary**: one\n\n- two";
+const TEXT = citedAnswer([{ text: "**Summary**: one" }, { text: "two" }]);
+/** TEXT's shown statements as Markdown (what a text run returns as `text`). */
+const SHOWN = "- **Summary**: one\n- two";
 
 /** Every file under `dir` (not the run log) with a hash of its content. */
 function tree(dir: string): Record<string, string> {
@@ -236,7 +238,7 @@ describe("every task, preview then run", () => {
       expect(pv.files).toEqual([]);
       expect(pv.system.length).toBeGreaterThan(100);
       const r = await ok(c.post("/api/bmo/run", { ...b, hash: pv.hash }));
-      expect(r).toMatchObject({ output: "text", text: TEXT, model: null });
+      expect(r).toMatchObject({ output: "text", text: SHOWN, model: null });
       expect(r.usage.inputTokens).toBeGreaterThan(0);
       const sent = backend.calls.at(-1)!;
       expect(sent.system).toBe(pv.system);
@@ -283,7 +285,7 @@ describe("every task, preview then run", () => {
     await ok(c.patch(`/api/relationships/${edge.relationshipIds[0]}`, { description: "Uses" }));
     const { pv, run } = await previewRun(c, BODY.challenge!);
     expect(pv.status).toBe(200);
-    expect(run.json()).toMatchObject({ output: "text", text: TEXT });
+    expect(run.json()).toMatchObject({ output: "text", text: SHOWN });
     const user = backend.calls[0]!.user;
     expect(user).toContain('name="lint"');
     expect(user).toContain('has only the label "Uses"');
@@ -297,7 +299,7 @@ describe("every task, preview then run", () => {
     const mainTree = tree(dir);
     const sum = await previewRun(on, BODY["draft-summary"]!);
     expect(sum.run.status, sum.run.text).toBe(200);
-    expect(sum.run.json()).toMatchObject({ output: "text", text: TEXT });
+    expect(sum.run.json()).toMatchObject({ output: "text", text: SHOWN });
     expect(backend.calls[0]!.user).toContain("Draft: Add a ledger");
     expect(backend.calls[0]!.user).toMatch(/added container .*ledger/i);
     expect(backend.calls[0]!.user).toContain("## Architecture changes");
@@ -668,7 +670,7 @@ describe("the direct backend through the server", () => {
     const run = await c.post("/api/bmo/run", { ...BODY.explain, hash: pv.json().hash });
     seen.push(run.text);
     expect(run.status, run.text).toBe(200);
-    expect(run.json()).toMatchObject({ output: "text", text: TEXT, model: "claude-opus-5-5", usage: { inputTokens: 1200, outputTokens: 80 } });
+    expect(run.json()).toMatchObject({ output: "text", text: SHOWN, model: "claude-opus-5-5", usage: { inputTokens: 1200, outputTokens: 80 } });
     expect(run.json().estCost.total).toBeCloseTo((1200 * 5 + 80 * 25) / 1_000_000, 8);
     expect(st.calls).toHaveLength(1);
     const call = st.calls[0]!;
