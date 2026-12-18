@@ -132,10 +132,15 @@ function blobsAt(repo: Repo, sha: string, all: string[]): (Buffer | null)[] {
   // One line per name on cat-file's input: a name with a line break or another control character (git allows them in a
   // tree) would ask for a second object (the index, a stash, another branch) and shift every answer after it. Such a
   // name is not asked for at all: its answer is null, as for a file that is not there.
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what a name on cat-file's input must not contain
   const asked = all.map((n, i) => ({ n, i })).filter(({ n }) => !/[\x00-\x1f\x7f]/.test(n));
   const res: (Buffer | null)[] = all.map(() => null);
   if (!asked.length) return all.length ? res : [];
-  const got = batchBlobs(repo, sha, asked.map((a) => a.n));
+  const got = batchBlobs(
+    repo,
+    sha,
+    asked.map((a) => a.n),
+  );
   if (!got.length) return [];
   asked.forEach((a, k) => (res[a.i] = got[k] ?? null));
   return res;
