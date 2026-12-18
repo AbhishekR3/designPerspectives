@@ -248,6 +248,17 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 4. Press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. (To see the whole folder go instead, skip steps 2 and 3 in a second new hub folder: on the demo card, choose **Remove…**, then **also delete the files** in the same dialog. The demo folder dp made is then deleted completely.)
 5. Press **New project**, then **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
 
+### 19. Export a read-only snapshot
+
+Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it.
+
+1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
+2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (the cost lines, the owners, the links, the run addresses, the sensitive-data markers), what was left out and the content hash. Nothing is written.
+3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: every diagram reads, the banner says it is a read-only snapshot, and no control writes.
+4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` after committing `bank-export` to git to export the commit, with the commit's date.
+
+The export is one project in one version, never a draft. Its folder holds no `.dp/` data, no credentials and no sign-in data. See [PRO-18](../docs/decisions.md) for the rules.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
