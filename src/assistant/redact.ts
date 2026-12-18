@@ -33,7 +33,7 @@ import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { isHidden } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import { compileGlob, globMatches } from "../import/scan.js";
-import { ENTROPY_MIN, MASK, TOKEN_SHAPES, entropy, isSecretName, secretLike } from "../shared/secretFields.js";
+import { ENTROPY_MIN, MASK, TOKEN_SHAPES, entropy, isColumnType, isSecretName, secretLike } from "../shared/secretFields.js";
 
 // ------------------------------------------------------------------ which files
 
@@ -242,7 +242,10 @@ const INLINE_ASSIGN =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s*[:=]\s*)((?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|[^\s,;&)}\]"'`]+)/g;
 
 const unquote = (v: string): string => v.replace(/^(["'`])([\s\S]*)\1$/, "$2");
-const isSafe = (v: string): boolean => SAFE_VALUE.test(unquote(v.trim().replace(/[,;]$/, "").trim())) || ENV_REF.test(v.trim());
+const isSafe = (v: string): boolean => {
+  const bare = unquote(v.trim().replace(/[,;]$/, "").trim());
+  return SAFE_VALUE.test(bare) || isColumnType(bare) || ENV_REF.test(v.trim());
+};
 const quotedMask = (v: string): string => {
   const q = v.trim()[0];
   return q === '"' || q === "'" || q === "`" ? `${q}${MASK}${q}` : MASK;

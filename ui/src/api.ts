@@ -1,4 +1,5 @@
 import { notify } from "./common/notify";
+import { isExport, snapshotAnswer } from "./exportMode";
 import type {
   CatalogEntry,
   CredentialBackupAnswer,
@@ -127,7 +128,20 @@ export function onForbidden(fn: (() => void) | null): void {
   handlers.forbidden = fn;
 }
 
+/** A static export answers reads from its snapshot and refuses everything else, without a request. */
+async function exportRequest<T>(method: string, path: string, opts: { main?: boolean; hubLevel?: boolean }): Promise<T> {
+  if (method !== "GET") throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
+  if (path.startsWith("/code/")) throw new ApiError("Code files are not part of this snapshot.", 404);
+  if (!opts.hubLevel && !opts.main && (context.model !== "main" || context.compare)) throw new ApiError("Not in this snapshot", 404);
+  try {
+    return structuredClone(await snapshotAnswer(path)) as T;
+  } catch {
+    throw new ApiError("Not in this snapshot", 404);
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+  if (isExport()) return exportRequest<T>(method, path, opts);
   // `main`: a call about a project's main model (testing, the catalog page), whatever version is shown.
   // `hubLevel`: a call about the server, not a model: it carries no version headers, whatever version is shown.
   const headers: Record<string, string> = {};

@@ -531,6 +531,15 @@ button.link.tree-link .tree-mark {
 .canvas-wrap[data-cw="xs"] .topbar-right {
   max-width: 60%;
 }
+/* The bar of a static export: always shown, never dismissed. */
+.snapshot-banner {
+  padding: 5px var(--space-4);
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
 /* The strip for a draft or a compared version, and the banner for an engineer on main: one row when it fits;
    when it does not, the buttons drop to a second row (they never scroll out of view). */
 .draft-strip,

@@ -32,7 +32,12 @@ export function ConnectorPanel(p: Common) {
         <TagInput label="Technology / protocol" value={rel.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} />
       </Fields>
       <h4>Data through this connector</h4>
-      <PipelineData rel={rel} state={state} onSelectStage={(sid) => p.onSelect({ type: "node", id: `stage:${rel.id}:${sid}` })} onBacktrack={(stage) => p.onBacktrack({ connector: rel.id, stage })} />
+      <PipelineData
+        rel={rel}
+        state={state}
+        onSelectStage={(sid) => p.onSelect({ type: "node", id: `stage:${rel.id}:${sid}` })}
+        onBacktrack={p.onBacktrack ? (stage) => p.onBacktrack!({ connector: rel.id, stage }) : undefined}
+      />
       {!state.readOnly && (
         <Section title="Sample entering the connector" count={rel.example ? 1 : 0} testId="sec-rel-example">
           <ExampleFields example={rel.example} format={rel.format} onSave={save} testId="rel-example" />

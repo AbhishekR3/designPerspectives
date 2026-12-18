@@ -68,6 +68,9 @@ import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { HandoffOffer } from "./shared/types.js";
+import { EXPORT_EXIT, exportHtml, writeExport } from "./export/exportHtml.js";
+import { formatReport } from "./export/exportReport.js";
+import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
 import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
 
 /** Give a new demo folder its made-up git history (skipped inside an existing repository, or without git). */
@@ -713,8 +716,80 @@ export function program(): Command {
   bmoCommands(p);
   usersCommands(p);
   rolesCommands(p);
+  exportCommands(p);
 
   return p;
+}
+
+/** A repeatable option that also takes a comma-separated list: `--with a,b --with c`. */
+const collectList = (value: string, prev: string[] | undefined): string[] => [
+  ...(prev ?? []),
+  ...value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+];
+const collectOne = (value: string, prev: string[] | undefined): string[] => [...(prev ?? []), value];
+
+/** `dp export html`: a read-only snapshot of one project that opens in a browser with no server (PRO-18). */
+function exportCommands(p: Command): void {
+  const exp = p.command("export").description("Export a project for people who cannot run dp.");
+  exp
+    .command("html")
+    .description(
+      `Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without --yes it only prints what the export would hold and writes nothing. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a secret-looking value, a hiding rule, the out folder, an option), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
+    )
+    .argument("[path]", "Project folder containing architecture/ (in a hub: one project's folder).", ".")
+    .requiredOption("--out <folder>", "Folder to write: new, empty, or an earlier export (replaced whole). Not the project or code folder, a parent of either, or inside architecture/ or .dp/.")
+    .option("--model <version>", "main (the model on disk) or ref:<git ref> (a commit, e.g. ref:HEAD). A draft is never exported.", "main")
+    .option("--as <role>", "The role the export is made for (its ID); named in the page and the report.")
+    .option("--with <list>", `Add what is left out by default (comma-separated or repeated): ${EXPORT_WITH.join(", ")}.`, collectList)
+    .option("--without <list>", `Leave out what is in by default (comma-separated or repeated): ${EXPORT_WITHOUT.join(", ")}.`, collectList)
+    .option("--date <day>", "The date the page shows, YYYY-MM-DD (default: the commit's date for ref:, none for main).")
+    .option("--allow-secret-looking <field>", "Export this field although it looks like it holds a secret (the name the report gives; repeatable).", collectOne)
+    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
+    .option("--yes", "Write the folder (without it, only the report is printed).")
+    .action(async (dir: string, o: { out: string; model: string; as?: string; with: string[]; without: string[]; date?: string; allowSecretLooking: string[]; codeRoot?: string; yes?: boolean }) => {
+      let result;
+      try {
+        result = await exportHtml({
+          root: dir,
+          out: o.out,
+          codeRoot: o.codeRoot ?? null,
+          version: o.model,
+          as: o.as ?? null,
+          with: o.with,
+          without: o.without,
+          date: o.date ?? null,
+          allowSecretLooking: o.allowSecretLooking,
+        });
+      } catch (e) {
+        if (e instanceof NotFound || e instanceof GitError) {
+          console.error(e.message);
+          process.exit(EXPORT_EXIT.noModel);
+        }
+        console.error((e as Error).message);
+        process.exit(EXPORT_EXIT.refused);
+      }
+      const { report, files, outDir } = result;
+      process.stdout.write(formatReport(report));
+      console.log();
+      if (report.secrets.refused.length) {
+        console.log(`Refused: ${report.secrets.refused.length} secret-looking value${report.secrets.refused.length === 1 ? "" : "s"} (listed above). Nothing was written.`);
+        process.exit(EXPORT_EXIT.refused);
+      }
+      if (!o.yes) {
+        console.log(`Nothing was written. Run again with --yes to write ${outDir}.`);
+        return;
+      }
+      try {
+        writeExport(outDir, files);
+      } catch (e) {
+        console.error(`Could not write the export: ${(e as Error).message}`);
+        process.exit(EXPORT_EXIT.refused);
+      }
+      console.log(`Wrote ${files.size} files to ${outDir} (hash ${report.hash.slice(0, 12)}).`);
+    });
 }
 
 /** The credentials store of a folder with the key source of this account. `seal`: first seal values an older dp left plain (a key problem is printed and the command goes on). */

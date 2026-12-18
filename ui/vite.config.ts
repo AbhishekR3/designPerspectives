@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 // The build goes into ../static, which ships in the npm package, so users never build the UI.
 export default defineConfig({
   plugins: [react()],
+  define: { __DP_EXPORT_BUILD__: "false" },
   build: {
     outDir: "../static",
     emptyOutDir: true,

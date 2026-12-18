@@ -53,6 +53,9 @@
  *   dp.flow          "true" on the dynamic views that are flows   views (flows.ts FLOW_PROPERTY)
  *   dp.stepData      JSON {"<order>": {"example","format"}}       views; a flow's step samples (flows.ts STEP_DATA_PROPERTY)
  *
+ * `withoutProperties` removes chosen keys (and, with `urls`, the Structurizr `url` of elements and relationships) from every element, relationship and view: the `--without` choices of a
+ * static export (src/export/options.ts maps each name to its keys), run on the export's own copy of the model.
+ *
  * DP_PROPERTY_KEYS below lists the same keys: keep the two in step (tests/unit/surface.test.ts checks that
  * every "dp." string in src/ is in the list).
  */
@@ -1568,5 +1571,33 @@ export function removeTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, group:
   for (const lens of sidecar.lenses) {
     if (lens.defaultOverlay === group) lens.defaultOverlay = null;
     lens.hiddenTagGroups = lens.hiddenTagGroups.filter((g) => g !== group);
+  }
+}
+
+/**
+ * Remove property keys from every element, relationship and view (the `--without` choices of a static export,
+ * PRO-18: run on the export's own copy of the model, never on a project's model). A properties map left empty is
+ * dropped, as `setProp` does. View lists dp does not model (deployment, filtered, image views) are cleaned too.
+ */
+export function withoutProperties(ws: Workspace, keys: readonly string[], opts: { urls?: boolean } = {}): void {
+  if (!keys.length && !opts.urls) return;
+  const clean = (o: { properties?: Record<string, string> | null }) => {
+    if (!o.properties || !keys.some((k) => k in o.properties!)) return;
+    const props = { ...o.properties };
+    for (const k of keys) delete props[k];
+    o.properties = Object.keys(props).length ? props : null;
+  };
+  const idx = buildIndex(ws);
+  for (const el of idx.elements.values()) {
+    clean(el);
+    if (opts.urls) el.url = null;
+  }
+  for (const r of idx.relationships.values()) {
+    clean(r);
+    if (opts.urls) r.url = null;
+  }
+  for (const [name, list] of Object.entries(ws.views)) {
+    if (!name.endsWith("Views") || !Array.isArray(list)) continue;
+    for (const v of list) if (isObj(v) && (v.properties === undefined || v.properties === null || isObj(v.properties))) clean(v as { properties?: Record<string, string> | null });
   }
 }

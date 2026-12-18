@@ -5,7 +5,7 @@ There are two kinds of tests. Both check the same product, but they run in diffe
 | Folder | Runner | What it runs | Speed | Needs |
 |---|---|---|---|---|
 | `unit/` | Vitest (`npm test`) | The code in Node, with no browser: model rules, diagrams, drafts and merges, the HTTP API (called in-process with `createApp(...).request()`, no network), and the `dp` command line | About 15 seconds | Node; `git` for the tests that compare versions (they skip themselves without it) |
-| `browser/` | Playwright (`npm run test:browser`) | The real app: each test starts a server on a free port, opens Chromium and clicks through the UI like a person would | Several minutes | The built UI in `static/` (`cd ui && npm run build`) and Chromium (`npx playwright install chromium`); the tests skip themselves without the built UI |
+| `browser/` | Playwright (`npm run test:browser`) | The real app: each test starts a server on a free port, opens Chromium and clicks through the UI like a person would | Several minutes | The built UI in `static/` (`cd ui && npm run build`) and Chromium (`npx playwright install chromium`; `npx playwright install chromium webkit firefox` also runs the export spec in all three, CI sets `DP_E2E_ALL_BROWSERS=1`); the tests skip themselves without the built UI |
 
 Shared helpers: `unit/helpers.ts` (a copy of the demo project, an API client), `unit/importFixture.ts` (a small codebase for the code import tests), and `browser/fixtures.ts` (the `server` and `page` fixtures, `openDiagram`, `waitUntil`).
 

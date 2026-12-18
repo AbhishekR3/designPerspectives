@@ -209,7 +209,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: One run of the static export writes a site for a hub: an index page that lists the projects the person chose, and one read-only snapshot per project, each made the way PRO-18 makes a project export.
 - Feature Value to this tool: A team with several projects shares them as one site instead of one export per project.
-- Current Implementation: None. The project export (PRO-18) is planned as Wave 21 and holds one project. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
+- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, Wave 21a): one project, one version, a folder with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
 - Proposal: [interpretation] After Wave 21 (one project per export; a project with hiding rules needs `--as ROLE`), run the project export once per project the person names; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
 - Technical Notes:
   - Size: M.

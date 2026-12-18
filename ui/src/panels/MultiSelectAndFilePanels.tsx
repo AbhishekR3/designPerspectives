@@ -1,3 +1,4 @@
+import { isExport } from "../exportMode";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
@@ -335,11 +336,11 @@ export function CodeDiagramPanel(p: Common) {
           one is guessed from imports, a dotted one ends at this element's own box because no file is known. Click a line and choose "Leaves from file" or "Arrives at file" to set it.
         </p>
       )}
-      {!diagram.code.hasRoot && <p className="error">No code folder is set. Start with --code-root.</p>}
+      {!diagram.code.hasRoot && (isExport() ? <p className="muted">Code files are not part of this snapshot.</p> : <p className="error">No code folder is set. Start with --code-root.</p>)}
       <Fields>
         <CodePaths paths={diagram.code.paths} onSave={save} />
       </Fields>
-      {diagram.code.missing.length > 0 && <p className="warning">Not found in the code folder: {diagram.code.missing.join(", ")}</p>}
+      {diagram.code.missing.length > 0 && !isExport() && <p className="warning">Not found in the code folder: {diagram.code.missing.join(", ")}</p>}
       {diagram.code.truncated && <p className="muted small">Only the first files are shown.</p>}
       {state.model.ref.startsWith("draft:") && !state.readOnly && diagram.code.hasRoot && <NewPlannedFile ownerId={ownerId} paths={diagram.code.paths} mutate={mutate} onOpenFile={p.onOpenFile} />}
     </div>

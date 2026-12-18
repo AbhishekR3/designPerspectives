@@ -48,7 +48,7 @@ const steps: Step[] = [
   { name: "Test list (tests/TESTS.csv) is up to date", run: must("npm", ["run", "test:list", "--", "--check"]) },
   {
     name: "Build UI, and the built UI is committed",
-    run: () => must("npm", ["--prefix", "ui", "run", "build"])() ?? clean("static/", "Commit the rebuilt static/."),
+    run: () => must("npm", ["--prefix", "ui", "run", "build"])() ?? clean("static/", "Commit the rebuilt static/.") ?? clean("static-export/", "Commit the rebuilt static-export/."),
   },
   { name: "Browser tests", skipInQuick: true, run: must("npm", ["run", "test:browser"]) },
   {

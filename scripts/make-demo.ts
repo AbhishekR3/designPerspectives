@@ -112,9 +112,9 @@ export function build(): [Workspace, Sidecar] {
       { relationshipId: spaSignin, description: "Submits credentials to", format: "JSON over HTTPS", example: 'POST /api/sign-in\n{"username": "alice", "password": "<entered by user>"}' },
       { relationshipId: signinSec, description: "Validates credentials using" },
       { relationshipId: secDb, description: "select * from users where username = ?", format: "SQL", example: "select user_id, password_hash from users where username = 'alice'" },
-      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, PASSWORD_HASH=5e884898da…" },
+      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, PASSWORD_HASH=<hash>" },
       { relationshipId: signinSec, description: "Returns true if the hashed password matches", response: true },
-      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "token": "9f2c41d07a3b5e68"}' },
+      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "token": "<session token>"}' },
     ],
   });
 
@@ -287,7 +287,7 @@ export function build(): [Workspace, Sidecar] {
           ["Host", "ibdb.internal.bigbank.example"],
           ["Port", "1521"],
           ["Service name", "IBPROD"],
-          ["Credentials", "Vault path secret/ib/db (never store passwords here)"],
+          ["Vault path", "secret/ib/db (the login is kept there, never here)"],
         ],
       },
       {
@@ -443,7 +443,7 @@ export function build(): [Workspace, Sidecar] {
   ops.updateRelationship(ws, spaPay, {
     endpoints: ["POST /api/payments", "GET /api/payments/:id"],
     format: "JSON request body",
-    example: JSON.stringify({ fromAccount: "acc-1029", toIban: "DE89370400440532013000", amount: "125.00", currency: "EUR", reference: "Invoice 2026-118" }),
+    example: JSON.stringify({ fromAccount: "acc-1029", toIban: "<payee IBAN>", amount: "125.00", currency: "EUR", reference: "Invoice 2026-118" }),
   });
   R(mobile, payCtl, "Makes API calls to", "JSON/HTTPS");
   const pushMobile = R(pushSvc, mobile, "Delivers notifications to", "HTTPS");
@@ -684,7 +684,7 @@ export function build(): [Workspace, Sidecar] {
           ["Platform", "Kubernetes, namespace payments"],
           ["Replicas", "4 (scales to 12)"],
           ["Release", "Blue/green, any working day before 15:00"],
-          ["Secrets", "Vault path secret/payments (never store values here)"],
+          ["Vault path", "secret/payments (keys are kept there, never here)"],
         ],
       },
     ],
@@ -960,9 +960,9 @@ export function build(): [Workspace, Sidecar] {
         description: "Submits the payment to",
         format: "JSON over HTTPS",
         example:
-          'POST /api/payments\nAuthorization: Bearer 9f2c41d07a3b5e68\n{"accountId": "11-22-33-44556677", "payeeSortCode": "608371", "payeeAccount": "12345678", "amountPence": 4500, "reference": "Rent March", "idempotencyKey": "pay_7c1e"}',
+          'POST /api/payments (with the session token)\n{"accountId": "11-22-33-44556677", "payeeSortCode": "608371", "payeeAccount": "12345678", "amountPence": 4500, "reference": "Rent March", "idempotencyKey": "pay_7c1e"}',
       },
-      { relationshipId: paySession, description: "Checks the session token in", format: "Redis command", example: "GET session:9f2c41d07a3b5e68" },
+      { relationshipId: paySession, description: "Checks the session token in", format: "Redis command", example: "GET session:<id>" },
       { relationshipId: paySession, description: "Returns the signed-in customer to", response: true, example: '"alice"' },
       { relationshipId: payOrch, description: "Starts the payment with" },
       { relationshipId: orchVal, description: "Checks limits and payee details with" },
@@ -1011,7 +1011,7 @@ export function build(): [Workspace, Sidecar] {
   const key5 = flows.createFlow(ws, "View account balances", "What happens when a customer opens the accounts page.");
   flows.updateFlow(ws, key5, {
     steps: [
-      { relationshipId: spaAccounts, description: "Asks for the account summary from", format: "JSON over HTTPS", example: "GET /api/accounts\nAuthorization: Bearer 9f2c41d07a3b5e68" },
+      { relationshipId: spaAccounts, description: "Asks for the account summary from", format: "JSON over HTTPS", example: "GET /api/accounts\nAuthorization: <token>" },
       { relationshipId: accFacade, description: "Gets balances through" },
       { relationshipId: facadeMain, description: "Requests balances from", format: "XML over HTTPS", example: '<BalanceEnquiry customer="1001"/>' },
       { relationshipId: facadeMain, description: "Returns balances to", response: true, format: "XML", example: '<Balances><Account id="11-22-33-44556677" available="182040"/></Balances>' },

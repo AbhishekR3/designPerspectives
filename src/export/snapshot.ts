@@ -1,0 +1,281 @@
+/**
+ * The data of a static export (PRO-18, Wave 21a): the answers the read-only UI asks for, taken from the real app.
+ *
+ * `buildSnapshot` builds the app on the temporary project materialise.ts made (`readOnly`, `noCode`) and asks it,
+ * in process with `app.request()`, for every read the exported page needs: no second read path exists, so whatever
+ * a route answers (and, from Wave 19, hides) is what the export holds. The answers are then cleaned by the tables
+ * below and checked for local paths, and written as JavaScript files that set a global (a page opened from disk
+ * cannot fetch):
+ *
+ *   data/index.js         window.__DP_EXPORT__ = {"format":1,"meta":…,"answers":{"/me","/hub","/state","/catalog",
+ *                         "/comments","/checklist","/decisions"},"lazy":{"/diagrams/<key>":"data/d-<hex>.js",…}};
+ *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, where
+ *                         <hex16> is the first 16 hex digits of the SHA-256 of the path
+ *
+ * Keys are the paths after `/api` as `ui/src/api.ts` sends them (the diagram key URI-encoded). The diagrams are those
+ * `state.diagrams` and `state.flows` list, and every diagram one of them links to (drill-downs, breadcrumbs, connector
+ * and code details) that the app can draw.
+ *
+ * Same input, same bytes: no clock, no process counter, no absolute path. JSON keeps the key order the server gives
+ * (deterministic; some objects are ordered maps, so keys are not sorted), with every "<" and U+2028/U+2029 escaped
+ * so the same text can sit inside a <script> element.
+ */
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildApp } from "../server/app.js";
+import type { KeySource } from "../core/credentials.js";
+import type { AppState, CatalogEntry, ChecklistResponse, CommentList, Decision, Diagram, ExportData, ExportMeta, HubInfo, MeResponse, Permissions } from "../shared/types.js";
+
+export type { ExportMeta } from "../shared/types.js";
+
+/** The paths of the small answers, in the order `data/index.js` lists them. */
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions"] as const;
+
+export const INDEX_FILE = "data/index.js";
+
+/** A field of an answer: sent as the server gave it, or replaced by what an export shows. */
+type Clean<T> = { [K in keyof T]-?: "keep" | ((value: T, meta: ExportMeta) => T[K]) };
+
+/** Nothing can be changed in an export. A field added to `Permissions` fails the typecheck here until it is set. */
+const NO_PERMISSIONS: Permissions = {
+  editThis: false,
+  createDraft: false,
+  applyDraft: false,
+  discardDraft: false,
+  writeCode: false,
+  comment: false,
+  import: false,
+  test: false,
+  checklist: false,
+};
+
+/**
+ * `/state`. A field added to `AppState` fails the typecheck here until it is classified. Replaced: the folders (absolute
+ * paths), the clock (`today`), the process's revision counter (`version`), git and drafts (server-side), who is signed
+ * in and what they may do (nobody; nothing). Kept: the model as computed, and `loadErrors`, which come from the model
+ * files alone (validate.ts, no paths) and are what a person reading the model should see.
+ */
+const STATE: Clean<AppState> = {
+  workspace: "keep",
+  root: () => "",
+  codeRoot: () => "",
+  elements: "keep",
+  relationships: "keep",
+  diagrams: "keep",
+  tagGroups: "keep",
+  characteristics: "keep",
+  costSettings: "keep",
+  lenses: "keep",
+  defaultLens: "keep",
+  flows: "keep",
+  decisions: "keep",
+  // No date: nothing is flagged as due (the owner's rule for `main` without --date).
+  today: (_, m) => m.date ?? "0000-01-01",
+  loadErrors: "keep",
+  enums: "keep",
+  technologies: "keep",
+  styles: "keep",
+  sections: "keep",
+  canUndo: () => false,
+  canRedo: () => false,
+  readOnly: () => true,
+  readOnlyServer: () => true,
+  me: () => null,
+  loginRequired: () => false,
+  can: () => ({ ...NO_PERMISSIONS }),
+  permissions: () => ["open"],
+  model: () => ({ ref: "main", title: "Main model" }),
+  version: () => "export",
+  drafts: () => [],
+  compare: () => null,
+  git: () => null,
+};
+
+/** `/hub`: a hub of one, nobody signed in, nothing to manage; the project's folder is not shown. */
+const HUB: Clean<HubInfo> = {
+  mode: () => "single",
+  name: "keep",
+  projects: (h) => h.projects.map((p) => ({ id: p.id, name: p.name, description: p.description, path: "", error: p.error, catalog: false, role: null })),
+  catalog: () => null,
+  canAdmin: () => false,
+  canManagePeople: () => false,
+  credentials: () => null,
+  loginRequired: () => false,
+  me: () => null,
+  readOnly: () => true,
+};
+
+const ME: Clean<MeResponse> = {
+  loginRequired: () => false,
+  user: () => null,
+};
+
+/** Apply a table; a field the server sent that the table does not name is an error (the type and the answer differ). */
+function clean<T extends object>(table: Clean<T>, value: T, meta: ExportMeta, what: string): T {
+  const extra = Object.keys(value).filter((k) => !(k in table));
+  if (extra.length)
+    throw new Error(`The export does not know the field${extra.length === 1 ? "" : "s"} ${extra.join(", ")} of ${what}: classify ${extra.length === 1 ? "it" : "them"} in src/export/snapshot.ts.`);
+  const out = {} as Record<string, unknown>;
+  for (const [k, rule] of Object.entries(table) as [keyof T & string, Clean<T>[keyof T]][]) {
+    out[k] = rule === "keep" ? value[k] : (rule as (v: T, m: ExportMeta) => unknown)(value, meta);
+  }
+  return out as T;
+}
+
+/** JSON that can sit inside a <script> element and in a .js file: "<" and the two JavaScript line separators escaped. */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/** The data file of one lazily loaded answer. */
+export const lazyFile = (apiPath: string): string => `data/d-${crypto.createHash("sha256").update(apiPath).digest("hex").slice(0, 16)}.js`;
+
+/** The diagrams a diagram links to: drill-downs, breadcrumbs, line details and drill targets, its connector's code. */
+function linkedKeys(d: Diagram): string[] {
+  const out: string[] = [];
+  for (const c of d.breadcrumb ?? []) out.push(c.key);
+  for (const n of d.nodes ?? []) if (n.drillKey) out.push(n.drillKey);
+  for (const e of d.edges ?? []) {
+    if (e.detailKey) out.push(e.detailKey);
+    for (const t of e.drillTargets ?? []) out.push(t.key);
+  }
+  if (d.connector?.codeKey) out.push(d.connector.codeKey);
+  return out;
+}
+
+/** A key source that has no key and never makes one: the snapshot reads no credentials. */
+const NO_KEYS: KeySource = {
+  kind: "environment",
+  path: null,
+  current: () => null,
+  forSealing: () => {
+    throw new Error("The static export uses no credentials.");
+  },
+  install: () => false,
+};
+
+export interface SnapshotOptions {
+  /** More folders whose paths must not appear in any file (the project folder, the code folder). The temporary folder
+   *  and the home folder are always checked. */
+  forbid?: readonly { label: string; path: string }[];
+}
+
+/**
+ * The files of the export's data (relative path → text), from the temporary project in `dir` (materialise.ts).
+ * Throws when a read fails, when an answer has a field the cleaning tables do not know, or when a file would carry
+ * a local path.
+ */
+export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions = {}): Promise<Map<string, string>> {
+  const { app } = buildApp(dir, { readOnly: true, noCode: true, keys: NO_KEYS, testingOff: "A static export has no testing mode." });
+  const get = async (apiPath: string): Promise<{ status: number; body: unknown }> => {
+    const res = await app.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* not JSON: kept as text for the message */
+    }
+    return { status: res.status, body };
+  };
+  const need = async <T>(apiPath: string): Promise<T> => {
+    const { status, body } = await get(apiPath);
+    if (status !== 200) {
+      const detail = body && typeof body === "object" && "detail" in body ? String((body as { detail: unknown }).detail) : "";
+      throw new Error(`The export could not read ${apiPath}: ${status}${detail ? ` ${detail}` : ""}`);
+    }
+    return body as T;
+  };
+
+  const answers: Record<string, unknown> = {};
+  answers["/me"] = clean(ME, await need<MeResponse>("/me"), meta, "/api/me");
+  answers["/hub"] = clean(HUB, await need<HubInfo>("/hub"), meta, "/api/hub");
+  const state = clean(STATE, await need<AppState>("/state"), meta, "/api/state");
+  answers["/state"] = state;
+  answers["/catalog"] = await need<CatalogEntry[]>("/catalog");
+  answers["/comments"] = await need<CommentList>("/comments");
+  answers["/checklist"] = await need<ChecklistResponse>("/checklist");
+  answers["/decisions"] = await need<Decision[]>("/decisions");
+
+  // Every listed diagram and flow (an error when one cannot be drawn), then what they link to (left out when the app
+  // has no such diagram, as the live app would answer 404 there too).
+  const listed = new Set([...state.diagrams.map((d) => d.key), ...state.flows.map((f) => f.key)]);
+  const queue = [...listed];
+  const seen = new Set(queue);
+  const diagrams = new Map<string, Diagram>();
+  while (queue.length) {
+    const key = queue.shift()!;
+    const apiPath = `/diagrams/${encodeURIComponent(key)}`;
+    let d: Diagram;
+    if (listed.has(key)) d = await need<Diagram>(apiPath);
+    else {
+      const { status, body } = await get(apiPath);
+      if (status === 404) continue;
+      if (status !== 200) throw new Error(`The export could not read ${apiPath}: ${status}`);
+      d = body as Diagram;
+    }
+    diagrams.set(apiPath, d);
+    for (const k of linkedKeys(d)) {
+      if (seen.has(k)) continue;
+      seen.add(k);
+      queue.push(k);
+    }
+  }
+
+  const files = new Map<string, string>();
+  const lazy: Record<string, string> = {};
+  for (const apiPath of [...diagrams.keys()].sort()) {
+    const file = lazyFile(apiPath);
+    if (files.has(file)) throw new Error(`Two diagrams share the data file ${file}.`); // a SHA-256 prefix clash: not expected
+    lazy[apiPath] = file;
+    files.set(file, `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(diagrams.get(apiPath))};\n`);
+  }
+  const data: ExportData = { format: 1, meta, answers, lazy };
+  files.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(data)};\n`);
+
+  guardPaths(files, [{ label: "the temporary folder", path: dir }, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
+  return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/** A path as typed and with links resolved. */
+function forms(p: string): string[] {
+  const abs = path.resolve(p);
+  let real = abs;
+  try {
+    real = fs.realpathSync.native(abs);
+  } catch {
+    /* gone: the path as given */
+  }
+  return [...new Set([abs, real])];
+}
+
+/** Whether `text` holds `p` as a path: the next character is a separator, a quote, white space, or the text ends (so `/app` is not found in `/apps/1`). */
+function holdsPath(text: string, p: string): boolean {
+  for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
+    const next = text[i + p.length];
+    if (next === undefined || /[/\\"'`\s]/.test(next)) return true;
+  }
+  return false;
+}
+
+/** Refuse when a file holds one of the folders, as text or as it appears inside a JSON string. The root folder is never checked. */
+export function guardPaths(files: ReadonlyMap<string, string>, folders: readonly { label: string; path: string }[]): void {
+  const needles: { label: string; text: string }[] = [];
+  for (const f of folders) {
+    if (!f.path) continue;
+    for (const p of forms(f.path)) {
+      if (p === path.parse(p).root) continue;
+      needles.push({ label: f.label, text: p }, { label: f.label, text: scriptJson(p).slice(1, -1) });
+    }
+  }
+  for (const [file, text] of files) {
+    const hit = needles.find((n) => holdsPath(text, n.text));
+    if (hit) throw new Error(`The export would carry a local path (${hit.label}) in ${file}; nothing was written.`);
+  }
+}

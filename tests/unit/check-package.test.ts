@@ -6,7 +6,17 @@ import { describe, expect, it } from "vitest";
 import { checkPackageFiles } from "../../scripts/check-package.js";
 
 const ROOT = path.resolve(__dirname, "../..");
-const good = ["package.json", "README.md", "LICENSE", "dist/cli.js", "static/index.html", "static/assets/app.js", "demo/workspace.json", "demo/sample_code/config.example.env"];
+const good = [
+  "package.json",
+  "README.md",
+  "LICENSE",
+  "dist/cli.js",
+  "static/index.html",
+  "static/assets/app.js",
+  "static-export/assets/app.js",
+  "demo/workspace.json",
+  "demo/sample_code/config.example.env",
+];
 
 describe("checkPackageFiles", () => {
   it("passes on a realistic list", () => {

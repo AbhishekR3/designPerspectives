@@ -291,6 +291,12 @@ export function staticDir(): string | null {
   return fs.existsSync(path.join(p, "index.html")) ? p : null;
 }
 
+/** The classic-script UI build the static export copies next to its page (`static-export/assets`), or null when it is not built. */
+export function exportAssetsDir(): string | null {
+  const p = path.join(PACKAGE_ROOT, "static-export", "assets");
+  return fs.existsSync(path.join(p, "app.js")) ? p : null;
+}
+
 export function version(): string {
   return JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf-8")).version as string;
 }
