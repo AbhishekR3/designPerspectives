@@ -128,7 +128,20 @@ function decisionsAt(repo: Repo, sha: string): Decision[] {
 
 /** The contents of files in a commit (paths from the repository root), in one `cat-file --batch`; null for one
  *  that is not a file there. Empty when git fails. */
-function blobsAt(repo: Repo, sha: string, names: string[]): (Buffer | null)[] {
+function blobsAt(repo: Repo, sha: string, all: string[]): (Buffer | null)[] {
+  // One line per name on cat-file's input: a name with a line break or another control character (git allows them in a
+  // tree) would ask for a second object (the index, a stash, another branch) and shift every answer after it. Such a
+  // name is not asked for at all: its answer is null, as for a file that is not there.
+  const asked = all.map((n, i) => ({ n, i })).filter(({ n }) => !/[\x00-\x1f\x7f]/.test(n));
+  const res: (Buffer | null)[] = all.map(() => null);
+  if (!asked.length) return all.length ? res : [];
+  const got = batchBlobs(repo, sha, asked.map((a) => a.n));
+  if (!got.length) return [];
+  asked.forEach((a, k) => (res[a.i] = got[k] ?? null));
+  return res;
+}
+
+function batchBlobs(repo: Repo, sha: string, names: string[]): (Buffer | null)[] {
   if (!names.length) return [];
   let out: Buffer;
   try {
