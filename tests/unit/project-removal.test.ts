@@ -273,7 +273,7 @@ describe("the routes", () => {
     const { app } = createHubApp(dir);
     const c = new Client("", {}, app);
     const preview = (await c.get("/api/hub/projects/demo/removal")).json();
-    expect(preview).toEqual({ id: "demo", name: "Demo bank", folder: "demo", madeByDp: true, whole: true, paths: ["demo"], refused: null });
+    expect(preview).toEqual({ id: "demo", name: "Demo bank", folder: "demo", madeByDp: true, whole: true, onlyPeopleIAdd: false, paths: ["demo"], refused: null });
     expect((await c.get("/api/hub/projects/catalog/removal")).status).toBe(422);
     expect((await c.get("/api/hub/projects/nope/removal")).status).toBe(404);
     expect((await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: "yes" })).status).toBe(422);
@@ -302,7 +302,8 @@ describe("start from a copy of a project", () => {
     expect(r.status, r.text).toBe(200);
     const src = new Project(demo);
     const dst = new Project(path.join(dir, "copy"));
-    expect(dst.workspace).toEqual(src.workspace);
+    // The same model, named for the new project rather than after its source.
+    expect(dst.workspace).toEqual({ ...src.workspace, name: "Copy" });
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);
     expect(dst.decisions).toEqual(src.decisions);

@@ -1118,6 +1118,8 @@ export interface ProjectRemovalPreview {
   madeByDp: boolean;
   /** The whole folder would go; otherwise only `architecture/` and `.dp/`. */
   whole: boolean;
+  /** hub.json says the project was made with "Only people I add" (SEC-05): adding it back the same way needs that box again. */
+  onlyPeopleIAdd: boolean;
   /** Every path the delete would remove, relative to the hub folder when inside it, otherwise absolute; empty when refused. */
   paths: string[];
   /** Why the files cannot be deleted (the project can still be removed from the hub), or null. */

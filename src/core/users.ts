@@ -528,7 +528,7 @@ export interface OnlyPeopleIAdd {
   role: RoleDef;
   /** True when the users file was written (the creator was given their role there, or an old entry for the ID was removed). */
   roleSet: boolean;
-  /** Everyone but the creator: with the project's `onlyPeopleIAdd` rule nobody else has a role there yet. */
+  /** Who has no access there: everyone but the creator, as nobody else has a role there yet; with `keepOthers`, only those without a role of their own there. */
   noAccess: string[];
 }
 
@@ -543,12 +543,16 @@ export interface OnlyPeopleIAdd {
  *   `"<id>": "architect"`);
  * - else Architect, when the project defines it with both (the preset that holds `people.manage`);
  * - else the first role of the project that holds both; none: UsersError, and nothing is written.
- * Any other person's entry for the ID (left from a removed project of the same ID, or written ahead) is taken out, so
- * only the people added after creation get in. The users file is written only when something changes there.
+ * Any other person's entry for the ID (written ahead) is taken out, so only the people added after creation get in.
+ * For a new model the hub has already cleared every entry for the ID (`clearProjectRoles`), so the creator's role comes
+ * from the rule above, never from an old entry. `keepOthers` (adopting a folder that already holds a model, the way a
+ * removed project is added back): the other people's entries for the ID are kept, as they are that project's people
+ * coming back, and `noAccess` lists only those without a role of their own there (or with "none").
+ * The users file is written only when something changes there.
  * `scopes` must hold the new project (its roles: the presets for a new folder, the accepted ones for an adopted one).
  * One write of the file, after the last-manager guard (which sees the project with its rule).
  */
-export function onlyPeopleIAdd(file: string, projectId: string, creator: string, scopes: readonly RoleScope[]): OnlyPeopleIAdd {
+export function onlyPeopleIAdd(file: string, projectId: string, creator: string, scopes: readonly RoleScope[], opts: { keepOthers?: boolean } = {}): OnlyPeopleIAdd {
   if (!isProjectId(projectId)) throw new UsersError(`"${projectId}" is not a project ID.`);
   const found = scopes.find((s) => s.id === projectId);
   if (!found) throw new UsersError(`The roles of the project "${projectId}" are not known.`);
@@ -573,8 +577,13 @@ export function onlyPeopleIAdd(file: string, projectId: string, creator: string,
       changed = true;
       return { ...u, projects: { ...(u.projects ?? {}), [projectId]: role.id } };
     }
+    const has = !!u.projects && Object.hasOwn(u.projects, projectId);
+    if (opts.keepOthers) {
+      if (!has || u.projects?.[projectId] === NO_ACCESS) noAccess.push(u.name);
+      return u;
+    }
     noAccess.push(u.name);
-    if (!u.projects || !Object.hasOwn(u.projects, projectId)) return u;
+    if (!u.projects || !has) return u;
     changed = true;
     const { [projectId]: _old, ...rest } = u.projects;
     const out: UserEntry = { ...u, projects: rest };
@@ -586,6 +595,33 @@ export function onlyPeopleIAdd(file: string, projectId: string, creator: string,
   if (why) throw new UsersError(`Giving only "${me.name}" access to the project "${projectId}" ${why}`);
   writeUsers(file, next);
   return { role, roleSet: true, noAccess };
+}
+
+/**
+ * Take every person's own role for the project ID `projectId` out of the users file (HUB-05): a hub project that dp makes
+ * a new model for runs this before it is listed, so a role left from a removed project of the same ID (kept so the folder
+ * can be added back with its people) is not inherited by an unrelated new project. Returns true when the file was
+ * written; no users file, or nobody with an entry for the ID: nothing is written.
+ * The last-manager guard runs on `scopes` (default: the presets for every project the file names) without the project
+ * `projectId`: it is not listed yet, so its old entries keep no listed project managed, and the guard holds unless the
+ * file was already broken in a way this change cannot make worse. One write.
+ */
+export function clearProjectRoles(file: string, projectId: string, scopes?: readonly RoleScope[]): boolean {
+  if (!isProjectId(projectId)) throw new UsersError(`"${projectId}" is not a project ID.`);
+  const users = readUsers(file);
+  if (!users?.some((u) => u.projects && Object.hasOwn(u.projects, projectId))) return false;
+  const next = users.map((u) => {
+    if (!u.projects || !Object.hasOwn(u.projects, projectId)) return u;
+    const { [projectId]: _old, ...rest } = u.projects;
+    const out: UserEntry = { ...u, projects: rest };
+    if (!Object.keys(rest).length) delete out.projects;
+    return out;
+  });
+  const sc = scopesFor(scopes, users).filter((s) => s.id !== projectId);
+  const why = guardChange(users, next, sc);
+  if (why) throw new UsersError(`Clearing the old roles for the project ID "${projectId}" ${why}`);
+  writeUsers(file, next);
+  return true;
 }
 
 export function needUsers(file: string): UserEntry[] {

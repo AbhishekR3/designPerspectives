@@ -439,7 +439,8 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
   const [id, setId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
   const [template, setTemplate] = useState<"empty" | "demo" | "copy">("empty");
-  const copyable = hub.projects.filter((p) => !p.catalog);
+  // A project whose model cannot be loaded cannot be copied (the server refuses it).
+  const copyable = hub.projects.filter((p) => !p.catalog && !p.error);
   const [from, setFrom] = useState(copyable[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

@@ -30,7 +30,7 @@ import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ModelError } from "../core/modelEdits.js";
-import { isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
+import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
@@ -461,7 +461,8 @@ export class Hub {
    * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
    * removal plan are deleted. A failed delete never leaves a half-listed project: what could not be deleted is returned.
    * `expected`: the absolute paths the person was shown; when they differ from the plan now, `RemovalChanged` is thrown and
-   * nothing is done. The users file's role assignments and `.dp/bmo.json` entries are left as they are. One line on standard
+   * nothing is done. The users file's role assignments and `.dp/bmo.json` entries are left as they are (adding the folder
+   * back with adopt gives people their roles back; a new model with this ID clears them, see `addProject`). One line on standard
    * error says who removed what, and whether the files were kept or deleted.
    */
   async removeProject(id: string, opts: { deleteFiles?: boolean; expected?: readonly string[]; who?: string | null } = {}): Promise<{ deleted: string[]; failed: { path: string; error: string }[] }> {
@@ -520,10 +521,15 @@ export class Hub {
    * Not the role definitions (the copy starts with the starter roles), comments, checklist, drafts, import review, `.dp/`,
    * git history or code.
    *
-   * `beforeListing`: run once the folder holds the model and before the project is listed in hub.json (so before anyone
-   * can open it): "only people I add" gives the creator their role there in the users file. `keepFiles`: the files it may
-   * change. When it throws, or hub.json cannot be written, the project is not listed and what this call did is undone:
-   * each file of `keepFiles` gets its bytes back (or is removed when it did not exist), and what `initProject` made here
+   * People's roles (HUB-05): when dp makes the model here (it did not adopt one), every person's own role for this ID is
+   * taken out of the users file first (`clearProjectRoles`), so a new project inherits nobody's role from a removed
+   * project of the same ID. An adopted model keeps them: that is how a removed project gets its people back.
+   *
+   * `beforeListing(root, adopted)`: run once the folder holds the model and before the project is listed in hub.json (so
+   * before anyone can open it): "only people I add" gives the creator their role there in the users file; `adopted` says
+   * the model was already there. `keepFiles`: the files it may change (the users file, when there is one, is always kept
+   * as well). When it or the clearing throws, or hub.json cannot be written, the project is not listed and what this call
+   * did is undone: each kept file gets its bytes back (or is removed when it did not exist), and what `initProject` made here
    * is removed: the first folder on the way to the project folder that did not exist before (all of it is new), or, in a
    * folder that existed, the parts of the model that did not exist before. Nothing that was there before is deleted, so
    * an adopted folder is never touched, and the same request can be sent again.
@@ -534,7 +540,7 @@ export class Hub {
     folder: string | null,
     template: "empty" | "demo" | "copy",
     adopt = false,
-    beforeListing?: (root: string) => void,
+    beforeListing?: (root: string, adopted: boolean) => void,
     opts: { onlyPeopleIAdd?: boolean; keepFiles?: readonly string[]; copyFrom?: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } } = {},
   ): void {
     this.reload();
@@ -564,12 +570,14 @@ export class Hub {
     }
     const wsFile = path.join(root, ARCH_DIR, WORKSPACE_FILE);
     let made: string[] = [];
-    if (!fs.existsSync(wsFile)) {
+    const adopted = fs.existsSync(wsFile);
+    if (!adopted) {
       made = newPaths(this.dir, root);
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
         const from = opts.copyFrom;
-        if (template === "copy" && from) new Project(root).write(structuredClone(from.workspace), structuredClone(from.sidecar), structuredClone(from.decisions));
+        // The copy is named for the new project, not after its source.
+        if (template === "copy" && from) new Project(root).write({ ...structuredClone(from.workspace), name: name.trim() || id }, structuredClone(from.sidecar), structuredClone(from.decisions));
       } catch (e) {
         removePaths(made);
         throw e;
@@ -586,9 +594,19 @@ export class Hub {
       }
       throw new ExistingModel(rel, found);
     }
-    const kept = (opts.keepFiles ?? []).map((f) => ({ file: f, text: fs.existsSync(f) ? fs.readFileSync(f) : null, mode: fs.existsSync(f) ? fs.statSync(f).mode & 0o777 : 0 }));
+    const usersFile = this.auth.file;
+    const keep = [...new Set([...(opts.keepFiles ?? []), ...(fs.existsSync(usersFile) ? [usersFile] : [])])];
+    const kept = keep.map((f) => ({ file: f, text: fs.existsSync(f) ? fs.readFileSync(f) : null, mode: fs.existsSync(f) ? fs.statSync(f).mode & 0o777 : 0 }));
     try {
-      beforeListing?.(root);
+      if (!adopted) {
+        try {
+          clearProjectRoles(usersFile, id, projectScopes(this.entries()));
+        } catch (e) {
+          if (e instanceof UsersError) throw new ModelError(e.message);
+          throw e;
+        }
+      }
+      beforeListing?.(root, adopted);
       writeHubFile(this.dir, next);
     } catch (e) {
       for (const k of kept) {
@@ -718,10 +736,11 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     // The project is listed with "onlyPeopleIAdd": true, so nobody without a role of their own there can open it, now or
     // after they are added; the creator's role there is written before it is listed (and taken back if it cannot be).
     const restrict = creator
-      ? (root: string) => {
+      ? (root: string, adopted: boolean) => {
           const scopes = [...projectScopes(hub.entries()), { id, roles: rolesFor(root), onlyPeopleIAdd: true }];
           try {
-            done.only = onlyPeopleIAdd(auth.file, id, creator, scopes);
+            // Adopting a model (a removed project added back): the people who had a role of their own there keep it.
+            done.only = onlyPeopleIAdd(auth.file, id, creator, scopes, { keepOthers: adopted });
           } catch (e) {
             if (e instanceof UsersError) throw new HttpError(422, e.message);
             throw e;
@@ -756,8 +775,13 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
       if (!auth.canSee(user, src.id, src.root)) throw new HttpError(403, `You cannot open project ${src.id}.`);
       if (auth.access(user, src.id, src.root)?.cannotSee.length) throw new HttpError(403, `Your role in ${src.id} cannot see part of its model, so a copy would silently leave it out.`);
     }
-    const { workspace, sidecar, decisions } = hub.sourceModel(src.id);
-    return { workspace, sidecar, decisions };
+    try {
+      const { workspace, sidecar, decisions } = hub.sourceModel(src.id);
+      return { workspace, sidecar, decisions };
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      throw new HttpError(422, `Project ${src.id} cannot be copied: its model cannot be loaded (${(e as Error).message}).`);
+    }
   }
 
   /** A path of a removal plan as the page shows it: relative to the hub folder when inside it, otherwise absolute. */
@@ -771,7 +795,16 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     const id = c.req.param("id");
     const plan = hub.removalPlan(id);
     const e = hub.entries().find((x) => x.id === id)!;
-    return c.json({ id, name: e.name, folder: e.path, madeByDp: plan.madeByDp, whole: plan.whole, paths: plan.paths.map(shown), refused: plan.refused } satisfies ProjectRemovalPreview);
+    return c.json({
+      id,
+      name: e.name,
+      folder: e.path,
+      madeByDp: plan.madeByDp,
+      whole: plan.whole,
+      onlyPeopleIAdd: e.onlyPeopleIAdd === true,
+      paths: plan.paths.map(shown),
+      refused: plan.refused,
+    } satisfies ProjectRemovalPreview);
   });
 
   app.delete("/api/hub/projects/:id", async (c) => {

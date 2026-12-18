@@ -67,9 +67,23 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
   if (step === 1) {
     return (
       <Modal title={`Remove ${name} from this hub?`} onClose={onClose} testId="remove-project-dialog">
-        <p>
-          The project leaves this hub's list. Its files stay in <code>{preview.folder}</code>; add it again with New project and that folder.
+        <p data-testid="remove-project-keep-text">
+          The project leaves this hub's list. Its files stay in <code>{preview.folder}</code>.{" "}
+          {preview.folder === project.id ? (
+            <>
+              To add it back, use New project with the ID <code>{project.id}</code>; dp asks before it uses the model there.
+            </>
+          ) : (
+            <>
+              New project cannot point at that folder: to add it back, list it in <code>hub.json</code> again.
+            </>
+          )}
         </p>
+        {preview.onlyPeopleIAdd && (
+          <p data-testid="remove-project-only-people">
+            It was made with “Only people I add”. To add it back the same way, tick “Only people I add” in New project: the people who had a role of their own there get it back.
+          </p>
+        )}
         {error}
         <div className="modal-actions">
           {cancel}
@@ -108,6 +122,10 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
             {preview.whole ? (
               <>
                 dp created this folder, so all of it goes: <code>{preview.folder}</code>.
+              </>
+            ) : preview.madeByDp ? (
+              <>
+                dp created this folder, but it is outside the hub, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
               </>
             ) : (
               <>

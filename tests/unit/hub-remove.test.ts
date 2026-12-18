@@ -238,3 +238,108 @@ describe("dp init --hub", () => {
     expect(f.projects).toEqual([expect.objectContaining({ id: "demo", madeByDp: true })]);
   });
 });
+
+describe("people's own roles when a project ID is used again", () => {
+  const roleIn = async (who: Client, id: string) => (await ok(who.get("/api/hub"))).projects.find((p: any) => p.id === id)?.role;
+  const ownRoles = (dir: string, name: string) => readUsers(usersPath(dir))!.find((u) => u.name === name)!.projects;
+
+  it("a new project with the ID of a removed one inherits nobody's role there: the old entries are cleared before it is listed", async () => {
+    const dir = newHub();
+    const file = writeTestUsers(dir, [...ROLE_USERS, { name: "bob", role: "viewer" }]);
+    const { c } = hubApp(dir);
+    const arch = await c.as("architect");
+    await ok(arch.post("/api/hub/projects", { id: "payments", template: "empty" }));
+    setRole(file, "bob", "architect", "payments", [{ id: "payments", roles: rolesFor(path.join(dir, "payments")) }]);
+    const bob = await c.as("bob");
+    expect(await roleIn(bob, "payments")).toBe("architect");
+
+    quiet();
+    const shown = await ok(arch.get("/api/hub/projects/payments/removal"));
+    expect(shown.onlyPeopleIAdd).toBe(false);
+    await ok(arch.req("DELETE", "/api/hub/projects/payments", { deleteFiles: true, paths: shown.paths }));
+    expect(fs.existsSync(path.join(dir, "payments"))).toBe(false);
+    // Kept after the removal, for a re-add of the same folder.
+    expect(ownRoles(dir, "bob")).toEqual({ payments: "architect" });
+
+    // A new, unrelated project with that ID: Bob acts with his role everywhere (viewer), not the old architect.
+    await ok(arch.post("/api/hub/projects", { id: "payments", template: "empty" }));
+    expect(ownRoles(dir, "bob")).toBeUndefined();
+    expect(await roleIn(bob, "payments")).toBe("viewer");
+    expect((await on(bob, "payments").post("/api/elements", { type: "softwareSystem", name: "X" })).status).toBe(403);
+  });
+
+  it("a failed new project puts the users file back byte for byte; the old entries were cleared before the step before listing", () => {
+    const dir = newHub();
+    const file = writeTestUsers(dir, [...ROLE_USERS, { name: "bob", role: "viewer" }]);
+    setRole(file, "bob", "architect", "cards", [{ id: "cards", roles: presetRoles() }]);
+    const { hub } = hubApp(dir);
+    const usersBefore = fs.readFileSync(file);
+    const hubFile = path.join(dir, HUB_FILE);
+    const breakHub = () => {
+      expect(readUsers(file)!.find((u) => u.name === "bob")!.projects).toBeUndefined();
+      fs.renameSync(hubFile, `${hubFile}.aside`);
+      fs.mkdirSync(path.join(hubFile, "x"), { recursive: true });
+    };
+    quiet();
+    expect(() => hub.addProject("cards", "Cards", null, "empty", false, breakHub)).toThrow();
+    expect(fs.readFileSync(file).equals(usersBefore)).toBe(true);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.existsSync(path.join(dir, "cards"))).toBe(false);
+    fs.rmSync(hubFile, { recursive: true });
+    fs.renameSync(`${hubFile}.aside`, hubFile);
+  });
+
+  it("a project made with “Only people I add”, removed with its files and added back the same way, keeps its people's roles; others stay out", async () => {
+    const dir = newHub();
+    const file = writeTestUsers(dir, [...ROLE_USERS, { name: "bob", role: "viewer" }, { name: "carol", role: "viewer" }]);
+    const { c } = hubApp(dir);
+    const alice = await c.as("architect");
+    await ok(alice.post("/api/hub/projects", { id: "secret", template: "empty", onlyPeopleIAdd: true }));
+    const root = path.join(dir, "secret");
+    setRole(file, "bob", "engineer", "secret", [{ id: "secret", roles: rolesFor(root), onlyPeopleIAdd: true }]);
+    const bob = await c.as("bob");
+    const carol = await c.as("carol");
+    expect((await on(bob, "secret").get("/api/state")).status).toBe(200);
+    expect((await on(carol, "secret").get("/api/state")).status).toBe(403);
+
+    quiet();
+    const shown = await ok(alice.get("/api/hub/projects/secret/removal"));
+    expect(shown.onlyPeopleIAdd).toBe(true);
+    await ok(alice.req("DELETE", "/api/hub/projects/secret"));
+    expect(listed(dir)).toEqual(["demo"]);
+
+    const back = await ok(alice.post("/api/hub/projects", { id: "secret", template: "empty", adopt: true, onlyPeopleIAdd: true }));
+    expect(back.onlyPeopleIAdd.noAccess).toContain("carol");
+    expect(back.onlyPeopleIAdd.noAccess).not.toContain("bob");
+    expect(readHubFile(dir).projects.find((p) => p.id === "secret")).toMatchObject({ onlyPeopleIAdd: true });
+    expect(ownRoles(dir, "bob")).toEqual({ secret: "engineer" });
+    expect(ownRoles(dir, "architect")).toEqual({ secret: "architect" });
+    expect((await on(bob, "secret").get("/api/state")).status).toBe(200);
+    expect(await roleIn(bob, "secret")).toBe("engineer");
+    expect((await on(carol, "secret").get("/api/state")).status).toBe(403);
+  });
+});
+
+describe("a copy of a project: its name and a source that cannot be loaded", () => {
+  it("a copy made without a name is named for its ID, not after its source", async () => {
+    const dir = newHub();
+    const { c } = hubApp(dir);
+    await ok(c.post("/api/hub/projects", { id: "copy", template: "copy", from: "demo" }));
+    const ws = JSON.parse(fs.readFileSync(path.join(dir, "copy", "architecture", "workspace.json"), "utf-8"));
+    expect(ws.name).toBe("copy");
+    await ok(c.post("/api/hub/projects", { id: "named", name: "  Named copy ", template: "copy", from: "demo" }));
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "named", "architecture", "workspace.json"), "utf-8")).name).toBe("Named copy");
+  });
+
+  it("a source whose workspace.json is broken answers 422 and makes nothing", async () => {
+    const dir = newHub();
+    fs.writeFileSync(path.join(dir, "demo", "architecture", "workspace.json"), "{ not json");
+    const { c } = hubApp(dir);
+    quiet();
+    const r = await c.post("/api/hub/projects", { id: "copy", template: "copy", from: "demo" });
+    expect(r.status, r.text).toBe(422);
+    expect(r.json().detail).toMatch(/^Project demo cannot be copied: its model cannot be loaded \(.+\)\.$/);
+    expect(fs.existsSync(path.join(dir, "copy"))).toBe(false);
+    expect(listed(dir)).toEqual(["demo"]);
+  });
+});
