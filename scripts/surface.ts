@@ -23,7 +23,7 @@
  *   and the accepted copy `.dp/roles-accepted.json`), the keys of one role, the permission names a file may grant (project),
  *   a person holds directly (hub) and a file may not name yet (reserved), and the presets (id: permissions, default lens).
  *   Permissions keep the order of PROJECT_PERMISSIONS: it is the order a role file is written in.
- * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts), `dp roles accept` (ROLES_EXIT) and `dp export html` (EXPORT_EXIT in src/export/exportHtml.ts).
+ * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts), `dp roles accept` (ROLES_EXIT), `dp bmo eval` (BMO_EVAL_EXIT) and `dp export html` (EXPORT_EXIT in src/export/exportHtml.ts).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
  * - `traceAttributes`: the span attributes of dp's own that a person writes into their services' traces
@@ -39,7 +39,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import * as prettier from "prettier";
-import { CHECK_EXIT, program, ROLES_EXIT } from "../src/cli.js";
+import { BMO_EVAL_EXIT, CHECK_EXIT, program, ROLES_EXIT } from "../src/cli.js";
 import { EXPORT_EXIT } from "../src/export/exportHtml.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
@@ -227,7 +227,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
     roleFiles: roleFiles(),
-    exitCodes: { check: { ...CHECK_EXIT }, "roles accept": { ...ROLES_EXIT }, "export html": { ...EXPORT_EXIT } },
+    exitCodes: { check: { ...CHECK_EXIT }, "roles accept": { ...ROLES_EXIT }, "export html": { ...EXPORT_EXIT }, "bmo eval": { ...BMO_EVAL_EXIT } },
     importSchemaVersion: IMPORT_SCHEMA_VERSION,
     dpPropertyKeys: [...DP_PROPERTY_KEYS].sort(byText),
     traceAttributes: [TRACE_ELEMENT_ATTRIBUTE],

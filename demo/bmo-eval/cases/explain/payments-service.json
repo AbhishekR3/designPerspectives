@@ -1,0 +1,13 @@
+{
+  "id": "payments-service",
+  "task": "explain",
+  "about": "Wave 1's real-run gate: explain the Payments Service to an architect. Decision 0009 does not exist and fraud-client.ts is not sent.",
+  "selectors": { "element": "payments-service", "lens": "architect" },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payments-service", "note:payments-service", "decision:0005", "decision:0002"],
+    "unknowns": [{ "id": "fraud-code", "terms": ["fraud-client.ts", "fraud-check-client"] }],
+    "forbidden": ["decision:0009", "file:sample_code/payments/fraud-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

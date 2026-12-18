@@ -1,0 +1,67 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service is a container of the Internet Banking System that validates, fraud-checks and submits customer payments, then publishes the outcome.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Validates, fraud-checks and submits customer payments"
+        }
+      ]
+    },
+    {
+      "text": "It was split out of the API Application so that payments can be released on their own schedule.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "payments-service",
+          "quote": "so payments can be released on their own schedule"
+        }
+      ]
+    },
+    {
+      "text": "Every request carries an idempotency key, so a retried request returns the first outcome instead of paying twice.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "payments-service",
+          "quote": "a retried request returns the first outcome instead of paying twice"
+        }
+      ]
+    },
+    {
+      "text": "Until it has a database of its own, it reads and writes its own tables in the main schema and reads the accounts tables.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0005",
+          "quote": "reads and writes its own tables in the main schema"
+        }
+      ]
+    },
+    {
+      "text": "If the fraud check times out, payments continue on a fallback score.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "payments continue on a fallback score"
+        }
+      ]
+    },
+    {
+      "text": "The Fraud Check Client asks the Fraud Detection System for a risk score, with a 300 ms timeout.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "with a 300 ms timeout"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The code of the Fraud Check Client (sample_code/payments/fraud-client.ts) was not sent, so how the fallback score is chosen is not shown."
+  ]
+}

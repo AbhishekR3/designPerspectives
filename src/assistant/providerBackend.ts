@@ -17,7 +17,7 @@
  *
  * `logRun` keeps a record of each run in `.dp/bmo/runs/<n>.json` (not in `architecture/`: prompts hold code
  * excerpts): the task, the template and prompt version, the prompt's hash, provider, model, host, the sampling
- * asked for, who, when, the conversation, usage, outcome, the files sent with their sizes, the context pack (hash,
+ * asked for, who, when, the conversation, the evaluation run, usage, outcome, the files sent with their sizes, the context pack (hash,
  * blocks, what was left out) and the citation counts; the prompt itself only with `keepPrompts`.
  *
  * Sampling (Q1.4): temperature 0 where the API takes it and a seed where it has one (`samplingFor`); nothing
@@ -373,8 +373,10 @@ function providerMessage(body: string): string {
   return "";
 }
 
-const cutOff = (provider: Provider) =>
-  new BmoError("invalid-output", `The answer was cut off at the output limit (${PROVIDER_NAME[provider]} stopped before it was complete). Ask for less, or raise the output limit.`);
+/** An answer cut off at the output limit; `who` names what stopped ("Ollama", "The Claude API"). Marked `cutOff`, so the evaluation tells it from other failures. */
+export const cutOffError = (who: string): BmoError =>
+  new BmoError("invalid-output", `The answer was cut off at the output limit (${who} stopped before it was complete). Ask for less, or raise the output limit.`, { cutOff: true });
+const cutOff = (provider: Provider) => cutOffError(PROVIDER_NAME[provider]);
 const refused = (provider: Provider, detail?: string) => new BmoError("refused", `${PROVIDER_NAME[provider]} declined to answer${detail ? ` (${cut(detail)})` : ""}.`);
 
 function anthropicCall(base: string, model: string, key: string, req: BmoRequest, maxOut: number, s: BmoSettings): Call {
@@ -722,6 +724,8 @@ export interface RunLogEntry {
   when: string;
   /** The conversation the turn belongs to (the `conversation` selector of ask); never placed in the prompt. */
   conversation?: string;
+  /** The combined hash of the evaluation run (`dp bmo eval --yes-send`) this run was part of. */
+  eval?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
   outcome: "ok" | "invalid" | BmoError["kind"];
   /** The error message (already free of keys), when the run failed. */
@@ -761,6 +765,7 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
   record.who = entry.who;
   record.when = entry.when;
   if (entry.conversation !== undefined) record.conversation = entry.conversation;
+  if (entry.eval !== undefined) record.eval = entry.eval;
   record.usage = entry.usage ?? null;
   record.outcome = entry.outcome;
   if (entry.error) record.error = cut(entry.error);

@@ -42,11 +42,31 @@ import { confirmYes, readSecret } from "./cliPrompt.js";
 import { ModelError } from "./core/modelEdits.js";
 import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
+import {
+  buildCases,
+  cannedBackend,
+  CASES_DIR,
+  combinedHash,
+  EVAL_BUDGET_TOKENS,
+  EvalError,
+  loadCases,
+  makeFixture,
+  previewDir,
+  previewFolderLabel,
+  runEval,
+  writePreview,
+  writeReport,
+  type BuiltCase,
+  type EvalFixture,
+} from "./assistant/eval.js";
+import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
+import { handoffBackendAt } from "./assistant/handoffBackend.js";
 import { writeImportHandoff } from "./assistant/importTasks.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
+  estimateCost,
   LEGACY_KEYS,
   migrateAllowedRoles,
   PROVIDERS,
@@ -131,6 +151,9 @@ export function exposureProblem(host: string, o: { users: number; readOnly: bool
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
+/** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
+ *  (no or a wrong hash, BMO off or unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error). */
+export const BMO_EVAL_EXIT = { done: 0, refused: 1 } as const;
 
 export function program(): Command {
   const p = new Command("dp")
@@ -1049,6 +1072,148 @@ function bmoCommands(p: Command): void {
         }
       },
     );
+
+  bmo
+    .command("eval")
+    .description(
+      "Evaluate BMO on fixed cases (demo/bmo-eval/) over a temporary copy of the demo model: scored on cites, expected facts and unknowns, forbidden refs and complete replies, never on wording. " +
+        "--canned scores the shipped answers (no settings, no network). With the configured backend: --preview writes every prompt and one combined hash to <path>/.dp/bmo/eval/preview/; " +
+        "--yes-send HASH sends exactly those (a handoff backend reads each case's result.json there instead). Without a mode nothing is written or sent and the exit code is 1. " +
+        "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused.",
+    )
+    .argument("[path]", "Folder holding .dp/ (BMO settings, credentials, output). It need not hold a model: the evaluation never reads one.", ".")
+    .addOption(new Option("--task <task>", "Only the cases of this task.").choices([...TASK_IDS]))
+    .option("--case <id>", "Only this case: <task>/<id>, or an id unique across tasks.")
+    .option("--preview", "Build every prompt and write them, with the combined hash, to <path>/.dp/bmo/eval/preview/. Sends nothing.")
+    .option("--yes-send <hash>", "Send exactly the prompts of the preview whose combined hash this is (all 40 hex digits; the same --task and --case).")
+    .option("--canned", "Score the canned answers that ship with the cases. Needs no settings and no network; writes no report.")
+    .option("--label <text>", "Name the model or agent that answered, in the report (not part of the hash).")
+    .option("--json", "Print the report as JSON instead of the Markdown summary.")
+    .action(async (dir: string, o: { task?: string; case?: string; preview?: boolean; yesSend?: string; canned?: boolean; label?: string; json?: boolean }) => {
+      const err = (m: string) => console.error(m);
+      // The temporary copy of the demo model is removed before any exit (process.exit skips `finally`).
+      let fx: EvalFixture | null = null;
+      const die = (m: string): never => {
+        err(m);
+        fx?.dispose();
+        process.exit(BMO_EVAL_EXIT.refused);
+      };
+      /** After the report is printed: let standard output drain, then exit 1. */
+      const refuse = (m: string) => {
+        err(m);
+        process.exitCode = BMO_EVAL_EXIT.refused;
+      };
+      const modes = [o.preview, o.yesSend !== undefined, o.canned].filter(Boolean).length;
+      if (modes > 1) die("Give one of --preview, --yes-send and --canned.");
+      let cases;
+      try {
+        cases = loadCases(CASES_DIR, { ...(o.task ? { task: o.task } : {}), ...(o.case ? { case: o.case } : {}) });
+      } catch (e) {
+        if (e instanceof EvalError) die(e.message);
+        throw e;
+      }
+      const root = path.resolve(dir);
+      const dpDir = path.join(root, ".dp");
+      const print = (r: Parameters<typeof reportJson>[0]) => process.stdout.write(o.json ? reportJson(r) : reportMarkdown(r));
+      const progress = (row: CaseScore) => err(`  ${row.case} (${row.answer}): ${row.reply}${row.full ? ", full" : ""}`);
+
+      if (o.canned) {
+        fx = makeFixture();
+        try {
+          const dest = { provider: "canned", model: null, host: null };
+          const { built, problems } = buildCases(fx, cases, dest);
+          if (problems.length) die(`Some cases cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
+          const report = await runEval({ fx, built, dest, label: o.label ?? null, answers: (b) => b.c.canned, backendFor: (b, kind) => cannedBackend(CASES_DIR, b, kind === "model" ? "good" : kind) });
+          print(report);
+          const wrong = report.rows.flatMap((row) => {
+            const why = row.answer === "model" ? null : cannedVerdict(row.answer, row);
+            return why ? [`- ${row.case} (${row.answer}): ${why}`] : [];
+          });
+          if (wrong.length) return refuse(`The scorer did not find what ${wrong.length === 1 ? "one canned answer is" : `${wrong.length} canned answers are`} made to show:\n${wrong.join("\n")}`);
+          err(`Every canned answer scored as its kind says (${report.rows.length} answer${report.rows.length === 1 ? "" : "s"}, ${built.length} case${built.length === 1 ? "" : "s"}).`);
+        } finally {
+          fx.dispose();
+          fx = null;
+        }
+        return;
+      }
+
+      let settings: BmoSettings;
+      try {
+        settings = readSettings(root);
+      } catch (e) {
+        if (e instanceof ModelError) die(e.message);
+        throw e;
+      }
+      if (!settings.enabled) die("BMO is turned off in the settings (dp bmo set --enabled turns it on).");
+      const handoff = settings.backend === "handoff";
+      const creds = credentialStore(root);
+      if (!handoff) {
+        const can = canRun(settings, creds);
+        if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
+      }
+      // A handoff calls no provider: its destination is the handoff alone, as `destinationOf` gives for the handoff backend.
+      const dest = handoff ? { provider: "handoff", model: null, host: null } : destinationOf(settings, null);
+      fx = makeFixture();
+      try {
+        const { built, problems } = buildCases(fx, cases, dest);
+        if (problems.length) die(`Some cases cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
+        const combined = combinedHash(built);
+        const tokens = built.reduce((n, b) => n + b.prompt.estTokens, 0);
+        const cost = estimateCost(settings, tokens);
+        err(`BMO evaluation: ${built.length} case${built.length === 1 ? "" : "s"}, prompts built with a budget of ${EVAL_BUDGET_TOKENS} tokens.`);
+        for (const b of built) err(`  ${b.c.key}  ${b.prompt.template}  about ${b.prompt.estTokens} tokens, ${b.prompt.attachments.length} file${b.prompt.attachments.length === 1 ? "" : "s"}`);
+        err(`Estimated input: about ${tokens} tokens in all${cost ? `, about ${cost.input.toFixed(4)} in the price's currency (input only)` : ""}.`);
+        err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+        err(`Combined hash: ${combined}`);
+        const filters = `${o.task ? ` --task ${o.task}` : ""}${o.case ? ` --case ${o.case}` : ""}`;
+        if (o.preview) {
+          ensureGitignored(root);
+          const where = writePreview(dpDir, built, dest, combined);
+          err(`Wrote the prompts to ${where}.`);
+          if (handoff) err(`Give each case's prompt.md to your agent; it writes result.json next to it.`);
+          err(`Send with: dp bmo eval${filters} --yes-send ${combined}${dir === "." ? "" : ` ${dir}`}`);
+          return;
+        }
+        if (o.yesSend === undefined) die(`Nothing was sent and nothing was written. Run with --preview to write the prompts, then --yes-send ${combined} to send exactly these.`);
+        if (o.yesSend !== combined)
+          die("Nothing was sent: the hash is not the combined hash of these prompts (the cases, the filters, the settings or dp changed since the preview). Run --preview again.");
+        ensureGitignored(root);
+        let input = 0;
+        let output = 0;
+        const report = await runEval({
+          fx,
+          built,
+          dest,
+          label: o.label ?? null,
+          combined,
+          backendFor: handoff
+            ? (b: BuiltCase) => handoffBackendAt(path.join(previewDir(dpDir), b.c.task, b.c.id), previewFolderLabel(b.c.key))
+            : (() => {
+                const backend = directBackend(settings, creds);
+                return () => backend;
+              })(),
+          ...(handoff ? {} : { log: { dpDir, settings, who: gitUserName(root) ?? null, combined }, stopOnBackendError: true }),
+          onCase: (row, usage) => {
+            progress(row);
+            input += usage?.inputTokens ?? 0;
+            output += usage?.outputTokens ?? 0;
+          },
+        });
+        const file = writeReport(dpDir, report);
+        print(report);
+        err(`Report: ${file}`);
+        if (!handoff) {
+          const used = estimateCost(settings, { inputTokens: input, outputTokens: output });
+          err(`Used ${input} input and ${output} output tokens${used ? `, about ${used.total.toFixed(4)} in the price's currency` : ""}.`);
+        }
+        const failed = report.rows.filter((r) => r.reply === "error");
+        if (failed.length) refuse(`${failed.length} case${failed.length === 1 ? "" : "s"} ended in a backend error${report.rows.some((r) => r.reply === "not-run") ? "; the rest were not run" : ""}.`);
+      } finally {
+        fx?.dispose();
+        fx = null;
+      }
+    });
 }
 
 /** `dp users ...`: the users file for sign-in. */

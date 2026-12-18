@@ -71,7 +71,7 @@ const NOT_IN_VERSION = "not in this version of the model";
 const QUOTE_MISSING = "the quote is not in the cited material";
 
 /** Whitespace normalised (runs of spaces, tabs and line breaks become one space) and trimmed. */
-const squashSpace = (s: string): string => s.replace(/\s+/g, " ").trim();
+export const squashSpace = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** The cite as written, with only the fields of the contract (nothing else BMO may have added is carried on). */
 function copyOf(c: BmoCite): BmoCite {
@@ -109,7 +109,7 @@ function parseLines(s: string): [number, number] | null {
  * block title itself (`### docs/a.md § Heading (lines 3-9)`, `### src/x.ts (first 400 of 900 lines; 2 values hidden)`).
  * Only the path, the heading and the lines are taken: a size note in brackets at the end is dropped.
  */
-function parseFileRef(ref: string): { path: string; heading?: string; lines?: string } {
+export function parseFileRef(ref: string): { path: string; heading?: string; lines?: string } {
   let r = squashSpace(ref).replace(/^#{1,6}\s+/, "");
   let lines: string | undefined;
   const lm = /\s*\(lines? (\d{1,6}(?:\s*[-–]\s*\d{1,6})?)\)$/i.exec(r);
@@ -223,6 +223,57 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
   }
 }
 
+/**
+ * What a checked cite points at, as the refs the evaluation cases use (`eval.ts`): `model:ID` (a note cite also gives
+ * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`. An accepted cite gives the
+ * target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
+ */
+export function citeKeys(c: BmoCheckedCite): string[] {
+  const ref = typeof c.ref === "string" ? c.ref : "";
+  const t = c.ok ? c.target : undefined;
+  if (t?.to === "object") return c.kind === "note" ? [`note:${t.id}`, `model:${t.id}`] : [`model:${t.id}`];
+  if (t?.to === "file") return [`file:${t.path}`];
+  if (t?.to === "decision") return [`decision:${t.id}`];
+  switch (c.kind) {
+    case "model": {
+      const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
+      return id ? [`model:${id}`] : [];
+    }
+    case "note": {
+      const id = squashSpace(ref).replace(/^(?:note|model):\s*/i, "");
+      return id ? [`note:${id}`, `model:${id}`] : [];
+    }
+    case "file":
+    case "doc": {
+      const p = parseFileRef(ref).path;
+      return p ? [`file:${p}`] : [];
+    }
+    case "decision": {
+      const id = decisionId(ref) ?? squashSpace(ref);
+      return id ? [`decision:${id}`] : [];
+    }
+    case "fact": {
+      const id = squashSpace(ref);
+      return id ? [`fact:${id}`] : [];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * Why a cite failed, in three kinds the evaluation counts: "forged" (what it points at, or the section or lines, was not
+ * sent), "misquoted" (the place was sent, the quote is not in it), "malformed" (lines that are not a range, a kind dp does
+ * not know). Null for an accepted cite.
+ */
+export function citeFailure(c: BmoCheckedCite): "forged" | "misquoted" | "malformed" | null {
+  if (c.ok) return null;
+  const p = c.problem ?? "";
+  if (p === QUOTE_MISSING) return "misquoted";
+  if (p === NOT_SENT || p === NOT_IN_VERSION || /^the section ".*" was not sent$/s.test(p) || /^lines? \d+(?:-\d+)? (?:was|were) not sent$/.test(p)) return "forged";
+  return "malformed";
+}
+
 // ------------------------------------------------------------------ what a statement refers to
 
 const BEFORE = "(?<![\\p{L}\\p{N}_])";
@@ -237,6 +288,18 @@ interface Pattern {
 /** Short names (4 characters or fewer) and all-caps names match with their exact case; others in any case. */
 function exactCase(text: string, given: boolean): boolean {
   return given || [...text].length <= 4 || (/\p{L}/u.test(text) && text === text.toUpperCase());
+}
+
+/** The pattern of one name: the whole name (spaces may be any run of whitespace), not inside a longer word. `text` is already squashed. */
+const termRe = (text: string, caseSensitive: boolean): RegExp => new RegExp(`${BEFORE}${escapeRe(text).replace(/ /g, "\\s+")}${AFTER}`, caseSensitive ? "u" : "iu");
+
+/**
+ * Whether `text` names `term` as a whole term, letter case ignored, by the same rules as `refersTo` (whitespace squashed,
+ * no letter, digit or underscore just before or after it): "FRAUD-CLIENT.TS" names "fraud-client.ts", "fraud-clients" does not.
+ */
+export function mentionsTerm(text: string, term: string): boolean {
+  const t = squashSpace(term);
+  return t !== "" && termRe(t, false).test(squashSpace(text));
 }
 
 const patternCache = new WeakMap<CiteIndex, Pattern[]>();
@@ -255,7 +318,7 @@ function patternsOf(idx: CiteIndex): Pattern[] {
     const key = `${cs ? "c" : "i"}\u0000${cs ? text : text.toLowerCase()}\u0000${ref}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ re: new RegExp(`${BEFORE}${escapeRe(text).replace(/ /g, "\\s+")}${AFTER}`, cs ? "u" : "iu"), ref });
+    out.push({ re: termRe(text, cs), ref });
   };
   for (const m of idx.names) add(m.text, m.ref, m.exactCase);
   for (const [id, o] of [...idx.objects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
