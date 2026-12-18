@@ -242,7 +242,13 @@ const INLINE_ASSIGN =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s*[:=]\s*)((?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|[^\s,;&)}\]"'`]+)/g;
 
 const unquote = (v: string): string => v.replace(/^(["'`])([\s\S]*)\1$/, "$2");
-const isSafe = (v: string): boolean => SAFE_VALUE.test(unquote(v.trim().replace(/[,;]$/, "").trim())) || ENV_REF.test(v.trim());
+/** A database column type, such as `VARCHAR2(128)` or `NUMBER(10, 2)`: the type of a column named like a secret, not its value. */
+const SQL_TYPE =
+  /^(?:n?varchar2?|n?char|character(?: varying)?|text|clob|blob|number|numeric|decimal|smallint|bigint|tinyint|integer|float|double(?: precision)?|timestamp(?:tz)?|datetime|date|boolean|uuid|jsonb?|bytea|varbinary|binary|serial|bigserial)(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?$/i;
+const isSafe = (v: string): boolean => {
+  const bare = unquote(v.trim().replace(/[,;]$/, "").trim());
+  return SAFE_VALUE.test(bare) || SQL_TYPE.test(bare) || ENV_REF.test(v.trim());
+};
 const quotedMask = (v: string): string => {
   const q = v.trim()[0];
   return q === '"' || q === "'" || q === "`" ? `${q}${MASK}${q}` : MASK;
