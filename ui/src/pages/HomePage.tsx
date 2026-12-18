@@ -15,6 +15,7 @@ import { HOME_VIEW_KEY, storage } from "../preferences";
 import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type NewProjectAnswer, type ProjectCard, type Thumb } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 import { peopleLink } from "./PeoplePage";
+import { RemoveProjectDialog } from "./RemoveProjectDialog";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -71,6 +72,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">(() => (storage.get(HOME_VIEW_KEY) === "list" ? "list" : "grid"));
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [showAll, setShowAll] = useState(false);
 
   // What is on screen, for the failure below: a refresh that fails keeps the page that is loaded.
@@ -144,11 +146,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
           {view === "grid" ? (
             <div className="p-cards">
               {cards.map((p) => (
-                <ProjectTile key={p.id} p={p} hub={hub} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} />
+                <ProjectTile key={p.id} p={p} hub={hub} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} />
               ))}
             </div>
           ) : (
-            <ProjectTable cards={cards} hub={hub} />
+            <ProjectTable cards={cards} hub={hub} onRemove={setRemoving} />
           )}
 
           {home.decisions.length > 0 && (
@@ -280,6 +282,16 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
           )}
         </aside>
       </div>
+      {removing && (
+        <RemoveProjectDialog
+          project={removing}
+          onClose={() => setRemoving(null)}
+          onRemoved={async () => {
+            await onChanged();
+            load();
+          }}
+        />
+      )}
       {creating && (
         <NewProjectDialog
           hub={hub}
@@ -332,37 +344,52 @@ function Badges({ p }: { p: ProjectCard }) {
   );
 }
 
-function ProjectTile({ p, hub, role }: { p: ProjectCard; hub: HubInfo; role: string | null }) {
+const canRemove = (hub: HubInfo, p: ProjectCard) => hub.mode === "hub" && hub.canAdmin && !hub.readOnly && !p.catalog;
+
+function ProjectTile({ p, hub, role, onRemove }: { p: ProjectCard; hub: HubInfo; role: string | null; onRemove(p: { id: string; name: string }): void }) {
   const href = projectLink(hub.mode === "hub" ? p.id : null);
   return (
-    <a className={`p-card${p.catalog ? " catalog" : ""}`} href={href} data-testid={`project-${p.id}`}>
-      <ThumbView thumb={p.thumb} />
-      <div className="p-card-body">
-        <div className="p-card-title">
-          <strong className="truncate">{p.name}</strong>
-          <Badges p={p} />
-          {role && hub.mode === "hub" && (
-            <span className="pill-badge" title="Your role in this project" data-testid={`role-${p.id}`}>
-              {role}
-            </span>
-          )}
+    <div className="p-card-wrap">
+      <a className={`p-card${p.catalog ? " catalog" : ""}`} href={href} data-testid={`project-${p.id}`}>
+        <ThumbView thumb={p.thumb} />
+        <div className="p-card-body">
+          <div className="p-card-title">
+            <strong className="truncate">{p.name}</strong>
+            <Badges p={p} />
+            {role && hub.mode === "hub" && (
+              <span className="pill-badge" title="Your role in this project" data-testid={`role-${p.id}`}>
+                {role}
+              </span>
+            )}
+          </div>
+          {p.error ? <p className="error-text small">{p.error}</p> : p.description ? <p className="muted small clamp2">{p.description}</p> : null}
+          <p className="muted small p-card-foot">
+            {stats(p)}
+            {p.lastCommit && (
+              <span title={p.lastCommit.subject}>
+                {" "}
+                · changed {ago(p.lastCommit.date)} by {p.lastCommit.author}
+              </span>
+            )}
+          </p>
         </div>
-        {p.error ? <p className="error-text small">{p.error}</p> : p.description ? <p className="muted small clamp2">{p.description}</p> : null}
-        <p className="muted small p-card-foot">
-          {stats(p)}
-          {p.lastCommit && (
-            <span title={p.lastCommit.subject}>
-              {" "}
-              · changed {ago(p.lastCommit.date)} by {p.lastCommit.author}
-            </span>
-          )}
-        </p>
-      </div>
-    </a>
+      </a>
+      {canRemove(hub, p) && (
+        <button
+          className="ghost icon p-card-remove"
+          aria-label={`Remove ${p.name} from this hub`}
+          title="Remove…"
+          onClick={() => onRemove({ id: p.id, name: p.name })}
+          data-testid={`project-remove-${p.id}`}
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      )}
+    </div>
   );
 }
 
-function ProjectTable({ cards, hub }: { cards: ProjectCard[]; hub: HubInfo }) {
+function ProjectTable({ cards, hub, onRemove }: { cards: ProjectCard[]; hub: HubInfo; onRemove(p: { id: string; name: string }): void }) {
   return (
     <table className="home-table" data-testid="project-list">
       <thead>
@@ -370,6 +397,7 @@ function ProjectTable({ cards, hub }: { cards: ProjectCard[]; hub: HubInfo }) {
           <th>Name</th>
           <th>Contents</th>
           <th>Last change</th>
+          <th />
           <th />
         </tr>
       </thead>
@@ -383,6 +411,13 @@ function ProjectTable({ cards, hub }: { cards: ProjectCard[]; hub: HubInfo }) {
             <td className="muted small">{p.lastCommit ? `${ago(p.lastCommit.date)} · ${p.lastCommit.author}` : "—"}</td>
             <td>
               <Badges p={p} />
+            </td>
+            <td>
+              {canRemove(hub, p) && (
+                <button className="ghost" onClick={() => onRemove({ id: p.id, name: p.name })} data-testid={`project-remove-row-${p.id}`} aria-label={`Remove ${p.name} from this hub`}>
+                  Remove…
+                </button>
+              )}
             </td>
           </tr>
         ))}
@@ -403,7 +438,9 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
-  const [template, setTemplate] = useState<"empty" | "demo">("empty");
+  const [template, setTemplate] = useState<"empty" | "demo" | "copy">("empty");
+  const copyable = hub.projects.filter((p) => !p.catalog);
+  const [from, setFrom] = useState(copyable[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // "Only people I add" (SEC-05): with sign-in on, everyone else gets no access in the new project.
@@ -444,7 +481,8 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
           e.preventDefault();
           setBusy(true);
           setErr(null);
-          const add = (adopt: boolean) => api.addProject({ id: theId, name: name.trim(), template, ...(adopt ? { adopt } : {}), ...(only ? { onlyPeopleIAdd: true } : {}) });
+          const add = (adopt: boolean) =>
+            api.addProject({ id: theId, name: name.trim(), template, ...(template === "copy" ? { from } : {}), ...(adopt ? { adopt } : {}), ...(only ? { onlyPeopleIAdd: true } : {}) });
           add(false)
             .catch(async (x) => {
               // The folder already holds a model: ask before it becomes this project (nothing is made from the template then).
@@ -490,6 +528,9 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
               [
                 ["empty", "Blank model", "An empty landscape to build from scratch."],
                 ["demo", "Demo bank", "The sample bank, to explore every feature."],
+                ...(copyable.length > 0
+                  ? [["copy", "A copy of another project", "Starts with the model of a project here: its elements, diagrams and decisions. Not its comments, drafts, roles or history."] as const]
+                  : []),
               ] as const
             ).map(([v, label, hint]) => (
               <label key={v} className={`dec-kind${template === v ? " on" : ""}`}>
@@ -499,6 +540,15 @@ function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo;
               </label>
             ))}
           </div>
+          {template === "copy" && (
+            <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Project to copy" data-testid="project-new-copy-from">
+              {copyable.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name || p.id}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {hub.loginRequired && (
           <label className="check" title="Everyone else gets no access in the new project; you can give people access afterwards.">

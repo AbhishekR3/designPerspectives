@@ -12,6 +12,8 @@ import type {
   HomeSummary,
   HubInfo,
   NewProjectAnswer,
+  ProjectRemovalAnswer,
+  ProjectRemovalPreview,
   OneTimePasswordAnswer,
   PeopleList,
   Person,
@@ -272,8 +274,11 @@ export const api = {
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
-  addProject: (body: { id: string; name: string; template: "empty" | "demo"; adopt?: boolean; onlyPeopleIAdd?: boolean }) =>
+  addProject: (body: { id: string; name: string; template: "empty" | "demo" | "copy"; from?: string; adopt?: boolean; onlyPeopleIAdd?: boolean }) =>
     request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  // Remove a project from the hub (Wave 24): the preview lists what "delete the files" would delete.
+  removalPreview: (id: string) => request<ProjectRemovalPreview>("GET", `/hub/projects/${enc(id)}/removal`, undefined, { project: null, hubLevel: true }),
+  removeProject: (id: string, body: { deleteFiles?: boolean; paths?: string[] }) => request<ProjectRemovalAnswer>("DELETE", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true }),
   // People and roles (SEC-04, SEC-05). People: about the server (the project a change is about is in the body). Roles: one project's
   // definitions (`project`: its ID in a hub, null for a single project; undefined: the project open now).
   people: () => request<PeopleList>("GET", "/people", undefined, { project: null, hubLevel: true }),

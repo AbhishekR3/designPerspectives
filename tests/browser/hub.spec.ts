@@ -8,7 +8,9 @@ import { serve } from "@hono/node-server";
 import { test as base, expect } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
+import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
+import { ROLE_USERS, testPassword } from "./fixtures.js";
 
 const test = base.extend<{ hub: { url: string; root: string } }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixtures take their dependencies as an object pattern
@@ -356,4 +358,91 @@ test("hub-level calls carry no version headers, so a credential note saves while
   await expect(page.getByTestId("credential-tracker")).toBeVisible();
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.filter((x) => x.model !== undefined)).toEqual([]);
+});
+
+// ---------------------------------------------------------------- remove a project, and start from a copy (Wave 24)
+
+test("remove a project from its card and delete its files: step 2 lists the paths; the card and the folder go", async ({ page, hub }) => {
+  await page.goto(`${hub.url}#/home`);
+  const card = page.getByTestId("project-payments");
+  await expect(card).toBeVisible();
+  await card.hover();
+  await page.getByTestId("project-remove-payments").click();
+  await expect(page.getByTestId("remove-project-dialog")).toBeVisible();
+  // Step 1 keeps the files; deleting them is a separate step that lists every path.
+  await expect(page.getByTestId("remove-project-paths")).toHaveCount(0);
+  await page.getByTestId("remove-project-delete-files").click();
+  await expect(page.getByTestId("remove-project-paths")).toContainText("payments");
+  expect(fs.existsSync(path.join(hub.root, "payments"))).toBe(true);
+  await page.getByTestId("remove-project-delete").click();
+  await expect(page.getByTestId("remove-project-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("project-payments")).toHaveCount(0);
+  await expect(page.getByTestId("project-onboarding")).toBeVisible();
+  expect(fs.existsSync(path.join(hub.root, "payments"))).toBe(false);
+  expect(JSON.parse(fs.readFileSync(path.join(hub.root, "hub.json"), "utf-8")).projects.map((p: { id: string }) => p.id)).not.toContain("payments");
+});
+
+test("remove a project keeping its files: the card goes, the folder stays; Cancel changes nothing", async ({ page, hub }) => {
+  await page.goto(`${hub.url}#/home`);
+  await page.getByTestId("project-payments").hover();
+  await page.getByTestId("project-remove-payments").click();
+  await page.getByTestId("remove-project-cancel").click();
+  await expect(page.getByTestId("remove-project-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("project-payments")).toBeVisible();
+  await page.getByTestId("project-payments").hover();
+  await page.getByTestId("project-remove-payments").click();
+  await page.getByTestId("remove-project-confirm").click();
+  await expect(page.getByTestId("project-payments")).toHaveCount(0);
+  expect(fs.existsSync(path.join(hub.root, "payments", "architecture", "workspace.json"))).toBe(true);
+  expect(JSON.parse(fs.readFileSync(path.join(hub.root, "hub.json"), "utf-8")).projects.map((p: { id: string }) => p.id)).not.toContain("payments");
+});
+
+test("the Remove button of a card is reachable with the keyboard, and so is the one in the list", async ({ page, hub }) => {
+  await page.goto(`${hub.url}#/home`);
+  await page.getByTestId("project-payments").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("project-remove-payments")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("remove-project-dialog")).toBeVisible();
+  await page.getByTestId("remove-project-cancel").click();
+  await page.getByTestId("view-list").click();
+  await page.getByTestId("project-remove-row-payments").click();
+  await expect(page.getByTestId("remove-project-dialog")).toBeVisible();
+});
+
+test("new project as a copy of another project: it opens, and its folder holds the model", async ({ page, hub }) => {
+  await page.goto(`${hub.url}#/home`);
+  await page.getByTestId("project-new").click();
+  await page.getByTestId("project-new-name").fill("Payments v2");
+  await page.getByTestId("project-new-copy").check();
+  await page.getByTestId("project-new-copy-from").selectOption("payments");
+  await page.getByTestId("project-new-create").click();
+  await expect(page).toHaveURL(/pr=payments-v2/);
+  expect(fs.existsSync(path.join(hub.root, "payments-v2", "architecture", "workspace.json"))).toBe(true);
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("project-payments-v2")).toBeVisible();
+});
+
+test("a person without hub.admin sees no Remove button", async ({ page }, testInfo) => {
+  testInfo.skip(staticDir() === null, "UI not built");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-noadmin-"));
+  copyDemoHub(root);
+  writeUsers(
+    usersPath(root),
+    ROLE_USERS.map((u) => ({ name: u.name, role: u.role, password: hashPassword(testPassword(u.name), { N: 1024, r: 8, p: 1 }) })),
+  );
+  const h = await startHub(root);
+  try {
+    await page.goto(h.url);
+    await page.getByTestId("sign-in-name").fill("engineer");
+    await page.getByTestId("sign-in-password").fill(testPassword("engineer"));
+    await page.getByTestId("sign-in-submit").click();
+    await expect(page.getByTestId("project-payments")).toBeVisible();
+    await page.getByTestId("project-payments").hover();
+    await expect(page.getByTestId("project-remove-payments")).toHaveCount(0);
+    await page.getByTestId("view-list").click();
+    await expect(page.getByTestId("project-remove-row-payments")).toHaveCount(0);
+  } finally {
+    await h.stop();
+  }
 });
