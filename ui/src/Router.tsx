@@ -9,12 +9,15 @@
 import { useCallback, useEffect, useState } from "react";
 import App from "./App";
 import { api, setProject } from "./api";
+import { isExport } from "./exportMode";
 import { HubShell, type HubPage } from "./pages/Shell";
 import { errorMessage, notify } from "./common/notify";
 import type { HubInfo } from "./types";
 import { fromHash, setHashProject } from "./hooks/useNavigation";
 
 function pageOf(hash: string): HubPage | null {
+  // A snapshot is one project: the pages of a server (home, catalog, history, people, credentials) are not in it.
+  if (isExport()) return null;
   if (/^#\/home\/?$/.test(hash)) return "home";
   if (/^#\/catalog(\?.*)?$/.test(hash)) return "catalog";
   if (/^#\/settings\/credentials\/?$/.test(hash)) return "credentials";

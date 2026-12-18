@@ -141,9 +141,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
               Ask
             </button>
           )}
-          <button className="ghost tiny" onClick={() => p.onExplain({ relationship: r.id }, r.description || "Relationship")} title="Ask BMO to explain this" data-testid="explain-relationship">
-            Explain
-          </button>
+          {p.onExplain && (
+            <button className="ghost tiny" onClick={() => p.onExplain!({ relationship: r.id }, r.description || "Relationship")} title="Ask BMO to explain this" data-testid="explain-relationship">
+              Explain
+            </button>
+          )}
         </span>
       </div>
       <p>

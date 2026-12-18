@@ -15,6 +15,7 @@ import {
   type NodeSelectionChange,
 } from "@xyflow/react";
 import { toPng, toSvg } from "html-to-image";
+import { isExport } from "../exportMode";
 import { canvasInsets } from "./coveredEdges";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
@@ -844,6 +845,8 @@ export function Canvas({
             width,
             height,
             style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(1)` },
+            // The app has no web fonts; in a static export reading the stylesheet back is blocked by the page policy, so skip it.
+            ...(isExport() ? { skipFonts: true } : {}),
             filter: (el: HTMLElement) => !el.classList?.contains("react-flow__handle") && !el.classList?.contains("edge-grip") && !el.classList?.contains("canvas-notes"),
           };
           const url = format === "svg" ? await toSvg(viewport, opts) : await toPng(viewport, { ...opts, pixelRatio: 2 });

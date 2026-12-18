@@ -19,6 +19,7 @@ export function Sidebar({
   onEditCost,
   onRenameWorkspace,
   draftsSection,
+  snapshot,
   homeLabel,
 }: {
   state: AppState;
@@ -38,6 +39,8 @@ export function Sidebar({
   onRenameWorkspace(): void;
   /** The Drafts section (main model and planned changes). */
   draftsSection?: React.ReactNode;
+  /** A static export: no home page to go to, no folder to name. */
+  snapshot?: boolean;
   /** The link back to the home page (HUB-03): the hub's name, or "Home". */
   homeLabel?: string;
 }) {
@@ -64,9 +67,15 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="brand row between">
         <div className="brand-name">
-          <a className="product home-link" href="#/home" title="Home: projects, what needs a look, decisions" data-testid="go-home">
-            <Icon name="home" size={11} /> {homeLabel ?? "Home"}
-          </a>
+          {snapshot ? (
+            <span className="product" data-testid="go-home">
+              <Icon name="home" size={11} /> {homeLabel ?? "Home"}
+            </span>
+          ) : (
+            <a className="product home-link" href="#/home" title="Home: projects, what needs a look, decisions" data-testid="go-home">
+              <Icon name="home" size={11} /> {homeLabel ?? "Home"}
+            </a>
+          )}
           {canEdit ? (
             <button className="ws-name link" onClick={onRenameWorkspace} title={`${state.workspace.name}: rename the workspace`} data-testid="ws-name">
               {state.workspace.name}
@@ -210,9 +219,11 @@ export function Sidebar({
           </ul>
         </section>
       )}
-      <div className="footer muted small" title={state.root}>
-        Files: architecture/ in {state.root.split(/[\\/]/).pop()}
-      </div>
+      {!snapshot && (
+        <div className="footer muted small" title={state.root}>
+          Files: architecture/ in {state.root.split(/[\\/]/).pop()}
+        </div>
+      )}
     </aside>
   );
 }

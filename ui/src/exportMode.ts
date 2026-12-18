@@ -1,0 +1,50 @@
+/**
+ * The static export (`dp export`): the page carries a snapshot of the API answers in `window.__DP_EXPORT__`
+ * (`data/index.js`; each diagram's answer is a data file loaded by a script tag when it is first asked for).
+ * Export mode is decided only by that global: the normal build never has it. In export mode nothing is sent anywhere.
+ */
+
+import type { ExportData, ExportMeta } from "./types";
+
+declare global {
+  interface Window {
+    __DP_EXPORT__?: ExportData;
+    /** Paths the page asked for that the snapshot does not hold (tests read it). */
+    __DP_EXPORT_MISSES__?: string[];
+  }
+}
+
+export const exportData = (): ExportData | null => (typeof window === "undefined" ? null : (window.__DP_EXPORT__ ?? null));
+export const isExport = (): boolean => exportData() !== null;
+export const exportMeta = (): ExportMeta | null => exportData()?.meta ?? null;
+
+const loading = new Map<string, Promise<unknown>>();
+
+function miss(path: string): Error {
+  (window.__DP_EXPORT_MISSES__ ??= []).push(path);
+  return new Error(`Not in this snapshot: ${path}`);
+}
+
+/** The snapshot's answer for an API path (the part after `/api`). Rejects when the snapshot does not hold it. */
+export function snapshotAnswer(path: string): Promise<unknown> {
+  const data = exportData();
+  if (!data) return Promise.reject(new Error("Not an export"));
+  if (Object.prototype.hasOwnProperty.call(data.answers, path)) return Promise.resolve(data.answers[path]);
+  const file = Object.prototype.hasOwnProperty.call(data.lazy, path) ? data.lazy[path] : undefined;
+  if (!file) return Promise.reject(miss(path));
+  let p = loading.get(path);
+  if (!p) {
+    p = new Promise<unknown>((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = file;
+      s.onload = () => (Object.prototype.hasOwnProperty.call(data.answers, path) ? resolve(data.answers[path]) : reject(miss(path)));
+      s.onerror = () => {
+        loading.delete(path);
+        reject(miss(path));
+      };
+      document.head.appendChild(s);
+    });
+    loading.set(path, p);
+  }
+  return p;
+}

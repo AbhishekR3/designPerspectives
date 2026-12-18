@@ -6,6 +6,8 @@ import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api } from "./api";
+import { isExport } from "./exportMode";
+import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
 import { DraftDialog, DraftList, VersionStrip } from "./drafts/DraftList";
@@ -295,7 +297,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     return () => setPlaceSource(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs only
   }, []);
-  const canTestHere = version.model === "main" && !version.compare;
+  const canTestHere = version.model === "main" && !version.compare && !isExport();
   const testingOn = testingParam && canTestHere;
   useEffect(() => {
     if (testingParam && !canTestHere) setTesting(false, { replace: true });
@@ -555,6 +557,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     openChoiceMenu: (at: Pt, items: MenuItem[]) => setChoiceMenu({ x: at.x, y: at.y, items, seq: ++choiceSeq.current }),
   });
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
+  const exportView = isExport();
   const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
   // Why a code file cannot be saved here (the server decides; this says why).
   const codeNote = state.model.ref.startsWith("ref:")
@@ -633,7 +636,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             }
           : {}),
         placeNote: (at) => key && setNoteDraft({ key, at }),
-        askBmo: askAbout,
+        askBmo: exportView ? undefined : askAbout,
       })
     : [];
 
@@ -657,9 +660,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onOpenFile: setOpenFile,
     onBacktrack: setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
-    onExplain: (t: { element?: string; relationship?: string }, name: string) =>
-      setBmoSheet({ title: `Explain: ${name}`, request: { task: "explain", ...t, lens: lens.id }, ...(t.element ? { describes: { id: t.element } } : {}) }),
-    onAsk: askAbout,
+    onExplain: exportView
+      ? undefined
+      : (t: { element?: string; relationship?: string }, name: string) =>
+          setBmoSheet({ title: `Explain: ${name}`, request: { task: "explain", ...t, lens: lens.id }, ...(t.element ? { describes: { id: t.element } } : {}) }),
+    onAsk: exportView ? undefined : askAbout,
     catalog,
     focusName,
     onRename: renameElement,
@@ -806,76 +811,80 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           {comments.openTotal > 0 && <span className="comments-count">{comments.openTotal > 99 ? "99+" : comments.openTotal}</span>}
         </button>
       )}
-      <button
-        className={`ghost testing-btn${testingOn ? " on" : ""}`}
-        onClick={() => setTesting(!testingOn)}
-        disabled={!canTestHere && !testingOn}
-        aria-pressed={testingOn}
-        title={canTestHere ? "System testing: watch real calls between services and pause them at a breakpoint" : "System testing works on the main model, without a comparison"}
-        data-testid="testing-toggle"
-      >
-        Test
-      </button>
-      <span className="export-wrap" ref={bmoMenuRef} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setBmoMenuOpen(false)}>
+      {!exportView && (
         <button
-          className={`ghost bmo-btn${bmoMenuOpen ? " on" : ""}`}
-          onClick={() => setBmoMenuOpen(!bmoMenuOpen)}
-          aria-haspopup="menu"
-          aria-expanded={bmoMenuOpen}
-          title="Ask BMO: explain or challenge this diagram, or ask a question"
-          data-testid="bmo-menu"
-          disabled={!diagram}
+          className={`ghost testing-btn${testingOn ? " on" : ""}`}
+          onClick={() => setTesting(!testingOn)}
+          disabled={!canTestHere && !testingOn}
+          aria-pressed={testingOn}
+          title={canTestHere ? "System testing: watch real calls between services and pause them at a breakpoint" : "System testing works on the main model, without a comparison"}
+          data-testid="testing-toggle"
         >
-          BMO
+          Test
         </button>
-        {bmoMenuOpen && diagram && (
-          <div className="pop-menu right" role="menu">
-            <button
-              role="menuitem"
-              data-testid="bmo-explain"
-              onClick={() => {
-                setBmoMenuOpen(false);
-                setBmoSheet({ title: `Explain: ${diagram.title}`, request: { task: "explain", diagram: diagram.key, lens: lens.id } });
-              }}
-            >
-              Explain this diagram
-            </button>
-            <button
-              role="menuitem"
-              data-testid="bmo-challenge"
-              onClick={() => {
-                setBmoMenuOpen(false);
-                setBmoSheet({ title: `Challenge: ${diagram.title}`, request: { task: "challenge", diagram: diagram.key }, challenges: { diagram: diagram.key } });
-              }}
-            >
-              Challenge this diagram
-            </button>
-            <button
-              role="menuitem"
-              data-testid="bmo-ask"
-              onClick={() => {
-                setBmoMenuOpen(false);
-                openChat();
-              }}
-            >
-              Ask BMO…
-            </button>
-            {draftId && state.can.editThis && (
+      )}
+      {!exportView && (
+        <span className="export-wrap" ref={bmoMenuRef} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setBmoMenuOpen(false)}>
+          <button
+            className={`ghost bmo-btn${bmoMenuOpen ? " on" : ""}`}
+            onClick={() => setBmoMenuOpen(!bmoMenuOpen)}
+            aria-haspopup="menu"
+            aria-expanded={bmoMenuOpen}
+            title="Ask BMO: explain or challenge this diagram, or ask a question"
+            data-testid="bmo-menu"
+            disabled={!diagram}
+          >
+            BMO
+          </button>
+          {bmoMenuOpen && diagram && (
+            <div className="pop-menu right" role="menu">
               <button
                 role="menuitem"
-                data-testid="draft-propose-decision"
-                title="BMO proposes a decision record from this draft's changes; it is written into the draft as proposed"
+                data-testid="bmo-explain"
                 onClick={() => {
                   setBmoMenuOpen(false);
-                  setBmoSheet({ title: "Propose a decision", request: { task: "decision-from-draft" }, reloads: true });
+                  setBmoSheet({ title: `Explain: ${diagram.title}`, request: { task: "explain", diagram: diagram.key, lens: lens.id } });
                 }}
               >
-                Propose decision
+                Explain this diagram
               </button>
-            )}
-          </div>
-        )}
-      </span>
+              <button
+                role="menuitem"
+                data-testid="bmo-challenge"
+                onClick={() => {
+                  setBmoMenuOpen(false);
+                  setBmoSheet({ title: `Challenge: ${diagram.title}`, request: { task: "challenge", diagram: diagram.key }, challenges: { diagram: diagram.key } });
+                }}
+              >
+                Challenge this diagram
+              </button>
+              <button
+                role="menuitem"
+                data-testid="bmo-ask"
+                onClick={() => {
+                  setBmoMenuOpen(false);
+                  openChat();
+                }}
+              >
+                Ask BMO…
+              </button>
+              {draftId && state.can.editThis && (
+                <button
+                  role="menuitem"
+                  data-testid="draft-propose-decision"
+                  title="BMO proposes a decision record from this draft's changes; it is written into the draft as proposed"
+                  onClick={() => {
+                    setBmoMenuOpen(false);
+                    setBmoSheet({ title: "Propose a decision", request: { task: "decision-from-draft" }, reloads: true });
+                  }}
+                >
+                  Propose decision
+                </button>
+              )}
+            </div>
+          )}
+        </span>
+      )}
       <span className="export-wrap" ref={exportRef} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setExportOpen(false)}>
         <button
           className="ghost icon"
@@ -932,16 +941,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           onEditCharacteristics={() => setModal({ type: "chars" })}
           onEditCost={() => setModal({ type: "cost" })}
           homeLabel={hub?.mode === "hub" ? hub.name : "Home"}
+          snapshot={exportView}
           draftsSection={
-            <DraftList
-              state={state}
-              onSwitch={(ref) => switchTo(ref, ref.startsWith("draft:") ? "base" : null)}
-              onNewDraft={() => setModal({ type: "draft", mode: "new" })}
-              onRename={(d) => setModal({ type: "draft", mode: "rename", draftId: d.id })}
-              onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}
-              onDiscard={(d) => void discardDraft(d.id, d.title)}
-              onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
-            />
+            exportView ? null : (
+              <DraftList
+                state={state}
+                onSwitch={(ref) => switchTo(ref, ref.startsWith("draft:") ? "base" : null)}
+                onNewDraft={() => setModal({ type: "draft", mode: "new" })}
+                onRename={(d) => setModal({ type: "draft", mode: "rename", draftId: d.id })}
+                onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}
+                onDiscard={(d) => void discardDraft(d.id, d.title)}
+                onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
+              />
+            )
           }
           onRenameWorkspace={() => {
             void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
@@ -966,6 +978,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         <div />
       )}
       <main className="main">
+        {exportView && <SnapshotBanner />}
         {state.model.ref === "main" && state.can.createDraft && !state.permissions.includes("edit") && (
           <div className="role-banner" data-testid="role-banner">
             <Icon name="layers" size={14} />
@@ -1189,7 +1202,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           </div>
           {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} />}
           {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
-          {chatOpen && <BmoChat state={state} diagram={diagram} lens={lens} log={chatLog} seed={chatSeed} onReveal={revealRef} onClose={() => setChatOpen(false)} />}
+          {chatOpen && !exportView && <BmoChat state={state} diagram={diagram} lens={lens} log={chatLog} seed={chatSeed} onReveal={revealRef} onClose={() => setChatOpen(false)} />}
 
           <div className="left-stack">
             {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (
@@ -1216,7 +1229,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
           {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}
           <div className="toast-layer">
             <Toasts>
-              {serverReadOnly && (
+              {serverReadOnly && !exportView && (
                 <div className="float toast info" data-testid="readonly-banner">
                   Viewer role: this server is read-only. Changes are refused.
                 </div>
@@ -1224,7 +1237,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             </Toasts>
           </div>
 
-          {importOpen && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+          {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
           {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id, o) => openDecision(id, o)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
           {diagram && !diagramGone && diagram.nodes.length === 0 && (
             <div className="free-area">

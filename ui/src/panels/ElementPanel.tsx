@@ -49,9 +49,11 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
               Ask
             </button>
           )}
-          <button className="ghost tiny" onClick={() => p.onExplain({ element: element.id }, element.name)} title="Ask BMO to explain this" data-testid="explain-element">
-            Explain
-          </button>
+          {p.onExplain && (
+            <button className="ghost tiny" onClick={() => p.onExplain!({ element: element.id }, element.name)} title="Ask BMO to explain this" data-testid="explain-element">
+              Explain
+            </button>
+          )}
         </span>
       </div>
       <Fields loose>
