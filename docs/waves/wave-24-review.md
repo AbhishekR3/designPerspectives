@@ -5,7 +5,7 @@
 | Wave | 24: Remove a project from a hub, and start a new project from a copy of another |
 | Release | 0.7.0 (with Waves 26 and 21a) |
 | Branch | `feat/w24-remove-project`, from `main` at `daad90a` |
-| Merge | Not merged yet |
+| Merge | `f17cdcf` (PR #17), 2026-12-17 |
 | Size | Planned M. As built: 25 files, about 1,570 lines added and 120 removed (code, tests, docs, the rebuilt `static/`); M |
 
 ## What was built
