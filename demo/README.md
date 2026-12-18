@@ -238,6 +238,16 @@ The demo ships no accounts or passwords. To try the page, work in a copy of the 
 4. Try to give the architect **No access**, or a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
 5. In your name's menu, **What can I do here?** lists your own role and permissions.
 
+### 18. Remove a project from a hub
+
+Work in a new folder for this stop, so nothing you already keep is touched.
+
+1. Run `dp serve --hub HUB` where `HUB` is a folder that does not exist yet. The new hub starts with the shared catalog and the **Demo bank** project. Open the home page.
+2. On the **Demo bank** card, press **Remove…** and choose **Remove from this hub** only. The project leaves the hub; its files stay: look at the folder.
+3. Add it back: **New project**, then **Demo bank**. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
+4. Press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. (To see the whole folder go instead, skip steps 2 and 3 in a second new hub folder: on the demo card, choose **Remove…**, then **also delete the files** in the same dialog. The demo folder dp made is then deleted completely.)
+5. Press **New project**, then **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
