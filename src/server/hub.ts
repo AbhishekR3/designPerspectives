@@ -1,7 +1,7 @@
 /**
  * A hub of projects (HUB-04): `dp serve --hub DIR` serves several project folders from one server.
  *
- *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?, "onlyPeopleIAdd"?}]}
+ *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?, "onlyPeopleIAdd"?, "madeByDp"?}]}
  *   DIR/catalog/            the shared catalog: a normal project folder (H4)
  *   DIR/.dp/users.json      one sign-in for every project (optional)
  *   DIR/.dp/credentials.json  integration credentials (H5)
@@ -17,13 +17,16 @@
  *
  * `"onlyPeopleIAdd": true` on a project (written only for a project made with "Only people I add", SEC-05): a person the
  * users file gives no role of its own there has no access to it, instead of their role everywhere (`roleIn`,
- * src/shared/roleWords.ts), so people added later get no access either. Fields dp does not know, at the top and on each
- * project, are kept as they are when dp writes the file.
+ * src/shared/roleWords.ts), so people added later get no access either. `"madeByDp": true` on a project (written only for
+ * a folder dp created: the new-project dialog on a folder that did not exist, the demo of a new hub, the demo hub's projects
+ * copied into a new hub; never for an adopted folder or a hand-written entry): removing the project with its files may delete
+ * the whole folder (core/projectRemoval.ts); without it only `architecture/` and `.dp/` may go. Fields dp does not know, at
+ * the top and on each project, are kept as they are when dp writes the file.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ModelError } from "../core/modelEdits.js";
@@ -32,7 +35,10 @@ import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckResult } from "../core/cliReports.js";
-import type { CatalogUpdate, ExistingModelAnswer, NewProjectAnswer } from "../shared/types.js";
+import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
+import type { Sidecar } from "../core/designPerspectivesFile.js";
+import type { Workspace } from "../core/workspace.js";
+import type { CatalogUpdate, Decision, ExistingModelAnswer, NewProjectAnswer, ProjectRemovalAnswer, ProjectRemovalPreview } from "../shared/types.js";
 import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
 import { DECISIONS_DIR } from "../core/decisions.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
@@ -45,7 +51,7 @@ import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerPeople } from "./routes/people.js";
 import { registerUi } from "./routes/ui.js";
-import { HttpError, objBody, sealAtStart } from "./routeContext.js";
+import { body as readBody, HttpError, objBody, sealAtStart } from "./routeContext.js";
 
 export const HUB_FILE = "hub.json";
 export const CATALOG_ID = "catalog";
@@ -74,6 +80,8 @@ export interface HubProject {
   name?: string;
   /** Made with "Only people I add": people without a role of their own there have no access (written only when true). */
   onlyPeopleIAdd?: true;
+  /** dp created the project folder, so removing the project with its files may delete all of it (written only when true). */
+  madeByDp?: true;
   /** Fields dp does not know, kept as they are. */
   extra?: Record<string, unknown>;
 }
@@ -89,7 +97,7 @@ export interface HubFile {
 }
 
 const HUB_KEYS = ["version", "name", "catalog", "projects"];
-const PROJECT_KEYS = ["id", "path", "name", "onlyPeopleIAdd"];
+const PROJECT_KEYS = ["id", "path", "name", "onlyPeopleIAdd", "madeByDp"];
 
 /** The fields of `o` that are not in `known` (undefined when there are none). */
 function extraOf(o: Record<string, unknown>, known: readonly string[]): Record<string, unknown> | undefined {
@@ -99,10 +107,7 @@ function extraOf(o: Record<string, unknown>, known: readonly string[]): Record<s
 
 /** Comparison of resolved folders: `fold` (a disk that ignores letter case) compares ignoring case. */
 const fold = (p: string, ci: boolean) => (ci ? p.toLowerCase() : p);
-const inside = (parent: string, child: string, ci = false) => {
-  const rel = path.relative(fold(parent, ci), fold(child, ci));
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-};
+const inside = insideFolder;
 
 /** The part of `real` below the deepest folder it shares with `base` (both absolute). */
 function belowCommon(base: string, real: string, ci: boolean): string {
@@ -190,6 +195,8 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
     if (why) throw new HubError(`Project "${p.id}" in ${file}: the folder "${p.path}" ${why}.`);
     // Who may open the project depends on it: a value that is not true or false is refused, never read as false.
     if (p.onlyPeopleIAdd !== undefined && typeof p.onlyPeopleIAdd !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "onlyPeopleIAdd" must be true or false.`);
+    // What a removal may delete depends on it: a value that is not true or false is refused, never read as either.
+    if (p.madeByDp !== undefined && typeof p.madeByDp !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "madeByDp" must be true or false.`);
     ids.add(p.id);
     const extra = extraOf(p, PROJECT_KEYS);
     out.projects.push({
@@ -197,6 +204,7 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
       path: p.path,
       ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}),
       ...(p.onlyPeopleIAdd === true ? { onlyPeopleIAdd: true as const } : {}),
+      ...(p.madeByDp === true ? { madeByDp: true as const } : {}),
       ...(extra ? { extra } : {}),
     });
   }
@@ -214,9 +222,16 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
   return out;
 }
 
-/** Write hub.json: the known fields in a fixed order, `onlyPeopleIAdd` only where it is true, then the unknown ones. */
+/** Write hub.json: the known fields in a fixed order, `onlyPeopleIAdd` and `madeByDp` only where they are true, then the unknown ones. */
 export function writeHubFile(dir: string, hub: HubFile): void {
-  const projects = hub.projects.map((p) => ({ id: p.id, path: p.path, ...(p.name ? { name: p.name } : {}), ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}), ...p.extra }));
+  const projects = hub.projects.map((p) => ({
+    id: p.id,
+    path: p.path,
+    ...(p.name ? { name: p.name } : {}),
+    ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}),
+    ...(p.madeByDp ? { madeByDp: true } : {}),
+    ...p.extra,
+  }));
   atomicWrite(path.join(dir, HUB_FILE), stableJson({ version: 1, name: hub.name, catalog: hub.catalog, projects, ...hub.extra }));
 }
 
@@ -236,9 +251,10 @@ export function initHub(dir: string, opts: { name?: string | null; demo?: boolea
     opts.copyDemo(dir);
     return file;
   }
-  const projects = [{ id: DEMO_PROJECT_ID, path: DEMO_PROJECT_ID, name: DEMO_PROJECT_NAME }];
-  writeHubFile(dir, { version: 1, name: opts.name || path.basename(path.resolve(dir)), catalog: CATALOG_ID, projects });
   const demoRoot = path.join(dir, DEMO_PROJECT_ID);
+  // Made by dp only when its folder is new here: a folder that was already there may hold someone's files.
+  const projects: HubProject[] = [{ id: DEMO_PROJECT_ID, path: DEMO_PROJECT_ID, name: DEMO_PROJECT_NAME, ...(present(demoRoot) ? {} : { madeByDp: true as const }) }];
+  writeHubFile(dir, { version: 1, name: opts.name || path.basename(path.resolve(dir)), catalog: CATALOG_ID, projects });
   initProject(demoRoot, { demo: true, name: DEMO_PROJECT_NAME });
   try {
     const history = readDemoHistory(DEMO_DIR);
@@ -424,6 +440,68 @@ export class Hub {
     }
   }
 
+  /** The listed project `id` (not the catalog): `ModelError` for the catalog, `NotFound` for an ID the hub does not list. */
+  private listed(id: string, what: string): HubProject {
+    this.reload();
+    if (id === CATALOG_ID) throw new ModelError(`The shared catalog cannot be ${what}.`);
+    const p = this.file.projects.find((x) => x.id === id);
+    if (!p) throw new NotFound(`No project "${id}" in this hub.`);
+    return p;
+  }
+
+  /** What removing project `id` with its files would delete (core/projectRemoval.ts), checked against the other projects and the catalog. */
+  removalPlan(id: string): RemovalPlan {
+    const p = this.listed(id, "removed");
+    const others = [...this.file.projects.filter((x) => x.id !== id).map((x) => path.resolve(this.dir, x.path)), ...(this.file.catalog ? [path.resolve(this.dir, this.file.catalog)] : [])];
+    return removalPlan(this.dir, p, others);
+  }
+
+  /**
+   * Remove project `id` from the hub (HUB-05). The project is unlisted first (hub.json written without it; the other entries
+   * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
+   * removal plan are deleted. A failed delete never leaves a half-listed project: what could not be deleted is returned.
+   * `expected`: the absolute paths the person was shown; when they differ from the plan now, `RemovalChanged` is thrown and
+   * nothing is done. The users file's role assignments and `.dp/bmo.json` entries are left as they are. One line on standard
+   * error says who removed what, and whether the files were kept or deleted.
+   */
+  async removeProject(id: string, opts: { deleteFiles?: boolean; expected?: readonly string[]; who?: string | null } = {}): Promise<{ deleted: string[]; failed: { path: string; error: string }[] }> {
+    const plan = this.removalPlan(id);
+    if (opts.deleteFiles) {
+      if (plan.refused) throw new ModelError(`The files cannot be deleted: ${plan.refused} Remove the project from the hub without deleting its files.`);
+      const shown = opts.expected?.map((p) => path.resolve(p));
+      if (shown && !sameList(shown, plan.paths)) throw new RemovalChanged();
+    }
+    // Unlisted in one synchronous step, so no request can open the project again in between.
+    writeHubFile(this.dir, { ...this.file, projects: this.file.projects.filter((p) => p.id !== id) });
+    this.reload();
+    const loaded = this.apps.get(id);
+    this.apps.delete(id);
+    this.syncKeys.delete(id);
+    if (loaded) {
+      try {
+        await loaded.ctx.testing.close();
+      } catch (e) {
+        console.error(`Could not close the testing session of ${id}: ${(e as Error).message}`);
+      }
+    }
+    const result = opts.deleteFiles ? deletePaths(plan.paths) : { deleted: [], failed: [] };
+    const by = opts.who ?? "sign-in off";
+    const files = opts.deleteFiles
+      ? `deleted: ${result.deleted.join(", ") || "nothing"}${result.failed.length ? `; not deleted: ${result.failed.map((f) => `${f.path} (${f.error})`).join(", ")}` : ""}`
+      : `files kept in ${plan.folder}`;
+    console.error(`Removed project "${id}" from the hub ${this.dir} (by ${by}); ${files}`);
+    return result;
+  }
+
+  /** The main model of project `id` (not the catalog), as its routes read it: what "Start from a copy" copies. */
+  sourceModel(id: string): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[]; root: string } {
+    const p = this.listed(id, "copied");
+    const root = path.resolve(this.dir, p.path);
+    const project = this.load(id, root).ctx.project;
+    project.reloadIfChanged();
+    return { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, root };
+  }
+
   app(id: string): Hono {
     const e = this.entries().find((x) => x.id === id);
     if (!e) throw new NotFound(`No project "${id}" in this hub.`);
@@ -432,10 +510,15 @@ export class Hub {
   }
 
   /**
-   * Add a project folder (a new empty or demo model) and list it in hub.json. A folder that already holds a model is
-   * only taken as the project with `adopt` (the model there is kept as it is; the template is not used); without it
-   * `ExistingModel` is thrown, so a person is asked first. `onlyPeopleIAdd`: the project is listed with
-   * `"onlyPeopleIAdd": true` (people without a role of their own there have no access).
+   * Add a project folder (a new empty or demo model, or a copy of `opts.copyFrom`) and list it in hub.json. A folder that
+   * already holds a model is only taken as the project with `adopt` (the model there is kept as it is; the template is not
+   * used); without it `ExistingModel` is thrown, so a person is asked first. A copy never adopts: a folder with a model is
+   * refused. `onlyPeopleIAdd`: the project is listed with `"onlyPeopleIAdd": true` (people without a role of their own
+   * there have no access). The project is listed with `"madeByDp": true` only when its folder did not exist before.
+   *
+   * `"copy"` copies only the model: the workspace, the sidecar and the decision records, written as any edit writes them.
+   * Not the role definitions (the copy starts with the starter roles), comments, checklist, drafts, import review, `.dp/`,
+   * git history or code.
    *
    * `beforeListing`: run once the folder holds the model and before the project is listed in hub.json (so before anyone
    * can open it): "only people I add" gives the creator their role there in the users file. `keepFiles`: the files it may
@@ -449,19 +532,28 @@ export class Hub {
     id: string,
     name: string,
     folder: string | null,
-    template: "empty" | "demo",
+    template: "empty" | "demo" | "copy",
     adopt = false,
     beforeListing?: (root: string) => void,
-    opts: { onlyPeopleIAdd?: boolean; keepFiles?: readonly string[] } = {},
+    opts: { onlyPeopleIAdd?: boolean; keepFiles?: readonly string[]; copyFrom?: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } } = {},
   ): void {
     this.reload();
+    if (template === "copy" && !opts.copyFrom) throw new ModelError("A copy needs the project to copy from.");
     if (!isProjectId(id)) throw new ModelError("A project ID uses lower-case letters, digits and dashes, and starts with a letter or digit.");
     if (id === CATALOG_ID || this.file.projects.some((p) => p.id === id)) throw new ModelError(`There is already a project "${id}".`);
     const rel = folder?.trim() || id;
     // From the browser: a new folder inside the hub only (hub.json itself may list folders elsewhere).
     const why = folderProblem(this.dir, rel, true);
     if (why) throw new ModelError(`The project folder "${rel}" ${why}.`);
-    const entry: HubProject = { id, path: rel, ...(name.trim() ? { name: name.trim() } : {}), ...(opts.onlyPeopleIAdd ? { onlyPeopleIAdd: true as const } : {}) };
+    const root = path.resolve(this.dir, rel);
+    const entry: HubProject = {
+      id,
+      path: rel,
+      ...(name.trim() ? { name: name.trim() } : {}),
+      ...(opts.onlyPeopleIAdd ? { onlyPeopleIAdd: true as const } : {}),
+      // dp makes this folder: a removal with files may delete all of it. Never for a folder that is already there.
+      ...(present(root) ? {} : { madeByDp: true as const }),
+    };
     const next: HubFile = { ...this.file, projects: [...this.file.projects, entry] };
     // Check the new layout before touching the disk.
     try {
@@ -470,17 +562,20 @@ export class Hub {
       if (e instanceof HubError) throw new ModelError(e.message);
       throw e;
     }
-    const root = path.resolve(this.dir, rel);
     const wsFile = path.join(root, ARCH_DIR, WORKSPACE_FILE);
     let made: string[] = [];
     if (!fs.existsSync(wsFile)) {
       made = newPaths(this.dir, root);
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
+        const from = opts.copyFrom;
+        if (template === "copy" && from) new Project(root).write(structuredClone(from.workspace), structuredClone(from.sidecar), structuredClone(from.decisions));
       } catch (e) {
         removePaths(made);
         throw e;
       }
+    } else if (template === "copy") {
+      throw new ModelError(`The folder "${rel}" already holds a model; a copy needs a new folder.`);
     } else if (!adopt) {
       let found = "";
       try {
@@ -510,6 +605,15 @@ export class Hub {
     this.reload();
   }
 }
+
+/** `removeProject`: the files to delete are not the ones the person was shown (the route answers 409). */
+export class RemovalChanged extends Error {
+  constructor() {
+    super("The files to delete changed since the list was shown. Look again.");
+  }
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Write `bytes` back to `file` (atomically, with its old mode). */
 function restoreFile(file: string, bytes: Buffer, mode: number): void {
@@ -603,7 +707,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     needAdmin(hubCtx, c);
     const b = await objBody(c);
     const id = typeof b.id === "string" ? b.id.trim() : "";
-    const template = b.template === "demo" ? "demo" : "empty";
+    const template = b.template === "demo" ? "demo" : b.template === "copy" ? "copy" : "empty";
+    const copyFrom = template === "copy" ? copySource(c, b.from) : undefined;
     if (b.onlyPeopleIAdd !== undefined && typeof b.onlyPeopleIAdd !== "boolean") throw new HttpError(422, '"onlyPeopleIAdd" must be true or false.');
     // "Only people I add" (SEC-05): refused with sign-in off, where there are no people to keep out (the option would
     // promise a privacy it cannot give: turning sign-in on later gives everyone their role everywhere).
@@ -627,6 +732,7 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
       hub.addProject(id, typeof b.name === "string" ? b.name : "", typeof b.path === "string" ? b.path : null, template, b.adopt === true, restrict, {
         onlyPeopleIAdd: !!creator,
         keepFiles: creator ? [auth.file] : [],
+        copyFrom,
       });
     } catch (e) {
       // The page asks the person and sends the request again with `adopt`.
@@ -635,6 +741,57 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     }
     const o = done.only;
     return c.json({ id, onlyPeopleIAdd: o ? { role: o.role.id, roleName: o.role.name, noAccess: o.noAccess } : null } satisfies NewProjectAnswer);
+  });
+
+  /**
+   * The model a new project copies (`template: "copy"`, `from`): a listed project other than the catalog, that the person may
+   * open, and whose model their role there sees in full (a copy of part of it would silently differ).
+   */
+  function copySource(c: Context, from: unknown) {
+    if (typeof from !== "string" || !from.trim()) throw new HttpError(422, 'A copy needs "from": the ID of the project to copy.');
+    const src = hub.entries().find((e) => e.id === from.trim() && !e.catalog);
+    if (!src) throw new HttpError(422, from.trim() === CATALOG_ID ? "The shared catalog cannot be copied." : `No project "${from.trim()}" in this hub to copy.`);
+    const user = whoOf(hubCtx, c).user?.name;
+    if (user) {
+      if (!auth.canSee(user, src.id, src.root)) throw new HttpError(403, `You cannot open project ${src.id}.`);
+      if (auth.access(user, src.id, src.root)?.cannotSee.length) throw new HttpError(403, `Your role in ${src.id} cannot see part of its model, so a copy would silently leave it out.`);
+    }
+    const { workspace, sidecar, decisions } = hub.sourceModel(src.id);
+    return { workspace, sidecar, decisions };
+  }
+
+  /** A path of a removal plan as the page shows it: relative to the hub folder when inside it, otherwise absolute. */
+  const shown = (p: string) => {
+    const rel = path.relative(hubDir, p);
+    return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : p;
+  };
+
+  app.get("/api/hub/projects/:id/removal", (c) => {
+    needAdmin(hubCtx, c);
+    const id = c.req.param("id");
+    const plan = hub.removalPlan(id);
+    const e = hub.entries().find((x) => x.id === id)!;
+    return c.json({ id, name: e.name, folder: e.path, madeByDp: plan.madeByDp, whole: plan.whole, paths: plan.paths.map(shown), refused: plan.refused } satisfies ProjectRemovalPreview);
+  });
+
+  app.delete("/api/hub/projects/:id", async (c) => {
+    needAdmin(hubCtx, c);
+    const id = c.req.param("id");
+    const raw = await readBody(c);
+    if (raw !== null && !isObj(raw)) throw new HttpError(422, "The request body must be a JSON object.");
+    const b = raw ?? {};
+    if (b.deleteFiles !== undefined && typeof b.deleteFiles !== "boolean") throw new HttpError(422, '"deleteFiles" must be true or false.');
+    if (b.paths !== undefined && (!Array.isArray(b.paths) || b.paths.some((p) => typeof p !== "string"))) throw new HttpError(422, '"paths" must be a list of the paths the removal preview gave.');
+    // What was shown is what goes: deleting files needs the list the person saw.
+    if (b.deleteFiles === true && b.paths === undefined) throw new HttpError(422, 'Deleting the files needs "paths": the list the removal preview gave.');
+    const expected = Array.isArray(b.paths) ? (b.paths as string[]).map((p) => path.resolve(hubDir, p)) : undefined;
+    try {
+      const done = await hub.removeProject(id, { deleteFiles: b.deleteFiles === true, expected, who: whoOf(hubCtx, c).user?.name ?? null });
+      return c.json({ removed: id, deleted: done.deleted.map(shown), failed: done.failed.map((f) => ({ path: shown(f.path), error: f.error })) } satisfies ProjectRemovalAnswer);
+    } catch (e) {
+      if (e instanceof RemovalChanged) throw new HttpError(409, e.message);
+      throw e;
+    }
   });
 
   // Everything else under /api/ belongs to one project.
@@ -658,11 +815,21 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
   return { app, hub };
 }
 
-/** The demo hub (`demo/hub/`): copied into a new hub folder, never over existing files. */
+/**
+ * The demo hub (`demo/hub/`): copied into a new hub folder, never over existing files. The copy's `hub.json` (when it is
+ * new) marks the projects whose folders the copy created as made by dp; the shipped `demo/hub/hub.json` carries no flag,
+ * so serving the demo hub in place never deletes its folders whole.
+ */
 export function copyDemoHub(dir: string): void {
   const src = path.join(DEMO_DIR, "hub");
   if (!fs.existsSync(path.join(src, HUB_FILE))) throw new HubError("This installation has no demo hub.");
+  const hubNew = !present(path.join(dir, HUB_FILE));
+  const listed = readHubFile(src).projects;
+  const fresh = new Set(listed.filter((p) => !present(path.resolve(dir, p.path))).map((p) => p.id));
   fs.cpSync(src, dir, { recursive: true, force: false, errorOnExist: false });
+  if (!hubNew || !fresh.size) return;
+  const copied = readHubFile(dir);
+  writeHubFile(dir, { ...copied, projects: copied.projects.map((p) => (fresh.has(p.id) ? { ...p, madeByDp: true as const } : p)) });
 }
 
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */

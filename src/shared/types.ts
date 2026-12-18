@@ -1108,6 +1108,31 @@ export interface NewProjectAnswer {
   onlyPeopleIAdd: { role: string; roleName: string; noAccess: string[] } | null;
 }
 
+/** `GET /api/hub/projects/:id/removal`: what removing the project with its files would delete (HUB-05). */
+export interface ProjectRemovalPreview {
+  id: string;
+  name: string;
+  /** The project's folder as hub.json writes it. */
+  folder: string;
+  /** hub.json says dp created the folder. */
+  madeByDp: boolean;
+  /** The whole folder would go; otherwise only `architecture/` and `.dp/`. */
+  whole: boolean;
+  /** Every path the delete would remove, relative to the hub folder when inside it, otherwise absolute; empty when refused. */
+  paths: string[];
+  /** Why the files cannot be deleted (the project can still be removed from the hub), or null. */
+  refused: string | null;
+}
+
+/** `DELETE /api/hub/projects/:id` (body `{deleteFiles?, paths?}`, `paths` as the preview gave them). */
+export interface ProjectRemovalAnswer {
+  removed: string;
+  /** Paths deleted, written as in the preview. */
+  deleted: string[];
+  /** Paths that could not be deleted (the project is removed from the hub all the same). */
+  failed: { path: string; error: string }[];
+}
+
 /** The 409 answer of `POST /api/hub/projects` when the folder already holds a model; sending `adopt: true` uses that model. */
 export interface ExistingModelAnswer {
   detail: string;

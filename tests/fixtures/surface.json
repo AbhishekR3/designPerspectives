@@ -778,6 +778,16 @@
       "method": "POST",
       "path": "/api/hub/projects",
       "permission": "handler"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/hub/projects/:id",
+      "permission": "handler"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/projects/:id/removal",
+      "permission": "open"
     }
   ],
   "importSchemaVersion": 1,

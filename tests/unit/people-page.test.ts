@@ -234,7 +234,7 @@ describe("hub.json and the onlyPeopleIAdd field", () => {
     hub.addProject("loans", "Loans", null, "empty");
     const text = fs.readFileSync(file, "utf-8");
     expect(text).not.toContain("onlyPeopleIAdd");
-    expect(JSON.parse(text)).toEqual({ ...JSON.parse(original), projects: [...JSON.parse(original).projects, { id: "loans", path: "loans", name: "Loans" }] });
+    expect(JSON.parse(text)).toEqual({ ...JSON.parse(original), projects: [...JSON.parse(original).projects, { id: "loans", path: "loans", name: "Loans", madeByDp: true }] });
 
     // Fields dp does not know stay, at the top and on a project; false is read as no restriction and not written back.
     const raw = JSON.parse(original);
@@ -247,8 +247,8 @@ describe("hub.json and the onlyPeopleIAdd field", () => {
     writeHubFile(dir, read);
     const back = JSON.parse(fs.readFileSync(file, "utf-8"));
     expect(back.owner).toEqual({ team: "platform" });
-    expect(back.projects[0]).toEqual({ id: "onboarding", path: "onboarding", name: "Customer onboarding", note: "kept" });
-    expect(back.projects[1]).toEqual({ id: "payments", path: "payments", name: "Payments" });
+    expect(back.projects[0]).toEqual({ id: "onboarding", path: "onboarding", name: "Customer onboarding", madeByDp: true, note: "kept" });
+    expect(back.projects[1]).toEqual({ id: "payments", path: "payments", name: "Payments", madeByDp: true });
   });
 
   it("a value that is not true or false is refused (never read as no restriction)", () => {
