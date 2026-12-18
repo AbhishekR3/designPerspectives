@@ -1,0 +1,40 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// The static export build: the same app as ONE classic (non-module) script, so a page opened from a `file:` address can load it.
+// Output: ../static-export/assets/{app.js, app.css, diagram-layout.js}; the export command writes its own index.html.
+// elkjs is not bundled: diagram-layout.js is a byte copy of elk.bundled.js (a classic script that sets window.ELK), loaded at run time.
+export default defineConfig({
+  plugins: [
+    react(),
+    {
+      name: "copy-elk",
+      closeBundle() {
+        const from = path.join(here, "node_modules/elkjs/lib/elk.bundled.js");
+        const to = path.join(here, "../static-export/assets/diagram-layout.js");
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(from, to);
+      },
+    },
+  ],
+  define: { __DP_EXPORT_BUILD__: "true", "process.env.NODE_ENV": '"production"' },
+  build: {
+    outDir: "../static-export",
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 2000,
+    cssCodeSplit: false,
+    lib: {
+      entry: path.join(here, "src/main.tsx"),
+      name: "DesignPerspectivesExport",
+      formats: ["iife"],
+      fileName: () => "assets/app.js",
+      cssFileName: "assets/app",
+    },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  },
+});

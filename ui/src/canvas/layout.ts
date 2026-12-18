@@ -15,8 +15,22 @@ export function defaultSize(kind: string): Size {
 
 // elkjs is large; load it only when a diagram needs laying out.
 let elkPromise: Promise<{ layout(g: object): Promise<unknown> }> | null = null;
+// In the static export build elkjs is a separate classic script (assets/diagram-layout.js, sets window.ELK), because a page opened from disk cannot load modules.
+function loadElkScript(): Promise<{ layout(g: object): Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "assets/diagram-layout.js";
+    script.onload = () => {
+      const Elk = (window as unknown as { ELK?: new () => { layout(g: object): Promise<unknown> } }).ELK;
+      if (Elk) resolve(new Elk());
+      else reject(new Error("The layout script loaded but did not provide ELK."));
+    };
+    script.onerror = () => reject(new Error("Could not load assets/diagram-layout.js (the diagram layout). Keep the assets folder next to the page."));
+    document.head.appendChild(script);
+  });
+}
 function getElk() {
-  elkPromise ??= import("elkjs/lib/elk.bundled.js").then((m) => new m.default());
+  elkPromise ??= __DP_EXPORT_BUILD__ ? loadElkScript() : import("elkjs/lib/elk.bundled.js").then((m) => new m.default());
   return elkPromise;
 }
 

@@ -14,5 +14,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src", "vite.config.ts", "../src/shared"]
+  "include": ["src", "vite.config.ts", "vite.export.config.ts", "../src/shared"]
 }

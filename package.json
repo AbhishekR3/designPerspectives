@@ -15,6 +15,7 @@
   "files": [
     "dist",
     "static",
+    "static-export",
     "demo",
     "README.md",
     "LICENSE"

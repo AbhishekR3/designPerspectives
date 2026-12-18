@@ -45,6 +45,7 @@ test:
     - npm --prefix ui run build
     # Built UI is committed
     - '[ "$NODE" != "22" ] || { git diff --exit-code --stat static/ && test -z "$(git status --porcelain static/)"; }'
+    - '[ "$NODE" != "22" ] || { git diff --exit-code --stat static-export/ && test -z "$(git status --porcelain static-export/)"; }'
     # Browser tests
     - npx playwright install --with-deps chromium
     - npm run test:browser
