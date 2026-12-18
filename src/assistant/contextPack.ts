@@ -542,7 +542,7 @@ function manifestText(included: PackManifest["included"], leftOut: LeftOut[], hi
   for (const b of included) out.push(`- ${b.block}: ${b.items} item${b.items === 1 ? "" : "s"}, about ${fmt(b.tokens)} tokens${b.budget === null ? "" : ` (budget ${fmt(b.budget)} tokens)`}`);
   if (leftOut.length) {
     out.push("", `Left out (${leftOut.length}):`);
-    for (const l of leftOut.slice(0, MAX_MANIFEST_LINES)) out.push(`- ${l.what}: ${l.reason}`);
+    for (const l of leftOut.slice(0, MAX_MANIFEST_LINES)) out.push(`- ${l.what} — ${l.reason}`);
     if (leftOut.length > MAX_MANIFEST_LINES) out.push(`- and ${leftOut.length - MAX_MANIFEST_LINES} more`);
   } else out.push("", "Nothing was left out.");
   if (hiddenLine) out.push("", "Some items are not shown to you and were not sent.");

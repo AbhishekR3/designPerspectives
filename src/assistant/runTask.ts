@@ -605,7 +605,7 @@ function askElementText(src: ModelSource, id: string, sections: readonly string[
     const part = fromInside ? r.sourceId : r.destinationId;
     const other = fromInside ? r.destinationId : r.sourceId;
     if (other === id) continue;
-    lines.push(`- ${r.id}: ${name(part)} ${fromInside ? "->" : "<-"} ${other} ${name(other)} ${JSON.stringify(r.description || "")}`);
+    lines.push(`- ${r.id} ${name(part)} ${fromInside ? "->" : "<-"} ${other} ${name(other)} ${JSON.stringify(r.description || "")}`);
   }
   if (lines.length) {
     out.push("Relationships of what it contains with objects outside it:", ...lines.slice(0, MAX_PART_RELATIONSHIPS));

@@ -116,7 +116,7 @@ describe("what a question sends", () => {
     expect(obj).toContain('Parents (outermost first): system internet-banking-system "Internet Banking System"');
     expect(obj).toContain("Contains:");
     expect(obj).toContain("sign-in-controller");
-    expect(obj).toContain("Relationships:\n- api-application--event-stream: -> event-stream");
+    expect(obj).toContain("Relationships:\n- api-application--event-stream -> event-stream");
     expect(obj).toMatch(/Relationships of what it contains with objects outside it:\n(- [^\n]+\n)*- [^\n]+"Database"/);
     expect(block(pv.user, "question")).toBe("What is inside [API Application]?");
     expect(run.status, run.text).toBe(200);
@@ -156,7 +156,7 @@ describe("what a question sends", () => {
     const pv = await ok(c.post("/api/bmo/preview", ASK()));
     expect(pv.files.map((f: any) => f.path)).toEqual(["sample_code/api/sign_in.py", "sample_code/api/security.py"]);
     expect(pv.ask.trimmed.join(" ")).toMatch(/1 file under the code paths was not opened/);
-    expect(block(pv.user, "manifest")).toContain("the file sample_code/api/store.py: not opened: it is in the intake's must-not-open list");
+    expect(block(pv.user, "manifest")).toContain("the file sample_code/api/store.py — not opened: it is in the intake's must-not-open list");
     // An intake that cannot be read closes the code entirely (fail closed).
     fs.writeFileSync(path.join(dir, "architecture", "import", "intake.json"), "{ not json");
     const broken = await ok(c.post("/api/bmo/preview", ASK()));

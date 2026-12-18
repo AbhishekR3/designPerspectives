@@ -67,7 +67,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     m++;
     const tech = splitTech(r.technology);
     const paths = getJson<string>(r, CODE_KEY);
-    out.push(`- ${r.id}: ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}`);
+    out.push(`- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}`);
   }
   if (!m) out.push("- (none)");
 
@@ -136,7 +136,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
     for (const r of rels) {
       const other = r.sourceId === id ? r.destinationId : r.sourceId;
       const dir = r.sourceId === id ? "->" : "<-";
-      out.push(`- ${r.id}: ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}`);
+      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}`);
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);
