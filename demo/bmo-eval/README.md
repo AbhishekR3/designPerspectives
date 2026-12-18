@@ -39,7 +39,7 @@ A ref is `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN` or `fact:ID`. How e
 | Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dp's own checks                  | the file proposes that ID or cites that path or scan fact             |
 | Decision (decision-from-draft)                        | `model:` is an ID in `affects`                                                                                                          | an `affects` entry has that ID                                        |
 
-When a case is built, dp checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). Because expected `model:` refs must exist, a case that proposes a new object cannot expect that new ID; the describe-to-model cases expect existing objects that the answer restates.
+When a case is built, dp checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). An import file may propose new objects, so an expected `model:` ref of an import case may be a new ID (the describe-to-model cases expect the objects and relationships the description adds).
 
 ## Canned answers
 
@@ -79,4 +79,4 @@ Canned answers are written from the real prompt, so they go stale when a task, a
 4. Run `dp bmo eval --canned --case TASK/ID` until every verdict holds.
 5. Run the whole `dp bmo eval --canned` and the tests.
 
-Quotes must be exact text of the cited item (spaces and letter case ignored). In an import file, every item in a good answer must reach verified or partly verified, and a scan fact only counts when it is about that item by name or code path. Words like `token`, `secret` and `password` next to `=` in an evidence text are refused as secrets.
+Quotes must be exact text of the cited item (spaces and letter case ignored). In an import file, every item in a good answer must reach verified or partly verified, and a scan fact only counts when it is about that item by name or code path (an object or relationship the model already has keeps its code paths, as in an import draft's review). Words like `token`, `secret` and `password` next to `=` in an evidence text are refused as secrets.

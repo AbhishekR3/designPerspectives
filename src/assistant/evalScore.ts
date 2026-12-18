@@ -20,7 +20,7 @@
  */
 
 import { cleanRel } from "../core/codeFiles.js";
-import { buildIndex } from "../core/modelEdits.js";
+import { buildIndex, CODE_KEY, getJson } from "../core/modelEdits.js";
 import { readIntake } from "../import/intake.js";
 import { reviewLevel, type ReviewSubject } from "../import/review.js";
 import { parseImportFile } from "../import/schema.js";
@@ -181,8 +181,12 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
   const idx = buildIndex(b.env.view.src.workspace);
   const nameOf = (id: string) => idx.elements.get(id)?.name ?? file.objects.find((o) => o.id === id)?.name;
   const typed = typedText(b, fx);
+  // As an import draft's review sees an item: an object or relationship the model already has keeps its code paths.
+  const withModelPaths = (own: string[] | undefined, el: Parameters<typeof getJson>[0] | undefined): string[] => [
+    ...new Set([...(own ?? []), ...(el ? getJson<string>(el, CODE_KEY).map(String) : [])]),
+  ];
   const subjects: { key: string; s: ReviewSubject }[] = [
-    ...file.objects.map((o) => ({ key: o.id, s: { kind: "object" as const, id: o.id, name: o.name, evidence: o.evidence ?? [], codePaths: o.codePaths ?? [] } })),
+    ...file.objects.map((o) => ({ key: o.id, s: { kind: "object" as const, id: o.id, name: o.name, evidence: o.evidence ?? [], codePaths: withModelPaths(o.codePaths, idx.elements.get(o.id)) } })),
     ...file.relationships.map((x) => ({
       key: relKey(x),
       s: {
@@ -191,7 +195,7 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
         name: x.description,
         names: [x.source, x.target].flatMap((e) => [e, nameOf(e) ?? ""]).filter(Boolean),
         evidence: x.evidence ?? [],
-        codePaths: x.codePaths ?? [],
+        codePaths: withModelPaths(x.codePaths, idx.relationships.get(relKey(x))),
       },
     })),
   ];
@@ -204,12 +208,12 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
     out.items.total++;
     if (level === "unverified") out.items.heldBack++;
     else out.items.shown++;
-    // Each piece of evidence alone: the one check it is about (no code paths, so no manifest checks are mixed in).
+    // Each piece of evidence alone: the one check it is about (the item's code paths stay: a scan fact is about the item by them).
     for (const e of s.evidence) {
       const ref = evidenceRef(e);
       if (ref) out.touched.add(ref);
       const rule = e.kind === "file" ? "file-exists" : e.kind === "scan" ? "scan-fact" : "user-note";
-      const one = reviewLevel({ ...s, evidence: [e], codePaths: [] }, fx.evidence, code, typed).checks.find((c) => c.rule === rule);
+      const one = reviewLevel({ ...s, evidence: [e] }, fx.evidence, code, typed).checks.find((c) => c.rule === rule);
       if (!one) continue; // a scan fact with no scan results to check it against: neither accepted nor forged
       if (one.ok) {
         out.cites.accepted++;

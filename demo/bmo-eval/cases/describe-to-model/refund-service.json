@@ -7,7 +7,7 @@
   },
   "draft": null,
   "expect": {
-    "facts": ["model:payments-service", "model:payment-network"],
+    "facts": ["model:refund-service", "model:payments-service--refund-service", "model:payments-service", "model:payment-network"],
     "unknowns": [
       {
         "id": "owner-protocol",

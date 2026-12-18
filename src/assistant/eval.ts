@@ -275,14 +275,16 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
   const decs = new Set(src.decisions.map((d) => d.id));
   const isFile = (p: string) => env.view.code.kind(p) === "file";
   const split = (r: string): [string, string] => [r.slice(0, r.indexOf(":")), r.slice(r.indexOf(":") + 1)];
+  const output = plan.task.output;
   for (const r of c.expect.facts) {
     const [kind, id] = split(r);
-    if ((kind === "model" || kind === "note") && !idx.elements.has(id) && !idx.relationships.has(id)) out.push(`expected ${r}: no element or relationship "${id}" in the model`);
+    // An import file may propose new objects: an expected model: id there need not exist yet.
+    const mayBeNew = kind === "model" && output === "import-file";
+    if ((kind === "model" || kind === "note") && !mayBeNew && !idx.elements.has(id) && !idx.relationships.has(id)) out.push(`expected ${r}: no element or relationship "${id}" in the model`);
     if (kind === "decision" && !decs.has(id)) out.push(`expected ${r}: no decision ${id}`);
     if (kind === "file" && !isFile(id)) out.push(`expected ${r}: not a file under the code folder`);
     if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
   }
-  const output = plan.task.output;
   if (output === "text") {
     const ix = prompt.pack.index;
     const inPack = (r: string): boolean => {
