@@ -181,9 +181,9 @@ Built on `feat/w21a-static-export`; not merged yet. The plan above stays as the 
 
 - **The `file:` check (step 1)**, in a throwaway page with the export's Content-Security-Policy: a classic script, a script added at run time, elkjs as a classic script, `localStorage` and the address hash all work from `file:` in Chromium and WebKit. A `style` attribute set by `setAttribute` is blocked by `style-src 'self'`; React sets styles through the DOM, which is allowed.
 - **Tests** (by agents that did not write the code): `tests/unit/export-snapshot.test.ts`, `export-report.test.ts`, `export-cli.test.ts`, `export-scale.test.ts` (shared fixture `tests/unit/exportFixture.ts`), and `tests/browser/export.spec.ts` (Chromium and WebKit; Firefox on CI): every one of the demo's 125 diagram and flow keys opens from disk and draws, the page asks for nothing the snapshot lacks, every request is a `file:` GET, no write control is shown, Delete and Ctrl+Z send nothing.
-- `CI=1 npm run ci` passed (1,645 unit and API tests, 333 browser tests).
+- `CI=1 npm run ci` passed (1,645 unit and API tests, 333 browser tests), and again after the review fixes.
 - `/code-review` (high) found 5 important points and 3 small ones, all fixed: `--without links` kept the main link; the path guard matched a path prefix without a boundary (a project at `/app` refused `/apps/1`); backtracking was offered in an export and always failed; an unquoted `VARCHAR2(128)` was still masked; the new WebKit and Firefox test projects broke a Chromium-only setup (they now run when installed, and CI sets `DP_E2E_ALL_BROWSERS=1`); a `.DS_Store` made an empty `--out` "not empty"; the package list in the security model lacked `static-export/`; this section records why the public surface changed.
-- `/security-review`: see below.
+- `/security-review`: no finding at confidence 8 or more. One below that bar (6 to 7 of 10) was fixed in 319c6bb: a committed file name with a line break in `decisions/`, `comments/`, `checklist/` or the model folder could ask `git cat-file` for a second object (the index, a stash, another branch), so a `ref:` export could carry content that was never in the commit. `blobsAt` in `src/core/git.ts` now skips names with control characters; `tests/unit/git-record-files.test.ts` plants such a name. Also checked and sound: git calls (checked refs, no shell), the `--out` rules and the folder swap (no link followed), the hiding-rule refusal (fails closed), the cleaning tables and the path guard, the escaping of the page title and the data files, the Content-Security-Policy, and the column-type exception in the redaction rules.
 - **The public surface** (`tests/fixtures/surface.json`) adds the `dp export` group, `dp export html` with its flags, and its exit codes, because the wave adds that command.
 
 ### Performance
@@ -204,6 +204,7 @@ Measured on 2026-12-17 on an Apple M6 (arm64), `tests/unit/export-scale.test.ts`
 - Added: `dp export html` writes a read-only snapshot of one project (the model on disk, or a git commit) as a folder that opens in a browser with no server, from a web host or from disk. Without `--yes` it prints a report of what the export holds and writes nothing; `--without` and `--with` choose what goes in; a secret-looking value or a hiding rule refuses the export.
 - Changed: the demo's sample values use placeholders instead of token-shaped values.
 - Fixed: BMO's masking no longer hides a database column type (such as `VARCHAR2(128)`) next to a column named like a secret.
+- Fixed: a committed file name with a line break can no longer make dp read content from outside that commit when it shows or exports an older version.
 
 ### Questions
 
