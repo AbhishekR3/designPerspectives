@@ -5,7 +5,7 @@
 | **Wave**          | 30, BMO evaluation and harness                                                                |
 | **Release**       | 0.8.0 (with Waves 1, 2, 25)                                                                   |
 | **Branch**        | `feat/w30-bmo-evaluation`, from `main` at `60b78fd`                                           |
-| **Merge**         | not merged yet                                                                                |
+| **Merge**         | PR #23, merge commit `c7e49ed`, 2026-12-18                                                    |
 | **Size**          | planned M; built M–L (127 files, about 8,100 lines added; 100 of the files are cases and canned answers) |
 | **Real runs**     | 2026-12-18: the handoff route (answered by a fresh Claude Code agent) and local Ollama `gemma3:1b` (see "The real runs") |
 
