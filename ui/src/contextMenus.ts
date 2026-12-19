@@ -5,6 +5,7 @@ import { api } from "./api";
 import type { CanvasHandle, ContextTarget } from "./canvas/Canvas";
 import type { NodeActions } from "./canvas/BoxesAndLines";
 import { keys, tidy, type MenuItem } from "./canvas/ContextMenu";
+import { stickableLine } from "./canvas/anchors";
 import { iconFor } from "./common/icons";
 import { defaultSize } from "./canvas/layout";
 import { addBlockedReason } from "./canvas/connectRequired";
@@ -128,6 +129,10 @@ export interface MenuContext {
   canComment: boolean;
   /** Open the box that writes a new note on the diagram at this point (canvas units). */
   placeNote(at: Pt): void;
+  /** The person may add sticky notes to this diagram (REC-03). */
+  canSticky: boolean;
+  /** Open the box that writes a new sticky note: free at `x, y` (canvas units), or stuck to `on` at that offset from it. */
+  addSticky(d: { on?: string; x: number; y: number }): void;
   /** Open the checklist with a new item about this object or diagram (absent: the role cannot change the checklist). */
   addToChecklist?(target: CommentTarget, selectAs: Selection): void;
   /** Open the BMO chat about an element or a relationship. */
@@ -168,6 +173,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
       n.drillKey && { label: "Open", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(n.drillKey!) },
       n.filePath && { label: "Open file", icon: "file", shortcut: "Double-click", testId: "ctx-open-file", onSelect: () => setOpenFile(n.filePath!) },
       { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), setFocusName(canEditEl)) },
+      el && !n.ghost && c.canSticky && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: n.id, x: (n.size?.w ?? 225) + 8, y: 0 }) },
       el && !n.ghost && c.canComment && { label: "Comment…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "element", id: n.id }, { type: "node", id: n.id }) },
       el &&
         !n.ghost &&
@@ -241,6 +247,8 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const arrow = e.style.arrow ?? "end";
     const head = e.style.arrowHead ?? "filled";
     return tidy([
+      c.canSticky &&
+        stickableLine(e, diagram ?? { level: "flow" }) && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: e.id, x: 8, y: 8 }) },
       e.detailKey && { label: "Open connector", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(e.detailKey!) },
       !e.detailKey && e.drillTargets.length === 1 && { label: "Open where it is drawn", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(e.drillTargets[0].key) },
       !e.detailKey &&
@@ -317,7 +325,8 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const clipHere = clip && diagram.nodes.some((n) => n.id === clip.id);
     const up = diagram.breadcrumb.length > 1 ? diagram.breadcrumb[diagram.breadcrumb.length - 2] : null;
     return tidy([
-      c.canComment && { label: "Add note here…", icon: "comment", testId: "ctx-add-note", onSelect: () => c.placeNote(at) },
+      c.canSticky && { label: "Add sticky note here", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ x: Math.round(at.x), y: Math.round(at.y) }) },
+      c.canComment && { label: "Add comment here…", icon: "comment", testId: "ctx-add-note", onSelect: () => c.placeNote(at) },
       c.canComment && { label: "Comment on this diagram…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "diagram", id: diagram.key }, null) },
       c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!({ type: "diagram", id: diagram.key }, null) },
       addable.length > 0 && {

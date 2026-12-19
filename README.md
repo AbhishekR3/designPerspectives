@@ -10,6 +10,7 @@ everywhere.
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
+- **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
   check (labels, descriptions, the scan, the import review) tick themselves.
 - **Decision records** explain why the architecture is the way it is: the choice, the alternatives,

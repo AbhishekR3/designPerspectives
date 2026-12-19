@@ -263,3 +263,47 @@ a {
     animation: none;
   }
 }
+/* Markdown text (common/Markdown.tsx): notes, sticky notes, BMO's answers. Headings stay at the text's size. */
+.md {
+  overflow-wrap: anywhere;
+}
+.md p,
+.md ul,
+.md ol,
+.md h3,
+.md h4,
+.md h5,
+.md h6,
+.md pre {
+  margin: 0 0 var(--space-2);
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md ul,
+.md ol {
+  padding-left: 18px;
+}
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  font-size: inherit;
+  font-weight: 700;
+}
+.md h5,
+.md h6 {
+  color: var(--muted);
+}
+.md-code {
+  padding: var(--space-3);
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}

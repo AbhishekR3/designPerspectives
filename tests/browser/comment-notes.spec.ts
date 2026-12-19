@@ -65,3 +65,51 @@ test("an unplaced diagram thread can be placed from the panel", async ({ page, s
   await page.locator("[data-testid^=unplace-]").click();
   await expect(page.locator("[data-testid^=note-]")).toHaveCount(0);
 });
+
+test("a note anchored to a box follows it when it is dragged and stays when the box is deleted", async ({ page, server }) => {
+  const made = await (
+    await fetch(`${server.url}api/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "comment",
+        target: { type: "diagram", id: KEY },
+        diagram: KEY,
+        position: { x: 0, y: 0 },
+        anchor: { id: "mobile-app", dx: 20, dy: 90 },
+        text: "Follows the app",
+        author: "Tester",
+      }),
+    })
+  ).json();
+  await openDiagram(page, KEY);
+  const note = page.getByTestId(`note-${made.id}`);
+  await expect(note).toContainText("Follows the app");
+  const n0 = (await page.getByTestId("node-mobile-app").boundingBox())!;
+  const c0 = (await note.boundingBox())!;
+
+  const sx = n0.x + n0.width / 2;
+  const sy = n0.y + n0.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + 50, sy + 80, { steps: 8 });
+  await page.mouse.up();
+  const n1 = (await page.getByTestId("node-mobile-app").boundingBox())!;
+  const dx = n1.x - n0.x;
+  const dy = n1.y - n0.y;
+  expect(Math.abs(dx) + Math.abs(dy)).toBeGreaterThan(40);
+  await expect
+    .poll(async () => {
+      const c1 = (await note.boundingBox())!;
+      return Math.abs(c1.x - c0.x - dx) < 3 && Math.abs(c1.y - c0.y - dy) < 3;
+    })
+    .toBe(true);
+
+  // Deleting the box leaves the note, at its place.
+  const r = await fetch(`${server.url}api/elements/mobile-app`, { method: "DELETE" });
+  expect(r.ok).toBe(true);
+  await page.reload();
+  await openDiagram(page, KEY);
+  await expect(page.getByTestId("node-mobile-app")).toHaveCount(0);
+  await expect(page.getByTestId(`note-${made.id}`)).toContainText("Follows the app");
+});

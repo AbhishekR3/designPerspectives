@@ -230,6 +230,11 @@ function dumpView(v: View): Obj {
     elements: v.elements.map((e) => ordered(e, ["id", "x", "y"])),
     relationships: v.relationships.map((r) => ordered(r, ["id", "description", "order", "response"])),
   };
+  // Sticky notes are always the last property, so a view split into units (modelUnits.ts) and put back is the same file.
+  if (v.properties && "dp.stickies" in v.properties) {
+    const { ["dp.stickies"]: stickies, ...rest } = v.properties;
+    o.properties = { ...rest, "dp.stickies": stickies };
+  }
   return ordered(o, ["key", "order", "title", "description", "properties", "softwareSystemId", "containerId", "elementId", "elements", "relationships"], nonEmpty);
 }
 

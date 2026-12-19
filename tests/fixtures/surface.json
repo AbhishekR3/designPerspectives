@@ -849,6 +849,7 @@
     "dp.sensitive",
     "dp.stages",
     "dp.stepData",
+    "dp.stickies",
     "dp.tag.*",
     "dp.tradeoffs",
     "dp.ui.url",
@@ -1233,6 +1234,21 @@
     },
     {
       "method": "POST",
+      "path": "/api/diagrams/:key/stickies",
+      "permission": "edit"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/diagrams/:key/stickies/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/diagrams/:key/stickies/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
       "path": "/api/drafts",
       "permission": "draft.create"
     },
@@ -1454,6 +1470,11 @@
     {
       "method": "GET",
       "path": "/api/me",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes",
       "permission": "open"
     },
     {

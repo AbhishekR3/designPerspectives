@@ -124,6 +124,9 @@ export const ROUTE_RULES: Record<string, Action> = {
   "ALL /api/*": "open",
   // routes/model.ts
   "PUT /api/diagrams/:key/positions": "edit",
+  "POST /api/diagrams/:key/stickies": "edit",
+  "PATCH /api/diagrams/:key/stickies/:id": "edit",
+  "DELETE /api/diagrams/:key/stickies/:id": "edit",
   "PATCH /api/workspace": "edit",
   "POST /api/elements": "edit",
   "PATCH /api/elements/:id": "edit",

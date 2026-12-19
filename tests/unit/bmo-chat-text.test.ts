@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   activeMention,
   historyToSend,
-  inlineParts,
+  inlineMarkdown,
   insertMention,
   keepPicks,
   markdownBlocks,
@@ -144,22 +144,22 @@ describe("simple Markdown as data", () => {
   test("paragraphs, headings, lists and code; inline code, bold and emphasis; HTML stays text", () => {
     const md = "# Summary\nThe **API** calls `db`.\n\n- one\n- two\n  continued\n\n1. first\n2. second\n\n```\n<script>x</script>\n```\n<b>not bold</b>";
     expect(markdownBlocks(md)).toEqual([
-      { type: "h", text: "Summary" },
+      { type: "h", level: 3, text: "Summary" },
       { type: "p", text: "The **API** calls `db`." },
       { type: "ul", items: ["one", "two continued"] },
       { type: "ol", items: ["first", "second"] },
       { type: "code", text: "<script>x</script>" },
       { type: "p", text: "<b>not bold</b>" },
     ]);
-    expect(inlineParts("The **API** calls `db` and *maybe* more")).toEqual([
+    expect(inlineMarkdown("The **API** calls `db` and *maybe* more")).toEqual([
       { type: "text", text: "The " },
-      { type: "strong", text: "API" },
+      { type: "strong", children: [{ type: "text", text: "API" }] },
       { type: "text", text: " calls " },
       { type: "code", text: "db" },
       { type: "text", text: " and " },
-      { type: "em", text: "maybe" },
+      { type: "em", children: [{ type: "text", text: "maybe" }] },
       { type: "text", text: " more" },
     ]);
-    expect(inlineParts("<img src=x onerror=alert(1)>")).toEqual([{ type: "text", text: "<img src=x onerror=alert(1)>" }]);
+    expect(inlineMarkdown("<img src=x onerror=alert(1)>")).toEqual([{ type: "text", text: "<img src=x onerror=alert(1)>" }]);
   });
 });

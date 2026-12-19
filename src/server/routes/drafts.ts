@@ -1,13 +1,32 @@
-/** Draft routes: create, edit, discard, the coding plan, and apply. */
+/** Draft routes: create, edit, discard, the coding plan, and apply (with the offer to delete comment threads about
+ *  objects the apply removes, REC-01). */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { isObj } from "../../core/util.js";
 import type { CodeSource } from "../../core/codeFiles.js";
-import type { ApplyResponse } from "../../shared/types.js";
-import { body, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
+import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
+import type { Workspace } from "../../core/workspace.js";
+import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread } from "../../shared/types.js";
+import { decide } from "../auth.js";
+import { body, HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
+import { mayChangeComment } from "./comments.js";
+
+/** How much of a thread's text the apply offer shows. */
+const OFFER_TEXT = 120;
 
 export function registerDrafts(app: Hono, ctx: Ctx): void {
-  const { drafts, disk, gitCodes, ok } = ctx;
+  const { drafts, disk, gitCodes, ok, comments } = ctx;
+
+  /** Deleting a thread needs `comment` (the apply route's own rule is `draft.apply`), then authorship or `comment.moderate`.
+   *  Null when this person may delete it, else why not. */
+  const whyNotDelete = (c: Context, t: CommentThread): string | null => {
+    const w = ctx.who(c);
+    const refused = decide("comment", w, "main");
+    if (refused) return refused;
+    return mayChangeComment(w, t.author) ? null : `Only ${t.author}, or someone who holds \`comment.moderate\`, can delete this comment.`;
+  };
+  /** The threads about objects main has (`before`) and the apply's result (`after`) does not. */
+  const offerFor = (before: Workspace, after: Workspace): CommentThread[] => threadsAboutRemoved(comments.list(), before, after);
 
   app.post("/api/drafts", async (c) => {
     const b = await objBody(c);
@@ -45,12 +64,58 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
 
   // ?code=0 / {"code": false}: apply the model changes only, not the planned code edits.
   const codeFlag = (v: unknown) => !(v === false || v === "0" || v === "false");
-  app.get("/api/drafts/:id/apply-preview", (c) => c.json(drafts.preview(c.req.param("id"), { code: codeFlag(c.req.query("code")) })));
+  app.get("/api/drafts/:id/apply-preview", (c) => {
+    const { preview, merged } = drafts.previewWithResult(c.req.param("id"), { code: codeFlag(c.req.query("code")) });
+    // A merge with conflicts is not applied, so it removes nothing yet.
+    const offered = merged ? offerFor(ctx.project.workspace, merged.workspace) : [];
+    const nameOf = targetNamesIn(ctx.project.workspace);
+    const threads: ApplyThread[] = offered.map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      target: { type: t.target.type, id: t.target.id },
+      targetName: nameOf(t.target),
+      author: t.author,
+      text: t.text.slice(0, OFFER_TEXT),
+      mayDelete: whyNotDelete(c, t) === null,
+    }));
+    return c.json({ ...preview, threads } satisfies ApplyPreviewResponse);
+  });
 
+  /**
+   * Apply. `deleteThreads`: threads to delete once the model is written. Each is deleted only when it is about an
+   * object main had before this apply and does not have after it (the offer, computed again against the result), and
+   * the person may delete it (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with
+   * why; it never undoes the apply.
+   */
   app.post("/api/drafts/:id/apply", async (c) => {
     const b = await body(c);
+    const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
+    if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
+    const wanted = [...new Set(sent)];
+    ctx.project.reloadIfChanged();
+    const before = ctx.project.workspace; // an edit replaces the workspace and keeps this one as the undo step
     const outcome = drafts.apply(c.req.param("id"), { code: codeFlag(isObj(b) ? b.code : undefined) });
+    const threadsDeleted: string[] = [];
+    const threadsKept: { id: string; reason: string }[] = [];
+    if (wanted.length) {
+      const all = new Map(comments.list().map((t) => [t.id, t]));
+      const offered = new Set(offerFor(before, ctx.project.workspace).map((t) => t.id));
+      for (const id of wanted) {
+        const t = all.get(id);
+        const why = !t ? "That comment no longer exists." : !offered.has(id) ? "It is not about an object this apply removed." : whyNotDelete(c, t);
+        if (why) {
+          threadsKept.push({ id, reason: why });
+          continue;
+        }
+        try {
+          comments.remove(id);
+          threadsDeleted.push(id);
+        } catch (e) {
+          threadsKept.push({ id, reason: e instanceof Error ? e.message : "It could not be deleted." });
+        }
+      }
+    }
     // `kept` and `held`: an import draft with items not accepted stays, with those items (COD-02).
-    return c.json({ ok: true, ...outcome } satisfies ApplyResponse);
+    return c.json({ ok: true, ...outcome, threadsDeleted, threadsKept } satisfies ApplyResponse);
   });
 }

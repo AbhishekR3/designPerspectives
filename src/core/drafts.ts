@@ -109,6 +109,16 @@ export class Drafts {
     return f;
   }
 
+  /** The IDs of the drafts on disk, without reading their details (`list` compares each with main). */
+  ids(): string[] {
+    if (!fs.existsSync(this.dir)) return [];
+    return fs
+      .readdirSync(this.dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && ID_RE.test(e.name) && fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE)))
+      .map((e) => e.name)
+      .sort();
+  }
+
   list(): DraftInfo[] {
     if (!fs.existsSync(this.dir)) return [];
     const out: DraftInfo[] = [];
@@ -250,13 +260,18 @@ export class Drafts {
   /** What applying would change in the main model, and what stops it. For an import draft with items
    *  that are not accepted, `changes` is what a partial apply would bring in and `held` says what stays. */
   preview(id: string, opts: { code?: boolean } = {}): ApplyPreview {
+    return this.previewWithResult(id, opts).preview;
+  }
+
+  /** The preview, and the model main would become (`merged`; null when the merge has conflicts), from one merge. */
+  previewWithResult(id: string, opts: { code?: boolean } = {}): { preview: ApplyPreview; merged: Snapshot | null } {
     const withCode = opts.code ?? true;
     const { merged, conflicts, hold } = this.planApply(id);
     const disk = new DiskCode(this.main.codeRoot);
     const plan = this.codePlan(id);
     const changes = diffModels(this.main, merged ?? this.main, "main", withCode ? { before: disk, after: this.code(id), planned: [...plan.files().keys()] } : undefined);
     const code = [...plan.files()].map(([path, p]) => ({ path, change: p.change }));
-    return { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id) : [])], code, ...(hold ? { held: hold.held } : {}) };
+    return { preview: { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id) : [])], code, ...(hold ? { held: hold.held } : {}) }, merged };
   }
 
   /**

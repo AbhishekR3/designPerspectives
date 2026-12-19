@@ -251,6 +251,22 @@ export interface Flow {
   steps: FlowStep[];
 }
 
+/**
+ * A sticky note on a diagram (`dp.stickies` on the diagram's view; src/core/stickyData.ts). Model data: it goes
+ * through drafts, undo, diffs and merges. Positions are canvas units (what the UI draws in), not Structurizr units.
+ * Without `on` it is stuck to the diagram and `x, y` is its place there. With `on` (an element shown on the diagram
+ * or an explicit relationship on it) `x, y` is the offset from that box's top-left corner, or for a line from the
+ * midpoint between the centres of its two end boxes, so the note moves with the object.
+ */
+export interface Sticky {
+  id: string;
+  /** 1 to STICKY_TEXT_MAX (= COMMENT_MAX) characters, Markdown; line breaks are kept. */
+  text: string;
+  x: number;
+  y: number;
+  on?: string;
+}
+
 export interface Diagram {
   key: string;
   level: DiagramLevel;
@@ -281,6 +297,8 @@ export interface Diagram {
   code?: { ownerName: string; paths: string[]; missing: string[]; hasRoot: boolean; truncated: boolean };
   /** Set when compared with another version; `removed`: this diagram exists only in that version. */
   compare?: { against: string; removed: boolean };
+  /** The sticky notes stored on this diagram, in stored order; missing when it has none. */
+  stickies?: Sticky[];
 }
 
 export interface Relationship {
@@ -629,14 +647,23 @@ export interface CommentReply {
   at: string;
   text: string;
 }
+/** A placed note anchored to a box or line on its diagram (REC-02): the object's ID and the note's offset from it, in canvas units. */
+export interface CommentAnchor {
+  id: string;
+  dx: number;
+  dy: number;
+}
 export interface CommentThread {
   id: string;
   kind: CommentKind;
   target: CommentTarget;
   /** The diagram the author was looking at (a hint for where to open it). */
   diagram: string | null;
-  /** Only for a thread about a diagram: where its note sits on that diagram, in canvas units (not Structurizr units). */
+  /** Only for a thread about a diagram: where its note sits on that diagram, in canvas units (not Structurizr units).
+   *  The last point it was placed or moved to; with an `anchor`, the place to fall back to when that object is not on the diagram shown. */
   position?: { x: number; y: number };
+  /** Only with a `position`: the box or line the note follows (REC-02). */
+  anchor?: CommentAnchor;
   author: string;
   at: string;
   text: string;
@@ -644,8 +671,11 @@ export interface CommentThread {
   resolvedBy?: string;
   resolvedAt?: string;
   replies: CommentReply[];
-  /** Set by the server for the version shown: the target is not in it (deleted, or only in another draft). */
+  /** Set by the server for the version shown: the target is not in it (deleted, or only in main or another draft). */
   missing?: boolean;
+  /** Set with `missing`: "draft" when the target is still in the main model or an open draft (the UI's "Still in main or a draft"; a
+   *  draft that deletes an object main still has files its threads here too), "deleted" when it is in none (REC-01). */
+  missingIn?: "deleted" | "draft";
 }
 /** A file in `architecture/comments/` or `architecture/checklist/` (or the single file of an earlier dp) that dp
  *  could not read: nothing in it is shown, and dp will not write over it until a person fixes or removes it. */
@@ -819,8 +849,8 @@ export interface FieldChange {
 
 export interface ObjectChange {
   id: string;
-  type: "element" | "relationship" | "flow" | "decision" | "setting";
-  /** Element kind, "relationship", "flow", or the setting's kind (tag group, lens, ...). */
+  type: "element" | "relationship" | "flow" | "decision" | "setting" | "sticky";
+  /** Element kind, "relationship", "flow", "sticky", or the setting's kind (tag group, lens, ...). */
   kind: string;
   name: string;
   change: Exclude<ChangeKind, "inner">;
@@ -857,6 +887,8 @@ export interface ChangeSet {
   flows: ObjectChange[];
   decisions: ObjectChange[];
   settings: ObjectChange[];
+  /** Sticky notes added, changed (text, position, what it is stuck to) or removed; `id` is the sticky's ID, `homeKey` its diagram. */
+  stickies: ObjectChange[];
   /** Elements not changed themselves but with a changed element or relationship inside (or changed code). */
   inner: string[];
   /** Changes to the code behind mapped objects, when both versions have code to read. */
@@ -1845,9 +1877,31 @@ export interface AcceptAllResult {
   skipped: string[];
 }
 
-/** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted. */
+/** A comment thread about an object that applying a draft removes from the main model (REC-01): offered for deletion. */
+export interface ApplyThread {
+  id: string;
+  kind: CommentKind;
+  target: CommentTarget;
+  /** The target's name in the main model as it is now (an element's name, "A → B: description", a diagram's title). */
+  targetName: string;
+  author: string;
+  /** The first 120 characters of the thread's text. */
+  text: string;
+  /** Whether the requesting person may delete it: holds `comment`, and is its author or holds `comment.moderate`. */
+  mayDelete: boolean;
+}
+
+/** `GET /api/drafts/:id/apply-preview`: the preview, plus the threads about objects the apply removes. */
+export interface ApplyPreviewResponse extends ApplyPreview {
+  threads: ApplyThread[];
+}
+
+/** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted.
+ *  The body may name threads to delete (`deleteThreads`): the IDs deleted, and those kept with why. */
 export interface ApplyResponse extends ApplyOutcome {
   ok: true;
+  threadsDeleted: string[];
+  threadsKept: { id: string; reason: string }[];
 }
 
 // ------------------------------------------------------------------ BMO routes (COD-02, owner answers 3 and 4)
@@ -2235,4 +2289,35 @@ export interface ExportData {
   answers: Record<string, unknown>;
   /** Path → data file relative to the page, e.g. "data/d-0123456789abcdef.js". */
   lazy: Record<string, string>;
+}
+
+// ---------------------------------------------------------------- notes page (Wave 2a): GET /api/notes
+
+/** What a note is attached to: people and software systems are "landscape" (shown from the landscape and context diagrams). */
+export type NoteObjectLevel = "landscape" | "container" | "component" | "relationship";
+
+export interface NoteObject {
+  id: string;
+  name: string;
+  kind: "person" | "softwareSystem" | "container" | "component" | "relationship";
+  level: NoteObjectLevel;
+  /** The element that holds it (containers, components); a relationship's source element; none for people and systems. */
+  parent?: string;
+  text: string;
+}
+
+export interface NoteSticky {
+  /** Key of the diagram or flow that holds the note. */
+  diagram: string;
+  title: string;
+  level: DiagramLevel;
+  sticky: Sticky;
+  /** The name of what the sticky is stuck to, when `sticky.on` is set and still exists. */
+  onName?: string;
+}
+
+/** Every object note and every sticky note of the version shown, in model order. */
+export interface NotesResponse {
+  objects: NoteObject[];
+  stickies: NoteSticky[];
 }

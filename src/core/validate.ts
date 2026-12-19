@@ -9,6 +9,7 @@
 import { decisionErrors } from "./decisions.js";
 import { buildIndex, CHARS_KEY, getJson, getProps, ModelError, TAG_PREFIX, toRating, type Index } from "./modelEdits.js";
 import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
+import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
 
@@ -114,6 +115,17 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
       }
     }
   }
+  // Sticky notes (dp.stickies on views): readable, within the caps, IDs unique across the model.
+  const stickyIds: string[] = [];
+  for (const list of VIEW_LISTS) {
+    for (const v of ws.views[list]) {
+      const raw = v.properties?.[STICKIES_KEY];
+      if (raw === undefined) continue;
+      for (const p of stickyProblems(raw)) out.push(`The view with key "${v.key}": ${p}`);
+      for (const st of readStickies(v)) stickyIds.push(st.id);
+    }
+  }
+  for (const [id, c] of counts(stickyIds)) if (c > 1) out.push(`Sticky notes on different diagrams share the ID "${id}".${times(c)}`);
 
   // Sidecar
   const groups = new Map<string, Set<string>>();

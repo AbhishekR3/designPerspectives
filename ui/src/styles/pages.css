@@ -1431,3 +1431,52 @@ span.bmo-cite {
   outline: 2px solid var(--accent, currentColor);
   outline-offset: 1px;
 }
+
+/* ---------------------------------------------------------------- notes (Wave 2a) */
+
+.notes-body-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+}
+.notes-group h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: var(--space-4) 0 var(--space-2);
+}
+.notes-diagram h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: var(--space-3) 0 var(--space-2);
+}
+.notes-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.notes-row {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: var(--space-2) var(--space-3);
+}
+.notes-show {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding-left: 0;
+}
+.notes-show:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+.notes-name {
+  font-weight: 600;
+}
+.notes-body {
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Discussion } from "../common/comments";
+import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
 import { CatalogSection, DataSection } from "./DataSections";
 import { CodePaths, NewPlannedFile, OpenCodeDiagram } from "./CodePickers";
@@ -107,6 +108,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       {element.kind !== "person" && <DataSection key={`data-${JSON.stringify(element.data)}`} element={element} catalog={p.catalog} mutate={p.mutate} />}
       <DecisionSection id={element.id} name={element.name} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "element", id: element.id }} diagramKey={diagram.key} />
+      <StickyList diagram={diagram} about={element.id} />
       {element.kind !== "person" && !state.readOnly && (
         <Section title="Running system" count={(element.runUrl ? 1 : 0) + (element.otelService ? 1 : 0)} testId="sec-running">
           <TextField label="Address it runs at" value={element.runUrl} placeholder="http://localhost:3000/" onCommit={(v) => save({ runUrl: v })} testId="field-run-url" />

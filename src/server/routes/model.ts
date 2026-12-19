@@ -3,6 +3,7 @@
 import type { Hono } from "hono";
 import * as diagrams from "../../core/diagrams.js";
 import * as flows from "../../core/flows.js";
+import * as stickies from "../../core/stickies.js";
 import { isObj, str, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { ModelError } from "../../core/modelEdits.js";
@@ -20,6 +21,37 @@ export function registerModel(app: Hono, ctx: Ctx): void {
     // auto=true: boxes placed by the automatic layout; these are not separate undo steps.
     const auto = ["true", "1", "yes", "on"].includes((c.req.query("auto") ?? "").toLowerCase());
     edit((ws) => diagrams.setPositions(ws, key, positions), !auto);
+    return ok(c);
+  });
+
+  // ------------------------------------------------------------ sticky notes (Wave 2a)
+
+  /** Only the fields a sticky note has; an `id` is never taken from a request. */
+  const stickyFields = (b: Obj, allowed: string[]): void => {
+    for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(422, `"${k}" is not a field of a sticky note.`);
+  };
+
+  app.post("/api/diagrams/:key/stickies", async (c) => {
+    const key = c.req.param("key");
+    const b = await objBody(c);
+    stickyFields(b, ["text", "x", "y", "on"]);
+    const id = edit((ws) => stickies.addSticky(ws, key, { text: b.text, x: b.x, y: b.y, on: b.on }));
+    return c.json({ id });
+  });
+
+  app.patch("/api/diagrams/:key/stickies/:id", async (c) => {
+    const key = c.req.param("key");
+    const id = c.req.param("id");
+    const b = await objBody(c);
+    stickyFields(b, ["text", "x", "y", "on"]);
+    const sticky = edit((ws) => stickies.updateSticky(ws, key, id, b));
+    return c.json(sticky);
+  });
+
+  app.delete("/api/diagrams/:key/stickies/:id", (c) => {
+    const key = c.req.param("key");
+    const id = c.req.param("id");
+    edit((ws) => stickies.deleteSticky(ws, key, id));
     return ok(c);
   });
 

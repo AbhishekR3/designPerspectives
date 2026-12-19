@@ -1,5 +1,6 @@
 import { api } from "../api";
 import { Discussion } from "../common/comments";
+import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
 import { DataAccessSection } from "./DataSections";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
@@ -182,6 +183,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       <DataAccessSection rel={r} state={state} catalog={p.catalog} mutate={p.mutate} />
       <DecisionSection id={r.id} name={r.description || "this relationship"} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "relationship", id: r.id }} diagramKey={diagram.key} />
+      <StickyList diagram={diagram} about={r.id} />
       <button className="primary" onClick={() => p.onOpen(detailKey)} data-testid="open-connector">
         Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
       </button>

@@ -181,6 +181,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.sensitive": { scopes: ["element", "relationship"], pack: { leftOut: ON_PURPOSE_SECRET } },
   "dp.stages": { scopes: ["relationship"], pack: "always" },
   "dp.stepData": { scopes: ["flow"], pack: { leftOut: "left out on purpose: sample payloads may hold real data" } },
+  "dp.stickies": { scopes: ["diagram", "flow"], pack: { leftOut: NOT_YET } },
   "dp.tag.*": { scopes: ["element"], pack: "always" },
   "dp.tradeoffs": { scopes: ["element"], pack: { section: "tradeoffs" } },
   "dp.ui.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },

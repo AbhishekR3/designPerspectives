@@ -211,6 +211,7 @@ export function changesText(cs: ChangeSet): string {
   group("Flows", cs.flows);
   group("Decisions", cs.decisions);
   group("Settings", cs.settings);
+  group("Sticky notes", cs.stickies ?? []);
   if (cs.code.length) {
     out.push("", "Code:");
     for (const c of cs.code) for (const f of c.files) out.push(`- ${f.change} ${f.path}${c.ownerName ? ` (${c.ownerName})` : ""}`);

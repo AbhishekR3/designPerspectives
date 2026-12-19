@@ -27,12 +27,12 @@ import os from "node:os";
 import path from "node:path";
 import { buildApp } from "../server/app.js";
 import type { KeySource } from "../core/credentials.js";
-import type { AppState, CatalogEntry, ChecklistResponse, CommentList, Decision, Diagram, ExportData, ExportMeta, HubInfo, MeResponse, Permissions } from "../shared/types.js";
+import type { AppState, CatalogEntry, ChecklistResponse, CommentList, Decision, Diagram, ExportData, ExportMeta, HubInfo, MeResponse, NotesResponse, Permissions } from "../shared/types.js";
 
 export type { ExportMeta } from "../shared/types.js";
 
 /** The paths of the small answers, in the order `data/index.js` lists them. */
-export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions"] as const;
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes"] as const;
 
 export const INDEX_FILE = "data/index.js";
 
@@ -202,6 +202,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   answers["/comments"] = await need<CommentList>("/comments");
   answers["/checklist"] = await need<ChecklistResponse>("/checklist");
   answers["/decisions"] = await need<Decision[]>("/decisions");
+  answers["/notes"] = await need<NotesResponse>("/notes");
 
   // Every listed diagram and flow (an error when one cannot be drawn), then what they link to (left out when the app
   // has no such diagram, as the live app would answer 404 there too).

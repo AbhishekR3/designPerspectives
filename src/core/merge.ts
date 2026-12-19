@@ -6,6 +6,12 @@
  * is kept; if both changed it differently, that is a conflict and nothing is applied. Positions
  * and other layout data never conflict: the draft's layout wins (it is cheap to redo).
  *
+ * A sticky note changed on both sides merges field by field: its text conflicts when both changed it differently;
+ * its place (x, y and what it is stuck to, one group) is taken from the side that changed it, and from the draft when
+ * both did (like layout). What it is stuck to is not checked here: `syncViews` frees a note whose object is gone.
+ * A note deleted on one side and only re-placed or freed on the other (a draft that deletes a box frees the notes on
+ * it) is deleted, with no conflict; a note whose text changed on one side and that was deleted on the other conflicts.
+ *
  * An element's parent is part of its unit, so moving an element (to another system or container) is
  * a change to that element: it merges like any other change, conflicts with a different change to
  * the same element on the other side, and a move into a parent the other side removed is caught by
@@ -46,6 +52,8 @@ export function merge3(base: Units, ours: Units, theirs: Units, names: MergeName
     else if (sameUnit(b, o)) pick = t;
     else if (sameUnit(b, t)) pick = o;
     else if (isLayoutUnit((t ?? o)!)) pick = t;
+    else if (b?.t === "stk" && (!o || !t) && onlyPlaced(b, (o ?? t)!)) pick = undefined;
+    else if (b?.t === "stk" && o?.t === "stk" && t?.t === "stk" && (b.v.text === o.v.text || b.v.text === t.v.text || o.v.text === t.v.text)) pick = mergeSticky(b, o, t);
     else {
       conflicts.push({ label: unitLabel((t ?? o)!), reason: bothReason(b, o, t, names) });
       pick = o;
@@ -78,6 +86,30 @@ export function merge3(base: Units, ours: Units, theirs: Units, names: MergeName
     }
   }
   return { units: placeMoved(chosen, ours, theirs), conflicts };
+}
+
+/** Only the place of a sticky note changed (x, y, what it is stuck to), not its text: a deletion on the other side wins. */
+function onlyPlaced(b: Extract<Unit, { t: "stk" }>, u: Unit): boolean {
+  if (u.t !== "stk") return false;
+  const rest = (s: Extract<Unit, { t: "stk" }>) => {
+    const { x: _x, y: _y, on: _on, ...r } = s.v;
+    return JSON.stringify(r);
+  };
+  return rest(b) === rest(u);
+}
+
+/** A sticky note changed on both sides, with no text conflict: each field group from the side that changed it, the draft's when both did. */
+function mergeSticky(b: Extract<Unit, { t: "stk" }>, o: Extract<Unit, { t: "stk" }>, t: Extract<Unit, { t: "stk" }>): Unit {
+  const place = (u: Extract<Unit, { t: "stk" }>) => [u.v.x, u.v.y, u.v.on ?? null].join("\u0000");
+  const v = { ...t.v };
+  if (b.v.text === t.v.text) v.text = o.v.text;
+  if (place(b) === place(t) && place(b) !== place(o)) {
+    v.x = o.v.x;
+    v.y = o.v.y;
+    if (o.v.on === undefined) delete v.on;
+    else v.on = o.v.on;
+  }
+  return { ...t, v };
 }
 
 /** An element the draft moved to another parent is placed after the unit that precedes it in the
@@ -189,6 +221,9 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
         push(about, String(u.v.id), k);
         push(viewKids, u.view, k);
         break;
+      case "stk":
+        push(viewKids, u.view, k);
+        break;
       case "lay":
         push(about, u.id, k);
         push(about, scopeOf(u.diagram), k);
@@ -234,7 +269,7 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       if (b.t === "el" && b.parent !== null) need(`el:${b.parent}`);
       else if (b.t === "rel") for (const e of new Set([b.owner, String(b.v.sourceId), String(b.v.destinationId)])) need(`el:${e}`);
       else if (b.t === "view" && b.mode === "flow") for (const s of (b.v.relationships as { id: string }[] | undefined) ?? []) need(`rel:${String(s.id)}`);
-      else if (b.t === "vel" || b.t === "vrel") need(`view:${b.view}`);
+      else if (b.t === "vel" || b.t === "vrel" || b.t === "stk") need(`view:${b.view}`);
     }
   }
   return { keys, because };
