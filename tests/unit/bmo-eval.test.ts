@@ -68,6 +68,25 @@ describe("the shipped cases", () => {
     expect(built.map((b) => b.c.key)).toEqual(cases.map((c) => c.key));
   });
 
+  it("sticky: and comment: refs are looked up in the model and in the pack's stickies and threads", () => {
+    const base = cases.find((c) => c.key === "challenge/containers-internet-banking-system")!;
+    const withExpect = (facts: string[], forbidden: string[]): EvalCase => ({
+      ...base,
+      expect: { ...base.expect, facts: [...base.expect.facts, ...facts], forbidden: [...base.expect.forbidden, ...forbidden] },
+    });
+    // The diagram's sticky note and its open thread are in the pack: expected, the case is usable.
+    expect(buildCases(fx, [withExpect(["sticky:st-demo-rate-limits", "comment:c-0de0000001"], [])], DEST).problems).toEqual([]);
+    // Forbidden but in the pack: caught.
+    const forb = buildCases(fx, [withExpect([], ["sticky:st-demo-rate-limits", "comment:c-0de0000001"])], DEST).problems.join("\n");
+    expect(forb).toContain("forbidden sticky:st-demo-rate-limits is in the pack");
+    expect(forb).toContain("forbidden comment:c-0de0000001 is in the pack");
+    // Expected but not in the model, or on another diagram (not in the pack).
+    const bad = buildCases(fx, [withExpect(["sticky:st-nope", "comment:c-nope", "sticky:st-demo-landscape"], [])], DEST).problems.join("\n");
+    expect(bad).toContain('no sticky note "st-nope"');
+    expect(bad).toContain('no comment thread "c-nope"');
+    expect(bad).toContain("expected sticky:st-demo-landscape is not in the pack");
+  });
+
   it("has at least two cases for each task and the gate cases", () => {
     for (const t of TASK_IDS) expect(cases.filter((c) => c.task === t).length, t).toBeGreaterThanOrEqual(2);
     const gate = cases.find((c) => c.key === "explain/payments-service");

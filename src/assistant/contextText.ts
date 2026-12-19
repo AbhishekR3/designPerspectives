@@ -5,12 +5,13 @@
  *
  *   for "explain" (default): the explain pack with the Architect lens's sections, code excerpts left out.
  *   for "code":              the explain pack with code excerpts (and the scan facts of the code paths); same as explain plus `code`.
- *   for "review":            the challenge pack of a diagram. An object has no challenge pack of its own: its diagram is used, the
- *                            first diagram whose scope is the object, else the diagram of the nearest parent, else the landscape.
+ *   for "review":            the challenge pack of a diagram. An object has no challenge pack of its own: a diagram is used. For an
+ *                            element, the first diagram whose scope is the element, else the diagram of the nearest parent, else
+ *                            the landscape; for a relationship, the deepest diagram that draws its line (reviewDiagramFor).
  *   `code` (the --code flag): puts the code excerpts into an explain pack (implied by for "code"); a review pack has none.
  */
 
-import { diagramList } from "../core/diagrams.js";
+import { compute, diagramList, parseKey } from "../core/diagrams.js";
 import { buildIndex } from "../core/modelEdits.js";
 import type { ModelSource } from "../core/project.js";
 import { ARCHITECT, makeLens } from "../core/designPerspectivesFile.js";
@@ -37,13 +38,40 @@ function withNoCodeLens(src: ModelSource): ModelSource {
   };
 }
 
-/** The diagram a review pack is built for: the diagram itself, or an object's own diagram, or its nearest parent's, or the landscape. */
+/** How deep a diagram level is: a line is reviewed on the deepest diagram that draws it. */
+const DEPTH: Readonly<Record<string, number>> = { landscape: 0, context: 1, container: 2, component: 3 };
+
+/**
+ * The diagram a relationship is reviewed on: the deepest diagram that draws it as its own line, else the deepest that shows it
+ * inside a derived line (a line between components of two systems is drawn as such on no diagram), else the landscape.
+ * The first such diagram in the sidebar's order wins a tie.
+ */
+function diagramShowing(ws: ModelSource["workspace"], relId: string): string {
+  const idx = buildIndex(ws);
+  let best: { key: string; score: number } | null = null;
+  for (const d of diagramList(ws)) {
+    const depth = DEPTH[d.level];
+    const r = parseKey(d.key);
+    if (depth === undefined || !r) continue;
+    const [, edges] = compute(idx, r);
+    const e = edges.find((x) => x.relationshipIds.includes(relId));
+    if (!e) continue;
+    const score = (e.derived ? 0 : 10) + depth;
+    if (!best || score > best.score) best = { key: d.key, score };
+  }
+  return best?.key ?? "landscape";
+}
+
+/**
+ * The diagram a review pack is built for: the diagram itself; for a relationship, a diagram that shows its line; for an element,
+ * its own diagram, or its nearest parent's, or the landscape.
+ */
 export function reviewDiagramFor(ws: ModelSource["workspace"], t: ResolvedTarget): string {
   if (t.type === "diagram") return t.id;
+  if (t.type === "relationship") return diagramShowing(ws, t.id);
   const list = diagramList(ws);
   const idx = buildIndex(ws);
   let id: string | null | undefined = t.id;
-  if (t.type === "relationship") id = idx.relationships.get(t.id)?.sourceId;
   const own = (x: string) => list.find((d) => d.scope === x && d.level !== "connector" && d.level !== "code");
   for (let n = 0; id && n < 10; n++) {
     const d = own(id);

@@ -1,4 +1,4 @@
-/** BMO's commands in the chat without an LLM (find, notes, decisions about), the help card's search, and picking comment threads in the preview (Wave 2b). */
+/** BMO's commands in the chat without an LLM (find, notes, decisions about) and with one (only a line that starts with /), the help card's search, and picking comment threads in the preview (Wave 2b). */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -75,6 +75,32 @@ test.describe("chat commands, LLM use off", () => {
     await page.getByTestId("bmo-ask-dp").isVisible();
     expect(calls).toEqual([]);
     expect(fs.existsSync(path.join(server.root, "architecture", "import", "handoff"))).toBe(false);
+  });
+});
+
+test.describe("chat commands, an LLM connected", () => {
+  test.use({ bmoFake: { answers: { ask: citedAnswer([{ text: "The API Application.", cites: [{ kind: "model", ref: "api-application" }] }]) } } });
+
+  test("a question that starts with a command word goes to the LLM; a line that starts with / runs the command", async ({ page, server }) => {
+    await openChat(page);
+    await expect(page.getByTestId("bmo-command-hint")).toContainText("/find WORDS");
+    const commandCalls: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/api/bmo/command")) commandCalls.push(r.url());
+    });
+    await page.getByTestId("bmo-chat-input").fill("Show me which containers call the payments API");
+    await page.getByTestId("bmo-chat-input").press("Enter");
+    await expect(page.getByTestId("bmo-chat-preview")).toBeVisible();
+    await expect(page.getByTestId("bmo-command-result")).toHaveCount(0);
+    expect(commandCalls).toEqual([]);
+    expect(server.bmo!.calls).toHaveLength(0);
+
+    await run(page, "/find payments", 1);
+    await expect(page.getByTestId("bmo-command-result").nth(0)).toHaveAttribute("data-command", "find");
+    await expect(page.getByTestId("bmo-command-result").nth(0).getByTestId("bmo-searched-instead")).toHaveCount(0);
+    await run(page, "/decisions about api-application", 2);
+    await expect(page.getByTestId("bmo-command-result").nth(1)).toHaveAttribute("data-command", "decisions");
+    expect(server.bmo!.calls).toHaveLength(0);
   });
 });
 

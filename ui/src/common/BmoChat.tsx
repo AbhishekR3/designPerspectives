@@ -50,9 +50,14 @@ interface Props {
   onClose(): void;
 }
 
-/** A typed line that starts with a fixed command word runs that command (computed, no LLM), whether or not an LLM is on. */
-const COMMAND_LINE = /^\s*(find|help|show|decisions\s+about)\b|^\s*notes\b/i;
+/**
+ * With an LLM on, a typed line runs a fixed command (computed, no LLM) only when it starts with `/` ("/find payments"), so a
+ * question such as "Show me which containers call the payments API" still goes to the LLM. Without an LLM every line goes
+ * to the commands route, which takes the bare form and the `/` form alike and searches anything else.
+ */
+const COMMAND_LINE = /^\s*\/(?:(?:find|help|show|notes)\b|decisions\s+about\b)/i;
 const COMMAND_HINT = "find WORDS · help WORDS · show NAME · notes · decisions about NAME";
+const SLASH_HINT = "/find WORDS · /help WORDS · /show NAME · /notes · /decisions about NAME";
 
 type Phase =
   | { name: "idle" }
@@ -160,7 +165,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     );
   }, [body, key]);
 
-  // Without an LLM (or for a typed command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
+  // Without an LLM (or for a line that starts with "/" and a command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
   const asCommand = !!blocked || COMMAND_LINE.test(text);
   const runCommand = useCallback(
     async (line: string) => {
@@ -183,7 +188,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const askDp = () => {
     const q = text.trim();
     if (!q) return;
-    if (blocked) void runCommand(/^\s*help\b/i.test(q) ? q : `help ${q}`);
+    if (blocked) void runCommand(/^\s*\/?help\b/i.test(q) ? q : `help ${q}`);
     else if (onAskHelp) {
       onAskHelp(q);
       setText("");
@@ -287,7 +292,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             {blocked
               ? "No LLM is on, so BMO answers with its commands. Anything else you type is searched."
               : "Ask about the model. Type [ to refer to an element or relationship, for example “What calls [API Application]?”. Each message is shown before it is sent."}{" "}
-            Commands: <code data-testid="bmo-command-hint">{COMMAND_HINT}</code>
+            Commands: <code data-testid="bmo-command-hint">{blocked ? COMMAND_HINT : SLASH_HINT}</code>
           </p>
         )}
         {log.messages.map((m) => (

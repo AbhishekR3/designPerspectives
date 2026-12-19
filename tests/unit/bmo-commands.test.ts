@@ -41,6 +41,17 @@ describe("parseCommand", () => {
     expect(parseCommand("decisions about api-application")).toEqual({ cmd: "decisions", args: "about api-application" });
     expect(parseCommand("why is the api slow?")).toEqual({ freeText: "why is the api slow?" });
   });
+
+  it("a leading / is the same command; decisions without about is free text", () => {
+    expect(parseCommand("/find payments")).toEqual({ cmd: "find", args: "payments" });
+    expect(parseCommand(" /Notes ")).toEqual({ cmd: "notes", args: "" });
+    expect(parseCommand("/decisions about api-application")).toEqual({ cmd: "decisions", args: "about api-application" });
+    expect(parseCommand("decisions on caching")).toEqual({ freeText: "decisions on caching" });
+    expect(parseCommand("decisions")).toEqual({ freeText: "decisions" });
+    expect(parseCommand("decisions aboutness")).toEqual({ freeText: "decisions aboutness" });
+    expect(parseCommand("decisions about")).toEqual({ cmd: "decisions", args: "about" });
+    expect(parseCommand("/why is it slow")).toEqual({ freeText: "/why is it slow" });
+  });
 });
 
 describe("the commands", () => {
@@ -94,6 +105,19 @@ describe("the commands", () => {
     expect(d.lines[1]!.chip?.target.to).toBe("decision");
     expect(runLine("decisions about", c).found).toBe(false);
   });
+
+  it("decisions without about runs as find", () => {
+    expect(runLine("decisions on caching", c)).toMatchObject({ command: "find", searchedInstead: true });
+  });
+
+  it("notes: a relationship's note is left out when its source or destination is hidden", () => {
+    const rel = "fraud-check-client--fraud-detection-system";
+    const ids = (r: BmoCommandResult) => r.lines.map((l) => (l.chip?.target.to === "object" ? l.chip.target.id : null));
+    expect(ids(runLine("notes", c))).toContain(rel);
+    const hiding = { ...c, hidden: { ids: new Set(["fraud-detection-system"]), paths: [] } };
+    expect(ids(runLine("notes", hiding))).not.toContain(rel);
+    expect(ids(runLine("notes", hiding))).toContain("single-page-application--sign-in-controller");
+  });
 });
 
 describe("the routes", () => {
@@ -116,6 +140,11 @@ describe("the routes", () => {
     expect((await c.get("/api/context?target=no-such")).status).toBe(404);
     expect((await c.get("/api/context?target=landscape&for=bogus")).status).toBe(422);
     expect((await c.get("/api/find")).status).toBe(422);
+    // A long pasted chat line (up to the question limit) is searched; /api/find keeps its shorter limit.
+    const long = `${"payments ".repeat(400)}`.slice(0, 3000);
+    expect((await ok(c.get(`/api/bmo/command?line=${encodeURIComponent(long)}`))).command).toBe("find");
+    expect((await c.get(`/api/bmo/command?line=${encodeURIComponent("x".repeat(4001))}`)).status).toBe(422);
+    expect((await c.get(`/api/find?q=${encodeURIComponent(long)}`)).status).toBe(422);
     for (const route of ["/api/find?q=x", "/api/context?target=landscape", "/api/help/search?q=x", "/api/bmo/command?line=x"]) {
       expect((await c.post(route, {})).status, route).not.toBe(200);
     }

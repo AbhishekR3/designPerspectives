@@ -27,6 +27,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DiskCode } from "../core/codeFiles.js";
+import { CommentStore, commentsPath } from "../core/comments.js";
 import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
@@ -39,6 +40,7 @@ import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
+import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, type BmoSettings } from "./settings.js";
@@ -293,6 +295,15 @@ const changedIds = (plan: Planned): Set<string> => {
   return new Set([...(cs?.elements ?? []), ...(cs?.relationships ?? [])].map((c) => c.id));
 };
 
+/** The IDs of the fixture's comment threads (none when they cannot be read). */
+function threadIds(fx: EvalFixture): string[] {
+  try {
+    return new CommentStore(commentsPath(fx.root), { readOnly: true }).list().map((t) => t.id);
+  } catch {
+    return [];
+  }
+}
+
 /** Problems of one built case's expectations (empty: none). */
 function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">): string[] {
   const out: string[] = [];
@@ -302,6 +313,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
   const facts = new Set((fx.evidence?.facts ?? []).map((f) => f.id));
   const decs = new Set(src.decisions.map((d) => d.id));
   const isFile = (p: string) => env.view.code.kind(p) === "file";
+  const stickies = new Set(allStickies(src.workspace).map((s) => s.id));
+  const threads = new Set(threadIds(fx));
   const split = (r: string): [string, string] => [r.slice(0, r.indexOf(":")), r.slice(r.indexOf(":") + 1)];
   const output = plan.task.output;
   for (const r of c.expect.facts) {
@@ -312,6 +325,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     if (kind === "decision" && !decs.has(id)) out.push(`expected ${r}: no decision ${id}`);
     if (kind === "file" && !isFile(id)) out.push(`expected ${r}: not a file under the code folder`);
     if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
+    if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
+    if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
   }
   if (output === "text") {
     const ix = prompt.pack.index;
@@ -322,6 +337,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (kind === "file") return ix.files.some((f) => f.path === id);
       if (kind === "doc") return ix.help?.has(id) ?? false;
       if (kind === "decision") return ix.decisions.has(id);
+      if (kind === "sticky") return ix.stickies?.has(id) ?? false;
+      if (kind === "comment") return ix.comments?.has(id) ?? false;
       return ix.facts.has(id);
     };
     for (const r of c.expect.facts) if (!inPack(r)) out.push(`expected ${r} is not in the pack that is sent (a good answer could not cite it)`);

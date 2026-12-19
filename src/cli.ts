@@ -1612,7 +1612,7 @@ function contextCommands(p: Command): void {
     .addOption(
       new Option(
         "--for <kind>",
-        "explain: the explain pack (default). review: the challenge pack of a diagram (for an object: its own diagram, else its nearest parent's, else the landscape). code: explain with code excerpts.",
+        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts.",
       )
         .choices(CONTEXT_FOR)
         .default("explain"),
@@ -1645,10 +1645,10 @@ function contextCommands(p: Command): void {
 
   p.command("find")
     .description(
-      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found.",
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
     )
-    .argument("<words...>", "What to search for.")
-    .option("--path <folder>", "Project folder containing architecture/.", ".")
+    .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
+    .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
     .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string }) => {

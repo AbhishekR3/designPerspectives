@@ -31,13 +31,18 @@ export type CommandName = (typeof COMMANDS)[number];
 
 export type ParsedCommand = { cmd: CommandName; args: string } | { freeText: string };
 
-/** A line that starts with a command word is that command (`decisions` needs `about`); anything else is free text. */
+/**
+ * A line that starts with a command word, with or without a leading `/` ("find payments", "/find payments"), is that command;
+ * `decisions` is one only with `about` ("decisions on caching" is free text). Anything else is free text. The chat sends a
+ * line here with an LLM on only when it starts with `/`, so a question such as "Show me which containers..." reaches the LLM.
+ */
 export function parseCommand(line: string): ParsedCommand {
   const text = line.trim().replace(/\s+/g, " ");
-  const m = /^(\S+)(?: (.*))?$/.exec(text);
+  const m = /^\/?(\S+)(?: (.*))?$/.exec(text);
   const word = m?.[1]?.toLowerCase();
   if (m && word && (COMMANDS as readonly string[]).includes(word)) {
     const args = (m[2] ?? "").trim();
+    if (word === "decisions" && !/^about(?: |$)/i.test(args)) return { freeText: text };
     // "notes" and "help" alone are commands; a sentence that merely starts with "find" ("find out why...") is still a find.
     return { cmd: word as CommandName, args };
   }
@@ -133,6 +138,7 @@ const USAGE = [
   "show <object>: what dp context prints for it",
   "notes [object or diagram]: its notes, sticky notes and comment threads",
   "decisions about <object>: the decisions that name it",
+  "With an LLM on, start a command with / (/find payments) so the line is not sent to the LLM.",
 ];
 
 // ------------------------------------------------------------------ find
@@ -337,7 +343,13 @@ function runNotes(c: CommandContext, query: string): BmoCommandResult {
     stickies = visibleStickies.filter((s) => (t.type === "diagram" ? s.diagram === t.id : s.sticky.on === t.id));
     threads = c.comments.filter((th) => th.target.id === t.id);
   } else {
-    objectNotes = all.objects.filter((o) => !hidden.ids.has(o.id));
+    // A relationship's note goes with its line: hidden when the line, its source or its destination is hidden (as in find).
+    const idx = buildIndex(c.workspace);
+    const lineHidden = (id: string) => {
+      const rel = idx.relationships.get(id);
+      return !!rel && (hidden.ids.has(rel.sourceId) || hidden.ids.has(rel.destinationId));
+    };
+    objectNotes = all.objects.filter((o) => !hidden.ids.has(o.id) && !lineHidden(o.id));
     stickies = visibleStickies;
     threads = [...c.comments];
   }

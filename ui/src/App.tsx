@@ -183,6 +183,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setHelpQuery(heading);
     setHelpOpen(true);
   };
+  /** Opened or closed any other way, the help card starts with an empty search (a chip's heading is for that one opening). */
+  const toggleHelp = () => {
+    setHelpQuery("");
+    setHelpOpen((o) => !o);
+  };
+  const closeHelp = () => {
+    setHelpQuery("");
+    setHelpOpen(false);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
   const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
@@ -532,7 +541,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     pasteFrom,
     deleteRelationship,
     nodeActions,
-    toggleHelp: () => setHelpOpen((o) => !o),
+    toggleHelp,
     toggleChecklist: () => (checklistOpen ? setChecklistOpen(false) : openChecklist()),
     canvasRef,
     openMenu: openMenuAsk,
@@ -1256,14 +1265,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     </label>
                     <span className="divider" />
                     <NotificationBell standing={standing} />
-                    <button
-                      className={`ghost icon${helpOpen ? " on" : ""}`}
-                      onClick={() => setHelpOpen(!helpOpen)}
-                      aria-label="Help"
-                      aria-expanded={helpOpen}
-                      title="Help and keyboard shortcuts (?)"
-                      data-testid="help"
-                    >
+                    <button className={`ghost icon${helpOpen ? " on" : ""}`} onClick={toggleHelp} aria-label="Help" aria-expanded={helpOpen} title="Help and keyboard shortcuts (?)" data-testid="help">
                       <Icon name="help" />
                     </button>
                   </div>
@@ -1288,7 +1290,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 {tools}
               </div>
             </div>
-            {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} query={helpQuery} />}
+            {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
             {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
             {chatOpen && !exportView && (
               <BmoChat

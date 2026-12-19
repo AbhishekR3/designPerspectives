@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { reviewDiagramFor } from "../../src/assistant/contextText.js";
 import { CONTEXT_EXIT, FIND_EXIT } from "../../src/cli.js";
 import { NOTES_KEY } from "../../src/core/modelEdits.js";
 import { atomicWrite } from "../../src/core/util.js";
@@ -103,6 +104,21 @@ describe("dp find and dp help", () => {
     expect(a.stdout).toBe(run("help", "drafts").stdout);
     expect(run("help", "zzzqqqxx").status).toBe(FIND_EXIT.none);
     expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
+  it("--for review of a relationship uses the deepest diagram that draws its line", () => {
+    const ws = readWorkspace(path.join(demoDir(), "architecture", "workspace.json"));
+    const rel = (id: string) => reviewDiagramFor(ws, { type: "relationship", id, name: id, kind: "relationship" });
+    // Container to container: the system's containers diagram (not the source's inside, nor the context).
+    expect(rel("web-application--single-page-application")).toBe("containers-internet-banking-system");
+    // Container to a component of another container: that container's components diagram.
+    expect(rel("single-page-application--sign-in-controller")).toBe("components-api-application");
+    // System to system: the context diagram, deeper than the landscape.
+    expect(rel("internet-banking-system--mainframe-banking-system")).toBe("context-internet-banking-system");
+    expect(rel("no-such-line")).toBe("landscape");
+    const dir = demoDir();
+    const r = JSON.parse(dp("context", "web-application--single-page-application", dir, "--for", "review", "--json").stdout);
+    expect(r.diagram).toBe("containers-internet-banking-system");
   });
 
   it("commander's own help still works: dp --help lists the commands, dp <command> --help, and dp help alone prints the program help", () => {

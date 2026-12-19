@@ -7,8 +7,10 @@
  *                                          decisions, comments, the project's roles and the docs
  *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
- *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about) or, if it is
- *                                          not a command, as `find` (searchedInstead: true)
+ *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about; a leading
+ *                                          `/` is allowed) or, if it is not a command, as `find` (searchedInstead: true)
+ *
+ * `q` and `target` are at most 500 characters; `line` at most BMO_ASK_LIMITS.questionChars (4000), the chat's own limit.
  */
 
 import type { Context, Hono } from "hono";
@@ -21,7 +23,7 @@ import { snippetOfSection } from "../../assistant/helpSnippet.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
 import { rolesFor } from "../../core/roles.js";
-import type { BmoCommandResult, ContextResponse, FindResponse, HelpSearchResponse } from "../../shared/types.js";
+import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
 import { HttpError, type Ctx } from "../routeContext.js";
 
 let corpus: HelpSection[] | null = null;
@@ -30,10 +32,18 @@ export function helpCorpus(): HelpSection[] {
   return (corpus ??= loadCorpus());
 }
 
-function queryOf(c: Context, name = "q"): string {
+/** The longest `q` or `target` (a search or a name). */
+const QUERY_CHARS = 500;
+
+/**
+ * A required query parameter of at most `max` characters. A search or a name is short (QUERY_CHARS); a chat line sent to
+ * /api/bmo/command may be as long as a question to the LLM (BMO_ASK_LIMITS.questionChars), since with no LLM every line the
+ * chat accepts goes there and is searched.
+ */
+function queryOf(c: Context, name = "q", max = QUERY_CHARS): string {
   const q = c.req.query(name);
   if (q === undefined) throw new HttpError(422, `"${name}" is required.`);
-  if (q.length > 500) throw new HttpError(422, `"${name}" is longer than 500 characters.`);
+  if (q.length > max) throw new HttpError(422, `"${name}" is longer than ${max} characters.`);
   return q;
 }
 
@@ -104,5 +114,5 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
   });
 
-  app.get("/api/bmo/command", (c) => c.json(runLine(queryOf(c, "line"), commandContext()) satisfies BmoCommandResult));
+  app.get("/api/bmo/command", (c) => c.json(runLine(queryOf(c, "line", BMO_ASK_LIMITS.questionChars), commandContext()) satisfies BmoCommandResult));
 }
