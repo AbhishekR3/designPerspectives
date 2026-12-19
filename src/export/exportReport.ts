@@ -17,11 +17,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { secretIn } from "../assistant/redact.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
+import { isReferenceFile, referencePath } from "../core/reference.js";
 import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
-import type { AppState, ChecklistResponse, CommentList, ExportData, ExportMeta } from "../shared/types.js";
+import type { AppState, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, ReferenceListResponse } from "../shared/types.js";
+import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
@@ -59,6 +61,8 @@ export interface ExportReport {
     notes: number;
     commentThreads: number;
     commentReplies: number;
+    /** The reference notes (the library); 0 with `--without library`. */
+    referenceNotes: number;
     /** Null when the checklist is not in the export (no `--with checklist`). */
     checklistItems: number | null;
   };
@@ -194,6 +198,16 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
   }
   for (const name of names) if (DECISION_FILE_RE.test(name)) add(`decision:${name}`, fs.readFileSync(path.join(ddir, name), "utf8"));
 
+  // The reference notes as they are.
+  const rdir = referencePath(project.root);
+  let refs: string[] = [];
+  try {
+    refs = fs.readdirSync(rdir).sort(byText);
+  } catch {
+    /* none */
+  }
+  for (const name of refs) if (isReferenceFile(name)) add(`reference:${name}`, fs.readFileSync(path.join(rdir, name), "utf8"));
+
   const comments = answers.get("/comments") as CommentList | undefined;
   for (const t of comments?.threads ?? []) {
     const { replies, ...thread } = t;
@@ -274,8 +288,8 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
   links: "links",
   owners: "owners",
   addresses: "run addresses",
-  "local-paths": "the path text of local file references",
-  library: "the library",
+  "local-paths": "the folders in the path text of local file links (only the file names stay)",
+  library: "the library (the reference notes)",
   keycode: "key code",
   findings: "findings and acknowledgements",
   contracts: "contract references",
@@ -297,6 +311,8 @@ export function buildReport(input: ReportInput): ExportReport {
   const state = answers.get("/state") as AppState;
   const comments = (answers.get("/comments") as CommentList | undefined)?.threads ?? [];
   const checklist = answers.get("/checklist") as ChecklistResponse | undefined;
+  const reference = answers.get("/reference") as ReferenceListResponse | undefined;
+  const decisions = (answers.get("/decisions") as Decision[] | undefined) ?? [];
   const meta = input.meta;
 
   const byKind = new Map<string, number>();
@@ -339,6 +355,11 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
+  const localPaths = decisions.flatMap((d) => [
+    ...(d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`),
+    // Written as text in a section dp does not parse (kept as text; not cut when the file name only is chosen, so it is listed as it is)
+    ...localPathsInExtra(d).map((t) => `Decision ${d.id}: ${shown(t.slice(6))}`),
+  ]);
   const mayNotLeave = [
     list(
       "Comment authors",
@@ -351,6 +372,7 @@ export function buildReport(input: ReportInput): ExportReport {
     list("Run addresses", addresses, "Leave them out with --without addresses."),
     list("Links", links, "Leave them out with --without links."),
     list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
+    list("Local paths", localPaths, "A path can hold a user name. Keep only the file names with --without local-paths."),
   ];
 
   // Who it is for. A project with a hiding rule is refused before this (exportHtml.ts), so there is none here.
@@ -386,6 +408,7 @@ export function buildReport(input: ReportInput): ExportReport {
       notes: state.elements.filter((e) => e.notes).length + state.relationships.filter((r) => r.notes).length,
       commentThreads: comments.length,
       commentReplies: comments.reduce((a, t) => a + (t.replies?.length ?? 0), 0),
+      referenceNotes: reference?.entries.length ?? 0,
       checklistItems: input.choices.with.has("checklist") ? (checklist?.items.length ?? 0) : null,
     },
     mayNotLeave,
@@ -425,6 +448,7 @@ export function formatReport(r: ExportReport): string {
   line(`  Decisions: ${c.decisions.length ? c.decisions.map((d) => `${d.count} ${d.status}`).join(", ") : "none"}`);
   line(`  Notes: ${c.notes}`);
   line(`  Comment threads: ${c.commentThreads} (${plural(c.commentReplies, "reply", "replies")})`);
+  line(`  Reference notes: ${c.referenceNotes}`);
   if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
   line();
   line("Commonly should not leave the team");

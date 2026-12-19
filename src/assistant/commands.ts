@@ -1,6 +1,6 @@
 /**
  * BMO's fixed commands (Wave 2b, COD-10): `find`, `help`, `show`, `notes` and `decisions about`. Each is a pure function of the model,
- * its decisions, notes, sticky notes, comment threads, the project's roles, the help corpus and the arguments: no file or network access
+ * its decisions, notes, sticky notes, comment threads, the project's roles, the reference notes, the help corpus and the arguments: no file or network access
  * here (the context pack `show` prints is a callback the caller supplies), no LLM, and the same input gives the same bytes. The result
  * is class "computed" and carries no BMO label, because nothing was proposed.
  *
@@ -19,7 +19,7 @@ import { notesOf } from "../core/notesList.js";
 import type { Workspace } from "../core/workspace.js";
 import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
 import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
-import type { BmoCommandLine, BmoCommandResult, BmoFindHit, CommentThread, Decision, FindKind } from "../shared/types.js";
+import type { BmoCommandLine, BmoCommandResult, BmoFindHit, CommentThread, Decision, FindKind, ReferenceEntry } from "../shared/types.js";
 import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
 import type { HelpSection } from "./help.js";
 import { searchHelp } from "./help.js";
@@ -57,6 +57,9 @@ export interface CommandContext {
   comments: readonly CommentThread[];
   roles: readonly RoleDef[];
   corpus: readonly HelpSection[];
+  /** The reference notes a person reads here: the project's, then (in a hub) the hub's (`mergedList`); default none. A hub entry
+   *  that a project entry of the same slug hides is left out. */
+  reference?: readonly ReferenceEntry[];
   /** What a person may not see; default: nothing hidden. */
   hidden?: VisibilityRule;
   /** What `show` prints for an object or diagram (the context pack, Markdown); without it `show` says it is not available here. */
@@ -117,7 +120,7 @@ function snippetOf(text: string, words: readonly string[]): string {
   return cut(oneLine(hit), SNIPPET);
 }
 
-const KIND_ORDER: readonly FindKind[] = ["element", "relationship", "sticky", "decision", "comment", "role", "doc"];
+const KIND_ORDER: readonly FindKind[] = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"];
 
 const lines = (texts: string[]): BmoCommandLine[] => texts.map((text) => ({ text }));
 
@@ -133,7 +136,7 @@ const result = (command: BmoCommandResult["command"], query: string, found: bool
 
 const USAGE = [
   "Commands that need no LLM:",
-  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles and dp's docs",
+  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles, reference notes and dp's docs",
   "help <words>: search dp's own docs",
   "show <object>: what dp context prints for it",
   "notes [object or diagram]: its notes, sticky notes and comment threads",
@@ -209,7 +212,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
   }
   for (const d of c.decisions) {
     if (d.error || d.affects.some((a) => hidden.ids.has(a))) continue;
-    const fields = [d.context, d.decision, d.consequences, d.tags.join(" "), d.id];
+    const fields = [d.context, d.decision, d.consequences, d.compliance ?? "", ...(d.links ?? []).map((l) => `${l.title} ${l.note}`), d.tags.join(" "), d.id];
     add("decision", d.id, `Decision ${d.id}: ${d.title}`, [{ name: "text", text: fields.join("\n") }], { target: { to: "decision", id: d.id, title: d.title } });
     body("decision", d.id, [d.decision, d.context, d.consequences]);
   }
@@ -237,6 +240,18 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
     ]);
     body("role", r.id, [`Can: ${r.permissions.join(", ")}`, ...perms]);
   }
+  const slugs = new Set<string>();
+  for (const e of c.reference ?? []) {
+    if (e.overridden || slugs.has(e.slug)) continue; // the project's entry of the same slug is the one people read
+    slugs.add(e.slug);
+    const sections = [e.intro, e.summary, e.signs, e.why, e.instead, e.example, e.notes, ...e.extra.map((x) => `${x.heading}\n${x.body}`)];
+    add("reference", e.slug, e.title, [
+      { name: "id", text: e.slug },
+      { name: "labels", text: [e.kind, ...e.tags, ...e.characteristics, ...e.sources].join("\n") },
+      { name: "text", text: sections.filter(Boolean).join("\n") },
+    ]);
+    body("reference", e.slug, [e.summary, e.intro, e.signs, e.why, e.instead, e.notes]);
+  }
   for (const s of c.corpus) {
     add("doc", s.id, s.heading, [{ name: "text", text: s.text }]);
     body("doc", s.id, [s.text]);
@@ -259,7 +274,7 @@ function nameOfTarget(idx: Index, ws: Workspace, t: CommentThread): string | und
 }
 
 function hitLine(h: BmoFindHit): BmoCommandLine {
-  const label = h.kind === "doc" ? `doc ${h.id}` : h.kind === "role" ? "role" : h.kind === "decision" ? "decision" : h.kind;
+  const label = h.kind === "doc" ? `doc ${h.id}` : h.kind === "reference" ? `reference ${h.id}` : h.kind;
   const text = `${label}: ${h.title}${h.snippet ? ` — ${h.snippet}` : ""}`;
   return h.target ? { text, chip: { label: h.title, target: h.target } } : { text };
 }

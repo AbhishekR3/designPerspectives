@@ -41,7 +41,8 @@ export interface ChecklistApi {
   clear(status: "done" | "skipped"): Promise<boolean>;
 }
 
-export function useChecklist(state: AppState | null): ChecklistApi {
+/** `onChanged`: called after an item changed or went, so the app can refresh what depends on it (the decisions that cite assumptions). */
+export function useChecklist(state: AppState | null, onChanged?: () => void): ChecklistApi {
   const [data, setData] = useState<ChecklistResponse | null>(null);
   const [ask, setAsk] = useState<ChecklistAsk | null>(null);
   const seq = useRef(0);
@@ -72,9 +73,10 @@ export function useChecklist(state: AppState | null): ChecklistApi {
     async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
       const done = await run(fn);
       await reload();
+      if (done !== undefined) onChanged?.();
       return done;
     },
-    [reload],
+    [reload, onChanged],
   );
 
   return {

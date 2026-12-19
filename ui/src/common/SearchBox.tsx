@@ -4,7 +4,32 @@ import { Icon, iconFor } from "./icons";
 import { KIND_LABEL, LEVEL_LABEL, type AppState } from "../types";
 
 /** Ctrl/Cmd+K: find an object or a diagram by name, description or technology. A modal dialog: focus stays inside and returns on close (useModalBehavior). */
-export function SearchBox({ state, onClose, onPick, onOpen }: { state: AppState; onClose(): void; onPick(id: string): void; onOpen(key: string): void }) {
+/** Pages of the app that a search finds by name or keyword (picking one opens it). */
+export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords: string[] }[] = [
+  { page: "decisions", label: "Decisions", sub: "Page · architecture decision records (ADRs)", keywords: ["decisions", "decision", "adr", "adrs", "architecture decision record", "records"] },
+  { page: "reference", label: "Reference notes", sub: "Page · patterns and anti-patterns", keywords: ["reference", "notes", "patterns", "anti-patterns", "library"] },
+  { page: "notes", label: "Notes", sub: "Page · every note and sticky note", keywords: ["notes", "stickies", "sticky"] },
+  { page: "checklist", label: "Checklist", sub: "Tasks, questions and assumptions", keywords: ["checklist", "assumptions", "questions", "tasks"] },
+  { page: "import", label: "Import code", sub: "Page · bring a codebase into the model", keywords: ["import"] },
+];
+
+export function SearchBox({
+  state,
+  onClose,
+  onPick,
+  onOpen,
+  onPickPage,
+  hidePages = [],
+}: {
+  state: AppState;
+  onClose(): void;
+  onPick(id: string): void;
+  onOpen(key: string): void;
+  /** Open a page (see `SEARCH_PAGES`). */
+  onPickPage(page: string): void;
+  /** Pages not offered here (e.g. the reference notes in a static export that has none). */
+  hidePages?: readonly string[];
+}) {
   const box = useModalBehavior(onClose);
   const [q, setQ] = useState("");
   const [cur, setCur] = useState(0);
@@ -17,11 +42,21 @@ export function SearchBox({ state, onClose, onPick, onOpen }: { state: AppState;
     .filter((d) => t && (d.title.toLowerCase().includes(t) || d.label.toLowerCase().includes(t)))
     .slice(0, 5)
     .map((d) => ({ type: "d" as const, id: d.key, label: d.title, sub: `${d.c4 ? `${d.c4} · ` : ""}${LEVEL_LABEL[d.level]} diagram`, icon: "layers" }));
-  const items = [...els, ...ds];
+  const pages = SEARCH_PAGES.filter((p) => t && !hidePages.includes(p.page) && (p.label.toLowerCase().includes(t) || p.keywords.some((k) => k.includes(t) || (t.length > 2 && t.includes(k))))).map(
+    (p) => ({
+      type: "page" as const,
+      id: p.page,
+      label: p.label,
+      sub: p.sub,
+      icon: "document",
+    }),
+  );
+  const items = [...pages, ...els, ...ds];
   const pick = (i: number) => {
     const it = items[i];
     if (!it) return;
-    if (it.type === "el") onPick(it.id);
+    if (it.type === "page") onPickPage(it.id);
+    else if (it.type === "el") onPick(it.id);
     else onOpen(it.id);
   };
   return (
@@ -32,7 +67,7 @@ export function SearchBox({ state, onClose, onPick, onOpen }: { state: AppState;
           <input
             autoFocus
             value={q}
-            placeholder="Find an object or diagram…"
+            placeholder="Find an object, diagram or page…"
             onChange={(e) => {
               setQ(e.target.value);
               setCur(0);
@@ -50,7 +85,13 @@ export function SearchBox({ state, onClose, onPick, onOpen }: { state: AppState;
         <ul className="search-results">
           {items.map((it, i) => (
             <li key={`${it.type}-${it.id}`}>
-              <button className={i === cur ? "on" : ""} onMouseEnter={() => setCur(i)} onClick={() => pick(i)} title={`${it.label}: ${it.sub}`} data-testid={`result-${it.id}`}>
+              <button
+                className={i === cur ? "on" : ""}
+                onMouseEnter={() => setCur(i)}
+                onClick={() => pick(i)}
+                title={`${it.label}: ${it.sub}`}
+                data-testid={it.type === "page" ? `result-page-${it.id}` : `result-${it.id}`}
+              >
                 <Icon name={it.icon} size={15} />
                 <span className="truncate">{it.label}</span>
                 <span className="muted small truncate">{it.sub}</span>

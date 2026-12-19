@@ -46,6 +46,11 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-own-agent",
     text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the one line. A coding agent in this folder: paste the line. A chat app: copy the prompt, paste the reply into or paste the answer. dp checks the answer before showing it.",
   },
+  { id: "hint-decisions-adr", text: "Decisions (architecture decision records, ADRs) are on the Decisions page." },
+  {
+    id: "hint-reference-notes",
+    text: "Reference notes: the Reference notes button in the top bar opens a library of patterns and anti-patterns. Add the starter entries, then edit them or write your own.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },
 ];
@@ -54,7 +59,7 @@ export const HELP_HINTS: HelpHint[] = [
 export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-help", keys: "?", text: "Show or hide this help" },
   { id: "hint-key-checklist", keys: "L", text: "Show or hide the checklist" },
-  { id: "hint-key-search", keys: "{MOD}+K", text: "Find an object or a diagram" },
+  { id: "hint-key-search", keys: "{MOD}+K", text: "Find an object, a diagram or a page" },
   { id: "hint-key-rename", keys: "F2", text: "Rename the selected box (a line: its name in the panel)" },
   { id: "hint-key-delete", keys: "Delete", text: "Delete the selected box, boxes or line" },
   { id: "hint-key-move", keys: "Arrow keys", text: "Move the selected box or boxes by 10 (Shift: 40)" },

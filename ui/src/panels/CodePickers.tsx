@@ -192,6 +192,7 @@ export function FileEditor({
   inDraft = false,
   onChanged,
   readOnlyNote = "Read-only.",
+  forceReadOnly = false,
 }: {
   path: string;
   /** Lines to scroll to and select when the file opens (a cited range). */
@@ -200,6 +201,8 @@ export function FileEditor({
   inDraft?: boolean;
   onChanged?(): void;
   /** Why the server says the file cannot be saved here (a git version, or the person's role). */ readOnlyNote?: string;
+  /** Open it for reading only, whatever the person's role allows (a file a decision links to). */
+  forceReadOnly?: boolean;
 }) {
   const [content, setContent] = useState<string | null>(null);
   const [orig, setOrig] = useState("");
@@ -207,7 +210,8 @@ export function FileEditor({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [planned, setPlanned] = useState<string | null>(null);
-  const [readOnly, setReadOnly] = useState(false);
+  const [serverReadOnly, setReadOnly] = useState(false);
+  const readOnly = forceReadOnly || serverReadOnly;
   const load = () =>
     api
       .codeFile(path)

@@ -104,6 +104,10 @@ const DECISION_FIELDS: [keyof Decision, string][] = [
   ["decision", "Decision"],
   ["alternatives", "Alternatives"],
   ["consequences", "Consequences"],
+  ["compliance", "Compliance"],
+  ["links", "Links"],
+  ["assumptions", "Assumptions"],
+  ["proposedBy", "Proposed by"],
   ["triggers", "Revisit triggers"],
 ];
 

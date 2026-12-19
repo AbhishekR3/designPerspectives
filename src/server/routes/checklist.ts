@@ -14,7 +14,8 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
   const gitName = gitUserName(project.dir);
   const nameOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
 
-  /** The items as the version shown sees them: each rule's result, the status that follows from it, and `missing` targets. */
+  /** The items as the version shown sees them: each rule's result, the status that follows from it, `missing` targets, and for
+   *  each assumption the decisions of that version that cite it (`citedBy`). */
   const annotate = (items: ChecklistItem[]): ChecklistItem[] => {
     const src = sel().src;
     const ws = src.workspace;
@@ -22,6 +23,11 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
     const checks = rules.length
       ? checkRules(rules, { workspace: ws, sidecar: src.sidecar, decisions: src.decisions, root: project.root, modelDir: project.dir, draftIds: drafts.list().map((d) => d.id) })
       : {};
+    const cites = new Map<string, string[]>();
+    for (const d of src.decisions) {
+      if (d.error !== undefined) continue;
+      for (const a of d.assumptions) cites.set(a, [...(cites.get(a) ?? []), d.id]);
+    }
     let has: ((t: NonNullable<ChecklistItem["target"]>) => boolean) | null = null;
     const here = (t: NonNullable<ChecklistItem["target"]>): boolean => {
       if (!has) {
@@ -47,6 +53,7 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
         }
       }
       if (i.target && !here(i.target)) out.missing = true;
+      if (i.kind === "assumption") out.citedBy = [...new Set(cites.get(i.id) ?? [])].sort();
       return out;
     });
   };
@@ -63,6 +70,7 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
         open: count("open"),
         done: count("done"),
         skipped: count("skipped"),
+        wrong: count("wrong"),
         total: items.length,
         fromBmo: items.filter((i) => i.source === "bmo" && i.status === "open").length,
       },

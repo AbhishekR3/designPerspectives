@@ -93,6 +93,7 @@ export const ACTIONS = everyAction([
   "comment",
   "comment.moderate",
   "edit",
+  "decision.propose",
   "draft.create",
   "draft.edit",
   "draft.edit.any",
@@ -105,6 +106,7 @@ export const ACTIONS = everyAction([
   "bmo.run",
   "testing",
   "checklist",
+  "reference",
   "people.manage",
   "hub.admin",
   "credentials",
@@ -167,7 +169,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/credentials/backup": "credentials",
   "POST /api/credentials/restore": "credentials",
   "POST /api/credentials/:name/test": "credentials.check",
-  // routes/decisions.ts: decision records are part of the model (REC-04)
+  // routes/decisions.ts: decision records are part of the model (REC-04). On main, a holder of `decision.propose` without
+  // `edit` may use the three routes in PROPOSE_ROUTES for their own proposed decisions (`authorize`, `decide`).
   "POST /api/decisions": "edit",
   "PUT /api/decisions/:id": "edit",
   "PATCH /api/decisions/:id/status": "edit",
@@ -192,6 +195,12 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/checklist/:id": "checklist",
   "DELETE /api/checklist/:id": "checklist",
   "POST /api/checklist/clear": "checklist",
+  // routes/reference.ts: reference notes, kept beside the model, not part of it (Wave 3)
+  "POST /api/reference": "reference",
+  "POST /api/reference/starters": "reference",
+  "POST /api/reference/:slug/copy-from-hub": "reference",
+  "PUT /api/reference/:slug": "reference",
+  "DELETE /api/reference/:slug": "reference",
   // routes/testing.ts: intercept points and live calls (RUN-06); the model is not changed
   "POST /api/testing/points": "testing",
   "DELETE /api/testing/points/:id": "testing",
@@ -266,6 +275,8 @@ export interface Who {
 declare module "hono" {
   interface ContextVariableMap {
     dpWho: Who;
+    /** Set by `authorize` when the request is allowed only through `decision.propose` (PROPOSE_ROUTES): the person's name. */
+    dpProposeOnly: string;
   }
 }
 
@@ -362,7 +373,34 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
     return needPermission("edit", who, instead);
   }
   if (action === "draft.edit" || action === "draft.discard") return draftRight(who, has, action, author);
+  if (action === "decision.propose") {
+    // Main only: a draft has its own rights, a git ref is read-only (the read-only server is refused above).
+    if (ref.startsWith("ref:")) return READ_ONLY_VERSION;
+    if (ref !== "main") return "Proposals without a draft are filed on main. Inside a draft you need the draft's rights.";
+    return has("decision.propose") ? null : needPermission("decision.propose", who);
+  }
   return has(action) ? null : needPermission(action, who);
+}
+
+/**
+ * The decision routes a holder of `decision.propose` may use without `edit` (on main only). Their rule stays `edit`; when
+ * `edit` is refused and `decide("decision.propose", ...)` allows, `authorize` lets the request through marked
+ * propose-only (`dpProposeOnly`), and the route (routes/decisions.ts) allows only a proposed decision of that person's own.
+ * The status route is not here: changing a status needs `edit` (or a draft).
+ */
+export const PROPOSE_ROUTES: ReadonlySet<string> = new Set(["POST /api/decisions", "PUT /api/decisions/:id", "DELETE /api/decisions/:id"]);
+
+/**
+ * How `who` may use the decision route `route` ("METHOD path") on `ref`: "full" (the route's own rule allows it), "propose"
+ * (only through `decision.propose`: the route then allows only that person's own proposed decisions), or the refusal of the
+ * route's own rule. Any other route: "full" or its refusal, as `decide` answers.
+ */
+export function decideRoute(route: string, who: Who, ref: string, author?: string | null): "full" | "propose" | string {
+  const why = decide(ROUTE_RULES[route], who, ref, author);
+  if (why === null) return "full";
+  // Only a signed-in person can be propose-only: the record guard compares with their name.
+  if (who.user && PROPOSE_ROUTES.has(route) && decide("decision.propose", who, ref) === null) return "propose";
+  return why;
 }
 
 /** What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. */
@@ -378,6 +416,8 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
     import: yes("import"),
     test: yes("testing"),
     checklist: yes("checklist"),
+    reference: yes("reference"),
+    propose: yes("decision.propose"),
   };
 }
 
@@ -756,7 +796,8 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
       .find((r) => r.method === method || r.method === "ALL");
     if (!route) return next(); // nothing answers: Hono's own 404
     // Keyed on the matched route's own method, so an "ALL" route (the 404 answer) finds its rule.
-    const action = ROUTE_RULES[`${route.method} ${route.path}`];
+    const key = `${route.method} ${route.path}`;
+    const action = ROUTE_RULES[key];
     const who = c.get("dpWho");
     const { ref } = ctx.sel();
     let author: string | null = null;
@@ -777,8 +818,9 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
         author = ctx.drafts.info(ctx.draftId(ref)).author ?? null; // the version selected was found, so the draft exists
       }
     }
-    const why = decide(action, who, ref, author);
-    if (why) return c.json({ detail: why }, 403);
+    const how = decideRoute(key, who, ref, author);
+    if (how === "propose") c.set("dpProposeOnly", who.user!.name);
+    else if (how !== "full") return c.json({ detail: how }, 403);
     await next();
   };
 }

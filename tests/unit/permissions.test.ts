@@ -28,11 +28,13 @@ describe("preset roles", () => {
   const byId = (id: string) => PRESETS.find((r) => r.id === id)!;
   it("Architect holds every project permission and starts in the architect lens", () => {
     expect(byId("architect").permissions).toEqual([...PROJECT_PERMISSIONS]);
-    expect(PROJECT_PERMISSIONS).toHaveLength(17);
+    expect(PROJECT_PERMISSIONS).toHaveLength(19);
     expect(byId("architect").defaultLens).toBe("architect");
   });
   it("Engineer is today's engineer, in the engineer lens", () => {
-    expect([...byId("engineer").permissions].sort()).toEqual(["open", "comment", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"].sort());
+    expect([...byId("engineer").permissions].sort()).toEqual(
+      ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"].sort(),
+    );
     expect(byId("engineer").defaultLens).toBe("engineer");
   });
   it("Viewer is today's viewer", () => {
@@ -43,7 +45,7 @@ describe("preset roles", () => {
     expect(PRESETS.map((r) => r.id)).toEqual(["architect", "engineer", "viewer"]);
   });
   it("reserved permissions are in no preset, are not project permissions, and a roles file naming one is refused", () => {
-    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["attach", "commit", "decision.propose", "push", "reference"]);
+    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["attach", "commit", "push"]);
     for (const r of RESERVED_PERMISSIONS) {
       for (const preset of PRESETS) expect((preset.permissions as readonly string[]).includes(r)).toBe(false);
       expect((PROJECT_PERMISSIONS as readonly string[]).includes(r)).toBe(false);
@@ -64,7 +66,8 @@ describe("preset roles", () => {
 });
 
 describe("one route per permission, from ROUTE_RULES", () => {
-  const NO_ROUTE_OF_THEIR_OWN = ["open", "comment.moderate", "draft.edit.any", "draft.discard.any"];
+  // decision.propose rides on the decision routes' `edit` rule (auth.ts PROPOSE_ROUTES; tests/unit/decision-propose.test.ts).
+  const NO_ROUTE_OF_THEIR_OWN = ["open", "comment.moderate", "decision.propose", "draft.edit.any", "draft.discard.any"];
   const perms = PROJECT_PERMISSIONS.filter((p) => !NO_ROUTE_OF_THEIR_OWN.includes(p));
   /** What a role that holds `p` alone needs besides: `code` on main needs `edit`; a draft right needs a draft to own. */
   const EXTRA: Partial<Record<ProjectPermission, ProjectPermission[]>> = { code: ["edit"], "draft.edit": ["draft.create"], "draft.discard": ["draft.create"] };
@@ -302,7 +305,7 @@ describe("fixed rules", () => {
   it("sign-in off: every permission", async () => {
     const st = await ok(client(demoDir()).get("/api/state"));
     expect(st.permissions).toEqual(PERMISSION_INFO.map((i) => i.name));
-    expect(st.permissions).toHaveLength(20);
+    expect(st.permissions).toHaveLength(22);
     expect(st.loginRequired).toBe(false);
     expect(st.readOnlyServer).toBe(false);
   });

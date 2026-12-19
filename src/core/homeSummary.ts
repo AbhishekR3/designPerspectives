@@ -4,6 +4,7 @@
  * each project's main model, cached by its revision.
  */
 
+import { wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
 import { diagram as staticDiagram } from "./diagrams.js";
 import { NO_CODE } from "./codeFiles.js";
@@ -40,7 +41,7 @@ interface CardResult {
   texts: Texts;
   project: Project | null;
 }
-const cardCache = new WeakMap<Project, { key: string; card: ProjectCard; decisions: DecisionSummary[]; texts: Texts }>();
+const cardCache = new WeakMap<Project, { key: string; card: ProjectCard; texts: Texts }>();
 const logCache = new Map<string, { at: number; v: ProjectCard["lastCommit"] }>();
 
 function lastCommit(dir: string): ProjectCard["lastCommit"] {
@@ -89,7 +90,13 @@ export function thumbnail(project: Project): Thumb | null {
   return { w: THUMB_W, h: THUMB_H, boxes, lines };
 }
 
-/** A project's card and decision summaries, cached until its model or its drafts change. */
+/** The decision summaries, read afresh each time: the checklist (assumptions marked wrong) is not part of the model's revision. */
+const summaries = (project: Project): DecisionSummary[] => {
+  const wrong = wrongAssumptionIds(project.root);
+  return project.decisions.map((d) => decisionSummary(d, wrong));
+};
+
+/** A project's card, cached until its model or its drafts change, and its decision summaries. */
 export function projectCard(p: HomeProject): CardResult {
   let project: Project;
   let drafts: Drafts;
@@ -102,7 +109,7 @@ export function projectCard(p: HomeProject): CardResult {
   const draftList = drafts.list();
   const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}`;
   const hit = cardCache.get(project);
-  if (hit?.key === key) return { card: { ...hit.card, lastCommit: lastCommit(project.dir) }, decisions: hit.decisions, texts: hit.texts, project };
+  if (hit?.key === key) return { card: { ...hit.card, lastCommit: lastCommit(project.dir) }, decisions: summaries(project), texts: hit.texts, project };
 
   const ws = project.workspace;
   let counts: ProjectCard["counts"] = { people: 0, systems: 0, containers: 0, components: 0, relationships: 0, flows: 0, decisions: project.decisions.length };
@@ -135,10 +142,10 @@ export function projectCard(p: HomeProject): CardResult {
     lastCommit: null,
     thumb: thumbnail(project),
   };
-  const decisions = project.decisions.map(decisionSummary);
+  const decisions = summaries(project);
   // Problems and drafts behind main are listed under "Needs attention".
   const texts: Texts = { errors: check.errors, warnings: check.warnings, drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })) };
-  cardCache.set(project, { key, card, decisions, texts });
+  cardCache.set(project, { key, card, texts });
   return { card: { ...card, lastCommit: lastCommit(project.dir) }, decisions, texts, project };
 }
 

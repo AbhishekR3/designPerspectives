@@ -1,0 +1,560 @@
+/**
+ * Reference notes (Wave 3): a curated library of patterns and anti-patterns, one Markdown file each. In a project the page
+ * covers the diagram and shows the project's notes with the hub's; on the hub page (`#/reference`) it shows and edits the
+ * hub's own. The notes are kept beside the model (no drafts, no undo), so a change is saved at once.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { confirmDialog } from "../common/dialogs";
+import { Icon } from "../common/icons";
+import { Markdown } from "../common/Markdown";
+import { errorMessage, notify } from "../common/notify";
+import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
+import { TagInput } from "../panels/formParts";
+import { REFERENCE_KIND_LABEL, REFERENCE_KINDS, type ReferenceEntry, type ReferenceEntryInput, type ReferenceKind, type ReferenceListResponse, type ReferenceSummary } from "../types";
+
+const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references. Edit or delete them freely.";
+
+const lines = (s: string) =>
+  s
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+interface Props {
+  /** `project`: over the diagram (the project's notes with the hub's). `hub`: the hub page (the hub's notes only). */
+  mode: "project" | "hub";
+  /** Closes the page (project mode). */
+  onClose?(): void;
+  /** The server is read-only, or this is a snapshot: no editing. */
+  readOnly?: boolean;
+}
+
+const key = (e: { scope: string; slug: string }) => `${e.scope}:${e.slug}`;
+
+export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
+  const hub = mode === "hub";
+  const [list, setList] = useState<ReferenceListResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<ReferenceKind | "">("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [entry, setEntry] = useState<ReferenceEntry | null>(null);
+  const [entryError, setEntryError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<"edit" | "new" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setList(await (hub ? api.hubReference() : api.reference()));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorMessage(e));
+    }
+  }, [hub]);
+  useEffect(() => void load(), [load]);
+
+  const selectedSlug = selected?.slice(selected.indexOf(":") + 1) ?? null;
+  // Only a hub row asks for its scope: a project row is what the plain route gives (and what a static export holds).
+  const selectedScope = selected && selected.startsWith("hub:") ? "hub" : undefined;
+  useEffect(() => {
+    if (!selectedSlug) return void setEntry(null);
+    let live = true;
+    (hub ? api.hubReferenceEntry(selectedSlug) : api.referenceEntry(selectedSlug, selectedScope)).then(
+      (e) => live && (setEntry(e), setEntryError(null)),
+      (e) => live && (setEntry(null), setEntryError(errorMessage(e))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [selectedSlug, selectedScope, hub, list]);
+
+  const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
+  const q = query.trim().toLowerCase();
+  const shown = useMemo(
+    () =>
+      (list?.entries ?? []).filter(
+        (e) => (!kind || e.kind === kind) && (!q || e.title.toLowerCase().includes(q) || e.tags.some((t) => t.toLowerCase().includes(q)) || e.summary.toLowerCase().includes(q)),
+      ),
+    [list, q, kind],
+  );
+
+  const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      notify.error(errorMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async (input: ReferenceEntryInput): Promise<string | null> => {
+    try {
+      const saved =
+        editing === "new" ? await (hub ? api.addHubReference(input) : api.addReference(input)) : await (hub ? api.updateHubReference(entry!.slug, input) : api.updateReference(entry!.slug, input));
+      setEditing(null);
+      setSelected(key(saved));
+      await load();
+      return null;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  };
+
+  const addStarters = () =>
+    void run(async () => {
+      const before = list?.starters.added ?? 0;
+      const r = await (hub ? api.addHubReferenceStarters() : api.addReferenceStarters());
+      setList(r);
+      notify.success(`Added ${r.starters.added - before} starter ${r.starters.added - before === 1 ? "entry" : "entries"}.`);
+    });
+
+  const remove = async () => {
+    if (!entry) return;
+    const yes = await confirmDialog({ title: `Delete "${entry.title}"?`, message: "The note and its file are removed. This cannot be undone.", confirmLabel: "Delete", danger: true });
+    if (!yes) return;
+    if (await run(() => (hub ? api.deleteHubReference(entry.slug) : api.deleteReference(entry.slug)))) {
+      setSelected(null);
+      await load();
+    }
+  };
+
+  const copyToProject = () => {
+    if (!entry) return;
+    void run(async () => {
+      const saved = await api.copyReferenceFromHub(entry.slug);
+      setSelected(key(saved));
+      await load();
+    });
+  };
+
+  // Escape: close the editor (the editor asks first when there are unsaved changes), else the page.
+  const editorEscape = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("[role=dialog]")) return;
+      if (editing) editorEscape.current?.();
+      else if (onClose) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editing, onClose]);
+
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button.dec-item") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    items[Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
+    e.preventDefault();
+  };
+
+  const total = list?.entries.length ?? 0;
+  const starterLeft = list ? list.starters.total - list.starters.added : 0;
+  const empty = !!list && total === 0 && !(list.unreadable?.length ?? 0);
+
+  return (
+    <div className={`page ref-page${hub ? " ref-page-hub" : ""}`} data-testid="reference-page">
+      <header className="page-head">
+        {!hub && (
+          <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="reference-close">
+            <Icon name="back" size={14} /> Diagram
+          </button>
+        )}
+        <h1>
+          Reference notes <span className="muted">{total}</span>
+        </h1>
+        <span className="muted small page-sub">{hub ? "Shared by every project in this hub" : "Patterns and anti-patterns"}</span>
+        <span className="grow" />
+        {canEdit && (
+          <>
+            {starterLeft > 0 && (
+              <button onClick={addStarters} disabled={busy} data-testid="reference-starters">
+                Add starter entries ({starterLeft})
+              </button>
+            )}
+            <button
+              className="primary"
+              onClick={() => {
+                setSelected(null);
+                setEditing("new");
+              }}
+              disabled={busy}
+              data-testid="reference-new"
+            >
+              <Icon name="plus" size={14} /> New note
+            </button>
+          </>
+        )}
+      </header>
+      <div className="dec-layout">
+        <aside className="dec-list" aria-label="Reference notes">
+          <div className="dec-filters">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search title, tags, summary"
+              aria-label="Search reference notes"
+              data-testid="reference-search"
+            />
+            <select value={kind} onChange={(e) => setKind(e.target.value as ReferenceKind | "")} aria-label="Kind" data-testid="reference-kind">
+              <option value="">All kinds</option>
+              {REFERENCE_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {REFERENCE_KIND_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </div>
+          {loadError && <p className="error-text pad">{loadError}</p>}
+          {!list && !loadError && <p className="muted pad">Loading…</p>}
+          {list?.off && (
+            <p className="error-text pad" data-testid="reference-off">
+              {list.off}
+            </p>
+          )}
+          {list && (list.unreadable?.length ?? 0) + (list.hubUnreadable?.length ?? 0) > 0 && (
+            <p className="error-text pad" data-testid="reference-unreadable">
+              Some files cannot be read: {[...(list.unreadable ?? []), ...(list.hubUnreadable ?? [])].map((u) => u.file).join(", ")}. Fix them in a text editor; they are not changed here.
+            </p>
+          )}
+          <ul className="dec-items" ref={listRef} onKeyDown={onListKey} data-testid="reference-list">
+            {shown.map((e) => (
+              <li key={key(e)}>
+                <ListRow e={e} on={key(e) === selected} hubPage={hub} onSelect={() => !editing && setSelected(key(e))} />
+              </li>
+            ))}
+            {list && total > 0 && shown.length === 0 && <li className="empty-note pad">No note matches.</li>}
+          </ul>
+        </aside>
+        <section className="dec-detail" aria-live="polite">
+          {entryError && <p className="error-text">{entryError}</p>}
+          {empty && !editing && (
+            <div className="empty-start" data-testid="reference-empty">
+              <h2>No reference notes yet</h2>
+              <p>{EXPLAIN}</p>
+              {canEdit && starterLeft > 0 && (
+                <button className="primary" onClick={addStarters} disabled={busy} data-testid="reference-starters-empty">
+                  Add starter entries ({starterLeft})
+                </button>
+              )}
+            </div>
+          )}
+          {!empty && !editing && !entry && !entryError && (
+            <div className="dec-intro">
+              <h2>Reference notes</h2>
+              <p className="muted">{EXPLAIN}</p>
+              <p className="muted">Pick a note on the left to read it.</p>
+            </div>
+          )}
+          {editing && (
+            <ReferenceEditor key={editing === "new" ? "new" : entry?.slug} entry={editing === "edit" ? entry : null} onSave={save} onClose={() => setEditing(null)} escapeRef={editorEscape} />
+          )}
+          {!editing && entry && (
+            <EntryView
+              e={entry}
+              canEdit={canEdit}
+              hubPage={hub}
+              busy={busy}
+              onEdit={() => setEditing("edit")}
+              onDelete={() => void remove()}
+              onCopy={copyToProject}
+              projectCanEdit={!hub && !readOnly && !!list?.canEdit}
+            />
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function ListRow({ e, on, hubPage, onSelect }: { e: ReferenceSummary; on: boolean; hubPage: boolean; onSelect(): void }) {
+  return (
+    <button className={`dec-item ref-item${on ? " on" : ""}${e.overridden ? " ref-dim" : ""}`} onClick={onSelect} data-testid={`reference-${e.scope}-${e.slug}`}>
+      <span className="dec-item-top">
+        <span className="dec-item-title">{e.title}</span>
+        <span className="grow" />
+        <span className="muted small">{REFERENCE_KIND_LABEL[e.kind]}</span>
+      </span>
+      {!hubPage && e.scope === "hub" && <span className="ref-badge">Hub</span>}
+      {e.overridesHub && <span className="ref-badge">Overrides the hub&apos;s entry</span>}
+      {e.overridden && <span className="muted small">Replaced by this project&apos;s entry</span>}
+      {e.tags.length > 0 && <span className="muted small">{e.tags.join(", ")}</span>}
+    </button>
+  );
+}
+
+function EntryView({
+  e,
+  canEdit,
+  hubPage,
+  busy,
+  projectCanEdit,
+  onEdit,
+  onDelete,
+  onCopy,
+}: {
+  e: ReferenceEntry;
+  canEdit: boolean;
+  hubPage: boolean;
+  busy: boolean;
+  projectCanEdit: boolean;
+  onEdit(): void;
+  onDelete(): void;
+  onCopy(): void;
+}) {
+  const sections: { id: string; heading: string; text: string }[] = [
+    { id: "known:summary", heading: "Summary", text: e.summary },
+    { id: "known:signs", heading: "Signs to look for", text: e.signs },
+    { id: "known:why", heading: e.whyHeading, text: e.why },
+    { id: "known:instead", heading: "What to do instead", text: e.instead },
+    { id: "known:example", heading: "Example", text: e.example },
+    { id: "known:notes", heading: "My notes", text: e.notes },
+    ...e.extra.map((x, i) => ({ id: `extra:${i}`, heading: x.heading, text: x.body })),
+  ];
+  const hubEntryInProject = !hubPage && e.scope === "hub";
+  return (
+    <article className="dec-record ref-entry" data-testid="reference-entry">
+      <div className="dec-record-top">
+        <span className="muted">{REFERENCE_KIND_LABEL[e.kind]}</span>
+        {e.scope === "hub" && !hubPage && <span className="ref-badge">Hub</span>}
+        {e.overridesHub && <span className="ref-badge">Overrides the hub&apos;s entry</span>}
+        {e.check && <span className="ref-badge">Pre-selected for review</span>}
+        <span className="grow" />
+        {canEdit && !hubEntryInProject && (
+          <>
+            <button className="small" onClick={onEdit} data-testid="reference-edit">
+              <Icon name="edit" size={14} /> Edit
+            </button>
+            <button className="small ghost icon" onClick={onDelete} title="Delete this note" aria-label="Delete this note" data-testid="reference-delete">
+              <Icon name="trash" size={14} />
+            </button>
+          </>
+        )}
+      </div>
+      <h2 className="dec-title">{e.title}</h2>
+      {hubEntryInProject && (
+        <div className="ref-hubnote" data-testid="reference-hub-note">
+          <span>This note belongs to the hub. Copy it to this project to change it here.</span>
+          {projectCanEdit && (
+            <button className="small" onClick={onCopy} disabled={busy} data-testid="reference-copy">
+              Copy to this project
+            </button>
+          )}
+        </div>
+      )}
+      <dl className="dec-meta">
+        {e.tags.length > 0 && (
+          <>
+            <dt>Tags</dt>
+            <dd>{e.tags.join(", ")}</dd>
+          </>
+        )}
+        {e.characteristics.length > 0 && (
+          <>
+            <dt>Characteristics</dt>
+            <dd>{e.characteristics.join(", ")}</dd>
+          </>
+        )}
+        {e.rules.length > 0 && (
+          <>
+            <dt>Rules</dt>
+            <dd>{e.rules.join(", ")}</dd>
+          </>
+        )}
+        {e.sources.length > 0 && (
+          <>
+            <dt>Sources</dt>
+            <dd>
+              <ul className="ref-sources">
+                {e.sources.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+        <dt>File</dt>
+        <dd>
+          <code>
+            {e.scope === "hub" ? "reference/" : "architecture/reference/"}
+            {e.slug}.md
+          </code>
+        </dd>
+      </dl>
+      {e.intro.trim() && <Markdown text={e.intro} links className="ref-section" />}
+      {sections
+        .filter((s) => s.text.trim())
+        .map((s) => (
+          <section key={s.id} className="ref-section" aria-label={s.heading}>
+            <h3>{s.heading}</h3>
+            <Markdown text={s.text} links />
+          </section>
+        ))}
+    </article>
+  );
+}
+
+const SECTION_FIELDS: { k: "summary" | "signs" | "why" | "instead" | "example" | "notes" | "intro"; label: string }[] = [
+  { k: "intro", label: "Introduction (before the first heading)" },
+  { k: "summary", label: "Summary" },
+  { k: "signs", label: "Signs to look for" },
+  { k: "why", label: "Why it hurts / helps" },
+  { k: "instead", label: "What to do instead" },
+  { k: "example", label: "Example" },
+  { k: "notes", label: "My notes" },
+];
+
+function ReferenceEditor({
+  entry,
+  onSave,
+  onClose,
+  escapeRef,
+}: {
+  entry: ReferenceEntry | null;
+  onSave(i: ReferenceEntryInput): Promise<string | null>;
+  onClose(): void;
+  escapeRef: React.MutableRefObject<(() => void) | null>;
+}) {
+  const [f, setF] = useState(() => ({
+    title: entry?.title ?? "",
+    kind: (entry?.kind ?? "anti-pattern") as ReferenceKind,
+    tags: entry?.tags ?? [],
+    characteristics: entry?.characteristics ?? [],
+    sources: (entry?.sources ?? []).join("\n"),
+    rules: (entry?.rules ?? []).join(", "),
+    check: entry?.check ?? false,
+    whyHeading: (entry?.whyHeading ?? "Why it hurts") as "Why it hurts" | "Why it helps",
+    intro: entry?.intro ?? "",
+    summary: entry?.summary ?? "",
+    signs: entry?.signs ?? "",
+    why: entry?.why ?? "",
+    instead: entry?.instead ?? "",
+    example: entry?.example ?? "",
+    notes: entry?.notes ?? "",
+  }));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const confirmLeave = useUnsavedGuard(useChanged(f), { scope: "page:reference", message: "This note has changes that are not saved.", onDiscard: onClose });
+  escapeRef.current = async () => {
+    if (await confirmLeave()) onClose();
+  };
+  const input = (): ReferenceEntryInput => ({
+    title: f.title,
+    kind: f.kind,
+    tags: f.tags,
+    characteristics: f.characteristics,
+    sources: lines(f.sources),
+    rules: f.rules
+      .split(/[,\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean),
+    check: f.check,
+    whyHeading: f.whyHeading,
+    intro: f.intro,
+    summary: f.summary,
+    signs: f.signs,
+    why: f.why,
+    instead: f.instead,
+    example: f.example,
+    notes: f.notes,
+  });
+  const submit = async () => {
+    if (busy || !f.title.trim()) return;
+    setBusy(true);
+    const err = await onSave(input());
+    setBusy(false);
+    setError(err);
+  };
+  return (
+    <form
+      className="dec-editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          e.preventDefault();
+          void submit();
+        }
+      }}
+      data-testid="reference-editor"
+    >
+      <div className="dec-record-top">
+        <span className="muted">{entry ? "Editing" : "New note"}</span>
+        <span className="grow" />
+        <button
+          type="button"
+          className="ghost"
+          onClick={async () => {
+            if (await confirmLeave()) onClose();
+          }}
+          data-testid="reference-cancel"
+        >
+          Cancel
+        </button>
+        <button type="submit" className="primary" disabled={busy || !f.title.trim()} data-testid="reference-save">
+          Save
+        </button>
+      </div>
+      {error && (
+        <p className="error-text" role="alert" data-testid="reference-error">
+          {error}
+        </p>
+      )}
+      <label className="field">
+        <span>Title</span>
+        <input autoFocus value={f.title} onChange={(e) => set("title", e.target.value)} data-testid="reference-title" />
+      </label>
+      <label className="field">
+        <span>Kind</span>
+        <select value={f.kind} onChange={(e) => set("kind", e.target.value as ReferenceKind)} data-testid="reference-kind-field">
+          {REFERENCE_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {REFERENCE_KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TagInput label="Tags" value={f.tags} suggestions={[]} placeholder="Add a tag…" onChange={(v) => set("tags", v)} testId="reference-tags" />
+      <TagInput label="Characteristics" value={f.characteristics} suggestions={[]} placeholder="Add a characteristic…" onChange={(v) => set("characteristics", v)} testId="reference-characteristics" />
+      <label className="field">
+        <span>Sources (one per line)</span>
+        <textarea rows={3} value={f.sources} onChange={(e) => set("sources", e.target.value)} data-testid="reference-sources" />
+      </label>
+      <label className="field">
+        <span>Rules (comma separated)</span>
+        <input value={f.rules} onChange={(e) => set("rules", e.target.value)} />
+      </label>
+      <label className="field row">
+        <input type="checkbox" checked={f.check} onChange={(e) => set("check", e.target.checked)} />
+        <span>Pre-selected for review</span>
+      </label>
+      <label className="field">
+        <span>Heading of the &ldquo;why&rdquo; section</span>
+        <select value={f.whyHeading} onChange={(e) => set("whyHeading", e.target.value as "Why it hurts" | "Why it helps")}>
+          <option>Why it hurts</option>
+          <option>Why it helps</option>
+        </select>
+      </label>
+      {SECTION_FIELDS.map((s) => (
+        <label key={s.k} className="field">
+          <span>{s.k === "why" ? f.whyHeading : s.label}</span>
+          <textarea rows={s.k === "intro" ? 2 : 5} value={f[s.k]} onChange={(e) => set(s.k, e.target.value)} data-testid={`reference-field-${s.k}`} />
+        </label>
+      ))}
+      <p className="muted small">A section may not contain a line that starts with # or ##. Use ### or deeper headings.</p>
+    </form>
+  );
+}

@@ -26,6 +26,7 @@ import { Auth, defaultLensFor, heldPermissions, permissions, signedOutWho, type 
 import { TestSession } from "./testSession.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
+import { ReferenceStore, referencePath } from "../core/reference.js";
 import { CommentStore, commentsPath } from "../core/comments.js";
 import path from "node:path";
 
@@ -74,7 +75,8 @@ export interface Access {
   canEdit: (d: DraftInfo) => boolean;
 }
 
-export function state(project: Project, readOnly = false, sel?: Selection, drafts?: Drafts, gitModels?: GitModels, access?: Access): AppState {
+/** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongIds`), for each decision's `assumptionsWrong`. */
+export function state(project: Project, readOnly = false, sel?: Selection, drafts?: Drafts, gitModels?: GitModels, access?: Access, wrong: ReadonlySet<string> = new Set()): AppState {
   const src = sel?.src ?? project;
   const legacyEdit = !(readOnly || src.readOnly);
   const can: Permissions = access?.can ?? {
@@ -87,6 +89,8 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     import: !readOnly,
     test: !readOnly,
     checklist: !readOnly,
+    reference: !readOnly,
+    propose: !readOnly && (sel?.ref ?? "main") === "main",
   };
   const draftList = drafts?.list() ?? [];
   const ws = src.workspace;
@@ -108,7 +112,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
     defaultLens: roleLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
     flows: flows.listFlows(ws),
-    decisions: src.decisions.map(decisionSummary),
+    decisions: src.decisions.map((d) => decisionSummary(d, wrong)),
     today: isoDay(),
     loadErrors: src.loadErrors,
     enums: ops.ENUMS,
@@ -218,6 +222,8 @@ export interface AppOptions {
   tracesDir?: string | null;
   /** Hosts besides this machine that intercept points of the testing mode may forward to (--allow-target-host). */
   targetAllowHosts?: string[];
+  /** The hub's reference folder (`<hub>/reference`); set by a hub for each project, absent for a single project. */
+  hubReferenceDir?: string | null;
   /** Set: the testing mode is off for this app, and this says why (a project of a hub). */
   testingOff?: string | null;
   /** Sign-in shared with other projects (a hub); default: this project's own. */
@@ -272,6 +278,10 @@ export interface Ctx {
   comments: CommentStore;
   /** The checklist (checklist.ts, REC-05); one list for the project, whatever version a request shows. */
   checklist: ChecklistStore;
+  /** The project's reference notes (reference.ts, Wave 3); not part of the model, whatever version a request shows. */
+  reference: ReferenceStore;
+  /** The hub's reference notes when this project is in a hub, else null (a single project shows its own notes only). */
+  hubReference: ReferenceStore | null;
   /** The hub's shared catalog model, or null (no hub, no catalog, or this is the catalog). */
   catalog: () => Workspace | null;
   /** Integration credentials (SEC-06): the hub's, or the project's own. */
@@ -412,6 +422,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     testing: new TestSession({ root: project.root, workspace: () => project.workspace, allowHosts: opts.targetAllowHosts ?? [], unavailable: opts.testingOff ?? null, now: opts.now }),
     comments: new CommentStore(commentsPath(project.root), { now: opts.now, readOnly }),
     checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
+    reference: new ReferenceStore(referencePath(project.root), "project", { readOnly }),
+    hubReference: opts.hubReferenceDir ? new ReferenceStore(opts.hubReferenceDir, "hub", { readOnly: true }) : null,
     catalog: opts.catalog ?? (() => null),
     credentials,
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),

@@ -32,7 +32,7 @@ import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, 
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
-import { DECISIONS_DIR, renumberAdded, writeDecisions } from "./decisions.js";
+import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
 import { syncFlows } from "./flows.js";
 import { isObj, stableJson } from "./util.js";
 import { changedKeys, merge3, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
@@ -43,7 +43,7 @@ import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type 
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
-import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DraftInfo } from "../shared/types.js";
+import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo } from "../shared/types.js";
 
 export const DRAFTS_DIR = "drafts";
 export const DRAFT_FILE = "draft.json";
@@ -78,6 +78,8 @@ interface ApplyPlan {
   conflicts: Conflict[];
   /** Set when an import draft has items held back. */
   hold: { held: ApplyHeld; rebased: Snapshot | null } | null;
+  /** Decisions the draft added that get a new number. */
+  renumbered: DecisionRenumber[];
 }
 
 /** Apply was refused; `conflicts` says why. */
@@ -117,6 +119,17 @@ export class Drafts {
       .filter((e) => e.isDirectory() && ID_RE.test(e.name) && fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE)))
       .map((e) => e.name)
       .sort();
+  }
+
+  /**
+   * The decision numbers used in main's decisions folder and every open draft's (but `except`), from the
+   * file names only: no file is read and no draft is loaded. New decisions are numbered above them all, so
+   * two drafts do not take the same number.
+   */
+  decisionNumbers(except?: string): Set<string> {
+    const out = new Set(decisionNumbersIn(this.main.dir));
+    for (const id of this.ids()) if (id !== except) for (const n of decisionNumbersIn(path.join(this.dir, id))) out.add(n);
+    return out;
   }
 
   list(): DraftInfo[] {
@@ -266,12 +279,12 @@ export class Drafts {
   /** The preview, and the model main would become (`merged`; null when the merge has conflicts), from one merge. */
   previewWithResult(id: string, opts: { code?: boolean } = {}): { preview: ApplyPreview; merged: Snapshot | null } {
     const withCode = opts.code ?? true;
-    const { merged, conflicts, hold } = this.planApply(id);
+    const { merged, conflicts, hold, renumbered } = this.planApply(id);
     const disk = new DiskCode(this.main.codeRoot);
     const plan = this.codePlan(id);
     const changes = diffModels(this.main, merged ?? this.main, "main", withCode ? { before: disk, after: this.code(id), planned: [...plan.files().keys()] } : undefined);
     const code = [...plan.files()].map(([path, p]) => ({ path, change: p.change }));
-    return { preview: { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id) : [])], code, ...(hold ? { held: hold.held } : {}) }, merged };
+    return { preview: { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id) : [])], code, ...(hold ? { held: hold.held } : {}), renumbered }, merged };
   }
 
   /**
@@ -350,7 +363,7 @@ export class Drafts {
    *  on a later apply, which finds them already there). Refused with a ModelError when nothing is accepted. */
   apply(id: string, opts: { code?: boolean } = {}): ApplyOutcome {
     const withCode = opts.code ?? true;
-    const { merged, conflicts, hold } = this.planApply(id);
+    const { merged, conflicts, hold, renumbered } = this.planApply(id);
     const all = [...conflicts, ...(withCode ? this.codeConflicts(id) : [])];
     if (all.length || !merged) throw new ApplyConflict(all);
     if (hold?.held.nothingAccepted) {
@@ -395,10 +408,10 @@ export class Drafts {
       } catch (e) {
         console.error(`designPerspectives: could not update the review of draft "${id}" after a partial apply:`, e);
       }
-      return { kept: true, held: hold!.held.items };
+      return { kept: true, held: hold!.held.items, renumbered };
     }
     this.drop(id, true);
-    return { kept: false, held: 0 };
+    return { kept: false, held: 0, renumbered };
   }
 
   /** The draft becomes `rebased` over the main model as it is now: the draft's model files first, then the
@@ -481,7 +494,8 @@ export class Drafts {
     draft.reloadIfChanged();
     const base = this.base(id);
     // Decisions the draft added under a number main has used since get new numbers first.
-    const theirDecisions = renumberAdded(base.decisions, this.main.decisions, draft.decisions);
+    // The new numbers also avoid the other open drafts' numbers.
+    const { decisions: theirDecisions, renumbered } = planRenumbering(base.decisions, this.main.decisions, draft.decisions, this.decisionNumbers(id));
     const B = flatten(base.workspace, base.sidecar, base.decisions);
     const O = flatten(this.main.workspace, this.main.sidecar, this.main.decisions);
     const T = flatten(draft.workspace, draft.sidecar, theirDecisions);
@@ -496,7 +510,7 @@ export class Drafts {
       items++;
       seeds.push(...live);
     }
-    if (!items) return { ...this.resolve(merge3(B, O, T)), hold: null };
+    if (!items) return { ...this.resolve(merge3(B, O, T)), hold: null, renumbered };
 
     const set = revertClosure(B, T, seeds, { flows: true, decisions: true });
     const TH = revertUnits(B, T, set.keys);
@@ -518,13 +532,13 @@ export class Drafts {
     const held: ApplyHeld = { items, dependent, nothingAccepted };
 
     const main = this.resolve(merge3(B, O, TH));
-    if (!main.merged) return { ...main, hold: { held, rebased: null } };
+    if (!main.merged) return { ...main, hold: { held, rebased: null }, renumbered };
     // The draft after the apply: the new main, with the held items (TH → T) on top.
     const newMain = flatten(main.merged.workspace, main.merged.sidecar, main.merged.decisions ?? []);
     const again = merge3(TH, newMain, T, { ours: "main", theirs: "the held items" });
     const rebased = this.resolve(again);
-    if (!rebased.merged) return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null } };
-    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged } };
+    if (!rebased.merged) return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null }, renumbered };
+    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged }, renumbered };
   }
 
   /** The registered guard's hold for an import draft; null for any other draft. */

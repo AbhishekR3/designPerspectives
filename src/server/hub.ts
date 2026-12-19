@@ -30,11 +30,12 @@ import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ModelError } from "../core/modelEdits.js";
+import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
-import { checkProject, type CheckResult } from "../core/cliReports.js";
+import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
@@ -51,6 +52,7 @@ import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
+import { registerHubReference } from "./routes/reference.js";
 import { registerUi } from "./routes/ui.js";
 import { body as readBody, HttpError, objBody, sealAtStart } from "./routeContext.js";
 
@@ -143,9 +145,21 @@ export function folderProblem(dir: string, p: string, strict: boolean): string |
   const hub = realLoose(dir);
   const real = realLoose(path.resolve(dir, written));
   if (fold(real, ci) === fold(hub, ci)) return "is the hub folder itself";
+  // Kept for the hub-wide reference notes (reference.ts), whatever case or link leads there. Only when adding: a hub.json
+  // that already lists such a folder keeps opening, with the hub's reference notes off (`referenceOffReason`).
+  if (strict && inside(realLoose(hubReferencePath(dir)), real, ci)) return 'is in the folder "reference", which holds the hub\'s reference notes';
   if (!inside(hub, real, ci) && strict) return "leads outside the hub folder (through a link)";
   if (isHidden(belowCommon(hub, real, ci))) return "leads into a hidden folder (through a link)";
   if (inPrivateFolder(real)) return "leads into a .dp or .git folder";
+  return null;
+}
+
+/** Why the hub-wide reference notes are off for this hub (a project or the catalog is in the folder "reference"), or null. */
+export function referenceOffReason(dir: string, file: HubFile): string | null {
+  const ci = caseInsensitiveDisk(dir);
+  const ref = realLoose(hubReferencePath(dir));
+  const folders = [...file.projects.map((p) => p.path), ...(file.catalog ? [file.catalog] : [])];
+  if (folders.some((f) => inside(ref, realLoose(path.resolve(dir, f)), ci))) return 'The hub\'s reference notes are off: the folder "reference" holds a project. Move that project to use them.';
   return null;
 }
 
@@ -343,6 +357,11 @@ export class Hub {
     return list;
   }
 
+  /** Why the hub-wide reference notes are off, or null. */
+  referenceOff(): string | null {
+    return referenceOffReason(this.dir, this.file);
+  }
+
   /** The project's app (built on first use; again if its folder in hub.json changed). */
   load(id: string, root: string): { app: Hono; ctx: Ctx } {
     const hit = this.apps.get(id);
@@ -355,6 +374,7 @@ export class Hub {
       ...this.opts,
       codeRoot: null,
       tracesDir: null,
+      hubReferenceDir: this.referenceOff() ? null : hubReferencePath(this.dir),
       // Each project has its own testing session (its own `.dp/testing.json`). The catalog describes shared parts, not a running system.
       testingOff: id === CATALOG_ID ? "The shared catalog has no running system to test. Open a project." : null,
       usersFile: null,
@@ -829,6 +849,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     }
   });
 
+  registerHubReference(app, hubCtx, new ReferenceStore(hubReferencePath(hubDir), "hub", { readOnly }), () => hub.referenceOff());
+
   // Everything else under /api/ belongs to one project.
   app.all("/api/*", async (c) => {
     const id = c.req.header("x-dp-project")?.trim();
@@ -868,19 +890,21 @@ export function copyDemoHub(dir: string): void {
 }
 
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
-export function checkHubFolder(dir: string): CheckResult {
+export function checkHubFolder(dir: string, opts: CheckOptions = {}): CheckResult {
   const file = readHubFile(dir);
   const errors: string[] = [];
   const warnings: string[] = [];
+  const infos: string[] = [];
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
-      const r = checkProject(new Project(root));
+      const r = checkProject(new Project(root), opts);
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
+      infos.push(...r.infos.map((i) => `[${id}] ${i}`));
     } catch (e) {
       errors.push(`[${id}] The model cannot be loaded: ${(e as Error).message}`);
     }
   }
-  return { errors, warnings };
+  return { errors, warnings, infos };
 }

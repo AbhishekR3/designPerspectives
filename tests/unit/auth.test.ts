@@ -97,7 +97,19 @@ describe("sign-in", () => {
     expect((await c.post("/api/login", { name: "a", password: "b" })).status).toBe(400);
     const { id } = await ok(c.post("/api/drafts", { title: "D", author: "Someone" }));
     const ds = await ok(c.at(`draft:${id}`).get("/api/state"));
-    expect(ds.can).toEqual({ editThis: true, createDraft: true, applyDraft: true, discardDraft: true, writeCode: false, comment: true, import: true, test: true, checklist: true });
+    expect(ds.can).toEqual({
+      editThis: true,
+      createDraft: true,
+      applyDraft: true,
+      discardDraft: true,
+      writeCode: false,
+      comment: true,
+      import: true,
+      test: true,
+      checklist: true,
+      reference: true,
+      propose: false,
+    });
     expect(ds.drafts).toMatchObject([{ id, author: "Someone", canDiscard: true }]);
   });
 
@@ -633,9 +645,45 @@ describe("roles", () => {
     const engDraft = await s.draft("engineer");
     const lens = { architect: "architect", engineer: "engineer", viewer: "architect" };
     const main = {
-      architect: { editThis: true, createDraft: true, applyDraft: true, discardDraft: false, writeCode: true, comment: true, import: true, test: true, checklist: true },
-      engineer: { editThis: false, createDraft: true, applyDraft: false, discardDraft: false, writeCode: false, comment: true, import: true, test: true, checklist: true },
-      viewer: { editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: true, import: false, test: false, checklist: false },
+      architect: {
+        editThis: true,
+        createDraft: true,
+        applyDraft: true,
+        discardDraft: false,
+        writeCode: true,
+        comment: true,
+        import: true,
+        test: true,
+        checklist: true,
+        reference: true,
+        propose: true,
+      },
+      engineer: {
+        editThis: false,
+        createDraft: true,
+        applyDraft: false,
+        discardDraft: false,
+        writeCode: false,
+        comment: true,
+        import: true,
+        test: true,
+        checklist: true,
+        reference: false,
+        propose: true,
+      },
+      viewer: {
+        editThis: false,
+        createDraft: false,
+        applyDraft: false,
+        discardDraft: false,
+        writeCode: false,
+        comment: true,
+        import: false,
+        test: false,
+        checklist: false,
+        reference: false,
+        propose: false,
+      },
     };
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
@@ -665,6 +713,8 @@ describe("roles", () => {
           import: r !== "viewer",
           test: r !== "viewer",
           checklist: r !== "viewer",
+          reference: r === "architect",
+          propose: false, // a draft has its own rights
         });
         expect(ds.readOnly).toBe(!discard);
       }
@@ -677,7 +727,19 @@ describe("roles", () => {
       const st = await ok(s.as[r].get("/api/state"));
       expect(st.me).toEqual({ name: r, role: r, roleName: r[0]!.toUpperCase() + r.slice(1) });
       expect(st.readOnly).toBe(true);
-      expect(st.can).toEqual({ editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: false, import: false, test: false, checklist: false });
+      expect(st.can).toEqual({
+        editThis: false,
+        createDraft: false,
+        applyDraft: false,
+        discardDraft: false,
+        writeCode: false,
+        comment: false,
+        import: false,
+        test: false,
+        checklist: false,
+        reference: false,
+        propose: false,
+      });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });
       expect(res.status).toBe(403);
       expect(res.json().detail).toBe(READ_ONLY_SERVER);
@@ -690,7 +752,19 @@ describe("roles", () => {
     const c = client(demoDir(), { readOnly: true });
     const st = await ok(c.get("/api/state"));
     expect(st).toMatchObject({ me: null, loginRequired: false, readOnly: true });
-    expect(st.can).toEqual({ editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: false, import: false, test: false, checklist: false });
+    expect(st.can).toEqual({
+      editThis: false,
+      createDraft: false,
+      applyDraft: false,
+      discardDraft: false,
+      writeCode: false,
+      comment: false,
+      import: false,
+      test: false,
+      checklist: false,
+      reference: false,
+      propose: false,
+    });
     expect((await c.post("/api/drafts", { title: "No" })).json().detail).toBe(READ_ONLY_SERVER);
   });
 

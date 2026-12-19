@@ -92,6 +92,17 @@ describe("dp find and dp help", () => {
     expect(j.hits.length).toBeLessThanOrEqual(20);
   });
 
+  it("find: the project's reference notes are results of kind reference (slug and title)", () => {
+    const dir = demoDir();
+    fs.mkdirSync(path.join(dir, "architecture", "reference"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "architecture", "reference", "entity-trap.md"), "---\nkind: anti-pattern\n---\n\n# Entity Trap\n\n## Summary\n\nQuokka tables exposed as services.\n");
+    const r = dp("find", "quokka", "--path", dir);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/reference entity-trap: Entity Trap/);
+    const j = JSON.parse(dp("find", "quokka", "--path", dir, "--json").stdout);
+    expect(j.hits[0]).toMatchObject({ kind: "reference", id: "entity-trap", title: "Entity Trap" });
+  });
+
   it("find: a folder with no model exits 2", () => {
     expect(dp("find", "x", "--path", tmpDir()).status).toBe(2);
   });

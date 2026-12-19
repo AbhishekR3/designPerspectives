@@ -6,7 +6,8 @@
  *
  * A `--without` name whose data does not exist yet (`EXISTS_NOW` leaves it out) changes nothing, and the report says so.
  * `WITHOUT_PROPERTIES` maps the names that are `dp.*` properties to their keys (removed from the exported copy with
- * `withoutProperties` in modelEdits.ts); `decisions` and `comments` are folders that are simply not copied.
+ * `withoutProperties` in modelEdits.ts); `decisions`, `comments` and `library` (the reference notes) are folders that are simply not copied; `local-paths` is
+ * applied to the decisions answer of the snapshot (snapshot.ts: each `local:` link keeps only its file name).
  */
 
 import { COST_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
@@ -21,8 +22,8 @@ export type WithName = (typeof EXPORT_WITH)[number];
 /** `--with` names that are accepted but refused for now (the data or its export comes in a later wave). */
 export const NOT_AVAILABLE_YET: readonly WithName[] = ["attachments", "code", "import-review", "bmo-runs"];
 
-/** `--without` names whose data exists today; the others (local paths, library, key code, findings, contracts) are no-ops until their wave. */
-export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses"];
+/** `--without` names whose data exists today; the others (key code, findings, contracts) are no-ops until their wave. */
+export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library"];
 
 /** The `dp.*` property keys each `--without` name removes from elements, relationships and views. */
 export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>> = {

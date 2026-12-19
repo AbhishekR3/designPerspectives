@@ -238,12 +238,16 @@ function filesUnder(dir: string, prefix = ""): string[] {
 /** Create `<root>/architecture/` with an empty model (default) or the demo model. Never overwrites: it
  *  refuses, before writing anything, when the model file exists or when a demo draft or decision file
  *  would replace a file already in `drafts/` or `decisions/`. */
+/** The demo's record folders that `initProject` copies into `architecture/`: decisions, the sample draft, the comment, the
+ *  checklist (one assumption a decision cites) and the reference notes (the starters). */
+const DEMO_FOLDERS = [DECISIONS_DIR, "drafts", "comments", "checklist", "reference"];
+
 export function initProject(root: string, opts: { demo?: boolean; name?: string | null } = {}): string {
   const demo = opts.demo ?? false;
   const arch = path.join(root, ARCH_DIR);
   const wsPath = path.join(arch, WORKSPACE_FILE);
   if (fs.existsSync(wsPath)) throw new AlreadyExists(`${wsPath} already exists`);
-  const demoCopies = demo ? [DECISIONS_DIR, "drafts", "comments"].flatMap((d) => filesUnder(path.join(DEMO_DIR, d)).map((f) => path.join(arch, d, f))) : [];
+  const demoCopies = demo ? DEMO_FOLDERS.flatMap((d) => filesUnder(path.join(DEMO_DIR, d)).map((f) => path.join(arch, d, f))) : [];
   const clash = demoCopies.find((f) => fs.existsSync(f));
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
@@ -259,14 +263,12 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   atomicWrite(wsPath, wsText);
   atomicWrite(path.join(arch, SIDECAR_FILE), scText);
   if (demo) {
-    const decs = path.join(DEMO_DIR, DECISIONS_DIR);
-    if (fs.existsSync(decs)) fs.cpSync(decs, path.join(arch, DECISIONS_DIR), { recursive: true });
-    // The sample draft(s): a planned change to read, compare and apply (see scripts/make-demo.ts).
-    const drafts = path.join(DEMO_DIR, "drafts");
-    if (fs.existsSync(drafts)) fs.cpSync(drafts, path.join(arch, "drafts"), { recursive: true });
-    // The sample comment thread (REC-01), so the demo has a placed comment to show.
-    const comments = path.join(DEMO_DIR, "comments");
-    if (fs.existsSync(comments)) fs.cpSync(comments, path.join(arch, "comments"), { recursive: true });
+    // Decisions, the sample draft(s) (a planned change to read, compare and apply), the placed comment thread (REC-01),
+    // the checklist and the reference notes: see scripts/make-demo.ts.
+    for (const d of DEMO_FOLDERS) {
+      const from = path.join(DEMO_DIR, d);
+      if (fs.existsSync(from)) fs.cpSync(from, path.join(arch, d), { recursive: true });
+    }
     copySampleCode(root);
     // One made-up trace, so the testing mode has a run to lay over the model (see scripts/make-demo.ts).
     const trace = path.join(DEMO_DIR, "traces", "sample.jsonl");

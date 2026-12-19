@@ -221,6 +221,7 @@ export function parseItem(v: unknown): ChecklistItem | null {
   }
   if (CHECKLIST_RULES.includes(v.rule as ChecklistRule)) item.rule = v.rule as ChecklistRule;
   if (item.rule && item.status === "done") item.status = "open"; // a rule item is never ticked by hand
+  if (item.status === "wrong" && item.kind !== "assumption") item.status = "open"; // only an assumption can be wrong
   if (typeof v.starter === "string" && v.starter) item.starter = v.starter.slice(0, 80);
   if (typeof v.draft === "string" && v.draft) item.draft = v.draft.slice(0, 200);
   if (item.status === "done") {
@@ -474,6 +475,7 @@ export class ChecklistStore {
     if (patch.status !== undefined) {
       const status = cleanStatus(patch.status);
       if (status === "done" && next.rule) throw new ModelError("dp ticks this item itself while the model passes its check. Skip it if it does not apply.");
+      if (status === "wrong" && next.kind !== "assumption") throw new ModelError("Only an assumption can be marked wrong.");
       if (status !== next.status) {
         next.status = status;
         if (status === "done") {
@@ -485,6 +487,7 @@ export class ChecklistStore {
         }
       }
     }
+    if (next.status === "wrong" && next.kind !== "assumption") throw new ModelError("Only an assumption can be marked wrong. Change its status first.");
     this.files.put(next);
     return structuredClone(next);
   }
@@ -516,6 +519,12 @@ export const checklistPath = (root: string): string => path.join(root, "architec
 /** A project's items, read without writing anything (an earlier dp's single file is read as it is, not split). */
 const readItems = (root: string): ChecklistItem[] => new ChecklistStore(checklistPath(root), { readOnly: true }).list();
 
+/** The IDs of a checklist's assumptions marked wrong (decisions that cite one need a look). */
+export const wrongIds = (items: readonly ChecklistItem[]): Set<string> => new Set(items.filter((i) => i.kind === "assumption" && i.status === "wrong").map((i) => i.id));
+
+/** The same for a project, read without writing anything. */
+export const wrongAssumptionIds = (root: string): Set<string> => wrongIds(readItems(root));
+
 /** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03). */
 export function typedAnswers(root: string): string[] {
   return readItems(root)
@@ -533,6 +542,7 @@ export function answerNotes(root: string): { id: string | null; text: string }[]
     if (i.answer) out.push({ id, text: `${label[i.kind]} "${i.text}": ${i.answer}` });
     // Not typed by the person, so never evidence; still worth telling BMO so it neither asks again nor doubts it.
     else if (i.kind === "assumption" && i.status === "done") out.push({ id, text: `The person confirmed the assumption "${i.text}".` });
+    else if (i.kind === "assumption" && i.status === "wrong") out.push({ id, text: `The person marked the assumption "${i.text}" as wrong: it does not hold.` });
     else if (i.kind === "question" && i.status === "skipped") out.push({ id, text: `The person does not know the answer to "${i.text}"; do not ask it again.` });
   }
   return out;

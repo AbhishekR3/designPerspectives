@@ -4,6 +4,10 @@
  * request comment, or JSON).
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { checklistPath, ChecklistStore } from "./checklist.js";
 import { expandPaths } from "./codeMap.js";
 import { decisionWarnings } from "./decisions.js";
 import { Drafts } from "./drafts.js";
@@ -17,14 +21,29 @@ import type { ChangeSet, ObjectChange } from "../shared/types.js";
 export interface CheckResult {
   errors: string[];
   warnings: string[];
+  /** Notes that never fail `dp check` (not even with `--strict`): things only this computer can tell. */
+  infos: string[];
 }
 
+export interface CheckOptions {
+  /**
+   * Look on this computer for the files of decisions' `local:` links (an info line for each one that is not there). Only
+   * the CLI asks for it: a server never looks at paths outside the project for a request.
+   */
+  localLinks?: boolean;
+}
+
+/** `~/x` with the home folder; an absolute path as it is. */
+const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p);
+
 /** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
- *  hidden, for decisions about objects no longer in the model, and (once an import was started) for source files under a
- *  container that no component maps. */
-export function checkProject(main: Project): CheckResult {
+ *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
+ *  decisions citing assumptions the checklist does not have, and (once an import was started) for source files under a
+ *  container that no component maps. With `localLinks`, infos for `local:` links whose file is not on this computer. */
+export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const errors = [...main.loadErrors];
   const warnings: string[] = [];
+  const infos: string[] = [];
   const drafts = new Drafts(main);
   for (const d of drafts.list()) {
     try {
@@ -58,7 +77,43 @@ export function checkProject(main: Project): CheckResult {
     warnings.push(...decisionWarnings(main.decisions, (id) => i.elements.has(id) || i.relationships.has(id)));
     warnings.push(...unmappedCodeWarnings(main.root, main.workspace));
   }
-  return { errors, warnings };
+  warnings.push(...decisionLinkWarnings(main));
+  if (opts.localLinks) infos.push(...localLinkInfos(main));
+  return { errors, warnings, infos };
+}
+
+/** Decisions' `code:` links whose file is not in the code folder, and cited assumptions that are not in the checklist. */
+function decisionLinkWarnings(main: Project): string[] {
+  const out: string[] = [];
+  const readable = main.decisions.filter((d) => d.error === undefined);
+  for (const d of readable) {
+    const code = [...new Set(d.links.filter((l) => l.kind === "code").map((l) => l.target))];
+    // The same reading as the code paths of elements: through the code folder's source, confined to it.
+    if (code.length) for (const m of expandPaths(main.codeRoot, code)[1]) out.push(`Decision ${d.id} links to "${m}", which does not exist in ${main.codeRoot}.`);
+  }
+  const cited = readable.filter((d) => d.assumptions.length);
+  if (cited.length) {
+    let ids: Set<string>;
+    try {
+      ids = new Set(new ChecklistStore(checklistPath(main.root), { readOnly: true }).list().map((i) => i.id));
+    } catch {
+      return out; // a checklist that cannot be read is not this check's business
+    }
+    for (const d of cited) for (const a of d.assumptions) if (!ids.has(a)) out.push(`Decision ${d.id} cites an assumption that is not in the checklist (${a}).`);
+  }
+  return out;
+}
+
+/** Decisions' `local:` links whose file is not on this computer (CLI only: it looks at paths outside the project). */
+function localLinkInfos(main: Project): string[] {
+  const out: string[] = [];
+  for (const d of main.decisions) {
+    if (d.error !== undefined) continue;
+    for (const t of new Set(d.links.filter((l) => l.kind === "local").map((l) => l.target))) {
+      if (!fs.existsSync(expandHome(t))) out.push(`Decision ${d.id} links to ${t}, which is not on this computer.`);
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ dp diff

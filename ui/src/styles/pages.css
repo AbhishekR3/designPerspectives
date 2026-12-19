@@ -1539,3 +1539,93 @@ span.bmo-cite {
 .bmo-route h3 {
   margin: 0 0 6px;
 }
+
+/* ---------------------------------------------------------------- reference notes */
+
+.ref-page-hub .page-head {
+  padding-right: 48px;
+}
+.ref-item.ref-dim {
+  opacity: 0.55;
+}
+.ref-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 17px;
+  border: 1px solid #1e5670;
+  color: var(--accent);
+  background: #142a31;
+}
+.ref-hubnote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raise);
+}
+.ref-section h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: 14px;
+}
+.ref-sources {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+.ref-entry code {
+  overflow-wrap: anywhere;
+}
+
+/* Decision links, compliance and assumptions (Wave 3) */
+.dec-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.dec-link-path {
+  overflow-wrap: anywhere;
+}
+.dec-assumptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip.dec-assumption.wrong {
+  border: 1px solid var(--warn-line);
+}
+.dec-wrong {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--space-2);
+  color: var(--amber);
+}
+.dec-prose.md {
+  white-space: normal;
+}
+.dec-link-rows {
+  display: grid;
+  gap: var(--space-3);
+}
+.dec-link-row {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.dec-line-no {
+  width: 7rem;
+  flex: none;
+}
+.cl-chip.wrong {
+  color: var(--amber);
+  border-color: var(--warn-line);
+}

@@ -13,6 +13,7 @@ import { authorize } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { registerCode } from "./routes/code.js";
 import { registerChecklist } from "./routes/checklist.js";
+import { registerReference } from "./routes/reference.js";
 import { registerComments } from "./routes/comments.js";
 import { registerDecisions } from "./routes/decisions.js";
 import { registerDrafts } from "./routes/drafts.js";
@@ -98,6 +99,7 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
   registerBacktrack(app, ctx);
   registerComments(app, ctx);
   registerChecklist(app, ctx);
+  registerReference(app, ctx);
   registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)
 
   app.all("/api/*", (c) => c.json({ detail: "Not Found" }, 404));

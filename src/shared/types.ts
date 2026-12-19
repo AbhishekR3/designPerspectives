@@ -500,6 +500,11 @@ export interface Permissions {
   test: boolean;
   /** Add, change, tick and delete checklist items (`checklist`; not on a --read-only server; REC-05). */
   checklist: boolean;
+  /** Add, change and delete the project's reference notes (`reference`; not on a --read-only server). */
+  reference: boolean;
+  /** File a proposed decision here without a draft, and change or withdraw one's own (`decision.propose`; main only, not on a
+   *  --read-only server). A person with `editThis` may do all of that and more. */
+  propose: boolean;
 }
 
 // ------------------------------------------------------------------ decision records (REC-04)
@@ -559,6 +564,34 @@ export interface DecisionSection {
   body: string;
 }
 
+export const DECISION_LINK_KINDS = ["web", "code", "local"] as const;
+/** web: an http or https page; code: a file in the repository (inside the code root, never hidden);
+ *  local: a file on the reader's own computer (an absolute or `~/` path: text only, dp never reads it). */
+export type DecisionLinkKind = (typeof DECISION_LINK_KINDS)[number];
+
+/** One line of a decision's `## Links` section: `- [title](target) — note`. In the file the target is the
+ *  URL (web), `code:path#L10-L20` (code) or `local:~/path` (local); here `target` has no `code:` or `local:`
+ *  prefix and no line part. */
+export interface DecisionLink {
+  title: string;
+  kind: DecisionLinkKind;
+  target: string;
+  /** Code links only: the lines (`#L10` is from 10 to 10). */
+  lines?: { from: number; to: number };
+  /** The text after " — ", or "". */
+  note: string;
+  /** Set only in a static export made with `--without local-paths`: a `local:` link whose `target` is the file name
+   *  alone, the folders left out. Never stored, never sent by the server. */
+  pathRemoved?: true;
+}
+
+/** A `#` line or blank line in a decision's front matter, kept so a rewrite writes it back (`frontMatter.ts`). Never shown. */
+export interface DecisionMetaNote {
+  after: string | null;
+  text: string;
+  earlier?: string[];
+}
+
 /** A decision record: one Markdown file `architecture/decisions/NNNN-slug.md`. */
 export interface Decision {
   /** The four-digit number from the file name, e.g. "0007". */
@@ -594,10 +627,22 @@ export interface Decision {
   extra: DecisionSection[];
   /** Front matter keys this tool does not know, kept as written. */
   extraMeta: [string, string][];
+  /** `## Links`: web pages, repository files and files on the reader's computer. */
+  links: DecisionLink[];
+  /** `## Compliance`: how the decision is checked (free Markdown), or "". */
+  compliance: string;
+  /** `assumptions:`: IDs of the checklist items the decision rests on (`k-<10 hex>`). */
+  assumptions: string[];
+  /** `proposed-by:`: who filed the proposed decision, or "". Set by the server only, never from a client's input. */
+  proposedBy: string;
+  /** `#` lines and blank lines of the front matter, written back on every rewrite. Not shown. */
+  metaNotes: DecisionMetaNote[];
   /** Set when the file cannot be read; the file is then never rewritten. */
   error?: string;
   /** The file's text, kept only when it cannot be read (so a draft can still carry it). */
   raw?: string;
+  /** Set by the server in API answers only (never stored, never in the file): the cited `assumptions` the checklist marks wrong. */
+  assumptionsWrong?: string[];
 }
 
 /** What lists and the element panel show. */
@@ -616,11 +661,14 @@ export interface DecisionSummary {
   decideBy: string;
   expires: string;
   triggers: { open: number; met: number };
+  /** The cited assumptions the checklist marks `wrong` (computed for the answer, never stored). */
+  assumptionsWrong: string[];
   error?: string;
 }
 
-/** Fields a client may send when creating or replacing a decision. */
-export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "supersededBy">>;
+/** Fields a client may send when creating or replacing a decision. `proposedBy` is not one of them: the
+ *  server sets it (`createDecision`'s `proposedBy` option), and routes never take it from a request. */
+export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong">>;
 
 // ------------------------------------------------------------------ comments (REC-01)
 
@@ -698,7 +746,8 @@ export const CHECKLIST_KINDS = ["task", "question", "assumption"] as const;
 export type ChecklistKind = (typeof CHECKLIST_KINDS)[number];
 export const CHECKLIST_KIND_LABEL: Record<ChecklistKind, string> = { task: "Task", question: "Question", assumption: "Assumption" };
 /** `skipped`: does not apply, or nobody knows; it no longer counts as open. */
-export const CHECKLIST_STATUSES = ["open", "done", "skipped"] as const;
+/** `wrong` is for assumptions only: the assumption did not hold (REC-05). It is not done; the decisions that cite it need a look. */
+export const CHECKLIST_STATUSES = ["open", "done", "skipped", "wrong"] as const;
 export type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
 /** Where an item came from: typed by a person, a starter list, or the questions and assumptions of an import file. */
 export type ChecklistSource = "person" | "starter" | "bmo";
@@ -760,6 +809,8 @@ export interface ChecklistItem {
   check?: ChecklistCheck;
   /** Set by the server for the version shown: the target is not in it. */
   missing?: boolean;
+  /** Assumptions only, set by the server for the version shown: the IDs of the decisions that cite it (`assumptions:`). */
+  citedBy?: string[];
 }
 
 export interface ChecklistStarter {
@@ -778,6 +829,8 @@ export interface ChecklistResponse {
     open: number;
     done: number;
     skipped: number;
+    /** Assumptions marked wrong (not done, not counted in `done`). */
+    wrong: number;
     total: number;
     /** Open questions and assumptions from BMO. */
     fromBmo: number;
@@ -930,6 +983,15 @@ export interface ApplyPreview {
   code: { path: string; change: "added" | "changed" | "deleted" }[];
   /** An import draft with review items that are not accepted: they stay in the draft (`changes` leaves them out). */
   held?: ApplyHeld;
+  /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
+  renumbered: DecisionRenumber[];
+}
+
+/** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
+export interface DecisionRenumber {
+  from: string;
+  to: string;
+  title: string;
 }
 
 /** What a partial apply of an import draft keeps in the draft. */
@@ -949,6 +1011,8 @@ export interface ApplyOutcome {
   kept: boolean;
   /** Review items left in the draft. */
   held: number;
+  /** Decisions the draft added that got a new number. */
+  renumbered: DecisionRenumber[];
 }
 
 /** One step of a draft's coding plan. */
@@ -2433,17 +2497,17 @@ export interface NotesResponse {
 // ---------------------------------------------------------------- BMO's fixed commands (Wave 2b, COD-10): find, help, show, notes, decisions about
 
 /** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, or a section of dp's own docs. */
-export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "doc";
+export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "reference" | "doc";
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
   kind: FindKind;
-  /** An element or relationship ID, a sticky ID, a decision number, a thread ID, a role ID, or a doc section ID. */
+  /** An element or relationship ID, a sticky ID, a decision number, a thread ID, a role ID, a reference note's slug, or a doc section ID. */
   id: string;
   title: string;
   snippet: string;
   score: number;
-  /** Where a chip leads (an object, a decision, a thread, a sticky note); none for a role or a doc section. */
+  /** Where a chip leads (an object, a decision, a thread, a sticky note); none for a role, a reference note or a doc section. */
   target?: BmoCiteTarget;
 }
 
@@ -2499,4 +2563,114 @@ export interface ContextResponse {
   hash: string;
   blocks: { name: string; text: string }[];
   leftOut: { what: string; reason: string }[];
+}
+
+// ------------------------------------------------------------------ reference notes (Wave 3)
+
+export const REFERENCE_KINDS = ["pattern", "anti-pattern", "principle", "checklist", "note"] as const;
+export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
+export const REFERENCE_KIND_LABEL: Record<ReferenceKind, string> = {
+  pattern: "Pattern",
+  "anti-pattern": "Anti-pattern",
+  principle: "Principle",
+  checklist: "Checklist",
+  note: "Note",
+};
+/** Where an entry lives: the project's `architecture/reference/` or the hub's `reference/`. */
+export type ReferenceScope = "project" | "hub";
+
+/** One reference note (`<slug>.md`). Unknown front matter keys and unknown `##` sections are kept (`extraMeta`, `extra`) and written back in order. */
+export interface ReferenceEntry {
+  slug: string;
+  title: string;
+  kind: ReferenceKind;
+  tags: string[];
+  characteristics: string[];
+  /** Ids of the rules (Wave 8) that point at this note; free text until then. */
+  rules: string[];
+  sources: string[];
+  /** Pre-selected for BMO's review (Wave 11). */
+  check: boolean;
+  /** Text between the title and the first `##` heading. */
+  intro: string;
+  summary: string;
+  /** "Signs to look for". */
+  signs: string;
+  /** "Why it hurts" (anti-pattern) or "Why it helps" (pattern): see `whyHeading`. */
+  why: string;
+  whyHeading: "Why it hurts" | "Why it helps";
+  /** "What to do instead". */
+  instead: string;
+  example: string;
+  /** "My notes". */
+  notes: string;
+  /** `##` sections dp does not know, in order. */
+  extra: { heading: string; body: string }[];
+  /** Front matter keys dp does not know, with their text as written. */
+  extraMeta: [string, string][];
+  /** `#` lines of the front matter, each after the key it follows (null: before the first key). */
+  metaNotes: { after: string | null; text: string }[];
+  /** The order of keys and sections as read, so a rewrite keeps it. */
+  layout?: { meta: string[]; sections: string[] };
+  scope: ReferenceScope;
+  /** A project entry with the same slug as a hub entry (it wins). */
+  overridesHub?: boolean;
+  /** A hub entry that a project entry of the same slug hides. */
+  overridden?: boolean;
+}
+
+/** What a person (or a starter) gives to make or change an entry; absent fields stay as they are (a change) or empty (a new entry). */
+export interface ReferenceEntryInput {
+  slug?: string;
+  title?: string;
+  kind?: ReferenceKind;
+  tags?: string[];
+  characteristics?: string[];
+  rules?: string[];
+  sources?: string[];
+  check?: boolean;
+  intro?: string;
+  summary?: string;
+  signs?: string;
+  why?: string;
+  whyHeading?: "Why it hurts" | "Why it helps";
+  instead?: string;
+  example?: string;
+  notes?: string;
+}
+
+/** An entry in the list: no sections except a short `summary`. */
+export interface ReferenceSummary {
+  slug: string;
+  title: string;
+  kind: ReferenceKind;
+  tags: string[];
+  characteristics: string[];
+  rules: string[];
+  sources: string[];
+  check: boolean;
+  /** The Summary section, cut to 300 characters. */
+  summary: string;
+  scope: ReferenceScope;
+  overridesHub?: boolean;
+  overridden?: boolean;
+}
+
+/** `GET /api/reference` (the project's entries with the hub's) and `GET /api/hub/reference` (the hub's entries only). */
+export interface ReferenceListResponse {
+  entries: ReferenceSummary[];
+  /** Present only when some file in the project's reference folder could not be read. */
+  unreadable?: UnreadableFile[];
+  /** Present only when some file in the hub's reference folder could not be read. */
+  hubUnreadable?: UnreadableFile[];
+  /** The shipped starter set: how many entries it has and how many of them are in this folder. */
+  starters: { total: number; added: number };
+  /** The person may change this project's entries (`reference`). */
+  canEdit: boolean;
+  /** The person may change the hub's entries (`hub.admin`). */
+  canEditHub: boolean;
+  /** This project is in a hub that has reference notes of its own. */
+  inHub: boolean;
+  /** Hub reference answer only: why the hub's notes are off (a project is in the folder "reference"). */
+  off?: string;
 }

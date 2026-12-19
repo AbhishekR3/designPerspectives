@@ -1,26 +1,88 @@
-/** Decision record routes (REC-04): list, read, create, change and delete decisions of the selected version. */
+/**
+ * Decision record routes (REC-04): list, read, create, change and delete decisions of the selected version.
+ *
+ * The write routes' rule is `edit` (a draft: its draft rights). On main, a signed-in holder of `decision.propose` without
+ * `edit` gets through `authorize` marked propose-only (`dpProposeOnly`, auth.ts `decideRoute`); here such a request may only
+ * file a decision as proposed, and change or withdraw a proposed decision that person filed. Anything else is refused, and
+ * so is a propose-only change that would touch anything but that one decision file (checked on the copy `edit` works on,
+ * so a refusal changes nothing).
+ */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import { isDeepStrictEqual } from "node:util";
+import { wrongIds } from "../../core/checklist.js";
 import * as decisions from "../../core/decisions.js";
+import { gitUserName } from "../../core/git.js";
+import type { Sidecar } from "../../core/designPerspectivesFile.js";
+import type { Workspace } from "../../core/workspace.js";
+import type { Decision } from "../../shared/types.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
+const NOT_YOURS = "You can change only your own proposed decisions.";
+const ONLY_PROPOSED = "Without `edit` you can file a decision only as proposed; someone who holds `edit` (or a draft) changes its status.";
+const ONLY_THIS_ONE = "A proposal can change only its own decision file; this change would also change other decisions or the model. Ask someone who holds `edit`, or start a draft.";
+
+import { isReservedUserName } from "../../core/users.js";
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Propose-only: `id` must be a readable proposed decision filed by `me`. */
+function needOwnProposal(decs: Decision[], id: string, me: string): void {
+  const d = decs.find((x) => x.id === id);
+  if (!d) throw new HttpError(404, `No decision ${id}.`);
+  // An account that already has a reserved name (made before names were reserved) still owns nothing.
+  if (isReservedUserName(me)) throw new HttpError(403, NOT_YOURS);
+  if (d.error !== undefined || d.status !== "proposed" || !d.proposedBy || !sameName(d.proposedBy, me)) throw new HttpError(403, NOT_YOURS);
+}
+
+/**
+ * Propose-only: run `op` on the edit's copy and refuse unless it changed nothing but the one decision `idOf` names (the
+ * workspace, the sidecar and every other decision file identical; no other file added or removed).
+ */
+function onlyOneDecision<T>(ws: Workspace, sc: Sidecar, decs: Decision[], op: () => T, idOf: (result: T) => string): T {
+  const ws0 = structuredClone(ws);
+  const sc0 = structuredClone(sc);
+  const before = new Map(decs.map((d) => [d.file, structuredClone(d)]));
+  const result = op();
+  const id = idOf(result);
+  const after = new Map(decs.map((d) => [d.file, d]));
+  const target = new Set([...before.values(), ...after.values()].filter((d) => d.id === id).map((d) => d.file));
+  const files = new Set([...before.keys(), ...after.keys()]);
+  const ok =
+    target.size === 1 &&
+    isDeepStrictEqual(ws, ws0) &&
+    isDeepStrictEqual(sc, sc0) &&
+    [...files].every((f) => target.has(f) || (before.has(f) && after.has(f) && isDeepStrictEqual(before.get(f), after.get(f))));
+  if (!ok) throw new HttpError(403, ONLY_THIS_ONE);
+  return result;
+}
+
 export function registerDecisions(app: Hono, ctx: Ctx): void {
-  const { edit, ok, sel } = ctx;
+  const { edit, ok, sel, who, checklist, project } = ctx;
+  const gitName = gitUserName(project.dir);
+  /** Who files a new proposed decision: the signed-in person, else git's user name, else "Anonymous". Never the request's. */
+  const proposerOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
+  /** The signed-in person's name when the request may only propose (auth.ts sets it), else undefined. */
+  const proposeOnly = (c: Context): string | undefined => c.get("dpProposeOnly") || undefined;
 
   const one = (id: string) => {
     const d = sel().src.decisions.find((x) => x.id === id);
     if (!d) throw new HttpError(404, `No decision ${id}.`);
     return d;
   };
-  /** The API never sends a file's raw text: `error` says what is wrong with it. */
-  const shown = <T extends { raw?: string }>(d: T): Omit<T, "raw"> => {
+  /** The API never sends a file's raw text: `error` says what is wrong with it. `assumptionsWrong` is filled from the checklist. */
+  const shown = (d: Decision, wrong: ReadonlySet<string>): Omit<Decision, "raw"> => {
     const { raw: _raw, ...rest } = d;
-    return rest;
+    return { ...rest, assumptionsWrong: decisions.assumptionsWrongOf(d, wrong) };
   };
+  const wrong = () => wrongIds(checklist.list());
 
-  app.get("/api/decisions", (c) => c.json(sel().src.decisions.map(shown)));
+  app.get("/api/decisions", (c) => {
+    const w = wrong();
+    return c.json(sel().src.decisions.map((d) => shown(d, w)));
+  });
 
-  app.get("/api/decisions/:id", (c) => c.json(shown(one(c.req.param("id")))));
+  app.get("/api/decisions/:id", (c) => c.json(shown(one(c.req.param("id")), wrong())));
 
   /** The file as it is (or would be) written, for "view source" and copying. */
   app.get("/api/decisions/:id/markdown", (c) => {
@@ -28,25 +90,75 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     return c.body(decisions.serializeDecision(d), 200, { "Content-Type": "text/markdown; charset=utf-8" });
   });
 
+  /**
+   * The new number goes above every number in main and in every open draft (file names only), so two drafts never take the
+   * same one. A decision filed as proposed records who filed it (`proposed-by`).
+   */
   app.post("/api/decisions", async (c) => {
     const b = await objBody(c);
-    return c.json({ id: edit((_ws, _sc, decs) => decisions.createDecision(decs, b)) });
+    const taken = ctx.drafts.decisionNumbers();
+    const me = proposeOnly(c);
+    if (me && b.status !== undefined && b.status !== "proposed") throw new HttpError(403, ONLY_PROPOSED);
+    const status = b.status ?? "proposed";
+    const proposedBy = status === "proposed" ? (me ?? proposerOf(c)) : undefined;
+    const create = (decs: Decision[]) => decisions.createDecision(decs, b, { taken, proposedBy });
+    const id = edit((ws, sc, decs) =>
+      me
+        ? onlyOneDecision(
+            ws,
+            sc,
+            decs,
+            () => create(decs),
+            (x) => x,
+          )
+        : create(decs),
+    );
+    return c.json({ id });
   });
 
   app.put("/api/decisions/:id", async (c) => {
     const b = await objBody(c);
-    edit((_ws, _sc, decs) => decisions.updateDecision(decs, c.req.param("id"), b));
+    const id = c.req.param("id");
+    const me = proposeOnly(c);
+    if (me && b.status !== undefined && b.status !== "proposed") throw new HttpError(403, ONLY_PROPOSED);
+    edit((ws, sc, decs) => {
+      if (!me) return decisions.updateDecision(decs, id, b);
+      needOwnProposal(decs, id, me);
+      onlyOneDecision(
+        ws,
+        sc,
+        decs,
+        () => decisions.updateDecision(decs, id, b),
+        () => id,
+      );
+      needOwnProposal(decs, id, me); // still proposed, still theirs
+    });
     return ok(c);
   });
 
   app.patch("/api/decisions/:id/status", async (c) => {
     const b = await objBody(c);
+    // The route is not one of auth.ts PROPOSE_ROUTES, so a propose-only request never gets here; refused all the same.
+    if (proposeOnly(c)) throw new HttpError(403, ONLY_PROPOSED);
     edit((_ws, _sc, decs) => decisions.setDecisionStatus(decs, c.req.param("id"), b.status));
     return ok(c);
   });
 
+  /** Delete a decision; propose-only: withdraw one's own proposal (refused when another decision refers to it). */
   app.delete("/api/decisions/:id", (c) => {
-    edit((_ws, _sc, decs) => decisions.deleteDecision(decs, c.req.param("id")));
+    const id = c.req.param("id");
+    const me = proposeOnly(c);
+    edit((ws, sc, decs) => {
+      if (!me) return decisions.deleteDecision(decs, id);
+      needOwnProposal(decs, id, me);
+      onlyOneDecision(
+        ws,
+        sc,
+        decs,
+        () => decisions.deleteDecision(decs, id),
+        () => id,
+      );
+    });
     return ok(c);
   });
 }

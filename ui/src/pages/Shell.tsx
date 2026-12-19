@@ -12,8 +12,9 @@ import { CredentialsPage } from "./CredentialsPage";
 import { HistoryPage } from "./HistoryPage";
 import { HomePage } from "./HomePage";
 import { PeoplePage } from "./PeoplePage";
+import { ReferencePage } from "./ReferencePage";
 
-export type HubPage = "home" | "catalog" | "credentials" | "history" | "people";
+export type HubPage = "home" | "catalog" | "credentials" | "history" | "people" | "reference";
 
 export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; onSignOut(): void; onChanged(): Promise<void> }) {
   const projects = hub.projects.filter((p) => !p.catalog);
@@ -33,6 +34,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         </div>
         {nav("home", "#/home", "home", "Home", "rail-home")}
         {nav("catalog", "#/catalog", "database", hub.mode === "hub" ? "Shared catalog" : "Data", "rail-catalog")}
+        {hub.mode === "hub" && nav("reference", "#/reference", "document", "Reference notes", "rail-reference")}
         {nav("history", "#/history", "restart", "History", "rail-history")}
         {hub.canManagePeople && nav("people", "#/people", "person", "People and permissions", "rail-people")}
         {hub.credentials != null && nav("credentials", "#/settings/credentials", "gear", "Credentials", "rail-credentials")}
@@ -64,6 +66,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {page === "catalog" && <CatalogPage hub={hub} />}
         {page === "credentials" && <CredentialsPage hub={hub} />}
         {page === "people" && <PeoplePage hub={hub} />}
+        {page === "reference" && <ReferencePage mode="hub" readOnly={hub.readOnly} />}
         {page === "history" && <HistoryPage hub={hub} />}
         <div className="hub-bell">
           <NotificationBell className="float-btn icon" />

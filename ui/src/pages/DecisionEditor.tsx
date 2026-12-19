@@ -1,6 +1,8 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
 import { useState } from "react";
+import { api } from "../api";
+import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
@@ -12,7 +14,11 @@ import {
   DECISION_STATUSES,
   type AppState,
   type Decision,
+  DECISION_LINK_KINDS,
+  type ChecklistItem,
   type DecisionAlternative,
+  type DecisionLink,
+  type DecisionLinkKind,
   type DecisionKind,
   type DecisionStatus,
   type DecisionTrigger,
@@ -20,6 +26,15 @@ import {
 
 /** Text that looks like a credential. Decision records are committed to git, so they must not hold one. */
 const SECRET_TEXT = /\b(pass(word|wd)?|secret|token|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|\b(sk|pk|ghp|gho|xox[abp]|AKIA)[-_]?[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/i;
+
+const LINK_LABEL: Record<DecisionLinkKind, string> = { web: "Web page", code: "File in the repository", local: "File on this computer" };
+const LINK_PLACEHOLDER: Record<DecisionLinkKind, string> = { web: "https://…", code: "src/payments/api.ts", local: "~/specs/design.pdf" };
+/** What is sent for a link row: trimmed, and lines only on a code link. */
+const cleanLink = (l: DecisionLink): DecisionLink => {
+  const out: DecisionLink = { title: l.title.trim(), kind: l.kind, target: l.target.trim(), note: l.note.trim() };
+  if (l.kind === "code" && l.lines && l.lines.from > 0) out.lines = { from: l.lines.from, to: l.lines.to >= l.lines.from ? l.lines.to : l.lines.from };
+  return out;
+};
 
 const lines = (s: string) =>
   s
@@ -31,17 +46,24 @@ interface Props {
   d: Decision;
   state: AppState;
   all: Decision[];
+  /** The checklist's items (the assumptions can be cited). */
+  items: ChecklistItem[];
+  /** The person may add checklist items. */
+  canChecklist: boolean;
+  onChecklistChanged(): void;
   onCancel(): void;
   onSave(body: Partial<Decision>): Promise<boolean>;
   /** The changes were discarded to move elsewhere in the app: close the editor. */
   onDiscard(): void;
 }
 
-export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: Props) {
+export function DecisionEditor({ d, state, all, items, canChecklist, onChecklistChanged, onCancel, onSave, onDiscard }: Props) {
   const [f, setF] = useState<Decision>(() => structuredClone(d));
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
   const [busy, setBusy] = useState(false);
+  const [newAssumption, setNewAssumption] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
   const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
@@ -54,6 +76,32 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: P
       "triggers",
       f.triggers.map((t, j) => (j === i ? { ...t, ...patch } : t)),
     );
+  const setLink = (i: number, patch: Partial<DecisionLink>) =>
+    set(
+      "links",
+      f.links.map((l, j) => (j === i ? { ...l, ...patch } : l)),
+    );
+  const moveLink = (i: number, by: number) => {
+    const j = i + by;
+    if (j < 0 || j >= f.links.length) return;
+    const next = [...f.links];
+    [next[i], next[j]] = [next[j], next[i]];
+    set("links", next);
+  };
+  const assumptionItems = items.filter((x) => x.kind === "assumption");
+  const addAssumption = async () => {
+    const text = newAssumption.trim();
+    if (!text) return;
+    try {
+      const item = await api.checklistAdd({ text, kind: "assumption" });
+      set("assumptions", [...f.assumptions, item.id]);
+      setNewAssumption("");
+      setAddError(null);
+      onChecklistChanged();
+    } catch (e) {
+      setAddError(errorMessage(e));
+    }
+  };
   const kind = f.kind;
   const hint = DECISION_KIND_INFO[kind].hint;
 
@@ -75,6 +123,9 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: P
     decision: f.decision,
     alternatives: alternatives().filter((a) => a.name.trim()),
     consequences: f.consequences,
+    compliance: f.compliance,
+    links: f.links.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink),
+    assumptions: f.assumptions,
     triggers: f.triggers.filter((t) => t.text.trim()),
   });
   const secret = SECRET_TEXT.test(JSON.stringify(body()));
@@ -329,6 +380,162 @@ export function DecisionEditor({ d, state, all, onCancel, onSave, onDiscard }: P
             data-testid="decision-alt-add"
           >
             + Add an alternative
+          </button>
+        </div>
+      </div>
+
+      <label className="field">
+        <span>Compliance</span>
+        <textarea
+          rows={2}
+          value={f.compliance}
+          onChange={(e) => set("compliance", e.target.value)}
+          placeholder="How is this decision checked? By hand or by a test; it can name a rule later."
+          data-testid="decision-compliance"
+        />
+      </label>
+
+      <div className="field">
+        <span>Assumptions</span>
+        <div className="chips">
+          {f.assumptions.map((id) => {
+            const item = items.find((x) => x.id === id);
+            return (
+              <span className="chip" key={id}>
+                {item ? item.text : "Not in the checklist"}
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Remove"
+                  onClick={() =>
+                    set(
+                      "assumptions",
+                      f.assumptions.filter((x) => x !== id),
+                    )
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
+          <select
+            value=""
+            onChange={(e) => e.target.value && set("assumptions", [...f.assumptions, e.target.value])}
+            aria-label="Cite an assumption from the checklist"
+            className="chip-input"
+            data-testid="decision-assumption-add"
+          >
+            <option value="">Cite an assumption from the checklist…</option>
+            {assumptionItems
+              .filter((x) => !f.assumptions.includes(x.id))
+              .map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.text}
+                </option>
+              ))}
+          </select>
+        </div>
+        {canChecklist && (
+          <div className="row">
+            <input
+              value={newAssumption}
+              onChange={(e) => setNewAssumption(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addAssumption();
+                }
+              }}
+              placeholder="Add as assumption… (a new checklist item)"
+              aria-label="Add as assumption"
+              data-testid="decision-assumption-new"
+            />
+            <button type="button" className="add" disabled={!newAssumption.trim()} onClick={() => void addAssumption()} data-testid="decision-assumption-new-add">
+              + Add
+            </button>
+          </div>
+        )}
+        {addError && <span className="danger-text small">{addError}</span>}
+      </div>
+
+      <div className="field">
+        <span>Links</span>
+        <div className="dec-link-rows">
+          {f.links.map((l, i) => (
+            <div key={i} className="dec-link-row" data-testid={`decision-link-row-${i}`}>
+              <div className="row">
+                <select value={l.kind} onChange={(e) => setLink(i, { kind: e.target.value as DecisionLinkKind })} aria-label="Kind of link" data-testid={`decision-link-${i}-kind`}>
+                  {DECISION_LINK_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {LINK_LABEL[k]}
+                    </option>
+                  ))}
+                </select>
+                <input value={l.title} onChange={(e) => setLink(i, { title: e.target.value })} placeholder="Title" aria-label="Link title" data-testid={`decision-link-${i}-title`} />
+                <button type="button" className="ghost icon" aria-label="Move this link up" disabled={i === 0} onClick={() => moveLink(i, -1)}>
+                  ↑
+                </button>
+                <button type="button" className="ghost icon" aria-label="Move this link down" disabled={i === f.links.length - 1} onClick={() => moveLink(i, 1)}>
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="ghost icon"
+                  aria-label="Remove this link"
+                  onClick={() =>
+                    set(
+                      "links",
+                      f.links.filter((_, j) => j !== i),
+                    )
+                  }
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              </div>
+              <div className="row">
+                <input
+                  value={l.target}
+                  onChange={(e) => setLink(i, { target: e.target.value })}
+                  placeholder={LINK_PLACEHOLDER[l.kind]}
+                  aria-label="Link target"
+                  data-testid={`decision-link-${i}-target`}
+                />
+                {l.kind === "code" && (
+                  <>
+                    <input
+                      type="number"
+                      min={1}
+                      className="dec-line-no"
+                      value={l.lines?.from ?? ""}
+                      onChange={(e) => {
+                        const from = Number(e.target.value);
+                        setLink(i, { lines: from > 0 ? { from, to: Math.max(from, l.lines?.to ?? from) } : undefined });
+                      }}
+                      placeholder="From line"
+                      aria-label="From line"
+                      data-testid={`decision-link-${i}-from`}
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      className="dec-line-no"
+                      value={l.lines?.to ?? ""}
+                      disabled={!l.lines}
+                      onChange={(e) => l.lines && setLink(i, { lines: { from: l.lines.from, to: Math.max(l.lines.from, Number(e.target.value) || l.lines.from) } })}
+                      placeholder="To line"
+                      aria-label="To line"
+                      data-testid={`decision-link-${i}-to`}
+                    />
+                  </>
+                )}
+              </div>
+              {l.kind === "local" && <span className="muted small">dp stores only the path. Teammates see it but may not have the file.</span>}
+              <input value={l.note} onChange={(e) => setLink(i, { note: e.target.value })} placeholder="Note (optional)" aria-label="Link note" data-testid={`decision-link-${i}-note`} />
+            </div>
+          ))}
+          <button type="button" className="add" onClick={() => set("links", [...f.links, { title: "", kind: "web", target: "", note: "" }])} data-testid="decision-link-add">
+            + Add a link
           </button>
         </div>
       </div>

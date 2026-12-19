@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerNotes, ChecklistStore, checklistPath, MAX_ITEMS, STARTERS, TEXT_MAX, typedAnswers } from "../../src/core/checklist.js";
+import { answerNotes, ChecklistStore, checklistPath, MAX_ITEMS, STARTERS, TEXT_MAX, typedAnswers, wrongAssumptionIds } from "../../src/core/checklist.js";
 import { stableJson } from "../../src/core/util.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
@@ -42,7 +42,7 @@ describe("checklist items", () => {
     const c = client(dir);
     const empty = await ok(c.get("/api/checklist"));
     expect(empty.items).toEqual([]);
-    expect(empty.summary).toEqual({ open: 0, done: 0, skipped: 0, total: 0, fromBmo: 0 });
+    expect(empty.summary).toEqual({ open: 0, done: 0, skipped: 0, wrong: 0, total: 0, fromBmo: 0 });
     expect(empty.starters.map((s: any) => s.id)).toEqual(["start", "import"]);
     expect(fs.existsSync(file(dir))).toBe(false);
 
@@ -240,6 +240,26 @@ describe("checklist items", () => {
     expect(() => store.add({ text: "one more", author: "Sam" })).toThrow(/at most/);
     expect(store.addFromImport("d", ["A question nobody asked"], [])).toBe(0);
     expect(store.list()).toHaveLength(MAX_ITEMS);
+  });
+
+  it("only an assumption can be marked wrong; a wrong one is not done, is read back, and is told to BMO", () => {
+    const dir = tmpDir();
+    const store = new ChecklistStore(checklistPath(dir));
+    const task = store.add({ text: "Write the runbook", author: "Sam" });
+    const question = store.add({ text: "Who owns it?", kind: "question", author: "Sam" });
+    for (const i of [task, question]) expect(() => store.update(i.id, { status: "wrong" }, "Sam")).toThrow(/Only an assumption/);
+    const a = store.add({ text: "The ledger runs next to the API", kind: "assumption", author: "Sam" });
+    const wrong = store.update(a.id, { status: "wrong" }, "Sam");
+    expect(wrong.status).toBe("wrong");
+    expect(wrong.doneBy).toBeUndefined();
+    expect(() => store.update(a.id, { kind: "task" }, "Sam")).toThrow(/Only an assumption/);
+    expect(new ChecklistStore(checklistPath(dir)).get(a.id)!.status).toBe("wrong");
+    expect(wrongAssumptionIds(dir)).toEqual(new Set([a.id]));
+    expect(answerNotes(dir)).toContainEqual({ id: null, text: 'The person marked the assumption "The ledger runs next to the API" as wrong: it does not hold.' });
+    // A task file that says "wrong" (written by hand) is read as open.
+    const f = path.join(checklistPath(dir), `${task.id}.json`);
+    fs.writeFileSync(f, fs.readFileSync(f, "utf-8").replace('"status": "open"', '"status": "wrong"'));
+    expect(new ChecklistStore(checklistPath(dir)).get(task.id)!.status).toBe("open");
   });
 });
 

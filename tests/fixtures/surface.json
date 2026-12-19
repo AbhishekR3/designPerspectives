@@ -8,6 +8,7 @@
     "comment.moderate",
     "credentials",
     "credentials.check",
+    "decision.propose",
     "draft.apply",
     "draft.create",
     "draft.discard",
@@ -20,6 +21,7 @@
     "import.final",
     "open",
     "people.manage",
+    "reference",
     "testing"
   ],
   "commands": [
@@ -995,6 +997,36 @@
       "method": "GET",
       "path": "/api/hub/projects/:id/removal",
       "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/reference",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/hub/reference",
+      "permission": "handler"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/hub/reference/:slug",
+      "permission": "handler"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/reference/:slug",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/hub/reference/:slug",
+      "permission": "handler"
+    },
+    {
+      "method": "POST",
+      "path": "/api/hub/reference/starters",
+      "permission": "handler"
     }
   ],
   "importSchemaVersion": 1,
@@ -1010,6 +1042,7 @@
         "comment",
         "comment.moderate",
         "edit",
+        "decision.propose",
         "draft.create",
         "draft.edit",
         "draft.edit.any",
@@ -1022,9 +1055,10 @@
         "bmo.run",
         "testing",
         "checklist",
+        "reference",
         "people.manage"
       ],
-      "reserved": ["decision.propose", "reference", "attach", "commit", "push"]
+      "reserved": ["attach", "commit", "push"]
     },
     "presets": {
       "architect": {
@@ -1034,6 +1068,7 @@
           "comment",
           "comment.moderate",
           "edit",
+          "decision.propose",
           "draft.create",
           "draft.edit",
           "draft.edit.any",
@@ -1046,12 +1081,13 @@
           "bmo.run",
           "testing",
           "checklist",
+          "reference",
           "people.manage"
         ]
       },
       "engineer": {
         "defaultLens": "engineer",
-        "permissions": ["open", "comment", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
+        "permissions": ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
       },
       "viewer": {
         "defaultLens": "architect",
@@ -1083,6 +1119,7 @@
         "import.final",
         "open",
         "people.manage",
+        "reference",
         "testing"
       ],
       "ownDraftsOnly": []
@@ -1666,6 +1703,41 @@
       "method": "POST",
       "path": "/api/redo",
       "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reference",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reference",
+      "permission": "reference"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reference/:slug",
+      "permission": "reference"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reference/:slug",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/reference/:slug",
+      "permission": "reference"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reference/:slug/copy-from-hub",
+      "permission": "reference"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reference/starters",
+      "permission": "reference"
     },
     {
       "method": "POST",
