@@ -336,7 +336,7 @@ export const api = {
   updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string }) => request("PATCH", `/drafts/${enc(id)}`, body),
   deleteDraft: (id: string) => request("DELETE", `/drafts/${enc(id)}`),
   applyPreview: (id: string, code = true) => request<ApplyPreviewResponse>("GET", `/drafts/${enc(id)}/apply-preview${code ? "" : "?code=0"}`),
-  applyDraft: (id: string, code = true) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code }),
+  applyDraft: (id: string, code = true, deleteThreads: string[] = []) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads }),
   plan: (id: string, against: string | null) => request<CodingPlan>("GET", `/drafts/${enc(id)}/plan${against ? `?against=${enc(against)}` : ""}`),
   // Import (COD-02): the page, an import file, the handoff, the review of an import draft (the draft the context selects).
   importOverview: () => request<ImportOverview>("GET", "/import"),

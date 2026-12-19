@@ -4,7 +4,7 @@ import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
-import type { AppState, ApplyPreview, ApplyResponse, CodingPlan, Conflict, ReviewState } from "../types";
+import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, ReviewState } from "../types";
 import { ChangeList } from "./ChangeList";
 import { SummaryChips } from "./DraftList";
 
@@ -25,7 +25,10 @@ export function ApplyDialog({
   beforeApply?(): Promise<boolean>;
   onApplied(r: ApplyResponse, acceptedItems: number | null): void;
 }) {
-  const [preview, setPreview] = useState<ApplyPreview | null>(null);
+  const [preview, setPreview] = useState<ApplyPreviewResponse | null>(null);
+  const [deleteThreads, setDeleteThreads] = useState(true);
+  // The answer of an apply that dealt with comment threads: shown until the person closes it (then the app is told).
+  const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string> } | null>(null);
   // An import draft with items that are not accepted: how many are accepted (read from its review).
   const [review, setReview] = useState<ReviewState | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -71,7 +74,12 @@ export function ApplyDialog({
     if (beforeApply && !(await beforeApply())) return;
     setBusy(true);
     try {
-      const r = await api.applyDraft(draftId, withCode);
+      const mine = (preview?.threads ?? []).filter((t) => t.mayDelete);
+      const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
+      if (r.threadsDeleted.length || r.threadsKept.length) {
+        setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])) });
+        return;
+      }
       onApplied(r, accepted);
     } catch (e) {
       if (e instanceof ApiError && e.conflicts.length) setConflicts(e.conflicts);
@@ -83,6 +91,43 @@ export function ApplyDialog({
   const cs = preview?.changes;
   const empty = cs && cs.summary.added + cs.summary.changed + cs.summary.removed + cs.summary.layout + cs.summary.code === 0;
   const writesCode = withCode && !!preview && preview.code.length > 0;
+  const threads = preview?.threads ?? [];
+  const others = threads.filter((t) => !t.mayDelete).length;
+  if (result)
+    return (
+      <Modal title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)}>
+        <div data-testid="apply-threads-result">
+          {result.r.threadsDeleted.length > 0 && (
+            <>
+              <p>Deleted {result.r.threadsDeleted.length === 1 ? "1 comment thread" : `${result.r.threadsDeleted.length} comment threads`}:</p>
+              <ul>
+                {result.r.threadsDeleted.map((id) => (
+                  <li key={id}>{result.names.get(id) ?? id}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {result.r.threadsKept.length > 0 && (
+            <>
+              <p>Kept:</p>
+              <ul>
+                {result.r.threadsKept.map((k) => (
+                  <li key={k.id}>
+                    {result.names.get(k.id) ?? k.id}: {k.reason}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <div className="modal-actions">
+          <span className="spacer" />
+          <button className="primary" onClick={() => onApplied(result.r, result.accepted)} data-testid="apply-result-done">
+            Done
+          </button>
+        </div>
+      </Modal>
+    );
   return (
     <>
       <Modal title={`Apply "${title}" to the main model`} onClose={onClose} wide>
@@ -118,6 +163,34 @@ export function ApplyDialog({
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+        {threads.length > 0 && conflicts.length === 0 && (
+          <div data-testid="apply-threads">
+            <p>
+              <strong>{threads.length === 1 ? "1 comment thread is" : `${threads.length} comment threads are`} about objects this draft removes</strong>
+            </p>
+            {threads.length > others && (
+              <label className="check">
+                <input type="checkbox" checked={deleteThreads} onChange={(e) => setDeleteThreads(e.target.checked)} data-testid="apply-delete-threads" />
+                Delete them
+              </label>
+            )}
+            {others > 0 && (
+              <p className="muted small">
+                {others} {others === 1 ? "was" : "were"} written by others; deleting {others === 1 ? "it needs" : "them needs"} the comment.moderate permission. They stay under Not in this version.
+              </p>
+            )}
+            <details data-testid="apply-threads-list">
+              <summary>Show the threads</summary>
+              <ul>
+                {threads.map((t) => (
+                  <li key={t.id}>
+                    <strong>{t.targetName}</strong>, {t.author}: {t.text}
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
         )}
         {cs && conflicts.length === 0 && held && (

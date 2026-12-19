@@ -14,7 +14,7 @@ import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
 import { useStickyUi } from "../canvas/stickyState";
-import { run } from "./notify";
+import { notify, run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
 import {
   AUTHOR_MAX,
@@ -632,6 +632,24 @@ export function DiagramComments({
   const onThis = others.filter(here).filter((t) => passes(t, filter));
   const elsewhere = others.filter((t) => !here(t) && !t.missing).filter((t) => passes(t, filter));
   const gone = others.filter((t) => !here(t) && t.missing).filter((t) => passes(t, filter));
+  // Without a reason (an older answer), a missing object counts as deleted.
+  const goneDeleted = gone.filter((t) => t.missingIn !== "draft");
+  const goneDraft = gone.filter((t) => t.missingIn === "draft");
+  const mayDelete = (t: CommentThread) => c.canModerate || (!!c.me && c.me.toLowerCase() === t.author.toLowerCase());
+  const deletable = goneDeleted.filter(mayDelete);
+  const deleteAllDeleted = async () => {
+    const yes = await confirmDialog({
+      title: `Delete ${plural(deletable.length, "thread")}?`,
+      message: `${plural(deletable.length, "comment thread")} about deleted objects will be removed for everyone.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!yes) return;
+    let done = 0;
+    for (const t of deletable) if (await c.remove(t.id)) done++;
+    const kept = goneDeleted.length - done;
+    notify.success(`Deleted ${done}; ${kept} kept${kept ? " (written by others or not deleted)" : ""}`);
+  };
 
   const aboutLink = (t: CommentThread): ReactNode => {
     const { type, id } = t.target;
@@ -711,8 +729,25 @@ export function DiagramComments({
       {gone.length > 0 && (
         <section className="discussion" aria-label="Comments about things not in this version">
           <h4>Not in this version</h4>
-          <p className="muted small">These are about objects that are deleted, or exist only in another draft.</p>
-          {list(gone, false)}
+          {goneDeleted.length > 0 && (
+            <div data-testid="missing-deleted">
+              <h5>Deleted ({goneDeleted.length})</h5>
+              <p className="muted small">These are about objects that are deleted.</p>
+              {deletable.length > 0 && (
+                <button className="danger" onClick={() => void deleteAllDeleted()} data-testid="delete-missing-threads">
+                  Delete all threads about deleted objects
+                </button>
+              )}
+              {list(goneDeleted, false)}
+            </div>
+          )}
+          {goneDraft.length > 0 && (
+            <div data-testid="missing-draft">
+              <h5>Only in a draft ({goneDraft.length})</h5>
+              <p className="muted small">These are about objects that exist only in a draft.</p>
+              {list(goneDraft, false)}
+            </div>
+          )}
         </section>
       )}
     </div>
