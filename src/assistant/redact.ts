@@ -215,6 +215,12 @@ interface Source {
   lineOf?: (line: number) => { file: string; line: number; code: boolean };
 }
 
+/** How a value let through went out: the status and entry of the first place that let it through in this build. */
+interface Passed {
+  status: "sent" | "not-secret";
+  entry?: BmoNotSecretEntry;
+}
+
 interface Hit extends BmoMaskedItem {
   via: string;
   status: "masked" | "sent" | "not-secret";
@@ -260,9 +266,11 @@ export class RedactionScope {
   readonly sendAsIs: BmoSendAsIs | null;
   readonly notSecret: readonly BmoNotSecretEntry[];
   readonly notSecretProblem: string | null;
-  /** The lines of the values let through in this build: in memory only. */
-  #passed: string[] = [];
+  /** The lines of the values let through in this build, each with how the first place holding it went out: in memory only. */
+  #passed = new Map<string, Passed>();
   #hits = new Map<string, Hit>();
+  /** The state before the first build of this scope (what reading the plan's inputs left), restored at the start of every build. */
+  #base: { passed: Map<string, Passed>; hits: Map<string, Hit> } | null = null;
 
   constructor(o: { sendAsIs?: BmoSendAsIs | null; notSecret?: readonly BmoNotSecretEntry[]; notSecretProblem?: string | null } = {}) {
     this.sendAsIs = o.sendAsIs ? canonicalSendAsIs(o.sendAsIs) : null;
@@ -270,27 +278,54 @@ export class RedactionScope {
     this.notSecretProblem = o.notSecretProblem ?? null;
   }
 
-  /** Whether every line of `value` lies inside a value already let through in this build. */
-  #covered(value: string): boolean {
-    if (!this.#passed.length) return false;
+  /**
+   * Start one build of the prompt (Wave 25a): every build of a plan starts from the same state, so the same plan built twice
+   * (the preview, then the run or the handoff written) gives the same bytes and the same lists. The first build keeps the
+   * state it finds (the hits and the values let through while the plan read its inputs: the code files read through the
+   * gate); every later build starts again from it.
+   */
+  beginBuild(): void {
+    if (!this.#base) this.#base = { passed: new Map(this.#passed), hits: new Map(this.#hits) };
+    else {
+      this.#passed = new Map(this.#base.passed);
+      this.#hits = new Map(this.#base.hits);
+    }
+  }
+
+  /** How the value went out when every line of it lies inside a value already let through in this build, else null. */
+  #coveredBy(value: string): Passed | null {
+    if (!this.#passed.size) return null;
     const parts = value
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    return parts.length > 0 && parts.every((p) => this.#passed.some((x) => x.includes(p)));
+    if (!parts.length) return null;
+    let by: Passed | null = null;
+    for (const p of parts) {
+      let found: Passed | null = null;
+      for (const [x, how] of this.#passed) {
+        if (x.includes(p)) {
+          found = how;
+          break;
+        }
+      }
+      if (!found) return null;
+      by ??= found;
+    }
+    return by;
   }
 
-  #pass(value: string): void {
+  #pass(value: string, how: Passed): void {
     for (const l of value.split("\n")) {
       const p = l.trim();
-      if (p && !this.#passed.includes(p)) this.#passed.push(p);
+      if (p && !this.#passed.has(p)) this.#passed.set(p, how);
     }
   }
 
   #strip(line: string): string {
     let out = line;
     // Short parts are not taken out of other lines: removing one or two characters could hide a real secret from the check.
-    for (const p of this.#passed) if (p.length >= 4) out = out.split(p).join("");
+    for (const p of this.#passed.keys()) if (p.length >= 4) out = out.split(p).join("");
     return out;
   }
 
@@ -305,16 +340,25 @@ export class RedactionScope {
     return { status: "masked" };
   }
 
-  /** The policy of a redaction whose text comes from `src`: each would-be mask is decided and recorded. */
+  /**
+   * The policy of a redaction whose text comes from `src`: each would-be mask is decided and recorded. A value that another
+   * place let through already goes out here too (the later passes over the assembled text must change nothing), so this
+   * place is recorded with the status of the place that let it through (sent as it is, or not a secret, with that entry),
+   * unless its own choice or entry lets it through anyway: every place a value goes out unmasked is listed. A protected code
+   * path is masked whatever another place let through.
+   */
   policy(src: Source): RedactPolicy {
     return {
       decide: (item, value) => {
-        if (this.#covered(value)) return false;
         const at = src.lineOf ? src.lineOf(item.line) : { file: src.file, line: item.line, code: src.code };
-        const { status, entry } = this.#status(at.file, at.line, item, at.code);
+        let { status, entry } = this.#status(at.file, at.line, item, at.code);
+        if (status === "masked" && !(at.code && protectedPath(at.file))) {
+          const by = this.#coveredBy(value);
+          if (by) ({ status, entry } = by);
+        }
         const hit: Hit = { file: at.file, line: at.line, ...(item.key !== undefined ? { key: item.key } : {}), kind: item.kind, via: src.via, status, ...(entry ? { entry } : {}) };
         this.#hits.set(JSON.stringify([hit.via, hit.file, hit.line, hit.key ?? null, hit.kind]), hit);
-        if (status !== "masked") this.#pass(value);
+        if (status !== "masked") this.#pass(value, entry ? { status, entry } : { status });
         return status === "masked";
       },
       strip: (line) => this.#strip(line),
@@ -323,7 +367,7 @@ export class RedactionScope {
 
   /** The policy of a pass over text that was redacted already (an assembled block): only the values let through stay; nothing is recorded. */
   again(): RedactPolicy {
-    return { decide: (_item, value) => !(this.sendAsIs === "all" || this.#covered(value)), strip: (line) => this.#strip(line) };
+    return { decide: (_item, value) => !(this.sendAsIs === "all" || this.#coveredBy(value) !== null), strip: (line) => this.#strip(line) };
   }
 
   /**
@@ -356,6 +400,15 @@ export class RedactionScope {
 
 /** The scope of the build being run (synchronous: set by `withRedaction` around one build), or null. */
 let active: RedactionScope | null = null;
+
+/**
+ * One build of a prompt (`task.build`) under `scope`: `withRedaction` after `beginBuild`, so every build of a plan starts
+ * from the same state. Reading a plan's inputs is not a build: it runs under `withRedaction` alone.
+ */
+export function buildWithRedaction<T>(scope: RedactionScope | null | undefined, fn: () => T): T {
+  scope?.beginBuild();
+  return withRedaction(scope, fn);
+}
 
 /** Run `fn` (synchronous) with `scope` as the build's redaction; without a scope, `fn` runs as it would. */
 export function withRedaction<T>(scope: RedactionScope | null | undefined, fn: () => T): T {

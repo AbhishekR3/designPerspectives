@@ -61,7 +61,7 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
-import { canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
+import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
 import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
@@ -620,7 +620,7 @@ const diagramPeople = (d: Diagram): PeopleScope => ({
 /** The pack a plan builds, or undefined when the prompt cannot be built (the preview says why). */
 function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): ContextPack | undefined {
   try {
-    return task.build(inputs, ctx).pack;
+    return buildWithRedaction(ctx.redaction, () => task.build(inputs, ctx)).pack;
   } catch {
     return undefined;
   }

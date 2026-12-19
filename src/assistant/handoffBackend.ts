@@ -4,7 +4,8 @@
  * follow it"), the agent writes `result.json` next to it, and dp checks that file with the same `validate`
  * as any other backend's answer.
  *
- * Files written (atomically, with no dates or other varying content, so the same prompt gives the same files):
+ * Files written (atomically, with mode 0600, since a prompt can hold a value sent as it is or named by the "not a secret"
+ * list, and with no dates or other varying content, so the same prompt gives the same files):
  * - `prompt.md`: the instructions (system text) and the material (user text) in one file;
  * - `handoff.json`: which task, template (`id@version`) and prompt the folder is for, and the prompt's hash;
  * - `schema.json`: the JSON Schema of the result (import files, decisions, and the cited statements of a text answer);
@@ -42,6 +43,9 @@ export const MANIFEST_FILE = "handoff.json";
 export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", RESULT_FILE] as const;
 
 export type { HandoffManifest };
+
+/** The mode of every file a handoff folder gets: the owner only, as the run log and the "not a secret" list. */
+export const HANDOFF_FILE_MODE = 0o600;
 
 export const handoffDir = (projectDir: string): string => path.join(importDir(projectDir), "handoff");
 
@@ -169,7 +173,7 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
   fs.mkdirSync(dir, { recursive: true });
   beforeWrite?.();
   for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
-  for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text);
+  for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text, HANDOFF_FILE_MODE);
   return manifest;
 }
 
@@ -311,7 +315,15 @@ export function testHandoffRoute(projectDir: string): { result: "works" | "refus
   if (manifest.promptVersion !== PROMPT_VERSION)
     return { result: "refused", reason: `The prompt in the folder was written by prompt ${manifest.promptVersion}; this dp uses ${PROMPT_VERSION}. Write the handoff again.` };
   if (!result) return { result: "works", reason: `dp can write ${BMO_HANDOFF_FOLDER}/; the prompt there waits for an answer in ${RESULT_FILE}.` };
-  const older = fs.statSync(path.join(dir, RESULT_FILE)).mtimeMs < fs.statSync(path.join(dir, MANIFEST_FILE)).mtimeMs;
+  let older: boolean;
+  try {
+    older = fs.statSync(path.join(dir, RESULT_FILE)).mtimeMs < fs.statSync(path.join(dir, MANIFEST_FILE)).mtimeMs;
+  } catch (e) {
+    // A file removed or replaced while the test looks: a plain answer, never an error of the route.
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { result: "refused", reason: `The files in ${BMO_HANDOFF_FOLDER}/ changed while dp looked at them. Try again.` };
+    return { result: "unreachable", reason: `dp cannot read the files in ${BMO_HANDOFF_FOLDER}/: ${code ?? (e as Error).message}` };
+  }
   if (older) return { result: "refused", reason: "The answer in result.json was written for another prompt: it is older than the prompt in the folder. Give the new prompt to your agent." };
   return { result: "works", reason: `${RESULT_FILE} is there for the prompt in ${BMO_HANDOFF_FOLDER}/; read it back from BMO to check it.` };
 }
