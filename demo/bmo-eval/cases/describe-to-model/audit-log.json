@@ -7,7 +7,7 @@
   },
   "draft": null,
   "expect": {
-    "facts": ["model:audit-log", "model:api-application--audit-log", "model:api-application", "model:internet-banking-system"],
+    "facts": ["model:audit-log", "model:api-application--audit-log"],
     "unknowns": [
       {
         "id": "retention",

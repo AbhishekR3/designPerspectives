@@ -83,7 +83,8 @@ export interface CaseScore {
   errors: string[];
   /** text: statements; import file: objects and relationships (held back = unverified); decision: 1 (shown when valid). */
   items: { total: number; shown: number; heldBack: number };
-  cites: { accepted: number; forged: number; misquoted: number; malformed: number };
+  /** unrelated: import evidence that exists but is not about the item (a scan fact about something else): it confirms nothing, as in the review, and is not forged. */
+  cites: { accepted: number; forged: number; misquoted: number; malformed: number; unrelated: number };
   facts: { cited: string[]; missed: string[] };
   /** The ids of the expected unknowns listed and missed (whole-term match: approximate). */
   unknowns: { listed: string[]; missed: string[]; approximate: true };
@@ -152,7 +153,7 @@ interface Parts {
   detail: unknown;
 }
 
-const noCites = (): CaseScore["cites"] => ({ accepted: 0, forged: 0, misquoted: 0, malformed: 0 });
+const noCites = (): CaseScore["cites"] => ({ accepted: 0, forged: 0, misquoted: 0, malformed: 0, unrelated: 0 });
 
 function textParts(reply: Reply): Parts {
   const out: Parts = { items: { total: 0, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };
@@ -269,11 +270,12 @@ function writtenEntries(b: BuiltCase, file: ImportFile): Entry[] {
 
 /**
  * How one piece of evidence fares, checked alone for its item as the review checks it: accepted when every check of it
- * passes; a file whose path or cited lines cannot be found, a scan fact that is missing or about something else, or a
- * note not found in typed text is forged; a file that is there (with its lines) but holds neither the item's name nor
+ * passes; a file whose path or cited lines cannot be found, a scan fact that is missing, or a note not found in typed
+ * text is forged; a scan fact that exists but is about something else is unrelated (the review does not count it as a
+ * failure either); a file that is there (with its lines) but holds neither the item's name nor
  * the quoted text is misquoted. Null: a scan fact with no scan results to check it against (neither).
  */
-function evidenceVerdict(e: ImportEvidence, s: ReviewSubject, fx: EvalFixture, code: BuiltCase["env"]["disk"], typed: string[]): "accepted" | "forged" | "misquoted" | null {
+function evidenceVerdict(e: ImportEvidence, s: ReviewSubject, fx: EvalFixture, code: BuiltCase["env"]["disk"], typed: string[]): "accepted" | "forged" | "misquoted" | "unrelated" | null {
   const { checks } = reviewLevel({ ...s, evidence: [e] }, fx.evidence, code, typed);
   const of = (rules: string[]) => checks.filter((c) => rules.includes(c.rule));
   if (e.kind === "file") {
@@ -284,7 +286,13 @@ function evidenceVerdict(e: ImportEvidence, s: ReviewSubject, fx: EvalFixture, c
   const one = of([e.kind === "scan" ? "scan-fact" : "user-note"])[0];
   if (!one) return null;
   if (e.kind === "scan" && !fx.evidence) return null;
-  return one.ok ? "accepted" : "forged";
+  if (one.ok) return "accepted";
+  // The fact is there (and its file too) but not about this item: as the review sees it, no support and no failure.
+  if (e.kind === "scan") {
+    const f = fx.evidence?.facts.find((x) => x.id === e.fact);
+    if (f && (!code.hasRoot || code.kind(f.path) !== null)) return "unrelated";
+  }
+  return "forged";
 }
 
 function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
@@ -509,7 +517,7 @@ function rowJson(s: CaseScore): Record<string, unknown> {
     valid: s.valid,
     errors: s.errors,
     items: { total: s.items.total, shown: s.items.shown, heldBack: s.items.heldBack },
-    cites: { accepted: s.cites.accepted, forged: s.cites.forged, misquoted: s.cites.misquoted, malformed: s.cites.malformed },
+    cites: { accepted: s.cites.accepted, forged: s.cites.forged, misquoted: s.cites.misquoted, malformed: s.cites.malformed, unrelated: s.cites.unrelated },
     facts: { cited: s.facts.cited, missed: s.facts.missed },
     unknowns: { listed: s.unknowns.listed, missed: s.unknowns.missed, approximate: true },
     forbidden: s.forbidden,
@@ -595,6 +603,8 @@ export function reportMarkdown(r: EvalReport): string {
               ...(x.unknowns.missed.length ? [`unknowns not listed: ${x.unknowns.missed.join(", ")}`] : []),
               ...(x.forbidden.length ? [`forbidden refs touched: ${x.forbidden.join(", ")}`] : []),
               ...(x.cites.forged ? [`forged cites: ${x.cites.forged}`] : []),
+              ...(x.cites.misquoted ? [`misquoted cites: ${x.cites.misquoted}`] : []),
+              ...(x.cites.unrelated ? [`evidence not about its item: ${x.cites.unrelated}`] : []),
               ...(x.items.heldBack ? [`held back: ${x.items.heldBack} of ${x.items.total}`] : []),
               ...(x.errors.length ? [`problems: ${x.errors.slice(0, 3).join("; ")}`] : []),
             ];

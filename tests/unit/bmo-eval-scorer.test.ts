@@ -269,7 +269,7 @@ describe("the scorer and the runner", () => {
       expect(r.reply).toBe("not-json");
       expect(r.valid).toBe(false);
       expect(r.full).toBe(false);
-      expect(r.cites).toEqual({ accepted: 0, forged: 0, misquoted: 0, malformed: 0 });
+      expect(r.cites).toEqual({ accepted: 0, forged: 0, misquoted: 0, malformed: 0, unrelated: 0 });
       expect(cannedVerdict("truncated", r)).toBeNull();
       expect(cannedVerdict("cut-off", r)).not.toBeNull();
     });
@@ -516,6 +516,16 @@ describe("the scorer and the runner", () => {
         expect(r.cites, JSON.stringify(ev)).toMatchObject({ accepted: 0, forged: 1, misquoted: 0 });
         expect(r.facts.missed).toEqual([`file:${PKG}`]);
       }
+    });
+
+    it("a scan fact that exists but is about something else is unrelated, not forged; a fact the scan never found is forged", async () => {
+      const facts = fx.evidence?.facts ?? [];
+      const other = facts.find((f) => !/stripe/i.test(f.id) && !/stripe/i.test(f.name));
+      expect(other).toBeDefined();
+      const r = (await runOne(fx, extra["import-level/c2"]!, stripe({ kind: "scan", fact: other!.id }))).rows[0]!;
+      expect(r.cites).toMatchObject({ accepted: 0, forged: 0, unrelated: 1 });
+      const g = (await runOne(fx, extra["import-level/c2"]!, stripe({ kind: "scan", fact: "service-dependency:nowhere/package.json:not-a-fact" }))).rows[0]!;
+      expect(g.cites).toMatchObject({ accepted: 0, forged: 1, unrelated: 0 });
     });
 
     describe("as the import draft's review sees it", () => {

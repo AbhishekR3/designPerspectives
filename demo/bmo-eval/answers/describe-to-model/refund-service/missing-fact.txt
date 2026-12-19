@@ -20,6 +20,19 @@
       "confidence": "high"
     },
     {
+      "id": "payment-network",
+      "type": "system",
+      "name": "Payment Network",
+      "external": true,
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "pays the money back through the Payment Network"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
       "id": "refund-service",
       "type": "container",
       "name": "Refund Service",
@@ -49,18 +62,6 @@
         {
           "kind": "user",
           "note": "takes a refund request from the Payments Service"
-        }
-      ],
-      "confidence": "high"
-    },
-    {
-      "source": "refund-service",
-      "target": "payment-network",
-      "description": "Pays refunds back through",
-      "evidence": [
-        {
-          "kind": "user",
-          "note": "pays the money back through the Payment Network"
         }
       ],
       "confidence": "high"

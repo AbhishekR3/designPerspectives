@@ -19,6 +19,19 @@
       "confidence": "high"
     },
     {
+      "id": "api-application",
+      "type": "container",
+      "name": "API Application",
+      "parent": "internet-banking-system",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "that the API Application writes every sign-in and password reset to"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
       "id": "audit-log",
       "type": "container",
       "name": "Audit Log",
@@ -36,20 +49,7 @@
       "confidence": "high"
     }
   ],
-  "relationships": [
-    {
-      "source": "api-application",
-      "target": "audit-log",
-      "description": "Writes sign-in and password reset events to",
-      "evidence": [
-        {
-          "kind": "user",
-          "note": "that the API Application writes every sign-in and password reset to"
-        }
-      ],
-      "confidence": "high"
-    }
-  ],
+  "relationships": [],
   "questions": [
     "How long audit records are kept (retention) is not stated, and neither is how the security team reads them."
   ],
