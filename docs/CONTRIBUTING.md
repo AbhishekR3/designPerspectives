@@ -306,7 +306,7 @@ names that usually hold secrets (for example `*secret*`, `*.pem`, `*.key`, `id_r
 never read. A symlink is resolved first, and the rules apply to the file it really points to. Binary files
 are counted, not read.
 
-**What can leave the machine, and when.** Nothing leaves the machine unless BMO is on and its backend is
+**What can leave the machine, and when.** Nothing leaves the machine unless BMO is on, LLM use is on and its backend is
 `direct`. Then a run sends the prompt you were shown in the preview, and only to the provider the settings
 name. The Claude API and the OpenAI API go to their own fixed hosts; another address for them needs
 `--allow-custom-endpoint`. Ollama goes to an address you choose, and a non-loopback address must use https.
@@ -331,6 +331,14 @@ add the path to the must-not-open list.
 **The evaluation.** `dp bmo eval` sends nothing without the combined hash of every prompt (`--preview` prints it, `--yes-send HASH` must match). A direct send is logged in `.dp/bmo/runs/` with the hash. Reports stay in `.dp/bmo/eval/`, outside git. `--canned` makes no network call.
 
 **Citations stay inside dp.** A cite in a text answer is checked against the pack that was sent (`src/assistant/citations.ts`); a chip in the UI uses a target dp resolved itself (an object, a file and lines, a decision), never an address the model wrote, and a quote or cite-shaped text inside a code comment counts for nothing. Text from the repository, the model and people stays in data blocks, never in system text. A pack never names an item a person may not see (the visibility rule, empty until Wave 19), and the manifest names what was left out on purpose (`dp.sensitive`, `dp.details`, run addresses, links, samples). `scripts/bmo-handoff-gate.ts` is not shipped and calls no network and changes no BMO setting; it writes the handoff folder and a run record into the project folder it is given, so run it on a scratch copy.
+
+**LLM use off.** With "Use an LLM" off (`enabled` in the BMO settings), BMO builds no prompt, sends nothing, writes no handoff file and calls no backend. The Import page's hand-off, `dp scan --prompt`, and `dp bmo eval --preview` and `--yes-send` are refused with "LLM use is off in the BMO settings." `dp scan` and `dp bmo eval --canned` still run. With it off, a chat question is answered by search.
+
+**Commands and search need no LLM.** `find`, `help`, `show`, `notes` and `decisions about` read the model, its notes, sticky notes and comments, the roles and permissions, and the help corpus. They are also the GET routes `/api/find`, `/api/context`, `/api/help/search` and `/api/bmo/command`. They write nothing and call no backend, and they work with LLM use off.
+
+**Comments reach BMO as data.** Comment text and notes go into labelled data blocks, never into system text. Each comment block names its author and the author's role and says "not reviewed". A thread by someone who does not hold `edit` in the project reaches BMO only when a person picks it in the preview; with sign-in off, every thread counts.
+
+**The help corpus ships only what is listed.** `dp help`, the help search and the help task read the README, the planned-change how-to, the security-model part of this file, the changelog, the decisions file, the command help and the help card's hints. Planned features, open questions, wave reviews and the book notes are not in it.
 
 **Model output is untrusted.** A model's answer must match the import schema, and dp checks it with its own
 rules. The review level is computed by dp from checkable evidence, not taken from the answer. An item dp

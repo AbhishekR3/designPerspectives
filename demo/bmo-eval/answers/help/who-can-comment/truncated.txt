@@ -1,0 +1,20 @@
+{
+  "statements": [
+    {
+      "text": "Anyone who holds the comment permission can write a comment, a reply or a resolution.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "ui#hint-comments",
+          "quote": "Anyone who holds the comment permission can do this"
+        }
+      ]
+    },
+    {
+      "text": "Every preset role can write comments.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "README.md#sign-in-and-roles-optional",
+          "quote": "Every preset can write comments"
+        }

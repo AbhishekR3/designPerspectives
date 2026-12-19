@@ -194,6 +194,8 @@ export function chipLabel(c: BmoCheckedCite): string {
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
   if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
   if (t?.to === "decision") return `[decision ${t.id}]`;
+  if (t?.to === "sticky") return `[sticky: ${t.id}]`;
+  if (t?.to === "comment") return `[comment: ${t.id}]`;
   return `[${c.kind}: ${c.ref.replace(/\s+/g, " ").trim()}]`;
 }
 

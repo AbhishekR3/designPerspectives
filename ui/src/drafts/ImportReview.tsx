@@ -52,6 +52,16 @@ function nextStep(item: ReviewItem): string | null {
   return "The checks above did not verify it. Accept it if you know it is right; otherwise reject it, or tell BMO what is wrong.";
 }
 
+/** A relationship whose label the import replaced (suggest-labels): the old label beside the new one. Rejecting the item keeps the old one. */
+function WasLabel({ item }: { item: ReviewItem }) {
+  if (item.oldDescription === undefined) return null;
+  return (
+    <div className="muted small review-was" data-testid="review-was">
+      Was: {item.oldDescription ? <q>{item.oldDescription}</q> : "no label"}
+    </div>
+  );
+}
+
 function CheckLine({ c }: { c: ReviewCheck }) {
   return (
     <li className={c.ok ? "ok" : "bad"} data-testid={`review-check-${c.rule}`}>
@@ -230,6 +240,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
           <div className="muted small">
             {KIND_LABEL[item.kind]} · <span className={`review-level ${item.level}`}>{LEVEL_LABEL[item.level]}</span>
           </div>
+          <WasLabel item={item} />
           <ul className="review-checks" data-testid="review-checks">
             {item.checks.map((ck, i) => (
               <CheckLine key={i} c={ck} />
@@ -302,6 +313,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
                 {KIND_LABEL[it.kind]} · {LEVEL_LABEL[it.level].toLowerCase()} · {it.decision}
                 {it.by ? ` by ${it.by}` : ""}
               </span>
+              <WasLabel item={it} />
               {canEdit && (
                 <span className="row">
                   {it.decision !== "accepted" && (

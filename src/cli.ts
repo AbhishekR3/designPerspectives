@@ -31,7 +31,7 @@ import {
   type NewPassword,
   type RoleScope,
 } from "./core/users.js";
-import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesOnDisk, usedRoles } from "./core/roles.js";
+import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
@@ -67,19 +67,27 @@ import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo,
 import {
   BACKENDS,
   canRun,
+  defaultSettings,
   estimateCost,
   LEGACY_KEYS,
+  LLM_OFF,
   migrateAllowedRoles,
   PROVIDERS,
   publicStatus,
   readSettings,
   readSettingsText,
+  requireLlmOn,
   writeSettings,
   checkSettingsText,
   writeSettingsText,
   type BmoSettings,
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
+import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
+import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
+import { loadCorpus } from "./assistant/help.js";
+import { authorLookupFromFiles } from "./assistant/packComments.js";
+import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -158,8 +166,12 @@ export function shellWord(s: string): string {
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
+/** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
+export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1 } as const;
+/** Exit codes of `dp find` and `dp help`: something found, or nothing found. */
+export const FIND_EXIT = { found: 0, none: 1 } as const;
 /** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
- *  (no or a wrong hash, BMO off or unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error, a run that stopped early). */
+ *  (no or a wrong hash, LLM use off or BMO unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error, a run that stopped early). */
 export const BMO_EVAL_EXIT = { done: 0, refused: 1 } as const;
 
 export function program(): Command {
@@ -602,7 +614,10 @@ export function program(): Command {
       "--plan",
       "Also print the readiness analysis as a table: per level the candidates, decided, left and state; the totals; the recommendation and which rules fired; what the scan cannot see.",
     )
-    .option("--prompt", "Also write the handoff files for one level (architecture/import/handoff/) and print where they are and the line to give your coding agent.")
+    .option(
+      "--prompt",
+      "Also write the handoff files for one level (architecture/import/handoff/) and print where they are and the line to give your coding agent. Refused (exit code 1, nothing scanned or written) while LLM use is off in the BMO settings (dp bmo set --enabled turns it on).",
+    )
     .addOption(new Option("--level <level>", "With --prompt: the level (default: the first of c1 to c3 that is not final).").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "With --prompt --level c3: the ID of the container whose components are proposed.")
     .option("--json", "Print the scan summary, the analysis and the handoff as JSON instead of text.")
@@ -612,6 +627,16 @@ export function program(): Command {
         process.exit(1);
       }
       const project = openProject(dir, o.codeRoot);
+      // "Use an LLM" off (COD-10): --prompt is refused before the scan, so no prompt is built and no file is written.
+      if (o.prompt) {
+        try {
+          requireLlmOn(project.root);
+        } catch (e) {
+          if (!(e instanceof ModelError)) throw e;
+          console.error(e.message === LLM_OFF ? `${LLM_OFF} dp scan --prompt writes a prompt for an LLM; dp bmo set --enabled turns LLM use on. dp scan without --prompt still works.` : e.message);
+          process.exit(1);
+        }
+      }
       const drafts = new Drafts(project);
       const code = new DiskCode(project.codeRoot);
       try {
@@ -745,6 +770,7 @@ export function program(): Command {
     });
 
   bmoCommands(p);
+  contextCommands(p);
   usersCommands(p);
   rolesCommands(p);
   exportCommands(p);
@@ -871,7 +897,7 @@ function bmoCommands(p: Command): void {
         console.log(JSON.stringify({ ...st, canRun: can }, null, 2));
         return;
       }
-      console.log(`BMO is ${st.enabled ? "on" : "off"}.`);
+      console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
       console.log(`  backend:     ${st.backend}${st.backend === "handoff" ? " (dp calls no model: your own coding agent runs the prompt)" : ""}`);
       console.log(`  provider:    ${st.provider ?? "(none)"}`);
       console.log(`  model:       ${st.model ?? "(none)"}`);
@@ -885,8 +911,8 @@ function bmoCommands(p: Command): void {
     .command("set")
     .description("Change the BMO settings (written to <path>/.dp/bmo.json, mode 0600, outside git). Only the options given change.")
     .argument("[path]", "Project (or hub) folder holding .dp/bmo.json.", ".")
-    .option("--enabled", "Turn BMO on.")
-    .option("--disabled", "Turn BMO off.")
+    .option("--enabled", "Use an LLM: turn LLM use on (the default).")
+    .option("--disabled", "Turn LLM use off: no prompt is built or sent and no handoff file is written (dp scan --prompt and dp bmo eval --preview/--yes-send are refused); BMO's commands still work.")
     .addOption(new Option("--backend <backend>", "handoff: dp calls no model. direct: dp sends the prompt to the provider below.").choices([...BACKENDS]))
     .addOption(new Option("--provider <provider>", "Which service a direct run goes to.").choices([...PROVIDERS]))
     .option("--model <name>", "The model to ask (Ollama needs one; the cloud providers have a default).")
@@ -1084,8 +1110,8 @@ function bmoCommands(p: Command): void {
     .command("eval")
     .description(
       "Evaluate BMO on fixed cases (demo/bmo-eval/) over a temporary copy of the demo model: scored on cites, expected facts and unknowns, forbidden refs and complete replies, never on wording. " +
-        "--canned scores the shipped answers (no settings, no network). With the configured backend: --preview writes every prompt and one combined hash to <path>/.dp/bmo/eval/preview/; " +
-        "--yes-send HASH sends exactly those (a handoff backend reads each case's result.json there instead). Without a mode nothing is written or sent and the exit code is 1. " +
+        "--canned scores the shipped answers (no settings, no network; works with LLM use off). With the configured backend: --preview writes every prompt and one combined hash to <path>/.dp/bmo/eval/preview/; " +
+        "--yes-send HASH sends exactly those (a handoff backend reads each case's result.json there instead); both are refused while LLM use is off in the BMO settings. Without a mode nothing is written or sent and the exit code is 1. " +
         "A send stops when BMO cannot run, or when the backend fails twice in a row (no answer in time, not reachable); one failure, or an answer that cannot be read, does not stop it. " +
         "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused (also when a case ended in a backend error or was not run).",
     )
@@ -1153,7 +1179,7 @@ function bmoCommands(p: Command): void {
         if (e instanceof ModelError) die(e.message);
         throw e;
       }
-      if (!settings.enabled) die("BMO is turned off in the settings (dp bmo set --enabled turns it on).");
+      if (!settings.enabled) die(`${LLM_OFF} --preview and --yes-send build prompts for an LLM (dp bmo set --enabled turns LLM use on; --canned still works).`);
       const handoff = settings.backend === "handoff";
       const creds = credentialStore(root);
       if (!handoff) {
@@ -1549,6 +1575,114 @@ function rolesCommands(p: Command): void {
         }
       }
       if (failed) process.exit(ROLES_EXIT.refused);
+    });
+}
+
+/**
+ * `dp context`, `dp find` and `dp help` (Wave 2b, COD-10): read-only, computed, no LLM and no BMO settings needed. `dp help` replaces
+ * commander's built-in `help [command]` (`dp --help` and `dp <command> --help` are unchanged; `dp help` alone prints the program help).
+ */
+function contextCommands(p: Command): void {
+  const readCtx = (project: Project): CommandContext => ({
+    workspace: project.workspace,
+    decisions: project.decisions,
+    comments: new CommentStore(commentsPath(project.root), { readOnly: true }).list(),
+    roles: rolesFor(project.root),
+    corpus: loadCorpus(),
+  });
+  const budgetOf = (root: string): number => {
+    try {
+      return readSettings(root).passBudgetTokens;
+    } catch {
+      return defaultSettings().passBudgetTokens;
+    }
+  };
+  const envOf = (project: Project): BmoEnv => {
+    const disk = new DiskCode(project.codeRoot);
+    return { project, drafts: new Drafts(project, gitUserName(project.dir)), disk, view: { src: project, ref: "main", code: disk }, authors: authorLookupFromFiles(project.root) };
+  };
+  const print = (r: { lines: { text: string }[] }) => process.stdout.write(r.lines.map((l) => l.text).join("\n") + "\n");
+
+  p.command("context")
+    .description(
+      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction, file gate and hiding rule as a BMO run.",
+    )
+    .argument("<target>", "An element or relationship ID or exact name, or a diagram key.")
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .addOption(
+      new Option(
+        "--for <kind>",
+        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts.",
+      )
+        .choices(CONTEXT_FOR)
+        .default("explain"),
+    )
+    .option("--code", "Include the code excerpts of the object's code paths (implied by --for code).")
+    .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
+    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; codeRoot?: string }) => {
+      const project = openProject(dir, o.codeRoot);
+      const r = resolveTarget(project.workspace, target);
+      if ("none" in r) {
+        console.error(`No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
+        process.exit(CONTEXT_EXIT.unknownTarget);
+      }
+      if ("ambiguous" in r) {
+        console.error(`"${target}" matches more than one object. Say which, by its ID:\n${r.ambiguous.map((t) => `  ${t.id}  ${t.name} (${t.kind})`).join("\n")}`);
+        process.exit(CONTEXT_EXIT.unknownTarget);
+      }
+      try {
+        const out = contextOf(envOf(project), r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
+        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : out.markdown);
+      } catch (e) {
+        if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {
+          console.error(e.message);
+          process.exit(CONTEXT_EXIT.unknownTarget);
+        }
+        throw e;
+      }
+    });
+
+  p.command("find")
+    .description(
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
+    )
+    .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
+    .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
+    .option("--json", "Print JSON ({query, hits}) instead of lines.")
+    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string }) => {
+      const project = openProject(o.path, o.codeRoot);
+      const query = words.join(" ");
+      const result = runCommand({ cmd: "find", args: query }, readCtx(project));
+      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
+      else print(result);
+      if (!result.found) process.exit(FIND_EXIT.none);
+    });
+
+  p.command("help")
+    .description(
+      "Search dp's own docs (README, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
+    )
+    .argument("[words...]", "What to look up.")
+    .option("--json", "Print JSON ({query, hits}) instead of lines.")
+    .action((words: string[], o: { json?: boolean }) => {
+      if (!words.length) {
+        p.help();
+        return;
+      }
+      // `dp help <command> [<subcommand>]` names a command exactly: its help, as `dp <command> --help` prints it.
+      let cmd: Command | undefined = p;
+      for (const w of words) cmd = cmd?.commands.find((c) => c.name() === w);
+      if (cmd && cmd !== p) {
+        cmd.outputHelp();
+        return;
+      }
+      const query = words.join(" ");
+      const result = runHelp({ corpus: loadCorpus() }, query);
+      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
+      else print(result);
+      if (!result.found) process.exit(FIND_EXIT.none);
     });
 }
 

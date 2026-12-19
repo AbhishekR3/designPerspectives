@@ -34,14 +34,31 @@ import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/d
 import { readState } from "../import/analysis.js";
 import { readIntake, type Intake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
+import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
+import { rolesFor } from "../core/roles.js";
 import { readEvidence } from "../import/scan.js";
-import { BMO_ASK_LIMITS, type BmoAskInfo, type BmoPreview, type BmoRunResult, type Decision, type Diagram, type FieldError, type ImportFile, type Lens } from "../shared/types.js";
+import {
+  BMO_ASK_LIMITS,
+  type BmoAskInfo,
+  type BmoPickableThread,
+  type BmoPreview,
+  type BmoRunResult,
+  type CommentThread,
+  type Decision,
+  type Diagram,
+  type FieldError,
+  type ImportFile,
+  type Lens,
+} from "../shared/types.js";
 import { asBmoError, BmoError, type Backend } from "./backend.js";
+import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { buildInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, objectExcerpts } from "./codeExcerpts.js";
-import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, type ContextPack, type LeftOut } from "./contextPack.js";
-import { diagramText, objectText, oneLine, overviewText, parentChain } from "./modelText.js";
+import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type VisibilityRule } from "./contextPack.js";
+import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
+import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
+import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
 import { selectFiles, type FileSelector } from "./redact.js";
 import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
@@ -58,6 +75,7 @@ import {
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
+  type HelpInput,
   type Task,
   type TaskContext,
   type TaskId,
@@ -90,9 +108,16 @@ export interface Selectors {
   conversation?: string;
   /** explain, ask, challenge: Markdown files under the code root a person picked (at most MAX_DOCS); read through the file gate. */
   docs?: string[];
+  /**
+   * explain, ask, challenge: comment threads a person picked in the preview (at most MAX_PICKED_THREADS IDs), besides the
+   * threads BMO reads anyway (their author holds `edit`, REC-03). Each must be a thread about the scope; they become block
+   * text, so the preview's hash covers them.
+   */
+  threads?: string[];
 }
 
-const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs"] as const;
+const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads"] as const;
+const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** The most docs a person may pick for one run. */
 export const MAX_DOCS = 5;
 const CONVERSATION_ID = /^[a-z0-9-]{1,40}$/;
@@ -144,6 +169,16 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     }
     out.docs = docs;
   }
+  if (b.threads !== undefined) {
+    if (task !== "explain" && task !== "ask" && task !== "challenge") throw new ModelError('"threads" is only for the tasks "explain", "ask" and "challenge".');
+    if (!Array.isArray(b.threads) || b.threads.length > MAX_PICKED_THREADS) throw new ModelError(`"threads" must be a list of at most ${MAX_PICKED_THREADS} comment thread IDs.`);
+    const threads: string[] = [];
+    for (const t of b.threads) {
+      if (typeof t !== "string" || !THREAD_ID.test(t)) throw new ModelError('Every entry of "threads" must be a comment thread ID (letters, digits, dashes and underscores, up to 80).');
+      if (!threads.includes(t)) threads.push(t);
+    }
+    out.threads = threads;
+  }
   return out;
 }
 
@@ -191,6 +226,7 @@ export const EFFECT: Record<TaskId, Effect> = {
   "draft-summary": "none",
   "decision-from-draft": "edit-draft",
   ask: "none",
+  help: "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -205,6 +241,13 @@ export interface BmoEnv {
   drafts: Drafts;
   disk: CodeSource;
   view: BmoView;
+  /** The project's comment threads (default: read from `architecture/comments/`). One store for every version shown. */
+  comments?: readonly CommentThread[];
+  /**
+   * Who holds what, for the comments BMO reads (REC-03): the server passes its sign-in (`authorLookupOf`); default: the
+   * project's own users file and accepted roles (`authorLookupFromFiles`), which is right for a single project and the CLI.
+   */
+  authors?: AuthorLookup;
 }
 
 export interface Planned {
@@ -225,6 +268,8 @@ export interface Planned {
   scope: BmoPreview["scope"];
   /** ask: the conversation's ID, for the run log only. */
   conversation?: string;
+  /** explain, ask, challenge: the threads about the scope the pack did not take, which a person may pick (REC-03). */
+  pickableThreads?: BmoPickableThread[];
 }
 
 /** How a plan is built: the settings' budget (it caps the code and sets the size over which a run is refused) and the variant. */
@@ -232,7 +277,12 @@ export interface PlanOptions {
   passBudgetTokens?: number;
   /** "direct" (default): the backend gets only the prompt. "handoff": the prompt is written for a person's own agent. */
   variant?: Variant;
+  /** help: the help sections to search (default: `loadCorpus()`, dp's own docs). Tests give their own. */
+  helpCorpus?: HelpSection[];
 }
+
+/** The help task reads no model and no code: only the question ("text") is taken. */
+const HELP_SECTIONS = 6;
 
 const draftOf = (env: BmoEnv): string => {
   if (!env.view.ref.startsWith("draft:")) throw new ModelError("This task works on a draft: select one first (header X-DP-Model: draft:<id>, or --draft).");
@@ -256,7 +306,7 @@ function diagramFor(env: BmoEnv, key: string): Diagram {
   return d;
 }
 
-/** One relationship as text (the explain task's subject): its ends, label, technology, kind, notes, code. Sensitive items are left out. */
+/** One relationship as text (the explain task's subject): its ends, label, technology, kind, code. Sensitive items are left out. */
 export function relationshipText(src: ModelSource, id: string, sections: readonly string[] = []): string {
   const idx = buildIndex(src.workspace);
   const r = idx.relationships.get(id);
@@ -276,8 +326,7 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
           `- ${JSON.stringify(st.name)}${st.technologies?.length ? ` [${st.technologies.join(", ")}]` : ""}${st.description ? `: ${st.description.replace(/\s+/g, " ").trim().slice(0, 400)}` : ""}`,
       ),
     );
-  // Written as objectText writes notes (one line, an ellipsis when cut), which is how the cite index finds them.
-  if (sections.includes("notes") && s.notes) out.push(`Notes: ${oneLine(s.notes, 2000)}`);
+  // Its note is not here: notes go in the notes block, whole and whatever the lens (packNotes.ts, REC-03).
   if (sections.includes("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
   if (sections.includes("code") && s.codeFrom) out.push(`Leaves the source in: ${s.codeFrom}`);
   if (sections.includes("code") && s.codeTo) out.push(`Arrives in the destination in: ${s.codeTo}`);
@@ -473,6 +522,71 @@ const flowLeftOut = (d: Diagram): LeftOut[] =>
 
 const withExtra = (x: PackExtras, more: LeftOut[]): PackExtras => ({ ...x, leftOut: [...(x.leftOut ?? []), ...more] });
 
+/** What notes, sticky notes and comment threads a pack holds (REC-03): about some objects, or about one diagram. */
+interface PeopleScope {
+  /** Objects whose notes go in, best first. */
+  noteIds: string[];
+  /** Objects whose sticky notes (on any diagram) go in. */
+  stickyOn: string[];
+  /** Objects whose threads go in, with the notes placed on a diagram next to them. */
+  threadIds: string[];
+  /** A diagram whose sticky notes and threads go in. */
+  diagram?: string;
+  /** ask: the project's roles too. */
+  roles?: boolean;
+}
+
+/** The project's threads as one read of `architecture/comments/` (none when it cannot be read: the comments routes say why). */
+function threadsOf(env: BmoEnv): readonly CommentThread[] {
+  if (env.comments) return env.comments;
+  try {
+    return new CommentStore(commentsPath(env.project.root), { readOnly: true }).list();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The notes, sticky notes, comment threads (and for ask the roles) of a scope, as pack items, and the threads a person
+ * may still pick. `picked`: the `threads` selector, each a thread about the scope (a ModelError says which is not).
+ */
+function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[] = [], hidden: VisibilityRule = NO_HIDDEN): { extras: PackExtras; pickable: BmoPickableThread[] } {
+  const ws = env.view.src.workspace;
+  const idx = buildIndex(ws);
+  const extras: PackExtras = {};
+  const notes = noteItems(ws, scope.noteIds);
+  if (notes.length) extras.notes = notes;
+  const seen = new Set<string>();
+  const stickies = [...(scope.diagram ? diagramStickyItems(ws, scope.diagram) : []), ...objectStickyItems(ws, scope.stickyOn)].filter((it) => !seen.has(it.key) && seen.add(it.key));
+  if (stickies.length) extras.stickies = stickies;
+  const ids = new Set(scope.threadIds);
+  const exists = targetsIn(ws);
+  const nameOf = targetNamesIn(ws);
+  const words = (id: string) => (hidden.ids.has(id) ? "a hidden element" : objectWords(idx, id));
+  const authors = env.authors ?? authorLookupFromFiles(env.project.root);
+  const c = commentItems(
+    threadsOf(env),
+    {
+      about: (t) => exists(t.target) && (t.target.type === "diagram" ? t.target.id === scope.diagram || (!!t.position && !!t.anchor && ids.has(t.anchor.id)) : ids.has(t.target.id)),
+      targetText: (t) => (t.target.type === "diagram" ? `the diagram ${JSON.stringify(nameOf(t.target))} (key ${t.target.id})` : words(t.target.id)),
+      placedText: (t) => (t.position ? `Placed on that diagram${t.anchor && (idx.elements.has(t.anchor.id) || idx.relationships.has(t.anchor.id)) ? `, next to ${words(t.anchor.id)}` : ""}.` : null),
+    },
+    authors,
+    picked,
+  );
+  if (c.items.length) extras.comments = c.items;
+  if (scope.roles) extras.roles = [rolesItem(rolesFor(env.project.root), authors.signIn)];
+  return { extras, pickable: c.pickable };
+}
+
+/** The notes and lines of a diagram as the people scope reads them: its boxes (not ghosts) and the relationships of its own lines. */
+const diagramPeople = (d: Diagram): PeopleScope => ({
+  noteIds: [...new Set([...d.nodes.filter((n) => !n.ghost).map((n) => n.id), ...d.edges.filter((e) => !e.derived && !e.ghost).flatMap((e) => e.relationshipIds)])],
+  stickyOn: [],
+  threadIds: [],
+  diagram: d.key,
+});
+
 /** The pack a plan builds, or undefined when the prompt cannot be built (the preview says why). */
 function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): ContextPack | undefined {
   try {
@@ -526,6 +640,7 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
       const base = { sections, lensName: lens.name, docs: true, ...(sel.docs ? { selectedDocs: sel.docs } : {}) };
       let inputs: ExplainInput;
       let diagram: Planned["scope"]["diagram"] = null;
+      let pickable: BmoPickableThread[];
       if (sel.diagram) {
         const d = diagramFor(env, sel.diagram);
         diagram = { key: d.key, title: d.title };
@@ -538,18 +653,28 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
           code: false,
           facts: false,
         });
+        const people = peopleExtras(env, diagramPeople(d), sel.threads);
+        pickable = people.pickable;
         inputs = {
           of: "diagram",
           subject: diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace),
           lens: { name: lens.name, sections },
-          extras: withExtra(x, flowLeftOut(d)),
+          extras: withExtra({ ...x, ...people.extras }, flowLeftOut(d)),
         };
       } else if (sel.element) {
         const idx = buildIndex(src.workspace);
         if (!idx.elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
         const s = elementSummary(idx, sel.element);
         const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true });
-        inputs = { of: "object", subject: objectText(src.workspace, src.sidecar, sel.element, sections), lens: { name: lens.name, sections }, ids: [sel.element], extras: x };
+        const people = peopleExtras(env, { noteIds: [sel.element], stickyOn: [sel.element], threadIds: [sel.element] }, sel.threads);
+        pickable = people.pickable;
+        inputs = {
+          of: "object",
+          subject: objectText(src.workspace, src.sidecar, sel.element, sections),
+          lens: { name: lens.name, sections },
+          ids: [sel.element],
+          extras: { ...x, ...people.extras },
+        };
       } else {
         const id = sel.relationship!;
         const subject = relationshipText(src, id, sections);
@@ -564,9 +689,18 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
           code: true,
           facts: false,
         });
-        inputs = { of: "relationship", subject, ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)), lens: { name: lens.name, sections }, ids: [id], extras: x };
+        const people = peopleExtras(env, { noteIds: [id, ...ends], stickyOn: [id], threadIds: [id] }, sel.threads);
+        pickable = people.pickable;
+        inputs = {
+          of: "relationship",
+          subject,
+          ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)),
+          lens: { name: lens.name, sections },
+          ids: [id],
+          extras: { ...x, ...people.extras },
+        };
       }
-      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope } });
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
@@ -583,8 +717,9 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
         docs: true,
         ...(sel.docs ? { selectedDocs: sel.docs } : {}),
       });
-      const inputs: ChallengeInput = { subject: diagramText(d, { sections: SECTIONS }, src.workspace), lints: challengeLints(env, d), extras: withExtra(x, flowLeftOut(d)) };
-      return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null } });
+      const people = peopleExtras(env, diagramPeople(d), sel.threads);
+      const inputs: ChallengeInput = { subject: diagramText(d, { sections: SECTIONS }, src.workspace), lints: challengeLints(env, d), extras: withExtra({ ...x, ...people.extras }, flowLeftOut(d)) };
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null }, pickableThreads: people.pickable });
     }
     case "decision-from-draft":
     case "draft-summary": {
@@ -597,6 +732,17 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
         inputs.extras = { ...(x.decisions ? { decisions: x.decisions } : {}), leftOut: [] };
       }
       return done({ task, inputs, context: viewContext(), effect, draftId: id, scope: noScope });
+    }
+    case "help": {
+      const question = (sel.text ?? "").trim();
+      if (!question) throw new ModelError('Type a question ("text").');
+      if (question.length > BMO_ASK_LIMITS.questionChars) throw new ModelError(`The question has ${question.length} characters; at most ${BMO_ASK_LIMITS.questionChars}. Shorten it or ask in parts.`);
+      for (const k of ["level", "container", "diagram", "element", "relationship", "lens", "refs", "history", "docs", "threads"] as const) {
+        if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "help": send only the question ("text").`);
+      }
+      const hits = searchHelp(opts.helpCorpus ?? loadCorpus(), question, HELP_SECTIONS);
+      const inputs: HelpInput = { question, sections: hits.map((h) => ({ id: h.section.id, heading: h.section.heading, text: h.section.text })) };
+      return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "ask":
       return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant });
@@ -748,6 +894,13 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     ...(sel.docs ? { selectedDocs: sel.docs } : {}),
   });
   if (!refs.length && d) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(d)];
+  // Notes, sticky notes and threads of the objects referred to; with none, of the diagram; and the roles (who can do what here).
+  const people = peopleExtras(
+    env,
+    refs.length ? { noteIds: refs, stickyOn: refs, threadIds: refs, roles: true } : d ? { ...diagramPeople(d), roles: true } : { noteIds: [], stickyOn: [], threadIds: [], roles: true },
+    sel.threads,
+  );
+  Object.assign(extras, people.extras);
   const given = sel.history ?? [];
   const inputs: AskInput = {
     question,
@@ -771,6 +924,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     ...(pack ? { pack } : {}),
     scope: { diagram: d ? { key: d.key, title: d.title } : null, lens: { id: lens.id, name: lens.name } },
     ...(sel.conversation ? { conversation: sel.conversation } : {}),
+    pickableThreads: people.pickable,
   };
 }
 
@@ -817,6 +971,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     user: p.user,
     estCost: estimateCost(s, p.estTokens),
     ...(plan.ask ? { ask: plan.ask } : {}),
+    ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
   };
 }
 
@@ -887,6 +1042,8 @@ function makeImportDraft(
     author: deps.author,
     code: env.disk,
     ...(plan.task.id === "describe-to-model" ? { sourceText: (plan.inputs as { text: string }).text } : {}),
+    // Suggested labels replace the current ones (COD-02); the draft's review is the approval. Chosen here by the task, never by the file.
+    ...(plan.task.id === "suggest-labels" ? { replaceDescriptions: true } : {}),
   });
   return { draftId: r.draftId, report: r.report, warnings: r.warnings, checklistAdded: r.checklistAdded };
 }

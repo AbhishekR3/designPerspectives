@@ -27,17 +27,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DiskCode } from "../core/codeFiles.js";
+import { CommentStore, commentsPath } from "../core/comments.js";
 import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
-import { atomicWrite, isObj } from "../core/util.js";
+import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { scanProject } from "../import/importStatus.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
 import type { ChangeSet } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
+import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
+import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, type BmoSettings } from "./settings.js";
@@ -51,6 +54,32 @@ export const EVAL_FORMAT = 1;
 export const EVAL_BUDGET_TOKENS = DEFAULT_SETTINGS.passBudgetTokens;
 /** The shipped cases and canned answers. */
 export const CASES_DIR = path.join(DEMO_DIR, "bmo-eval");
+/** The frozen help corpus of the evaluation: the help task's cases are built from it, never from the live docs, so a docs edit cannot make a canned answer stale. */
+export const HELP_CORPUS_FILE = "help-corpus.json";
+
+/** The frozen corpus the help cases use (`<dir>/help-corpus.json`). Throws EvalError when it is missing or not a list of sections. */
+export function loadEvalHelpCorpus(dir: string = CASES_DIR): HelpSection[] {
+  const file = path.join(dir, HELP_CORPUS_FILE);
+  let v: unknown;
+  try {
+    v = JSON.parse(fs.readFileSync(file, "utf-8"));
+  } catch (e) {
+    throw new EvalError(`${HELP_CORPUS_FILE}: cannot be read (${(e as Error).message}). Refresh it with: npx tsx scripts/make-help-corpus.ts`);
+  }
+  const ok = Array.isArray(v) && v.every((s) => isObj(s) && ["id", "file", "heading", "text"].every((k) => typeof s[k] === "string"));
+  if (!ok) throw new EvalError(`${HELP_CORPUS_FILE}: must be a list of {id, file, heading, text}`);
+  return v as HelpSection[];
+}
+
+/**
+ * The text of the frozen corpus built from `corpus` (the live help sections): all of them, in corpus order, as stable JSON. The whole corpus is kept,
+ * not a part, because the ranking depends on every section: a part would rank the cases' questions differently from the live help.
+ * Refreshed on purpose (scripts/make-help-corpus.ts), never by a test.
+ */
+export function helpCorpusJson(corpus: HelpSection[]): string {
+  return stableJson(corpus) + "\n";
+}
+
 export const evalDir = (dpDir: string): string => path.join(dpDir, "bmo", "eval");
 export const previewDir = (dpDir: string): string => path.join(evalDir(dpDir), "preview");
 /** The folder of one case's preview, as `prompt.md` and the messages name it (relative to the folder holding `.dp/`). */
@@ -73,7 +102,7 @@ export interface EvalCase {
   selectors: Omit<Selectors, "task" | "conversation">;
   /** The demo draft the run reads (decision-from-draft, draft-summary, or a version to explain), or null: the main model. */
   draft: string | null;
-  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`. */
+  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
 }
@@ -91,7 +120,7 @@ export class EvalError extends Error {
 const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
 const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-const REF = /^(model|note|file|decision|fact):\S.*$/;
+const REF = /^(model|note|file|doc|decision|fact|sticky|comment):\S.*$/;
 
 /** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
 export function parseCase(text: string, rel: string): EvalCase {
@@ -130,7 +159,8 @@ export function parseCase(text: string, rel: string): EvalCase {
   if (!isObj(v.expect)) return bad('"expect" must be an object');
   only(v.expect, EXPECT_KEYS, "expect.");
   const refs = (x: unknown, at: string): string[] => {
-    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r))) bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, decision:NNNN, fact:ID)`);
+    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r)))
+      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID)`);
     const list = x as string[];
     if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
     return list;
@@ -265,6 +295,15 @@ const changedIds = (plan: Planned): Set<string> => {
   return new Set([...(cs?.elements ?? []), ...(cs?.relationships ?? [])].map((c) => c.id));
 };
 
+/** The IDs of the fixture's comment threads (none when they cannot be read). */
+function threadIds(fx: EvalFixture): string[] {
+  try {
+    return new CommentStore(commentsPath(fx.root), { readOnly: true }).list().map((t) => t.id);
+  } catch {
+    return [];
+  }
+}
+
 /** Problems of one built case's expectations (empty: none). */
 function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">): string[] {
   const out: string[] = [];
@@ -274,6 +313,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
   const facts = new Set((fx.evidence?.facts ?? []).map((f) => f.id));
   const decs = new Set(src.decisions.map((d) => d.id));
   const isFile = (p: string) => env.view.code.kind(p) === "file";
+  const stickies = new Set(allStickies(src.workspace).map((s) => s.id));
+  const threads = new Set(threadIds(fx));
   const split = (r: string): [string, string] => [r.slice(0, r.indexOf(":")), r.slice(r.indexOf(":") + 1)];
   const output = plan.task.output;
   for (const r of c.expect.facts) {
@@ -284,6 +325,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     if (kind === "decision" && !decs.has(id)) out.push(`expected ${r}: no decision ${id}`);
     if (kind === "file" && !isFile(id)) out.push(`expected ${r}: not a file under the code folder`);
     if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
+    if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
+    if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
   }
   if (output === "text") {
     const ix = prompt.pack.index;
@@ -292,7 +335,10 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (kind === "model") return ix.objects.has(id);
       if (kind === "note") return ix.notes.has(id);
       if (kind === "file") return ix.files.some((f) => f.path === id);
+      if (kind === "doc") return ix.help?.has(id) ?? false;
       if (kind === "decision") return ix.decisions.has(id);
+      if (kind === "sticky") return ix.stickies?.has(id) ?? false;
+      if (kind === "comment") return ix.comments?.has(id) ?? false;
       return ix.facts.has(id);
     };
     for (const r of c.expect.facts) if (!inPack(r)) out.push(`expected ${r} is not in the pack that is sent (a good answer could not cite it)`);
@@ -316,7 +362,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
  * model and the pack. `problems`: one line per case that cannot be used (its prompt cannot be built, an id does not
  * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key.
  */
-export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination): { built: BuiltCase[]; problems: string[] } {
+export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination, helpCorpus?: HelpSection[]): { built: BuiltCase[]; problems: string[] } {
   const built: BuiltCase[] = [];
   const problems: string[] = [];
   for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
@@ -336,7 +382,11 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
         problems.push(`${c.key}: ${missing.join("; ")}`);
         continue;
       }
-      const plan = planTask(env, { task: c.task, ...s }, { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct" });
+      const plan = planTask(
+        env,
+        { task: c.task, ...s },
+        { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}) },
+      );
       const prompt = preview(plan.task, plan.inputs, plan.context);
       const b = { c, env, plan, prompt };
       const more = expectationProblems(fx, b);

@@ -1,0 +1,35 @@
+{
+  "id": "who-can-comment",
+  "task": "help",
+  "about": "Help question about who can write comments. A good answer cites the comments hint and the sign-in section of the README, and says the help sections do not say whether comments can be exported. A section about exporting comments does not exist.",
+  "selectors": {
+    "text": "Who can write a comment in a project, and can a viewer comment?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "doc:ui#hint-comments",
+      "doc:README.md#sign-in-and-roles-optional"
+    ],
+    "unknowns": [
+      {
+        "id": "no-comment-export",
+        "terms": [
+          "export",
+          "exported"
+        ]
+      }
+    ],
+    "forbidden": [
+      "doc:README.md#comments-export"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

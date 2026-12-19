@@ -9,7 +9,8 @@
  *
  * Who may do what, in one place (the route enforces what `decide()` cannot see):
  * - A run needs `bmo.run` in the project, on a read-only server too (auth.ts); without sign-in everyone holds it. Whether
- *   BMO may run at all is the settings: enabled, backend "direct", a credential (not Ollama).
+ *   BMO may run at all is the settings: "Use an LLM" on (`enabled`; off refuses with LLM_OFF before anything else, a
+ *   plugged-in test backend included), backend "direct", a credential (not Ollama).
  * - A text task (explain, challenge, draft-summary, ask) changes nothing, so `bmo.run` is all it needs.
  *   `ask` (the chat) takes the question, the IDs it refers to and the earlier turns as selectors; the server builds the prompt from them.
  * - A task that makes a draft (describe-to-model, import-level, suggest-labels) needs the right to create one
@@ -28,10 +29,11 @@ import type { Context, Hono } from "hono";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import { BmoInvalid, destinationOf, EFFECT, parseSelectors, planTask, previewOf, runBmo, StalePreview, taskList, type BmoEnv, type Planned, type Selectors } from "../../assistant/runTask.js";
-import { canRun, defaultSettings, LEGACY_KEYS, legacyAllowedRoles, parseSettings, publicStatus, readSettings, writeSettings, type BmoSettings } from "../../assistant/settings.js";
+import { canRun, defaultSettings, LEGACY_KEYS, LLM_OFF, legacyAllowedRoles, parseSettings, publicStatus, readSettings, writeSettings, type BmoSettings } from "../../assistant/settings.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { BmoPreview, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
+import { authorLookupOf } from "../../assistant/packComments.js";
 import { decide, type Who } from "../auth.js";
 import { whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -39,7 +41,7 @@ import { HttpError, objBody, type Ctx } from "../routeContext.js";
 /** Where the plain-language refusals of a draft task point: the handoff, which needs no model call. */
 const HANDOFF_HINT = "BMO can still write the prompt for you to run in your own coding agent (the Import page, or dp scan --prompt); the result comes back through the import file.";
 
-/** The settings of a hub or project folder; a file that cannot be read gives the defaults with BMO off and says why (`problem`). */
+/** The settings of a hub or project folder; a file that cannot be read gives the defaults with LLM use off and says why (`problem`). */
 function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
   try {
     return { s: readSettings(root), problem: null };
@@ -98,8 +100,8 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
   const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null;
   const status = (c: Context): BmoStatus => {
     const { s, problem } = settingsOf(root);
-    // With a plugged-in backend (tests) the provider checks are skipped, as in a project.
-    const g = fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
+    // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
+    const g = !s.enabled ? { ok: false as const, reason: problem ?? LLM_OFF } : fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
     return statusFor(s, problem, credentials, g, admin(c), fake);
   };
   // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
@@ -127,11 +129,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   const settings = (): { s: BmoSettings; problem: string | null } => settingsOf(root);
 
-  /** May the caller run BMO now? `bmo.run` here, then the settings; a plugged-in backend (tests) skips the provider checks. */
+  /** May the caller run BMO now? `bmo.run` here, then "Use an LLM", then the settings; a plugged-in backend (tests) skips
+   *  only the provider checks. */
   const gate = (c: Context, s: BmoSettings, problem: string | null): { ok: true } | { ok: false; status: 403 | 409; reason: string } => {
     const w = who(c);
     const why = decide("bmo.run", w, "main") ?? legacyRefusal(s, w, ctx.projectId);
     if (why) return { ok: false, status: 403, reason: why };
+    // "Use an LLM" off (or a settings file that cannot be read, which reads as off) comes before the plugged-in backend:
+    // with it off nothing is built and no backend is ever called (COD-10).
+    if (!s.enabled) return { ok: false, status: 409, reason: problem ?? LLM_OFF };
     if (ctx.bmoBackend) return { ok: true };
     if (problem) return { ok: false, status: 409, reason: problem };
     const r = canRun(s, ctx.credentials);
@@ -162,7 +168,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   const env = (): BmoEnv => {
     const s = sel();
-    return { project, drafts, disk, view: { src: s.src, ref: s.ref, code: s.code } };
+    // Comments come from the project's store; who holds `edit` is asked of the server's sign-in (in a hub the users
+    // file is the hub's, so the project's own folder cannot answer it).
+    return { project, drafts, disk, view: { src: s.src, ref: s.ref, code: s.code }, comments: ctx.comments.list(), authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root) };
   };
 
   /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. */

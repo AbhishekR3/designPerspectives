@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import type { BmoCitedAnswer, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
+import type { BmoCitedAnswer, BmoCommandResult, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
 
 /** What a BMO task is asked to work on: only these selectors are sent; the server builds the prompt and picks the model. */
 export interface BmoRequest {
@@ -19,6 +19,8 @@ export interface BmoRequest {
   refs?: string[];
   /** ask: earlier turns of the chat, oldest first. */
   history?: BmoTurn[];
+  /** explain, ask, challenge: comment threads the person picked in the preview (covered by the preview hash). */
+  threads?: string[];
 }
 
 /** One line of the chat: the person's message, BMO's answer, or a note that is not part of the conversation (never sent back). */
@@ -34,6 +36,9 @@ export interface BmoChatMessage {
   refs?: { id: string; name: string }[];
   /** BMO's answer: the model and the tokens used. */
   meta?: string;
+  /** A fixed command's result (computed, no LLM); such messages never go back to BMO as history. */
+  command?: BmoCommandResult;
+  computed?: boolean;
 }
 
 /**
@@ -73,7 +78,7 @@ export function useBmoStatus(): { status: BmoStatus | null; error: string | null
 
 export type BmoPhase =
   | { name: "loading" }
-  /** The server will not do this for this person here (turned off, role, a task that makes a draft): the reason. */
+  /** The server will not do this for this person here (LLM use off, role, a task that makes a draft): the reason. */
   | { name: "refused"; detail: string }
   | { name: "preview"; preview: BmoPreview; cancelled: boolean }
   | { name: "running"; preview: BmoPreview }
@@ -124,7 +129,7 @@ export function useBmoRun(request: BmoRequest, active: boolean) {
             detail: errorMessage(e),
             errors: Array.isArray(data?.errors) ? (data!.errors as FieldError[]) : [],
             pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : null,
-            // Only an out-of-date preview: BMO turned off or a settings problem is a 409 too, and says its own reason.
+            // Only an out-of-date preview: LLM use off or a settings problem is a 409 too, and says its own reason.
             stale: e instanceof ApiError && e.status === 409 && data?.stale === true,
           });
         }

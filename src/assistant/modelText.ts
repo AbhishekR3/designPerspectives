@@ -6,7 +6,7 @@
  * IDs are always written next to names, so BMO can refer to existing objects by ID and a re-import keeps them.
  */
 
-import { buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, NOTES_KEY, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { ChangeSet, Diagram, ObjectChange } from "../shared/types.js";
@@ -96,7 +96,10 @@ function elementLine(idx: Index, id: string): string {
   return parts.join(" ") + (extra.length ? ` (${extra.join("; ")})` : "");
 }
 
-/** One element in detail: its fields, what it contains and its relationships, for "explain this object". */
+/**
+ * One element in detail: its fields, what it contains and its relationships, for "explain this object". Its note is not
+ * here: notes go in the pack's notes block, whole and whatever the lens (`packNotes.ts`, REC-03).
+ */
 export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sections: readonly string[] = []): string {
   const idx = buildIndex(ws);
   const s = elementSummary(idx, id);
@@ -111,7 +114,6 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   if (s.catalogId) out.push(`Linked copy of the shared catalog entry ${s.catalogId}`);
   const tags = Object.entries(s.tags);
   if (tags.length) out.push(`Tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
-  if (show.has("notes") && s.notes) out.push(`Notes: ${oneLine(s.notes, 2000)}`);
   if (show.has("tradeoffs") && s.tradeoffs.length) out.push("Trade-offs:", ...s.tradeoffs.map((t) => `- ${JSON.stringify(t)}`));
   if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...s.characteristics.map((c) => `- ${JSON.stringify(c)}`));
   if (show.has("usage") && s.usage.length)
@@ -143,7 +145,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   return out.join("\n") + "\n";
 }
 
-/** A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). */
+/** A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). Notes go in the notes block (`packNotes.ts`). */
 export function diagramText(d: Diagram, lens: { sections?: readonly string[]; showTechnology?: boolean; showDescriptions?: boolean } = {}, ws?: Workspace): string {
   const tech = lens.showTechnology !== false;
   const desc = lens.showDescriptions !== false;
@@ -160,7 +162,6 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (desc && n.description) parts.push(`: ${oneLine(n.description)}`);
     if (n.filePath) parts.push(`file ${n.filePath}`);
     out.push(parts.join(" "));
-    if (show.has("notes") && n.notes) out.push(`  notes: ${oneLine(n.notes)}`);
     if (show.has("characteristics") && n.characteristics?.length) out.push(`  characteristics: ${n.characteristics.map((c) => JSON.stringify(c)).join("; ")}`);
     if (show.has("tradeoffs") && n.tradeoffs?.length) out.push(`  trade-offs: ${n.tradeoffs.map((t) => JSON.stringify(t)).join("; ")}`);
     if (show.has("cost") && n.costTotal) out.push(`  cost: ${n.costTotal}`);
@@ -178,7 +179,6 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     const r = !e.derived && e.relationshipIds.length === 1 ? rels?.get(e.relationshipIds[0]!) : undefined;
     if (r) {
       const p = getProps(r);
-      if (show.has("notes") && p[NOTES_KEY]) out.push(`  notes: ${oneLine(p[NOTES_KEY])}`);
       const paths = getJson<string>(r, CODE_KEY);
       if (show.has("code") && (paths.length || p[CODE_FROM_KEY] || p[CODE_TO_KEY]))
         out.push(`  code: ${[...paths, ...(p[CODE_FROM_KEY] ? [`from ${p[CODE_FROM_KEY]}`] : []), ...(p[CODE_TO_KEY] ? [`to ${p[CODE_TO_KEY]}`] : [])].join(", ")}`);

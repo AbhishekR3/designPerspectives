@@ -177,6 +177,21 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [showAllLevels, setShowAllLevels] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [helpQuery, setHelpQuery] = useState("");
+  /** From a BMO doc chip: open the help card searching for the section's heading. */
+  const openHelpOn = (_id: string, heading: string) => {
+    setHelpQuery(heading);
+    setHelpOpen(true);
+  };
+  /** Opened or closed any other way, the help card starts with an empty search (a chip's heading is for that one opening). */
+  const toggleHelp = () => {
+    setHelpQuery("");
+    setHelpOpen((o) => !o);
+  };
+  const closeHelp = () => {
+    setHelpQuery("");
+    setHelpOpen(false);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
   const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
@@ -526,7 +541,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     pasteFrom,
     deleteRelationship,
     nodeActions,
-    toggleHelp: () => setHelpOpen((o) => !o),
+    toggleHelp,
     toggleChecklist: () => (checklistOpen ? setChecklistOpen(false) : openChecklist()),
     canvasRef,
     openMenu: openMenuAsk,
@@ -658,6 +673,24 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       else if (rel) reveal(rel.sourceId);
     }
     if (!rightOpen) toggleRight();
+  };
+
+  /** From a BMO cite (REC-03): show a comment thread. A thread about a diagram opens that diagram; one about an object reveals the object; then the thread is shown in the discussion. */
+  const openThread = (id: string) => {
+    const t = comments.threads.find((x) => x.id === id);
+    if (!t) return;
+    if (t.target.type === "diagram") {
+      if (t.target.id !== key) open(t.target.id);
+      openNote(id);
+      return;
+    }
+    revealRef(t.target.id);
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="thread-${id}"]`);
+      el?.scrollIntoView({ block: "nearest" });
+      el?.classList.add("flash");
+      window.setTimeout(() => el?.classList.remove("flash"), 1600);
+    }, 150);
   };
 
   const shownMenu = menu
@@ -1232,14 +1265,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     </label>
                     <span className="divider" />
                     <NotificationBell standing={standing} />
-                    <button
-                      className={`ghost icon${helpOpen ? " on" : ""}`}
-                      onClick={() => setHelpOpen(!helpOpen)}
-                      aria-label="Help"
-                      aria-expanded={helpOpen}
-                      title="Help and keyboard shortcuts (?)"
-                      data-testid="help"
-                    >
+                    <button className={`ghost icon${helpOpen ? " on" : ""}`} onClick={toggleHelp} aria-label="Help" aria-expanded={helpOpen} title="Help and keyboard shortcuts (?)" data-testid="help">
                       <Icon name="help" />
                     </button>
                   </div>
@@ -1264,7 +1290,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 {tools}
               </div>
             </div>
-            {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} />}
+            {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
             {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
             {chatOpen && !exportView && (
               <BmoChat
@@ -1276,6 +1302,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onReveal={revealRef}
                 onOpenFile={openFileAt}
                 onOpenDecision={(id) => void openDecision(id)}
+                onOpenComment={openThread}
+                onOpenSticky={openSticky}
+                onOpenDoc={openHelpOn}
+                onAskHelp={(question) => setBmoSheet({ title: "Ask about dp", request: { task: "help", text: question } })}
                 onClose={() => setChatOpen(false)}
               />
             )}
@@ -1606,6 +1636,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             onReveal={revealRef}
             onOpenFile={openFileAt}
             onOpenDecision={(id) => void openDecision(id)}
+            onOpenComment={openThread}
+            onOpenSticky={openSticky}
+            onOpenDoc={openHelpOn}
             onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
             textActions={(text, close) => (
               <>

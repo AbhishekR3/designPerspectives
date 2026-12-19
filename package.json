@@ -24,7 +24,7 @@
     "node": ">=20.11"
   },
   "scripts": {
-    "build": "tsc -p src",
+    "build": "tsc -p src && node dist/helpBuild.js",
     "prepare": "npm run build",
     "typecheck": "tsc -p config",
     "lint": "eslint -c config/eslint.config.js .",

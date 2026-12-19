@@ -142,6 +142,14 @@ export interface DescribeInput {
  */
 export interface PackExtras {
   decisions?: PackItem[];
+  /** Object notes (`packNotes.ts`), whatever the lens. */
+  notes?: PackItem[];
+  /** Sticky notes of the diagram, or stuck to the objects. */
+  stickies?: PackItem[];
+  /** Comment threads (`packComments.ts`): each its own data block, named by its label. */
+  comments?: PackItem[];
+  /** ask: the project's roles (one item). */
+  roles?: PackItem[];
   facts?: PackItem[];
   code?: PackItem[];
   docs?: PackItem[];
@@ -209,6 +217,22 @@ export interface AskInput {
   extras?: PackExtras;
 }
 
+/** One help section as the help task sends it (`help.ts`). */
+export interface HelpSectionInput {
+  id: string;
+  heading: string;
+  text: string;
+}
+
+/** The help task ("Ask about dp"): the question and the best-matching sections of dp's own help, best first. */
+export interface HelpInput {
+  question: string;
+  sections: HelpSectionInput[];
+}
+
+/** The most of one help section that is sent (a longer one is cut at a line end, and says so). */
+export const MAX_HELP_SECTION_CHARS = 8000;
+
 export interface TaskInputs {
   "import-level": ImportLevelInput;
   "describe-to-model": DescribeInput;
@@ -218,6 +242,7 @@ export interface TaskInputs {
   challenge: ChallengeInput;
   "suggest-labels": SuggestLabelsInput;
   ask: AskInput;
+  help: HelpInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -236,11 +261,16 @@ const packBudget = (system: string, ctx: TaskContext): number | null => (ctx.max
 function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: { extras?: PackExtras; handoffFiles?: Record<string, string> } = {}): BuiltPrompt {
   const x = opts.extras ?? {};
   const all = [...blocks];
-  const extra = (name: "decisions" | "facts" | "code" | "docs", head: string, joiner: string) => {
+  const extra = (name: "decisions" | "notes" | "stickies" | "comments" | "roles" | "facts" | "code" | "docs", head: string, joiner: string) => {
     const items = x[name];
-    if (items?.length) all.push({ name, items, head, joiner });
+    // A block the template does not have is not placed (draft-summary takes only decisions).
+    if (items?.length && template.blocks.includes(name)) all.push({ name, items, head, joiner, ...(name === "comments" ? { separate: true } : {}) });
   };
   extra("decisions", "Decision records (cite one by its number):", "\n");
+  extra("notes", 'Notes on objects, written by people who edit the model (cite one with kind "note" and the object\'s ID):', "\n");
+  extra("stickies", 'Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):', "\n");
+  extra("comments", "", "\n");
+  extra("roles", "The project's roles and permissions, as dp acts on them:", "\n");
   extra("facts", 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
   extra("code", "File excerpts; values that looked secret are shown as •••", "\n\n");
   extra("docs", "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");
@@ -714,6 +744,42 @@ const ask: Task<AskInput> = {
   validate: (raw, ctx, inputs, b) => textValidate(ask)(raw, ctx, inputs, b),
 };
 
+/** One help section as an item: its ID and heading first, so the model can cite it, then the text (cut at a line end past MAX_HELP_SECTION_CHARS). */
+function helpItem(s: HelpSectionInput, n: number): PackItem {
+  let body = s.text.replace(/\r\n/g, "\n").trim();
+  if (body.length > MAX_HELP_SECTION_CHARS)
+    body =
+      body.slice(0, body.lastIndexOf("\n", MAX_HELP_SECTION_CHARS) > 0 ? body.lastIndexOf("\n", MAX_HELP_SECTION_CHARS) : MAX_HELP_SECTION_CHARS).trimEnd() +
+      "\n(the rest of this section is not shown)";
+  const oneLine = (x: string) => x.replace(/\s+/g, " ").trim();
+  return {
+    key: `help:${s.id}`,
+    what: `the help section ${s.id}`,
+    text: `id: ${oneLine(s.id)}\nheading: ${oneLine(s.heading)}\n\n${body}\n`,
+    kind: "help",
+    id: oneLine(s.id),
+    heading: oneLine(s.heading),
+    label: `help section ${n + 1}`,
+  };
+}
+
+const help: Task<HelpInput> = {
+  id: "help",
+  title: "Ask about dp",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  maxOutputTokens: 2_000,
+  templateOf: () => TEMPLATES.help,
+  build(i, ctx) {
+    if (!i.question.trim()) throw new BmoError("refused", "The question is empty.");
+    const blocks: PackBlockInput[] = [];
+    if (i.sections.length) blocks.push({ name: "help", items: i.sections.map(helpItem), joiner: "\n", separate: true });
+    blocks.push(one("question", { ...plainItem("question", "the question", i.question.trim() + "\n"), typed: true }));
+    return built(TEMPLATES.help, TEMPLATES.help.system(ctx.variant ?? "direct"), ctx, blocks);
+  },
+  validate: (raw, ctx, inputs, b) => textValidate(help)(raw, ctx, inputs, b),
+};
+
 /** Every task, by ID. */
 export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "import-level": importLevel,
@@ -724,6 +790,7 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   challenge,
   "suggest-labels": suggestLabels,
   ask,
+  help,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 

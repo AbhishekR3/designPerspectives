@@ -85,7 +85,7 @@ describe("dp bmo status and set", () => {
     const dir = demoDir();
     const r = await dp("bmo", "status", dir);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("BMO is on.");
+    expect(r.stdout).toContain("LLM use: on.");
     expect(r.stdout).toContain("backend:     handoff");
     expect(r.stdout).toContain("A run is not possible: This needs an LLM: connect one.");
     const j = JSON.parse((await dp("bmo", "status", dir, "--json")).stdout);
@@ -105,7 +105,7 @@ describe("dp bmo status and set", () => {
     expect((await dp("bmo", "set", dir, "--model", "claude-sonnet-5-5")).status).toBe(0);
     expect(readSettingsFile(dir)).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", passBudgetTokens: 50000 });
     const st = await dp("bmo", "status", dir);
-    expect(st.stdout).toContain("BMO is on.");
+    expect(st.stdout).toContain("LLM use: on.");
     expect(st.stdout).toContain("sends to:    api.anthropic.com");
     expect(st.stdout).toContain("credential:  anthropic-key");
     expect(st.stdout).toContain("A run is possible.");
@@ -162,12 +162,12 @@ describe("dp bmo run", () => {
     expect(runFiles(dir)).toEqual([]);
   });
 
-  it("refuses while BMO is explicitly off", async () => {
+  it("refuses while LLM use is explicitly off", async () => {
     const dir = demoDir();
     expect((await dp("bmo", "set", dir, "--disabled")).status).toBe(0);
     const r = await dp("bmo", "run", "explain", dir, "--diagram", "landscape");
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/BMO cannot run: BMO is turned off/);
+    expect(r.stderr).toContain("BMO cannot run: LLM use is off in the BMO settings.");
   });
 
   it("without --yes-send shows what would be sent and sends nothing (exit 1)", async () => {

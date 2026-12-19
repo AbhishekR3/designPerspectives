@@ -184,7 +184,7 @@ describe("canRun gates", () => {
       expect(r.ok).toBe(false);
       return r.ok ? "" : r.reason;
     };
-    expect(no({ ...ready, enabled: false })).toMatch(/turned off/);
+    expect(no({ ...ready, enabled: false })).toBe("LLM use is off in the BMO settings.");
     expect(no({ ...ready, backend: "handoff" })).toMatch(/own coding agent/);
     expect(no({ enabled: true, backend: "direct" })).toMatch(/No provider/);
     expect(no({ ...ready, credential: "missing" })).toMatch(/no credential "missing"/);

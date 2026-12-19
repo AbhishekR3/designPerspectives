@@ -147,6 +147,8 @@ describe("the three roles act as the presets", () => {
 const EXPLAIN = { task: "explain", diagram: "landscape", lens: "architect" };
 const backend = () => fakeBackend({ explain: "**Summary**: one\n\n- two" });
 const bmoFile = (dir: string) => path.join(dir, ".dp", "bmo.json");
+/** The files below say `enabled: true` where a run is tried: a file without it reads as "Use an LLM" off, which is refused
+ *  before the role rule, a plugged-in backend included (COD-10). */
 const writeBmo = (dir: string, v: unknown) => {
   fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
   fs.writeFileSync(bmoFile(dir), JSON.stringify(v, null, 2) + "\n", { mode: 0o600 });
@@ -183,7 +185,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
   it("starting again changes nothing (idempotent), even after the roles were edited", async () => {
     const dir = demoDir();
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect"] });
     createApp(dir);
     const snap = () => [read(rolesPath(dir)), read(acceptedPath(dir)), read(bmoFile(dir))];
     const first = snap();
@@ -204,7 +206,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     const dir = tmpDir();
     copyDemoHub(dir);
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect", "engineer"], projects: { payments: { allowedRoles: ["architect", "engineer", "viewer"] } } });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer"], projects: { payments: { allowedRoles: ["architect", "engineer", "viewer"] } } });
     const c = new Client("", {}, createHubApp(dir, { bmoBackend: backend() }).app);
     const viewer = await c.as("viewer");
     const onboarding = await canRun(inProject(viewer, "onboarding"));
@@ -223,7 +225,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     const dir = tmpDir();
     copyDemoHub(dir);
     writeTestUsers(dir);
-    writeBmo(dir, { projects: { payments: { allowedRoles: ["architect"] } } });
+    writeBmo(dir, { enabled: true, projects: { payments: { allowedRoles: ["architect"] } } });
     const c = new Client("", {}, createHubApp(dir, { bmoBackend: backend() }).app);
     const eng = await c.as("engineer");
     const pay = await canRun(inProject(eng, "payments"));
@@ -236,7 +238,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
   it("a --read-only server does not migrate but still refuses the roles the old list leaves out (the legacy rule)", async () => {
     const dir = demoDir();
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect", "engineer"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer"] });
     const before = read(bmoFile(dir));
     const c = new Client("", {}, createApp(dir, { readOnly: true, bmoBackend: backend() }));
     const r = await canRun(await c.as("architect"));
@@ -246,11 +248,11 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     expect(fs.existsSync(rolesPath(dir))).toBe(false);
     expect(fs.existsSync(acceptedPath(dir))).toBe(false);
     // The same file on a read-only server whose list names the viewer: allowed.
-    writeBmo(dir, { allowedRoles: ["architect", "engineer", "viewer"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer", "viewer"] });
     const open = new Client("", {}, createApp(dir, { readOnly: true, bmoBackend: backend() }));
     expect((await canRun(await open.as("architect"))).status).toBe(200);
     // A writable start later does the move.
-    writeBmo(dir, { allowedRoles: ["architect", "engineer"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer"] });
     createApp(dir);
     expect(perms(dir, "viewer")).not.toContain("bmo.run");
   });
@@ -259,7 +261,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     const dir = tmpDir();
     copyDemoHub(dir);
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect"] });
     const before = read(bmoFile(dir));
     const c = new Client("", {}, createHubApp(dir, { readOnly: true, bmoBackend: backend() }).app);
     expect((await canRun(inProject(await c.as("architect"), "payments"))).status).toBe(403);
@@ -271,7 +273,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
   it("a list with all three roles changes no role", async () => {
     const dir = demoDir();
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect", "engineer", "viewer"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer", "viewer"] });
     const c = new Client("", {}, createApp(dir, { bmoBackend: backend() }));
     expect(fs.existsSync(rolesPath(dir))).toBe(false);
     expect(fs.existsSync(acceptedPath(dir))).toBe(false);
@@ -291,7 +293,7 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
 
   it("with sign-in off BMO runs, before and after the move", async () => {
     const dir = demoDir();
-    writeBmo(dir, { allowedRoles: ["architect"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect"] });
     const c = new Client("", {}, createApp(dir, { bmoBackend: backend() }));
     expect((await canRun(c)).status).toBe(200);
     expect(perms(dir, "viewer")).not.toContain("bmo.run"); // the roles are moved all the same
@@ -341,7 +343,7 @@ describe("a move that cannot finish stays unfinished", () => {
     const dir = tmpDir();
     copyDemoHub(dir);
     writeTestUsers(dir);
-    writeBmo(dir, { allowedRoles: ["architect", "engineer"] });
+    writeBmo(dir, { enabled: true, allowedRoles: ["architect", "engineer"] });
     const roots = hubRoots(dir);
     breakAccepted(roots.payments!);
     const log = quiet();

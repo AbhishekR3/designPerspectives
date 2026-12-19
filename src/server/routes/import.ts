@@ -14,6 +14,7 @@ import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { parseHandoffRequest, readHandoffDescription, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import { requireLlmOn } from "../../assistant/settings.js";
 import { pasteBackText } from "../../assistant/tasks.js";
 import { LEVELS, readEvidence, type Level } from "../../import/scan.js";
 import { checkImport, missingContainers } from "../../import/checks.js";
@@ -145,7 +146,12 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   // ---------------------------------------------------------------- the handoff (BMO's prompt for the person's own coding agent)
 
-  app.post("/api/import/handoff", async (c) => c.json(writeImportHandoff(project, drafts, disk, parseHandoffRequest(await objBody(c)))));
+  // "Use an LLM" off (COD-10): refused before any prompt is built or any file written. The settings are the hub's in a hub.
+  app.post("/api/import/handoff", async (c) => {
+    const req = parseHandoffRequest(await objBody(c));
+    requireLlmOn(ctx.credentials.root);
+    return c.json(writeImportHandoff(project, drafts, disk, req));
+  });
 
   app.post("/api/import/handoff/result", async (c) => {
     const b = await objBody(c);

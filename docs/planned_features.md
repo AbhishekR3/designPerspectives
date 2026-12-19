@@ -73,7 +73,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - `DEFAULT_SETTINGS.enabled` is `true` (`src/assistant/settings.ts`). The default backend is `handoff`, and a run without a connected LLM is refused with "This needs an LLM: connect one".
   - `canRun` refuses when no LLM is connected (the default: backend `handoff`, no provider or no stored credential). The in-app BMO sheet shows "This needs an LLM: connect one" with a "Connect one" link to the BMO settings.
   - `HANDOFF_TASKS` has three import tasks: `import-level`, `describe-to-model`, `suggest-labels` (`src/assistant/importTasks.ts`). The text tasks (explain, challenge, ask, draft summary, decision from draft) have no handoff route.
-  - COD-10 defines `enabled` as "Use an LLM" with a deterministic BMO that answers commands from the model (`find`, `help`, `show`, `notes`, `decisions about`). The planned `dp find`, `dp help` and `dp context` do not exist yet.
+  - COD-10 defines `enabled` as "Use an LLM" with a deterministic BMO that answers commands from the model (`find`, `help`, `show`, `notes`, `decisions about`). `dp find`, `dp help` and `dp context` are built (Wave 2).
   - Guarantees that exist: the server builds every prompt and picks every file; a run needs the hash of a preview; the CLI sends nothing without `--yes-send`; secrets are masked; cloud providers are pinned to their hosts; the settings file is outside git and readable only by the account that runs dp; the handoff backend calls no model.
 - Proposal: [interpretation]
   1. Add a route status (`direct`, `handoff` or `none`) so the UI can say "ready through your own agent" instead of "cannot run", and ask for an LLM on use (Wave 25).
@@ -276,8 +276,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: "Start a draft from this idea" on an idea thread creates a draft named after the thread, puts the thread's text in the draft's description and links the two, with no LLM. Later, "Ask BMO to draft this" proposes the change in that draft (preview first).
 - Feature Value to this tool: An idea becomes a reviewable change without retyping it.
-- Current Implementation: Not built. Ideas are threads (REC-01); drafts are made by hand and hold a title and a description (`Drafts.create` in `src/core/drafts.ts`). BMO reads comments only after Wave 2.
-- Proposal: [interpretation] Step 1, no LLM: create the draft and link both ways. Step 2, after Wave 2: "Ask BMO to draft this" uses the normal preview, hash and checked answer; the answer is a draft, never main.
+- Current Implementation: Not built. Ideas are threads (REC-01); drafts are made by hand and hold a title and a description (`Drafts.create` in `src/core/drafts.ts`). BMO reads comments (Wave 2, built).
+- Proposal: [interpretation] Step 1, no LLM: create the draft and link both ways. Step 2, now that Wave 2 is built: "Ask BMO to draft this" uses the normal preview, hash and checked answer; the answer is a draft, never main.
 - Technical Notes:
   - Size: S for step 1, M for step 2.
   - Files: `src/core/drafts.ts`, `src/core/comments.ts`, `src/assistant/`.

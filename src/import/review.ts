@@ -82,6 +82,8 @@ export interface ImportOrigin {
   kind: ReviewItemKind;
   /** The file entry (JSON pointer), e.g. `/relationships/2`. */
   pointer: string;
+  /** A relationship whose description the import replaced: the description before. */
+  oldDescription?: string;
 }
 
 export const itemKey = (kind: ReviewItemKind, id: string): string => `${kind}:${id}`;
@@ -424,6 +426,7 @@ export function readReview(modelDir: string, draftId: string): ReviewState | nul
     };
     if (typeof v.by === "string" && v.by) item.by = v.by;
     if (typeof v.feedback === "string" && v.feedback) item.feedback = v.feedback;
+    if (typeof v.oldDescription === "string") item.oldDescription = v.oldDescription;
     items[key] = item;
   }
   const state: ReviewState = {
@@ -456,6 +459,7 @@ export function reviewText(s: ReviewState): string {
       decision: i.decision,
       ...(i.by ? { by: i.by } : {}),
       ...(i.feedback ? { feedback: i.feedback } : {}),
+      ...(i.oldDescription !== undefined ? { oldDescription: i.oldDescription } : {}),
     };
   }
   return stableJson({ schemaVersion: 1, importFileSha1: s.importFileSha1, revision: s.revision, items, ...(s.draftFeedback ? { draftFeedback: s.draftFeedback } : {}) });
@@ -608,7 +612,16 @@ export function createReview(drafts: Drafts, draftId: string, file: ImportFile, 
   atomicWrite(importFilePath(dir, draftId), text);
   if (opts.sourceText) atomicWrite(sourceTextPath(dir, draftId), opts.sourceText);
   const items: Record<string, ReviewItem> = {};
-  for (const o of origins) items[o.key] ??= { kind: o.kind, name: "", pointer: o.pointer, level: "unverified", checks: [], decision: "pending" };
+  for (const o of origins)
+    items[o.key] ??= {
+      kind: o.kind,
+      name: "",
+      pointer: o.pointer,
+      level: "unverified",
+      checks: [],
+      decision: "pending",
+      ...(o.oldDescription !== undefined ? { oldDescription: o.oldDescription } : {}),
+    };
   const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
   recheck(
     {
@@ -660,6 +673,7 @@ export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptio
   const draft = drafts.get(draftId);
   const T = flatten(draft.workspace, draft.sidecar, draft.decisions);
   const idx = buildIndex(view.ws);
+  const baseIdx = buildIndex(base.workspace);
   const items: Record<string, ReviewItem> = {};
   const add = (kind: ReviewItemKind, id: string, pointer: string) => {
     items[itemKey(kind, id)] ??= { kind, name: "", pointer, level: "unverified", checks: [], decision: "pending" };
@@ -680,6 +694,9 @@ export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptio
             (x.via === r.sourceId && x.target === r.destinationId && (x.viaDescription ?? x.description) === r.description))),
     );
     add("relationship", id, i >= 0 ? `/relationships/${i}` : "");
+    // A relationship that was in the base with another description: the import replaced it (suggest-labels).
+    const was = baseIdx.relationships.get(id);
+    if (was && (was.description || "") !== (r.description || "")) items[itemKey("relationship", id)]!.oldDescription = was.description || "";
   }
   for (const f of listFlows(view.ws)) {
     if (!changed(`view:${f.key}`)) continue;

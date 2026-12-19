@@ -124,7 +124,7 @@ describe("on by default (no LLM connected), and the settings", () => {
     const st = await ok(c.get("/api/bmo"));
     expect(st).toMatchObject({ enabled: true, backend: "handoff", provider: null, fake: false, canAdmin: true, problem: null });
     expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` });
-    expect(st.tasks.map((t: any) => t.id).sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "import-level", "suggest-labels"]);
+    expect(st.tasks.map((t: any) => t.id).sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "help", "import-level", "suggest-labels"]);
     expect(st.tasks.find((t: any) => t.id === "explain")).toEqual({ id: "explain", title: "Explain", output: "text" });
     expect(st.settings).toMatchObject({ enabled: true });
     expect(st.settings).not.toHaveProperty("allowedRoles"); // who may run BMO is `bmo.run` in each role (Wave 26)
@@ -139,17 +139,17 @@ describe("on by default (no LLM connected), and the settings", () => {
     expect(fs.existsSync(dpDir(dir))).toBe(false);
   });
 
-  it("an explicit off still answers that BMO is turned off", async () => {
+  it("an explicit off answers that LLM use is off", async () => {
     const dir = demoDir();
     fs.mkdirSync(dpDir(dir), { recursive: true });
     fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), '{"enabled": false}');
     const c = client(dir);
     const st = await ok(c.get("/api/bmo"));
-    expect(st).toMatchObject({ enabled: false, canRun: { ok: false, reason: "BMO is turned off in the settings." } });
+    expect(st).toMatchObject({ enabled: false, canRun: { ok: false, reason: "LLM use is off in the BMO settings." } });
     for (const path of ["/api/bmo/preview", "/api/bmo/run"]) {
       const r = await c.post(path, forRoute(path, BODY.explain!));
       expect(r.status, path).toBe(409);
-      expect(r.json().detail).toMatch(/turned off/);
+      expect(r.json().detail).toBe("LLM use is off in the BMO settings.");
     }
   });
 

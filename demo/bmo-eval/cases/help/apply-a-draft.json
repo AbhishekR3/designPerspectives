@@ -1,0 +1,35 @@
+{
+  "id": "apply-a-draft",
+  "task": "help",
+  "about": "Help question about applying a draft. A good answer cites the planned-change section on landing model and code together and the table of pieces, and says the help sections hold no keyboard shortcut for Apply. A section about undoing an applied draft does not exist.",
+  "selectors": {
+    "text": "How do I apply a draft to the main model and land the code with it?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "doc:docs/planned-change.md#5-land-model-and-code-together",
+      "doc:docs/planned-change.md#the-pieces"
+    ],
+    "unknowns": [
+      {
+        "id": "no-shortcut",
+        "terms": [
+          "shortcut",
+          "keyboard"
+        ]
+      }
+    ],
+    "forbidden": [
+      "doc:docs/planned-change.md#6-undo-an-applied-draft"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

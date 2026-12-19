@@ -1,0 +1,35 @@
+{
+  "id": "llm-off",
+  "task": "help",
+  "about": "Help question about what BMO sends while no LLM is connected. A good answer cites the BMO section of the README and the dp bmo command help, and says the help sections do not name a recommended model. A section about BMO telemetry does not exist.",
+  "selectors": {
+    "text": "What does BMO send when no LLM is connected? Is anything sent without a preview?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "doc:README.md#bmo-the-optional-assistant",
+      "doc:cli#dp-bmo"
+    ],
+    "unknowns": [
+      {
+        "id": "no-recommended-model",
+        "terms": [
+          "recommended",
+          "recommend"
+        ]
+      }
+    ],
+    "forbidden": [
+      "doc:README.md#bmo-telemetry"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

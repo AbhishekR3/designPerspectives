@@ -35,8 +35,14 @@ export interface Matchable {
 export interface CiteIndex {
   /** Object (element or relationship) ids that appear in a sent model block, with what the chip shows and the text sent about it. */
   objects: Map<string, { name: string; kind: string; text: string }>;
-  /** Object id → its notes as sent (notes have no ids of their own until Wave 2). */
+  /** Object id → its note as sent (the notes block, REC-03). */
   notes: Map<string, string>;
+  /** Sticky note id → its text as sent and the key of its diagram (absent in an index made before Wave 2b: none sent). */
+  stickies?: Map<string, { text: string; diagram: string }>;
+  /** Comment thread id → the thread as sent (absent: none sent). A cite to a thread that is not here is refused. */
+  comments?: Map<string, string>;
+  /** The help task only: help section ID (`README.md#install`) → its heading and the text sent. A `doc` cite resolves here, not to a file. */
+  help?: Map<string, { heading: string; text: string }>;
   /** Code excerpts and doc sections sent (a path may have several). */
   files: CiteFile[];
   /** Decision id ("0003") → its title and the text sent. */
@@ -172,10 +178,25 @@ function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
   return bad(c, QUOTE_MISSING);
 }
 
+/** The help task's `doc` cite: the ref is a help section ID that was sent (`doc:` in front is tolerated); a quote must be in that section's text. */
+function checkHelp(c: BmoCite, help: NonNullable<CiteIndex["help"]>): BmoCheckedCite {
+  const id = squashSpace(typeof c.ref === "string" ? c.ref : "").replace(/^doc:\s*/i, "");
+  const s = help.get(id);
+  if (!s) return bad(c, NOT_SENT);
+  const quote = quoteOf(c);
+  if (quote !== undefined && !inText(s.text, quote)) return bad(c, QUOTE_MISSING);
+  return good(c, { to: "doc", id, heading: s.heading });
+}
+
 function objectTarget(idx: CiteIndex, id: string): BmoCiteTarget {
   const o = idx.objects.get(id);
   return { to: "object", id, name: o?.name ?? id, kind: o?.kind ?? "object" };
 }
+
+/** A sticky note's ID as a cite writes it ("st-1", "sticky: st-1"). */
+const stickyId = (ref: string): string => squashSpace(ref).replace(/^sticky:\s*/i, "");
+/** A comment thread's ID as a cite writes it ("c-1", "comment: c-1", "thread c-1"). */
+const commentId = (ref: string): string => squashSpace(ref).replace(/^(?:comment:|thread)\s*/i, "");
 
 /**
  * Check one cite against the material that was sent. A cite holds only when what it points at was in a block
@@ -215,8 +236,24 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
       if (quote !== undefined && !inText(line, quote)) return bad(c, QUOTE_MISSING);
       return good(c); // a scan fact has no place of its own to open
     }
-    case "file":
+    case "sticky": {
+      const id = stickyId(ref);
+      const st = idx.stickies?.get(id);
+      if (!st) return bad(c, NOT_SENT);
+      if (quote !== undefined && !inText(st.text, quote)) return bad(c, QUOTE_MISSING);
+      return good(c, { to: "sticky", id, diagram: st.diagram });
+    }
+    case "comment": {
+      const id = commentId(ref);
+      const text = idx.comments?.get(id);
+      if (text === undefined) return bad(c, NOT_SENT);
+      if (quote !== undefined && !inText(text, quote)) return bad(c, QUOTE_MISSING);
+      return good(c, { to: "comment", id });
+    }
     case "doc":
+      if (idx.help) return checkHelp(c, idx.help);
+      return checkFile(c, idx);
+    case "file":
       return checkFile(c, idx);
     default:
       return bad(c, "not a kind of cite dp knows");
@@ -225,7 +262,7 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
 
 /**
  * What a checked cite points at, as the refs the evaluation cases use (`eval.ts`): `model:ID` (a note cite also gives
- * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`. An accepted cite gives the
+ * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. An accepted cite gives the
  * target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
  */
 export function citeKeys(c: BmoCheckedCite): string[] {
@@ -233,7 +270,10 @@ export function citeKeys(c: BmoCheckedCite): string[] {
   const t = c.ok ? c.target : undefined;
   if (t?.to === "object") return c.kind === "note" ? [`note:${t.id}`, `model:${t.id}`] : [`model:${t.id}`];
   if (t?.to === "file") return [`file:${t.path}`];
+  if (t?.to === "doc") return [`doc:${t.id}`];
   if (t?.to === "decision") return [`decision:${t.id}`];
+  if (t?.to === "sticky") return [`sticky:${t.id}`];
+  if (t?.to === "comment") return [`comment:${t.id}`];
   switch (c.kind) {
     case "model": {
       const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
@@ -245,8 +285,9 @@ export function citeKeys(c: BmoCheckedCite): string[] {
     }
     case "file":
     case "doc": {
-      const p = parseFileRef(ref).path;
-      return p ? [`file:${p}`] : [];
+      // A help section ID has a "#" (`README.md#install`), a path never does.
+      const p = c.kind === "doc" && /^(?:doc:\s*)?[^\s#]+#\S/i.test(squashSpace(ref)) ? squashSpace(ref).replace(/^doc:\s*/i, "") : parseFileRef(ref).path;
+      return p ? [c.kind === "doc" && p.includes("#") ? `doc:${p}` : `file:${p}`] : [];
     }
     case "decision": {
       const id = decisionId(ref) ?? squashSpace(ref);
@@ -255,6 +296,14 @@ export function citeKeys(c: BmoCheckedCite): string[] {
     case "fact": {
       const id = squashSpace(ref);
       return id ? [`fact:${id}`] : [];
+    }
+    case "sticky": {
+      const id = stickyId(ref);
+      return id ? [`sticky:${id}`] : [];
+    }
+    case "comment": {
+      const id = commentId(ref);
+      return id ? [`comment:${id}`] : [];
     }
     default:
       return [];
@@ -449,11 +498,13 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
 /** "N of M statements cited" (N counts fully cited statements only). */
 export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
 
-/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`. */
+/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`. */
 export function citeMark(c: BmoCheckedCite): string {
   const t = c.target;
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
   if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
   if (t?.to === "decision") return `[decision ${t.id}]`;
+  if (t?.to === "sticky") return `[sticky: ${t.id}]`;
+  if (t?.to === "comment") return `[comment: ${t.id}]`;
   return `[${c.kind}: ${squashSpace(c.ref)}]`;
 }

@@ -33,10 +33,10 @@ import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import type { CredentialStore } from "../core/credentials.js";
-import { NEEDS_LLM } from "../shared/types.js";
+import { LLM_OFF, NEEDS_LLM } from "../shared/types.js";
 import type { FieldError, Role } from "../shared/types.js";
 
-export { NEEDS_LLM };
+export { LLM_OFF, NEEDS_LLM };
 
 export const BMO_SETTINGS_FILE = path.join(".dp", "bmo.json");
 export const PROVIDERS = ["anthropic", "openai", "ollama"] as const;
@@ -63,6 +63,7 @@ export const DEFAULT_MODEL: Record<Provider, string | null> = {
 export const MAX_OUTPUT_LIMIT = 128_000;
 
 export interface BmoSettings {
+  /** "Use an LLM" (COD-10). Off: nothing builds a prompt, sends one or writes a handoff file; BMO's fixed commands still work. */
   enabled: boolean;
   backend: BackendKind;
   provider?: Provider;
@@ -290,7 +291,7 @@ export function readSettings(root: string): BmoSettings {
   const { settings, errors } = parseSettings(doc);
   if (!settings) throw new ModelError(`${BMO_SETTINGS_FILE}: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`);
   // dp writes `enabled` every time; a file without it was written while "off" was the default (0.6.0 and
-  // earlier left the default out), so it keeps meaning off. With no file at all, BMO is on.
+  // earlier left the default out), so it keeps meaning off. With no file at all, LLM use is on.
   if (isObj(doc) && !("enabled" in doc)) settings.enabled = false;
   return settings;
 }
@@ -423,12 +424,12 @@ export function credentialFor(s: BmoSettings, creds: Credentials): { name: strin
 export const legacyAllowedRoles = (s: BmoSettings, project?: string | null): Role[] | null => (project && s.projects?.[project] ? s.projects[project].allowedRoles : (s.allowedRoles ?? null));
 
 /**
- * Whether BMO may run directly now: enabled, backend "direct", a provider and a model, a valid endpoint, and a usable
+ * Whether BMO may run directly now: LLM use on (`enabled`, else `LLM_OFF`), backend "direct", a provider and a model, a valid endpoint, and a usable
  * credential (Ollama needs none). Who may run it is `bmo.run`, checked by the route. BMO is on by default but the backend
  * is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
  */
 export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok: false; reason: string } {
-  if (!s.enabled) return { ok: false, reason: "BMO is turned off in the settings." };
+  if (!s.enabled) return { ok: false, reason: LLM_OFF };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
   if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the local model to use in the BMO settings.` };
@@ -439,6 +440,17 @@ export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok:
     if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
   }
   return { ok: true };
+}
+
+/**
+ * The guard of every path that writes a prompt for the person's own agent (the Import page's handoff, `dp scan --prompt`):
+ * the settings under `root` (the hub's in a hub), refused with `LLM_OFF` when "Use an LLM" is off. Call it before anything
+ * is built or written. A settings file that cannot be read is refused too (its ModelError).
+ */
+export function requireLlmOn(root: string): BmoSettings {
+  const s = readSettings(root);
+  if (!s.enabled) throw new ModelError(LLM_OFF);
+  return s;
 }
 
 export interface BmoPublicStatus {

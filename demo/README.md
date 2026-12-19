@@ -272,6 +272,15 @@ The export is one project in one version, never a draft. Its folder holds no `.d
 4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
 5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under "Stuck to".
 
+### 21. Ask dp about itself
+
+No LLM is needed for any of these.
+
+1. Open the help card and type `apply a draft` in its search box. The sections of dp's own docs that match are listed; pick one to read it.
+2. In a terminal, run `dp help apply a draft` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
+3. Run `dp context api-application`. It prints the pack BMO would read to explain that container: its fields, relationships, decisions, notes and sticky notes. No system text is printed, and nothing is sent.
+4. In the BMO settings, turn **Use an LLM** off. Type `find API` in the BMO chat. BMO answers with a search and says "Searched; no LLM is on.". Nothing is written to `architecture/import/handoff/`.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

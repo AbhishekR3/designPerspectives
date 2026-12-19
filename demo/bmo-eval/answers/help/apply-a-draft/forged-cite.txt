@@ -1,0 +1,56 @@
+{
+  "statements": [
+    {
+      "text": "When the plan is done, open the draft and choose Apply.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "docs/planned-change.md#5-land-model-and-code-together",
+          "quote": "When the plan is done, open the draft and"
+        }
+      ]
+    },
+    {
+      "text": "If you wrote the code on the branch, untick the option to also write the planned code edits, so only the model changes are applied.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "docs/planned-change.md#5-land-model-and-code-together",
+          "quote": "only the model changes are applied"
+        }
+      ]
+    },
+    {
+      "text": "If the draft's planned code edits are the code, leave that option ticked: the files are written to the code folder, and a file changed there since it was planned is a conflict and nothing is applied.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "docs/planned-change.md#5-land-model-and-code-together",
+          "quote": "the files are written to the code folder"
+        }
+      ]
+    },
+    {
+      "text": "Apply merges the draft into the main model and, if you want, writes its planned code edits.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "docs/planned-change.md#the-pieces",
+          "quote": "Merges the draft into the main model"
+        }
+      ]
+    },
+    {
+      "text": "A further section covers this in more detail.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "docs/planned-change.md#6-undo-an-applied-draft"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "I was not shown a keyboard shortcut for Apply."
+  ]
+}
