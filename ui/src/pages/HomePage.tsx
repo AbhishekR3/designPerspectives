@@ -16,6 +16,10 @@ import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo,
 import { projectLink } from "../hooks/useNavigation";
 import { peopleLink } from "./PeoplePage";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
+import { ConnectLlm } from "../common/ConnectLlm";
+import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConnect";
+import { isExport } from "../exportMode";
+import type { BmoStatus } from "../types";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -74,6 +78,15 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // Wave 25a: the quiet "BMO has no LLM yet" line, until a route is chosen on this machine. A static export asks nothing.
+  const [bmo, setBmo] = useState<BmoStatus | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [, chose] = useState(0);
+  useEffect(() => {
+    if (isExport()) return;
+    api.bmoHub().then(setBmo, () => setBmo(null));
+  }, []);
+  const showConnectLine = !isExport() && !!bmo && bmo.enabled && !routeChosen(bmo) && connectChoice() !== "later";
 
   // What is on screen, for the failure below: a refresh that fails keeps the page that is loaded.
   const loaded = useRef(false);
@@ -119,6 +132,24 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
               : "Overview of the model"}
             {problems > 0 ? ` · ${plural(problems, "thing")} ${problems === 1 ? "needs" : "need"} a look` : " · nothing needs a look"}
           </p>
+          {showConnectLine && (
+            <p className="muted small" data-testid="home-bmo-connect-line">
+              BMO has no LLM yet:{" "}
+              <button className="ghost small" onClick={() => setConnecting(true)} data-testid="home-bmo-connect">
+                Connect
+              </button>{" "}
+              <button
+                className="ghost small"
+                onClick={() => {
+                  setConnectChoice("later");
+                  chose((n) => n + 1);
+                }}
+                data-testid="home-bmo-not-now"
+              >
+                Not now
+              </button>
+            </p>
+          )}
         </div>
         <span className="grow" />
         {hub.mode === "hub" && hub.canAdmin && (
@@ -291,6 +322,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
             load();
           }}
         />
+      )}
+      {connecting && bmo && (
+        <Modal title="Connect an LLM" onClose={() => setConnecting(false)} testId="home-bmo-connect-dialog">
+          <ConnectLlm status={bmo} onHandoff={() => (setConnecting(false), chose((n) => n + 1))} onNotNow={() => (setConnecting(false), chose((n) => n + 1))} />
+        </Modal>
       )}
       {creating && (
         <NewProjectDialog

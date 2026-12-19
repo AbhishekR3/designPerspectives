@@ -7,8 +7,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
-import { NEEDS_LLM, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoStatus } from "../types";
+import { NEEDS_LLM, type BmoMaskedItem, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type BmoStatus } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
+import { BmoHandoffSteps } from "./BmoHandoff";
+import { llmMode } from "./bmoConnect";
+import { ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
 
 export const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
@@ -53,12 +56,24 @@ export function BmoSheet({
   onOpenDoc,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
-  const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
+  // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
+  const [, chose] = useState(0);
+  const mode = status ? llmMode(status) : null;
+  const blocked = status && (mode === "off" || mode === "blocked") ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
+  const handoff = mode === "handoff";
   // Threads the person picked in the preview: the preview is built again with them, so its hash covers them.
   const [picked, setPicked] = useState<string[]>([]);
+  // Hidden values the person chose to send as they are (the hash covers the choice, so the preview is built again).
+  const [asIs, setAsIs] = useState<BmoSendAsIs | undefined>(undefined);
   const seen = useRef(new Map<string, BmoPickableThread>());
-  const sent = useMemo<BmoRequest>(() => (picked.length ? { ...request, threads: picked } : request), [request, picked]);
-  const { phase, send, cancel, previewAgain } = useBmoRun(sent, !!status && !blocked);
+  const sent = useMemo<BmoRequest>(
+    () => ({ ...request, ...(picked.length ? { threads: picked } : {}), ...(handoff ? { route: "handoff" as const } : {}), ...(asIs ? { sendAsIs: asIs } : {}) }),
+    [request, picked, handoff, asIs],
+  );
+  const [result, setResult] = useState<BmoRunResult | null>(null);
+  const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
+  // A handoff answer is shown through the same result view as a direct one.
+  const phase = useMemo(() => (result ? ({ name: "done", result } as const) : runPhase), [result, runPhase]);
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const doneRef = useRef(onDone);
@@ -76,13 +91,25 @@ export function BmoSheet({
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} handoffNote={handoffNote} />}
-      {status && !blocked && phase.name === "loading" && (
+      {status && mode === "connect" && (
+        <div data-testid="bmo-explainer">
+          <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => chose((n) => n + 1)} onNotNow={onClose} />
+          {handoffNote && (
+            <p className="small" data-testid="bmo-handoff-note">
+              {handoffNote}
+            </p>
+          )}
+        </div>
+      )}
+      {status && !blocked && mode !== "connect" && phase.name === "loading" && (
         <p className="muted" data-testid="bmo-preview-loading">
           Building the prompt…
         </p>
       )}
-      {status && !blocked && phase.name === "refused" && <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />}
-      {status && !blocked && (phase.name === "preview" || phase.name === "running") && <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} />}
+      {status && !blocked && mode !== "connect" && phase.name === "refused" && <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />}
+      {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
+        <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} onSendAsIs={setAsIs} />
+      )}
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {phase.name === "running" && (
         <p role="status" className="bmo-running" data-testid="bmo-running">
@@ -122,15 +149,19 @@ export function BmoSheet({
         </div>
       )}
 
+      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={previewAgain} />}
+
       <div className="modal-actions">
         {phase.name === "preview" && status && !blocked && (
           <>
             <button onClick={onClose} data-testid="bmo-cancel">
               Cancel
             </button>
-            <button className="primary" onClick={() => void send(phase.preview)} data-autofocus data-testid="bmo-send">
-              Send to BMO
-            </button>
+            {!handoff && (
+              <button className="primary" onClick={() => void send(phase.preview)} data-autofocus data-testid="bmo-send">
+                Send to BMO
+              </button>
+            )}
           </>
         )}
         {phase.name === "running" && (
@@ -151,7 +182,7 @@ export function BmoSheet({
             </button>
           </>
         )}
-        {(phase.name === "done" || phase.name === "loading" || phase.name === "refused" || blocked || statusError) && phase.name !== "failed" && (
+        {(phase.name === "done" || phase.name === "loading" || phase.name === "refused" || blocked || mode === "connect" || statusError) && phase.name !== "failed" && (
           <button className={phase.name === "done" ? "primary" : undefined} onClick={onClose} data-testid="bmo-close">
             Close
           </button>
@@ -219,9 +250,9 @@ function PickThreads({ threads, picked, onToggle }: { threads: BmoPickableThread
   );
 }
 
-function PreviewView({ status, preview, cancelled }: { status: BmoStatus; preview: BmoPreview; cancelled: boolean }) {
+function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoStatus; preview: BmoPreview; cancelled: boolean; onSendAsIs(choice: BmoSendAsIs | undefined): void }) {
   const d = preview.destination;
-  const where = [d.provider, d.model, d.host].filter(Boolean).join(" · ") || "a test backend";
+  const where = destinationText(preview) || "a test backend";
   return (
     <div className="bmo-preview" data-testid="bmo-preview">
       {cancelled && (
@@ -232,7 +263,7 @@ function PreviewView({ status, preview, cancelled }: { status: BmoStatus; previe
       <h4>Where it goes</h4>
       <p data-testid="bmo-destination">{where}</p>
       <PreviewMeta preview={preview} />
-      {status.backend === "direct" && d.host && (
+      {d.provider !== "handoff" && status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
           dp sends the prompt and the listed file excerpts to {d.host} with your key.
         </p>
@@ -270,6 +301,7 @@ function PreviewView({ status, preview, cancelled }: { status: BmoStatus; previe
           </table>
         </div>
       )}
+      <MaskedValues preview={preview} onChange={onSendAsIs} />
       <p className="small" data-testid="bmo-size">
         About {preview.estTokens.toLocaleString()} tokens
         {preview.maxInputTokens ? ` (the most a run takes is ${preview.maxInputTokens.toLocaleString()})` : ""}. {preview.redactions} value{preview.redactions === 1 ? "" : "s"} hidden in the prompt.
@@ -390,6 +422,84 @@ function ResultView({
   );
 }
 
+/** Where a prompt goes, in words: a handoff goes nowhere by dp. */
+export function destinationText(preview: BmoPreview): string {
+  const d = preview.destination;
+  if (d.provider === "handoff") return "Your own agent or chat app · nothing is sent by dp";
+  return [d.provider, d.model, d.host].filter(Boolean).join(" · ");
+}
+
+const itemKey = (i: { file: string; line: number; key?: string }) => `${i.file}\u0000${i.line}\u0000${i.key ?? ""}`;
+const itemText = (i: BmoMaskedItem) => `${i.file}:${i.line}${i.key ? ` · ${i.key}` : ""} · ${i.kind}`;
+
+/**
+ * Wave 25a (COD-03): the values hidden in the prompt, each by where it is and its kind, never the value, with a choice to send
+ * one or all as they are. A choice changes the prompt, so the preview is built again (its hash covers the choice).
+ */
+export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onChange(choice: BmoSendAsIs | undefined): void }) {
+  const masked = preview.masked ?? [];
+  const sentAsIs = preview.sentAsIs ?? [];
+  const notMasked = preview.notMasked ?? [];
+  if (!masked.length && !sentAsIs.length && !notMasked.length && !preview.notSecretProblem) return null;
+  const all = preview.sendAsIs === "all";
+  const chosen = new Set(sentAsIs.map(itemKey));
+  const toggle = (i: BmoMaskedItem, on: boolean) => {
+    const next = on ? [...sentAsIs, i] : sentAsIs.filter((x) => itemKey(x) !== itemKey(i));
+    onChange(next.length ? next.map(({ file, line, key }) => ({ file, line, ...(key ? { key } : {}) })) : undefined);
+  };
+  const rows = all ? sentAsIs : [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  return (
+    <div className="bmo-masked" data-testid="bmo-masked">
+      <h4 data-testid="bmo-masked-title">Hidden values ({masked.length})</h4>
+      {rows.length > 0 && (
+        <>
+          <p className="muted small">Each is hidden in the prompt. The values are never listed here. Tick one to send it as it is; the preview is then built again.</p>
+          <label className="check">
+            <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
+            Send all as they are
+          </label>
+          <ul>
+            {rows.map((i) => (
+              <li key={itemKey(i)} data-testid="bmo-masked-item">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={all || chosen.has(itemKey(i))}
+                    disabled={all}
+                    onChange={(e) => toggle(i, e.target.checked)}
+                    data-testid="bmo-send-as-is"
+                    aria-label={`Send as it is: ${itemText(i)}`}
+                  />
+                  <span>
+                    <code>{itemText(i)}</code>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {notMasked.length > 0 && (
+        <div data-testid="bmo-not-masked">
+          <h4>Not hidden (on the project&rsquo;s not-a-secret list) {notMasked.length}</h4>
+          <ul className="small">
+            {notMasked.map((i) => (
+              <li key={itemKey(i)}>
+                <code>{itemText(i)}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {preview.notSecretProblem && (
+        <p className="warn-note small" data-testid="bmo-not-secret-problem">
+          The not-a-secret list was not applied: {preview.notSecretProblem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What built the prompt: the template, the diagram and lens it was built from, and what the context pack left out. Small, and shared with the chat. */
 export function PreviewMeta({ preview }: { preview: BmoPreview }) {
   const { diagram, lens } = preview.scope;
@@ -398,12 +508,9 @@ export function PreviewMeta({ preview }: { preview: BmoPreview }) {
     <div className="small muted bmo-preview-meta" data-testid="bmo-preview-meta">
       <p data-testid="bmo-template">
         Template <code>{preview.template}</code>
-        {(diagram || lens) && (
-          <span data-testid="bmo-scope">
-            {" · "}
-            {[diagram && `diagram “${diagram.title}”`, lens && `lens ${lens.name}`].filter(Boolean).join(", ")}
-          </span>
-        )}
+        <span data-testid="bmo-scope">
+          {" · "}Diagram: {diagram ? `“${diagram.title}”` : "none"} · Lens: {lens ? lens.name : "none"}
+        </span>
       </p>
       {left.length > 0 && (
         <details data-testid="bmo-left-out">

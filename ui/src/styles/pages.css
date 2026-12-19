@@ -1496,3 +1496,46 @@ span.bmo-cite {
 .bmo-pick-threads li {
   margin-bottom: var(--space-2);
 }
+
+/* Wave 25a: the Connect an LLM card, the handoff steps, hidden values and the route part of the BMO settings. */
+.bmo-connect h3 {
+  margin: 0 0 6px;
+}
+.bmo-connect-routes {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.bmo-connect-routes li {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.bmo-connect-routes li button {
+  margin-top: 6px;
+}
+.bmo-handoff {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.bmo-masked ul,
+.bmo-not-secret-rows {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.bmo-masked li {
+  padding: 2px 0;
+}
+.bmo-not-secret-rows li {
+  margin-bottom: 6px;
+}
+.bmo-route {
+  margin-top: 16px;
+}
+.bmo-route h3 {
+  margin: 0 0 6px;
+}

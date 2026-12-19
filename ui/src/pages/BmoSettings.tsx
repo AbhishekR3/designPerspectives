@@ -8,6 +8,7 @@ import { UnsavedGuard } from "../common/UnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
+import { BmoRoute } from "./BmoRoute";
 import type { BmoProvider, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
 
 const PROVIDER_LABEL: Record<BmoProvider, string> = { anthropic: "Claude API", openai: "OpenAI API", ollama: "Ollama (on a machine you run)" };
@@ -69,9 +70,12 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
   if (!status) return <p className="muted">Loading the BMO settings…</p>;
   if (!form || !status.canAdmin) {
     return (
-      <p className="muted" data-testid="bmo-settings-readonly">
-        Changing the BMO settings needs the bmo.settings permission. LLM use is {status.enabled ? "on" : "off"} here.
-      </p>
+      <>
+        <p className="muted" data-testid="bmo-settings-readonly">
+          Changing the BMO settings needs the bmo.settings permission. LLM use is {status.enabled ? "on" : "off"} here.
+        </p>
+        <BmoRoute status={status} />
+      </>
     );
   }
 
@@ -117,207 +121,210 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
   };
 
   return (
-    <form
-      className="home-box bmo-settings"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
-      data-testid="bmo-settings"
-    >
-      <UnsavedGuard
-        dirty={dirty}
-        scope="page:credentials"
-        message="The BMO settings are not saved."
-        onDiscard={() => {
-          show(JSON.parse(saved) as BmoSettingsData);
-          setErrors([]);
+    <>
+      <form
+        className="home-box bmo-settings"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
         }}
-      />
-      <div>
-        <h2>BMO</h2>
-        <p className="muted small">
-          BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. Nothing is sent until you connect an LLM and confirm a
-          preview. With &ldquo;Use an LLM&rdquo; off, no prompt is built, sent or written for your own agent; BMO&rsquo;s fixed commands still work. What it makes is always a proposal: a draft you
-          review.
-        </p>
-      </div>
-      {status.problem && (
-        <p className="warn-note" data-testid="bmo-settings-problem">
-          The settings file has a problem, so the defaults are shown: {status.problem}
-        </p>
-      )}
-      <label className="check">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} data-testid="bmo-enabled" />
-        Use an LLM
-      </label>
-      <p className="muted small" data-testid="bmo-enabled-note">
-        Off: BMO answers with its commands (find, help, show, notes, decisions about); nothing is sent.
-      </p>
-      <Err field="enabled" />
-
-      <fieldset className="field bmo-choice">
-        <legend>How BMO works</legend>
-        <label className="check">
-          <input type="radio" name="bmo-backend" checked={!direct} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
-          <span>
-            <strong>Handoff.</strong> BMO writes the prompt and files; you run them in your own coding agent and bring the result back. dp sends nothing anywhere.
-          </span>
-        </label>
-        <label className="check">
-          <input type="radio" name="bmo-backend" checked={direct} onChange={() => set("backend", "direct")} data-testid="bmo-backend-direct" />
-          <span>
-            <strong>Direct.</strong> dp calls a model for you, with a key stored on the Credentials page.
-          </span>
-        </label>
-        <Err field="backend" />
-      </fieldset>
-
-      {direct && (
-        <>
-          <div className="bmo-grid">
-            <label className="field">
-              <span>Provider</span>
-              <select
-                value={provider ?? ""}
-                onChange={(e) => {
-                  const v = e.target.value as BmoProvider | "";
-                  setForm((f) => {
-                    if (!f) return f;
-                    const next = { ...f };
-                    if (v) next.provider = v;
-                    else delete next.provider;
-                    delete next.credential;
-                    return next;
-                  });
-                }}
-                data-testid="bmo-provider"
-              >
-                <option value="">Choose a provider…</option>
-                {(Object.keys(PROVIDER_LABEL) as BmoProvider[]).map((p) => (
-                  <option key={p} value={p}>
-                    {PROVIDER_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-              <Err field="provider" />
-            </label>
-            <label className="field">
-              <span>Model</span>
-              <input
-                value={form.model ?? ""}
-                onChange={(e) => set("model", e.target.value)}
-                placeholder={provider === "ollama" ? "A model you have pulled" : "Leave empty for the provider's default"}
-                data-testid="bmo-model"
-              />
-              <span className="muted small">Letters, digits and . _ : / @ - only.</span>
-              <Err field="model" />
-            </label>
-          </div>
-          <label className="field">
-            <span>Endpoint</span>
-            <input
-              value={form.endpoint ?? ""}
-              onChange={(e) => set("endpoint", e.target.value)}
-              placeholder={provider ? `Leave empty to use ${PINNED_HOST[provider]}` : "Choose a provider first"}
-              disabled={!provider}
-              data-testid="bmo-endpoint"
-            />
-            <span className="muted small">
-              The Claude API and the OpenAI API go to their own hosts. Another address is allowed for Ollama, or when you also allow a custom endpoint below. It must start with https://, or http://
-              for this computer; no user name, query or fragment. Link-local and cloud-metadata addresses (169.254.x.x, fe80::) are refused.
-            </span>
-            <span className="muted small" data-testid="bmo-endpoint-note">
-              The endpoint is contacted by the server that runs dp, not by your browser: “127.0.0.1” means the server’s own computer, and the server can reach whatever machines it can reach.
-            </span>
-            <Err field="endpoint" />
-          </label>
-          {provider && provider !== "ollama" && (
-            <label className="check">
-              <input type="checkbox" checked={form.allowCustomEndpoint === true} onChange={(e) => set("allowCustomEndpoint", e.target.checked)} data-testid="bmo-custom-endpoint" />
-              Allow a custom endpoint (your own gateway or proxy)
-            </label>
-          )}
-          {provider === "ollama" ? (
-            <p className="muted small">Ollama needs no key.</p>
-          ) : (
-            <label className="field">
-              <span>Key to use</span>
-              <select value={form.credential ?? ""} onChange={(e) => set("credential", e.target.value)} disabled={!provider} data-testid="bmo-credential">
-                <option value="">The first key stored for this provider</option>
-                {keys.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              {provider && keys.length === 0 && (
-                <span className="muted small">No key is stored for this provider yet. Add one in the table above, choosing the provider “{PROVIDER_LABEL[provider]}”.</span>
-              )}
-              <Err field="credential" />
-            </label>
-          )}
-          <p className="bmo-direct-statement" data-testid="bmo-direct-statement">
-            <strong>What “direct” means:</strong> dp sends the prompt and the listed file excerpts to {host ?? "the provider you choose"} with your key. You see the files and the prompt before
-            anything is sent, and each run is logged on this server.
+        data-testid="bmo-settings"
+      >
+        <UnsavedGuard
+          dirty={dirty}
+          scope="page:credentials"
+          message="The BMO settings are not saved."
+          onDiscard={() => {
+            show(JSON.parse(saved) as BmoSettingsData);
+            setErrors([]);
+          }}
+        />
+        <div>
+          <h2>BMO</h2>
+          <p className="muted small">
+            BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. Nothing is sent until you connect an LLM and confirm a
+            preview. With &ldquo;Use an LLM&rdquo; off, no prompt is built, sent or written for your own agent; BMO&rsquo;s fixed commands still work. What it makes is always a proposal: a draft you
+            review.
           </p>
-        </>
-      )}
-
-      <p className="muted small" data-testid="bmo-who-runs">
-        Who may run BMO is the <code>bmo.run</code> permission of each role. Set it in People and permissions (coming soon); until then in <code>architecture/roles.json</code> and{" "}
-        <code>dp roles accept</code>. Tasks that make a draft also need the right to create one.
-      </p>
-
-      <div className="bmo-grid">
-        <label className="field">
-          <span>Most BMO reads in one pass (tokens)</span>
-          <input type="number" min={1000} max={2000000} step={1000} value={form.passBudgetTokens} onChange={(e) => set("passBudgetTokens", Number(e.target.value))} data-testid="bmo-budget" />
-          <span className="muted small">
-            1,000 to 2,000,000. Files that do not fit are listed as left out. A run larger than this plus room for the model (half of it, at least 32,000) is refused.
-          </span>
-          <Err field="passBudgetTokens" />
-        </label>
-        <div className="field">
-          <span>Price per million tokens (optional)</span>
-          <div className="row">
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={price.input}
-              onChange={(e) => setPrice((p) => ({ ...p, input: e.target.value }))}
-              placeholder="Input"
-              aria-label="Price per million input tokens"
-              data-testid="bmo-price-in"
-            />
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={price.output}
-              onChange={(e) => setPrice((p) => ({ ...p, output: e.target.value }))}
-              placeholder="Output"
-              aria-label="Price per million output tokens"
-              data-testid="bmo-price-out"
-            />
-          </div>
-          <span className="muted small">In your own currency. Only used to estimate a cost; no prices are built in.</span>
-          <Err field="pricePerMTok" />
         </div>
-      </div>
-
-      {other.length > 0 && (
-        <p className="error-text small" role="alert" data-testid="bmo-error-other">
-          {other.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}
+        {status.problem && (
+          <p className="warn-note" data-testid="bmo-settings-problem">
+            The settings file has a problem, so the defaults are shown: {status.problem}
+          </p>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} data-testid="bmo-enabled" />
+          Use an LLM
+        </label>
+        <p className="muted small" data-testid="bmo-enabled-note">
+          Off: BMO answers with its commands (find, help, show, notes, decisions about); nothing is sent.
         </p>
-      )}
-      <div className="row">
-        <button type="submit" className="primary" disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-save">
-          Save
-        </button>
-        {!dirty && <span className="muted small">Saved</span>}
-      </div>
-    </form>
+        <Err field="enabled" />
+
+        <fieldset className="field bmo-choice">
+          <legend>How BMO works</legend>
+          <label className="check">
+            <input type="radio" name="bmo-backend" checked={!direct} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
+            <span>
+              <strong>Handoff.</strong> BMO writes the prompt and files; you run them in your own coding agent and bring the result back. dp sends nothing anywhere.
+            </span>
+          </label>
+          <label className="check">
+            <input type="radio" name="bmo-backend" checked={direct} onChange={() => set("backend", "direct")} data-testid="bmo-backend-direct" />
+            <span>
+              <strong>Direct.</strong> dp calls a model for you, with a key stored on the Credentials page.
+            </span>
+          </label>
+          <Err field="backend" />
+        </fieldset>
+
+        {direct && (
+          <>
+            <div className="bmo-grid">
+              <label className="field">
+                <span>Provider</span>
+                <select
+                  value={provider ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value as BmoProvider | "";
+                    setForm((f) => {
+                      if (!f) return f;
+                      const next = { ...f };
+                      if (v) next.provider = v;
+                      else delete next.provider;
+                      delete next.credential;
+                      return next;
+                    });
+                  }}
+                  data-testid="bmo-provider"
+                >
+                  <option value="">Choose a provider…</option>
+                  {(Object.keys(PROVIDER_LABEL) as BmoProvider[]).map((p) => (
+                    <option key={p} value={p}>
+                      {PROVIDER_LABEL[p]}
+                    </option>
+                  ))}
+                </select>
+                <Err field="provider" />
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <input
+                  value={form.model ?? ""}
+                  onChange={(e) => set("model", e.target.value)}
+                  placeholder={provider === "ollama" ? "A model you have pulled" : "Leave empty for the provider's default"}
+                  data-testid="bmo-model"
+                />
+                <span className="muted small">Letters, digits and . _ : / @ - only.</span>
+                <Err field="model" />
+              </label>
+            </div>
+            <label className="field">
+              <span>Endpoint</span>
+              <input
+                value={form.endpoint ?? ""}
+                onChange={(e) => set("endpoint", e.target.value)}
+                placeholder={provider ? `Leave empty to use ${PINNED_HOST[provider]}` : "Choose a provider first"}
+                disabled={!provider}
+                data-testid="bmo-endpoint"
+              />
+              <span className="muted small">
+                The Claude API and the OpenAI API go to their own hosts. Another address is allowed for Ollama, or when you also allow a custom endpoint below. It must start with https://, or http://
+                for this computer; no user name, query or fragment. Link-local and cloud-metadata addresses (169.254.x.x, fe80::) are refused.
+              </span>
+              <span className="muted small" data-testid="bmo-endpoint-note">
+                The endpoint is contacted by the server that runs dp, not by your browser: “127.0.0.1” means the server’s own computer, and the server can reach whatever machines it can reach.
+              </span>
+              <Err field="endpoint" />
+            </label>
+            {provider && provider !== "ollama" && (
+              <label className="check">
+                <input type="checkbox" checked={form.allowCustomEndpoint === true} onChange={(e) => set("allowCustomEndpoint", e.target.checked)} data-testid="bmo-custom-endpoint" />
+                Allow a custom endpoint (your own gateway or proxy)
+              </label>
+            )}
+            {provider === "ollama" ? (
+              <p className="muted small">Ollama needs no key.</p>
+            ) : (
+              <label className="field">
+                <span>Key to use</span>
+                <select value={form.credential ?? ""} onChange={(e) => set("credential", e.target.value)} disabled={!provider} data-testid="bmo-credential">
+                  <option value="">The first key stored for this provider</option>
+                  {keys.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                {provider && keys.length === 0 && (
+                  <span className="muted small">No key is stored for this provider yet. Add one in the table above, choosing the provider “{PROVIDER_LABEL[provider]}”.</span>
+                )}
+                <Err field="credential" />
+              </label>
+            )}
+            <p className="bmo-direct-statement" data-testid="bmo-direct-statement">
+              <strong>What “direct” means:</strong> dp sends the prompt and the listed file excerpts to {host ?? "the provider you choose"} with your key. You see the files and the prompt before
+              anything is sent, and each run is logged on this server.
+            </p>
+          </>
+        )}
+
+        <p className="muted small" data-testid="bmo-who-runs">
+          Who may run BMO is the <code>bmo.run</code> permission of each role. Set it in People and permissions (coming soon); until then in <code>architecture/roles.json</code> and{" "}
+          <code>dp roles accept</code>. Tasks that make a draft also need the right to create one.
+        </p>
+
+        <div className="bmo-grid">
+          <label className="field">
+            <span>Most BMO reads in one pass (tokens)</span>
+            <input type="number" min={1000} max={2000000} step={1000} value={form.passBudgetTokens} onChange={(e) => set("passBudgetTokens", Number(e.target.value))} data-testid="bmo-budget" />
+            <span className="muted small">
+              1,000 to 2,000,000. Files that do not fit are listed as left out. A run larger than this plus room for the model (half of it, at least 32,000) is refused.
+            </span>
+            <Err field="passBudgetTokens" />
+          </label>
+          <div className="field">
+            <span>Price per million tokens (optional)</span>
+            <div className="row">
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={price.input}
+                onChange={(e) => setPrice((p) => ({ ...p, input: e.target.value }))}
+                placeholder="Input"
+                aria-label="Price per million input tokens"
+                data-testid="bmo-price-in"
+              />
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={price.output}
+                onChange={(e) => setPrice((p) => ({ ...p, output: e.target.value }))}
+                placeholder="Output"
+                aria-label="Price per million output tokens"
+                data-testid="bmo-price-out"
+              />
+            </div>
+            <span className="muted small">In your own currency. Only used to estimate a cost; no prices are built in.</span>
+            <Err field="pricePerMTok" />
+          </div>
+        </div>
+
+        {other.length > 0 && (
+          <p className="error-text small" role="alert" data-testid="bmo-error-other">
+            {other.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}
+          </p>
+        )}
+        <div className="row">
+          <button type="submit" className="primary" disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-save">
+            Save
+          </button>
+          {!dirty && <span className="muted small">Saved</span>}
+        </div>
+      </form>
+      <BmoRoute status={status} />
+    </>
   );
 }

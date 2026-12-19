@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import type { BmoCitedAnswer, BmoCommandResult, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
+import type { BmoSendAsIs, BmoCitedAnswer, BmoCommandResult, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
 
 /** What a BMO task is asked to work on: only these selectors are sent; the server builds the prompt and picks the model. */
 export interface BmoRequest {
@@ -21,6 +21,10 @@ export interface BmoRequest {
   history?: BmoTurn[];
   /** explain, ask, challenge: comment threads the person picked in the preview (covered by the preview hash). */
   threads?: string[];
+  /** Wave 25a: "handoff" previews the prompt BMO writes for the person's own agent or chat app (nothing is sent by dp). */
+  route?: "handoff";
+  /** Wave 25a: values masked in the preview that the person chose to send as they are (the hash covers the choice). */
+  sendAsIs?: BmoSendAsIs;
 }
 
 /** One line of the chat: the person's message, BMO's answer, or a note that is not part of the conversation (never sent back). */

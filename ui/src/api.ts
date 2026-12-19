@@ -31,6 +31,9 @@ import type {
   ApplyResponse,
   BmoCommandResult,
   BmoPreview,
+  BmoNotSecretEntry,
+  BmoNotSecretList,
+  BmoRouteTest,
   BmoRunResult,
   BmoSettingsData,
   BmoStatus,
@@ -376,4 +379,11 @@ export const api = {
     request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
   bmoPreview: (body: { task: BmoTaskId } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal }),
   bmoRun: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal }),
+  /** Wave 25a: write the previewed prompt for the person's own agent or chat app (the preview was made with route "handoff"). */
+  bmoHandoff: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body),
+  /** Read the answer back (result.json, or a pasted `reply`); checked as a direct answer is. */
+  bmoHandoffResult: (body: { task: BmoTaskId } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body),
+  bmoNotSecret: () => request<BmoNotSecretList>("GET", "/bmo/not-secret"),
+  bmoNotSecretSave: (entries: BmoNotSecretEntry[]) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }),
+  bmoTest: (route?: "direct" | "handoff") => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}),
 };

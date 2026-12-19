@@ -14,9 +14,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
 import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
-import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type Diagram, type Lens } from "../types";
+import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
+import { BmoHandoffSteps } from "./BmoHandoff";
+import { llmMode } from "./bmoConnect";
+import { ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer, chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { Explainer, kb, PreviewMeta } from "./BmoSheet";
+import { destinationText, Explainer, kb, MaskedValues, PreviewMeta } from "./BmoSheet";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
 import { errorMessage } from "./notify";
@@ -72,7 +75,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onAskHelp, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
-  const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
+  // Wave 25a: with your own agent or chat app chosen, each message goes through the handoff steps instead of a direct send.
+  const [, chose] = useState(0);
+  const [showConnect, setShowConnect] = useState(false);
+  const [asIs, setAsIs] = useState<BmoSendAsIs | undefined>(undefined);
+  const mode = status ? llmMode(status) : null;
+  const handoff = mode === "handoff";
+  const blocked = status && mode !== "direct" && mode !== "handoff" ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
   const [text, setText] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
   const [caret, setCaret] = useState(0);
@@ -98,9 +107,18 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     [log.messages],
   );
   const body: BmoRequest = useMemo(
-    () => ({ task: "ask", text: text.trim(), refs, ...(diagram ? { diagram: diagram.key } : {}), lens: lens.id, ...(history.length ? { history } : {}) }),
+    () => ({
+      task: "ask",
+      text: text.trim(),
+      refs,
+      ...(diagram ? { diagram: diagram.key } : {}),
+      lens: lens.id,
+      ...(history.length ? { history } : {}),
+      ...(handoff ? { route: "handoff" as const } : {}),
+      ...(asIs ? { sendAsIs: asIs } : {}),
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs is derived from `resolved`; its contents are what matter
-    [text, resolved, diagram?.key, lens.id, history],
+    [text, resolved, diagram?.key, lens.id, history, handoff, asIs],
   );
   const key = useMemo(() => JSON.stringify(body), [body]);
   const previewShown = phase.name === "preview" && phase.key === key ? phase : null;
@@ -165,6 +183,19 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     );
   }, [body, key]);
 
+  // A "send as it is" choice changes the prompt: the preview is built again at once, so the new hash is the one shown.
+  const rePreview = useRef(false);
+  useEffect(() => {
+    if (rePreview.current) {
+      rePreview.current = false;
+      preview();
+    }
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chooseAsIs = (c: BmoSendAsIs | undefined) => {
+    rePreview.current = true;
+    setAsIs(c);
+  };
+
   // Without an LLM (or for a line that starts with "/" and a command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
   const asCommand = !!blocked || COMMAND_LINE.test(text);
   const runCommand = useCallback(
@@ -196,6 +227,17 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     } else void runCommand(`help ${q}`);
   };
 
+  const addAnswer = useCallback(
+    (r: BmoRunResult) => {
+      if (r.output !== "text") return;
+      const usage = r.usage
+        ? [r.usage.inputTokens && `${r.usage.inputTokens.toLocaleString()} tokens in`, r.usage.outputTokens && `${r.usage.outputTokens.toLocaleString()} out`].filter(Boolean).join(", ")
+        : "";
+      log.add({ role: "bmo", text: r.text, answer: r.answer, model: r.model, meta: [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ") });
+    },
+    [log],
+  );
+
   const send = useCallback(
     async (p: { preview: BmoPreview; body: BmoRequest }) => {
       const ctl = new AbortController();
@@ -208,12 +250,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setPhase({ name: "running", preview: p.preview });
       try {
         const r: BmoRunResult = await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal);
-        if (r.output === "text") {
-          const usage = r.usage
-            ? [r.usage.inputTokens && `${r.usage.inputTokens.toLocaleString()} tokens in`, r.usage.outputTokens && `${r.usage.outputTokens.toLocaleString()} out`].filter(Boolean).join(", ")
-            : "";
-          log.add({ role: "bmo", text: r.text, answer: r.answer, model: r.model, meta: [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ") });
-        }
+        addAnswer(r);
         setPhase({ name: "idle" });
       } catch (e) {
         // Not answered: the message goes back into the input, so it can be previewed and sent again.
@@ -229,7 +266,18 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         abort.current = null;
       }
     },
-    [text, picks, log],
+    [text, picks, log, addAnswer],
+  );
+  /** A handoff answer that passed the checks: the question and the answer join the conversation (the same as a direct send). */
+  const takeHandoff = useCallback(
+    (p: { preview: BmoPreview; body: BmoRequest }, r: BmoRunResult) => {
+      log.add({ role: "you", text: p.body.text ?? "", refs: (p.preview.ask?.objects ?? []).map((o) => ({ id: o.id, name: o.name })) });
+      addAnswer(r);
+      setText("");
+      setPicks([]);
+      setPhase({ name: "idle" });
+    },
+    [log, addAnswer],
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -262,8 +310,9 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       e.preventDefault();
       if (phase.name === "running" || phase.name === "previewing") return;
       if (asCommand) void runCommand(text);
-      else if (previewShown) void send(previewShown);
-      else preview();
+      else if (previewShown) {
+        if (!handoff) void send(previewShown);
+      } else preview();
     }
   };
 
@@ -342,20 +391,37 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
 
       {!status && !statusError && <p className="muted small">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
-      {status && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
+      {status && mode === "connect" && !showConnect && (
+        <p className="small muted bmo-chat-card" data-testid="bmo-chat-connect-line">
+          No LLM is connected yet.{" "}
+          <button className="ghost small" onClick={() => setShowConnect(true)} data-testid="bmo-chat-connect">
+            Connect an LLM
+          </button>
+        </p>
+      )}
+      {status && mode === "connect" && showConnect && (
+        <div className="bmo-chat-card" data-testid="bmo-explainer">
+          <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => (setShowConnect(false), chose((n) => n + 1))} onNotNow={() => setShowConnect(false)} />
+        </div>
+      )}
+      {status && mode !== "connect" && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
         <div className="bmo-chat-card">
-          <Explainer
-            status={status}
-            reason={blocked ?? (phase.name === "refused" ? phase.detail : "")}
-            handoffNote={status.backend === "handoff" ? "The chat needs the direct backend: in handoff mode dp calls no model, and the chat has no handoff of its own." : undefined}
-          />
+          <Explainer status={status} reason={blocked ?? (phase.name === "refused" ? phase.detail : "")} />
         </div>
       )}
 
       {status && (
         <div className="bmo-chat-compose">
           {previewShown && !asCommand && (
-            <PreviewCard preview={previewShown.preview} diagram={diagram} onSend={() => void send(previewShown)} onDiscard={() => setPhase({ name: "idle" })} onReveal={onReveal} />
+            <PreviewCard
+              preview={previewShown.preview}
+              diagram={diagram}
+              onSend={() => void send(previewShown)}
+              onDiscard={() => setPhase({ name: "idle" })}
+              onReveal={onReveal}
+              onSendAsIs={chooseAsIs}
+              handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview } : undefined}
+            />
           )}
           {phase.name === "previewing" && phase.key === key && !asCommand && (
             <p className="muted small" data-testid="bmo-chat-previewing">
@@ -447,11 +513,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             />
             <button
               className={previewShown && !asCommand ? "primary" : undefined}
-              disabled={!text.trim() || running || phase.name === "previewing"}
-              onClick={() => (asCommand ? void runCommand(text) : previewShown ? void send(previewShown) : preview())}
+              disabled={!text.trim() || running || phase.name === "previewing" || (handoff && !!previewShown && !asCommand)}
+              onClick={() => (asCommand ? void runCommand(text) : previewShown ? (handoff ? undefined : void send(previewShown)) : preview())}
               data-testid="bmo-chat-submit"
             >
-              {asCommand ? "Run" : previewShown ? "Send" : "Preview"}
+              {asCommand ? "Run" : previewShown ? (handoff ? "Previewed" : "Send") : "Preview"}
             </button>
             <button
               disabled={!text.trim() || running}
@@ -515,15 +581,31 @@ function CommandResult({ result, handlers }: { result: BmoCommandResult; handler
   );
 }
 
-function PreviewCard({ preview, diagram, onSend, onDiscard, onReveal }: { preview: BmoPreview; diagram: Diagram | null; onSend(): void; onDiscard(): void; onReveal(id: string): void }) {
-  const d = preview.destination;
-  const where = [d.provider, d.model, d.host].filter(Boolean).join(" · ") || "a test backend";
+function PreviewCard({
+  preview,
+  diagram,
+  onSend,
+  onDiscard,
+  onReveal,
+  onSendAsIs,
+  handoff,
+}: {
+  preview: BmoPreview;
+  diagram: Diagram | null;
+  onSend(): void;
+  onDiscard(): void;
+  onReveal(id: string): void;
+  onSendAsIs(choice: BmoSendAsIs | undefined): void;
+  /** Your own agent or chat app: the handoff steps replace Send. */
+  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void };
+}) {
+  const where = destinationText(preview) || "a test backend";
   const ask = preview.ask;
   const bytes = preview.files.reduce((n, f) => n + f.bytes, 0);
   return (
     <div className="bmo-chat-card" data-testid="bmo-chat-preview">
       <p className="bmo-chat-card-title">
-        <strong>Ready to send</strong> <span className="muted small">to {where}</span>
+        <strong>{handoff ? "Ready to write" : "Ready to send"}</strong> <span className="muted small">to {where}</span>
       </p>
       <PreviewMeta preview={preview} />
       {ask && ask.objects.length > 0 && (
@@ -574,6 +656,7 @@ function PreviewCard({ preview, diagram, onSend, onDiscard, onReveal }: { previe
           ))}
         </ul>
       )}
+      <MaskedValues preview={preview} onChange={onSendAsIs} />
       <p className="small" data-testid="bmo-chat-size">
         About {preview.estTokens.toLocaleString()} tokens{preview.maxInputTokens ? ` (a run takes at most ${preview.maxInputTokens.toLocaleString()})` : ""}.
         {preview.estCost && ` Estimated cost about ${preview.estCost.total.toFixed(4)} for the input.`}
@@ -589,10 +672,13 @@ function PreviewCard({ preview, diagram, onSend, onDiscard, onReveal }: { previe
         <button onClick={onDiscard} data-testid="bmo-chat-discard">
           Discard
         </button>
-        <button className="primary" onClick={onSend} data-testid="bmo-chat-send">
-          Send
-        </button>
+        {!handoff && (
+          <button className="primary" onClick={onSend} data-testid="bmo-chat-send">
+            Send
+          </button>
+        )}
       </div>
+      {handoff && <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" />}
     </div>
   );
 }

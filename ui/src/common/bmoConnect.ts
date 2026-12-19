@@ -1,0 +1,51 @@
+/**
+ * Wave 25a: has a route to an LLM been chosen on this machine? The Connect an LLM card and the home line show until one is.
+ * A route counts as chosen when BMO is set to a direct route (or a command) that is ready, or the person picked "my own
+ * agent or chat app" here. "Not now" hides the home line only; the card still shows when a task needs an LLM.
+ */
+
+import { BMO_CONNECT_KEY, storage } from "../preferences";
+import type { BmoStatus } from "../types";
+
+export type ConnectChoice = "later" | "handoff" | null;
+
+export const connectChoice = (): ConnectChoice => {
+  const v = storage.get(BMO_CONNECT_KEY);
+  return v === "later" || v === "handoff" ? v : null;
+};
+export const setConnectChoice = (v: "later" | "handoff" | null): void => {
+  if (v === null)
+    try {
+      window.localStorage.removeItem(BMO_CONNECT_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  else storage.set(BMO_CONNECT_KEY, v);
+};
+
+export const routeChosen = (status: Pick<BmoStatus, "route" | "routeReady">): boolean =>
+  ((status.route === "direct" || status.route === "command") && status.routeReady.ok) || connectChoice() === "handoff";
+
+/** The sentence for the status line of the BMO settings. */
+export function routeLine(status: Pick<BmoStatus, "route" | "routeReady" | "enabled">): string {
+  if (!status.enabled) return "Use an LLM is off: BMO answers with its commands only.";
+  const ready = status.routeReady.ok ? "ready" : `not ready: ${status.routeReady.reason ?? "see the settings"}`;
+  const name = { direct: "an API key or a local runtime, called by dp", handoff: "your own agent or chat app", command: "a command dp runs", none: "none yet" }[status.route];
+  return `Route: ${name}${status.route === "none" && !status.routeReady.reason ? "" : ` — ${ready}`}`;
+}
+
+/**
+ * How a task reaches an LLM from here: "off" (LLM use is off), "connect" (no route chosen on this machine yet or the direct
+ * route is not ready: the Connect an LLM card), "handoff" (own agent or chat app, chosen), "direct" (dp calls the provider; the
+ * person may run), "blocked" (anything else, with the status's own reason).
+ */
+export type LlmMode = "off" | "connect" | "handoff" | "direct" | "blocked";
+export function llmMode(status: BmoStatus): LlmMode {
+  if (!status.enabled) return "off";
+  // A plugged-in backend (tests only) answers every run, whatever the settings' route says.
+  if (status.fake && status.canRun.ok) return "direct";
+  if (status.route === "handoff") return connectChoice() === "handoff" ? "handoff" : "connect";
+  if (status.route === "direct") return !status.routeReady.ok ? "connect" : status.canRun.ok ? "direct" : "blocked";
+  if (status.route === "none") return "connect";
+  return "blocked";
+}
