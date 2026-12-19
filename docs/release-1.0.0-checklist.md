@@ -37,7 +37,7 @@ _Fact:_ the twelve features A to L of [product-vision.md](product-vision.md), th
   - [ ] L BMO (cited answers, findings, metrics, rules, reviews)
 - [ ] The static HTML export works on the demo: a folder opens from disk and from a web host, the single file opens by itself, the review report lists what leaves the machine and refuses secret-looking values, the output is byte-stable; by default it holds comments, the C4 information, costs and local paths to attachments (not the attached files). _Fact:_ PRO-18 puts it in 1.0.0; [Wave 21](waves/wave-21-static-export.md).
 - [ ] System Testing is listed as a feature line, "basic testing" of calls between services, and works on the demo (RUN-06): on by default, local targets only, nothing forwarded without an intercept point a person opens, and never described as debugging. The README, the demo tour and the security model say so ([Wave 29](waves/wave-29-system-testing-basic.md)).
-- [ ] BMO is on by default: dp asks for an LLM only when a feature that needs one is used, plus a quiet line on the home page; nothing is sent without a connected LLM and a previewed hash (PRO-01, COD-08; [Wave 25](waves/wave-25-bmo-own-subscription.md)).
+- [ ] BMO is on by default: dp asks for an LLM only when a feature that needs one is used, plus a quiet line on the home page; nothing is sent without a connected LLM and a previewed hash (PRO-01, COD-08; [Wave 25](waves/wave-25-review.md)).
 - [ ] The demo shows all the major features, and its tour has a stop for comments, the checklist, the Decisions page, the home page and the catalog (the demo hub). The tour has no linked-work stop.
 - [ ] **How a project starts.** Creating a project offers the ways to start: from existing code with an LLM (recommended), from existing code with the scan only, by hand, and by hand with LLM help, as well as the demo and a copy of another project. Each way works on a clean install; a choice that needs an LLM says so when no LLM is set up. (Only once this is accepted as a decision; until then it is a question.)
 - [ ] Nothing parked or "not built yet" is described as working anywhere: README, in-app text, manual test plan section 27. _Fact:_ risk storming, runtime telemetry (the former Waves 10 and 12, now designs in the ideas list) and architecture drift are parked.
@@ -147,13 +147,13 @@ The owner's list, one line each, with where it is planned today.
 
 - [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-review.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
 - [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-review.md).
-- [ ] BMO on by default (A2): [Wave 25](waves/wave-25-bmo-own-subscription.md).
+- [x] BMO on by default (A2): [Wave 25](waves/wave-25-review.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
 - [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md).
 - [ ] The real-run gate of [Wave 1](waves/wave-01-review.md) comes first, then Wave 30's evaluation.
 - [ ] Metrics such as instability: [Wave 7](waves/wave-07-metrics.md) builds model metrics, a Metrics page and a brownfield view from scan facts; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
 - [ ] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-characteristics-table.md) adds the characteristics table, extensibility as a rated characteristic and a computed vitality row.
-- [ ] Using an LLM subscription so data moves between BMO and a chat or local app more easily, and a `command` backend for a person's own agent (A4): [Wave 25](waves/wave-25-bmo-own-subscription.md).
+- [x] Using an LLM subscription so data moves between BMO and a chat or local app more easily, and a `command` backend for a person's own agent (A4): [Wave 25](waves/wave-25-review.md).
 - [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-design-review.md) (by hand) and [Wave 11](waves/wave-11-bmo-reviews.md) (adds BMO).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).
 - [ ] Broken connections and structural bottleneck candidates: findings of [Wave 6](waves/wave-06-findings.md), marked as suggested risks, not proven bugs.
