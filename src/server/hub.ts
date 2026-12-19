@@ -718,7 +718,7 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
   };
   registerHub(app, hubCtx);
   registerCredentials(app, hubCtx, hub.credentials, opts.fetch ?? ((url, init) => fetch(url, init)));
-  registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend, opts.fetch);
+  registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend, opts.fetch, opts.bmoCommand);
   // The accounts are the hub's (one users file for every project): answered here, before requests go to a project.
   registerPeople(app, hubCtx);
   registerHelpSearch(app); // the help search needs no project: it works on the hub pages too

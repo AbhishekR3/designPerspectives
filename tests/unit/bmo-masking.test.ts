@@ -448,7 +448,9 @@ describe("Test per route", () => {
     writeSettings(dir, { enabled: false });
     expect(await ok(c.post("/api/bmo/test", { route: "handoff" }))).toMatchObject({ result: "refused" });
     expect(calls).toEqual([]);
-    expect((await c.post("/api/bmo/test", { route: "command" })).status).toBe(422);
+    // The command route (Wave 25b) with LLM use off: refused, nothing started; a route dp does not have is a 422.
+    expect(await ok(c.post("/api/bmo/test", { route: "command" }))).toMatchObject({ route: "command", result: "refused" });
+    expect((await c.post("/api/bmo/test", { route: "shell" })).status).toBe(422);
   });
 
   it("needs `bmo.settings`", async () => {

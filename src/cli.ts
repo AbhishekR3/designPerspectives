@@ -69,6 +69,7 @@ import {
   BACKENDS,
   canRun,
   defaultSettings,
+  effectiveCommand,
   estimateCost,
   LEGACY_KEYS,
   LLM_OFF,
@@ -85,6 +86,7 @@ import {
   type BmoSettings,
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
+import { commandBackend } from "./assistant/commandBackend.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
 import { loadCorpus } from "./assistant/help.js";
@@ -894,22 +896,30 @@ function bmoCommands(p: Command): void {
       const s = settingsOf(root);
       const creds = credentialStore(root);
       const st = publicStatus(s, creds);
-      const can = canRun(s, creds);
       const r = routeFor(s, creds);
+      // The command backend (Wave 25b) is ready when a command is set; canRun stays the direct route's check.
+      const can = s.backend === "command" ? r.ready : canRun(s, creds);
+      const cmd = effectiveCommand(s);
       if (o.json) {
         // A fixed key order: the same settings print the same bytes.
-        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready }, null, 2));
+        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...(cmd ? { command: cmd } : {}) }, null, 2));
         return;
       }
       console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
       console.log(`route: ${r.route}`);
       console.log(`  backend:     ${st.backend}${st.backend === "handoff" ? " (dp calls no model: your own coding agent runs the prompt)" : ""}`);
+      if (cmd) {
+        console.log(`  command:     ${cmd.argv.map(shellWord).join(" ")}`);
+        console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
+        console.log("  dp runs this program with the prompt on its standard input; no shell.");
+      }
       console.log(`  provider:    ${st.provider ?? "(none)"}`);
       console.log(`  model:       ${st.model ?? "(none)"}`);
       console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
       console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
       if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
+      else if (r.route === "command") console.log("Ready through your own agent program: dp runs the command above and reads its answer.");
       else console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
 
@@ -919,7 +929,11 @@ function bmoCommands(p: Command): void {
     .argument("[path]", "Project (or hub) folder holding .dp/bmo.json.", ".")
     .option("--enabled", "Use an LLM: turn LLM use on (the default).")
     .option("--disabled", "Turn LLM use off: no prompt is built or sent and no handoff file is written (dp scan --prompt and dp bmo eval --preview/--yes-send are refused); BMO's commands still work.")
-    .addOption(new Option("--backend <backend>", "handoff: dp calls no model. direct: dp sends the prompt to the provider below.").choices([...BACKENDS]))
+    .addOption(
+      new Option("--backend <backend>", "handoff: dp calls no model. direct: dp sends the prompt to the provider below. command: dp runs your own agent program (--command-arg).").choices([
+        ...BACKENDS,
+      ]),
+    )
     .addOption(new Option("--provider <provider>", "Which service a direct run goes to.").choices([...PROVIDERS]))
     .option("--model <name>", "The model to ask (Ollama needs one; the cloud providers have a default).")
     .option("--endpoint <url>", "Another address for the provider (Ollama: any; the cloud providers also need --allow-custom-endpoint). Not http unless this computer.")
@@ -927,6 +941,13 @@ function bmoCommands(p: Command): void {
     .option("--allow-custom-endpoint", "Let the Claude API or the OpenAI API be reached at --endpoint (a gateway of your own).")
     .option("--credential <name>", "The stored credential to use (dp users / the credentials page add them).")
     .option("--budget <tokens>", "Most tokens of repository text one run reads.")
+    .option(
+      "--command-arg <arg>",
+      "The command backend: one argument of the program dp runs, the program first (give it once per argument, in order; replaces the whole list). No shell: each is passed as it is. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.",
+      (v: string, prev: string[] = []) => [...prev, v],
+    )
+    .option("--command-timeout <seconds>", "The command backend: most seconds one run may take (5 to 1800; default the run timeout).")
+    .option("--clear-command", "Remove the command (not with --backend command).")
     .action(
       (
         dir: string,
@@ -941,6 +962,9 @@ function bmoCommands(p: Command): void {
           allowCustomEndpoint?: boolean;
           credential?: string;
           budget?: string;
+          commandArg?: string[];
+          commandTimeout?: string;
+          clearCommand?: boolean;
         },
       ) => {
         if (o.enabled && o.disabled) {
@@ -949,6 +973,10 @@ function bmoCommands(p: Command): void {
         }
         if (o.endpoint && o.clearEndpoint) {
           console.error("Give --endpoint or --clear-endpoint, not both.");
+          process.exit(1);
+        }
+        if (o.clearCommand && (o.commandArg || o.commandTimeout !== undefined)) {
+          console.error("Give --command-arg / --command-timeout or --clear-command, not both.");
           process.exit(1);
         }
         const root = path.resolve(dir);
@@ -973,6 +1001,17 @@ function bmoCommands(p: Command): void {
         if (o.allowCustomEndpoint) next.allowCustomEndpoint = true;
         if (o.credential) next.credential = o.credential;
         if (o.budget !== undefined) next.passBudgetTokens = /^\d+$/.test(o.budget) ? Number(o.budget) : o.budget;
+        // The command is only ever what is typed here, argument by argument; writeSettings checks it strictly.
+        const prevCommand = next.command as { argv: string[]; timeoutSeconds?: number } | undefined;
+        if (o.clearCommand) delete next.command;
+        else if (o.commandArg || o.commandTimeout !== undefined) {
+          if (!o.commandArg && !prevCommand) {
+            console.error("--command-timeout needs a command: give --command-arg too.");
+            process.exit(1);
+          }
+          const timeout = o.commandTimeout === undefined ? prevCommand?.timeoutSeconds : /^\d+$/.test(o.commandTimeout) ? Number(o.commandTimeout) : o.commandTimeout;
+          next.command = { argv: o.commandArg ?? prevCommand!.argv, ...(timeout !== undefined ? { timeoutSeconds: timeout } : {}) };
+        }
         try {
           writeSettings(root, next);
         } catch (e) {
@@ -989,7 +1028,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends nothing without --yes-send. With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends nothing without --yes-send. With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -1004,7 +1043,10 @@ function bmoCommands(p: Command): void {
     .option("--question <text>", "ask, help: the question (ask: --element and --relationship name the objects it refers to).")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
     .option("--show-prompt", "Also print the whole prompt (system and user text).")
-    .option("--yes-send", "Send the prompt shown (backend handoff: write it for your own agent or chat app). Without it nothing is sent or written and the exit code is 1.")
+    .option(
+      "--yes-send",
+      "Send the prompt shown (backend handoff: write it for your own agent or chat app; backend command: run the program shown with it). Without it nothing is sent or written and the exit code is 1.",
+    )
     .option("--read-result", `Backend handoff: check the answer in ${BMO_HANDOFF_FOLDER}/result.json, written for the prompt these same options build, and print it as a direct run would.`)
     .action(
       async (
@@ -1036,8 +1078,15 @@ function bmoCommands(p: Command): void {
         const creds = credentialStore(project.root);
         // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
         // (and LLM use on) the prompt is written for the person's own agent instead of sent (Wave 25a).
-        const handoff = routeFor(settings, creds).route === "handoff";
-        if (!handoff) {
+        const route = routeFor(settings, creds).route;
+        const handoff = route === "handoff";
+        // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
+        const command = route === "command";
+        if (command) {
+          if ((HANDOFF_TASKS as readonly string[]).includes(task))
+            die(`The task "${task}" makes an import file: the command backend does not run it; write its prompt with dp scan --prompt (or the Import page).`);
+          if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
+        } else if (!handoff) {
           const can = canRun(settings, creds);
           if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
           if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
@@ -1073,12 +1122,17 @@ function bmoCommands(p: Command): void {
             ...(refs.length ? { refs } : {}),
             ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
           });
-          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, ...(handoff ? { variant: "handoff" as const } : {}) });
+          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, ...(handoff || command ? { variant: "handoff" as const } : {}) });
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
           if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
-          else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+          else if (command && dest.command) {
+            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dp in ${BMO_HANDOFF_FOLDER}/:`);
+            err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);
+            err(`  timeout:  ${dest.command.timeoutSeconds} s`);
+            err("dp runs this program with the prompt on its standard input; no shell.");
+          } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
@@ -1113,6 +1167,13 @@ function bmoCommands(p: Command): void {
             err(`Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give your agent or chat app this line, then run the same command with --read-result:`);
             console.log(BMO_HANDOFF_INSTRUCTION);
             return;
+          } else if (command) {
+            if (!o.yesSend) die("Nothing was run. Run the same command with --yes-send to give exactly this to the program shown.");
+            const built = buildPreview(plan.task, plan.inputs, plan.context);
+            const max = plan.context.maxInputTokens;
+            if (max !== undefined && built.estTokens > max)
+              die(`The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Raise the budget (dp bmo set --budget) or ask about a smaller part of the model.`);
+            result = await runBmo({ ...runDeps, backend: commandBackend(settings, { projectDir: project.root, task: plan.task, built }), dest }, plan, pv.hash);
           } else {
             if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
             result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
@@ -1124,7 +1185,9 @@ function bmoCommands(p: Command): void {
           if (result.output === "text") {
             // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
             const a = result.answer;
-            err(`BMO · ${handoff ? "handoff" : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`);
+            err(
+              `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+            );
             for (const st of a.shown) {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
@@ -1235,6 +1298,7 @@ function bmoCommands(p: Command): void {
       if (!settings.enabled) die(`${LLM_OFF} --preview and --yes-send build prompts for an LLM (dp bmo set --enabled turns LLM use on; --canned still works).`);
       const handoff = settings.backend === "handoff";
       const creds = credentialStore(root);
+      if (settings.backend === "command") die("dp bmo eval does not run the command backend: use --canned, or the backend handoff or direct for --preview and --yes-send.");
       if (!handoff) {
         const can = canRun(settings, creds);
         if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);

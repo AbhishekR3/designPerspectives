@@ -191,6 +191,47 @@ test.describe("the settings", () => {
   });
 });
 
+test.describe("the command backend", () => {
+  // A real program (node -e) run by the server with no shell: the settings set it, Test runs it, a run shows its answer.
+  test("set in the settings with its warning, tested, previewed with the command and run", async ({ page, server }) => {
+    const answer = citedAnswer([{ text: EXPLAIN, cites: IBS }]);
+    const js = `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write(${JSON.stringify(answer)}));`;
+    await openDiagram(page, KEY);
+    await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
+    await expect(page.getByTestId("bmo-settings")).toBeVisible();
+    await page.getByTestId("bmo-backend-command").check();
+    await expect(page.getByTestId("bmo-command-warning")).toHaveText("Anyone who can change BMO settings can make dp run this program on the machine dp runs on.");
+    await page.getByTestId("bmo-command-arg").first().fill("./my-agent");
+    await page.getByTestId("bmo-save").click();
+    await expect(page.getByTestId("bmo-error-command")).toBeVisible();
+    await page.getByTestId("bmo-command-arg").first().fill(process.execPath);
+    await page.getByTestId("bmo-command-add").click();
+    await page.getByTestId("bmo-command-arg").nth(1).fill("-e");
+    await page.getByTestId("bmo-command-add").click();
+    await page.getByTestId("bmo-command-arg").nth(2).fill("unused");
+    await page.getByTestId("bmo-command-remove").nth(2).click();
+    await page.getByTestId("bmo-command-add").click();
+    await page.getByTestId("bmo-command-arg").nth(2).fill(js);
+    await page.getByTestId("bmo-command-timeout").fill("60");
+    await page.getByTestId("bmo-save").click();
+    await expect(page.getByTestId("toast-success")).toContainText("Saved the BMO settings");
+    expect(JSON.parse(fs.readFileSync(path.join(server.root, ".dp", "bmo.json"), "utf-8")).command).toEqual({ argv: [process.execPath, "-e", js], timeoutSeconds: 60 });
+    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dp runs");
+    await page.getByTestId("bmo-route-test").click();
+    await expect(page.getByTestId("bmo-route-test-result")).toContainText("Works:");
+
+    await page.evaluate((k) => (window.location.hash = `#/d/${k}`), KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-explain").click();
+    await expect(page.getByTestId("bmo-preview")).toBeVisible();
+    await expect(page.getByTestId("bmo-destination")).toContainText("Your own agent program, run by dp");
+    await expect(page.getByTestId("bmo-preview-command")).toContainText(`${process.execPath} -e`);
+    await expect(page.getByTestId("bmo-preview-command")).toContainText("no shell");
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
+  });
+});
+
 test.describe("with the fake backend", () => {
   test.use({ bmoFake: { answers: ANSWERS } });
 

@@ -1,0 +1,243 @@
+/**
+ * The command backend (Wave 25b, COD-08): dp runs the person's own agent program (a command-line agent they already use)
+ * and gives it BMO's prompt. Security-sensitive: dp starts a program on the machine it runs on. The rules:
+ *
+ * - The program and its arguments are the configured list in the BMO settings (`command.argv`, changed with the hub
+ *   permission `bmo.settings`, kept in `.dp/bmo.json` outside git) and nothing else: no model, code or request text is
+ *   ever added to it. It is started with `shell: false`, so `;`, `$(...)`, `*` and quotes are plain characters.
+ * - Its environment is `cleanEnv(process.env)`: an allow-list (COMMAND_ENV_KEYS) with any name that looks like a secret
+ *   dropped again (SECRET_NAME), so `DP_SECRET_KEY`, provider keys and tokens never reach it.
+ * - It runs in the project's BMO handoff folder (`architecture/import/handoff/bmo/`, `openBmoHandoffDir`), a fixed path
+ *   under the project: the prompt's files (`prompt.md`, `schema.json`, `handoff.json`) are written there first, exactly as
+ *   the handoff writes them, so an agent that can write files may write `result.json` next to them.
+ * - The prompt goes in on standard input: the text of `prompt.md` (`handoffPrompt`), built from the system and user text
+ *   whose hash the person confirmed in the preview. The run is refused (`refused`) when the request is not that prompt.
+ * - Standard output is capped at MAX_ANSWER_BYTES (over it the process group is killed and the run fails `too-large`),
+ *   standard error at 64 KiB, kept only for the first line of a failure, masked (`redactText`). A run past the timeout is
+ *   killed (the whole process group: the program is started in its own group, and what it leaves running there is killed when it ends).
+ * - The answer: `result.json` when the program wrote one in the folder (the folder's own was removed before it started), else
+ *   standard output, read like a pasted reply (`checkPaste`: one JSON answer, fenced or not). The task's validator and the
+ *   citation check then run as for every other backend.
+ *
+ * Nothing here logs or returns the environment. `runCommand` is shared with the route's Test (`testCommand`).
+ */
+
+import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import path from "node:path";
+import type { BmoSettings } from "./settings.js";
+import { effectiveCommand } from "./settings.js";
+import { BmoError, promptHash, type Backend } from "./backend.js";
+import { handoffPrompt, openBmoHandoffDir, readHandoffResultAt, writeBmoHandoff } from "./handoffBackend.js";
+import { checkPaste } from "./pasteCheck.js";
+import { BMO_HANDOFF_FOLDER } from "./prompts.js";
+import { redactText } from "./redact.js";
+import { MAX_ANSWER_BYTES, type Preview, type Task } from "./tasks.js";
+
+/** The environment variables a command may get, when the server has them; nothing else is passed. */
+export const COMMAND_ENV_KEYS = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM"] as const;
+/** A name that looks like it holds a secret is never passed, even when it is on the allow-list. */
+export const SECRET_NAME = /KEY|TOKEN|SECRET|PASS|CRED/i;
+/** Never passed, whatever the lists above say. */
+const NEVER_PASSED: ReadonlySet<string> = new Set(["DP_SECRET_KEY"]);
+/** What is kept of standard error (only its first line is ever shown, masked). */
+export const MAX_STDERR_BYTES = 64 * 1024;
+
+/** The environment a command gets: the allow-list, without any name that looks like a secret and never `DP_SECRET_KEY`. */
+export function cleanEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of COMMAND_ENV_KEYS) {
+    const v = env[k];
+    if (typeof v !== "string" || SECRET_NAME.test(k) || NEVER_PASSED.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** How a command is started (tests give their own, to see that nothing is started). */
+export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
+/** What the server (or a test) may change about running commands: never the command itself. */
+export interface CommandOptions {
+  spawn?: SpawnFn;
+  /** Overrides the settings' timeout (tests: under the settings' 5-second minimum). */
+  timeoutMs?: number;
+  /** Overrides the cap on standard output (tests). */
+  maxStdoutBytes?: number;
+}
+
+export type CommandOutcome = { ok: true; stdout: string } | { ok: false; why: "not-found" | "start-failed" | "timeout" | "too-large" | "exit" | "cancelled"; message: string };
+
+/** The first line of standard error, masked and cut short; empty when there is none (or masking failed). */
+function firstLine(stderr: Buffer): string {
+  const line =
+    stderr
+      .toString("utf-8")
+      .split(/\r?\n/)
+      .find((l) => l.trim()) ?? "";
+  const r = redactText(line.trim().slice(0, 300));
+  return r.failed ? "" : r.text.slice(0, 200);
+}
+
+/** Kill the command's whole process group (it was started in its own), else the process alone. */
+function killGroup(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+/**
+ * Run `argv` (no shell) in `cwd` with the cleaned environment, `stdin` on its standard input, under `timeoutMs`, with the
+ * output caps. Resolves with standard output on exit code 0, else with why it failed (in words, never the environment).
+ */
+export function runCommand(
+  call: { argv: readonly string[]; cwd: string; stdin: string; timeoutMs: number; signal?: AbortSignal },
+  opts: Pick<CommandOptions, "spawn" | "maxStdoutBytes"> = {},
+): Promise<CommandOutcome> {
+  const spawn = opts.spawn ?? (nodeSpawn as SpawnFn);
+  const cap = opts.maxStdoutBytes ?? MAX_ANSWER_BYTES;
+  const program = call.argv[0]!;
+  const secs = Math.round(call.timeoutMs / 100) / 10;
+  return new Promise((resolve) => {
+    let done = false;
+    let child: ChildProcess;
+    const out: Buffer[] = [];
+    let outBytes = 0;
+    const err: Buffer[] = [];
+    let errBytes = 0;
+    let stopped: CommandOutcome | null = null;
+    const timer: { id?: NodeJS.Timeout } = {};
+    const finish = (o: CommandOutcome) => {
+      if (done) return;
+      done = true;
+      if (timer.id) clearTimeout(timer.id);
+      call.signal?.removeEventListener("abort", onAbort);
+      resolve(o);
+    };
+    const stop = (o: CommandOutcome) => {
+      if (stopped || done) return;
+      stopped = o;
+      killGroup(child);
+      // A program that left the group could keep the pipes open: the run ends anyway, shortly after.
+      setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(o);
+      }, 2000).unref();
+    };
+    const onAbort = () => stop({ ok: false, why: "cancelled", message: "The run was cancelled." });
+    try {
+      child = spawn(program, call.argv.slice(1), { shell: false, cwd: call.cwd, env: cleanEnv(process.env), stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
+    } catch (e) {
+      finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: ${(e as NodeJS.ErrnoException).code ?? "an error"}.` });
+      return;
+    }
+    child.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") finish({ ok: false, why: "not-found", message: `dp could not start ${program}: not found.` });
+      else if (e.code === "EACCES") finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: not allowed to run it (EACCES).` });
+      else if (child.pid === undefined) finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: ${e.code ?? "an error"}.` });
+    });
+    child.stdout?.on("data", (b: Buffer) => {
+      if (stopped) return;
+      outBytes += b.length;
+      if (outBytes > cap) {
+        stop({ ok: false, why: "too-large", message: `The command printed more than ${cap} bytes; dp stopped it.` });
+        return;
+      }
+      out.push(b);
+    });
+    child.stderr?.on("data", (b: Buffer) => {
+      if (errBytes >= MAX_STDERR_BYTES) return;
+      const part = b.subarray(0, MAX_STDERR_BYTES - errBytes);
+      errBytes += part.length;
+      err.push(part);
+    });
+    // A program that does not read its input closes the pipe: that is not an error of the run.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(call.stdin, "utf-8");
+    timer.id = setTimeout(() => stop({ ok: false, why: "timeout", message: `The command did not answer within ${secs} s.` }), call.timeoutMs);
+    if (call.signal) {
+      if (call.signal.aborted) onAbort();
+      else call.signal.addEventListener("abort", onAbort, { once: true });
+    }
+    child.on("close", (code, signal) => {
+      // Anything the program left running in its group (a helper it started) ends with it: dp started that group.
+      killGroup(child);
+      if (stopped) return finish(stopped);
+      if (code === 0) return finish({ ok: true, stdout: Buffer.concat(out).toString("utf-8") });
+      const line = firstLine(Buffer.concat(err));
+      const end = code === null ? `was stopped by ${signal ?? "a signal"}` : `ended with code ${code}`;
+      finish({ ok: false, why: "exit", message: `The command ${end}${line ? `: ${line}` : "."}` });
+    });
+  });
+}
+
+/** What the command backend runs for one previewed prompt: the project, the task and the prompt built for it (the handoff variant). */
+export interface CommandPrompt<I = unknown> {
+  projectDir: string;
+  task: Task<I>;
+  built: Preview;
+}
+
+/** The text a command gets on its standard input: the handoff's `prompt.md` for this prompt. */
+export const commandStdin = <I>(p: CommandPrompt<I>): string => handoffPrompt(p.task, p.built, { template: p.built.template, folder: BMO_HANDOFF_FOLDER });
+
+/**
+ * The command backend for one previewed prompt (see the file header). `settings` give the command and the timeout; the
+ * options only how it is started and the limits for tests.
+ */
+export function commandBackend<I>(settings: BmoSettings, prompt: CommandPrompt<I>, opts: CommandOptions = {}): Backend {
+  return {
+    id: "command",
+    async run(req) {
+      const cmd = effectiveCommand(settings);
+      if (!settings.enabled || !cmd) throw new BmoError("off", "The command backend is not set in the BMO settings.");
+      // Only the prompt that was built (and previewed) for this run goes in: the same system and user text.
+      if (promptHash(req.system, req.user) !== prompt.built.hash) throw new BmoError("refused", "The prompt is not the one built for this run.");
+      writeBmoHandoff(prompt.projectDir, prompt.task, prompt.built, { template: prompt.built.template });
+      // The folder is checked again (plain folders all the way, no link) right before the program starts in it.
+      const cwd = openBmoHandoffDir(prompt.projectDir, true)!;
+      const r = await runCommand({ argv: cmd.argv, cwd, stdin: commandStdin(prompt), timeoutMs: opts.timeoutMs ?? cmd.timeoutSeconds * 1000, ...(req.signal ? { signal: req.signal } : {}) }, opts);
+      if (!r.ok) throw new BmoError(r.why === "too-large" ? "too-large" : "backend", r.message);
+      // result.json in the folder (the one written before the run was removed): the program wrote its answer there.
+      const file = readHandoffResultAt(cwd);
+      if (file) {
+        if (file.manifest?.hash !== prompt.built.hash) throw new BmoError("refused", "result.json in the handoff folder was written for another prompt.");
+        return { text: file.raw };
+      }
+      if (!r.stdout.trim()) throw new BmoError("invalid-output", `The command wrote no answer: nothing on its standard output and no ${BMO_HANDOFF_FOLDER}/result.json.`);
+      const pc = checkPaste(r.stdout, { output: prompt.task.output });
+      if (!pc.ok) throw new BmoError("invalid-output", `The command's answer could not be read: ${pc.message}`);
+      return { text: pc.json };
+    },
+  };
+}
+
+/** The one word a Test sends: no model, code or request text. */
+export const TEST_PROMPT = "ping";
+
+/**
+ * Test the command route (`POST /api/bmo/test`, route "command"): run the configured command in `cwd` with the word "ping" on
+ * standard input, the same environment and caps, for at most 30 s (or the run timeout when lower). works: exit 0 with
+ * something on standard output; refused: another exit, or no output; unreachable: not found, or no answer in time. The
+ * output is never shown.
+ */
+export async function testCommand(settings: BmoSettings, cwd: string, opts: CommandOptions = {}): Promise<{ result: "works" | "refused" | "unreachable"; reason: string }> {
+  const cmd = effectiveCommand(settings);
+  if (!cmd) return { result: "refused", reason: "No command is set in the BMO settings." };
+  const timeoutMs = opts.timeoutMs ?? Math.min(30, cmd.timeoutSeconds) * 1000;
+  const r = await runCommand({ argv: cmd.argv, cwd, stdin: TEST_PROMPT, timeoutMs }, opts);
+  const program = path.posix.basename(cmd.argv[0]!);
+  if (r.ok) {
+    if (!r.stdout.trim()) return { result: "refused", reason: `${program} ran and ended without printing an answer.` };
+    return { result: "works", reason: `${program} ran with a one-word prompt and answered (${Buffer.byteLength(r.stdout, "utf-8")} bytes).` };
+  }
+  if (r.why === "not-found" || r.why === "timeout" || r.why === "start-failed") return { result: "unreachable", reason: r.message };
+  return { result: "refused", reason: r.message };
+}

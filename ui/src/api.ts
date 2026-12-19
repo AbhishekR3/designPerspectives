@@ -386,5 +386,5 @@ export const api = {
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),
   bmoNotSecretSave: (entries: BmoNotSecretEntry[], project?: string | null) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }, { project }),
-  bmoTest: (route?: "direct" | "handoff", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
+  bmoTest: (route?: "direct" | "handoff" | "command", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
 };

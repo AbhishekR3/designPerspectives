@@ -276,6 +276,7 @@ function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoSt
       )}
       <h4>Where it goes</h4>
       <p data-testid="bmo-destination">{where}</p>
+      <CommandShown preview={preview} />
       <PreviewMeta preview={preview} />
       {d.provider !== "handoff" && status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
@@ -441,11 +442,29 @@ function ResultView({
   );
 }
 
-/** Where a prompt goes, in words: a handoff goes nowhere by dp. */
+/** Where a prompt goes, in words: a handoff goes nowhere by dp; the command backend is a program dp runs here. */
 export function destinationText(preview: BmoPreview): string {
   const d = preview.destination;
   if (d.provider === "handoff") return "Your own agent or chat app · nothing is sent by dp";
+  if (d.command) return `Your own agent program, run by dp · ${d.model ?? "the command"}`;
   return [d.provider, d.model, d.host].filter(Boolean).join(" · ");
+}
+
+/** One argument as it reads on a command line: quoted when it holds a space or a quote (it is passed as it is: no shell). */
+const argText = (a: string) => (/[\s"'\\]/.test(a) ? JSON.stringify(a) : a);
+
+/** The command backend's program and arguments, exactly as dp runs them, and its timeout (the hash covers both). */
+export function CommandShown({ preview }: { preview: BmoPreview }) {
+  const c = preview.destination.command;
+  if (!c) return null;
+  return (
+    <div className="bmo-preview-command" data-testid="bmo-preview-command">
+      <p>
+        <code>{c.argv.map(argText).join(" ")}</code>
+      </p>
+      <p className="muted small">dp runs this program on the machine dp runs on, with the prompt below on its standard input; no shell. It is stopped after {c.timeoutSeconds} s.</p>
+    </div>
+  );
 }
 
 const itemKey = (i: { file: string; line: number; key?: string }) => `${i.file}\u0000${i.line}\u0000${i.key ?? ""}`;

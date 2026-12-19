@@ -30,7 +30,7 @@ test.describe("the Connect an LLM card", () => {
     const explainer = page.getByTestId("bmo-explainer");
     await expect(explainer.getByTestId("bmo-connect")).toBeVisible();
     for (const id of ["bmo-connect-key", "bmo-connect-local", "bmo-connect-handoff", "bmo-connect-command"]) await expect(page.getByTestId(id)).toBeVisible();
-    await expect(page.getByTestId("bmo-connect-command")).toContainText("coming in the next update");
+    await expect(page.getByTestId("bmo-connect-command")).toContainText("your own agent program");
     expect(await choice(page)).toBeNull();
     // The keyboard: Tab leads to the handoff button, Enter chooses it.
     const use = page.getByTestId("bmo-connect-use-handoff");

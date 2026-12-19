@@ -47,7 +47,8 @@ export function llmMode(status: BmoStatus): LlmMode {
   // Own agent or chat app chosen here: the handoff steps, whatever the route (the server's handoff gate skips the direct check).
   if (connectChoice() === "handoff") return "handoff";
   if (status.route === "handoff") return connectChoice() === "handoff" ? "handoff" : "connect";
-  if (status.route === "direct") return !status.routeReady.ok ? "connect" : status.canRun.ok ? "direct" : "blocked";
+  // The command backend (Wave 25b) runs through /api/bmo/run as a direct run does.
+  if (status.route === "direct" || status.route === "command") return !status.routeReady.ok ? "connect" : status.canRun.ok ? "direct" : "blocked";
   if (status.route === "none") return "connect";
   return "blocked";
 }

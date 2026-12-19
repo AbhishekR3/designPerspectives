@@ -1,7 +1,7 @@
 /**
  * The Connect an LLM card (Wave 25a): shown when a feature needs an LLM and none is reachable, and from the home line.
  * It lists the ways to reach one. Choosing "my own agent or chat app" is remembered on this machine only (dp.bmoConnect).
- * The API key and the local runtime are set up in the BMO settings; the command route comes in the next update.
+ * The API key, the local runtime and the command (the person's own agent program, Wave 25b) are set up in the BMO settings.
  */
 
 import { useEffect, useRef } from "react";
@@ -62,8 +62,15 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
             </button>
           </div>
         </li>
-        <li className="muted" data-testid="bmo-connect-command">
-          <strong>A command dp runs for you</strong> — coming in the next update.
+        <li data-testid="bmo-connect-command">
+          <strong>A command dp runs for you</strong> — your own agent program on the machine dp runs on; dp gives it the prompt on its standard input (no shell) and checks its answer.{" "}
+          {admin ? (
+            <a href="#/settings/credentials" data-testid="bmo-command-settings-link">
+              Set it up in the BMO settings
+            </a>
+          ) : (
+            <span className="muted small">Someone with the bmo.settings permission can set one up in the BMO settings.</span>
+          )}
         </li>
       </ul>
       <div className="row">

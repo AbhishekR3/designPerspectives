@@ -1913,12 +1913,14 @@ export type BmoProvider = "anthropic" | "openai" | "ollama";
 /** `.dp/bmo.json` as the settings route reads and writes it (never holds a key: `credential` is a name). */
 export interface BmoSettingsData {
   enabled: boolean;
-  backend: "handoff" | "direct";
+  backend: "handoff" | "direct" | "command";
   provider?: BmoProvider;
   model?: string;
   endpoint?: string;
   allowCustomEndpoint?: boolean;
   credential?: string;
+  /** The command backend (Wave 25b): the person's own agent program as a list of arguments (no shell), and its timeout in seconds. */
+  command?: { argv: string[]; timeoutSeconds?: number };
   /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; kept as the file has it until then, never sent by a client. */
   allowedRoles?: Role[];
   /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); kept as the file has it until moved, never sent by a client. */
@@ -1940,7 +1942,7 @@ export interface BmoTaskInfo {
 /** `GET /api/bmo` and `PUT /api/bmo/settings`: the settings without anything secret, and what the caller may do. */
 export interface BmoStatus {
   enabled: boolean;
-  backend: "handoff" | "direct";
+  backend: "handoff" | "direct" | "command";
   provider: BmoProvider | null;
   model: string | null;
   /** Host (and port) the prompt would go to, or null. */
@@ -1956,8 +1958,8 @@ export interface BmoStatus {
    *  only: with the backend "handoff" it says no, and `route` says how BMO is reached instead. */
   canRun: { ok: boolean; reason?: string };
   /** How BMO reaches an LLM with these settings (Wave 25a): "direct" (dp calls the provider), "handoff" (dp writes the
-   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (not built yet) or
-   *  "none" (LLM use off, or the direct route is not ready). */
+   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (dp runs the person's own
+   *  agent program, Wave 25b) or "none" (LLM use off, or the direct route is not ready). */
   route: "direct" | "handoff" | "command" | "none";
   /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
   routeReady: { ok: boolean; reason?: string };
@@ -2001,7 +2003,9 @@ export interface BmoPreview {
   estTokens: number;
   /** The most input tokens a run takes (a prompt over it is refused as too large), or null. */
   maxInputTokens: number | null;
-  destination: { provider: string | null; model: string | null; host: string | null };
+  /** `command` (Wave 25b, the command backend only): the program and arguments dp runs, exactly as configured, and its
+   *  timeout; the hash covers both. */
+  destination: { provider: string | null; model: string | null; host: string | null; command?: { argv: string[]; timeoutSeconds: number } };
   files: BmoSentFile[];
   /** Values hidden in the prompt's data blocks. */
   redactions: number;
@@ -2070,7 +2074,7 @@ export interface BmoNotSecretList {
 
 /** `POST /api/bmo/test` (Wave 25a): one route's check, with a plain reason; never a key. */
 export interface BmoRouteTest {
-  route: "direct" | "handoff";
+  route: "direct" | "handoff" | "command";
   result: CredentialTestResult;
   reason: string;
 }
