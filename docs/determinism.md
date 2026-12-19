@@ -138,7 +138,7 @@ Gaps of the evaluation:
 
 - Eval builds the direct prompt. The handoff variant's wording is not evaluated, though a handoff run is scored when its `result.json` is read.
 - Expected unknowns are matched by whole terms in the answer: approximate. They are the case writer's guess at one gap, so a real answer that names other true gaps scores "missed" (seen in the first real run). Proposal: draw expected unknowns from the pack manifest's left-out list.
-- The eval scores the suggest-labels draft. Today a suggest-labels import changes nothing, because the importer keeps the model's existing labels. This is a product bug found by the eval, outside Wave 30.
+- The eval scores the suggest-labels draft. Today a suggest-labels import changes nothing, because the importer keeps the model's existing labels (found by the eval). Decided (COD-02): suggested labels replace the old ones when a person accepts them; built in Wave 2, part 2b, which also refreshes these cases.
 - A score measures one proposal from one run. A low score never changes the exit code; a refused run (a bad case file, a wrong hash), a run that stopped early, or a case that errored or was not run does (exit 1).
 - How a send ends: it stops at once when BMO is off (no usable credential), and after two backend failures in a row (one slow case, such as a timeout, does not end the run). An answer that cannot be read scores not-json and never stops the run; a provider's cut-off scores cut-off.
 - Import answers are applied in memory (`Project.dryEdit`) and each item is scored as an import draft's review would score it (the importer's ids and code paths, the import-edge check). Entries the import leaves unchanged are not items; a file the importer refuses is scored as written.

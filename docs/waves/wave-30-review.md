@@ -71,7 +71,7 @@ The first send, before the review fixes, stopped after a timeout on the eighth c
 - Expected unknowns are the case writer's guess at one gap each; a real answer that names other true gaps scores "missed" (seen in the handoff run). [Proposal] Draw expected unknowns from the pack manifest's left-out list, which dp computes.
 - Three pairs of cases build byte-identical prompts (`draft-summary/*`, `decision-from-draft/*`, `suggest-labels/*`): the lens selector does not reach those prompts, and suggest-labels has no selectors. The pairs differ only in what they expect.
 - `import-level/c3-payments-service` carries almost no evidence (no scan facts, no measured imports), and suggest-labels gives only bare code paths, so a careful answer has little it can cite.
-- **A product bug found by the eval, outside this wave:** a `suggest-labels` draft changes nothing, because the importer keeps a non-empty field that no earlier import wrote ("Uses" stays). Confirmed with the real importer. Left open by the owner as OQ-COD-1.
+- **A product bug found by the eval, outside this wave:** a `suggest-labels` draft changes nothing, because the importer keeps a non-empty field that no earlier import wrote ("Uses" stays). Confirmed with the real importer. OQ-COD-1, answered after the merge: suggested labels replace the old ones when a person approves them (COD-02; Wave 2, part 2b).
 - The eval does not ask whether a cite supports the whole statement (as in Wave 1); a model grading answers is out of scope.
 - The Claude API and the OpenAI API were not run (no key on this machine); U1 and U3 stay open for them. Ollama was run with a 1B model only.
 - Not run: the eval in a hub or with sign-in on (it is a CLI command over its own temporary copy, so neither applies); `--yes-send` against a provider that returns HTTP errors for real (tested with a stand-in).
@@ -86,7 +86,7 @@ The first send, before the review fixes, stopped after a timeout on the eighth c
 
 ## Questions
 
-- OQ-COD-1: may BMO's suggested labels replace the labels a relationship already has? Left open by the owner on 2026-12-18; Wave 30 is merged without it.
+- OQ-COD-1: may BMO's suggested labels replace the labels a relationship already has? Answered by the owner after the merge (2026-12-18): yes, when a person approves them. Recorded in COD-02; built in [Wave 2](wave-02-notes-context-help.md), part 2b (item 11).
 
 ## Feedback
 

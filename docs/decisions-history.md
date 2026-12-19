@@ -794,6 +794,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21    | Renumbered from DEC-051 to COD-02 (commit 3038bbe).                                                                                                                                                                   |
 | 2026-12-14    | Kept: "built in 0.5.0", "Stage B", the format comparison and the history removed; review-level text moved to COD-03; Wave 15 items added as "Not built".                                                              |
 | 2026-12-15    | Changed: no Structurizr input in 1.0.0; BMO may propose component-to-file links, checked against the path; the readiness report keeps counts and drops minutes, and never says "100%"; one draft per container at C3. |
+| 2026-12-18    | Changed (owner's answer to OQ-COD-1, found by the Wave 30 evaluation): BMO's suggested labels replace a relationship's current description when a person accepts the item; every other import keeps the `not-empty` rule. Not built (Wave 2, part 2b). |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
