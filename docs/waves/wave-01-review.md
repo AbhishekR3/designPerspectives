@@ -112,7 +112,7 @@ What makes a fixed prompt give better answers [Proposal, common practice]:
 7. **Short worked examples, written by hand and kept in code**, for the hardest tasks.
 8. **An evaluation set:** fixed inputs with known right answers, so a prompt change is measured, not guessed.
 
-Built in Wave 1 (items 1 to 7) and [Wave 30](wave-30-bmo-evaluation.md) (item 8). See Q1.1 to Q1.4.
+Built in Wave 1 (items 1 to 7) and [Wave 30](wave-30-review.md) (item 8). See Q1.1 to Q1.4.
 
 ### A6. How BMO's output is labelled
 
@@ -194,7 +194,7 @@ Built in Wave 1 (items 1 to 7) and [Wave 30](wave-30-bmo-evaluation.md) (item 8)
 
 **Owner's thinking:** Delay this; testing and evaluation need much more thought. Later: needed before 1.0.0.
 
-**Applied.** The evaluation set is [Wave 30](wave-30-bmo-evaluation.md), built right after this wave.
+**Applied.** The evaluation set is [Wave 30](wave-30-review.md), built right after this wave.
 
 - **Not in Wave 1:** the fixtures with known right answers, the scorer, the runner.
 - **Kept in Wave 1:** ordinary unit tests of dp's own code (context packs, the citation checker with canned answers from the fake backend, the providers' answer handling). They test our code, not how good a model is.
