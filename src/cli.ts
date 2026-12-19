@@ -31,7 +31,7 @@ import {
   type NewPassword,
   type RoleScope,
 } from "./core/users.js";
-import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesOnDisk, usedRoles } from "./core/roles.js";
+import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
@@ -67,6 +67,7 @@ import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo,
 import {
   BACKENDS,
   canRun,
+  defaultSettings,
   estimateCost,
   LEGACY_KEYS,
   LLM_OFF,
@@ -82,6 +83,11 @@ import {
   type BmoSettings,
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
+import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
+import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
+import { loadCorpus } from "./assistant/help.js";
+import { authorLookupFromFiles } from "./assistant/packComments.js";
+import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
 import { TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
@@ -160,6 +166,10 @@ export function shellWord(s: string): string {
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
+/** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
+export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1 } as const;
+/** Exit codes of `dp find` and `dp help`: something found, or nothing found. */
+export const FIND_EXIT = { found: 0, none: 1 } as const;
 /** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
  *  (no or a wrong hash, LLM use off or BMO unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error, a run that stopped early). */
 export const BMO_EVAL_EXIT = { done: 0, refused: 1 } as const;
@@ -760,6 +770,7 @@ export function program(): Command {
     });
 
   bmoCommands(p);
+  contextCommands(p);
   usersCommands(p);
   rolesCommands(p);
   exportCommands(p);
@@ -1564,6 +1575,107 @@ function rolesCommands(p: Command): void {
         }
       }
       if (failed) process.exit(ROLES_EXIT.refused);
+    });
+}
+
+/**
+ * `dp context`, `dp find` and `dp help` (Wave 2b, COD-10): read-only, computed, no LLM and no BMO settings needed. `dp help` replaces
+ * commander's built-in `help [command]` (`dp --help` and `dp <command> --help` are unchanged; `dp help` alone prints the program help).
+ */
+function contextCommands(p: Command): void {
+  const readCtx = (project: Project): CommandContext => ({
+    workspace: project.workspace,
+    decisions: project.decisions,
+    comments: new CommentStore(commentsPath(project.root), { readOnly: true }).list(),
+    roles: rolesFor(project.root),
+    corpus: loadCorpus(),
+  });
+  const budgetOf = (root: string): number => {
+    try {
+      return readSettings(root).passBudgetTokens;
+    } catch {
+      return defaultSettings().passBudgetTokens;
+    }
+  };
+  const envOf = (project: Project): BmoEnv => {
+    const disk = new DiskCode(project.codeRoot);
+    return { project, drafts: new Drafts(project, gitUserName(project.dir)), disk, view: { src: project, ref: "main", code: disk }, authors: authorLookupFromFiles(project.root) };
+  };
+  const print = (r: { lines: { text: string }[] }) => process.stdout.write(r.lines.map((l) => l.text).join("\n") + "\n");
+
+  p.command("context")
+    .description(
+      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction, file gate and hiding rule as a BMO run.",
+    )
+    .argument("<target>", "An element or relationship ID or exact name, or a diagram key.")
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .addOption(
+      new Option(
+        "--for <kind>",
+        "explain: the explain pack (default). review: the challenge pack of a diagram (for an object: its own diagram, else its nearest parent's, else the landscape). code: explain with code excerpts.",
+      )
+        .choices(CONTEXT_FOR)
+        .default("explain"),
+    )
+    .option("--code", "Include the code excerpts of the object's code paths (implied by --for code).")
+    .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
+    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; codeRoot?: string }) => {
+      const project = openProject(dir, o.codeRoot);
+      const r = resolveTarget(project.workspace, target);
+      if ("none" in r) {
+        console.error(`No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
+        process.exit(CONTEXT_EXIT.unknownTarget);
+      }
+      if ("ambiguous" in r) {
+        console.error(`"${target}" matches more than one object. Say which, by its ID:\n${r.ambiguous.map((t) => `  ${t.id}  ${t.name} (${t.kind})`).join("\n")}`);
+        process.exit(CONTEXT_EXIT.unknownTarget);
+      }
+      try {
+        const out = contextOf(envOf(project), r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
+        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : out.markdown);
+      } catch (e) {
+        if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {
+          console.error(e.message);
+          process.exit(CONTEXT_EXIT.unknownTarget);
+        }
+        throw e;
+      }
+    });
+
+  p.command("find")
+    .description(
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found.",
+    )
+    .argument("<words...>", "What to search for.")
+    .option("--path <folder>", "Project folder containing architecture/.", ".")
+    .option("--json", "Print JSON ({query, hits}) instead of lines.")
+    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string }) => {
+      const project = openProject(o.path, o.codeRoot);
+      const query = words.join(" ");
+      const result = runCommand({ cmd: "find", args: query }, readCtx(project));
+      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
+      else print(result);
+      if (!result.found) process.exit(FIND_EXIT.none);
+    });
+
+  p.command("help")
+    .description(
+      "Search dp's own docs (README, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help.",
+    )
+    .argument("[words...]", "What to look up.")
+    .option("--json", "Print JSON ({query, hits}) instead of lines.")
+    .action((words: string[], o: { json?: boolean }) => {
+      if (!words.length) {
+        p.help();
+        return;
+      }
+      const query = words.join(" ");
+      const result = runHelp({ corpus: loadCorpus() }, query);
+      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
+      else print(result);
+      if (!result.found) process.exit(FIND_EXIT.none);
     });
 }
 

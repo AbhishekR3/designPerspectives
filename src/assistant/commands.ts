@@ -1,0 +1,408 @@
+/**
+ * BMO's fixed commands (Wave 2b, COD-10): `find`, `help`, `show`, `notes` and `decisions about`. Each is a pure function of the model,
+ * its decisions, notes, sticky notes, comment threads, the project's roles, the help corpus and the arguments: no file or network access
+ * here (the context pack `show` prints is a callback the caller supplies), no LLM, and the same input gives the same bytes. The result
+ * is class "computed" and carries no BMO label, because nothing was proposed.
+ *
+ * - `parseCommand(line)` tells a command from free text. Free text is run as `find` with `searchedInstead` set, so the chat can say
+ *   "Searched; no LLM is on."
+ * - An object or diagram argument is resolved by ID, then by exact name (case ignored), then as a diagram key; an argument that
+ *   several objects match lists the candidates and does nothing else.
+ * - The visibility rule (empty until Wave 19) takes hidden objects out of every result; a comment thread about a hidden element
+ *   is named "a hidden element" (REC-01: comments are visible to everyone who can open the project).
+ */
+
+import { diagramList, relLabel } from "../core/diagrams.js";
+import { decisionsAbout } from "../core/decisions.js";
+import { buildIndex, NOTES_KEY, type Index } from "../core/modelEdits.js";
+import { notesOf } from "../core/notesList.js";
+import type { Workspace } from "../core/workspace.js";
+import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
+import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
+import type { BmoCommandLine, BmoCommandResult, BmoFindHit, CommentThread, Decision, FindKind } from "../shared/types.js";
+import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
+import type { HelpSection } from "./help.js";
+import { searchHelp } from "./help.js";
+
+// ------------------------------------------------------------------ parsing
+
+export const COMMANDS = ["find", "help", "show", "notes", "decisions"] as const;
+export type CommandName = (typeof COMMANDS)[number];
+
+export type ParsedCommand = { cmd: CommandName; args: string } | { freeText: string };
+
+/** A line that starts with a command word is that command (`decisions` needs `about`); anything else is free text. */
+export function parseCommand(line: string): ParsedCommand {
+  const text = line.trim().replace(/\s+/g, " ");
+  const m = /^(\S+)(?: (.*))?$/.exec(text);
+  const word = m?.[1]?.toLowerCase();
+  if (m && word && (COMMANDS as readonly string[]).includes(word)) {
+    const args = (m[2] ?? "").trim();
+    // "notes" and "help" alone are commands; a sentence that merely starts with "find" ("find out why...") is still a find.
+    return { cmd: word as CommandName, args };
+  }
+  return { freeText: text };
+}
+
+// ------------------------------------------------------------------ input
+
+export interface CommandContext {
+  workspace: Workspace;
+  decisions: readonly Decision[];
+  comments: readonly CommentThread[];
+  roles: readonly RoleDef[];
+  corpus: readonly HelpSection[];
+  /** What a person may not see; default: nothing hidden. */
+  hidden?: VisibilityRule;
+  /** What `show` prints for an object or diagram (the context pack, Markdown); without it `show` says it is not available here. */
+  show?: (target: ResolvedTarget) => string;
+}
+
+export interface ResolvedTarget {
+  type: "element" | "relationship" | "diagram";
+  id: string;
+  name: string;
+  /** An element's kind (person, softwareSystem, container, component); "relationship" for a line; the level for a diagram. */
+  kind: string;
+}
+
+export type Resolution = { target: ResolvedTarget } | { ambiguous: ResolvedTarget[] } | { none: true };
+
+const LIMIT = 20;
+const SNIPPET = 140;
+
+// ------------------------------------------------------------------ resolving an object or diagram
+
+function candidates(ws: Workspace, hidden: VisibilityRule): ResolvedTarget[] {
+  const idx = buildIndex(ws);
+  const out: ResolvedTarget[] = [];
+  for (const [id, el] of idx.elements) if (!hidden.ids.has(id)) out.push({ type: "element", id, name: el.name, kind: idx.kindOf(id) });
+  for (const [id, rel] of idx.relationships) {
+    if (hidden.ids.has(id) || hidden.ids.has(rel.sourceId) || hidden.ids.has(rel.destinationId)) continue;
+    out.push({ type: "relationship", id, name: relLabel(idx, id), kind: "relationship" });
+  }
+  for (const d of diagramList(ws)) out.push({ type: "diagram", id: d.key, name: d.title, kind: d.level });
+  return out;
+}
+
+/** An element, relationship or diagram from what a person typed: ID (or diagram key) first, then the exact name with case ignored. */
+export function resolveTarget(ws: Workspace, arg: string, hidden: VisibilityRule = NO_HIDDEN): Resolution {
+  const text = arg.trim();
+  if (!text) return { none: true };
+  const all = candidates(ws, hidden);
+  const byId = all.filter((c) => c.id === text);
+  if (byId.length === 1) return { target: byId[0]! };
+  if (byId.length > 1) return { ambiguous: byId };
+  const lower = text.toLowerCase();
+  const byName = all.filter((c) => c.name.toLowerCase() === lower);
+  if (byName.length === 1) return { target: byName[0]! };
+  if (byName.length > 1) return { ambiguous: byName };
+  return { none: true };
+}
+
+// ------------------------------------------------------------------ small helpers
+
+const oneLine = (t: string): string => t.replace(/\s+/g, " ").trim();
+const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
+/** The first line of the text that holds a query word (else its first line), cut to a short length. */
+function snippetOf(text: string, words: readonly string[]): string {
+  const lines = text.split("\n").filter((l) => l.trim());
+  const hit = lines.find((l) => tokenize(l).some((t) => words.includes(t))) ?? lines[0] ?? "";
+  return cut(oneLine(hit), SNIPPET);
+}
+
+const KIND_ORDER: readonly FindKind[] = ["element", "relationship", "sticky", "decision", "comment", "role", "doc"];
+
+const lines = (texts: string[]): BmoCommandLine[] => texts.map((text) => ({ text }));
+
+const result = (command: BmoCommandResult["command"], query: string, found: boolean, ls: BmoCommandLine[], hits: BmoFindHit[] = [], searchedInstead = false): BmoCommandResult => ({
+  command,
+  query,
+  class: "computed",
+  searchedInstead,
+  found,
+  lines: ls,
+  hits,
+});
+
+const USAGE = [
+  "Commands that need no LLM:",
+  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles and dp's docs",
+  "help <words>: search dp's own docs",
+  "show <object>: what dp context prints for it",
+  "notes [object or diagram]: its notes, sticky notes and comment threads",
+  "decisions about <object>: the decisions that name it",
+];
+
+// ------------------------------------------------------------------ find
+
+/** Everything the search covers, as one ranked list (at most `limit`). */
+export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFindHit[] {
+  const hidden = c.hidden ?? NO_HIDDEN;
+  const ws = c.workspace;
+  const idx = buildIndex(ws);
+  const notes = notesOf(ws);
+  const docs: { id: string; fields: { name: string; text: string; weight?: number }[] }[] = [];
+  const info = new Map<string, Omit<BmoFindHit, "score">>();
+  const add = (kind: FindKind, id: string, title: string, fields: { name: string; text: string; weight?: number }[], hit: Partial<BmoFindHit> = {}) => {
+    const key = `${kind}:${id}`;
+    docs.push({ id: key, fields: [{ name: "title", text: title, weight: 3 }, ...fields] });
+    info.set(key, { kind, id, title, snippet: "", ...hit });
+  };
+  const text = new Map<string, string>();
+  const body = (kind: FindKind, id: string, parts: string[]) => text.set(`${kind}:${id}`, parts.filter(Boolean).join("\n"));
+
+  for (const [id, el] of idx.elements) {
+    if (hidden.ids.has(id)) continue;
+    const kind = idx.kindOf(id);
+    const note = el.properties?.[NOTES_KEY] ?? "";
+    const tech = (el as { technology?: string }).technology ?? "";
+    add(
+      "element",
+      id,
+      el.name,
+      [
+        { name: "id", text: id },
+        { name: "description", text: el.description ?? "" },
+        { name: "technology", text: tech },
+        { name: "notes", text: note },
+      ],
+      {
+        target: { to: "object", id, name: el.name, kind },
+      },
+    );
+    body("element", id, [el.description ?? "", note, tech]);
+  }
+  for (const [id, rel] of idx.relationships) {
+    if (hidden.ids.has(id) || hidden.ids.has(rel.sourceId) || hidden.ids.has(rel.destinationId)) continue;
+    const label = relLabel(idx, id);
+    const note = rel.properties?.[NOTES_KEY] ?? "";
+    const tech = (rel as { technology?: string }).technology ?? "";
+    add(
+      "relationship",
+      id,
+      label,
+      [
+        { name: "id", text: id },
+        { name: "description", text: rel.description ?? "" },
+        { name: "technology", text: tech },
+        { name: "notes", text: note },
+      ],
+      {
+        target: { to: "object", id, name: label, kind: "relationship" },
+      },
+    );
+    body("relationship", id, [rel.description ?? "", note, tech]);
+  }
+  for (const n of notes.stickies) {
+    if (n.sticky.on && hidden.ids.has(n.sticky.on)) continue;
+    const title = `Sticky note on ${n.title}${n.onName ? `, stuck to ${n.onName}` : ""}`;
+    add("sticky", n.sticky.id, title, [{ name: "text", text: n.sticky.text }], { target: { to: "sticky", id: n.sticky.id, diagram: n.diagram } });
+    body("sticky", n.sticky.id, [n.sticky.text]);
+  }
+  for (const d of c.decisions) {
+    if (d.error || d.affects.some((a) => hidden.ids.has(a))) continue;
+    const fields = [d.context, d.decision, d.consequences, d.tags.join(" "), d.id];
+    add("decision", d.id, `Decision ${d.id}: ${d.title}`, [{ name: "text", text: fields.join("\n") }], { target: { to: "decision", id: d.id, title: d.title } });
+    body("decision", d.id, [d.decision, d.context, d.consequences]);
+  }
+  for (const t of c.comments) {
+    const hiddenTarget = hidden.ids.has(t.target.id);
+    const about = hiddenTarget ? "a hidden element" : (nameOfTarget(idx, ws, t) ?? t.target.id);
+    const all = [t.text, ...t.replies.map((r) => r.text)].join("\n");
+    add(
+      "comment",
+      t.id,
+      `${t.kind} by ${t.author} about ${about}`,
+      [
+        { name: "text", text: all },
+        { name: "status", text: t.status },
+      ],
+      { target: { to: "comment", id: t.id } },
+    );
+    body("comment", t.id, [all]);
+  }
+  for (const r of c.roles) {
+    const perms = r.permissions.map((p) => PERMISSION_INFO.find((i) => i.name === p)?.text ?? p);
+    add("role", r.id, `Role ${r.name}`, [
+      { name: "id", text: r.id },
+      { name: "permissions", text: `${r.permissions.join(" ")}\n${perms.join("\n")}` },
+    ]);
+    body("role", r.id, [`Can: ${r.permissions.join(", ")}`, ...perms]);
+  }
+  for (const s of c.corpus) {
+    add("doc", s.id, s.heading, [{ name: "text", text: s.text }]);
+    body("doc", s.id, [s.text]);
+  }
+
+  const words = [...new Set(tokenize(query))].sort();
+  const hits = search(buildWordIndex(docs), query);
+  const out = hits.map((h) => {
+    const i = info.get(h.id)!;
+    return { ...i, snippet: snippetOf(text.get(h.id) ?? "", words), score: h.score } as BmoFindHit;
+  });
+  out.sort((a, b) => b.score - a.score || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return out.slice(0, limit);
+}
+
+function nameOfTarget(idx: Index, ws: Workspace, t: CommentThread): string | undefined {
+  if (t.target.type === "element") return idx.elements.get(t.target.id)?.name;
+  if (t.target.type === "relationship") return idx.relationships.has(t.target.id) ? relLabel(idx, t.target.id) : undefined;
+  return diagramList(ws).find((d) => d.key === t.target.id)?.title;
+}
+
+function hitLine(h: BmoFindHit): BmoCommandLine {
+  const label = h.kind === "doc" ? `doc ${h.id}` : h.kind === "role" ? "role" : h.kind === "decision" ? "decision" : h.kind;
+  const text = `${label}: ${h.title}${h.snippet ? ` — ${h.snippet}` : ""}`;
+  return h.target ? { text, chip: { label: h.title, target: h.target } } : { text };
+}
+
+function runFind(c: CommandContext, query: string, searchedInstead: boolean): BmoCommandResult {
+  if (!tokenize(query).length) return result("find", query, false, lines(["Say what to find: find <words>."]), [], searchedInstead);
+  const hits = findAll(c, query);
+  if (!hits.length) return result("find", query, false, lines([`Nothing found for "${query}".`]), [], searchedInstead);
+  return result("find", query, true, hits.map(hitLine), hits, searchedInstead);
+}
+
+// ------------------------------------------------------------------ help
+
+export function runHelp(c: Pick<CommandContext, "corpus">, query: string): BmoCommandResult {
+  if (!tokenize(query).length) return result("help", query, false, lines(["Say what to look up: help <words>."]));
+  const words = [...new Set(tokenize(query))];
+  const hits: BmoFindHit[] = searchHelp([...c.corpus], query, 10).map((h) => ({
+    kind: "doc",
+    id: h.section.id,
+    title: h.section.heading,
+    snippet: snippetOf(h.section.text, words),
+    score: h.score,
+  }));
+  if (!hits.length) return result("help", query, false, lines([`No section of dp's docs matches "${query}".`]));
+  return result("help", query, true, hits.map(hitLine), hits);
+}
+
+// ------------------------------------------------------------------ show, notes, decisions about
+
+const chipOf = (t: ResolvedTarget): BmoCommandLine["chip"] | undefined => (t.type === "diagram" ? undefined : { label: t.name, target: { to: "object", id: t.id, name: t.name, kind: t.kind } });
+
+function unresolved(command: BmoCommandResult["command"], query: string, r: Exclude<Resolution, { target: unknown }>): BmoCommandResult {
+  if ("ambiguous" in r) {
+    const ls: BmoCommandLine[] = [{ text: `"${query}" matches more than one object. Say which, by its ID:` }];
+    for (const t of r.ambiguous) {
+      const chip = chipOf(t);
+      ls.push({ text: `${t.id}: ${t.name} (${t.kind})`, ...(chip ? { chip } : {}) });
+    }
+    return result(command, query, false, ls);
+  }
+  return result(command, query, false, lines([`No element, relationship or diagram "${query}" (an ID, an exact name or a diagram key).`]));
+}
+
+function runShow(c: CommandContext, query: string): BmoCommandResult {
+  if (!query) return result("show", query, false, lines(["Say what to show: show <object>."]));
+  const r = resolveTarget(c.workspace, query, c.hidden);
+  if (!("target" in r)) return unresolved("show", query, r);
+  if (!c.show) return result("show", query, false, lines(["show is not available here."]));
+  const chip = chipOf(r.target);
+  const text = c.show(r.target).replace(/\n+$/, "");
+  return result("show", query, true, [{ text: `${r.target.kind} ${r.target.name} (${r.target.id})`, ...(chip ? { chip } : {}) }, ...lines(text.split("\n"))]);
+}
+
+const threadLines = (t: CommentThread, extra = ""): BmoCommandLine[] => [
+  {
+    text: `${t.kind} by ${t.author} (${t.status})${extra}: ${cut(oneLine(t.text), 200)}${t.replies.length ? ` [${t.replies.length} ${t.replies.length === 1 ? "reply" : "replies"}]` : ""}`,
+    chip: { label: `${t.kind} by ${t.author}`, target: { to: "comment", id: t.id } },
+  },
+  ...t.replies.map((r) => ({ text: `  reply by ${r.author}: ${cut(oneLine(r.text), 200)}` })),
+];
+
+function runNotes(c: CommandContext, query: string): BmoCommandResult {
+  const hidden = c.hidden ?? NO_HIDDEN;
+  const all = notesOf(c.workspace);
+  const visibleStickies = all.stickies.filter((s) => !(s.sticky.on && hidden.ids.has(s.sticky.on)));
+  const out: BmoCommandLine[] = [];
+  const stickyLine = (s: (typeof all.stickies)[number], withDiagram: boolean): BmoCommandLine => ({
+    text: `sticky note ${s.sticky.id}${withDiagram ? ` on ${s.title}` : ""}${s.onName ? `, stuck to ${s.onName}` : ""}: ${cut(oneLine(s.sticky.text), 200)}`,
+    chip: { label: `Sticky note on ${s.title}`, target: { to: "sticky", id: s.sticky.id, diagram: s.diagram } },
+  });
+  let target: ResolvedTarget | null = null;
+  let threads: CommentThread[];
+  let objectNotes: typeof all.objects;
+  let stickies: typeof visibleStickies;
+  if (query) {
+    const r = resolveTarget(c.workspace, query, hidden);
+    if (!("target" in r)) return unresolved("notes", query, r);
+    target = r.target;
+    const t = r.target;
+    objectNotes = t.type === "diagram" ? [] : all.objects.filter((o) => o.id === t.id);
+    stickies = visibleStickies.filter((s) => (t.type === "diagram" ? s.diagram === t.id : s.sticky.on === t.id));
+    threads = c.comments.filter((th) => th.target.id === t.id);
+  } else {
+    objectNotes = all.objects.filter((o) => !hidden.ids.has(o.id));
+    stickies = visibleStickies;
+    threads = [...c.comments];
+  }
+  if (target) {
+    const chip = chipOf(target);
+    out.push({ text: `Notes on ${target.kind} ${target.name} (${target.id})`, ...(chip ? { chip } : {}) });
+  } else out.push({ text: "Notes in this model" });
+  for (const o of objectNotes) {
+    out.push({
+      text: `object note on ${o.name}: ${cut(oneLine(o.text), 200)}`,
+      chip: { label: o.name, target: { to: "object", id: o.id, name: o.name, kind: o.kind } },
+    });
+  }
+  for (const s of stickies) out.push(stickyLine(s, !target || target.type !== "diagram"));
+  const order = (a: CommentThread, b: CommentThread) => (a.status === b.status ? (a.id < b.id ? -1 : 1) : a.status === "open" ? -1 : 1);
+  for (const th of [...threads].sort(order)) {
+    const hiddenTarget = hidden.ids.has(th.target.id);
+    out.push(...threadLines(th, !target || hiddenTarget ? ` about ${hiddenTarget ? "a hidden element" : th.target.id}` : ""));
+  }
+  const found = out.length > 1;
+  if (!found) out.push({ text: "No notes, sticky notes or comment threads." });
+  return result("notes", query, found, out);
+}
+
+function runDecisions(c: CommandContext, args: string): BmoCommandResult {
+  const m = /^about(?: (.*))?$/i.exec(args.trim());
+  if (!m) return result("decisions", args, false, lines(["Use: decisions about <object>."]));
+  const query = (m[1] ?? "").trim();
+  if (!query) return result("decisions", query, false, lines(["Say which object: decisions about <object>."]));
+  const r = resolveTarget(c.workspace, query, c.hidden);
+  if (!("target" in r)) return unresolved("decisions", query, r);
+  const t = r.target;
+  if (t.type === "diagram") return result("decisions", query, false, lines(["Decisions name elements and relationships, not diagrams: use an element or relationship."]));
+  const hidden = c.hidden ?? NO_HIDDEN;
+  const decs = decisionsAbout([...c.decisions], t.id).filter((d) => !d.error && !d.affects.some((a) => hidden.ids.has(a)));
+  const head: BmoCommandLine = { text: `Decisions about ${t.kind} ${t.name} (${t.id})`, chip: chipOf(t)! };
+  if (!decs.length) return result("decisions", query, false, [head, { text: "No decision names it." }]);
+  const ls = decs.map((d) => ({
+    text: `${d.id} ${d.title} (${d.status}, ${d.date})`,
+    chip: { label: `Decision ${d.id}`, target: { to: "decision" as const, id: d.id, title: d.title } },
+  }));
+  return result("decisions", query, true, [head, ...ls]);
+}
+
+// ------------------------------------------------------------------ run
+
+/** Run a parsed command. Free text is run as `find` and says so (`searchedInstead`). */
+export function runCommand(p: ParsedCommand, c: CommandContext): BmoCommandResult {
+  if ("freeText" in p) return runFind(c, p.freeText, true);
+  switch (p.cmd) {
+    case "find":
+      return runFind(c, p.args, false);
+    case "help":
+      return runHelp(c, p.args);
+    case "show":
+      return runShow(c, p.args);
+    case "notes":
+      return runNotes(c, p.args);
+    case "decisions":
+      return runDecisions(c, p.args);
+  }
+}
+
+/** The line a person typed, parsed and run. An empty line shows the list of commands. */
+export function runLine(line: string, c: CommandContext): BmoCommandResult {
+  if (!line.trim()) return result("usage", "", false, lines(USAGE));
+  return runCommand(parseCommand(line), c);
+}

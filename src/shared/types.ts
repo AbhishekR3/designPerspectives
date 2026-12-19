@@ -1795,7 +1795,7 @@ export interface Analysis {
   broken: string[];
 }
 
-export type BmoTaskId = "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask";
+export type BmoTaskId = "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */
@@ -2078,6 +2078,8 @@ export interface BmoCite {
 export type BmoCiteTarget =
   | { to: "object"; id: string; name: string; kind: string }
   | { to: "file"; path: string; from: number; to_: number }
+  /** A section of dp's own help (the help task): `id` is the section ID (`README.md#install`), the chip opens the help card on it. */
+  | { to: "doc"; id: string; heading: string }
   | { to: "decision"; id: string; title: string }
   /** A comment thread that was sent (REC-03): the chip opens the thread. */
   | { to: "comment"; id: string }
@@ -2348,4 +2350,75 @@ export interface NoteSticky {
 export interface NotesResponse {
   objects: NoteObject[];
   stickies: NoteSticky[];
+}
+
+// ---------------------------------------------------------------- BMO's fixed commands (Wave 2b, COD-10): find, help, show, notes, decisions about
+
+/** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, or a section of dp's own docs. */
+export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "doc";
+
+/** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
+export interface BmoFindHit {
+  kind: FindKind;
+  /** An element or relationship ID, a sticky ID, a decision number, a thread ID, a role ID, or a doc section ID. */
+  id: string;
+  title: string;
+  snippet: string;
+  score: number;
+  /** Where a chip leads (an object, a decision, a thread, a sticky note); none for a role or a doc section. */
+  target?: BmoCiteTarget;
+}
+
+/** A chip in a command's result: it reveals something inside dp, as a cite chip does. */
+export interface BmoCommandChip {
+  label: string;
+  target: BmoCiteTarget;
+}
+
+/** One line of a command's result; `chip` reveals the object the line is about. */
+export interface BmoCommandLine {
+  text: string;
+  chip?: BmoCommandChip;
+}
+
+/**
+ * The answer of a fixed command. Always class "computed": dp worked it out by fixed rules and no BMO label is shown.
+ * The same input gives the same bytes.
+ */
+export interface BmoCommandResult {
+  command: "find" | "help" | "show" | "notes" | "decisions" | "usage";
+  /** What was asked, after the command word (find: the words searched; show: the object as typed). */
+  query: string;
+  class: "computed";
+  /** Free text that is not a command, run as `find` ("Searched; no LLM is on."). */
+  searchedInstead: boolean;
+  /** False: nothing found, an unknown or ambiguous object, or a command used wrongly (the lines say why). */
+  found: boolean;
+  lines: BmoCommandLine[];
+  /** find and help: the ranked results behind the lines. */
+  hits: BmoFindHit[];
+}
+
+/** `GET /api/help/search`: the best sections of dp's own docs for a query. */
+export interface HelpSearchResponse {
+  query: string;
+  hits: { id: string; file: string; heading: string; snippet: string; score: number }[];
+}
+
+/** `GET /api/find`: the ranked results of a search over the version shown. */
+export interface FindResponse {
+  query: string;
+  hits: BmoFindHit[];
+}
+
+/** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */
+export interface ContextResponse {
+  target: { type: "element" | "relationship" | "diagram"; id: string; name: string };
+  /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts). */
+  for: "explain" | "review" | "code";
+  /** The diagram the pack was built for when `for` is review. */
+  diagram: string | null;
+  hash: string;
+  blocks: { name: string; text: string }[];
+  leftOut: { what: string; reason: string }[];
 }

@@ -39,7 +39,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import * as prettier from "prettier";
-import { BMO_EVAL_EXIT, CHECK_EXIT, program, ROLES_EXIT } from "../src/cli.js";
+import { BMO_EVAL_EXIT, CHECK_EXIT, CONTEXT_EXIT, FIND_EXIT, program, ROLES_EXIT } from "../src/cli.js";
 import { EXPORT_EXIT } from "../src/export/exportHtml.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
@@ -227,7 +227,14 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
     roleFiles: roleFiles(),
-    exitCodes: { check: { ...CHECK_EXIT }, "roles accept": { ...ROLES_EXIT }, "export html": { ...EXPORT_EXIT }, "bmo eval": { ...BMO_EVAL_EXIT } },
+    exitCodes: {
+      check: { ...CHECK_EXIT },
+      "roles accept": { ...ROLES_EXIT },
+      "export html": { ...EXPORT_EXIT },
+      "bmo eval": { ...BMO_EVAL_EXIT },
+      context: { ...CONTEXT_EXIT },
+      "find and help": { ...FIND_EXIT },
+    },
     importSchemaVersion: IMPORT_SCHEMA_VERSION,
     dpPropertyKeys: [...DP_PROPERTY_KEYS].sort(byText),
     traceAttributes: [TRACE_ELEMENT_ATTRIBUTE],

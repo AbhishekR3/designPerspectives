@@ -1,0 +1,108 @@
+/**
+ * Help, search and context routes (Wave 2b, COD-10). GET only; each is computed from the model, the docs and the arguments: no backend is
+ * ever called, no file is written, and they work with "Use an LLM" off and with no BMO settings. A person who may open the project may use them.
+ *
+ *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs (corpus only; needs no project, so a hub answers it too)
+ *   GET /api/find?q=                       ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
+ *                                          decisions, comments, the project's roles and the docs
+ *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
+ *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
+ *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about) or, if it is
+ *                                          not a command, as `find` (searchedInstead: true)
+ */
+
+import type { Context, Hono } from "hono";
+import { BmoError } from "../../assistant/backend.js";
+import { findAll, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
+import { contextOf, CONTEXT_FOR, type ContextFor } from "../../assistant/contextText.js";
+import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
+import { authorLookupOf } from "../../assistant/packComments.js";
+import { snippetOfSection } from "../../assistant/helpSnippet.js";
+import { defaultSettings, readSettings } from "../../assistant/settings.js";
+import type { BmoEnv } from "../../assistant/runTask.js";
+import { rolesFor } from "../../core/roles.js";
+import type { BmoCommandResult, ContextResponse, FindResponse, HelpSearchResponse } from "../../shared/types.js";
+import { HttpError, type Ctx } from "../routeContext.js";
+
+let corpus: HelpSection[] | null = null;
+/** The help corpus, read once per process (the docs do not change while a server runs). */
+export function helpCorpus(): HelpSection[] {
+  return (corpus ??= loadCorpus());
+}
+
+function queryOf(c: Context, name = "q"): string {
+  const q = c.req.query(name);
+  if (q === undefined) throw new HttpError(422, `"${name}" is required.`);
+  if (q.length > 500) throw new HttpError(422, `"${name}" is longer than 500 characters.`);
+  return q;
+}
+
+/** `GET /api/help/search`: needs no project, so a hub registers it too. */
+export function registerHelpSearch(app: Hono): void {
+  app.get("/api/help/search", (c) => {
+    const q = queryOf(c);
+    const n = Number(c.req.query("limit") ?? 10);
+    const limit = Number.isInteger(n) && n >= 1 && n <= 50 ? n : 10;
+    const hits = searchHelp(helpCorpus(), q, limit).map((h) => ({ id: h.section.id, file: h.section.file, heading: h.section.heading, snippet: snippetOfSection(h.section.text, q), score: h.score }));
+    return c.json({ query: q, hits } satisfies HelpSearchResponse);
+  });
+}
+
+export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}): void {
+  const { project, drafts, disk, sel } = ctx;
+  if (!opts.hub) registerHelpSearch(app);
+
+  const env = (): BmoEnv => {
+    const s = sel();
+    return { project, drafts, disk, view: { src: s.src, ref: s.ref, code: s.code }, comments: ctx.comments.list(), authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root) };
+  };
+  /** The settings' size budget when the file reads, else the default: these routes must work with no BMO settings. */
+  const budget = (): number => {
+    try {
+      return readSettings(ctx.credentials.root).passBudgetTokens;
+    } catch {
+      return defaultSettings().passBudgetTokens;
+    }
+  };
+  const asHttp = <T>(f: () => T): T => {
+    try {
+      return f();
+    } catch (e) {
+      if (e instanceof BmoError) throw new HttpError(422, e.message);
+      throw e;
+    }
+  };
+  const commandContext = (): CommandContext => {
+    const s = sel();
+    return {
+      workspace: s.src.workspace,
+      decisions: s.src.decisions,
+      comments: ctx.comments.list(),
+      roles: rolesFor(project.root),
+      corpus: helpCorpus(),
+      show: (t) => asHttp(() => contextOf(env(), t, { passBudgetTokens: budget() }).markdown),
+    };
+  };
+
+  app.get("/api/find", (c) => {
+    const q = queryOf(c);
+    return c.json({ query: q, hits: findAll(commandContext(), q) } satisfies FindResponse);
+  });
+
+  app.get("/api/context", (c) => {
+    const target = queryOf(c, "target");
+    const f = c.req.query("for") ?? "explain";
+    if (!(CONTEXT_FOR as readonly string[]).includes(f)) throw new HttpError(422, `"for" must be one of ${CONTEXT_FOR.join(", ")}.`);
+    const format = c.req.query("format") ?? "markdown";
+    if (format !== "markdown" && format !== "json") throw new HttpError(422, '"format" must be markdown or json.');
+    const code = ["1", "true"].includes(c.req.query("code") ?? "");
+    const r = resolveTarget(env().view.src.workspace, target);
+    if ("none" in r) throw new HttpError(404, `No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
+    if ("ambiguous" in r) throw new HttpError(422, `"${target}" matches more than one object. Say which, by its ID: ${r.ambiguous.map((t) => t.id).join(", ")}.`);
+    const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget() }));
+    if (format === "json") return c.json(out.response satisfies ContextResponse);
+    return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
+  });
+
+  app.get("/api/bmo/command", (c) => c.json(runLine(queryOf(c, "line"), commandContext()) satisfies BmoCommandResult));
+}

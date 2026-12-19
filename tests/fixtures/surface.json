@@ -65,7 +65,7 @@
           "value": "none"
         },
         {
-          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask"],
+          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help"],
           "flags": "--task <task>",
           "value": "required"
         },
@@ -223,6 +223,39 @@
         },
         {
           "flags": "--strict",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "target",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp context",
+      "options": [
+        {
+          "flags": "--code",
+          "value": "none"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "choices": ["explain", "review", "code"],
+          "default": "explain",
+          "flags": "--for <kind>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
           "value": "none"
         }
       ]
@@ -431,6 +464,46 @@
         },
         {
           "flags": "--yes",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "words",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "name": "dp find",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        },
+        {
+          "default": ".",
+          "flags": "--path <folder>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "words",
+          "variadic": true
+        }
+      ],
+      "name": "dp help",
+      "options": [
+        {
+          "flags": "--json",
           "value": "none"
         }
       ]
@@ -865,10 +938,18 @@
       "ok": 0,
       "problems": 1
     },
+    "context": {
+      "ok": 0,
+      "unknownTarget": 1
+    },
     "export html": {
       "noModel": 2,
       "ok": 0,
       "refused": 1
+    },
+    "find and help": {
+      "found": 0,
+      "none": 1
     },
     "roles accept": {
       "done": 0,
@@ -1008,6 +1089,11 @@
       "permission": "open"
     },
     {
+      "method": "GET",
+      "path": "/api/bmo/command",
+      "permission": "open"
+    },
+    {
       "method": "POST",
       "path": "/api/bmo/preview",
       "permission": "bmo.run"
@@ -1136,6 +1222,11 @@
       "method": "DELETE",
       "path": "/api/comments/:id/replies/:rid",
       "permission": "comment"
+    },
+    {
+      "method": "GET",
+      "path": "/api/context",
+      "permission": "open"
     },
     {
       "method": "PUT",
@@ -1333,6 +1424,11 @@
       "permission": "edit"
     },
     {
+      "method": "GET",
+      "path": "/api/find",
+      "permission": "open"
+    },
+    {
       "method": "POST",
       "path": "/api/flows",
       "permission": "edit"
@@ -1350,6 +1446,11 @@
     {
       "method": "GET",
       "path": "/api/health",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/help/search",
       "permission": "open"
     },
     {
