@@ -1480,3 +1480,19 @@ span.bmo-cite {
 .notes-body {
   overflow-wrap: anywhere;
 }
+
+.bmo-command-lines {
+  margin: 0;
+  padding-left: 18px;
+}
+.bmo-command-lines li {
+  margin-bottom: 4px;
+}
+.bmo-pick-threads ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bmo-pick-threads li {
+  margin-bottom: var(--space-2);
+}

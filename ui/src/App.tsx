@@ -177,6 +177,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [showAllLevels, setShowAllLevels] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [helpQuery, setHelpQuery] = useState("");
+  /** From a BMO doc chip: open the help card searching for the section's heading. */
+  const openHelpOn = (_id: string, heading: string) => {
+    setHelpQuery(heading);
+    setHelpOpen(true);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
   const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
@@ -1282,7 +1288,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 {tools}
               </div>
             </div>
-            {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} />}
+            {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} query={helpQuery} />}
             {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
             {chatOpen && !exportView && (
               <BmoChat
@@ -1296,6 +1302,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onOpenDecision={(id) => void openDecision(id)}
                 onOpenComment={openThread}
                 onOpenSticky={openSticky}
+                onOpenDoc={openHelpOn}
+                onAskHelp={(question) => setBmoSheet({ title: "Ask about dp", request: { task: "help", text: question } })}
                 onClose={() => setChatOpen(false)}
               />
             )}
@@ -1626,6 +1634,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             onReveal={revealRef}
             onOpenFile={openFileAt}
             onOpenDecision={(id) => void openDecision(id)}
+            onOpenComment={openThread}
+            onOpenSticky={openSticky}
+            onOpenDoc={openHelpOn}
             onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
             textActions={(text, close) => (
               <>

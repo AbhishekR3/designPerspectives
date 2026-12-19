@@ -4,10 +4,10 @@
  * says why instead (and points to the handoff for the tasks that have one).
  */
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
-import { NEEDS_LLM, type BmoPreview, type BmoRunResult, type BmoStatus } from "../types";
+import { NEEDS_LLM, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoStatus } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { CopyButton } from "./CopyButton";
 
@@ -31,12 +31,36 @@ interface Props {
   onReveal?(id: string): void;
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   onOpenDecision?(id: string): void;
+  onOpenComment?(id: string): void;
+  onOpenSticky?(diagram: string, id: string): void;
+  onOpenDoc?(id: string, heading: string): void;
 }
 
-export function BmoSheet({ title, request, onClose, handoffNote, textActions, onOpenDraft, onOpenDecisions, onDone, onReveal, onOpenFile, onOpenDecision }: Props) {
+export function BmoSheet({
+  title,
+  request,
+  onClose,
+  handoffNote,
+  textActions,
+  onOpenDraft,
+  onOpenDecisions,
+  onDone,
+  onReveal,
+  onOpenFile,
+  onOpenDecision,
+  onOpenComment,
+  onOpenSticky,
+  onOpenDoc,
+}: Props) {
   const { status, error: statusError } = useBmoStatus();
   const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
-  const { phase, send, cancel, previewAgain } = useBmoRun(request, !!status && !blocked);
+  // Threads the person picked in the preview: the preview is built again with them, so its hash covers them.
+  const [picked, setPicked] = useState<string[]>([]);
+  const seen = useRef(new Map<string, BmoPickableThread>());
+  const sent = useMemo<BmoRequest>(() => (picked.length ? { ...request, threads: picked } : request), [request, picked]);
+  const { phase, send, cancel, previewAgain } = useBmoRun(sent, !!status && !blocked);
+  if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
+  const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
   const reported = useRef<BmoRunResult | null>(null);
@@ -59,6 +83,7 @@ export function BmoSheet({ title, request, onClose, handoffNote, textActions, on
       )}
       {status && !blocked && phase.name === "refused" && <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} />}
+      {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {phase.name === "running" && (
         <p role="status" className="bmo-running" data-testid="bmo-running">
           <span className="spinner" aria-hidden="true" /> BMO is working. You can cancel; nothing is changed until the answer is checked.
@@ -74,6 +99,9 @@ export function BmoSheet({ title, request, onClose, handoffNote, textActions, on
           onReveal={onReveal && ((id) => (onClose(), onReveal(id)))}
           onOpenFile={onOpenFile && ((path, lines) => (onClose(), onOpenFile(path, lines)))}
           onOpenDecision={onOpenDecision && ((id) => (onClose(), onOpenDecision(id)))}
+          onOpenComment={onOpenComment && ((id) => (onClose(), onOpenComment(id)))}
+          onOpenSticky={onOpenSticky && ((d, id) => (onClose(), onOpenSticky(d, id)))}
+          onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
         />
       )}
       {phase.name === "failed" && (
@@ -163,6 +191,34 @@ export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; 
   );
 }
 
+/** Comment threads BMO does not read by itself (their author cannot edit here): each can be included; the preview is then built again. */
+function PickThreads({ threads, picked, onToggle }: { threads: BmoPickableThread[]; picked: string[]; onToggle(id: string): void }) {
+  return (
+    <div className="bmo-pick-threads" data-testid="bmo-pick-threads">
+      <h4>
+        Comments not included <span className="muted">{threads.length}</span>
+      </h4>
+      <p className="muted small">Tick a thread to send it too. The preview is then built again, and you confirm the new one.</p>
+      <ul>
+        {threads.map((t) => (
+          <li key={t.id}>
+            <label className="check">
+              <input type="checkbox" checked={picked.includes(t.id)} onChange={() => onToggle(t.id)} aria-label={`Include this thread: ${t.text}`} data-testid={`bmo-pick-thread-${t.id}`} />
+              <span>
+                <strong>{t.author}</strong>{" "}
+                <span className="muted small">
+                  {t.kind}, {t.status}
+                </span>{" "}
+                {t.text}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function PreviewView({ status, preview, cancelled }: { status: BmoStatus; preview: BmoPreview; cancelled: boolean }) {
   const d = preview.destination;
   const where = [d.provider, d.model, d.host].filter(Boolean).join(" · ") || "a test backend";
@@ -243,8 +299,14 @@ function ResultView({
   onReveal,
   onOpenFile,
   onOpenDecision,
+  onOpenComment,
+  onOpenSticky,
+  onOpenDoc,
 }: {
   result: BmoRunResult;
+  onOpenComment?(id: string): void;
+  onOpenSticky?(diagram: string, id: string): void;
+  onOpenDoc?(id: string, heading: string): void;
   onReveal?(id: string): void;
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   onOpenDecision?(id: string): void;
@@ -262,7 +324,16 @@ function ResultView({
     <div data-testid="bmo-result">
       {result.output === "text" && (
         <>
-          <BmoAnswer answer={result.answer} model={result.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} />
+          <BmoAnswer
+            answer={result.answer}
+            model={result.model}
+            onReveal={onReveal}
+            onOpenFile={onOpenFile}
+            onOpenDecision={onOpenDecision}
+            onOpenComment={onOpenComment}
+            onOpenSticky={onOpenSticky}
+            onOpenDoc={onOpenDoc}
+          />
           <div className="row wrap">
             <CopyButton text={result.text} testId="bmo-copy" />
             {textActions?.(result.text, onClose)}

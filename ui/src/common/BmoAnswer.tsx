@@ -6,7 +6,7 @@
  */
 
 import { useId, useState, type ReactNode } from "react";
-import type { BmoCheckedCite, BmoCitedAnswer, BmoStatement } from "../types";
+import type { BmoCheckedCite, BmoCiteTarget, BmoCitedAnswer, BmoStatement } from "../types";
 import { chipLabel, labelText } from "./bmoChatText";
 import { MarkdownInline } from "./Markdown";
 
@@ -24,6 +24,34 @@ export interface BmoAnswerProps {
   onOpenComment?(id: string): void;
   /** Open the diagram that holds a sticky note and show the note there. */
   onOpenSticky?(diagram: string, id: string): void;
+  /** Open the help card on a section of dp's own docs. */
+  onOpenDoc?(id: string, heading: string): void;
+}
+
+/** The places a chip can lead (an answer's cite or a command's chip). */
+export type ChipHandlers = Pick<BmoAnswerProps, "onReveal" | "onOpenFile" | "onOpenDecision" | "onOpenComment" | "onOpenSticky" | "onOpenDoc">;
+
+/** What a chip does when pressed, or null when nothing can open it here. */
+export function chipAction(t: BmoCiteTarget | undefined, h: ChipHandlers): (() => void) | null {
+  if (!t) return null;
+  if (t.to === "object") return h.onReveal ? () => h.onReveal!(t.id) : null;
+  if (t.to === "file") return h.onOpenFile ? () => h.onOpenFile!(t.path, { from: t.from, to: t.to_ }) : null;
+  if (t.to === "decision") return h.onOpenDecision ? () => h.onOpenDecision!(t.id) : null;
+  if (t.to === "comment") return h.onOpenComment ? () => h.onOpenComment!(t.id) : null;
+  if (t.to === "sticky") return h.onOpenSticky ? () => h.onOpenSticky!(t.diagram, t.id) : null;
+  if (t.to === "doc") return h.onOpenDoc ? () => h.onOpenDoc!(t.id, t.heading) : null;
+  return null;
+}
+
+export function chipTitle(t: BmoCiteTarget | undefined): string | undefined {
+  if (!t) return undefined;
+  if (t.to === "object") return `Show ${t.name} on the diagram`;
+  if (t.to === "file") return `Open ${t.path}`;
+  if (t.to === "decision") return `Open the decision: ${t.title}`;
+  if (t.to === "comment") return "Show the comment thread";
+  if (t.to === "sticky") return "Show the sticky note on its diagram";
+  if (t.to === "doc") return `Open the help: ${t.heading}`;
+  return undefined;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -31,7 +59,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** A statement's inline Markdown; links off, so a URL in an answer is never a link (COD-10). */
 const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} />;
 
-export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky }: BmoAnswerProps) {
+export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }: BmoAnswerProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const held = answer.heldBack;
@@ -46,36 +74,14 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
         </span>
       );
     }
-    const go =
-      t?.to === "object" && onReveal
-        ? () => onReveal(t.id)
-        : t?.to === "file" && onOpenFile
-          ? () => onOpenFile(t.path, { from: t.from, to: t.to_ })
-          : t?.to === "decision" && onOpenDecision
-            ? () => onOpenDecision(t.id)
-            : t?.to === "comment" && onOpenComment
-              ? () => onOpenComment(t.id)
-              : t?.to === "sticky" && onOpenSticky
-                ? () => onOpenSticky(t.diagram, t.id)
-                : null;
+    const go = chipAction(t, { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc });
     if (!go)
       return (
         <span key={key} className="bmo-cite plain">
           {label}
         </span>
       );
-    const title =
-      t?.to === "object"
-        ? `Show ${t.name} on the diagram`
-        : t?.to === "file"
-          ? `Open ${t.path}`
-          : t?.to === "decision"
-            ? `Open the decision: ${t.title}`
-            : t?.to === "comment"
-              ? "Show the comment thread"
-              : t?.to === "sticky"
-                ? "Show the sticky note on its diagram"
-                : undefined;
+    const title = chipTitle(t);
     return (
       <button key={key} type="button" className="chip bmo-cite" onClick={go} title={title} data-testid="bmo-cite" data-cite-to={t?.to}>
         {label}

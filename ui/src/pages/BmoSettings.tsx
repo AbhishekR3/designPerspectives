@@ -151,6 +151,9 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
         <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} data-testid="bmo-enabled" />
         Use an LLM
       </label>
+      <p className="muted small" data-testid="bmo-enabled-note">
+        Off: BMO answers with its commands (find, help, show, notes, decisions about); nothing is sent.
+      </p>
       <Err field="enabled" />
 
       <fieldset className="field bmo-choice">

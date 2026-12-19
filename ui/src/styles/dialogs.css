@@ -23,6 +23,19 @@
   overscroll-behavior: contain;
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-2);
 }
+.help-search {
+  margin: 0 0 var(--space-3) var(--space-4);
+}
+.help-search input {
+  width: 100%;
+}
+.help-results {
+  margin: var(--space-2) 0 0;
+  padding-left: 18px;
+}
+.help-results li {
+  margin-bottom: var(--space-2);
+}
 .hints {
   padding-left: 18px;
   margin: 0;

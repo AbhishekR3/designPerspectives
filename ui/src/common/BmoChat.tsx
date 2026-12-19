@@ -14,8 +14,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
 import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
-import { BMO_ASK_LIMITS, type AppState, type BmoPreview, type BmoRunResult, type Diagram, type Lens } from "../types";
-import { BmoAnswer } from "./BmoAnswer";
+import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type Diagram, type Lens } from "../types";
+import { BmoAnswer, chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { Explainer, kb, PreviewMeta } from "./BmoSheet";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
@@ -43,8 +43,16 @@ interface Props {
   onOpenComment?(id: string): void;
   /** Open the diagram of a sticky note a cite points at, and show the note. */
   onOpenSticky?(diagram: string, id: string): void;
+  /** Open the help card on a section of dp's own docs (a doc chip). */
+  onOpenDoc?(id: string, heading: string): void;
+  /** "Ask about dp" with an LLM: open the preview of the help task for this question. */
+  onAskHelp?(question: string): void;
   onClose(): void;
 }
+
+/** A typed line that starts with a fixed command word runs that command (computed, no LLM), whether or not an LLM is on. */
+const COMMAND_LINE = /^\s*(find|help|show|decisions\s+about)\b|^\s*notes\b/i;
+const COMMAND_HINT = "find WORDS · help WORDS · show NAME · notes · decisions about NAME";
 
 type Phase =
   | { name: "idle" }
@@ -57,7 +65,7 @@ type Phase =
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onClose }: Props) {
+export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onAskHelp, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
   const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
   const [text, setText] = useState("");
@@ -79,7 +87,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const history = useMemo(
     () =>
       historyToSend(
-        log.messages.filter((m) => m.role !== "note").map((m) => ({ role: m.role as "you" | "bmo", text: m.answer ? historyText(m.answer) : m.text })),
+        log.messages.filter((m) => m.role !== "note" && !m.computed).map((m) => ({ role: m.role as "you" | "bmo", text: m.answer ? historyText(m.answer) : m.text })),
         BMO_ASK_LIMITS,
       ),
     [log.messages],
@@ -127,8 +135,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     listEnd.current?.scrollIntoView?.({ block: "nearest" });
   }, [log.messages.length, phase.name]);
   useEffect(() => {
-    if (status && !blocked) input.current?.focus();
-  }, [status, blocked]);
+    if (status) input.current?.focus();
+  }, [status]);
 
   const pick = (t: MentionTarget) => {
     if (!mention) return;
@@ -151,6 +159,37 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       },
     );
   }, [body, key]);
+
+  // Without an LLM (or for a typed command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
+  const asCommand = !!blocked || COMMAND_LINE.test(text);
+  const runCommand = useCallback(
+    async (line: string) => {
+      const l = line.trim();
+      if (!l) return;
+      log.add({ role: "you", text: l, computed: true });
+      setText("");
+      setPicks([]);
+      setPhase({ name: "idle" });
+      try {
+        const r = await api.bmoCommand(l);
+        log.add({ role: "bmo", text: r.lines.map((x) => x.text).join("\n"), command: r, computed: true });
+      } catch (e) {
+        setText(l);
+        setPhase({ name: "error", key: "", detail: errorMessage(e) });
+      }
+    },
+    [log],
+  );
+  const askDp = () => {
+    const q = text.trim();
+    if (!q) return;
+    if (blocked) void runCommand(/^\s*help\b/i.test(q) ? q : `help ${q}`);
+    else if (onAskHelp) {
+      onAskHelp(q);
+      setText("");
+      setPicks([]);
+    } else void runCommand(`help ${q}`);
+  };
 
   const send = useCallback(
     async (p: { preview: BmoPreview; body: BmoRequest }) => {
@@ -217,7 +256,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (phase.name === "running" || phase.name === "previewing") return;
-      if (previewShown) void send(previewShown);
+      if (asCommand) void runCommand(text);
+      else if (previewShown) void send(previewShown);
       else preview();
     }
   };
@@ -244,14 +284,28 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       <div className="bmo-chat-log" role="log" aria-live="polite" aria-label="Conversation with BMO" data-testid="bmo-chat-log">
         {log.messages.length === 0 && (
           <p className="muted small bmo-chat-hint">
-            Ask about the model. Type <kbd>[</kbd> to refer to an element or relationship, for example “What calls [API Application]?”. Each message is shown before it is sent.
+            {blocked
+              ? "No LLM is on, so BMO answers with its commands. Anything else you type is searched."
+              : "Ask about the model. Type [ to refer to an element or relationship, for example “What calls [API Application]?”. Each message is shown before it is sent."}{" "}
+            Commands: <code data-testid="bmo-command-hint">{COMMAND_HINT}</code>
           </p>
         )}
         {log.messages.map((m) => (
           <div key={m.id} className={`bmo-msg ${m.role}`} data-testid="bmo-chat-message" data-role={m.role}>
             {m.role === "bmo" ? (
-              m.answer ? (
-                <BmoAnswer answer={m.answer} model={m.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} onOpenComment={onOpenComment} onOpenSticky={onOpenSticky} />
+              m.command ? (
+                <CommandResult result={m.command} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} />
+              ) : m.answer ? (
+                <BmoAnswer
+                  answer={m.answer}
+                  model={m.model}
+                  onReveal={onReveal}
+                  onOpenFile={onOpenFile}
+                  onOpenDecision={onOpenDecision}
+                  onOpenComment={onOpenComment}
+                  onOpenSticky={onOpenSticky}
+                  onOpenDoc={onOpenDoc}
+                />
               ) : (
                 <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
               )
@@ -283,7 +337,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
 
       {!status && !statusError && <p className="muted small">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
-      {status && (blocked || phase.name === "refused") && (
+      {status && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
         <div className="bmo-chat-card">
           <Explainer
             status={status}
@@ -293,10 +347,12 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         </div>
       )}
 
-      {status && !blocked && (
+      {status && (
         <div className="bmo-chat-compose">
-          {previewShown && <PreviewCard preview={previewShown.preview} diagram={diagram} onSend={() => void send(previewShown)} onDiscard={() => setPhase({ name: "idle" })} onReveal={onReveal} />}
-          {phase.name === "previewing" && phase.key === key && (
+          {previewShown && !asCommand && (
+            <PreviewCard preview={previewShown.preview} diagram={diagram} onSend={() => void send(previewShown)} onDiscard={() => setPhase({ name: "idle" })} onReveal={onReveal} />
+          )}
+          {phase.name === "previewing" && phase.key === key && !asCommand && (
             <p className="muted small" data-testid="bmo-chat-previewing">
               Building the preview…
             </p>
@@ -365,7 +421,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               value={text}
               rows={2}
               maxLength={BMO_ASK_LIMITS.questionChars}
-              placeholder="Ask about the model… type [ to refer to an object"
+              placeholder={blocked ? "find, help, show, notes, decisions about… or any words to search" : "Ask about the model… type [ to refer to an object"}
               aria-label="Message to BMO"
               aria-autocomplete="list"
               aria-haspopup="listbox"
@@ -385,20 +441,72 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               data-testid="bmo-chat-input"
             />
             <button
-              className={previewShown ? "primary" : undefined}
+              className={previewShown && !asCommand ? "primary" : undefined}
               disabled={!text.trim() || running || phase.name === "previewing"}
-              onClick={() => (previewShown ? void send(previewShown) : preview())}
+              onClick={() => (asCommand ? void runCommand(text) : previewShown ? void send(previewShown) : preview())}
               data-testid="bmo-chat-submit"
             >
-              {previewShown ? "Send" : "Preview"}
+              {asCommand ? "Run" : previewShown ? "Send" : "Preview"}
+            </button>
+            <button
+              disabled={!text.trim() || running}
+              onClick={askDp}
+              title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
+              data-testid="bmo-ask-dp"
+            >
+              Ask about dp
             </button>
           </div>
           <p className="muted small bmo-chat-keys">
-            {previewShown ? "Enter sends · editing the message discards this preview · Esc discards it" : "Enter previews what will be sent · Shift+Enter: new line"}
+            {asCommand
+              ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
+              : previewShown
+                ? "Enter sends · editing the message discards this preview · Esc discards it"
+                : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}
     </section>
+  );
+}
+
+/** A reason that is only "LLM use is off" or "connect one": the chat then works with its commands, so no explainer blocks it. */
+const isLlmOff = (reason: string) => reason.startsWith(NEEDS_LLM) || /^LLM use is off/.test(reason);
+
+/** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
+function CommandResult({ result, handlers }: { result: BmoCommandResult; handlers: ChipHandlers }) {
+  return (
+    <div className="bmo-command" data-testid="bmo-command-result" data-command={result.command} data-found={result.found}>
+      {result.searchedInstead && (
+        <p className="small" data-testid="bmo-searched-instead">
+          Searched; no LLM is on.
+        </p>
+      )}
+      <ul className="bmo-command-lines">
+        {result.lines.map((l, i) => {
+          const go = l.chip ? chipAction(l.chip.target, handlers) : null;
+          return (
+            <li key={i} data-testid={`bmo-command-line-${i}`}>
+              <span>{l.text}</span>
+              {l.chip &&
+                (go ? (
+                  <>
+                    {" "}
+                    <button type="button" className="chip bmo-cite" onClick={go} title={chipTitle(l.chip.target)} data-testid="bmo-command-chip" data-cite-to={l.chip.target.to}>
+                      {l.chip.label}
+                    </button>
+                  </>
+                ) : (
+                  <span className="bmo-cite plain"> {l.chip.label}</span>
+                ))}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted small" data-testid="bmo-computed-note">
+        computed by dp, no LLM
+      </p>
+    </div>
   );
 }
 

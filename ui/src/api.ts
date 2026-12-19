@@ -29,11 +29,15 @@ import type {
   AppState,
   ApplyPreviewResponse,
   ApplyResponse,
+  BmoCommandResult,
   BmoPreview,
   BmoRunResult,
   BmoSettingsData,
   BmoStatus,
   BmoTaskId,
+  ContextResponse,
+  FindResponse,
+  HelpSearchResponse,
   HandoffOffer,
   ImportCheck,
   NotesResponse,
@@ -364,6 +368,12 @@ export const api = {
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
   bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, hubLevel: true }),
   bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null, hubLevel: true }),
+  /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
+  bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
+  helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
+  find: (q: string) => request<FindResponse>("GET", `/find?q=${enc(q)}`),
+  context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>
+    request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
   bmoPreview: (body: { task: BmoTaskId } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal }),
   bmoRun: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal }),
 };
