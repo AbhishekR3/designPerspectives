@@ -86,7 +86,7 @@ The first send, before the review fixes, stopped after a timeout on the eighth c
 
 ## Questions
 
-- OQ-COD-1: may BMO's suggested labels replace the labels a relationship already has? Answered by the owner after the merge (2026-12-18): yes, when a person approves them. Recorded in COD-02; built in [Wave 2](wave-02-notes-context-help.md), part 2b (item 11).
+- OQ-COD-1: may BMO's suggested labels replace the labels a relationship already has? Answered by the owner after the merge (2026-12-18): yes, when a person approves them. Recorded in COD-02; built in [Wave 2](wave-02-review.md), part 2b (item 11).
 
 ## Feedback
 

@@ -531,7 +531,7 @@ Listed so nobody adds rows for features that do not exist. Sources: `docs/planne
 
 - Removed before 1.0.0, not planned for it: linked work and its live connections (item C-9; other tools are ideas for later).
 - BMO on by default (step 0, C-2, right after Wave 23); BMO asking for an LLM and reaching one (Wave 25).
-- Sticky notes, the Notes page, `dp context` and BMO without an LLM (Wave 2); the reference library and ADR links (Wave 3); attachments (Wave 16); conditions on lines and variants (Wave 4); notifications and comment counts (Wave 34).
+- The reference library and ADR links (Wave 3); attachments (Wave 16); conditions on lines and variants (Wave 4); notifications and comment counts (Wave 34).
 - Code search, key code and the one generic regex reader (Wave 5); the guided import interview (Wave 15); findings and acknowledgements (Wave 6); metrics (Wave 7); rules and presets (Wave 8); design review by hand (Wave 31); the characteristics table (Wave 9); BMO reviews (Wave 11); contracts (Wave 13); local runtimes and the word index (Wave 14a, 14b); BMO in pieces (Wave 33); `dp commit` and the Commit button, a repository per project and `dp push` (Wave 17a, 17b, 17c); rebase and a merge editor (Wave 18); lenses that hide data by role (Wave 19); the system conversation (Wave 20); digests (Wave 22).
 - The small batch (Wave 27); UI improvement (Wave 32a, 32b); the guard rails, the accessibility audit and the stable-surface statement (Wave 28a, 28b); System Testing finished as basic testing, on by default (Wave 29). Risk storming and runtime telemetry are ideas, not waves.
 - Deployment diagrams, groups, saved test cases and `dp test`, risk storming, runtime telemetry, drift detection.
