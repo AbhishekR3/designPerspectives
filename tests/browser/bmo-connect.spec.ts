@@ -123,6 +123,26 @@ test.describe("the handoff steps", () => {
   });
 });
 
+test.describe("own agent chosen while the direct route is not ready", () => {
+  test("the Connect card gives way to the handoff steps (with the reason shown first)", async ({ page, server }) => {
+    const res = await fetch(`${server.url}api/bmo/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true, backend: "direct", provider: "anthropic", model: "claude-test-model" }),
+    });
+    expect(res.ok).toBe(true);
+    await openExplain(page);
+    await expect(page.getByTestId("bmo-connect")).toBeVisible();
+    await expect(page.getByTestId("bmo-explainer-reason")).toBeVisible();
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    await expect(page.getByTestId("bmo-handoff")).toBeVisible();
+    await expect(page.getByTestId("bmo-connect")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    expect(fs.existsSync(path.join(folder(server), "prompt.md"))).toBe(true);
+  });
+});
+
 test.describe("the home line", () => {
   test("shows with the defaults; Connect opens the dialog; Not now hides it for good; absent once a route is chosen", async ({ page, server }) => {
     await page.goto(`${server.url}#/home`);
@@ -170,6 +190,34 @@ test.describe("hidden values in the preview", () => {
       .toContainText("hunter2hunter2")
       .catch(() => undefined);
     if (before !== null) await expect(hash).not.toHaveText(before);
+  });
+});
+
+test.describe("send as it is belongs to one question", () => {
+  test.use({ bmoFake: { answers: { ask: GOOD } } });
+  test("after a send, the next question about another object previews without a stale choice", async ({ page, server }) => {
+    const file = path.join(server.root, "sample_code", "api", "sign_in.py");
+    test.skip(!fs.existsSync(file), "the demo has no sample code here");
+    fs.appendFileSync(file, '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click({ button: "right" });
+    await page.getByTestId("ctx-ask-bmo").click();
+    const input = page.getByTestId("bmo-chat-input");
+    await input.pressSequentially("what does it do?");
+    await page.keyboard.press("Enter");
+    const mine = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" });
+    await expect(mine).toHaveCount(1);
+    await mine.getByTestId("bmo-send-as-is").click();
+    await expect(mine.getByTestId("bmo-send-as-is")).toBeChecked();
+    await page.getByTestId("bmo-chat-send").click();
+    await expect(page.getByTestId("bmo-chat-message")).toHaveCount(2);
+    // Q2 about another object: previewed fine, no refusal, no leftover choice.
+    await input.click();
+    await input.pressSequentially("And what is [Mobile App] for?");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-chat-preview")).toBeVisible();
+    await expect(page.getByTestId("bmo-chat-error")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-clear-as-is")).toHaveCount(0);
   });
 });
 

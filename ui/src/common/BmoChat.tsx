@@ -191,6 +191,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       preview();
     }
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A choice belongs to one question: another text starts without it.
+  useEffect(() => {
+    setAsIs(undefined);
+  }, [text]);
   const chooseAsIs = (c: BmoSendAsIs | undefined) => {
     rePreview.current = true;
     setAsIs(c);
@@ -247,6 +251,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       const mine = log.add({ role: "you", text: p.body.text ?? "", refs: names });
       setText("");
       setPicks([]);
+      setAsIs(undefined);
       setPhase({ name: "running", preview: p.preview });
       try {
         const r: BmoRunResult = await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal);
@@ -275,6 +280,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       addAnswer(r);
       setText("");
       setPicks([]);
+      setAsIs(undefined);
       setPhase({ name: "idle" });
     },
     [log, addAnswer],
@@ -407,6 +413,18 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       {status && mode !== "connect" && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
         <div className="bmo-chat-card">
           <Explainer status={status} reason={blocked ?? (phase.name === "refused" ? phase.detail : "")} />
+          {phase.name === "refused" && asIs && (
+            <button
+              onClick={() => {
+                setAsIs(undefined);
+                setPhase({ name: "idle" });
+                rePreview.current = true;
+              }}
+              data-testid="bmo-clear-as-is"
+            >
+              Clear the choice and preview again
+            </button>
+          )}
         </div>
       )}
 

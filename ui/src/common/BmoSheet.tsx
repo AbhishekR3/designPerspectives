@@ -72,6 +72,11 @@ export function BmoSheet({
   );
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
+  // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
+  const againClear = () => {
+    setAsIs(undefined);
+    previewAgain();
+  };
   // A handoff answer is shown through the same result view as a direct one.
   const phase = useMemo(() => (result ? ({ name: "done", result } as const) : runPhase), [result, runPhase]);
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
@@ -106,7 +111,16 @@ export function BmoSheet({
           Building the prompt…
         </p>
       )}
-      {status && !blocked && mode !== "connect" && phase.name === "refused" && <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />}
+      {status && !blocked && mode !== "connect" && phase.name === "refused" && (
+        <>
+          <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />
+          {asIs && (
+            <button onClick={() => setAsIs(undefined)} data-testid="bmo-clear-as-is">
+              Clear the choice and preview again
+            </button>
+          )}
+        </>
+      )}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
         <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} onSendAsIs={setAsIs} />
       )}
@@ -149,7 +163,7 @@ export function BmoSheet({
         </div>
       )}
 
-      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={previewAgain} />}
+      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} />}
 
       <div className="modal-actions">
         {phase.name === "preview" && status && !blocked && (
@@ -173,7 +187,7 @@ export function BmoSheet({
           <>
             {phase.pasteBack && <CopyButton text={phase.pasteBack} label="Copy these errors back to BMO" testId="bmo-copy-errors" />}
             {phase.stale && (
-              <button onClick={previewAgain} data-testid="bmo-preview-again">
+              <button onClick={againClear} data-testid="bmo-preview-again">
                 Show the preview again
               </button>
             )}
