@@ -1060,7 +1060,7 @@ function bmoCommands(p: Command): void {
           err(
             `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
           );
-          if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? "" : "s"} in the text blocks were hidden before sending.`);
+          if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
           if (o.showPrompt) err(`\n--- system ---\n${pv.system}\n--- user ---\n${pv.user}\n--- end ---`);
           if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
           const result = await runBmo({ env, settings, backend: directBackend(settings, creds), dest, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null }, plan, pv.hash);

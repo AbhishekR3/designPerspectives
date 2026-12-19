@@ -30,7 +30,7 @@ import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
-import { CITED_TEXT_SCHEMA, DECISION_FIELDS, DECISION_SCHEMA, intakeText, PROMPT_VERSION, TEMPLATES, templateRef, userText, type Template, type Variant } from "./prompts.js";
+import { CITE_KINDS, CITED_TEXT_SCHEMA, DECISION_FIELDS, DECISION_SCHEMA, intakeText, PROMPT_VERSION, TEMPLATES, templateRef, userText, type Template, type Variant } from "./prompts.js";
 import { redactValue, secretIn } from "./redact.js";
 
 export type { Sent };
@@ -352,7 +352,6 @@ function validateImport(taskId: TaskId, raw: string, ctx: TaskContext, rules: (f
   return { ok: true, output: "import-file", file, warnings };
 }
 
-const CITE_KINDS = ["model", "file", "decision", "note", "doc", "fact"];
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** The schema errors of a cited answer (CITED_TEXT_SCHEMA, checked by hand: unknown fields, wrong types, too many). */
@@ -388,7 +387,7 @@ function citedErrors(v: unknown): FieldError[] {
           const ca = pointer(pointer(at, "cites"), j);
           if (!isRecord(c)) return e(ca, "Must be an object.");
           only(c, ca, ["kind", "ref", "lines", "quote"]);
-          if (!CITE_KINDS.includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${CITE_KINDS.join(", ")}.`);
+          if (!(CITE_KINDS as string[]).includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${CITE_KINDS.join(", ")}.`);
           if (!("ref" in c)) e(pointer(ca, "ref"), '"ref" is required.');
           else str(c.ref, pointer(ca, "ref"), 1, 500);
           if (c.lines !== undefined && (typeof c.lines !== "string" || !/^[0-9]{1,6}(-[0-9]{1,6})?$/.test(c.lines)))
