@@ -60,7 +60,7 @@ The class column is [Proposal]: import-design.md section 8 gives "Exact?" (yes, 
 | Citation check on text answers (`src/assistant/citations.ts`)                          | computed; the "refers to a thing" test is approximate | A cite is valid only if it points into the pack that was actually sent: an id in the model version, a path and lines inside a sent excerpt, a quote found there (whitespace normalised), a decision, note or fact in the pack. Whether a statement refers to a thing is decided by fixed rules on names, ids, paths, decision numbers, numbers in the pack and count claims such as "three containers". It leans to holding back, so it can hold back a statement that is fine (false positive) and show as "general" one that refers to something it cannot match (false negative). It does not check that a cite covers every thing a statement names, and it does not check that the claim is true of the cited text. |
 | BMO text answers (explain, ask, challenge, draft summary)                              | proposed                             | Shown with the label "BMO · provider/model · N of M statements cited · not checked by a person". Per statement: cited, partly cited, general (shown, marked), no citation or bad cite (held back under "N claims without a valid citation"). Not stored.                                                                                                                                  |
 | BMO import, description and label answers                                              | proposed                             | Checked by the import checks above; the review level is computed.                                                                                                                                                                                                                                                                                                                         |
-| Evaluation score (`dp bmo eval`, `src/assistant/evalScore.ts`) | computed; the unknowns part approximate; the answers scored: proposed | Scores a proposal on cites, expected facts, forbidden references and complete replies; never on wording. See "The harness". |
+| Evaluation score (`dp bmo eval`, `src/assistant/evalScore.ts`) | computed; the unknowns part approximate; the answers scored: proposed | Scores a proposal on cites, expected facts, forbidden references and complete replies; never on wording. Import answers are applied in memory and scored as an import draft's review would; file evidence needs the file, lines and quote to hold. See "The harness". |
 | Sampling settings of a run                                                             | recorded, not a promise              | See below.                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Each BMO task: what dp computes first, what BMO proposes
@@ -112,7 +112,7 @@ The wave's real run went through the handoff route with the owner's own coding a
 
 ## The harness
 
-The harness has two sides. A **guide** steers the model before it answers. A **sensor** checks after. Both are dp's own code; the harness section is [Wave 30](waves/wave-30-bmo-evaluation.md)'s.
+The harness has two sides. A **guide** steers the model before it answers. A **sensor** checks after. Both are dp's own code; the harness section is [Wave 30](waves/wave-30-review.md)'s.
 
 **Guides**
 
@@ -137,8 +137,14 @@ The harness has two sides. A **guide** steers the model before it answers. A **s
 Gaps of the evaluation:
 
 - Eval builds the direct prompt. The handoff variant's wording is not evaluated, though a handoff run is scored when its `result.json` is read.
-- Expected unknowns are matched by whole terms in the answer: approximate.
-- A score measures one proposal from one run. A low score never changes the exit code; only a refused run (a bad case file, a wrong hash, a backend error) does.
+- Expected unknowns are matched by whole terms in the answer: approximate. They are the case writer's guess at one gap, so a real answer that names other true gaps scores "missed" (seen in the first real run). Proposal: draw expected unknowns from the pack manifest's left-out list.
+- The eval scores the suggest-labels draft. Today a suggest-labels import changes nothing, because the importer keeps the model's existing labels. This is a product bug found by the eval, outside Wave 30.
+- A score measures one proposal from one run. A low score never changes the exit code; a refused run (a bad case file, a wrong hash), a run that stopped early, or a case that errored or was not run does (exit 1).
+- How a send ends: it stops at once when BMO is off (no usable credential), and after two backend failures in a row (one slow case, such as a timeout, does not end the run). An answer that cannot be read scores not-json and never stops the run; a provider's cut-off scores cut-off.
+- Import answers are applied in memory (`Project.dryEdit`) and each item is scored as an import draft's review would score it (the importer's ids and code paths, the import-edge check). Entries the import leaves unchanged are not items; a file the importer refuses is scored as written.
+- File evidence is accepted only when the file, its lines and the name or quote are all found. It is forged when the file or the lines are not there, and misquoted when only the text is not found. A scan fact that is missing is forged; one that exists but is about something else is "unrelated": no support, and not a failure, as in the review.
+- A filtered `--preview` keeps the folders (and `result.json` files) of cases outside the filter. Run-log outcomes of eval sends are the error kind, as `dp bmo run` logs them.
+- Describe-to-model cases expect only what the description adds; an import case may expect new ids.
 - Cases run over a temporary copy of the demo model, so they measure BMO on that model, not on yours.
 - `dp bmo eval --canned` scores shipped canned answers: it checks the scorer and the cases, not a model.
 

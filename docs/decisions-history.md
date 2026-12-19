@@ -873,6 +873,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: no "off by default"; the determinism classes and the import step badges folded in.                      |
 | 2026-12-15 | Changed: each BMO task names its computed parts first.                                                        |
 | 2026-12-18 | Built (Wave 1): the result classes, `docs/determinism.md`, citation checks on text answers, one fixed template per situation, sampling in the run log. Evaluation and the commands are still not built. |
+| 2026-12-18 | Built (Wave 30): the evaluation: cases in `demo/bmo-eval/` over a temporary copy of the demo, `dp bmo eval` (`--canned`, `--preview` with one combined hash, `--yes-send HASH`), scored on ids and citations; expected unknowns by whole-term match (approximate). The commands are still not built. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 

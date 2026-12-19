@@ -11,7 +11,14 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
-None at the moment.
+### OQ-COD-1: may BMO's suggested labels replace the labels a relationship already has?
+
+- **What was found (fact):** the `suggest-labels` task proposes better descriptions for relationships, but its import draft changes nothing. The importer keeps a field the model already fills unless an earlier import wrote it (`src/import/importer.ts`, the `not-empty` reason: "Kept the model's value: no earlier import of this field is recorded, so only empty fields are filled."). A relationship labelled "Uses" is not empty, so the suggested label is dropped. Found by the Wave 30 evaluation (`dp bmo eval`, cases `suggest-labels/*`, [wave-30-review.md](waves/wave-30-review.md)), and confirmed with the real importer.
+- **Affects:** COD-02 (what an import may overwrite), the `suggest-labels` task (`src/assistant/tasks.ts`), `src/import/importer.ts`, `makeImportDraft` in `src/assistant/runTask.ts`.
+- **Options:**
+  1. For `suggest-labels` only, the draft replaces a description that is one of the generic labels the task looks for ("Uses" and the like); any other description a person wrote is kept. **Recommended:** the task does what it says, and a person's own words are never overwritten; the draft is still reviewed item by item before it is applied.
+  2. For `suggest-labels`, the draft replaces every description it proposes; the review is the only guard.
+  3. Keep the rule; the task's draft only lists the suggestions as review notes for a person to copy by hand.
 
 ## Checks that wait
 
