@@ -66,19 +66,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A2 - 01
 
-- Status: Partly built. The default (on, with `handoff`) and the "This needs an LLM: connect one" refusal are built (C-2). The ask-on-use behaviour, handoff for every task including chat, the paste box and the `command` backend are [Wave 25](waves/wave-25-bmo-own-subscription.md). Nothing is left to do here once those are built.
+- Status: Built, except what [Wave 25b](waves/wave-25-bmo-own-subscription.md) builds: the paste box that names what is wrong with a reply, and the `command` backend. Nothing is left to do here once those are built.
 - Feature Information: BMO, the assistant, is on from the start, with `handoff` as the default backend, so that nothing is sent without a connected LLM and a previewed hash. dp asks for an LLM only when a feature that needs one is used, and shows a quiet line on the home page ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine. Every task, text tasks and chat included, can run through the person's own agent or chat: dp writes the prompt to a file (one question per file, earlier turns included), the agent answers, and dp reads the answer back, checks it and shows it. A status says which route is ready (`direct`, `handoff` or `none`). The setting is relabelled "Use an LLM" (COD-10).
 - Feature Value to this tool: BMO is a fundamental part of dp, so it should work from the first run. People who have an LLM subscription but no API credits can use it.
-- Current Implementation: Partly. The handoff route exists for import tasks only. BMO is on by default.
-  - `DEFAULT_SETTINGS.enabled` is `true` (`src/assistant/settings.ts`). The default backend is `handoff`, and a run without a connected LLM is refused with "This needs an LLM: connect one".
-  - `canRun` refuses when no LLM is connected (the default: backend `handoff`, no provider or no stored credential). The in-app BMO sheet shows "This needs an LLM: connect one" with a "Connect one" link to the BMO settings.
-  - `HANDOFF_TASKS` has three import tasks: `import-level`, `describe-to-model`, `suggest-labels` (`src/assistant/importTasks.ts`). The text tasks (explain, challenge, ask, draft summary, decision from draft) have no handoff route.
-  - COD-10 defines `enabled` as "Use an LLM" with a deterministic BMO that answers commands from the model (`find`, `help`, `show`, `notes`, `decisions about`). `dp find`, `dp help` and `dp context` are built (Wave 2).
-  - Guarantees that exist: the server builds every prompt and picks every file; a run needs the hash of a preview; the CLI sends nothing without `--yes-send`; secrets are masked; cloud providers are pinned to their hosts; the settings file is outside git and readable only by the account that runs dp; the handoff backend calls no model.
+- Current Implementation: Built in Wave 25a, except the paste box and the `command` backend (Wave 25b).
+  - `DEFAULT_SETTINGS.enabled` is `true` and the default backend is `handoff` (`src/assistant/settings.ts`). A run with no LLM connected is refused with "This needs an LLM: connect one".
+  - Route status: `GET /api/bmo` answers `route` (`direct`, `handoff` or `none`) and `routeReady`; `dp bmo status` prints `route:`.
+  - Asking: a quiet home-page line "BMO has no LLM yet: Connect" and a "Connect an LLM" card (`ui/src/common/ConnectLlm.tsx`); both show until a route is chosen on this machine. "Not now" and the choice "my own agent or chat app" are kept in this browser (`dp.bmoConnect`, `ui/src/common/bmoConnect.ts`); "Ask again" in the BMO settings clears it.
+  - Handoff for every task that is not an import, the chat included: the folder is `architecture/import/handoff/bmo/` (git-ignored); the routes are `POST /api/bmo/preview` with `route: "handoff"`, `POST /api/bmo/handoff` and `POST /api/bmo/handoff/result` (optional `reply`), all `bmo.run` (`src/server/routes/bmo.ts`, `src/assistant/handoffBackend.ts`; the steps are `ui/src/common/BmoHandoff.tsx`). The answer is checked as a direct one is. The CLI: `dp bmo run` with the handoff backend, `--yes-send`, `--read-result`, `--question`. The text templates are `@4`, `help@2` and `decision-from-draft@2`.
+  - Masked values: the preview lists them and the person may send them as they are; the "not a secret" list is `.dp/bmo-not-secret.json` (COD-03). Test per route: `POST /api/bmo/test`.
+  - Demo: `demo/bmo-example/` holds one prompt and a reply to try (`scripts/make-demo-bmo.ts`).
+  - The setting is labelled "Use an LLM" (COD-10).
 - Proposal: [interpretation]
-  1. Add a route status (`direct`, `handoff` or `none`) so the UI can say "ready through your own agent" instead of "cannot run", and ask for an LLM on use (Wave 25).
-  2. Add handoff for the text tasks and chat: the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A paste box checks a pasted reply; a "copy the one line" button gives the agent its instruction. A `command` backend, where dp runs the person's own agent program (arguments only, no shell, never built from model text, set by a person with the `bmo.settings` permission), comes after the file route is proven.
-  3. Relabel the setting as in COD-10.
+  1. Route status and ask on use: built (Wave 25a).
+  2. Handoff for the text tasks and chat: built (Wave 25a); the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A "copy the one line" button gives the agent its instruction. Not built (Wave 25b): a paste box that checks a pasted reply, and a `command` backend, where dp runs the person's own agent program (arguments only, no shell, never built from model text, set by a person with the `bmo.settings` permission), comes after the file route is proven.
+  3. The setting label "Use an LLM" (COD-10): built.
 
   Validate with the unit and browser tests updated to the new default, plus one real handoff round trip.
 
@@ -116,11 +118,11 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A4 - 01
 
-- Status: Proposed. The copy button, single-block answers, the paste box and the numbered parts are scheduled in [Wave 25](waves/wave-25-bmo-own-subscription.md) and [Wave 33](waves/wave-33-bmo-in-pieces.md); the smaller import for chat-only users has no wave.
+- Status: Partly built. The copy button (one line for the agent, Wave 25a) is built. The paste box and the chat app limit are [Wave 25b](waves/wave-25-bmo-own-subscription.md); the numbered parts are [Wave 33](waves/wave-33-bmo-in-pieces.md); the smaller import for chat-only users has no wave.
 - Feature Information: Make it comfortable to use a paid LLM app (the Claude or OpenAI app or web page) as the model behind dp, with the person as the go-between and the text moved back and forth with as little effort as possible. Parts: one copy button for one block with the size shown against a limit the person can set; a prompt that asks for the answer in a single fenced block; a large prompt split into numbered parts that each fit; a paste box that checks the reply at once and says exactly what is wrong, so the person can paste that message back to the chat; dp remembers the chat app the person uses so the instructions match it; a smaller import for chat-only users (paste the digest, get the import file back in one reply). The limit shown against the copy button is the context window of the model (a typed value wins, else a local runtime reports it, else a short shipped table, else "limit not set").
 - Feature Value to this tool: Many people pay for an LLM app but not for API credits. They can use their own subscription with dp.
-- Current Implementation: The file route works for agents that can read and write files; the chat route does not exist.
-  - The handoff writes `prompt.md`, `evidence-digest.md`, `schema.json`, `intake.json` and `feedback.json` to `architecture/import/handoff/` and expects `result.json` back. The person gives their agent one line: "Read `architecture/import/handoff/prompt.md` and follow it; write the result to `architecture/import/handoff/result.json`." That assumes an agent that can read and write files.
+- Current Implementation: The file route works for agents that can read and write files, for every task, the chat included (Wave 25a); the paste box and the chat app limit are not built.
+  - An import handoff writes `prompt.md`, `evidence-digest.md`, `schema.json`, `intake.json` and `feedback.json` to `architecture/import/handoff/` and expects `result.json` back; any other task writes to `architecture/import/handoff/bmo/`. The person gives their agent one line, which a button copies: "Read `architecture/import/handoff/prompt.md` and follow it; write the result to `architecture/import/handoff/result.json`." That assumes an agent that can read and write files.
   - A result is refused if its manifest hash does not match the prompt that was shown.
   - The smaller import for chat-only users is not built.
 

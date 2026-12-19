@@ -311,8 +311,10 @@ are counted, not read.
 name. The Claude API and the OpenAI API go to their own fixed hosts; another address for them needs
 `--allow-custom-endpoint`. Ollama goes to an address you choose, and a non-loopback address must use https.
 The key is sent only to its provider's host, and a redirect is an error. Every run needs a confirmation of
-the exact prompt, the provider, the host and the model. The handoff backend sends nothing: dp writes files
-into `architecture/import/handoff/`, and you give them to your own coding agent.
+the exact prompt, the provider, the host and the model. In the default state (handoff, no LLM connected) nothing leaves the machine: the handoff sends nothing, dp writes files
+into `architecture/import/handoff/` (an import) or `architecture/import/handoff/bmo/` (every other task, the chat included), and you give them to your own coding agent or chat app. The folder is git-ignored by `architecture/import/.gitignore`, and a link in the path is refused.
+
+**The BMO routes and who may use them.** `POST /api/bmo/preview`, `POST /api/bmo/run`, `POST /api/bmo/handoff` and `POST /api/bmo/handoff/result` need the project permission `bmo.run`. `PUT /api/bmo/settings`, `PUT /api/bmo/not-secret` and `POST /api/bmo/test` need the hub permission `bmo.settings`; `GET /api/bmo` and `GET /api/bmo/not-secret` change nothing. On a read-only server the handoff preview and write are refused and reading a result back is allowed. The handoff routes never call a model, whatever backend a test plugs in. Test per route: the handoff test writes and removes one probe file in the handoff folder and calls no network; the direct test makes one call for the provider's model list. The route table is `ROUTE_RULES` in `src/server/auth.ts`, and a route with no rule is refused.
 
 **Redaction and its limit.** Before a file excerpt, a digest or a description is sent or written to a
 handoff folder, dp masks values that look like secrets: the value of a key or variable whose name looks like
@@ -320,12 +322,14 @@ a secret, token-shaped strings (AWS access key IDs, PEM blocks, long random-look
 URLs. A secret written as a plain word, outside a key and value form, is **not** detected. For such files,
 add the path to the must-not-open list.
 
+The preview lists each masked value by file, line, key name and kind, never the value. A person with `bmo.run` can send one item or all of them as they are for one run; the hash of the preview covers that choice, so what was shown is what goes. A per-project "not a secret" list, `.dp/bmo-not-secret.json` (mode 0600, outside git), lets known false positives through in later runs. It holds a file path with a key name, or a key-name pattern with `*`, never a value, so it cannot hold a secret. It never applies to the credential store, `.dp/`, a hidden path or a deny-listed file name, and an import file or decision that holds a secret is still refused.
+
 **Where things are stored.**
 
 - `architecture/import/` holds the review data: evidence, analysis, intake, the ledger, the review state of
   each import draft and the files behind it. It is meant to be committed, except what `architecture/import/.gitignore`
   lists: `handoff/`, `handoff-description.txt` and `files/*.source.txt` (the text typed for a description draft).
-- `.dp/bmo.json` (the settings) and `.dp/bmo/runs/` (the run log, which holds code excerpts from direct runs)
+- `.dp/bmo.json` (the settings), `.dp/bmo-not-secret.json` (the "not a secret" list) and `.dp/bmo/runs/` (the run log, which holds code excerpts from direct runs)
   are in `.dp/`, which is not committed. The settings file is mode 0600 and changed only by people with the hub permission `bmo.settings`. Who may run BMO is the project permission `bmo.run`.
 
 **The evaluation.** `dp bmo eval` sends nothing without the combined hash of every prompt (`--preview` prints it, `--yes-send HASH` must match). A direct send is logged in `.dp/bmo/runs/` with the hash. Reports stay in `.dp/bmo/eval/`, outside git. `--canned` makes no network call.

@@ -106,11 +106,12 @@ and `dp import --schema`, which prints the JSON Schema of the import file.
 ## BMO, the optional assistant
 
 BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
-To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. It works in one of two ways:
+With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. It works in one of two ways:
 
-- **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/`. You run the prompt
-  in your own coding agent and bring the result back. dp calls no model, needs no key and makes no network
-  call.
+- **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
+  `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
+  your own agent or chat app and bring the result back; dp checks it as it checks a direct answer. dp calls no
+  model, needs no key and makes no network call. `demo/bmo-example/` has one prompt and reply to try.
 - **Direct.** dp calls the Claude API, the OpenAI API or a local Ollama model. The cloud providers need a
   key, which you store in the credentials store (Test connection checks it with one free call); Ollama needs none.
 
@@ -122,7 +123,7 @@ summarise a draft for a pull request, and suggest labels for relationships that 
 With **Use an LLM** off in the BMO settings, BMO builds no prompt, sends nothing and writes no handoff file. Its commands need no LLM: `find` searches the model, notes, comments, roles, decisions and dp's own docs, `help` searches the docs, and `show`, `notes` and `decisions about` read one object. With no LLM the chat answers by search. The help card has a search box over the same docs.
 
 Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were
-hidden, and the full prompt. You send it or cancel. Code excerpts leave the machine only in direct mode, and
+hidden, and the full prompt. Each hidden value is listed by file, line and key name (never the value); you can send one as it is, or add a key name to a "not a secret" list. You send it or cancel. Code excerpts leave the machine only in direct mode, and
 only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](docs/determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored; an import file or a
 decision goes into a draft that you review and apply.
 
