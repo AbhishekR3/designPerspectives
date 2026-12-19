@@ -30,7 +30,7 @@ function hostOf(s: BmoSettingsData): string | null {
 /** The field of a server error pointer (`/pricePerMTok`, `/endpoint`). */
 const fieldOf = (pointer: string) => pointer.split("/")[1] ?? "";
 
-export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) {
+export function BmoSettings({ credentials, projects = [] }: { credentials: CredentialInfo[]; projects?: { id: string; name: string }[] }) {
   const [status, setStatus] = useState<BmoStatus | null>(null);
   const [form, setForm] = useState<BmoSettingsData | null>(null);
   const [saved, setSaved] = useState("");
@@ -74,7 +74,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
         <p className="muted" data-testid="bmo-settings-readonly">
           Changing the BMO settings needs the bmo.settings permission. LLM use is {status.enabled ? "on" : "off"} here.
         </p>
-        <BmoRoute status={status} />
+        <BmoRoute status={status} projects={projects} />
       </>
     );
   }
@@ -324,7 +324,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
           {!dirty && <span className="muted small">Saved</span>}
         </div>
       </form>
-      <BmoRoute status={status} />
+      <BmoRoute status={status} projects={projects} />
     </>
   );
 }

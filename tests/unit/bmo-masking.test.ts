@@ -352,6 +352,26 @@ describe('the "not a secret" list', () => {
   });
 });
 
+describe("Test per route in a hub", () => {
+  it("answers at hub level for the direct route, asks for a project for the handoff, and a project answers with X-DP-Project", async () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    const { app: hubApp } = createHubApp(dir);
+    const hubLevel = new Client("", {}, hubApp);
+    const direct = await ok(hubLevel.post("/api/bmo/test", { route: "direct" }));
+    expect(direct.route).toBe("direct");
+    expect(["works", "refused", "unreachable", "locked"]).toContain(direct.result);
+    const r = await hubLevel.post("/api/bmo/test", { route: "handoff" });
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toBe("Pick a project to test its handoff folder.");
+    // No route given: the settings' (handoff by default), which needs a project.
+    expect((await hubLevel.post("/api/bmo/test", {})).status).toBe(422);
+    expect((await hubLevel.post("/api/bmo/test", { nope: 1 })).status).toBe(422);
+    const pay = new Client("", {}, hubApp, { "X-DP-Project": "payments" });
+    expect(await ok(pay.post("/api/bmo/test", { route: "handoff" }))).toMatchObject({ route: "handoff", result: "works" });
+  });
+});
+
 describe("Test per route", () => {
   it("handoff: works on a fresh project, writes no file of its own, and refuses a result.json older than the prompt", async () => {
     const dir = planted();

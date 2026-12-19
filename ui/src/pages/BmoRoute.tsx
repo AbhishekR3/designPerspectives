@@ -12,7 +12,10 @@ import type { BmoNotSecretEntry, BmoNotSecretList, BmoRouteTest, BmoStatus, Cred
 
 const RESULT_WORD: Record<CredentialTestResult, string> = { works: "Works", refused: "Refused", unreachable: "Can't reach", locked: "Locked" };
 
-export function BmoRoute({ status }: { status: BmoStatus }) {
+export function BmoRoute({ status, projects = [] }: { status: BmoStatus; projects?: { id: string; name: string }[] }) {
+  // In a hub the not-a-secret list and the handoff test belong to a project: one is picked here (no picker in a single project).
+  const [project, setProject] = useState(projects[0]?.id ?? "");
+  const inHub = projects.length > 0;
   const [, again] = useState(0);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<BmoRouteTest | { error: string } | null>(null);
@@ -20,7 +23,9 @@ export function BmoRoute({ status }: { status: BmoStatus }) {
     setTesting(true);
     setTest(null);
     try {
-      setTest(await api.bmoTest(status.route === "handoff" ? "handoff" : status.route === "direct" ? "direct" : undefined));
+      const route = status.route === "handoff" ? "handoff" : status.route === "direct" ? "direct" : undefined;
+      // In a hub the direct test is the hub's own (no project); the handoff test is the picked project's.
+      setTest(await api.bmoTest(route, inHub ? (route === "handoff" ? project : null) : undefined));
     } catch (e) {
       setTest({ error: errorMessage(e) });
     } finally {
@@ -55,7 +60,19 @@ export function BmoRoute({ status }: { status: BmoStatus }) {
           {"error" in test ? test.error : `${RESULT_WORD[test.result]}: ${test.reason}`}
         </p>
       )}
-      <NotSecretList canAdmin={status.canAdmin} />
+      {inHub && (
+        <label className="field" data-testid="bmo-project-pick-field">
+          <span>Project (the handoff test and the not-a-secret list belong to one)</span>
+          <select value={project} onChange={(e) => setProject(e.target.value)} data-testid="bmo-project-pick">
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <NotSecretList canAdmin={status.canAdmin} project={inHub ? project : undefined} />
     </div>
   );
 }
@@ -64,7 +81,7 @@ type Row = { kind: "path"; path: string; key: string } | { kind: "pattern"; patt
 const toRows = (entries: BmoNotSecretEntry[]): Row[] => entries.map((e) => ("pattern" in e ? { kind: "pattern", pattern: e.pattern } : { kind: "path", path: e.path, key: e.key }));
 const toEntries = (rows: Row[]): BmoNotSecretEntry[] => rows.map((r) => (r.kind === "pattern" ? { pattern: r.pattern.trim() } : { path: r.path.trim(), key: r.key.trim() }));
 
-function NotSecretList({ canAdmin }: { canAdmin: boolean }) {
+function NotSecretList({ canAdmin, project }: { canAdmin: boolean; project?: string }) {
   const [list, setList] = useState<BmoNotSecretList | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -75,14 +92,16 @@ function NotSecretList({ canAdmin }: { canAdmin: boolean }) {
     setRows(toRows(l.entries));
   }, []);
   useEffect(() => {
-    api.bmoNotSecret().then(adopt, (e) => setError(errorMessage(e)));
-  }, [adopt]);
+    setError(null);
+    setSaveError(null);
+    api.bmoNotSecret(project).then(adopt, (e) => setError(errorMessage(e)));
+  }, [adopt, project]);
   const dirty = !!list && JSON.stringify(toEntries(rows)) !== JSON.stringify(list.entries);
   const save = async () => {
     setBusy(true);
     setSaveError(null);
     try {
-      adopt(await api.bmoNotSecretSave(toEntries(rows)));
+      adopt(await api.bmoNotSecretSave(toEntries(rows), project));
       notify.success("Saved the not-a-secret list.");
     } catch (e) {
       setSaveError(e instanceof ApiError ? e.message : errorMessage(e));

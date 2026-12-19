@@ -59,6 +59,7 @@ import {
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS } from "../../assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "../../assistant/prompts.js";
+import type { Fetch } from "../../core/util.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import {
   BmoInvalid,
@@ -150,7 +151,7 @@ function legacyRefusal(s: BmoSettings, w: Who, project: string | null): string |
  * permission `bmo.settings` may change or see the settings. A run always happens in a project (which checks `bmo.run`
  * there), so the status here says only whether the settings allow one. The same file as the projects use (`<hub>/.dp/bmo.json`).
  */
-export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialStore, fake: boolean): void {
+export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialStore, fake: boolean, fetchFn?: Fetch): void {
   const root = hub.dir;
   const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null;
   const status = (c: Context): BmoStatus => {
@@ -171,6 +172,24 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     if (refused) return refused;
     writeSettings(root, b);
     return c.json(status(c));
+  });
+  // Test per route at hub level (Wave 25a): the direct route tests the hub's own settings; the handoff folder belongs to a
+  // project, so without `X-DP-Project` it is refused with a plain sentence. With the header the project answers.
+  app.post("/api/bmo/test", async (c, next) => {
+    if (forProject(c)) return next();
+    const why = decide("bmo.settings", whoOf(hub, c), "main");
+    if (why) throw new HttpError(403, why);
+    const b = await objBody(c);
+    for (const k of Object.keys(b)) if (k !== "route") throw new HttpError(422, `Unknown field "${k}"; send only "route" ("direct" or "handoff").`);
+    if (b.route !== undefined && b.route !== "direct" && b.route !== "handoff") throw new HttpError(422, '"route" must be "direct" or "handoff" (or left out: the route the settings give).');
+    const { s, problem } = settingsOf(root);
+    const route: "direct" | "handoff" = b.route ?? (s.backend === "handoff" ? "handoff" : "direct");
+    if (route === "handoff") throw new HttpError(422, "Pick a project to test its handoff folder.");
+    const answer = (result: BmoRouteTest["result"], reason: string): Response => c.json({ route, result, reason } satisfies BmoRouteTest);
+    if (problem) return answer("refused", problem);
+    if (!s.enabled) return answer("refused", LLM_OFF);
+    const r = await testDirectRoute(s, credentials, { fetch: directFetchOf(fetchFn ?? ((url, init) => fetch(url, init))), root });
+    return answer(r.result, r.reason);
   });
 }
 

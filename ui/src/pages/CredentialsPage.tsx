@@ -225,7 +225,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
         </div>
       )}
 
-      <BmoSettings credentials={list.credentials} />
+      <BmoSettings credentials={list.credentials} projects={hub.mode === "hub" ? hub.projects.filter((p) => !p.catalog && !p.error).map((p) => ({ id: p.id, name: p.name })) : []} />
     </div>
   );
 }

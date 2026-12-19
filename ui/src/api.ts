@@ -383,7 +383,8 @@ export const api = {
   bmoHandoff: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body),
   /** Read the answer back (result.json, or a pasted `reply`); checked as a direct answer is. */
   bmoHandoffResult: (body: { task: BmoTaskId } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body),
-  bmoNotSecret: () => request<BmoNotSecretList>("GET", "/bmo/not-secret"),
-  bmoNotSecretSave: (entries: BmoNotSecretEntry[]) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }),
-  bmoTest: (route?: "direct" | "handoff") => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}),
+  /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
+  bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),
+  bmoNotSecretSave: (entries: BmoNotSecretEntry[], project?: string | null) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }, { project }),
+  bmoTest: (route?: "direct" | "handoff", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
 };
