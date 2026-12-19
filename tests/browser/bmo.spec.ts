@@ -479,7 +479,7 @@ test.describe("cited answers (Wave 1)", () => {
 
   test("the preview names the template as id@version", async ({ page }) => {
     await openOrchestratorExplain(page);
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@3");
     await expect(page.getByTestId("bmo-left-out")).toContainText("Left out:");
   });
 
@@ -623,7 +623,7 @@ test.describe("cited answers: a decision chip", () => {
     await node(page, "payments-service").click();
     await openRightPanel(page);
     await page.getByTestId("explain-element").click();
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@2");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@3");
     await sendAndWait(page);
     const chip = page.getByTestId("bmo-statement").locator('[data-cite-to="decision"]');
     await expect(chip).toHaveText("[decision 0002]");
