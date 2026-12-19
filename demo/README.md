@@ -264,6 +264,14 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 
 The export is one project in one version, never a draft. Its folder holds no `.dp/` data, no credentials and no sign-in data. See [PRO-18](../docs/decisions.md) for the rules.
 
+### 20. Sticky notes, comments and the Notes page
+
+1. Double-click **Internet Banking System**, then open the containers diagram. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
+2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
+3. On the same diagram, a question comment is anchored to **API Application**. Click it to read the thread.
+4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
+5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under "Stuck to".
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
