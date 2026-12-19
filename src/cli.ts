@@ -49,6 +49,7 @@ import {
   combinedHash,
   EVAL_BUDGET_TOKENS,
   EvalError,
+  evalFolder,
   loadCases,
   makeFixture,
   previewDir,
@@ -1174,9 +1175,22 @@ function bmoCommands(p: Command): void {
         err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
         err(`Combined hash: ${combined}`);
         const filters = `${o.task ? ` --task ${shellWord(o.task)}` : ""}${o.case ? ` --case ${shellWord(o.case)}` : ""}`;
+        /** Nothing is written or read through a link under .dp/bmo/eval/ (a refusal exits 1 before anything is written or sent). */
+        const guarded = <T>(fn: () => T): T => {
+          try {
+            return fn();
+          } catch (e) {
+            if (e instanceof EvalError) die(`Nothing was written or sent: ${e.message}`);
+            throw e;
+          }
+        };
         if (o.preview) {
+          guarded(() => {
+            evalFolder(dpDir, ["preview"]);
+            for (const b of built) evalFolder(dpDir, ["preview", b.c.task, b.c.id]);
+          });
           ensureGitignored(root);
-          const where = writePreview(dpDir, built, dest, combined, { ...(o.task ? { task: o.task } : {}), ...(o.case ? { case: o.case } : {}) });
+          const where = guarded(() => writePreview(dpDir, built, dest, combined, { ...(o.task ? { task: o.task } : {}), ...(o.case ? { case: o.case } : {}) }));
           err(`Wrote the prompts to ${where}.`);
           if (handoff) err(`Give each case's prompt.md to your agent; it writes result.json next to it.`);
           err(`Send with: dp bmo eval${filters} --yes-send ${combined}${dir === "." ? "" : ` ${shellWord(dir)}`}`);
@@ -1185,6 +1199,11 @@ function bmoCommands(p: Command): void {
         if (o.yesSend === undefined) die(`Nothing was sent and nothing was written. Run with --preview to write the prompts, then --yes-send ${combined} to send exactly these.`);
         if (o.yesSend !== combined)
           die("Nothing was sent: the hash is not the combined hash of these prompts (the cases, the filters, the settings or dp changed since the preview). Run --preview again.");
+        // The report folder, and for a handoff each case folder it reads, before anything is sent.
+        guarded(() => {
+          evalFolder(dpDir);
+          if (handoff) for (const b of built) evalFolder(dpDir, ["preview", b.c.task, b.c.id]);
+        });
         ensureGitignored(root);
         let input = 0;
         let output = 0;
@@ -1207,7 +1226,7 @@ function bmoCommands(p: Command): void {
             output += usage?.outputTokens ?? 0;
           },
         });
-        const file = writeReport(dpDir, report);
+        const file = guarded(() => writeReport(dpDir, report));
         print(report);
         err(`Report: ${file}`);
         if (!handoff) {

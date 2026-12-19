@@ -362,9 +362,10 @@ describe("dp bmo eval", () => {
     expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
     const result = evalPath(dir, "preview", CASE, "result.json");
     fs.copyFileSync(GOOD(CASE), result);
-    // folders left by cases that were removed since: one of the filtered task, one of another task
+    // folders dp wrote for cases that were removed since: one of the filtered task, one of another task
     for (const gone of ["challenge/removed-case", "explain/removed-case"]) {
       fs.mkdirSync(evalPath(dir, "preview", gone), { recursive: true });
+      fs.copyFileSync(evalPath(dir, "preview", CASE, "handoff.json"), evalPath(dir, "preview", gone, "handoff.json"));
       fs.writeFileSync(evalPath(dir, "preview", gone, "result.json"), "{}");
     }
     const r = await dp("bmo", "eval", dir, "--task", "challenge", "--preview");
@@ -408,5 +409,82 @@ describe("dp bmo eval", () => {
     const all = await dp("bmo", "eval", dir, "--canned", "--task", "suggest-labels");
     expect(all.status, all.stderr).toBe(0);
     expect(fs.existsSync(path.join(dir, ".dp"))).toBe(false);
+  });
+
+  describe("never writes or deletes through a link", () => {
+    /** A folder beside the project that a link may point at: `a/b/file.txt` and an `explain/x/` with a handoff.json. */
+    function victim(base: string): { dir: string; snapshot: () => string[] } {
+      const v = path.join(base, "victim");
+      fs.mkdirSync(path.join(v, "a", "b"), { recursive: true });
+      fs.writeFileSync(path.join(v, "a", "b", "file.txt"), "keep me");
+      fs.mkdirSync(path.join(v, "explain", "x"), { recursive: true });
+      fs.writeFileSync(path.join(v, "explain", "x", "handoff.json"), JSON.stringify({ task: "explain", promptVersion: PROMPT_VERSION, output: "text", hash: "0", files: [] }));
+      const snapshot = () => fs.readdirSync(v, { recursive: true, encoding: "utf-8" }).sort();
+      return { dir: v, snapshot };
+    }
+    /** A project folder (no model needed) inside a fresh temporary folder, with a victim beside it. */
+    function project(): { dir: string; v: ReturnType<typeof victim> } {
+      const base = demoDir();
+      const dir = path.join(base, "project");
+      fs.mkdirSync(dir);
+      return { dir, v: victim(base) };
+    }
+
+    it("refuses a preview when .dp/bmo/eval/preview is a link, and leaves what it leads to as it was", async () => {
+      const { dir, v } = project();
+      fs.mkdirSync(evalPath(dir), { recursive: true });
+      fs.symlinkSync(v.dir, evalPath(dir, "preview"));
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--preview");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+      expect(fs.readFileSync(path.join(v.dir, "a", "b", "file.txt"), "utf-8")).toBe("keep me");
+      expect(fs.existsSync(path.join(v.dir, "explain", "x", "handoff.json"))).toBe(true);
+      expect(fs.existsSync(path.join(v.dir, "eval.json"))).toBe(false);
+    });
+
+    it("refuses a preview when .dp itself is a link", async () => {
+      const { dir, v } = project();
+      fs.symlinkSync(v.dir, path.join(dir, ".dp"));
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--preview");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+    });
+
+    it("with a linked .dp/bmo/eval, --canned still runs (it writes nothing) but --preview and --yes-send refuse", async () => {
+      const { dir, v } = project();
+      fs.mkdirSync(path.join(dir, ".dp", "bmo"), { recursive: true });
+      fs.symlinkSync(v.dir, evalPath(dir));
+      const before = v.snapshot();
+      const canned = await dp("bmo", "eval", dir, "--canned", "--case", CASE);
+      expect(canned.status, canned.stderr).toBe(0);
+      const pre = await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+      expect(pre.status).toBe(1);
+      expect(pre.stderr).toContain("is a link");
+      const hash = /Combined hash: ([0-9a-f]{40})/.exec(pre.stderr)?.[1];
+      expect(hash).toBeDefined();
+      const send = await dp("bmo", "eval", dir, "--case", CASE, "--yes-send", hash!);
+      expect(send.status).toBe(1);
+      expect(send.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+      expect(fs.readdirSync(path.join(dir, ".dp", "bmo"))).toEqual(["eval"]);
+    });
+
+    it("a re-preview leaves a linked case folder and a folder dp did not write", async () => {
+      const { dir, v } = project();
+      expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+      fs.symlinkSync(path.join(v.dir, "explain", "x"), evalPath(dir, "preview", "explain", "linked-case"));
+      fs.mkdirSync(evalPath(dir, "preview", "explain", "not-dps"));
+      fs.writeFileSync(evalPath(dir, "preview", "explain", "not-dps", "notes.txt"), "mine");
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--task", "explain", "--preview");
+      expect(r.status, r.stderr).toBe(0);
+      expect(fs.lstatSync(evalPath(dir, "preview", "explain", "linked-case")).isSymbolicLink()).toBe(true);
+      expect(fs.readFileSync(evalPath(dir, "preview", "explain", "not-dps", "notes.txt"), "utf-8")).toBe("mine");
+      expect(v.snapshot()).toEqual(before);
+    });
   });
 });

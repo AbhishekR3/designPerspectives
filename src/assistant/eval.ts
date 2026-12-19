@@ -37,7 +37,7 @@ import { readEvidence, type Evidence } from "../import/scan.js";
 import type { ChangeSet } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
-import { writeHandoffAt } from "./handoffBackend.js";
+import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, type BmoSettings } from "./settings.js";
@@ -496,28 +496,105 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
 
 // ------------------------------------------------------------------ the preview and the report files
 
+const lstat = (p: string): fs.Stats | undefined => fs.lstatSync(p, { throwIfNoEntry: false });
+
+/**
+ * The folder `<dpDir>/bmo/eval/<parts...>`, checked so that no write or delete goes through a link: every part of the
+ * way from `dpDir` on (`.dp`, `bmo`, `eval`, then `parts`) must be a real folder, not a link (lstat), and the real path of
+ * the deepest one that exists must be the real path of the folder holding `dpDir` plus the same names. `create`: make the
+ * missing folders one level at a time (mode 0700), each checked before the next, so no link can be put in between;
+ * otherwise a missing folder is left missing (a caller that only reads finds nothing there). A folder holding `.dp/` may
+ * come from a repository someone else wrote, and git checks a committed link out as a link. Throws EvalError.
+ */
+export function evalFolder(dpDir: string, parts: string[] = [], create = false): string {
+  const root = path.dirname(dpDir);
+  const names = [path.basename(dpDir), "bmo", "eval", ...parts];
+  const rel = (n: number) => path.join(...names.slice(0, n));
+  let cur = root;
+  let depth = 0;
+  for (const name of names) {
+    const next = path.join(cur, name);
+    let st = lstat(next);
+    if (!st && create) {
+      try {
+        fs.mkdirSync(next, { mode: 0o700 });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      }
+      st = lstat(next);
+    }
+    if (!st) break;
+    if (st.isSymbolicLink()) throw new EvalError(`${next} is a link; dp does not write or delete through links. Remove the link and run again.`);
+    if (!st.isDirectory()) throw new EvalError(`${next} is not a folder. Move it away and run again.`);
+    cur = next;
+    depth++;
+  }
+  if (depth > 0) {
+    // Its own name leads somewhere else (a link that lstat did not see, such as a part of the way above `.dp`).
+    let real: string;
+    let expected: string;
+    try {
+      real = fs.realpathSync.native(cur);
+      expected = path.join(fs.realpathSync.native(root), rel(depth));
+    } catch (e) {
+      throw new EvalError(`Cannot check ${cur}: ${(e as Error).message}`);
+    }
+    if (real !== expected) throw new EvalError(`${cur} leads to ${real}, outside ${expected}; dp does not write or delete through links.`);
+  }
+  return path.join(root, ...names);
+}
+
+/**
+ * Remove a case folder of the preview that dp wrote: only when it holds a `handoff.json` (a plain file) that reads as
+ * dp's, and then only the handoff's own file names (a link among them is removed as a link); the folder goes only when
+ * that leaves it empty. Anything else in it, and the folder then, is left as it is.
+ */
+function removeCaseFolder(dir: string): void {
+  if (!lstat(path.join(dir, MANIFEST_FILE))?.isFile() || readManifestAt(dir) === null) return;
+  for (const name of HANDOFF_FILES) {
+    const p = path.join(dir, name);
+    const st = lstat(p);
+    if (st && (st.isFile() || st.isSymbolicLink())) fs.unlinkSync(p);
+  }
+  try {
+    fs.rmdirSync(dir);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ENOTEMPTY" && code !== "EEXIST") throw e;
+  }
+}
+
 /**
  * Write the combined preview to `<dpDir>/bmo/eval/preview/`: `eval.json` (the combined hash, the destination, per case its
  * template, hashes, size and files) and one handoff folder per case (`<task>/<id>/`: prompt.md, handoff.json, schema.json).
  * A `result.json` written for the same prompt is kept. `only`: the filters of this preview (as `loadCases` takes them); a
  * folder is removed only when its case matches them and is not in this preview (a case that no longer exists), so a
  * filtered preview leaves the other cases' folders, and their `result.json`, as they are. `eval.json` describes this
- * preview's cases. Returns the folder.
+ * preview's cases. Nothing is written or deleted through a link (`evalFolder`): a link on the way to a case folder of
+ * this preview refuses the whole preview before anything is written; a link elsewhere in the folder is left alone, and a
+ * folder is removed only as `removeCaseFolder` says. Returns the folder. Throws EvalError.
  */
 export function writePreview(dpDir: string, built: BuiltCase[], dest: Destination, combined: string, only: { task?: string; case?: string } = {}): string {
-  const dir = previewDir(dpDir);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // Check every folder this preview writes to before anything is made or removed.
+  for (const b of built) evalFolder(dpDir, ["preview", b.c.task, b.c.id]);
+  const dir = evalFolder(dpDir, ["preview"], true);
   const keys = new Set(built.map((b) => b.c.key));
   const inFilter = (task: string, id: string): boolean => (only.task === undefined || task === only.task) && (only.case === undefined || only.case === `${task}/${id}` || only.case === id);
-  for (const t of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!t.isDirectory()) continue;
-    const td = path.join(dir, t.name);
-    for (const c of fs.readdirSync(td, { withFileTypes: true }))
-      if (c.isDirectory() && inFilter(t.name, c.name) && !keys.has(`${t.name}/${c.name}`)) fs.rmSync(path.join(td, c.name), { recursive: true, force: true });
-    if (!fs.readdirSync(td).length) fs.rmSync(td, { recursive: true, force: true });
+  for (const task of fs.readdirSync(dir)) {
+    const td = path.join(dir, task);
+    if (!(TASK_IDS as string[]).includes(task) || !lstat(td)?.isDirectory()) continue;
+    for (const id of fs.readdirSync(td)) {
+      const cd = path.join(td, id);
+      if (!CASE_ID.test(id) || !inFilter(task, id) || keys.has(`${task}/${id}`) || !lstat(cd)?.isDirectory()) continue;
+      removeCaseFolder(cd);
+    }
+    if (!fs.readdirSync(td).length) fs.rmdirSync(td);
   }
   const sorted = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0));
-  for (const b of sorted) writeHandoffAt(path.join(dir, b.c.task, b.c.id), b.plan.task, b.prompt, { template: b.prompt.template, folder: previewFolderLabel(b.c.key), keepResult: true });
+  for (const b of sorted) {
+    const cd = evalFolder(dpDir, ["preview", b.c.task, b.c.id], true);
+    writeHandoffAt(cd, b.plan.task, b.prompt, { template: b.prompt.template, folder: previewFolderLabel(b.c.key), keepResult: true });
+  }
   const manifest = {
     format: EVAL_FORMAT,
     combinedHash: combined,
@@ -538,10 +615,13 @@ export function writePreview(dpDir: string, built: BuiltCase[], dest: Destinatio
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/** Write a report to `<dpDir>/bmo/eval/<YYYYMMDD-HHMMSS>Z.json` (UTC; `-2`, `-3`, ... when taken), folder 0700, file 0600. Returns the file. */
+/**
+ * Write a report to `<dpDir>/bmo/eval/<YYYYMMDD-HHMMSS>Z.json` (UTC; `-2`, `-3`, ... when taken), folder 0700, file 0600.
+ * Never through a link (`evalFolder`; the file is created exclusively, so a link in its place is not written through).
+ * Returns the file. Throws EvalError.
+ */
 export function writeReport(dpDir: string, r: EvalReport, now: Date = new Date()): string {
-  const dir = evalDir(dpDir);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const dir = evalFolder(dpDir, [], true);
   const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
   const text = reportJson(r);
   for (let n = 1; ; n++) {
