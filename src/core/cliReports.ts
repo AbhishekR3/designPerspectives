@@ -76,6 +76,11 @@ function fields(c: ObjectChange): string {
   return c.fields.map((f) => f.label).join(", ");
 }
 
+/** A sticky note's changed fields; "Stuck to" with its before and after (a note freed from a deleted box: "Stuck to: Payments → the diagram"). */
+function fieldText(c: ObjectChange): string {
+  return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
+}
+
 /** The change set as Markdown, for a pull request comment. */
 export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string): string {
   const ia = buildIndex(before.workspace);
@@ -123,6 +128,11 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (roles.length) {
     out.push("### Roles", "", "Role definitions (`architecture/roles.json`): a changed file takes effect only once it is accepted.", "", "| Change | Role |", "|---|---|");
     for (const c of roles) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    out.push("");
+  }
+  if (cs.stickies.length) {
+    out.push("### Sticky notes", "", "| Change | Sticky note | What changed |", "|---|---|---|");
+    for (const c of cs.stickies) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fieldText(c))} |`);
     out.push("");
   }
   if (settings.length) {

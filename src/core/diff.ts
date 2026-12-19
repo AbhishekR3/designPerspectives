@@ -1,5 +1,5 @@
 /**
- * What changed between two versions of a model: elements, relationships, flows and settings,
+ * What changed between two versions of a model: elements, relationships, flows, decisions, sticky notes and settings,
  * each added / changed / removed, with the fields that differ. Objects are matched by ID (IDs do
  * not change on rename or move). An element moved to another parent is "changed", with a "parent"
  * field (old and new parent by name).
@@ -11,11 +11,12 @@
 
 import { expandPaths, scanImports, type CodeInput } from "./codeMap.js";
 import { sha1, type CodeSource } from "./codeFiles.js";
-import { diagram as staticDiagram, drawnInMap, homeKey, keyFor } from "./diagrams.js";
+import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
 import { buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
-import { canon, flatten, isLayoutUnit, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
 import type { RoleDef } from "../shared/permissions.js";
 import type { Workspace } from "./workspace.js";
@@ -137,6 +138,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
   const flows: ObjectChange[] = [];
   const decisions: ObjectChange[] = [];
   const settings: ObjectChange[] = [];
+  const stickies: ObjectChange[] = [];
   let layout = 0;
 
   // Elements, in the order of the newer version, then removed ones.
@@ -224,6 +226,12 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       settings.push(objChange("setting", "role", key, roleChangeText(ch), !a ? "added" : !b ? "removed" : "changed", fields, null));
       continue;
     }
+    if (u.t === "stk") {
+      const sa = a?.t === "stk" ? a.v : null;
+      const sb = b?.t === "stk" ? b.v : null;
+      stickies.push(stickyChange(u.view, sa, sb, ia, ib, before.workspace, after.workspace));
+      continue;
+    }
     if (u.t === "el" || u.t === "rel" || u.t === "view" || u.t === "vrel") continue;
     settings.push(objChange("setting", settingKind(u), key, unitLabel(u), !a ? "added" : !b ? "removed" : "changed", [], null));
   }
@@ -257,7 +265,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     }
   }
 
-  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings];
+  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies];
   const count = (c: string) => all.filter((x) => x.change === c).length;
   const codeFiles = new Set(codeChanges.flatMap((c) => c.files.map((f) => f.path)));
   return {
@@ -267,6 +275,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     flows,
     decisions,
     settings,
+    stickies,
     inner: [...inner].filter((id) => ib.elements.has(id)),
     code: codeChanges,
     summary: { added: count("added"), changed: count("changed"), removed: count("removed"), layout, code: codeFiles.size },
@@ -275,6 +284,36 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
 
 function objChange(type: ObjectChange["type"], kind: string, id: string, name: string, change: ObjectChange["change"], fields: FieldChange[], homeKeyValue: string | null): ObjectChange {
   return { id, type, kind, name, change, fields, homeKey: homeKeyValue };
+}
+
+/** A sticky note added, changed or removed. Fields: Text, Position (canvas units; an offset when stuck to an object)
+ *  and Stuck to (the object's name, or "the diagram"), so a note freed from a deleted box reads "Payments → the diagram". */
+function stickyChange(view: string, a: StoredSticky | null, b: StoredSticky | null, ia: Index, ib: Index, wa: Workspace, wb: Workspace): ObjectChange {
+  const s = (b ?? a)!;
+  const fields: FieldChange[] = [];
+  if (a && b) {
+    if (a.text !== b.text) fields.push({ field: "text", label: "Text", before: a.text, after: b.text });
+    if (a.x !== b.x || a.y !== b.y) fields.push({ field: "position", label: "Position", before: { x: a.x, y: a.y }, after: { x: b.x, y: b.y } });
+    if (a.on !== b.on) fields.push({ field: "on", label: "Stuck to", before: stuckTo(ia, a.on), after: stuckTo(ib, b.on) });
+    if (!fields.length) fields.push(OTHER);
+  }
+  const shownIn = b ? { idx: ib, ws: wb } : { idx: ia, ws: wa };
+  return objChange("sticky", "sticky", s.id, `Sticky note "${stickyExcerpt(s.text)}" on ${diagramName(shownIn.ws, shownIn.idx, view)}`, !a ? "added" : !b ? "removed" : "changed", fields, view);
+}
+
+function stuckTo(idx: Index, on: string | undefined): string {
+  if (on === undefined) return "the diagram";
+  const el = idx.elements.get(on);
+  if (el) return el.name;
+  return idx.relationships.has(on) ? relName(idx, on) : on;
+}
+
+function diagramName(ws: Workspace, idx: Index, key: string): string {
+  const flow = ws.views.dynamicViews.find((v) => v.key === key);
+  if (flow) return `flow "${flow.title || key}"`;
+  const r = parseKey(key);
+  if (r && validRef(idx, r)) return titleOf(idx, r);
+  return findView(ws, key)?.title || key;
 }
 
 function relName(idx: Index, id: string): string {

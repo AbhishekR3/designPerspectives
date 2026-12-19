@@ -11,6 +11,8 @@
  *   view:<key>                    a view; for diagram and flow views without the element list
  *   vel:<viewKey>:<elementId>     a stored position (or other per-view data) of one element
  *   vrel:<viewKey>:<relId>        per-view relationship data on a diagram view (rare)
+ *   stk:<viewKey>:<id>            a sticky note on a diagram or flow view (stickyData.ts), taken out of the view's
+ *                                 dp.stickies (left in the view when that value is not exactly as dp writes it)
  *   views:<key>                   other view lists and view configuration, kept whole
  *   sc:<key>                      sidecar fields (characteristics list, cost settings, unknown)
  *   tg:<name> · lens:<id> · style:<target> · lay:<diagram>:<section>:<id> · laymeta:<diagram>
@@ -26,6 +28,7 @@
  */
 
 import { isObj, type Obj } from "./util.js";
+import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
@@ -40,6 +43,7 @@ export type Unit =
   | { t: "view"; list: string; mode: "diagram" | "flow" | "whole"; v: Obj }
   | { t: "vel"; view: string; v: Obj }
   | { t: "vrel"; view: string; v: Obj }
+  | { t: "stk"; view: string; v: StoredSticky }
   | { t: "views"; k: string; v: unknown }
   | { t: "sc"; k: string; v: unknown }
   | { t: "tg"; v: Obj }
@@ -115,8 +119,17 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
         continue;
       }
       const { elements, relationships, ...rest } = view;
+      const props = rest.properties as Record<string, string> | undefined;
+      const stickies = storedCanonically({ properties: props }) ? readStickies({ properties: props }) : [];
+      if (stickies.length) {
+        const others = { ...props };
+        delete others[STICKIES_KEY];
+        if (Object.keys(others).length) rest.properties = others;
+        else delete rest.properties;
+      }
       const v: Obj = mode === "flow" ? { ...rest, relationships: relationships ?? [] } : rest;
       out.set(`view:${key}`, { t: "view", list, mode, v });
+      for (const st of stickies) out.set(`stk:${key}:${st.id}`, { t: "stk", view: key, v: st });
       for (const e of (elements as Obj[] | undefined) ?? []) {
         if (!onlyId(e)) out.set(`vel:${key}:${String(e.id)}`, { t: "vel", view: key, v: e });
       }
@@ -159,6 +172,7 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   for (const l of VIEW_LISTS) views[l] = [];
   const els = new Map<string, Obj>();
   const viewObjs = new Map<string, { o: Obj; mode: string }>();
+  const stickies = new Map<Obj, StoredSticky[]>();
   const sc: Obj = {};
   const tagGroups: Obj[] = [];
   const lenses: Obj[] = [];
@@ -207,6 +221,14 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
         (view.o[u.t === "vel" ? "elements" : "relationships"] as Obj[]).push(structuredClone(u.v));
         break;
       }
+      case "stk": {
+        const view = viewObjs.get(u.view);
+        if (!view) break; // the view is gone; its notes go with it
+        const list = stickies.get(view.o) ?? [];
+        list.push(structuredClone(u.v));
+        stickies.set(view.o, list);
+        break;
+      }
       case "views":
         views[u.k] = u.v;
         break;
@@ -235,6 +257,7 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
         break; // roles are never rebuilt from units: they are not part of a draft (roles.ts)
     }
   }
+  for (const [o, list] of stickies) writeStickies(o as { properties?: Record<string, string> | null }, list);
   for (const [u, o] of elUnits) {
     if (u.parent === null) (model[u.kind === "person" ? "people" : "softwareSystems"] as Obj[]).push(o);
     else {
@@ -272,6 +295,8 @@ export function unitLabel(u: Unit): string {
       return `Position of "${String(u.v.id)}" on ${u.view}`;
     case "vrel":
       return `Line "${String(u.v.id)}" on ${u.view}`;
+    case "stk":
+      return `Sticky note "${stickyExcerpt(u.v.text)}" on ${u.view}`;
     case "views":
       return `View settings "${u.k}"`;
     case "sc":
@@ -291,4 +316,10 @@ export function unitLabel(u: Unit): string {
     case "role":
       return `Role "${u.v.name}"`;
   }
+}
+
+/** The start of a sticky note's text for labels: one line, at most 40 characters. */
+export function stickyExcerpt(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > 40 ? `${one.slice(0, 39)}…` : one;
 }

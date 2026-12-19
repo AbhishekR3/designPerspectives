@@ -15,9 +15,10 @@
  * meet these rules; the flow still works here but may not open in Structurizr.
  */
 
-import { decorate, positionsOf, type RawEdge, type RawNode } from "./diagrams.js";
+import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
 import { inlineJson, isObj, str, type Obj } from "./util.js";
-import { buildIndex, elementSummary, ModelError, relationshipSummary, slugify, unique, type Index } from "./modelEdits.js";
+import { buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, slugify, unique, type Index } from "./modelEdits.js";
+import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { allViews, type RelationshipView, type View, type Workspace } from "./workspace.js";
 import type { Diagram, Flow } from "../shared/types.js";
@@ -206,6 +207,11 @@ export function syncFlow(idx: Index, view: View): void {
     view.relationships = view.relationships.filter((rv) => idx.relationships.has(rv.id));
   }
   const ids = endpoints(idx, view);
+  if (view.properties) {
+    // A sticky note stuck to something the flow no longer shows becomes a free note where it was drawn.
+    const shown = new Set([...ids, ...view.relationships.map((rv) => rv.id)]);
+    freeStickies(view, (id) => shown.has(id), anchorOn(view, endsIn(idx)));
+  }
   const old = new Map(view.elements.map((e) => [e.id, e]));
   view.elements = ids.map((i) => old.get(i) ?? { id: i });
   if (isOurs(view)) view.elementId = inferScope(idx, ids)[0];
@@ -254,6 +260,7 @@ export function flowDiagram(ws: Workspace, key: string, sidecar?: Sidecar | null
     edges.get(r.id)!.steps!.push(i + 1);
   });
   const flow = listFlows(ws).find((f) => f.key === key)!;
+  const stickies = stickiesOf(view);
   const title = view.title || key;
   return decorate(
     {
@@ -271,6 +278,7 @@ export function flowDiagram(ws: Workspace, key: string, sidecar?: Sidecar | null
       edges: [...edges.values()],
       addable: [],
       flow,
+      ...(stickies.length ? { stickies } : {}),
     },
     sidecar ?? null,
   );

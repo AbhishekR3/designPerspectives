@@ -25,10 +25,11 @@
 import { codeDiagram, type CodeInput } from "./codeMap.js";
 import { connectorDiagram } from "./connectors.js";
 import { roundHalfEven } from "./util.js";
-import { buildIndex, CODE_KEY, elementSummary, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
+import { buildIndex, CODE_KEY, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
+import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
 import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
 import { allViews, VIEW_LISTS, type View, type ViewList, type Workspace } from "./workspace.js";
-import type { Crumb, Diagram, DiagramEdge, DiagramInfo, DiagramNode, DrillTarget, Pt, Style } from "../shared/types.js";
+import type { Crumb, Diagram, DiagramEdge, DiagramInfo, DiagramNode, DrillTarget, Pt, Sticky, Style } from "../shared/types.js";
 
 export const SCALE = 2;
 export type RefLevel = "landscape" | "context" | "container" | "component" | "code" | "connector";
@@ -382,7 +383,10 @@ function staticDiagram(ws: Workspace, idx: Index, r: DiagramRef, drawn: Map<stri
     }
   }
   const boundary = r.level === "container" || r.level === "component" ? { id: r.scope!, name: idx.elements.get(r.scope!)!.name, kind: idx.kindOf(r.scope!) } : null;
-  return { key: r.key, level: r.level, scope: r.scope, title: titleOf(idx, r), boundary, nodes, edges };
+  const d: RawDiagram = { key: r.key, level: r.level, scope: r.scope, title: titleOf(idx, r), boundary, nodes, edges };
+  const stickies = stickiesOf(findView(ws, r.key));
+  if (stickies.length) d.stickies = stickies;
+  return d;
 }
 
 function drillTargets(idx: Index, relIds: string[], drawn: Map<string, string>): DrillTarget[] {
@@ -551,13 +555,24 @@ export function setPositions(ws: Workspace, key: string, positions: Record<strin
   }
 }
 
+/** The sticky notes of a view as the API sends them (known fields only). */
+export function stickiesOf(view: View | undefined): Sticky[] {
+  return readStickies(view).map((s) => (s.on === undefined ? { id: s.id, text: s.text, x: s.x, y: s.y } : { id: s.id, text: s.text, x: s.x, y: s.y, on: s.on }));
+}
+
 /** Make every designPerspectives view list exactly the elements and explicit relationships its
- *  diagram shows, so Structurizr renders the same content. Keeps stored positions. */
+ *  diagram shows, so Structurizr renders the same content. Keeps stored positions. A sticky note stuck to
+ *  something the diagram no longer shows becomes a free note where it was drawn (stickyData.ts). */
 export function syncViews(ws: Workspace): void {
   const idx = buildIndex(ws);
+  const ends = endsIn(idx);
   for (const r of diagramRefs(idx)) {
     const view = ensureView(ws, idx, r);
     const [nodeIds, edges] = compute(idx, r);
+    if (view.properties) {
+      const shown = new Set([...nodeIds, ...edges.filter((e) => !e.derived).map((e) => e.id)]);
+      freeStickies(view, (id) => shown.has(id), anchorOn(view, ends));
+    }
     const old = new Map(view.elements.map((e) => [e.id, e]));
     view.elements = nodeIds.map((n) => old.get(n) ?? { id: n });
     const oldRels = new Map(view.relationships.map((x) => [x.id, x]));
@@ -636,9 +651,13 @@ export function moveWithLayout(ws: Workspace, sc: Sidecar, elementId: string, pa
     const a = before.get(key)?.nodes.get(id);
     return a !== undefined && a !== after.get(key)?.nodes.get(id);
   };
+  const ends = endsIn(buildIndex(ws));
   for (const list of VIEW_LISTS) {
     for (const v of ws.views[list]) {
       if (!before.has(v.key)) continue;
+      // Notes on a box that leaves this diagram become free notes while its old position is still known.
+      const now = after.get(v.key);
+      if (v.properties) freeStickies(v, (id) => Boolean(now && (now.nodes.has(id) || now.edges.has(id))), anchorOn(v, ends));
       for (const e of v.elements) {
         if (moved(v.key, e.id)) {
           delete e.x;

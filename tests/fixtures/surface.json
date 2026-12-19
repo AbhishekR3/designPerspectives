@@ -849,6 +849,7 @@
     "dp.sensitive",
     "dp.stages",
     "dp.stepData",
+    "dp.stickies",
     "dp.tag.*",
     "dp.tradeoffs",
     "dp.ui.url",

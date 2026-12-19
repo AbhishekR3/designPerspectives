@@ -3,11 +3,11 @@ import { plural } from "../common/plural";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { KIND_LABEL, DECISION_KIND_INFO, type DecisionKind, type ChangeSet, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
 
-const TYPE_LABEL: Record<string, string> = { elements: "Elements", relationships: "Relationships", flows: "Flows", decisions: "Decisions", settings: "Settings" };
+const TYPE_LABEL: Record<string, string> = { elements: "Elements", relationships: "Relationships", flows: "Flows", decisions: "Decisions", stickies: "Sticky notes", settings: "Settings" };
 
 /** Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision). */
 export function ChangeList({ changes, onPick }: { changes: ChangeSet; onPick?(c: ObjectChange): void }) {
-  const groups = (["elements", "relationships", "flows", "decisions", "settings"] as const).filter((g) => changes[g]?.length);
+  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "settings"] as const).filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length) return <p className="empty-note">No changes{changes.summary.layout ? ` (only ${plural(changes.summary.layout, "layout change")})` : ""}.</p>;
   return (
     <div className="change-list" data-testid="change-list">
@@ -76,6 +76,7 @@ function kindLabel(c: ObjectChange): string {
   if (c.type === "relationship") return "Relationship";
   if (c.type === "flow") return "Flow";
   if (c.type === "decision") return `${DECISION_KIND_INFO[c.kind as DecisionKind]?.label ?? c.kind} decision`;
+  if (c.type === "sticky") return "Sticky note";
   return "Setting";
 }
 

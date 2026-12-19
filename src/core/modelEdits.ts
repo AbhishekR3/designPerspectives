@@ -52,6 +52,10 @@
  *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
  *   dp.flow          "true" on the dynamic views that are flows   views (flows.ts FLOW_PROPERTY)
  *   dp.stepData      JSON {"<order>": {"example","format"}}       views; a flow's step samples (flows.ts STEP_DATA_PROPERTY)
+ *   dp.stickies      JSON [{"id","text","x","y","on"}]            views; sticky notes on a diagram or flow (stickyData.ts),
+ *                    positions in CANVAS units (not Structurizr units); with "on" (an element or relationship
+ *                    shown there) x, y is the offset from that object. Edited by stickies.ts; freed, never
+ *                    deleted, when their object leaves the diagram
  *
  * `withoutProperties` removes chosen keys (and, with `urls`, the Structurizr `url` of elements and relationships) from every element, relationship and view: the `--without` choices of a
  * static export (src/export/options.ts maps each name to its keys), run on the export's own copy of the model.
@@ -62,6 +66,7 @@
 
 import path from "node:path";
 import { inlineJson, isHidden, isObj, round2, str, type Obj } from "./util.js";
+import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
 import { DATA_KINDS, type DataAccess, type DataAsset, type DataKind } from "../shared/types.js";
@@ -123,6 +128,7 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.sensitive",
   "dp.stages",
   "dp.stepData",
+  "dp.stickies",
   "dp.tag.*",
   "dp.tradeoffs",
   "dp.ui.url",
@@ -1182,7 +1188,7 @@ export function deleteElement(ws: Workspace, elementId: string): Set<string> {
   }
   const goneRels = new Set([...idx.relationships.values()].filter((r) => gone.has(r.sourceId) || gone.has(r.destinationId)).map((r) => r.id));
   dropRelationships(ws, goneRels);
-  dropFromViews(ws, gone, goneRels);
+  dropFromViews(ws, gone, goneRels, endsIn(idx));
   // Connector stages that linked to a deleted element keep their name but lose the link.
   for (const el of buildIndex(ws).elements.values()) {
     for (const r of el.relationships) {
@@ -1388,9 +1394,18 @@ export function addFromCatalog(ws: Workspace, catalog: Workspace, catalogId: str
 }
 
 export function deleteRelationship(ws: Workspace, relId: string): void {
-  buildIndex(ws).rel(relId);
+  const idx = buildIndex(ws);
+  idx.rel(relId);
   dropRelationships(ws, new Set([relId]));
-  dropFromViews(ws, new Set(), new Set([relId]));
+  dropFromViews(ws, new Set(), new Set([relId]), endsIn(idx));
+}
+
+/** A relationship's source and destination in an index (taken before the relationship is dropped). */
+export function endsIn(idx: Index): (id: string) => [string, string] | null {
+  return (id) => {
+    const r = idx.relationships.get(id);
+    return r ? [r.sourceId, r.destinationId] : null;
+  };
 }
 
 function dropRelationships(ws: Workspace, relIds: Set<string>): void {
@@ -1398,8 +1413,10 @@ function dropRelationships(ws: Workspace, relIds: Set<string>): void {
   for (const el of buildIndex(ws).elements.values()) el.relationships = el.relationships.filter((r) => !relIds.has(r.id));
 }
 
-/** Remove references to deleted things from every view; drop views whose scope is gone. */
-function dropFromViews(ws: Workspace, elementIds: Set<string>, relIds: Set<string>): void {
+/** Remove references to deleted things from every view; drop views whose scope is gone (with their sticky notes).
+ *  A sticky note stuck to a deleted thing becomes a free note where it was drawn (`ends`: relationship ends from
+ *  before the delete). */
+function dropFromViews(ws: Workspace, elementIds: Set<string>, relIds: Set<string>, ends: (id: string) => [string, string] | null): void {
   for (const listName of VIEW_LISTS) {
     const kept = [];
     for (const v of ws.views[listName]) {
@@ -1409,6 +1426,7 @@ function dropFromViews(ws: Workspace, elementIds: Set<string>, relIds: Set<strin
           v.elementId = null; // our flows: scope is re-inferred from the remaining steps
         else continue;
       }
+      freeStickies(v, (id) => !elementIds.has(id) && !relIds.has(id), anchorOn(v, ends));
       v.elements = v.elements.filter((e) => !elementIds.has(e.id));
       v.relationships = v.relationships.filter((r) => !relIds.has(r.id));
       kept.push(v);
