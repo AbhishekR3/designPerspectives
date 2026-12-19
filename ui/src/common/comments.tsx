@@ -13,6 +13,7 @@ import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { Icon } from "./icons";
+import { useStickyUi } from "../canvas/stickyState";
 import { run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
 import {
@@ -23,6 +24,7 @@ import {
   COMMENT_MAX,
   type AppState,
   type CommentKind,
+  type CommentAnchor,
   type CommentTarget,
   type CommentThread,
   type Diagram,
@@ -77,9 +79,10 @@ export interface CommentsApi {
   askFor(t: CommentTarget): void;
   request: { seq: number; key: string } | null;
   claimed: { current: number };
-  add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt): Promise<boolean>;
-  /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null). */
-  place(id: string, position: Pt | null): Promise<boolean>;
+  add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor): Promise<boolean>;
+  /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null).
+   *  `anchor`: the box or line it follows (REC-02); null removes it; left out keeps what it has. */
+  place(id: string, position: Pt | null, anchor?: CommentAnchor | null): Promise<boolean>;
   /** Set by the notes layer of the diagram on screen: its key and the point that is the centre of the view for a new note. */
   viewCentre: { current: { key: string; centre(): Pt } | null };
   reply(id: string, text: string, author: string): Promise<boolean>;
@@ -165,8 +168,9 @@ export function useComments(state: AppState | null): CommentsApi {
     claimed,
     viewCentre,
     askFor: (t) => setRequest((r) => ({ seq: (r?.seq ?? 0) + 1, key: targetKey(t) })),
-    add: (kind, target, diagram, text, author, position) => act(() => api.addComment({ kind, target, diagram, text, ...(position ? { position } : {}), ...(author ? { author } : {}) })),
-    place: (id, position) => act(() => api.updateComment(id, { position })),
+    add: (kind, target, diagram, text, author, position, anchor) =>
+      act(() => api.addComment({ kind, target, diagram, text, ...(position ? { position } : {}), ...(anchor ? { anchor } : {}), ...(author ? { author } : {}) })),
+    place: (id, position, anchor) => act(() => api.updateComment(id, { position, ...(anchor !== undefined ? { anchor } : {}) })),
     reply: (id, text, author) => act(() => api.replyToComment(id, text, author || undefined)),
     setStatus: (id, status, author) => act(() => api.updateComment(id, { status, ...(author ? { author } : {}) })),
     edit: (id, patch) => act(() => api.updateComment(id, patch)),
@@ -369,6 +373,7 @@ function ThreadView({
 }) {
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
+  const stickies = useStickyUi();
   const [name, setName] = useAuthor(c.me);
   const mine = (author: string) => c.canModerate || (!!c.me && c.me.toLowerCase() === author.toLowerCase());
   const askName = c.me ? undefined : { value: name, onChange: setName };
@@ -462,6 +467,11 @@ function ThreadView({
           {placeable && t.position && (
             <button className="link small" onClick={() => void c.place(t.id, null)} data-testid={`unplace-${t.id}`}>
               Remove from the diagram
+            </button>
+          )}
+          {placeable && t.position && stickies.can && (
+            <button className="link small" onClick={() => void stickies.fromComment(t)} data-testid={`make-sticky-${t.id}`} title="Keep this text as a sticky note in the model; the comment stays">
+              Make a sticky note
             </button>
           )}
           {mine(t.author) && (

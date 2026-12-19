@@ -714,3 +714,127 @@
 .thread.flash {
   box-shadow: 0 0 0 2px var(--accent);
 }
+
+/* Sticky notes on the canvas (REC-03): model notes, pale yellow so they are told apart from the comment notes. Like those they
+   live in the viewport and are not nodes. */
+.canvas-stickies {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: var(--z-note);
+}
+.canvas-sticky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  max-height: 190px;
+  padding: 6px 8px 8px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #2b2410;
+  background: #fff3b0;
+  border: 1px solid #d9b83a;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  transform-origin: 0 0;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+.canvas-sticky.movable {
+  cursor: grab;
+}
+.canvas-sticky.dragging {
+  cursor: grabbing;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+}
+.canvas-sticky:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.canvas-sticky-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 18px;
+}
+.canvas-sticky-tag {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b5a14;
+}
+.canvas-sticky-actions {
+  display: none;
+  gap: 2px;
+}
+.canvas-sticky:hover .canvas-sticky-actions,
+.canvas-sticky:focus-within .canvas-sticky-actions {
+  display: inline-flex;
+}
+.canvas-sticky-actions button {
+  padding: 0 4px;
+  font-size: 11px;
+  color: #2b2410;
+}
+.canvas-sticky-text {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.canvas-sticky-text p,
+.canvas-sticky-text ul,
+.canvas-sticky-text ol {
+  margin: 2px 0;
+}
+.canvas-sticky-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 270px;
+  padding: var(--space-3);
+  background: var(--float);
+  border: 1px solid #d9b83a;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  transform-origin: 0 0;
+  pointer-events: auto;
+  cursor: default;
+  user-select: auto;
+}
+/* The list in the details panel. */
+.sticky-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.sticky-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px 6px;
+  border-left: 3px solid #d9b83a;
+}
+.sticky-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  text-align: left;
+}
+.sticky-row-text {
+  overflow-wrap: anywhere;
+}
+.sticky-row-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+}

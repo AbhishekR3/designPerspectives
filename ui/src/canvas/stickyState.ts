@@ -1,0 +1,82 @@
+/**
+ * What the sticky notes (REC-03) share between the canvas (CanvasStickies, inside React Flow) and the panels (outside
+ * it): whether the person may change them here, a note being written, a request to show one, and the actions. `App`
+ * provides it; the default is "nothing can be done".
+ */
+
+import { createContext, useContext, useMemo } from "react";
+import { useStore, useStoreApi } from "@xyflow/react";
+import { lineAnchorEdges, type AnchorBox, type AnchorSpace } from "./anchors";
+import type { CommentThread, Diagram } from "../types";
+
+/** A new sticky note being written. `x`, `y` are canvas units, an offset from `on` when it is set; null: the centre of the view. */
+export interface StickyDraft {
+  key: string;
+  on?: string;
+  x: number | null;
+  y: number | null;
+}
+
+/** A request to show a sticky note on the canvas (and open it for editing). `seq` makes a repeated request new. */
+export interface StickyFocus {
+  id: string;
+  seq: number;
+  edit: boolean;
+}
+
+export interface StickyUi {
+  /** The person may change sticky notes on the diagram shown (not read-only, a diagram that can hold them). */
+  can: boolean;
+  draft: StickyDraft | null;
+  startDraft(d: { on?: string; x: number | null; y: number | null }): void;
+  endDraft(): void;
+  focus: StickyFocus | null;
+  requestFocus(id: string, edit?: boolean): void;
+  /** Run an edit and reload the model. */
+  mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  /** Ask, then delete one. */
+  remove(id: string): Promise<void>;
+  /** Make a sticky note from a placed comment of this diagram; the comment stays. */
+  fromComment(t: CommentThread): Promise<boolean>;
+}
+
+const NONE: StickyUi = {
+  can: false,
+  draft: null,
+  startDraft: () => undefined,
+  endDraft: () => undefined,
+  focus: null,
+  requestFocus: () => undefined,
+  mutate: async () => false,
+  remove: async () => undefined,
+  fromComment: async () => false,
+};
+
+export const StickyContext = createContext<StickyUi>(NONE);
+export const useStickyUi = (): StickyUi => useContext(StickyContext);
+
+/**
+ * The boxes and lines of the diagram as React Flow holds them now, so an anchored note follows a box while it is
+ * dragged. `space` re-renders with every move; `spaceNow()` reads the store at the moment of a pointer event.
+ */
+export function useAnchorSpace(diagram: Diagram): { space: AnchorSpace; spaceNow(): AnchorSpace } {
+  const storeApi = useStoreApi();
+  const lines = useMemo(() => lineAnchorEdges(diagram), [diagram]);
+  const build = (): AnchorSpace => {
+    const boxes = new Map<string, AnchorBox>();
+    for (const [id, n] of storeApi.getState().nodeLookup) {
+      const p = n.internals.positionAbsolute;
+      boxes.set(id, { id, x: p.x, y: p.y, w: n.measured?.width ?? n.width ?? 225, h: n.measured?.height ?? n.height ?? 120 });
+    }
+    return { boxes, lines: new Map(lines.map((l) => [l.id, l])) };
+  };
+  // Only the positions and sizes are watched, as one string, so this re-renders when a box moves and not on every pan.
+  const sig = useStore((s) => {
+    let out = "";
+    for (const [id, n] of s.nodeLookup) out += `${id}|${n.internals.positionAbsolute.x}|${n.internals.positionAbsolute.y}|${n.measured?.width ?? ""}|${n.measured?.height ?? ""};`;
+    return out;
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the node positions that `build` reads
+  const space = useMemo(build, [sig, lines]);
+  return { space, spaceNow: build };
+}

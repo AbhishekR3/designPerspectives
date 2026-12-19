@@ -49,6 +49,7 @@ import type {
   ChecklistResponse,
   ChecklistStatus,
   CommentKind,
+  CommentAnchor,
   CommentList,
   CommentTarget,
   CommentThread,
@@ -260,9 +261,10 @@ export const api = {
       `/backtrack?${new URLSearchParams("connector" in q ? { connector: q.connector, stage: String(q.stage), days: String(days) } : { flow: q.flow, step: String(q.step), days: String(days) })}`,
     ),
   comments: () => request<CommentList>("GET", "/comments"),
-  addComment: (body: { kind: CommentKind; target: CommentTarget; diagram: string | null; position?: Pt; text: string; author?: string }) => request<CommentThread>("POST", "/comments", body),
+  addComment: (body: { kind: CommentKind; target: CommentTarget; diagram: string | null; position?: Pt; anchor?: CommentAnchor; text: string; author?: string }) =>
+    request<CommentThread>("POST", "/comments", body),
   replyToComment: (id: string, text: string, author?: string) => request<CommentThread>("POST", `/comments/${enc(id)}/replies`, { text, ...(author ? { author } : {}) }),
-  updateComment: (id: string, patch: { status?: "open" | "resolved"; text?: string; kind?: CommentKind; position?: Pt | null; author?: string }) =>
+  updateComment: (id: string, patch: { status?: "open" | "resolved"; text?: string; kind?: CommentKind; position?: Pt | null; anchor?: CommentAnchor | null; author?: string }) =>
     request<CommentThread>("PATCH", `/comments/${enc(id)}`, patch),
   deleteComment: (id: string) => request("DELETE", `/comments/${enc(id)}`),
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),

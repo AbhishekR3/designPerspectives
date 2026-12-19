@@ -847,7 +847,8 @@ export function Canvas({
             style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(1)` },
             // The app has no web fonts; in a static export reading the stylesheet back is blocked by the page policy, so skip it.
             ...(isExport() ? { skipFonts: true } : {}),
-            filter: (el: HTMLElement) => !el.classList?.contains("react-flow__handle") && !el.classList?.contains("edge-grip") && !el.classList?.contains("canvas-notes"),
+            filter: (el: HTMLElement) =>
+              !el.classList?.contains("react-flow__handle") && !el.classList?.contains("edge-grip") && !el.classList?.contains("canvas-notes") && !el.classList?.contains("canvas-stickies"),
           };
           const url = format === "svg" ? await toSvg(viewport, opts) : await toPng(viewport, { ...opts, pixelRatio: 2 });
           const a = document.createElement("a");
