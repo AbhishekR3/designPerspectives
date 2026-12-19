@@ -5,7 +5,7 @@
 | **Wave**          | 2, Notes, context and help (2a notes and comments; 2b BMO's deterministic side)                                                                           |
 | **Release**       | 0.8.0 (with Waves 1, 30, 25)                                                                                                                              |
 | **Branch**        | 2a: `feat/w02-notes-context-help`; 2b: `feat/w02b-context-help`                                                                                           |
-| **Merge**         | 2a: PR #26, merge commit `2f6e875`, 2026-12-18 (commits `07f817a` to `d2338f7`). 2b: not merged yet                                                       |
+| **Merge**         | 2a: PR #26, merge commit `2f6e875`, 2026-12-18 (commits `07f817a` to `d2338f7`). 2b: PR #27, merge commit `27e23da`, 2026-12-18                                                     |
 | **Size**          | planned M + M; built 2a M, 2b M–L (about 158 files, 11,500 lines added from `07f817a` to the head of 2b; about 3,400 lines of them tests; the help corpus and its cases are about 1,700) |
 | **Real runs**     | None. BMO was on (handoff backend) with no LLM connected, so BMO was not used for any check, and no real LLM run was made in this wave                    |
 
