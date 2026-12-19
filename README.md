@@ -22,7 +22,7 @@ everywhere.
 
 ![A draft compared with the main model: one container added, one changed](docs/images/draft-changes.png)
 
-Version **0.6.1**. Changes per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). How to contribute, the code of conduct
+Version **0.7.0**. Changes per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). How to contribute, the code of conduct
 and how to report a security problem: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 This page describes what is built today. The plan to 1.0.0 is in [docs/product-vision.md](docs/product-vision.md),
@@ -34,7 +34,7 @@ the settled decisions in [docs/decisions.md](docs/decisions.md) and the run orde
 dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.6.1/designperspectives-0.6.1.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.7.0/designperspectives-0.7.0.tgz
 dp --version
 ```
 
