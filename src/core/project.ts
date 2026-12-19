@@ -155,8 +155,11 @@ export class Project implements ModelSource {
     return false;
   }
 
-  /** Run `fn` on copies of the model; keep the result only if it adds no validation error. */
-  edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true): T {
+  /**
+   * Run `fn` on copies of the model as `edit` does (sync, prune, the same validation, the same ModelError), but write
+   * nothing and record nothing: the changed copies and `fn`'s result. The BMO evaluation applies an import this way.
+   */
+  dryEdit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T): { result: T; workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } {
     this.reloadIfChanged();
     const ws = structuredClone(this.workspace);
     const sc = structuredClone(this.sidecar);
@@ -168,6 +171,12 @@ export class Project implements ModelSource {
     decs.sort((a, b) => a.file.localeCompare(b.file));
     const added = addedErrors(this.loadErrors, errors(ws, sc, decs));
     if (added.length) throw new ModelError(added.join(" "));
+    return { result, workspace: ws, sidecar: sc, decisions: decs };
+  }
+
+  /** Run `fn` on copies of the model; keep the result only if it adds no validation error. */
+  edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true): T {
+    const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
     if (record) {
       this.undoStack.push(this.snapshot());
       this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));

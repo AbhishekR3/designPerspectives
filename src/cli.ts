@@ -147,12 +147,18 @@ export function exposureProblem(host: string, o: { users: number; readOnly: bool
   );
 }
 
+/** A value as one word for a POSIX shell, to print in a command a person may copy: as it is when it holds only safe characters, else in single quotes (`'` as `'\''`). */
+export function shellWord(s: string): string {
+  if (s && /^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
 /** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 /** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
- *  (no or a wrong hash, BMO off or unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error). */
+ *  (no or a wrong hash, BMO off or unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error, a run that stopped early). */
 export const BMO_EVAL_EXIT = { done: 0, refused: 1 } as const;
 
 export function program(): Command {
@@ -1079,7 +1085,8 @@ function bmoCommands(p: Command): void {
       "Evaluate BMO on fixed cases (demo/bmo-eval/) over a temporary copy of the demo model: scored on cites, expected facts and unknowns, forbidden refs and complete replies, never on wording. " +
         "--canned scores the shipped answers (no settings, no network). With the configured backend: --preview writes every prompt and one combined hash to <path>/.dp/bmo/eval/preview/; " +
         "--yes-send HASH sends exactly those (a handoff backend reads each case's result.json there instead). Without a mode nothing is written or sent and the exit code is 1. " +
-        "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused.",
+        "A send stops when BMO cannot run, or when the backend fails twice in a row (no answer in time, not reachable); one failure, or an answer that cannot be read, does not stop it. " +
+        "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused (also when a case ended in a backend error or was not run).",
     )
     .argument("[path]", "Folder holding .dp/ (BMO settings, credentials, output). It need not hold a model: the evaluation never reads one.", ".")
     .addOption(new Option("--task <task>", "Only the cases of this task.").choices([...TASK_IDS]))
@@ -1166,13 +1173,13 @@ function bmoCommands(p: Command): void {
         err(`Estimated input: about ${tokens} tokens in all${cost ? `, about ${cost.input.toFixed(4)} in the price's currency (input only)` : ""}.`);
         err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
         err(`Combined hash: ${combined}`);
-        const filters = `${o.task ? ` --task ${o.task}` : ""}${o.case ? ` --case ${o.case}` : ""}`;
+        const filters = `${o.task ? ` --task ${shellWord(o.task)}` : ""}${o.case ? ` --case ${shellWord(o.case)}` : ""}`;
         if (o.preview) {
           ensureGitignored(root);
-          const where = writePreview(dpDir, built, dest, combined);
+          const where = writePreview(dpDir, built, dest, combined, { ...(o.task ? { task: o.task } : {}), ...(o.case ? { case: o.case } : {}) });
           err(`Wrote the prompts to ${where}.`);
           if (handoff) err(`Give each case's prompt.md to your agent; it writes result.json next to it.`);
-          err(`Send with: dp bmo eval${filters} --yes-send ${combined}${dir === "." ? "" : ` ${dir}`}`);
+          err(`Send with: dp bmo eval${filters} --yes-send ${combined}${dir === "." ? "" : ` ${shellWord(dir)}`}`);
           return;
         }
         if (o.yesSend === undefined) die(`Nothing was sent and nothing was written. Run with --preview to write the prompts, then --yes-send ${combined} to send exactly these.`);
@@ -1207,8 +1214,15 @@ function bmoCommands(p: Command): void {
           const used = estimateCost(settings, { inputTokens: input, outputTokens: output });
           err(`Used ${input} input and ${output} output tokens${used ? `, about ${used.total.toFixed(4)} in the price's currency` : ""}.`);
         }
-        const failed = report.rows.filter((r) => r.reply === "error");
-        if (failed.length) refuse(`${failed.length} case${failed.length === 1 ? "" : "s"} ended in a backend error${report.rows.some((r) => r.reply === "not-run") ? "; the rest were not run" : ""}.`);
+        // A run that ended early, or with a backend error, is never a success.
+        const failed = report.rows.filter((r) => r.reply === "error").length;
+        const notRun = report.rows.filter((r) => r.reply === "not-run").length;
+        const why = [
+          ...(report.stopped ? [`The run stopped at ${report.stopped.case}: ${report.stopped.kind === "off" ? "BMO cannot run" : "the backend failed twice in a row"} (${report.stopped.error})`] : []),
+          ...(failed ? [`${failed} case${failed === 1 ? "" : "s"} ended in a backend error`] : []),
+          ...(notRun ? [`${notRun} case${notRun === 1 ? " was" : "s were"} not run`] : []),
+        ];
+        if (why.length) refuse(`${why.join(". ")}.`);
       } finally {
         fx?.dispose();
         fx = null;

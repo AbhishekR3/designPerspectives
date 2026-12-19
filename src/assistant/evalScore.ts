@@ -7,9 +7,15 @@
  * - text: the citation check that ran in the task's `validate` (`citations.ts`): cites accepted, forged (pointing at
  *   something not sent), misquoted, malformed; statements held back; an expected fact counts as cited when an accepted
  *   cite points at it (`citeKeys`); a forbidden ref is hit by any cite that names it, accepted or not;
- * - import file: each object and relationship gets its review level (`reviewLevel`, as an import draft's review computes
- *   it): unverified items count as held back; evidence that passes the file, scan-fact or typed-note check is accepted, one
- *   that fails is forged; `model:` facts are the ids the file proposes, `file:` and `fact:` facts the evidence that passed;
+ * - import file: the file is applied in memory as `importToDraft` applies it (`Project.dryEdit`, nothing written), and each
+ *   object and relationship it creates or changes gets the level its import draft's review would give (`subjectIn`,
+ *   `reviewLevel`: the ids the importer writes, its code paths, the import-edge check between components with mapped
+ *   code); unverified items count as held back, entries the import leaves unchanged are no items. When the importer
+ *   refuses the file, it is scored as written (the row's detail says so). Each piece of evidence is checked alone for its
+ *   entry: file evidence is accepted only when the file, the cited lines and the name or quoted text are all found
+ *   (forged when the file or the lines are not there, misquoted when only the text is not); a scan fact or a typed note
+ *   that passes is accepted, one that fails is forged. `model:` facts are the ids the file stands for, `file:` and `fact:`
+ *   facts the evidence that was accepted;
  * - decision: the ids in `affects` (read from the JSON even when `validate` refuses it); one not in the draft is forged.
  * Expected unknowns are found by whole-term match of any of their terms in BMO's unknowns (an import file's
  * `questions`), letter case ignored (`mentionsTerm`): approximate, as the report says.
@@ -20,16 +26,19 @@
  */
 
 import { cleanRel } from "../core/codeFiles.js";
-import { buildIndex, CODE_KEY, getJson } from "../core/modelEdits.js";
-import { readIntake } from "../import/intake.js";
-import { reviewLevel, type ReviewSubject } from "../import/review.js";
-import { parseImportFile } from "../import/schema.js";
+import { buildIndex, ModelError } from "../core/modelEdits.js";
+import { checkImport, planRelationships } from "../import/checks.js";
+import { applyImport } from "../import/importer.js";
+import { ledgerPath, readLedger } from "../import/lastImport.js";
+import { reviewLevel, subjectIn, typedTextsAt, type DraftView, type ReviewSubject } from "../import/review.js";
+import { parseImportFile, pointer } from "../import/schema.js";
 import type { BmoCheckedCite, ImportEvidence, ImportFile } from "../shared/types.js";
+import type { BmoErrorKind } from "./backend.js";
 import { citeFailure, citeKeys, mentionsTerm } from "./citations.js";
 import type { BuiltCase, EvalFixture } from "./eval.js";
-import { intakeText, PROMPT_VERSION } from "./prompts.js";
+import { PROMPT_VERSION } from "./prompts.js";
 import type { Destination } from "./runTask.js";
-import { extractJson, type DescribeInput, type ImportLevelInput, type TaskResult } from "./tasks.js";
+import { extractJson, type DescribeInput, type TaskResult } from "./tasks.js";
 
 /** The canned answers a case may ship: a good one, and bad ones that each change one thing (the scorer's own test). */
 export const CANNED_KINDS = ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"] as const;
@@ -37,14 +46,18 @@ export type CannedKind = (typeof CANNED_KINDS)[number];
 export type AnswerKind = "model" | CannedKind;
 
 /**
- * complete: text came back and its JSON can be read. not-json: text came back that cannot be read (cut off or not JSON).
+ * complete: text came back and its JSON can be read. not-json: an answer came back that cannot be read: its text is cut
+ * off or not JSON, or the provider's reply held no text dp could read (a fault of the answer, not of the backend).
  * cut-off: the backend said it stopped at the output limit. no-answer: nothing to read (no handoff result, one written for
- * another prompt, a provider that declined). error: another backend failure. not-run: the run stopped before this case.
+ * another prompt, a provider that declined). error: the backend failed (no answer in time, not reachable, an error
+ * status) or the request was too large. not-run: the run stopped before this case.
  */
 export type ReplyStatus = "complete" | "not-json" | "cut-off" | "no-answer" | "error" | "not-run";
 
 export interface Reply {
   status: ReplyStatus;
+  /** The BmoError kind when the run failed (what the run log records as its outcome). */
+  kind?: BmoErrorKind;
   /** The text the backend returned. */
   raw?: string;
   /** The task's check of it. */
@@ -107,6 +120,8 @@ export interface EvalReport {
   combinedHash: string | null;
   rows: CaseScore[];
   summary: Summary;
+  /** Set when the run stopped early (`RunOptions.stopOnBackendError`): where and why. Not part of the report files. */
+  stopped?: { case: string; kind: "off" | "backend"; error: string };
 }
 
 const MAX_ERRORS = 10;
@@ -168,8 +183,109 @@ function textParts(reply: Reply): Parts {
   return out;
 }
 
-/** The relationship key an import file entry stands for: its explicit id, else `<source>--<target>`. */
-const relKey = (r: ImportFile["relationships"][number]): string => r.id ?? `${r.source}--${r.target}`;
+/** One file entry as the review sees it: the review items it makes (`object:<id>`, `relationship:<id>`) and their subjects. */
+interface Entry {
+  pointer: string;
+  evidence: ImportEvidence[];
+  /** The model ids the entry stands for (a `via` relationship: two). */
+  ids: string[];
+  subjects: { key: string; s: ReviewSubject; reviewed: boolean }[];
+}
+
+/**
+ * The file applied in memory as `importToDraft` applies it to a new draft (`applyImport` in `Project.dryEdit` on the main
+ * model, the ledger read and never settled), and each entry's subjects as the draft's review builds them (`subjectIn`):
+ * the relationship ids the importer writes, its code paths, the import-edge check. Null with the reason when the importer
+ * refuses the file. Nothing is written.
+ */
+function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"]["disk"]): { entries: Entry[] } | { refused: string } {
+  const main = fx.project;
+  const check = checkImport(file, main, code);
+  if (check.errors.length) {
+    const e = check.errors[0]!;
+    return { refused: `${e.pointer ? `${e.pointer}: ` : ""}${e.message}` };
+  }
+  let applied;
+  try {
+    applied = main.dryEdit((ws, sc, decs) => applyImport(ws, sc, decs, file, readLedger(ledgerPath(main.dir)), { date: "2000-01-01" }));
+  } catch (e) {
+    if (e instanceof ModelError) return { refused: e.message };
+    throw e;
+  }
+  const view: DraftView = { ws: applied.workspace, decisions: applied.decisions, baseDecisions: main.decisions };
+  const reviewed = new Map<string, string[]>();
+  for (const o of applied.result.origins) reviewed.set(o.pointer, [...(reviewed.get(o.pointer) ?? []), o.key]);
+  // A part of an entry the import leaves as the model has it makes no review item; its id is the one it matched.
+  const planned = planRelationships(file, buildIndex(main.workspace));
+  const entry = (at: string, evidence: ImportEvidence[] | undefined, matched: string[]): Entry => {
+    const items = reviewed.get(at) ?? [];
+    const keys = [...new Set([...items, ...matched])];
+    const subjects = keys.flatMap((key) => {
+      const s = subjectIn(key, at, file, view);
+      return s ? [{ key, s, reviewed: items.includes(key) }] : [];
+    });
+    return { pointer: at, evidence: evidence ?? [], ids: keys.map((k) => k.slice(k.indexOf(":") + 1)), subjects };
+  };
+  return {
+    entries: [
+      ...file.objects.map((o, i) => entry(pointer("/objects", i), o.evidence, [`object:${o.id}`])),
+      ...file.relationships.map((x, i) => {
+        const at = pointer("/relationships", i);
+        return entry(
+          at,
+          x.evidence,
+          planned.filter((p) => p.pointer === at && p.match !== null).map((p) => `relationship:${p.match!}`),
+        );
+      }),
+    ],
+  };
+}
+
+/** The file as written, when the importer refuses it: each entry's subject from the file alone (its own code paths, no import-edge check). */
+function writtenEntries(b: BuiltCase, file: ImportFile): Entry[] {
+  const idx = buildIndex(b.env.view.src.workspace);
+  const nameOf = (id: string) => idx.elements.get(id)?.name ?? file.objects.find((o) => o.id === id)?.name;
+  return [
+    ...file.objects.map((o, i) => ({
+      pointer: `/objects/${i}`,
+      evidence: o.evidence ?? [],
+      ids: [o.id],
+      subjects: [{ key: `object:${o.id}`, reviewed: true, s: { kind: "object" as const, id: o.id, name: o.name, evidence: o.evidence ?? [], codePaths: o.codePaths ?? [] } }],
+    })),
+    ...file.relationships.map((x, i) => {
+      const id = x.id ?? `${x.source}--${x.target}`;
+      const s: ReviewSubject = {
+        kind: "relationship",
+        id,
+        name: x.description,
+        names: [x.source, x.target].flatMap((e) => [e, nameOf(e) ?? ""]).filter(Boolean),
+        evidence: x.evidence ?? [],
+        codePaths: x.codePaths ?? [],
+      };
+      return { pointer: `/relationships/${i}`, evidence: x.evidence ?? [], ids: [id], subjects: [{ key: `relationship:${id}`, reviewed: true, s }] };
+    }),
+  ];
+}
+
+/**
+ * How one piece of evidence fares, checked alone for its item as the review checks it: accepted when every check of it
+ * passes; a file whose path or cited lines cannot be found, a scan fact that is missing or about something else, or a
+ * note not found in typed text is forged; a file that is there (with its lines) but holds neither the item's name nor
+ * the quoted text is misquoted. Null: a scan fact with no scan results to check it against (neither).
+ */
+function evidenceVerdict(e: ImportEvidence, s: ReviewSubject, fx: EvalFixture, code: BuiltCase["env"]["disk"], typed: string[]): "accepted" | "forged" | "misquoted" | null {
+  const { checks } = reviewLevel({ ...s, evidence: [e] }, fx.evidence, code, typed);
+  const of = (rules: string[]) => checks.filter((c) => rules.includes(c.rule));
+  if (e.kind === "file") {
+    const found = of(["file-exists", "lines-exist"]);
+    if (!found.length || found.some((c) => !c.ok)) return "forged";
+    return of(["text-found"]).every((c) => c.ok) ? "accepted" : "misquoted";
+  }
+  const one = of([e.kind === "scan" ? "scan-fact" : "user-note"])[0];
+  if (!one) return null;
+  if (e.kind === "scan" && !fx.evidence) return null;
+  return one.ok ? "accepted" : "forged";
+}
 
 function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
   const out: Parts = { items: { total: 0, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };
@@ -177,65 +293,45 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
   // The file as written, even when the task's check refused it (what it proposes is still scored).
   const file = r?.ok && r.output === "import-file" ? r.file : reply.raw !== undefined && readsAsJson(reply.raw) ? parseImportFile(extractJson(reply.raw)).file : null;
   if (!file) return out;
-  const code = b.env.view.code;
-  const idx = buildIndex(b.env.view.src.workspace);
-  const nameOf = (id: string) => idx.elements.get(id)?.name ?? file.objects.find((o) => o.id === id)?.name;
-  const typed = typedText(b, fx);
-  // As an import draft's review sees an item: an object or relationship the model already has keeps its code paths.
-  const withModelPaths = (own: string[] | undefined, el: Parameters<typeof getJson>[0] | undefined): string[] => [
-    ...new Set([...(own ?? []), ...(el ? getJson<string>(el, CODE_KEY).map(String) : [])]),
-  ];
-  const subjects: { key: string; s: ReviewSubject }[] = [
-    ...file.objects.map((o) => ({ key: o.id, s: { kind: "object" as const, id: o.id, name: o.name, evidence: o.evidence ?? [], codePaths: withModelPaths(o.codePaths, idx.elements.get(o.id)) } })),
-    ...file.relationships.map((x) => ({
-      key: relKey(x),
-      s: {
-        kind: "relationship" as const,
-        id: relKey(x),
-        name: x.description,
-        names: [x.source, x.target].flatMap((e) => [e, nameOf(e) ?? ""]).filter(Boolean),
-        evidence: x.evidence ?? [],
-        codePaths: withModelPaths(x.codePaths, idx.relationships.get(relKey(x))),
-      },
-    })),
-  ];
+  // Where the import draft's review reads code (makeImportDraft passes the code folder) and the text a person typed.
+  const code = b.env.disk;
+  const typed = typedTextsAt(fx.project.dir, b.plan.task.id === "describe-to-model" ? (b.plan.inputs as DescribeInput).text : null);
+  const applied = appliedEntries(fx, file, code);
+  const entries = "entries" in applied ? applied.entries : writtenEntries(b, file);
   const levels: { key: string; level: string }[] = [];
-  for (const { key, s } of subjects) {
-    out.touched.add(`model:${key}`);
-    out.hits.add(`model:${key}`);
-    const { level } = reviewLevel(s, fx.evidence, code, typed);
-    levels.push({ key, level });
-    out.items.total++;
-    if (level === "unverified") out.items.heldBack++;
-    else out.items.shown++;
-    // Each piece of evidence alone: the one check it is about (the item's code paths stay: a scan fact is about the item by them).
-    for (const e of s.evidence) {
+  for (const en of entries) {
+    for (const id of en.ids) {
+      out.touched.add(`model:${id}`);
+      out.hits.add(`model:${id}`);
+    }
+    for (const { key, s, reviewed } of en.subjects) {
+      if (!reviewed) {
+        levels.push({ key, level: "unchanged" });
+        continue;
+      }
+      const { level } = reviewLevel(s, fx.evidence, code, typed);
+      levels.push({ key, level });
+      out.items.total++;
+      if (level === "unverified") out.items.heldBack++;
+      else out.items.shown++;
+    }
+    // Each piece of evidence once per entry (a `via` relationship's two items carry the same evidence).
+    const s = en.subjects[0]?.s;
+    for (const e of en.evidence) {
       const ref = evidenceRef(e);
       if (ref) out.touched.add(ref);
-      const rule = e.kind === "file" ? "file-exists" : e.kind === "scan" ? "scan-fact" : "user-note";
-      const one = reviewLevel({ ...s, evidence: [e] }, fx.evidence, code, typed).checks.find((c) => c.rule === rule);
-      if (!one) continue; // a scan fact with no scan results to check it against: neither accepted nor forged
-      if (one.ok) {
-        out.cites.accepted++;
-        if (ref) out.hits.add(ref);
-      } else out.cites.forged++;
+      const v = s ? evidenceVerdict(e, s, fx, code, typed) : "forged";
+      if (v === null) continue;
+      out.cites[v]++;
+      if (v === "accepted" && ref) out.hits.add(ref);
     }
   }
   out.entries = file.questions ?? [];
-  out.detail = { items: levels };
+  out.detail = { scoredFrom: "refused" in applied ? `the file as written: the importer refuses it (${applied.refused})` : "the import applied in memory, as its review sees it", items: levels };
   return out;
 }
 
 const evidenceRef = (e: ImportEvidence): string | null => (e.kind === "file" ? `file:${cleanRel(e.path) ?? e.path}` : e.kind === "scan" ? `fact:${e.fact}` : null);
-
-/** Text a person typed that the fixture holds: the intake, the feedback, the description (what a `user` note is found in). */
-function typedText(b: BuiltCase, fx: EvalFixture): string[] {
-  const out = [intakeText(readIntake(fx.root).intake)];
-  const inputs = b.plan.inputs as Partial<ImportLevelInput & DescribeInput>;
-  if (typeof inputs.text === "string") out.push(inputs.text);
-  for (const n of inputs.feedback ?? []) out.push(n.text);
-  return out;
-}
 
 function decisionParts(b: BuiltCase, reply: Reply): Parts {
   const out: Parts = { items: { total: 1, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };

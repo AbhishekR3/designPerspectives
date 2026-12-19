@@ -678,7 +678,7 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
           return call.parse(text);
         } catch (e) {
           if (e instanceof Retryable) throw new Retryable(e.waitMs, new BmoError(e.final.kind, clean(e.final.message)));
-          if (e instanceof BmoError) throw new BmoError(e.kind, clean(e.message));
+          if (e instanceof BmoError) throw new BmoError(e.kind, clean(e.message), { cutOff: e.cutOff });
           throw new BmoError("invalid-output", `${PROVIDER_NAME[provider]} sent an answer that could not be read.`);
         }
       };

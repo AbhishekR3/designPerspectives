@@ -393,7 +393,12 @@ export interface RunOptions {
   answers?: (b: BuiltCase) => AnswerKind[];
   /** Direct sends: one run record per case in `<dpDir>/bmo/runs/`, with the combined hash in `eval`. */
   log?: { dpDir: string; settings: BmoSettings; who: string | null; combined: string };
-  /** Stop at the first backend failure or "off" (the rest are not run). */
+  /**
+   * Stop early (the rest are not run, `EvalReport.stopped` says why): at the first "off" (it would repeat for every
+   * case), and at the second backend failure in a row (kind `backend`: no answer in time, not reachable, an error
+   * status), so one slow case does not end the run but a provider that is down does. An answer that cannot be read
+   * (not JSON, no text, cut off) is the answer's fault and never stops the run.
+   */
   stopOnBackendError?: boolean;
   /** Called after each answer is scored (progress, usage). */
   onCase?: (row: CaseScore, usage: BmoResult["usage"] | undefined) => void;
@@ -404,7 +409,9 @@ export interface RunOptions {
 /** Run and score every case's answers, in key order. Never carries an answer out. */
 export async function runEval(o: RunOptions): Promise<EvalReport> {
   const rows: CaseScore[] = [];
-  let stopped = false;
+  let stopped: EvalReport["stopped"];
+  /** Backend failures in a row (see `stopOnBackendError`). */
+  let down = 0;
   for (const b of [...o.built].sort((x, y) => (x.c.key < y.c.key ? -1 : x.c.key > y.c.key ? 1 : 0))) {
     for (const answer of o.answers ? o.answers(b) : (["model"] as AnswerKind[])) {
       let reply: Reply;
@@ -430,11 +437,14 @@ export async function runEval(o: RunOptions): Promise<EvalReport> {
         try {
           const out = await runTask(b.plan.task, b.plan.inputs, b.plan.context, rec, b.prompt.hash);
           reply = { status: raw !== undefined && readsAsJson(raw) ? "complete" : "not-json", result: out.result, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
+          down = 0;
         } catch (e) {
           const err = e instanceof BmoError ? e : new BmoError("backend", e instanceof Error ? e.message : String(e));
-          const status = err.cutOff ? "cut-off" : err.kind === "off" || err.kind === "refused" ? "no-answer" : "error";
-          reply = { status, error: err.message, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
-          if (o.stopOnBackendError && (status === "error" || err.kind === "off")) stopped = true;
+          // invalid-output comes from the answer (cut off, no text, a body that cannot be read), not from the backend.
+          const status = err.cutOff ? "cut-off" : err.kind === "invalid-output" ? "not-json" : err.kind === "off" || err.kind === "refused" ? "no-answer" : "error";
+          reply = { status, kind: err.kind, error: err.message, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
+          down = err.kind === "backend" ? down + 1 : 0;
+          if (o.stopOnBackendError && (err.kind === "off" || down >= 2)) stopped = { case: b.c.key, kind: err.kind === "off" ? "off" : "backend", error: err.message };
         }
         if (o.log && called) logEval(o.log, o.dest, b, reply, when, usage);
       }
@@ -444,14 +454,16 @@ export async function runEval(o: RunOptions): Promise<EvalReport> {
       o.onCase?.(row, usage);
     }
   }
-  return makeReport({ destination: o.dest, label: o.label ?? null, combinedHash: o.combined ?? null, budgetTokens: EVAL_BUDGET_TOKENS, rows });
+  const report = makeReport({ destination: o.dest, label: o.label ?? null, combinedHash: o.combined ?? null, budgetTokens: EVAL_BUDGET_TOKENS, rows });
+  return stopped ? { ...report, stopped } : report;
 }
 
 /** One run record for a direct send (as `runBmo` writes one), with the combined hash. */
 function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: BuiltCase, reply: Reply, when: string, usage: BmoResult["usage"] | undefined): void {
   const p = b.prompt;
   const r = reply.result;
-  const outcome = r ? (r.ok ? "ok" : "invalid") : reply.status === "cut-off" ? "invalid-output" : reply.status === "no-answer" ? "refused" : "backend";
+  // As runBmo logs a run: a checked answer is ok or invalid, a failure its BmoError kind.
+  const outcome = r ? (r.ok ? "ok" : "invalid") : (reply.kind ?? "backend");
   try {
     logRun(
       log.dpDir,
@@ -487,16 +499,21 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
 /**
  * Write the combined preview to `<dpDir>/bmo/eval/preview/`: `eval.json` (the combined hash, the destination, per case its
  * template, hashes, size and files) and one handoff folder per case (`<task>/<id>/`: prompt.md, handoff.json, schema.json).
- * A `result.json` written for the same prompt is kept; folders of cases not in this preview are removed. Returns the folder.
+ * A `result.json` written for the same prompt is kept. `only`: the filters of this preview (as `loadCases` takes them); a
+ * folder is removed only when its case matches them and is not in this preview (a case that no longer exists), so a
+ * filtered preview leaves the other cases' folders, and their `result.json`, as they are. `eval.json` describes this
+ * preview's cases. Returns the folder.
  */
-export function writePreview(dpDir: string, built: BuiltCase[], dest: Destination, combined: string): string {
+export function writePreview(dpDir: string, built: BuiltCase[], dest: Destination, combined: string, only: { task?: string; case?: string } = {}): string {
   const dir = previewDir(dpDir);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = new Set(built.map((b) => b.c.key));
+  const inFilter = (task: string, id: string): boolean => (only.task === undefined || task === only.task) && (only.case === undefined || only.case === `${task}/${id}` || only.case === id);
   for (const t of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!t.isDirectory()) continue;
     const td = path.join(dir, t.name);
-    for (const c of fs.readdirSync(td, { withFileTypes: true })) if (c.isDirectory() && !keys.has(`${t.name}/${c.name}`)) fs.rmSync(path.join(td, c.name), { recursive: true, force: true });
+    for (const c of fs.readdirSync(td, { withFileTypes: true }))
+      if (c.isDirectory() && inFilter(t.name, c.name) && !keys.has(`${t.name}/${c.name}`)) fs.rmSync(path.join(td, c.name), { recursive: true, force: true });
     if (!fs.readdirSync(td).length) fs.rmSync(td, { recursive: true, force: true });
   }
   const sorted = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0));

@@ -59,8 +59,8 @@ afterEach(() => {
   server = null;
 });
 
-/** Listens on a free local port; `answer` is the text it returns for each chat request. */
-async function ollama(answer: () => string): Promise<{ endpoint: string; requests: { url: string; body: any }[] }> {
+/** Listens on a free local port; `answer` is the text it returns for each chat request. `status`: answer with this HTTP error instead. */
+async function ollama(answer: () => string, status?: number): Promise<{ endpoint: string; requests: { url: string; body: any }[] }> {
   const requests: { url: string; body: any }[] = [];
   server = http.createServer((req, res) => {
     let raw = "";
@@ -68,6 +68,11 @@ async function ollama(answer: () => string): Promise<{ endpoint: string; request
     req.on("end", () => {
       requests.push({ url: req.url ?? "", body: JSON.parse(raw || "null") });
       res.setHeader("content-type", "application/json");
+      if (status) {
+        res.statusCode = status;
+        res.end(JSON.stringify({ error: "model not loaded" }));
+        return;
+      }
       res.end(JSON.stringify({ model: "llama3", message: { role: "assistant", content: answer() }, done: true, done_reason: "stop", prompt_eval_count: 321, eval_count: 12 }));
     });
   });
@@ -345,9 +350,54 @@ describe("dp bmo eval", () => {
     fs.copyFileSync(GOOD(CASE), result);
     expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
     expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
-    // another selection removes the folders of cases that are no longer in it
+    // a preview of another case leaves this case's folder and its result.json; eval.json lists only the new preview
     expect((await dp("bmo", "eval", dir, "--case", "ask/overview", "--preview")).status).toBe(0);
-    expect(fs.existsSync(evalPath(dir, "preview", CASE))).toBe(false);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+    expect(fs.existsSync(evalPath(dir, "preview", "ask/overview", "prompt.md"))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(evalPath(dir, "preview", "eval.json"), "utf-8")).cases.map((c: { case: string }) => c.case)).toEqual(["ask/overview"]);
+  });
+
+  it("a filtered preview removes only folders of cases that match the filter and are no longer cases", async () => {
+    const dir = demoDir();
+    expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+    const result = evalPath(dir, "preview", CASE, "result.json");
+    fs.copyFileSync(GOOD(CASE), result);
+    // folders left by cases that were removed since: one of the filtered task, one of another task
+    for (const gone of ["challenge/removed-case", "explain/removed-case"]) {
+      fs.mkdirSync(evalPath(dir, "preview", gone), { recursive: true });
+      fs.writeFileSync(evalPath(dir, "preview", gone, "result.json"), "{}");
+    }
+    const r = await dp("bmo", "eval", dir, "--task", "challenge", "--preview");
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(evalPath(dir, "preview", "challenge/removed-case"))).toBe(false);
+    expect(fs.existsSync(evalPath(dir, "preview", "explain/removed-case", "result.json"))).toBe(true);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+    // an unfiltered preview takes away what is no longer a case, and keeps the result of an unchanged prompt
+    expect((await dp("bmo", "eval", dir, "--preview")).status).toBe(0);
+    expect(fs.existsSync(evalPath(dir, "preview", "explain/removed-case"))).toBe(false);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+  });
+
+  it("a send that stops early exits 1: two backend failures in a row stop it and the rest are not run", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => "", 400);
+    await enable(dir, stand.endpoint);
+    expect((await dp("bmo", "eval", dir, "--task", "explain", "--preview")).status).toBe(0);
+    const r = await dp("bmo", "eval", dir, "--task", "explain", "--yes-send", previewHash(dir), "--json");
+    expect(r.status).toBe(1);
+    expect(stand.requests).toHaveLength(2);
+    expect((JSON.parse(r.stdout).rows as { reply: string }[]).map((x) => x.reply)).toEqual(["error", "error", "not-run"]);
+    expect(r.stderr).toContain("The run stopped at explain/payments-service: the backend failed twice in a row");
+    expect(r.stderr).toContain("1 case was not run");
+    expect(reports(dir)).toHaveLength(1);
+  });
+
+  it("the printed send command quotes a path a shell would split", async () => {
+    const dir = path.join(demoDir(), "it's here");
+    fs.mkdirSync(dir);
+    const r = await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(`--case explain/payments-service --yes-send ${previewHash(dir)} '${dir.replace("it's", `it'\\''s`)}'`);
   });
 
   it("--canned exits 0 with no settings and writes nothing", async () => {

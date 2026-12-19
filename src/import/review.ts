@@ -309,7 +309,8 @@ function entryAt(file: ImportFile, pointer: string): { evidence?: ImportEvidence
   return list?.[Number(m[2])] as { evidence?: ImportEvidence[] } | undefined;
 }
 
-interface DraftView {
+/** The draft as the review reads it. */
+export interface DraftView {
   ws: ReturnType<Drafts["get"]>["workspace"];
   decisions: Decision[];
   baseDecisions: Decision[];
@@ -338,11 +339,11 @@ export function itemUnits(key: string, v: { decisions: Decision[]; baseDecisions
   }
 }
 
-/** What an item's level is computed from, or null when the item is no longer in the draft. */
-function subjectOf(key: string, item: ReviewItem, file: ImportFile, v: DraftView, levelOf: (relKey: string) => ReviewLevel | null): ReviewSubject | null {
+/** What an item's level is computed from, or null when the item is no longer in the draft. `pointer`: the item's file entry. */
+function subjectOf(key: string, pointer: string, file: ImportFile, v: DraftView, levelOf: (relKey: string) => ReviewLevel | null): ReviewSubject | null {
   const { kind, id } = splitKey(key);
   const idx = buildIndex(v.ws);
-  const evidence = entryAt(file, item.pointer)?.evidence ?? [];
+  const evidence = entryAt(file, pointer)?.evidence ?? [];
   if (kind === "object") {
     const el = idx.elements.get(id);
     return el ? { kind, id, name: el.name, evidence, codePaths: getJson<string>(el, CODE_KEY).map(String) } : null;
@@ -366,6 +367,17 @@ function subjectOf(key: string, item: ReviewItem, file: ImportFile, v: DraftView
   const files = decisionFiles(id, v);
   const d = v.decisions.find((x) => x.file === files[0]);
   return d ? { kind, name: d.title, evidence, codePaths: [] } : null;
+}
+
+/**
+ * What the review computes an object's or relationship's level from (`object:<id>`, `relationship:<id>`), for the file
+ * entry at `pointer`, in a draft view: the same subject an import draft's review checks. Null when it is not in the view.
+ * The BMO evaluation uses it on an import applied in memory (`Project.dryEdit`), so it scores items as the review would.
+ */
+export function subjectIn(key: string, pointer: string, file: ImportFile, v: DraftView): ReviewSubject | null {
+  const { kind } = splitKey(key);
+  if (kind !== "object" && kind !== "relationship") throw new ModelError(`"${key}" is not an object or a relationship.`);
+  return subjectOf(key, pointer, file, v, () => null);
 }
 
 // ------------------------------------------------------------------ the state file
@@ -497,18 +509,28 @@ function stringsIn(v: unknown, out: string[] = []): string[] {
  * the draft-wide feedback, and the answers and items people wrote on the checklist (never a BMO item's own text). The feedback of one item is added when that item is checked.
  */
 function typedTexts(modelDir: string, draftId: string, state: ReviewState): string[] {
+  let source: string | null = null;
+  try {
+    source = fs.readFileSync(sourceTextPath(modelDir, draftId), "utf-8");
+  } catch {
+    // Not a description draft.
+  }
+  return typedTextsAt(modelDir, source, state.draftFeedback ?? null);
+}
+
+/**
+ * The text a `user` note can be found in (see `typedTexts`) for a draft not written yet: the intake, `sourceText` (the
+ * description a describe-to-model draft is made from), the draft-wide feedback, the checklist. The BMO evaluation uses it.
+ */
+export function typedTextsAt(modelDir: string, sourceText: string | null, draftFeedback: string | null = null): string[] {
   const out: string[] = [];
   try {
     stringsIn(JSON.parse(fs.readFileSync(path.join(importDir(modelDir), "intake.json"), "utf-8")), out);
   } catch {
     // No intake (or not readable): nothing to find notes in.
   }
-  try {
-    out.push(fs.readFileSync(sourceTextPath(modelDir, draftId), "utf-8"));
-  } catch {
-    // Not a description draft.
-  }
-  if (state.draftFeedback) out.push(state.draftFeedback);
+  if (sourceText) out.push(sourceText);
+  if (draftFeedback) out.push(draftFeedback);
   // What people wrote on the checklist: answers, corrections, notes, and the items they typed (REC-05).
   out.push(...typedAnswers(path.dirname(modelDir)));
   return out;
@@ -544,7 +566,7 @@ function recheck(l: Loaded, keys: string[] | null): void {
     if (cache.has(key)) return cache.get(key)!;
     const item = l.state.items[key];
     if (!item) return null;
-    const subject = subjectOf(key, item, l.file, l.view, levelOf);
+    const subject = subjectOf(key, item.pointer, l.file, l.view, levelOf);
     if (!subject) {
       cache.set(key, item.level);
       return item.level;

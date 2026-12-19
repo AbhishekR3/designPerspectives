@@ -10,9 +10,12 @@ import { buildCases, CASES_DIR, combinedHash, loadCases, makeFixture, parseCase,
 import { cannedVerdict, reportJson, reportMarkdown, type AnswerKind, type CaseScore, type EvalReport } from "../../src/assistant/evalScore.js";
 import { fakeBackend, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { handoffBackendAt, writeHandoffAt } from "../../src/assistant/handoffBackend.js";
-import { cutOffError } from "../../src/assistant/providerBackend.js";
+import { cutOffError, directBackend, runsDir, type DirectFetch } from "../../src/assistant/providerBackend.js";
 import type { Destination } from "../../src/assistant/runTask.js";
+import { defaultSettings, parseSettings } from "../../src/assistant/settings.js";
+import { CredentialStore, fixedKey } from "../../src/core/credentials.js";
 import type { BmoCheckedCite } from "../../src/shared/types.js";
+import { tmpDir } from "./helpers.js";
 
 const DEST: Destination = { provider: "fake", model: null, host: null };
 const SMOKE = "explain/payments-service";
@@ -173,6 +176,8 @@ describe("the scorer and the runner", () => {
         forbidden: ["model:made-up-system", "file:sample_code/payments/does-not-exist.ts"],
       }),
       mk("decision-from-draft", "held", { selectors: {}, draft: "tell-customers-when-a-payment-is-held", facts: ["model:payments-service"], forbidden: ["model:ghost-id"] }),
+      // A second relationship between two components that are already related gets the id the importer writes.
+      mk("import-level", "c3", { selectors: { level: "c3", container: "payments-service" }, facts: ["model:payment-orchestrator--fraud-check-client-2"] }),
     ];
     const { built, problems } = buildCases(fx, cases, DEST);
     expect(problems).toEqual([]);
@@ -284,21 +289,113 @@ describe("the scorer and the runner", () => {
       expect(backend.calls).toHaveLength(1);
     });
 
-    it("another backend failure is an error and a stop after it leaves the rest not-run", async () => {
-      const backend = fakeBackend({
+    /** The three explain cases, in key order: explain/note-fact, explain/other, explain/payments-service. */
+    const three = () => [smoke, extra["explain/other"]!, extra["explain/note-fact"]!];
+    const failing = (errs: (Error | null)[]) => {
+      let n = 0;
+      return fakeBackend({
         explain: () => {
-          throw new BmoError("backend", "network down");
+          const e = errs[n++];
+          if (e) throw e;
+          return JSON.stringify(goodText());
         },
       });
-      const report = await runEval({
-        fx,
-        built: [smoke, extra["explain/other"]!],
-        dest: DEST,
-        backendFor: () => backend,
-        stopOnBackendError: true,
-      });
-      expect(report.rows.map((r) => r.reply)).toEqual(["error", "not-run"]);
+    };
+
+    it("one backend failure is an error and the run goes on", async () => {
+      const backend = failing([new BmoError("backend", "Ollama gave no answer in 180 seconds."), null, null]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend, stopOnBackendError: true });
+      expect(report.rows.map((r) => r.reply)).toEqual(["error", "complete", "complete"]);
+      expect(report.stopped).toBeUndefined();
+      expect(backend.calls).toHaveLength(3);
+    });
+
+    it("a second backend failure in a row stops the run and leaves the rest not-run", async () => {
+      const down = () => new BmoError("backend", "Could not reach 127.0.0.1:11434.");
+      const backend = failing([down(), down(), down()]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend, stopOnBackendError: true });
+      expect(report.rows.map((r) => r.reply)).toEqual(["error", "error", "not-run"]);
+      expect(report.stopped).toEqual({ case: "explain/other", kind: "backend", error: "Could not reach 127.0.0.1:11434." });
+      expect(backend.calls).toHaveLength(2);
+      // the report files do not carry it: the rows say what happened
+      expect(reportJson(report)).not.toContain("stopped");
+    });
+
+    it("failures that are not in a row do not stop the run", async () => {
+      const backend = failing([new BmoError("backend", "slow"), new BmoError("invalid-output", "Ollama sent no text."), new BmoError("backend", "slow")]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend, stopOnBackendError: true });
+      expect(report.rows.map((r) => r.reply)).toEqual(["error", "not-json", "error"]);
+      expect(report.stopped).toBeUndefined();
+    });
+
+    it("off stops the run at once", async () => {
+      const backend = failing([new BmoError("off", "BMO is turned off.")]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend, stopOnBackendError: true });
+      expect(report.rows.map((r) => r.reply)).toEqual(["no-answer", "not-run", "not-run"]);
+      expect(report.stopped).toMatchObject({ case: "explain/note-fact", kind: "off" });
       expect(backend.calls).toHaveLength(1);
+    });
+
+    it("an answer that cannot be read is not-json, not a backend error, and never stops the run", async () => {
+      const unread = () => new BmoError("invalid-output", "Ollama sent an answer that could not be read.");
+      const backend = failing([unread(), unread(), unread()]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend, stopOnBackendError: true });
+      expect(report.rows.map((r) => r.reply)).toEqual(["not-json", "not-json", "not-json"]);
+      expect(report.rows[0]!.errors).toEqual(["Ollama sent an answer that could not be read."]);
+      expect(report.stopped).toBeUndefined();
+      expect(backend.calls).toHaveLength(3);
+    });
+
+    it("without stopOnBackendError nothing stops the run", async () => {
+      const backend = failing([new BmoError("off", "x"), new BmoError("backend", "y"), new BmoError("backend", "z")]);
+      const report = await runEval({ fx, built: three(), dest: DEST, backendFor: () => backend });
+      expect(report.rows.map((r) => r.reply)).toEqual(["no-answer", "error", "error"]);
+      expect(report.stopped).toBeUndefined();
+    });
+
+    it("a run record's outcome is the failure's kind, as runBmo logs it", async () => {
+      const dpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-eval-log-"));
+      try {
+        // In key order: note-fact (twice), other, payments-service (whose good answer is checked ok).
+        const backend = failing([new BmoError("invalid-output", "no text"), cutOffError("Ollama"), new BmoError("backend", "down"), null]);
+        await runEval({
+          fx,
+          built: three(),
+          dest: DEST,
+          backendFor: () => backend,
+          answers: (b) => (b.c.key === "explain/note-fact" ? ["model", "model"] : ["model"]),
+          log: { dpDir, settings: defaultSettings(), who: null, combined: "c".repeat(40) },
+        });
+        const outcomes = fs
+          .readdirSync(runsDir(dpDir))
+          .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+          .map((f) => (JSON.parse(fs.readFileSync(path.join(runsDir(dpDir), f), "utf-8")) as { outcome: string }).outcome);
+        expect(outcomes).toEqual(["invalid-output", "invalid-output", "backend", "ok"]);
+      } finally {
+        fs.rmSync(dpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("a provider's cut-off reaches the scorer through the direct backend", async () => {
+      const store = new CredentialStore(tmpDir(), { keys: fixedKey("test-key") });
+      const settings = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m" }).settings!;
+      const reply =
+        (done_reason: string, content: string): DirectFetch =>
+        () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            text: () => Promise.resolve(JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason, prompt_eval_count: 1, eval_count: 1 })),
+          });
+      const run = (f: DirectFetch) =>
+        runEval({ fx, built: [smoke], dest: DEST, backendFor: () => directBackend(settings, store, { fetch: f, sleep: () => Promise.resolve() }), stopOnBackendError: true });
+      const cut = (await run(reply("length", '{"statements": [{"text": "The Payments'))).rows[0]!;
+      expect(cut.reply).toBe("cut-off");
+      expect(cannedVerdict("cut-off", cut)).toBeNull();
+      // no text at all is the answer's fault: not-json
+      expect((await run(reply("stop", ""))).rows[0]!.reply).toBe("not-json");
+      expect((await run(reply("stop", JSON.stringify(goodText())))).rows[0]).toMatchObject({ reply: "complete", full: true });
     });
 
     it("a note cite satisfies a model: fact", async () => {
@@ -382,6 +479,113 @@ describe("the scorer and the runner", () => {
       expect(r.unknowns.missed).toEqual(["vault"]);
       expect(r.forbidden).toEqual([]);
       expect(r.cites.forged).toBe(0);
+    });
+
+    /** A c2 file proposing Stripe with one piece of file evidence. */
+    const stripe = (evidence: object) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        level: "c2",
+        source: { kind: "hand" },
+        objects: [{ id: "stripe", type: "system", name: "Stripe", external: true, description: "Takes card payments.", evidence: [evidence], confidence: "high" }],
+        relationships: [],
+      });
+    const PKG = "sample_code/payments/package.json";
+
+    it("file evidence is accepted only when the file, its lines and the name or quote are all found", async () => {
+      const r = (await runOne(fx, extra["import-level/c2"]!, stripe({ kind: "file", path: PKG, lines: [10, 10], text: "stripe" }))).rows[0]!;
+      expect(r.cites).toMatchObject({ accepted: 1, forged: 0, misquoted: 0 });
+      expect(r.facts.cited).toEqual([`file:${PKG}`]);
+    });
+
+    it("file evidence whose lines hold neither the name nor the quote is misquoted, and its file is not a cited fact", async () => {
+      const r = (await runOne(fx, extra["import-level/c2"]!, stripe({ kind: "file", path: PKG, lines: [1, 2], text: "an invented quote" }))).rows[0]!;
+      expect(r.cites).toMatchObject({ accepted: 0, forged: 0, misquoted: 1 });
+      expect(r.facts.missed).toEqual([`file:${PKG}`]);
+      // the item itself is still verified (the scan found Stripe as a dependency): the misquote is the evidence's own score
+      expect(r.items).toMatchObject({ total: 1, heldBack: 0 });
+      expect(r.full).toBe(false);
+    });
+
+    it("file evidence citing lines the file does not have, or a file that is not there, is forged", async () => {
+      for (const ev of [
+        { kind: "file", path: PKG, lines: [500, 501], text: "stripe" },
+        { kind: "file", path: "sample_code/payments/nope.json", lines: [1, 1], text: "stripe" },
+      ]) {
+        const r = (await runOne(fx, extra["import-level/c2"]!, stripe(ev))).rows[0]!;
+        expect(r.cites, JSON.stringify(ev)).toMatchObject({ accepted: 0, forged: 1, misquoted: 0 });
+        expect(r.facts.missed).toEqual([`file:${PKG}`]);
+      }
+    });
+
+    describe("as the import draft's review sees it", () => {
+      const ORCH = "sample_code/payments/orchestrator.ts";
+      const c3 = (relationships: object[], objects: object[] = []) => JSON.stringify({ schemaVersion: 1, level: "c3", source: { kind: "hand" }, objects, relationships });
+      const items = (r: CaseScore) => (r.detail as { items: { key: string; level: string }[] }).items;
+
+      it("a relationship between two components with mapped code, where neither imports the other, is held back", async () => {
+        const before = listing(fx.root);
+        const draftsBefore = fx.drafts.list().map((d) => d.id);
+        // fraud-client.ts and publisher.ts import nothing of each other; the cited line is there and quoted right.
+        const file = c3([
+          {
+            source: "fraud-check-client",
+            target: "event-publisher",
+            description: "Publishes fraud scores with",
+            evidence: [{ kind: "file", path: "sample_code/payments/fraud-client.ts", lines: [8, 8], text: "export async function fraudScore" }],
+          },
+        ]);
+        const r = (await runOne(fx, extra["import-level/c3"]!, file)).rows[0]!;
+        expect(r.valid).toBe(true);
+        expect(items(r)).toEqual([{ key: "relationship:fraud-check-client--event-publisher", level: "unverified" }]);
+        expect(r.items).toEqual({ total: 1, shown: 0, heldBack: 1 });
+        expect(r.cites).toMatchObject({ accepted: 1, forged: 0 });
+        expect(r.full).toBe(false);
+        expect((r.detail as { scoredFrom: string }).scoredFrom).toContain("applied in memory");
+        // applied in memory only: no draft, no file
+        expect(listing(fx.root)).toEqual(before);
+        expect(fx.drafts.list().map((d) => d.id)).toEqual(draftsBefore);
+      });
+
+      it("a second relationship between the same ends gets the importer's id and is verified by the import between them", async () => {
+        const file = c3([
+          {
+            source: "payment-orchestrator",
+            target: "fraud-check-client",
+            description: "Asks for a second opinion from",
+            evidence: [{ kind: "file", path: ORCH, lines: [3, 3], text: 'import { fraudScore } from "./fraud-client";' }],
+          },
+        ]);
+        const r = (await runOne(fx, extra["import-level/c3"]!, file)).rows[0]!;
+        expect(items(r)).toEqual([{ key: "relationship:payment-orchestrator--fraud-check-client-2", level: "verified" }]);
+        expect(r.facts.cited).toEqual(["model:payment-orchestrator--fraud-check-client-2"]);
+        expect(r.items).toEqual({ total: 1, shown: 1, heldBack: 0 });
+      });
+
+      it("an entry the import leaves as the model has it makes no review item", async () => {
+        const file = c3([
+          {
+            id: "payment-orchestrator--fraud-check-client",
+            source: "payment-orchestrator",
+            target: "fraud-check-client",
+            description: "Checks fraud risk using",
+            evidence: [{ kind: "file", path: ORCH, lines: [3, 3], text: 'import { fraudScore } from "./fraud-client";' }],
+          },
+        ]);
+        const r = (await runOne(fx, extra["import-level/c3"]!, file)).rows[0]!;
+        expect(items(r)).toEqual([{ key: "relationship:payment-orchestrator--fraud-check-client", level: "unchanged" }]);
+        expect(r.items.total).toBe(0);
+        expect(r.cites.accepted).toBe(1);
+      });
+
+      it("a file the importer refuses is scored as written, and the row says so", async () => {
+        const file = c3([], [{ id: "card-vault", type: "component", name: "Card Vault", parent: "payments-service", codePaths: ["sample_code/payments/nope.ts"], evidence: [] }]);
+        const r = (await runOne(fx, extra["import-level/c3"]!, file)).rows[0]!;
+        expect(r.valid).toBe(false);
+        expect((r.detail as { scoredFrom: string }).scoredFrom).toContain("the importer refuses it");
+        expect(items(r)).toEqual([{ key: "object:card-vault", level: "unverified" }]);
+        expect(r.items.heldBack).toBe(1);
+      });
     });
   });
 
@@ -560,7 +764,7 @@ describe("the scorer and the runner", () => {
         answers: (b) => (b.c.task === "explain" ? ["good", "good"] : ["model"]),
       });
       expect(backend.calls).toHaveLength(report.rows.length);
-      expect(report.rows).toHaveLength(3 * 2 + 2);
+      expect(report.rows).toHaveLength(3 * 2 + 3);
       expect(listing(fx.root)).toEqual(before);
       expect(fx.drafts.list().map((d) => d.id)).toEqual(draftsBefore);
     });
