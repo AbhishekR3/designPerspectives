@@ -197,9 +197,9 @@ interface Entry {
  * The file applied in memory as `importToDraft` applies it to a new draft (`applyImport` in `Project.dryEdit` on the main
  * model, the ledger read and never settled), and each entry's subjects as the draft's review builds them (`subjectIn`):
  * the relationship ids the importer writes, its code paths, the import-edge check. Null with the reason when the importer
- * refuses the file. Nothing is written.
+ * refuses the file. Nothing is written. `replaceDescriptions`: as `makeImportDraft` sets it (suggest-labels).
  */
-function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"]["disk"]): { entries: Entry[] } | { refused: string } {
+function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"]["disk"], replaceDescriptions: boolean): { entries: Entry[] } | { refused: string } {
   const main = fx.project;
   const check = checkImport(file, main, code);
   if (check.errors.length) {
@@ -208,7 +208,7 @@ function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"
   }
   let applied;
   try {
-    applied = main.dryEdit((ws, sc, decs) => applyImport(ws, sc, decs, file, readLedger(ledgerPath(main.dir)), { date: "2000-01-01" }));
+    applied = main.dryEdit((ws, sc, decs) => applyImport(ws, sc, decs, file, readLedger(ledgerPath(main.dir)), { date: "2000-01-01", replaceDescriptions }));
   } catch (e) {
     if (e instanceof ModelError) return { refused: e.message };
     throw e;
@@ -304,7 +304,8 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
   // Where the import draft's review reads code (makeImportDraft passes the code folder) and the text a person typed.
   const code = b.env.disk;
   const typed = typedTextsAt(fx.project.dir, b.plan.task.id === "describe-to-model" ? (b.plan.inputs as DescribeInput).text : null);
-  const applied = appliedEntries(fx, file, code);
+  // suggest-labels writes over the current labels, as makeImportDraft asks the importer to.
+  const applied = appliedEntries(fx, file, code, b.plan.task.id === "suggest-labels");
   const entries = "entries" in applied ? applied.entries : writtenEntries(b, file);
   const levels: { key: string; level: string }[] = [];
   for (const en of entries) {

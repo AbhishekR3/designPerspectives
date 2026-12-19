@@ -60,7 +60,7 @@ describe("surface guard fails when the surface changes", () => {
 });
 
 describe("package guard fails on bad lists", () => {
-  const good = ["package.json", "README.md", "LICENSE", "dist/cli.js", "static/index.html", "static-export/assets/app.js", "demo/workspace.json"];
+  const good = ["package.json", "README.md", "LICENSE", "dist/cli.js", "dist/help/corpus.json", "static/index.html", "static-export/assets/app.js", "demo/workspace.json"];
   it("names the planted or missing path", () => {
     expect(checkPackageFiles(good)).toEqual([]);
     expect(checkPackageFiles([...good, "local/ideas.md"]).join("\n")).toContain('local/ideas.md: private or generated folder "local/"');

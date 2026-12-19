@@ -14,7 +14,10 @@
  * Re-import (an ID, or a relationship's source, target and description, already in the model): each field
  * is a three-way with base = the ledger (lastImport.ts), ours = the model, theirs = the file. Equal: nothing to
  * do. Ours differs from base: a person edited it; kept. No ledger value: only an empty field is filled.
- * Otherwise the file's value is written. Flows and decisions whose title is already there are kept as they
+ * Otherwise the file's value is written. One exception, chosen by the server and never by the file:
+ * `replaceDescriptions` (BMO's suggest-labels, COD-02) writes an existing relationship's description over the
+ * current one, whatever it is; the review item keeps the old one (`oldDescription`), and a rejected item puts it back.
+ * Flows and decisions whose title is already there are kept as they
  * are. Nothing is ever deleted: objects an earlier import wrote that this file leaves out are listed.
  *
  * Deterministic: the same file and the same model give the same draft, byte for byte (`date` fixes the
@@ -68,6 +71,18 @@ export interface ImportOptions {
   evidence?: Evidence | null;
   /** The description a person typed that the file was made from (describe-to-model): kept so `user` notes can be found in it. */
   sourceText?: string;
+  /**
+   * Write the file's description over an existing relationship's current one, whatever it is (no `not-empty` or
+   * `your-edit` keep for that one field). Set by the server only, for BMO's `suggest-labels` (COD-02): never read
+   * from the import file, so a file cannot claim it. The draft's review is the approval: a rejected item keeps the old label.
+   */
+  replaceDescriptions?: boolean;
+}
+
+/** Options of `applyImport` (the part of `ImportOptions` that changes what is written). */
+export interface ApplyOptions {
+  date?: string;
+  replaceDescriptions?: boolean;
 }
 
 export interface ImportResult {
@@ -83,6 +98,8 @@ const RANK: Record<Kind, number> = { person: 0, softwareSystem: 1, container: 2,
 const LEVEL_KINDS: Record<ImportLevel, Kind[]> = { c1: ["person", "softwareSystem"], c2: ["container"], c3: ["component"], all: ["person", "softwareSystem", "container", "component"] };
 /** Fields of a linked catalog copy that come from the catalog (HUB-06). */
 const CATALOG_FIELDS = new Set(["name", "description", "technologies"]);
+/** The fields `replaceDescriptions` writes over the model's value: an existing relationship's description only. */
+const REPLACED: ReadonlySet<string> = new Set(["description"]);
 
 const KEPT_MESSAGE: Record<ImportKeptReason, string> = {
   "your-edit": "Kept your edit: the model's value was changed after the last import.",
@@ -153,7 +170,7 @@ export function applyImport(
   decs: Decision[],
   file: ImportFile,
   ledger: Ledger,
-  opts: { date?: string } = {},
+  opts: ApplyOptions = {},
 ): { report: ImportReport; written: Ledger; origins: ImportOrigin[] } {
   const norm = techNormaliser(ws);
   const report: ImportReport = { created: [], updated: [], kept: [], notInImport: [], unchanged: 0 };
@@ -161,8 +178,18 @@ export function applyImport(
   // What the review lists (review.ts): every object, relationship, flow and decision the import created or changed.
   const origins: ImportOrigin[] = [];
 
-  /** Three-way per field; returns the fields to write. */
-  const merge = (what: "element" | "relationship", id: string, name: string, ours: LedgerEntry, theirs: LedgerEntry, base: LedgerEntry | undefined, linked: boolean, out: LedgerEntry): LedgerEntry => {
+  /** Three-way per field; returns the fields to write. `replace`: fields written over whatever the model has (suggest-labels). */
+  const merge = (
+    what: "element" | "relationship",
+    id: string,
+    name: string,
+    ours: LedgerEntry,
+    theirs: LedgerEntry,
+    base: LedgerEntry | undefined,
+    linked: boolean,
+    out: LedgerEntry,
+    replace: ReadonlySet<string> = new Set(),
+  ): LedgerEntry => {
     const write: LedgerEntry = {};
     const keep = (field: string, reason: ImportKeptReason) => report.kept.push({ id, what, name, field, reason, message: KEPT_MESSAGE[reason] } satisfies ImportKept);
     for (const [field, t] of Object.entries(theirs)) {
@@ -176,7 +203,7 @@ export function applyImport(
         continue;
       }
       const b = base?.[field];
-      if (b === undefined ? !isEmptyValue(o) : !sameValue(o, b)) {
+      if (!replace.has(field) && (b === undefined ? !isEmptyValue(o) : !sameValue(o, b))) {
         keep(field, b === undefined ? "not-empty" : "your-edit");
         continue;
       }
@@ -250,11 +277,12 @@ export function applyImport(
     actual.set(id, id);
     const r = buildIndex(ws).rel(id);
     const theirs = op(p.pointer, () => relFields(p, norm, p.explicitId !== null));
-    const write = merge("relationship", id, `${label}: ${r.description || ""}`, relationshipFields(r), theirs, ledger.relationships[id], false, out);
+    const was = r.description || "";
+    const write = merge("relationship", id, `${label}: ${was}`, relationshipFields(r), theirs, ledger.relationships[id], false, out, opts.replaceDescriptions ? REPLACED : undefined);
     if (Object.keys(write).length) {
       op(p.pointer, () => updateRelationship(ws, id, relPatch(write)));
-      report.updated.push({ id, what: "relationship", name: `${label}: ${r.description || ""}`, fields: Object.keys(write) });
-      origins.push({ key: itemKey("relationship", id), kind: "relationship", pointer: p.pointer });
+      report.updated.push({ id, what: "relationship", name: `${label}: ${was}`, fields: Object.keys(write) });
+      origins.push({ key: itemKey("relationship", id), kind: "relationship", pointer: p.pointer, ...("description" in write ? { oldDescription: was } : {}) });
     } else report.unchanged++;
     if (Object.keys(out).length) written.relationships[id] = { ...(written.relationships[id] ?? {}), ...out };
   }
@@ -345,7 +373,7 @@ export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOpti
   const date = opts.date ?? today();
   const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);
   try {
-    const { report, written, origins } = drafts.get(id).edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date }));
+    const { report, written, origins } = drafts.get(id).edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true }));
     writePending(main.dir, id, written);
     createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
     let checklistAdded = 0;
