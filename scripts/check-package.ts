@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 export const ALLOWED_FOLDERS = ["dist", "static", "static-export", "demo"];
 export const ALLOWED_FILES = ["package.json", "README.md", "LICENSE"];
 /** Files the package cannot work without. */
-export const REQUIRED_FILES = ["static/index.html", "static-export/assets/app.js", "dist/cli.js"];
+export const REQUIRED_FILES = ["static/index.html", "static-export/assets/app.js", "dist/cli.js", "dist/help/corpus.json"];
 
 const FORBIDDEN_FOLDERS = ["local", ".dp", "test-results", "playwright-report", "node_modules"];
 const FORBIDDEN_NAMES = ["credentials.key", "credentials.json", "bmo.json", "users.json"];

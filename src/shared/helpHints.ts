@@ -1,0 +1,71 @@
+/**
+ * The help card's hints as plain data (Wave 2b): the card renders from it and the help corpus (src/assistant/help.ts) indexes it, so the two
+ * never differ. "{MOD}" stands for the Ctrl or Cmd key; the UI picks the one for the platform. No Node or DOM imports.
+ */
+
+export interface HelpHint {
+  id: string;
+  text: string;
+}
+export interface ShortcutHint {
+  id: string;
+  /** Keys, with ", " between alternatives that are drawn as separate keys. */
+  keys: string;
+  text: string;
+}
+
+export const HELP_HINTS: HelpHint[] = [
+  { id: "hint-select", text: "Click a box or line to see and edit it in the panel on the right." },
+  {
+    id: "hint-right-click",
+    text: "Right-click a box, a line or empty space for a menu of what you can do there (open, rename, copy and paste, symbol, line shape, arrows, style, add here, layout, make room, spread out, zoom).",
+  },
+  { id: "hint-open-next-level", text: "Double-click a system or container to open the next level." },
+  { id: "hint-add", text: "Add: drag a database, queue, pipeline, service and more from the Add palette onto the diagram, or click it." },
+  { id: "hint-connect", text: "Drag from a dot on any side of a box to another box to connect them, or to empty space to pick a kind and add a connected box." },
+  {
+    id: "hint-select-several",
+    text: "Shift+click or {MOD}+click boxes, or Shift+drag over empty canvas, to select several: drag or use the arrow keys to move them together, Delete removes them (one undo step).",
+  },
+  {
+    id: "hint-new-person-or-system",
+    text: "On a context, container or component diagram a new person or system is connected to the system, or to the box you selected. Right-click a container or component, then Move to…, to put it in another parent.",
+  },
+  { id: "hint-rename", text: "Rename on the canvas: select a box, then click its name (or press F2). The bar above a selected box also changes its symbol, opens it, duplicates or deletes it." },
+  { id: "hint-resize-and-bend", text: "Select a box to resize it; select a line to drag its ends, bend it, or slide its label along it." },
+  { id: "hint-open-connector", text: "Double-click a line to open the connector behind it." },
+  {
+    id: "hint-comments",
+    text: "Comments: right-click a box, a line or empty space and choose Comment…, or use the speech-bubble button in the tools bar for the list of this diagram. Mark a note as a comment, an idea or a question; reply, then resolve it. Anyone who holds the comment permission can do this.",
+  },
+  {
+    id: "hint-checklist",
+    text: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dp ticks the items it can check itself. Right-click a box, a line or empty space and choose Add to checklist… to link an item to it.",
+  },
+  { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
+  { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },
+];
+
+/** Every keyboard shortcut there is (see useShortcuts.ts). */
+export const SHORTCUT_HINTS: ShortcutHint[] = [
+  { id: "hint-key-help", keys: "?", text: "Show or hide this help" },
+  { id: "hint-key-checklist", keys: "L", text: "Show or hide the checklist" },
+  { id: "hint-key-search", keys: "{MOD}+K", text: "Find an object or a diagram" },
+  { id: "hint-key-rename", keys: "F2", text: "Rename the selected box (a line: its name in the panel)" },
+  { id: "hint-key-delete", keys: "Delete", text: "Delete the selected box, boxes or line" },
+  { id: "hint-key-move", keys: "Arrow keys", text: "Move the selected box or boxes by 10 (Shift: 40)" },
+  { id: "hint-key-select-several", keys: "Shift+click or {MOD}+click, Shift+drag", text: "Select several boxes" },
+  { id: "hint-key-copy-paste", keys: "{MOD}+C, {MOD}+V, {MOD}+D", text: "Copy, paste, duplicate the selected box" },
+  { id: "hint-key-undo-redo", keys: "{MOD}+Z, {MOD}+Shift+Z", text: "Undo, redo" },
+  { id: "hint-key-zoom", keys: "{MOD}+0, {MOD}+plus, {MOD}+minus", text: "Fit the diagram to the window, zoom in, zoom out" },
+  { id: "hint-key-menu", keys: "Shift+F10, Menu key", text: "Open the right-click menu for the selection" },
+  { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams" },
+  { id: "hint-key-escape", keys: "Escape", text: "Close a menu or dialog, or clear the selection" },
+];
+
+/** Keys of the system testing mode, shown under their own heading. */
+export const TESTING_SHORTCUT_HINTS: ShortcutHint[] = [
+  { id: "hint-key-continue", keys: "F8", text: "Continue the paused call" },
+  { id: "hint-key-step", keys: "F10", text: "Continue it, and pause the next call or reply" },
+  { id: "hint-key-breakpoint", keys: "F9", text: "Set or take away a breakpoint on the selected line or box" },
+];
