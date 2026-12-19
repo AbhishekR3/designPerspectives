@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { stableJson } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
+import type { BmoCiteKind } from "../shared/types.js";
 import { IMPORT_SCHEMA } from "../import/schema.js";
 import { BmoError } from "./backend.js";
 import { DENY_NAMES, redactText } from "./redact.js";
@@ -193,6 +194,11 @@ export function suggestLabelsSystem(variant: Variant): string {
 
 // ------------------------------------------------------------------ cited text answers (Wave 1)
 
+/** Every cite kind, in the order the schema lists them. A Record, so a kind added to BmoCiteKind and not here fails tsc. */
+const CITE_KIND_SET: Record<BmoCiteKind, true> = { model: true, file: true, decision: true, note: true, doc: true, fact: true, sticky: true, comment: true };
+/** The cite kinds of the citation contract: the schema's enum and the answer check in `tasks.ts` both use this list. */
+export const CITE_KINDS = Object.keys(CITE_KIND_SET) as BmoCiteKind[];
+
 /**
  * The answer of every text task (the citation contract): statements, each with the cites that support it, and
  * the questions BMO asks back. dp checks every cite against the material that was sent (`citations.ts`).
@@ -219,7 +225,7 @@ export const CITED_TEXT_SCHEMA: Record<string, unknown> = {
               additionalProperties: false,
               required: ["kind", "ref"],
               properties: {
-                kind: { type: "string", enum: ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment"] },
+                kind: { type: "string", enum: [...CITE_KINDS] },
                 ref: { type: "string", minLength: 1, maxLength: 500 },
                 lines: { type: "string", pattern: "^[0-9]{1,6}(-[0-9]{1,6})?$" },
                 quote: { type: "string", maxLength: 300 },
