@@ -725,6 +725,10 @@
   height: 0;
   z-index: var(--z-note);
 }
+/* While a sticky note is being written or edited, its editor must not sit under a comment note (same level, later in the page). */
+.canvas-stickies:has(.canvas-sticky-editor) {
+  z-index: calc(var(--z-note) + 1);
+}
 .canvas-sticky {
   position: absolute;
   top: 0;

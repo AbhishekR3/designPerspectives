@@ -8,10 +8,19 @@ import { serve } from "@hono/node-server";
 import { test as base, expect, type Page } from "@playwright/test";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { initProject, staticDir } from "../../src/core/project.js";
+import { deleteSticky } from "../../src/core/stickies.js";
+import { atomicWrite } from "../../src/core/util.js";
+import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import type { Role } from "../../src/shared/types.js";
 import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { createApp } from "../../src/server/app.js";
 import { keySource, type KeySource } from "../../src/core/credentials.js";
+
+/** The demo's shipped sticky notes (the model data) and, besides them, the comment thread in `architecture/comments/`. */
+const DEMO_STICKIES: [string, string][] = [
+  ["containers-internet-banking-system", "st-demo-rate-limits"],
+  ["landscape", "st-demo-landscape"],
+];
 
 export interface Server {
   url: string;
@@ -69,6 +78,7 @@ export const test = base.extend<{
   readOnly: boolean;
   users: UsersOption | null;
   sampleDraft: boolean;
+  sampleNotes: boolean;
   bmoFake: BmoFakeOption | null;
   outsideStatus: OutsideStatusOption;
 }>({
@@ -76,17 +86,26 @@ export const test = base.extend<{
   project: ["demo", { option: true }],
   /** Keep the demo's shipped sample draft (default: left out, so tests start with no drafts). */
   sampleDraft: [false, { option: true }],
+  /** Keep the demo's shipped sticky notes and comment thread (default: left out, so tests count their own; kept with `sampleDraft`, which was made from a model that has them). */
+  sampleNotes: [false, { option: true }],
   readOnly: [false, { option: true }],
   /** Turn sign-in on with these users (null: off). Opt in with `test.use({ users: { list: ROLE_USERS } })`
    *  (wrapped, because Playwright reads an array given to `use` as a fixture/options pair). */
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, bmoFake, outsideStatus }, use, testInfo) => {
+  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, bmoFake, outsideStatus }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
     initProject(root, { demo: project === "demo" });
     if (!sampleDraft) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
+    if (project === "demo" && !sampleNotes && !sampleDraft) {
+      fs.rmSync(path.join(root, "architecture", "comments"), { recursive: true, force: true });
+      const file = path.join(root, "architecture", "workspace.json");
+      const ws = readWorkspace(file);
+      for (const [key, id] of DEMO_STICKIES) deleteSticky(ws, key, id);
+      atomicWrite(file, dumpWorkspace(ws));
+    }
     if (users) writeTestUsers(root, users.list);
     const bmo = bmoFake ? fakeBackend(bmoFake.answers) : undefined;
     const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-keys-"));
