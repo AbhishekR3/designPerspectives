@@ -139,17 +139,17 @@ describe("on by default (no LLM connected), and the settings", () => {
     expect(fs.existsSync(dpDir(dir))).toBe(false);
   });
 
-  it("an explicit off still answers that BMO is turned off", async () => {
+  it("an explicit off answers that LLM use is off", async () => {
     const dir = demoDir();
     fs.mkdirSync(dpDir(dir), { recursive: true });
     fs.writeFileSync(path.join(dpDir(dir), "bmo.json"), '{"enabled": false}');
     const c = client(dir);
     const st = await ok(c.get("/api/bmo"));
-    expect(st).toMatchObject({ enabled: false, canRun: { ok: false, reason: "BMO is turned off in the settings." } });
+    expect(st).toMatchObject({ enabled: false, canRun: { ok: false, reason: "LLM use is off in the BMO settings." } });
     for (const path of ["/api/bmo/preview", "/api/bmo/run"]) {
       const r = await c.post(path, forRoute(path, BODY.explain!));
       expect(r.status, path).toBe(409);
-      expect(r.json().detail).toMatch(/turned off/);
+      expect(r.json().detail).toBe("LLM use is off in the BMO settings.");
     }
   });
 

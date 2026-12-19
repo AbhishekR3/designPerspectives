@@ -123,7 +123,7 @@ test.describe("no LLM connected (the defaults)", () => {
   });
 });
 
-test.describe("BMO explicitly turned off", () => {
+test.describe("LLM use explicitly off", () => {
   test("the explainer gives the old reason and the settings link", async ({ page, server }) => {
     fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
     fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), json({ enabled: false }));
@@ -131,7 +131,7 @@ test.describe("BMO explicitly turned off", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-explain").click();
     await expect(page.getByTestId("bmo-explainer")).toContainText("BMO cannot run this here.");
-    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO is turned off in the settings.");
+    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("LLM use is off in the BMO settings.");
     await expect(page.getByTestId("bmo-settings-link")).toHaveText("BMO settings");
   });
 });

@@ -73,7 +73,7 @@ export function useBmoStatus(): { status: BmoStatus | null; error: string | null
 
 export type BmoPhase =
   | { name: "loading" }
-  /** The server will not do this for this person here (turned off, role, a task that makes a draft): the reason. */
+  /** The server will not do this for this person here (LLM use off, role, a task that makes a draft): the reason. */
   | { name: "refused"; detail: string }
   | { name: "preview"; preview: BmoPreview; cancelled: boolean }
   | { name: "running"; preview: BmoPreview }
@@ -124,7 +124,7 @@ export function useBmoRun(request: BmoRequest, active: boolean) {
             detail: errorMessage(e),
             errors: Array.isArray(data?.errors) ? (data!.errors as FieldError[]) : [],
             pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : null,
-            // Only an out-of-date preview: BMO turned off or a settings problem is a 409 too, and says its own reason.
+            // Only an out-of-date preview: LLM use off or a settings problem is a 409 too, and says its own reason.
             stale: e instanceof ApiError && e.status === 409 && data?.stale === true,
           });
         }

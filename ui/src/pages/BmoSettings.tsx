@@ -70,7 +70,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
   if (!form || !status.canAdmin) {
     return (
       <p className="muted" data-testid="bmo-settings-readonly">
-        Changing the BMO settings needs the bmo.settings permission. BMO is {status.enabled ? "on" : "off"} here.
+        Changing the BMO settings needs the bmo.settings permission. LLM use is {status.enabled ? "on" : "off"} here.
       </p>
     );
   }
@@ -137,8 +137,9 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       <div>
         <h2>BMO</h2>
         <p className="muted small">
-          BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. It is on; nothing is sent until you connect an LLM and confirm
-          a preview. What it makes is always a proposal: a draft you review.
+          BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. Nothing is sent until you connect an LLM and confirm a
+          preview. With &ldquo;Use an LLM&rdquo; off, no prompt is built, sent or written for your own agent; BMO&rsquo;s fixed commands still work. What it makes is always a proposal: a draft you
+          review.
         </p>
       </div>
       {status.problem && (
@@ -148,7 +149,7 @@ export function BmoSettings({ credentials }: { credentials: CredentialInfo[] }) 
       )}
       <label className="check">
         <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} data-testid="bmo-enabled" />
-        Turn BMO on
+        Use an LLM
       </label>
       <Err field="enabled" />
 
