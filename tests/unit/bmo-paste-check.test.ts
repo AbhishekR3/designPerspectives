@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { checkPaste, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
+import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
 import { MAX_ANSWER_BYTES } from "../../src/assistant/tasks.js";
 import { client, demoDir, ok } from "./helpers.js";
 
@@ -71,6 +71,30 @@ describe("checkPaste", () => {
     expect(long.message.length).toBeLessThan(600);
   });
 
+  it("an unfenced list is refused, never cut to its first object", () => {
+    const r = fail(`[${GOOD.trim()}, ${GOOD.trim()}]`);
+    expect(r.problem).toBe("not-json");
+    expect(r.message).toContain("not a list");
+  });
+
+  it("a valid object after a prose line that starts with a brace is found", () => {
+    const r = checkPaste("{not json, just words}\n" + GOOD.trim(), T);
+    expect(r).toMatchObject({ ok: true, json: GOOD.trim() });
+  });
+
+  it("line and column count from the pasted reply, with prose and a fence before the error", () => {
+    const r = fail('Here you go:\nand more\n```json\n{\n  "a": 1,\n  "b": ,\n  "c": 2\n}\n```');
+    expect(r.message).toMatch(/line 6, column \d+/);
+    expect(r.message).toContain('"b": ,');
+  });
+
+  it("the empty box's copy-back is only the sentence for the chat app", () => {
+    const r = fail("   ");
+    const back = pasteProblemBack("explain", "1", r.message);
+    expect(back).toMatch(/^Send the answer as one fenced/);
+    expect(back).not.toContain("nothing to check");
+  });
+
   it("several blocks that each parse", () => {
     const r = fail("```json\n" + GOOD.trim() + "\n```\nor maybe\n```json\n" + GOOD.trim() + "\n```");
     expect(r.problem).toBe("several-blocks");
@@ -112,7 +136,7 @@ describe("POST /api/bmo/handoff/result with a pasted reply", () => {
     expect(j.problem).toBe(problem);
     expect(j.errors).toHaveLength(1);
     expect(j.errors[0].message).toBe(j.detail);
-    expect(j.pasteBack).toMatch(/^dp could not use your answer/);
+    expect(j.pasteBack).toMatch(problem === "empty" ? /^Send the answer as one fenced/ : /^dp could not use your answer/);
   });
 
   it("prose around a valid block is accepted", async () => {

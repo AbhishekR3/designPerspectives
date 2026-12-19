@@ -90,7 +90,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     ) : null;
   };
   const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens", "pricePerMTok"];
-  const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)));
+  const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)) || (fieldOf(e.pointer) === "command" && form.backend !== "command"));
   const direct = form.backend === "direct";
   const command = form.backend === "command";
   const argv = form.command?.argv ?? [];
@@ -116,7 +116,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     // command backend, where the server says it is missing.
     if (out.command) {
       const args = out.command.argv.filter((a) => a !== "");
-      if (!args.length && out.backend !== "command" && out.command.timeoutSeconds === undefined) delete out.command;
+      if (!args.length && out.backend !== "command") delete out.command;
       else out.command = { argv: args, ...(out.command.timeoutSeconds !== undefined ? { timeoutSeconds: out.command.timeoutSeconds } : {}) };
     }
     return out;

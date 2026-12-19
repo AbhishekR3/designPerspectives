@@ -134,11 +134,12 @@ function errorAt(t: string): number {
   return i;
 }
 
-const parseError = (candidate: string): PasteCheck => {
-  const p = Math.min(errorAt(candidate), Math.max(candidate.length - 1, 0));
-  const line = lineOf(candidate, p);
-  const col = p - (candidate.lastIndexOf("\n", p - 1) + 1) + 1;
-  const offending = shown(candidate.split("\n")[line - 1] ?? "");
+/** `text` is the whole pasted reply and `offset` where the candidate starts in it, so line and column are the person's own. */
+const parseError = (text: string, offset: number, candidate: string): PasteCheck => {
+  const p = offset + Math.min(errorAt(candidate), Math.max(candidate.length - 1, 0));
+  const line = lineOf(text, p);
+  const col = p - (text.lastIndexOf("\n", p - 1) + 1) + 1;
+  const offending = shown(text.split("\n")[line - 1] ?? "");
   return {
     ok: false,
     problem: "not-json",
@@ -186,7 +187,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
     return {
       ok: false,
       problem: "empty",
-      message: `There is nothing to check: the box is empty. Paste the chat app's whole reply, then check it. If it has not answered yet, say to the chat app: "Send the answer as one fenced \`\`\`json block, nothing else."`,
+      message: `There is nothing to check: the box is empty. Paste the chat app's whole reply, then check it. If it has not answered yet, ask it. Say to the chat app: "Send the answer as one fenced \`\`\`json block, nothing else."`,
     };
   }
   if (Buffer.byteLength(text, "utf-8") > MAX_ANSWER_BYTES) {
@@ -209,14 +210,47 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
   }
   let candidate: string;
   let outside: string;
+  let offset: number;
+  const openJson = !!open && /^[{[]/.test(t.slice(open.start).trim());
+  const tt = t.trim();
+  let found = -1;
+  if (!good.length && !jsonish.length && !openJson) {
+    // Unfenced: the whole text first (a list is refused, never cut to its first object), then each line that starts an object.
+    if (/^[{[]/.test(tt)) {
+      try {
+        if (Array.isArray(JSON.parse(tt)))
+          return {
+            ok: false,
+            problem: "not-json",
+            message: `Your reply is a list, and dp needs ${WHAT[expected.output]} as one JSON object, not a list. Say to the chat app: "Send one JSON object, not a list. ${AGAIN}"`,
+          };
+        return { ok: true, json: tt, notes: [] };
+      } catch {
+        /* fall through to the objects inside the text */
+      }
+    }
+    const re = /^[ \t]*\{/gm;
+    let m: RegExpExecArray | null;
+    for (let n = 0; n < 50 && (m = re.exec(t)); n++) {
+      const at = m.index + m[0].length - 1;
+      const sc = scan(t, at);
+      if (sc.end !== null && tryParse(t.slice(at, sc.end))) {
+        found = at;
+        break;
+      }
+    }
+  }
   if (good.length === 1) {
     candidate = good[0]!.body.trim();
+    offset = good[0]!.start + (good[0]!.body.length - good[0]!.body.trimStart().length);
     outside = t.replace(/```[^\n]*\n[\s\S]*?\n[ \t]*```/g, "");
   } else {
     // No block that is valid: a block that starts like JSON is the one to explain; else the first object in the text.
     let from: number;
-    if (jsonish.length) from = jsonish[0]!.start + jsonish[0]!.body.indexOf(jsonish[0]!.body.trim()[0]!);
-    else if (open && /^[{[]/.test(t.slice(open.start).trim())) from = open.start + (t.slice(open.start).length - t.slice(open.start).trimStart().length);
+    if (found >= 0) from = found;
+    else if (jsonish.length) from = jsonish[0]!.start + jsonish[0]!.body.indexOf(jsonish[0]!.body.trim()[0]!);
+    else if (openJson) from = open!.start + (t.slice(open!.start).length - t.slice(open!.start).trimStart().length);
+    else if (/^\[/.test(tt)) from = t.indexOf("[");
     else {
       const m = /^[ \t]*\{/m.exec(t);
       from = m ? m.index + m[0].length - 1 : t.indexOf("{");
@@ -236,16 +270,17 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
       try {
         JSON.parse(bad);
       } catch {
-        return parseError(bad);
+        return parseError(t, from, bad);
       }
     }
     candidate = t.slice(from, s.end ?? undefined);
+    offset = from;
     outside = t.slice(0, from) + t.slice(from + candidate.length);
   }
   try {
     JSON.parse(candidate);
   } catch {
-    return parseError(candidate);
+    return parseError(t, offset, candidate);
   }
   const notes: string[] = [];
   if (outside.replace(/```[A-Za-z0-9_-]*/g, "").trim()) notes.push(PASTE_WRAPPED_NOTE);
@@ -254,6 +289,8 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
 
 /** The text to paste back to the chat app for a failed check (same shape as `pasteBackText` in tasks.ts). */
 export const pasteProblemBack = (taskId: string, promptVersion: string, message: string): string => {
-  const say = /Say to the chat app: "([\s\S]*)"\.?$/.exec(message)?.[1];
+  const say = /say to the chat app: "([\s\S]*)"\.?$/i.exec(message)?.[1];
+  // The empty box: nothing was wrong with an answer, so the copy-back is only the sentence for the chat app.
+  if (say && message.startsWith("There is nothing to check")) return `${say}\n`;
   return `dp could not use your answer (task ${taskId}, prompt ${promptVersion}). ${say ?? message}\n`;
 };

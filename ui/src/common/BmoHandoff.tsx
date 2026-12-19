@@ -4,7 +4,7 @@
  * result.json (or the pasted answer) and checks it as a direct answer is checked. dp calls no model and sends nothing.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
@@ -56,6 +56,8 @@ export function BmoHandoffSteps({
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
+  // A ref, not state: two pastes in one tick must not both start a read.
+  const reading = useRef(false);
   const t = (s: string) => (idPrefix === "bmo" ? `bmo-${s}` : `${idPrefix}-${s}`);
   // A new preview (another choice, another question): the files written before were for the old one.
   useEffect(() => {
@@ -78,6 +80,8 @@ export function BmoHandoffSteps({
   };
   /** Read the answer: the pasted reply when there is one (always in a chat app, so an empty box is named), else result.json. */
   const read = async (text: string = pasted) => {
+    if (reading.current) return;
+    reading.current = true;
     setBusy("read");
     setFailure(null);
     try {
@@ -90,6 +94,7 @@ export function BmoHandoffSteps({
     } catch (e) {
       setFailure(failureOf(e));
     } finally {
+      reading.current = false;
       setBusy(null);
     }
   };
@@ -147,7 +152,8 @@ export function BmoHandoffSteps({
                 value={pasted}
                 onChange={(e) => setPasted(e.target.value)}
                 onPaste={(e) => {
-                  // Check what was pasted at once (after the box holds it).
+                  // Chat mode checks what was pasted at once (after the box holds it); with an agent, Read the answer is pressed.
+                  if (app !== "chat") return;
                   const el = e.currentTarget;
                   window.setTimeout(() => void read(el.value), 0);
                 }}

@@ -1856,6 +1856,8 @@ export interface ImportDraftResult {
   warnings: FieldError[];
   /** How many of the file's questions and assumptions were added to the checklist (REC-05). */
   checklistAdded: number;
+  /** Notes of the paste check (for example: dp ignored the text around the JSON), only on a pasted reply. */
+  pasteNotes?: string[];
 }
 
 /** `GET /api/import/review` (the draft selected by X-DP-Model). */

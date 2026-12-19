@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { parseHandoffRequest, readHandoffDescription, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
@@ -159,21 +159,24 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const text = b.text === undefined || b.text === null ? undefined : needStr(b, "text");
     let json = text;
+    let notes: string[] = [];
     if (text !== undefined) {
       const pc = checkPaste(text, { output: "import-file" });
       if (!pc.ok)
         return refuse(c, pc.message, {
           errors: [{ pointer: "", message: pc.message }],
-          pasteBack: pasteProblemBack("import", PROMPT_VERSION, pc.message),
+          pasteBack: pasteProblemBack(readRequest(project.root)?.task ?? "import-level", PROMPT_VERSION, pc.message),
           problem: pc.problem,
         });
       json = pc.json;
+      notes = pc.notes;
     }
     const { task, result } = checkHandoffResult(project, drafts, disk, json);
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });
     if (result.output !== "import-file") throw new ModelError("This handoff does not make an import file.");
     try {
-      return c.json(makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", task === "describe-to-model" ? readHandoffDescription(project.root) : undefined));
+      const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", task === "describe-to-model" ? readHandoffDescription(project.root) : undefined);
+      return c.json(notes.length ? { ...made, pasteNotes: notes } : made);
     } catch (e) {
       if (e instanceof ImportRejected) return rejected(c, e, { pasteBack: pasteBackText(task, e.errors) });
       throw e;

@@ -175,7 +175,7 @@ interface StoredRequest extends Omit<HandoffRequest, "text"> {
   hash: string;
 }
 
-function readRequest(root: string): StoredRequest | null {
+export function readRequest(root: string): StoredRequest | null {
   try {
     const v: unknown = JSON.parse(fs.readFileSync(requestPath(root), "utf-8"));
     if (!isObj(v) || typeof v.hash !== "string" || !(HANDOFF_TASKS as readonly string[]).includes(v.task as string)) return null;

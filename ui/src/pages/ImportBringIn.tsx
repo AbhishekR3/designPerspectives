@@ -88,6 +88,11 @@ export function ResultNotice({ result, onOpenDraft, onOpenChecklist }: { result:
       <p>
         <strong>The draft is ready.</strong> Nothing is in the main model until you review it and apply it.
       </p>
+      {result.pasteNotes?.map((n, i) => (
+        <p key={i} className="muted small" data-testid="import-paste-note">
+          {n}
+        </p>
+      ))}
       <p className="small" data-testid="import-report-summary">
         <span data-testid="report-created">{count(r.created.length, "item")} created</span> · <span data-testid="report-updated">{r.updated.length} updated</span> ·{" "}
         <span data-testid="report-kept">{r.kept.length} kept your edit</span> · <span data-testid="report-not-in">{r.notInImport.length} not in this import</span>
