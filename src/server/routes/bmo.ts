@@ -21,7 +21,8 @@
  * build the handoff variant of the prompt, and `/run` writes it to BMO's handoff folder and runs the configured program there
  * with the prompt on its standard input. The preview's destination carries the program and arguments and its hash covers
  * them. It is refused on a read-only server (it writes the handoff files, as `/handoff` does) and for the import tasks (as
- * BMO's handoff is: the Import page's hand-off writes those).
+ * BMO's handoff is: the Import page's hand-off writes those). One command run (or command Test) at a time per project:
+ * a second gets 409 while one goes on. An answer never carries the program's output (its standard error included).
  *
  * Every preview lists the values masked in the prompt (`masked`: file, line, key, kind; never the value), and those let
  * through (`sentAsIs`, `notMasked`); the selector `sendAsIs` ("all", or masked items) sends some as they are, and the hash
@@ -53,7 +54,7 @@ import type { Context, Hono } from "hono";
 import fs from "node:fs";
 import os from "node:os";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
-import { commandBackend, testCommand, type CommandOptions } from "../../assistant/commandBackend.js";
+import { commandBackend, testCommand, withCommandLock, type CommandOptions } from "../../assistant/commandBackend.js";
 import {
   BMO_HANDOFF_INSTRUCTION,
   bmoHandoffDir,
@@ -223,7 +224,7 @@ function testRouteOf(b: Record<string, unknown>, s: BmoSettings): BmoRouteTest["
   return (b.route as BmoRouteTest["route"] | undefined) ?? (s.backend === "handoff" ? "handoff" : s.backend === "command" ? "command" : "direct");
 }
 
-const KIND_STATUS: Record<BmoError["kind"], number> = { off: 409, refused: 422, "invalid-output": 422, "too-large": 413, backend: 502 };
+const KIND_STATUS: Record<BmoError["kind"], number> = { off: 409, refused: 422, "invalid-output": 422, "too-large": 413, backend: 502, busy: 409 };
 
 export function registerBmo(app: Hono, ctx: Ctx): void {
   const { project, drafts, disk, sel, who } = ctx;
@@ -307,8 +308,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         if (e instanceof BmoError) return answer("refused", e.message);
         return answer("unreachable", `dp cannot make ${BMO_HANDOFF_FOLDER}/: ${(e as Error).message}`);
       }
-      const r = await testCommand(s, dir, ctx.bmoCommand);
-      return answer(r.result, r.reason);
+      // One command run at a time in a project (the Test runs in the same folder); the program's standard error is never answered.
+      try {
+        const r = await withCommandLock(project.root, () => testCommand(s, dir, ctx.bmoCommand));
+        return answer(r.result, r.reason);
+      } catch (e) {
+        if (e instanceof BmoError && e.kind === "busy") return c.json({ detail: e.message }, 409);
+        throw e;
+      }
     }
     const r = await testDirectRoute(s, ctx.credentials, { fetch: directFetchOf(ctx.fetch), root });
     return answer(r.result, r.reason);

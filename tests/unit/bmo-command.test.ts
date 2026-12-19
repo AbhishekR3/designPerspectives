@@ -224,16 +224,16 @@ describe("a run through the server", () => {
     expect(await waitGone(Number(fs.readFileSync(pidFile, "utf-8")))).toBe(true);
   });
 
-  it("names a non-zero exit (stderr's first line masked) and a program that is not found", async () => {
+  it("names a non-zero exit without the program's standard error, and a program that is not found", async () => {
     const dir = demoDir();
     writeSettings(dir, commandSettings(fake(`process.stderr.write("login failed with ${SECRET}\\nmore\\n");process.exit(3)`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
     expect(r.status).toBe(502);
-    expect(r.json().detail).toMatch(/^The command ended with code 3: login failed with /);
+    expect(r.json().detail).toBe("The command ended with code 3.");
     expect(r.text).not.toContain(SECRET);
-    expect(r.text).not.toContain("more");
+    expect(r.text).not.toContain("login failed");
 
     writeSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
     const pv2 = await ok(c.post("/api/bmo/preview", EXPLAIN));
@@ -277,6 +277,98 @@ describe("a run through the server", () => {
     expect(bad.status).toBe(422);
     expect(bad.json().errors[0].pointer).toBe("/command/argv/0");
     expect((await client(demoDir(), { readOnly: true }).put("/api/bmo/settings", body)).status).toBe(403);
+  });
+});
+
+describe("the end of a run (code review)", () => {
+  it("ends when the program exits, even when a helper it left holds the pipes; the helper is killed", async () => {
+    const pidFile = path.join(tmpDir(), "helper-pid");
+    // The helper inherits standard output and error and would keep them open for 8 s.
+    const js = `const {spawn}=require("child_process");const h=spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{stdio:["ignore","inherit","inherit"]});require("fs").writeFileSync(${JSON.stringify(pidFile)},String(h.pid));process.stdout.write(${JSON.stringify(GOOD)},()=>process.exit(0));`;
+    const t0 = Date.now();
+    const r = await runCommand({ argv: fake(js), cwd: tmpDir(), stdin: "", timeoutMs: 6000 });
+    expect(r).toEqual({ ok: true, stdout: GOOD });
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(await waitGone(Number(fs.readFileSync(pidFile, "utf-8")))).toBe(true);
+  }, 15_000);
+
+  it("an aborted request kills the program's group and the run is cancelled", async () => {
+    const pidFile = path.join(tmpDir(), "pid");
+    const ac = new AbortController();
+    const run = runCommand({ argv: sleeper(pidFile), cwd: tmpDir(), stdin: "", timeoutMs: 10_000, signal: ac.signal });
+    for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((res) => setTimeout(res, 50));
+    ac.abort();
+    const r = await run;
+    expect(r).toMatchObject({ ok: false, why: "cancelled" });
+    expect(await waitGone(Number(fs.readFileSync(pidFile, "utf-8")))).toBe(true);
+  }, 15_000);
+
+  it("a server request that is aborted (the browser went away) kills the program", async () => {
+    const dir = demoDir();
+    const pidFile = path.join(tmpDir(), "pid");
+    writeSettings(dir, commandSettings(sleeper(pidFile)));
+    const c = client(dir, { bmoCommand: { timeoutMs: 15_000 } });
+    const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
+    const ac = new AbortController();
+    const req = new Request("http://127.0.0.1:8765/api/bmo/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...EXPLAIN, hash: pv.hash }),
+      signal: ac.signal,
+    });
+    const res = c.app.request(req);
+    for (let i = 0; i < 100 && !(fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf-8")); i++) await new Promise((r) => setTimeout(r, 50));
+    const pid = Number(fs.readFileSync(pidFile, "utf-8"));
+    ac.abort();
+    const r = await res;
+    expect(r.status).toBe(502);
+    expect((await r.json()).detail).toBe("The run was cancelled.");
+    expect(await waitGone(pid)).toBe(true);
+  }, 20_000);
+
+  it("HTTP answers never carry the program's standard error: the run and the Test", async () => {
+    const dir = demoDir();
+    writeSettings(dir, commandSettings(fake(`process.stderr.write("login failed: password=hunter2hunter2\\n");process.exit(1)`)));
+    const c = client(dir);
+    const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
+    const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
+    expect(r.status).toBe(502);
+    expect(r.json().detail).toBe("The command ended with code 1.");
+    const t = await c.post("/api/bmo/test", { route: "command" });
+    expect(t.status).toBe(200);
+    expect(t.json()).toMatchObject({ result: "refused", reason: "The command ended with code 1." });
+    for (const x of [r, t]) {
+      expect(x.text).not.toContain("hunter2");
+      expect(x.text).not.toContain("login failed");
+    }
+    // The run log has no standard error either.
+    const runs = runsDir(path.join(dir, ".dp"));
+    for (const f of fs.readdirSync(runs)) expect(fs.readFileSync(path.join(runs, f), "utf-8")).not.toContain("hunter2");
+  });
+
+  it("runs one command at a time per project: a second run, or a Test, while one is going is refused with 409", async () => {
+    const dir = demoDir();
+    writeSettings(dir, commandSettings(fake(`setTimeout(()=>process.stdout.write(${JSON.stringify(GOOD)}),1000)`)));
+    const c = client(dir);
+    const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
+    const both = await Promise.all([c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }), c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash })]);
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+    const busy = "A command run is already going on in this project; wait for it to finish.";
+    expect(both.find((x) => x.status === 409)!.json().detail).toBe(busy);
+    const [run, test] = await Promise.all([c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }), c.post("/api/bmo/test", { route: "command" })]);
+    expect(run.status).toBe(200);
+    expect(test.status).toBe(409);
+    expect(test.json().detail).toBe(busy);
+    // Released afterwards: the next run goes.
+    expect((await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash })).status).toBe(200);
+  }, 20_000);
+
+  it("the preview of a command run has no cost estimate, whatever price the settings keep", async () => {
+    const dir = demoDir();
+    writeSettings(dir, commandSettings(["my-agent"], { provider: "anthropic", pricePerMTok: { input: 3, output: 15 } }));
+    const pv = await ok(client(dir).post("/api/bmo/preview", EXPLAIN));
+    expect(pv.destination.provider).toBe("command");
+    expect(pv.estCost).toBeNull();
   });
 });
 
@@ -341,8 +433,28 @@ describe("dp bmo with the backend command", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain(`- ${STATEMENT} [model: api-application]`);
 
+    // The leftover provider, model and credential are not shown: the program runs on this machine.
+    expect(st.stdout).toContain("sends to:    (nowhere: a program on this machine)");
+    expect(st.stdout).not.toMatch(/^\s*(provider|model|credential):/m);
+
     expect(dp("bmo", "set", dir, "--command-arg", "./agent").status).toBe(1);
     expect(dp("bmo", "set", dir, "--backend", "handoff", "--clear-command").status).toBe(0);
     expect(readSettings(dir).command).toBeUndefined();
   });
+
+  it("run prints the first line of the program's standard error, masked and cut short, after the failure", () => {
+    const dir = demoDir();
+    const js = `process.stderr.write("login failed: ${SECRET} ${"x".repeat(400)}\\nsecond line\\n");process.exit(4)`;
+    expect(dp("bmo", "set", dir, "--backend", "command", "--command-arg", NODE, "--command-arg", "-e", "--command-arg", js).status).toBe(0);
+    const run = dp("bmo", "run", "explain", dir, "--diagram", EXPLAIN.diagram, "--yes-send");
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("The command ended with code 4.");
+    const said = run.stderr.split("\n").find((l) => l.startsWith("The program said: "));
+    expect(said).toBeDefined();
+    expect(said).toContain("login failed: ");
+    expect(said).not.toContain(SECRET);
+    expect(said!.length).toBeLessThanOrEqual("The program said: ".length + 200);
+    // Only the first line: the second is never printed on a line of its own.
+    expect(run.stderr.split("\n")).not.toContain("second line");
+  }, 60_000);
 });

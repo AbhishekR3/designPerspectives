@@ -1048,7 +1048,8 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     redactions: p.redactions,
     system: p.system,
     user: p.user,
-    estCost: estimateCost(s, p.estTokens),
+    // The command backend runs a program on this machine: no price applies, whatever the settings keep.
+    estCost: dest.command ? null : estimateCost(s, p.estTokens),
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     masked: m.masked,

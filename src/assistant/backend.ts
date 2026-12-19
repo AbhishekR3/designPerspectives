@@ -41,22 +41,29 @@ export interface Backend {
  * - `refused`: the request is not allowed as it stands (the prompt changed since it was shown, unknown task);
  * - `invalid-output`: the answer cannot be used at all (empty, too long);
  * - `backend`: the backend failed (network, provider error);
- * - `too-large`: the input is over a limit.
+ * - `too-large`: the input is over a limit;
+ * - `busy`: a command run is already going on in this project (the command backend runs one at a time).
  * The message is plain text for a person and never holds a secret or a provider's raw response headers.
  */
-export type BmoErrorKind = "off" | "refused" | "invalid-output" | "backend" | "too-large";
+export type BmoErrorKind = "off" | "refused" | "invalid-output" | "backend" | "too-large" | "busy";
 
 export class BmoError extends Error {
   /** The answer stopped at the output limit before it was complete (kind `invalid-output`): the evaluation counts it apart. */
   readonly cutOff: boolean;
+  /**
+   * The command backend: the first line of the program's standard error, masked and cut short. Only a CLI prints it
+   * ("The program said: ..."); the routes answer with the message alone and the run log keeps only the message.
+   */
+  readonly programSaid?: string;
   constructor(
     readonly kind: BmoErrorKind,
     message: string,
-    opts: { cutOff?: boolean } = {},
+    opts: { cutOff?: boolean; programSaid?: string } = {},
   ) {
     super(message);
     this.name = "BmoError";
     this.cutOff = opts.cutOff === true;
+    if (opts.programSaid) this.programSaid = opts.programSaid;
   }
 }
 

@@ -913,10 +913,15 @@ function bmoCommands(p: Command): void {
         console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
         console.log("  dp runs this program with the prompt on its standard input; no shell.");
       }
-      console.log(`  provider:    ${st.provider ?? "(none)"}`);
-      console.log(`  model:       ${st.model ?? "(none)"}`);
-      console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
-      console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
+      if (r.route === "command") {
+        // The program runs on this machine: a provider, model or credential left in the settings is not used, so not shown.
+        console.log("  sends to:    (nowhere: a program on this machine)");
+      } else {
+        console.log(`  provider:    ${st.provider ?? "(none)"}`);
+        console.log(`  model:       ${st.model ?? "(none)"}`);
+        console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
+        console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
+      }
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
       if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
       else if (r.route === "command") console.log("Ready through your own agent program: dp runs the command above and reads its answer.");
@@ -1173,7 +1178,38 @@ function bmoCommands(p: Command): void {
             const max = plan.context.maxInputTokens;
             if (max !== undefined && built.estTokens > max)
               die(`The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Raise the budget (dp bmo set --budget) or ask about a smaller part of the model.`);
-            result = await runBmo({ ...runDeps, backend: commandBackend(settings, { projectDir: project.root, task: plan.task, built }), dest }, plan, pv.hash);
+            // Ctrl+C (or SIGTERM) cancels the run: the program's group is killed (it never gets the terminal's signal itself),
+            // then dp ends as the signal ends it by default. A second signal ends dp at once.
+            const ac = new AbortController();
+            let got: NodeJS.Signals | null = null;
+            const onSignal = (sig: NodeJS.Signals) => {
+              if (got) {
+                process.off("SIGINT", onSignal);
+                process.off("SIGTERM", onSignal);
+                process.kill(process.pid, sig);
+                return;
+              }
+              got = sig;
+              ac.abort();
+            };
+            process.on("SIGINT", onSignal);
+            process.on("SIGTERM", onSignal);
+            try {
+              result = await runBmo({ ...runDeps, backend: commandBackend(settings, { projectDir: project.root, task: plan.task, built }), dest, signal: ac.signal }, plan, pv.hash);
+            } catch (e) {
+              if (got) {
+                err(e instanceof Error ? e.message : "The run was cancelled.");
+                process.off("SIGINT", onSignal);
+                process.off("SIGTERM", onSignal);
+                process.kill(process.pid, got);
+                // The signal ends dp; nothing below runs.
+                await new Promise(() => {});
+              }
+              throw e;
+            } finally {
+              process.off("SIGINT", onSignal);
+              process.off("SIGTERM", onSignal);
+            }
           } else {
             if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
             result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
@@ -1215,6 +1251,11 @@ function bmoCommands(p: Command): void {
             for (const x of e.errors) err(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`);
             err(`\nTo ask again, give BMO this:\n${e.pasteBack}`);
             process.exit(1);
+          }
+          if (e instanceof BmoError && e.programSaid) {
+            // The command backend: the first line of the program's standard error, masked and cut short (never in an HTTP answer).
+            err(e.message);
+            die(`The program said: ${e.programSaid}`);
           }
           if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(e.message);
           throw e;

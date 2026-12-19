@@ -1,6 +1,6 @@
 /** Wave 25b (tests by a second agent): the command backend's security rules end to end (no shell, nothing from request text in argv/env/cwd, process group, permissions, hub, CLI marker) and the paste box's named failures through both routes. */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -227,6 +227,87 @@ describe("the CLI and the command backend: nothing runs without --yes-send", () 
     expect(dp("bmo", "set", dir, "--command-timeout", "4").status).toBe(1);
     expect(dp("bmo", "set", dir, "--command-timeout", "1801").status).toBe(1);
   }, 60_000);
+});
+
+describe("the command backend never outlives dp (code review)", () => {
+  const waitFor = async (f: () => boolean, ms = 10_000) => {
+    for (let t = 0; t < ms && !f(); t += 50) await new Promise((r) => setTimeout(r, 50));
+    return f();
+  };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const exited = (child: ReturnType<typeof spawn>) => new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((res) => child.on("exit", (code, signal) => res({ code, signal })));
+  /** A program that writes its pid and then never ends on its own. */
+  const sleeperJs = (pidFile: string) => `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid));setInterval(()=>{},1000);`;
+
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "dp bmo run stopped with %s kills the program and ends",
+    async (sig) => {
+      const dir = demoDir();
+      const pidFile = path.join(tmpDir(), "pid");
+      expect(
+        spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", "bmo", "set", dir, "--backend", "command", "--command-arg", NODE, "--command-arg", "-e", "--command-arg", sleeperJs(pidFile)])
+          .status,
+      ).toBe(0);
+      const dp = spawn(process.execPath, ["--import", "tsx", "src/cli.ts", "bmo", "run", "explain", dir, "--diagram", DIAGRAM, "--yes-send"], { stdio: ["ignore", "pipe", "pipe"] });
+      let stderr = "";
+      dp.stderr!.on("data", (b: Buffer) => (stderr += b.toString("utf-8")));
+      const end = exited(dp);
+      expect(await waitFor(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf-8").length > 0), stderr).toBe(true);
+      const pid = Number(fs.readFileSync(pidFile, "utf-8"));
+      expect(alive(pid)).toBe(true);
+      dp.kill(sig);
+      const e = await end;
+      // Ended as the signal ends a program by default.
+      expect(e.signal).toBe(sig);
+      expect(stderr).toContain("The run was cancelled.");
+      expect(await waitFor(() => !alive(pid), 3000)).toBe(true);
+    },
+    60_000,
+  );
+
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "a process running a command that gets %s kills the command's group, then ends as by default",
+    async (sig) => {
+      const t = tmpDir();
+      const pidFile = path.join(t, "pid");
+      const script = path.join(t, "run.mts");
+      const mod = path.resolve("src/assistant/commandBackend.ts");
+      fs.writeFileSync(
+        script,
+        `import { runCommand } from ${JSON.stringify(mod)};\nvoid runCommand({ argv: [process.execPath, "-e", ${JSON.stringify(sleeperJs(pidFile))}], cwd: ${JSON.stringify(t)}, stdin: "", timeoutMs: 60000 });\n`,
+      );
+      const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: "ignore" });
+      const end = exited(child);
+      expect(await waitFor(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf-8").length > 0)).toBe(true);
+      const pid = Number(fs.readFileSync(pidFile, "utf-8"));
+      child.kill(sig);
+      expect((await end).signal).toBe(sig);
+      expect(await waitFor(() => !alive(pid), 3000)).toBe(true);
+    },
+    30_000,
+  );
+
+  it("a process that exits while a command runs kills the command's group", async () => {
+    const t = tmpDir();
+    const pidFile = path.join(t, "pid");
+    const script = path.join(t, "run.mts");
+    const mod = path.resolve("src/assistant/commandBackend.ts");
+    fs.writeFileSync(
+      script,
+      `import fs from "node:fs";\nimport { runCommand } from ${JSON.stringify(mod)};\nvoid runCommand({ argv: [process.execPath, "-e", ${JSON.stringify(sleeperJs(pidFile))}], cwd: ${JSON.stringify(t)}, stdin: "", timeoutMs: 60000 });\nconst w = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && fs.readFileSync(${JSON.stringify(pidFile)}, "utf-8")) { clearInterval(w); process.exit(5); } }, 50);\n`,
+    );
+    const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: "ignore" });
+    expect((await exited(child)).code).toBe(5);
+    const pid = Number(fs.readFileSync(pidFile, "utf-8"));
+    expect(await waitFor(() => !alive(pid), 3000)).toBe(true);
+  }, 30_000);
 });
 
 describe("the paste box through both routes", () => {
