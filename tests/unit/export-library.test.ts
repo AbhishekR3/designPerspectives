@@ -51,6 +51,18 @@ describe("the library (reference notes)", () => {
     expect(report.counts.referenceNotes).toBe(0);
   });
 
+  it("a reference folder that is a link copies nothing, so notes from outside the project never reach the export", async () => {
+    const { dir } = await smallProject();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "dp-outside-"));
+    fs.writeFileSync(path.join(outside, "secret-note.md"), "---\nkind: note\n---\n\n# Outside note\n\n## Summary\nFrom outside the project.\n");
+    fs.symlinkSync(outside, path.join(dir, "architecture", "reference"));
+    const { files, report } = await runExport(dir);
+    expect(answersOf(files).has("/reference")).toBe(false);
+    expect(filesWith(files, "Outside note")).toEqual([]);
+    expect(report.counts.referenceNotes).toBe(0);
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
   it("a git ref exports the reference notes of that commit", async () => {
     const { dir, c } = await smallProject();
     await ok(c.post("/api/reference", { slug: "our-note", title: "Our note", summary: "Committed text" }));

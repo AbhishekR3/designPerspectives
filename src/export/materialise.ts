@@ -61,10 +61,12 @@ interface Copied {
   data: Buffer;
 }
 
-/** The plain files directly in `dir` whose names pass `keep`, sorted; none when it does not exist. Links are left out. */
+/** The plain files directly in `dir` whose names pass `keep`, sorted; none when it does not exist or is itself a link. Links are left out. */
 function plainFiles(dir: string, keep: (name: string) => boolean): { name: string; data: Buffer }[] {
   let names: string[];
   try {
+    // A folder that is a link (a cloned repository can commit one) could point outside the project: copy nothing from it.
+    if (!fs.lstatSync(dir).isDirectory()) return [];
     names = fs.readdirSync(dir);
   } catch {
     return [];
