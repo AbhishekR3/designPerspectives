@@ -25,6 +25,15 @@ const folder = (server: Server) => path.join(server.root, "architecture", "impor
 const choice = (page: Page) => page.evaluate((k) => window.localStorage.getItem(k), CHOICE);
 
 test.describe("the Connect an LLM card", () => {
+  test("the command route on the card links to the BMO settings", async ({ page }) => {
+    await openExplain(page);
+    const link = page.getByTestId("bmo-connect").getByTestId("bmo-command-settings-link");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "#/settings/credentials");
+    await link.click();
+    await expect(page).toHaveURL(/#\/settings\/credentials/);
+  });
+
   test("with no route chosen the card lists the ways; Tab reaches its buttons and Enter uses them", async ({ page }) => {
     await openExplain(page);
     const explainer = page.getByTestId("bmo-explainer");
