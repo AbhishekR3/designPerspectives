@@ -5,7 +5,7 @@
 | **Wave**          | 25, BMO asks for an LLM and reaches one by key, local runtime, your own agent or a command (25a: the Connect card, route status, handoff for every task, masking choices; 25b: the paste box, the command backend) |
 | **Release**       | 0.8.0 (with Waves 1, 30, 2)                                                                                                                                                                      |
 | **Branch**        | 25a: `feat/w25a-bmo-own-subscription`; 25b: `feat/w25b-bmo-own-subscription`                                                                                                                     |
-| **Merge**         | 25a: PR #33, merge commit `4203aa8`, 2026-12-19 (commits `36976d0` to `bd279e1`). 25b: not merged yet                                                                                            |
+| **Merge**         | 25a: PR #33, merge commit `4203aa8`, 2026-12-19 (commits `36976d0` to `bd279e1`). 25b: PR #34, merge commit `1588830`, 2026-12-19 (commits `9898ea8` to the close)                                                                                          |
 | **Size**          | planned M–L; built L (from `8aa1dc8` to the head of 25b: 77 source, test and doc files changed outside the built UI and demo, about 7,750 lines added, about 3,200 of them tests)                  |
 | **Real runs**     | Yes: two blind handoff answers pasted through the paste route, one evaluation case through the handoff, Ollama gemma3:1b direct and as a command (see "How it was checked")                       |
 
