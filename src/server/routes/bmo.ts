@@ -13,6 +13,13 @@
  *   POST /api/bmo/handoff/result {task, ...selectors, reply?}: rebuilds the prompt, checks the folder's manifest was
  *                            written for it, then checks the answer (result.json, or the pasted `reply`) exactly as /run
  *                            checks a direct one: the same BmoRunResult, or 422 with the problems and the paste-back text
+ *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
+ *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
+ *   POST /api/bmo/test       {route?: "direct" | "handoff"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
+ *
+ * Every preview lists the values masked in the prompt (`masked`: file, line, key, kind; never the value), and those let
+ * through (`sentAsIs`, `notMasked`); the selector `sendAsIs` ("all", or masked items) sends some as they are, and the hash
+ * covers it (runTask.ts `planHashOf`).
  *
  * Who may do what, in one place (the route enforces what `decide()` cannot see):
  * - A run needs `bmo.run` in the project, on a read-only server too (auth.ts); without sign-in everyone holds it. Whether
@@ -44,6 +51,7 @@ import {
   handoffBackendAt,
   handoffPrompt,
   openBmoHandoffDir,
+  testHandoffRoute,
   pastedBackendAt,
   readHandoffResultAt,
   readManifestAt,
@@ -54,10 +62,11 @@ import { BMO_HANDOFF_FOLDER } from "../../assistant/prompts.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import {
   BmoInvalid,
-  confirmHashOf,
   destinationOf,
   EFFECT,
+  maskReportOf,
   parseSelectors,
+  planHashOf,
   planTask,
   previewOf,
   runBmo,
@@ -67,10 +76,12 @@ import {
   type Planned,
   type Selectors,
 } from "../../assistant/runTask.js";
+import { testDirectRoute } from "../../assistant/connectionTest.js";
+import { NOT_SECRET_REL, parseNotSecret, readNotSecret, writeNotSecret } from "../../assistant/notSecret.js";
 import { canRun, defaultSettings, LEGACY_KEYS, LLM_OFF, legacyAllowedRoles, parseSettings, publicStatus, readSettings, routeFor, writeSettings, type BmoSettings } from "../../assistant/settings.js";
 import { MAX_ANSWER_BYTES, preview } from "../../assistant/tasks.js";
 import { ModelError } from "../../core/modelEdits.js";
-import type { BmoPreview, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
+import type { BmoNotSecretList, BmoPreview, BmoRouteTest, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { decide, READ_ONLY_SERVER, type Who } from "../auth.js";
@@ -199,6 +210,47 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   app.get("/api/bmo", (c) => c.json(statusOf(c)));
 
+  // ---------------------------------------------------------------- the "not a secret" list (Wave 25a, COD-03)
+
+  // The project's own list (`<project>/.dp/`, in a hub too): key names and paths only, never a value, so anyone who can read
+  // BMO's status may read it. Changing it is the hub permission `bmo.settings` (ROUTE_RULES), never on a read-only server.
+  const notSecretList = (): BmoNotSecretList => {
+    const r = readNotSecret(project.root);
+    return { entries: r.entries, file: NOT_SECRET_REL, problem: r.problem };
+  };
+  app.get("/api/bmo/not-secret", (c) => c.json(notSecretList()));
+  app.put("/api/bmo/not-secret", async (c) => {
+    if (ctx.readOnly) throw new HttpError(403, READ_ONLY_SERVER);
+    const b = await objBody(c);
+    const { entries, errors } = parseNotSecret(b);
+    if (errors.length) return c.json({ detail: `The list is not valid: ${errors.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`, errors }, 422);
+    writeNotSecret(project.root, entries);
+    return c.json(notSecretList());
+  });
+
+  // ---------------------------------------------------------------- Test per route (Wave 25a, design item 5)
+
+  // `bmo.settings` (ROUTE_RULES). Direct: the provider's one free call (the model list; Ollama's tags) to the settings' own
+  // address with the credential a run would use, never recorded and never with the key in the answer. Handoff: BMO's
+  // handoff folder is plain, can be written (a probe file is written and removed), and a result.json there belongs to the
+  // folder's prompt. With "Use an LLM" off nothing is tried.
+  app.post("/api/bmo/test", async (c) => {
+    const b = await objBody(c);
+    for (const k of Object.keys(b)) if (k !== "route") throw new HttpError(422, `Unknown field "${k}"; send only "route" ("direct" or "handoff").`);
+    if (b.route !== undefined && b.route !== "direct" && b.route !== "handoff") throw new HttpError(422, '"route" must be "direct" or "handoff" (or left out: the route the settings give).');
+    const { s, problem } = settings();
+    const route: "direct" | "handoff" = b.route ?? (s.backend === "handoff" ? "handoff" : "direct");
+    const answer = (result: BmoRouteTest["result"], reason: string): Response => c.json({ route, result, reason } satisfies BmoRouteTest);
+    if (problem) return answer("refused", problem);
+    if (!s.enabled) return answer("refused", LLM_OFF);
+    if (route === "handoff") {
+      const r = testHandoffRoute(project.root);
+      return answer(r.result, r.reason);
+    }
+    const r = await testDirectRoute(s, ctx.credentials, { fetch: directFetchOf(ctx.fetch), root });
+    return answer(r.result, r.reason);
+  });
+
   // ROUTE_RULES ("bmo.settings") has refused everyone else before this runs.
   app.put("/api/bmo/settings", async (c) => {
     const b = await objBody(c);
@@ -296,7 +348,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const { s, plan } = prepare(c, b, ["hash"], { write: true });
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
-      if (hash !== confirmHashOf(built.hash, handoffDest(s))) throw new StalePreview();
+      if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
+      maskReportOf(plan, built); // a "send as it is" item that is not masked here is refused (422)
       const max = plan.context.maxInputTokens;
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       if (max !== undefined && built.estTokens > max) {
@@ -340,7 +393,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         { env: env(), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
         plan,
         // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
-        confirmHashOf(built.hash, dest),
+        planHashOf(plan, built.hash, dest),
       );
       return c.json(result satisfies BmoRunResult);
     } catch (e) {

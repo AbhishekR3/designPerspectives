@@ -218,6 +218,9 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/import/levels/:level": "import.final",
   // routes/bmo.ts: the settings are the hub permission `bmo.settings`; a run is `bmo.run` (a task that writes needs its draft right too)
   "PUT /api/bmo/settings": "bmo.settings",
+  // Wave 25a: the project's "not a secret" list and the Test per route are BMO settings too
+  "PUT /api/bmo/not-secret": "bmo.settings",
+  "POST /api/bmo/test": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",
   "POST /api/bmo/run": "bmo.run",
   "POST /api/bmo/handoff": "bmo.run",

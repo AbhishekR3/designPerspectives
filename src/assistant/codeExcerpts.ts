@@ -28,6 +28,8 @@ const posix = path.posix;
 /** One file excerpt included in a prompt: shown to the person before anything is sent. */
 export interface Sent {
   path: string;
+  /** The line of the file the excerpt starts at (a doc section); absent: 1. */
+  first?: number;
   /** Bytes of the excerpt as sent (after redaction and cutting). */
   bytes: number;
   lines: number;

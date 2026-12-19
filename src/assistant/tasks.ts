@@ -31,7 +31,7 @@ import type { Digest, Sent } from "./codeExcerpts.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
 import { CITE_KINDS, CITED_TEXT_SCHEMA, DECISION_FIELDS, DECISION_SCHEMA, intakeText, PROMPT_VERSION, TEMPLATES, templateRef, userText, type Template, type Variant } from "./prompts.js";
-import { redactValue, secretIn } from "./redact.js";
+import { redactValue, secretIn, withRedaction, type RedactionScope } from "./redact.js";
 
 export type { Sent };
 
@@ -48,6 +48,11 @@ export interface TaskContext {
   maxInputTokens?: number;
   /** What the person may not see (Wave 19); empty until then. */
   hidden?: VisibilityRule;
+  /**
+   * The build's redaction (Wave 25a): the "send as it is" choice and the project's "not a secret" list, and what was masked.
+   * Every build of these inputs runs with it (`withRedaction`), so a rebuild sends the same text. Absent: everything is masked.
+   */
+  redaction?: RedactionScope;
 }
 
 export interface BuiltPrompt {
@@ -444,7 +449,7 @@ function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPr
 
 /** The validate of a text task: against the prompt that was sent, or the one these inputs build. */
 function textValidate<I>(task: Task<I>): Task<I>["validate"] {
-  return (raw, ctx, inputs, b) => validateCited(task.id, raw, ctx, b ?? task.build(inputs, ctx));
+  return (raw, ctx, inputs, b) => validateCited(task.id, raw, ctx, b ?? withRedaction(ctx.redaction, () => task.build(inputs, ctx)));
 }
 
 const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
@@ -807,7 +812,7 @@ export function answerSchema(output: TaskOutput): object | undefined {
 
 function buildSafe<I>(task: Task<I>, inputs: I, ctx: TaskContext): BuiltPrompt {
   try {
-    return task.build(inputs, ctx);
+    return withRedaction(ctx.redaction, () => task.build(inputs, ctx));
   } catch (e) {
     if (e instanceof BmoError) throw e;
     throw new BmoError("refused", `The prompt could not be built: ${e instanceof Error ? e.message : String(e)}`);

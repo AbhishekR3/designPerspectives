@@ -1112,6 +1112,16 @@
       "permission": "bmo.run"
     },
     {
+      "method": "GET",
+      "path": "/api/bmo/not-secret",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/bmo/not-secret",
+      "permission": "bmo.settings"
+    },
+    {
       "method": "POST",
       "path": "/api/bmo/preview",
       "permission": "bmo.run"
@@ -1124,6 +1134,11 @@
     {
       "method": "PUT",
       "path": "/api/bmo/settings",
+      "permission": "bmo.settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/test",
       "permission": "bmo.settings"
     },
     {

@@ -29,6 +29,7 @@ import path from "node:path";
 import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
 import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, type BmoSettings, type Credentials, type Provider } from "./settings.js";
+import type { BmoMaskedItem, BmoNotMaskedItem } from "../shared/types.js";
 
 /** The `fetch` the direct backend uses (the global `fetch` fits; tests inject a stub). */
 export type DirectFetch = (
@@ -736,7 +737,12 @@ export interface RunLogEntry {
   pack?: { hash: string; blocks: { name: string; items: number; tokens: number; budget: number | null }[]; leftOut: { what: string; reason: string }[] };
   /** The citation counts of a text answer (verifyAnswer). */
   citations?: { total: number; cited: number; partly: number; general: number; heldBack: number };
-  /** The prompt itself; written only when `keepPrompts` is set. */
+  /**
+   * Wave 25a: the values this prompt sent unmasked, by place only (file, line, key name, kind; never a value): by the
+   * person's "send as it is" choice, and by the project's "not a secret" list (with the entry).
+   */
+  unmasked?: { sentAsIs: BmoMaskedItem[]; notMasked: BmoNotMaskedItem[] };
+  /** The prompt itself; written only when `keepPrompts` is set (then it holds any value sent unmasked, as it was sent). */
   prompt?: { system: string; user: string };
 }
 
@@ -780,6 +786,13 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
   if (entry.citations) {
     const c = entry.citations;
     record.citations = { total: c.total, cited: c.cited, partly: c.partly, general: c.general, heldBack: c.heldBack };
+  }
+  if (entry.unmasked) {
+    const place = (m: BmoMaskedItem) => ({ file: m.file, line: m.line, ...(m.key !== undefined ? { key: m.key } : {}), kind: m.kind });
+    record.unmasked = {
+      sentAsIs: entry.unmasked.sentAsIs.map(place),
+      notMasked: entry.unmasked.notMasked.map((m) => ({ ...place(m), entry: "pattern" in m.entry ? { pattern: m.entry.pattern } : { path: m.entry.path, key: m.entry.key } })),
+    };
   }
   if (keepPrompts && entry.prompt) record.prompt = { system: entry.prompt.system, user: entry.prompt.user };
   const file = path.join(dir, `${n}.json`);

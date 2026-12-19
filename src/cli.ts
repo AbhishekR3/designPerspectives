@@ -64,7 +64,7 @@ import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./ass
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
-import { BmoInvalid, confirmHashOf, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
@@ -1087,6 +1087,8 @@ function bmoCommands(p: Command): void {
             `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
           );
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
+          for (const m of pv.notMasked) err(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`);
+          if (pv.notSecretProblem) err(pv.notSecretProblem);
           if (o.showPrompt) err(`\n--- system ---\n${pv.system}\n--- user ---\n${pv.user}\n--- end ---`);
           err(`Preview hash: ${pv.hash}`);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
@@ -1100,7 +1102,7 @@ function bmoCommands(p: Command): void {
             if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
             if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
             const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
-            result = await runBmo({ ...runDeps, backend, dest }, plan, confirmHashOf(built.hash, dest));
+            result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
           } else if (handoff) {
             if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
