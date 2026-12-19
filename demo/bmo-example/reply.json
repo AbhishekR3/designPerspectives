@@ -1,0 +1,92 @@
+{
+  "statements": [
+    {
+      "text": "The Session Cache is a container of the Internet Banking System. It holds active sessions and one-time passcodes with a short time-to-live.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Holds active sessions and one-time passcodes with a short time-to-live."
+        }
+      ]
+    },
+    {
+      "text": "It runs on Redis, as a managed cache of 3 shards, owned by the Platform team.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Managed Redis, 3 shards"
+        }
+      ]
+    },
+    {
+      "text": "The Security Component stores sessions and one-time passcodes in it.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "security-component--session-cache",
+          "quote": "Stores sessions and one-time passcodes in"
+        }
+      ]
+    },
+    {
+      "text": "The Payments Controller looks up session tokens in it.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-controller--session-cache",
+          "quote": "Looks up session tokens in"
+        }
+      ]
+    },
+    {
+      "text": "Performance is its top quality (rated 5, driving): reads are sub-millisecond. Availability is rated 4 and also drives the design.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Sub-millisecond reads"
+        }
+      ]
+    },
+    {
+      "text": "Decision 0007 keeps sessions in this cache so that any web server can serve any customer; the six web servers restart on every deploy and used to sign customers out.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "Any server can serve any customer."
+        }
+      ]
+    },
+    {
+      "text": "The cache is now needed for sign-in, and it runs with a replica. Its failover still signs customers out (fault tolerance is rated 3).",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "The Session Cache is now needed for sign-in; it runs with a replica."
+        },
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Failover signs customers out"
+        }
+      ]
+    },
+    {
+      "text": "A note on it says that losing the cache signs every customer out, but loses no data.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "session-cache",
+          "quote": "Losing the cache signs every customer out; it does not lose data."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The material does not say how long a session lives. What is the time-to-live?"
+  ]
+}
