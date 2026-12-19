@@ -1,14 +1,43 @@
 /** Comment routes: comments, ideas and questions on elements, relationships and diagrams (REC-01). */
 
 import type { Context, Hono } from "hono";
-import { cleanAuthor } from "../../core/comments.js";
-import * as diagrams from "../../core/diagrams.js";
+import { cleanAuthor, targetsIn } from "../../core/comments.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { gitUserName } from "../../core/git.js";
-import type { CommentList, CommentThread } from "../../shared/types.js";
-import { buildIndex } from "../../core/modelEdits.js";
-import { decide } from "../auth.js";
+import type { CommentList, CommentTarget, CommentThread } from "../../shared/types.js";
+import { decide, type Who } from "../auth.js";
 import { HttpError, objBody, optStr, type Ctx } from "../routeContext.js";
+
+/** May this person change or delete what `author` wrote? Their own, or anyone's with `comment.moderate` (sign-in off:
+ *  everyone holds it). The caller checks `comment` itself (the route rule, or `decide` in the apply route). */
+export function mayChangeComment(w: Who, author: string): boolean {
+  return (!!w.user && w.user.name.toLowerCase() === author.toLowerCase()) || decide("comment.moderate", w, "main") === null;
+}
+
+/** Refuse (403) unless `mayChangeComment`; `what` words the refusal ("delete this comment"). */
+export function needCommentOwner(w: Who, author: string, what: string): void {
+  if (!mayChangeComment(w, author)) throw new HttpError(403, `Only ${author}, or someone who holds \`comment.moderate\`, can ${what}.`);
+}
+
+/** Whether a target is in the main model or any open draft: one check per version, built on first use and kept for the request. */
+export function inAnyVersion(ctx: Ctx): (t: CommentTarget) => boolean {
+  let checks: ((t: CommentTarget) => boolean)[] | null = null;
+  const versions = () => {
+    ctx.project.reloadIfChanged();
+    const out = [targetsIn(ctx.project.workspace)];
+    for (const id of ctx.drafts.ids()) {
+      try {
+        const d = ctx.drafts.get(id);
+        d.reloadIfChanged();
+        out.push(targetsIn(d.workspace));
+      } catch {
+        /* a draft that cannot be read counts as not having it */
+      }
+    }
+    return out;
+  };
+  return (t) => (checks ??= versions()).some((has) => has(t));
+}
 
 export function registerComments(app: Hono, ctx: Ctx): void {
   const { comments, ok, sel, who } = ctx;
@@ -20,25 +49,16 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     return user ? user.name : cleanAuthor(sent ?? gitName);
   };
 
-  /** May this person change or delete what `author` wrote? Their own (the route rule has checked `comment`), or anyone's
-   *  with `comment.moderate` (sign-in off: everyone holds it). */
-  const mayChange = (c: Context, author: string): boolean => {
-    const w = who(c);
-    return (!!w.user && w.user.name.toLowerCase() === author.toLowerCase()) || decide("comment.moderate", w, "main") === null;
-  };
-  const needOwner = (c: Context, author: string, what: string) => {
-    if (!mayChange(c, author)) throw new HttpError(403, `Only ${author}, or someone who holds \`comment.moderate\`, can ${what}.`);
-  };
+  /** The route rule has checked `comment`; this checks authorship or `comment.moderate`. */
+  const needOwner = (c: Context, author: string, what: string) => needCommentOwner(who(c), author, what);
 
-  /** The threads with `missing` set for the version shown: is what each one is about in it? */
+  /** The threads with `missing` set for the version shown (is what each one is about in it?), and with it `missingIn`:
+   *  "draft" when the main model or an open draft has it, "deleted" when none does. The other versions are read only
+   *  when some thread is missing. */
   const annotate = (threads: CommentThread[]): CommentThread[] => {
-    const ws = sel().src.workspace;
-    const idx = buildIndex(ws);
-    const keys = new Set(diagrams.diagramList(ws).map((d) => d.key));
-    return threads.map((t) => {
-      const here = t.target.type === "element" ? idx.elements.has(t.target.id) : t.target.type === "relationship" ? idx.relationships.has(t.target.id) : keys.has(t.target.id);
-      return here ? t : { ...t, missing: true };
-    });
+    const here = targetsIn(sel().src.workspace);
+    const elsewhere = inAnyVersion(ctx);
+    return threads.map((t) => (here(t.target) ? t : { ...t, missing: true, missingIn: elsewhere(t.target) ? "draft" : "deleted" }));
   };
   const one = (t: CommentThread) => annotate([t])[0]!;
 
@@ -52,7 +72,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
 
   app.post("/api/comments", async (c) => {
     const b = await objBody(c);
-    const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, text: b.text, author: authorOf(c, optStr(b, "author")) });
+    const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, anchor: b.anchor, text: b.text, author: authorOf(c, optStr(b, "author")) });
     return c.json(one(thread));
   });
 
@@ -61,15 +81,15 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     return c.json(one(comments.reply(c.req.param("id"), { text: b.text, author: authorOf(c, optStr(b, "author")) })));
   });
 
-  /** Resolve or reopen, or place a diagram note (anyone who can comment), or change the wording or kind (its author, or a holder of `comment.moderate`). */
+  /** Resolve or reopen, or place or anchor a diagram note (anyone who can comment), or change the wording or kind (its author, or a holder of `comment.moderate`). */
   app.patch("/api/comments/:id", async (c) => {
     const b = await objBody(c);
     const wording = b.text !== undefined || b.kind !== undefined;
-    if (b.status === undefined && !wording && b.position === undefined) throw new ModelError("Nothing to change: send status, text, kind or position.");
+    if (b.status === undefined && !wording && b.position === undefined && b.anchor === undefined) throw new ModelError("Nothing to change: send status, text, kind, position or anchor.");
     if (b.status !== undefined && b.status !== "open" && b.status !== "resolved") throw new ModelError('The status must be "open" or "resolved".');
     const by = b.status !== undefined ? authorOf(c, optStr(b, "author")) : undefined;
-    // Moving a note is not an edit of its wording: anyone who may comment may place it.
-    const t = comments.update(c.req.param("id"), { text: b.text, kind: b.kind, position: b.position, status: b.status, by }, (t) => {
+    // Moving or anchoring a note is not an edit of its wording: anyone who may comment may place it.
+    const t = comments.update(c.req.param("id"), { text: b.text, kind: b.kind, position: b.position, anchor: b.anchor, status: b.status, by }, (t) => {
       if (wording) needOwner(c, t.author, "change this comment");
     });
     return c.json(one(t));

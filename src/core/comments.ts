@@ -14,16 +14,32 @@
  * A thread about a diagram may also carry `position: {x, y}`: where its note sits on that diagram. These are
  * canvas units (the flow coordinates the UI draws in, the same as `x`/`y` of a box on screen), not Structurizr
  * units (which are twice as large). A position is a place to show the note, nothing more: moving it is not an
- * edit of the comment, so it keeps its author and time, and anyone who may comment may move a note.
+ * edit of the comment, so it keeps its author and time, and anyone who may comment may move a note. A placed
+ * note may also carry `anchor: {id, dx, dy}` (REC-02): the box or line it follows and its offset from it, in the
+ * same canvas units. `position` stays the last point the note was placed or moved to, the place to show it when
+ * that object is not on the diagram shown; an anchor without a position is never kept.
  *
  * Files changed on disk (by `git checkout`, a merge, another process) are picked up on the next read.
  */
 
 import crypto from "node:crypto";
 import path from "node:path";
-import { AUTHOR_MAX, COMMENT_KINDS, COMMENT_MAX, type CommentKind, type CommentReply, type CommentTarget, type CommentThread, type Pt, type UnreadableFile } from "../shared/types.js";
+import {
+  AUTHOR_MAX,
+  COMMENT_KINDS,
+  COMMENT_MAX,
+  type CommentAnchor,
+  type CommentKind,
+  type CommentReply,
+  type CommentTarget,
+  type CommentThread,
+  type Pt,
+  type UnreadableFile,
+} from "../shared/types.js";
 import { isObj, type Obj } from "./util.js";
-import { ModelError } from "./modelEdits.js";
+import { buildIndex, ModelError } from "./modelEdits.js";
+import { keyIsValid, parseKey, relLabel, titleOf, validRef } from "./diagrams.js";
+import type { Workspace } from "./workspace.js";
 import { NotFound } from "./project.js";
 import { RecordFiles } from "./recordFiles.js";
 
@@ -82,6 +98,29 @@ function parsePosition(v: unknown): Pt | null {
   }
 }
 
+/** A note's anchor from a request: `{id, dx, dy}`, the ID of a box or line (any text up to 300 characters) and an
+ *  offset of finite numbers within ±POSITION_MAX (rounded to 0.01), or null for "not anchored". */
+export function cleanAnchor(v: unknown): CommentAnchor | null {
+  if (v === null) return null;
+  if (!isObj(v) || typeof v.id !== "string" || !v.id.trim() || v.id.length > 300) throw new ModelError('An anchor needs the ID of a box or line: {"id": ..., "dx": ..., "dy": ...}.');
+  const { dx, dy } = v;
+  if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) > POSITION_MAX || Math.abs(dy) > POSITION_MAX) {
+    throw new ModelError(`An anchor needs numbers dx and dy, each within ±${POSITION_MAX}.`);
+  }
+  return { id: v.id, dx: Math.round(dx * 100) / 100 + 0, dy: Math.round(dy * 100) / 100 + 0 };
+}
+
+/** The same, read from a file: a bad one is dropped instead of refused. */
+function parseAnchor(v: unknown): CommentAnchor | null {
+  try {
+    return v === undefined ? null : cleanAnchor(v);
+  } catch {
+    return null;
+  }
+}
+
+const UNPLACED_ANCHOR = "Only a note placed on its diagram can be anchored to a box: place it first.";
+
 export function cleanAuthor(v: unknown): string {
   const a = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
   if (a.length > AUTHOR_MAX) throw new ModelError(`The author name can be at most ${AUTHOR_MAX} characters.`);
@@ -110,7 +149,11 @@ export function parseThread(v: unknown): CommentThread | null {
   };
   if (t.target.type === "diagram") {
     const position = parsePosition(v.position);
-    if (position) t.position = position;
+    if (position) {
+      t.position = position;
+      const anchor = parseAnchor(v.anchor);
+      if (anchor) t.anchor = anchor;
+    }
   }
   if (t.status === "resolved") {
     if (typeof v.resolvedBy === "string") t.resolvedBy = v.resolvedBy.slice(0, AUTHOR_MAX);
@@ -123,6 +166,7 @@ export function parseThread(v: unknown): CommentThread | null {
 function threadData(t: CommentThread): Obj {
   const o: Obj = { id: t.id, kind: t.kind, target: { type: t.target.type, id: t.target.id } };
   if (t.position) o.position = { x: t.position.x, y: t.position.y };
+  if (t.position && t.anchor) o.anchor = { id: t.anchor.id, dx: t.anchor.dx, dy: t.anchor.dy };
   if (t.diagram) o.diagram = t.diagram;
   Object.assign(o, { author: t.author, at: t.at, text: t.text, status: t.status });
   if (t.status === "resolved") {
@@ -206,7 +250,7 @@ export class CommentStore {
     return structuredClone(t);
   }
 
-  add(p: { kind: unknown; target: unknown; diagram?: unknown; position?: unknown; text: unknown; author: string }): CommentThread {
+  add(p: { kind: unknown; target: unknown; diagram?: unknown; position?: unknown; anchor?: unknown; text: unknown; author: string }): CommentThread {
     this.files.load();
     this.files.refuse();
     if (this.files.count() >= MAX_THREADS) throw new ModelError(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
@@ -227,6 +271,11 @@ export class CommentStore {
       if (t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
       t.position = position;
     }
+    const anchor = p.anchor === undefined ? null : cleanAnchor(p.anchor);
+    if (anchor) {
+      if (!t.position) throw new ModelError(UNPLACED_ANCHOR);
+      t.anchor = anchor;
+    }
     t.id = this.files.freshIds(1, at)[0]!;
     this.save(t);
     return structuredClone(t);
@@ -242,10 +291,11 @@ export class CommentStore {
 
   /**
    * Change a thread in one step: the wording or kind (`text`, `kind`), where its note sits (`position`, null takes
-   * it off the diagram; author and time stay), and resolve or reopen it (`status`, `by` is the person doing it).
+   * it off the diagram and drops its anchor; author and time stay), the box or line it follows (`anchor`, null:
+   * none; needs a position), and resolve or reopen it (`status`, `by` is the person doing it).
    * `allow` sees the thread before anything changes and throws to refuse (callers check who may change what).
    */
-  update(id: string, p: { text?: unknown; kind?: unknown; position?: unknown; status?: "open" | "resolved"; by?: string }, allow?: (t: CommentThread) => void): CommentThread {
+  update(id: string, p: { text?: unknown; kind?: unknown; position?: unknown; anchor?: unknown; status?: "open" | "resolved"; by?: string }, allow?: (t: CommentThread) => void): CommentThread {
     const t = this.need(id);
     allow?.(t);
     if (p.text !== undefined) t.text = cleanText(p.text);
@@ -254,7 +304,16 @@ export class CommentStore {
       const pos = cleanPosition(p.position);
       if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");
       if (pos) t.position = pos;
-      else delete t.position;
+      else {
+        delete t.position;
+        delete t.anchor;
+      }
+    }
+    if (p.anchor !== undefined) {
+      const anchor = cleanAnchor(p.anchor);
+      if (anchor && !t.position) throw new ModelError(UNPLACED_ANCHOR);
+      if (anchor) t.anchor = anchor;
+      else delete t.anchor;
     }
     if (p.status !== undefined) {
       t.status = p.status;
@@ -301,6 +360,37 @@ export class CommentStore {
     this.save(t, true);
     return structuredClone(t);
   }
+}
+
+/** Whether a model has what a thread is about: an element or relationship by ID, or a diagram whose key resolves
+ *  (`keyIsValid`: a diagram of an element or relationship the model has, the landscape, or a flow). One index per call. */
+export function targetsIn(ws: Workspace): (t: CommentTarget) => boolean {
+  const idx = buildIndex(ws);
+  return (t) => (t.type === "element" ? idx.elements.has(t.id) : t.type === "relationship" ? idx.relationships.has(t.id) : keyIsValid(ws, idx, t.id));
+}
+
+/** The name of what a thread is about, in `ws` (an element's name, "A → B: description", a diagram's title); the ID when `ws` does not have it. */
+export function targetNamesIn(ws: Workspace): (t: CommentTarget) => string {
+  const idx = buildIndex(ws);
+  return (t) => {
+    if (t.type === "element") return idx.elements.get(t.id)?.name ?? t.id;
+    if (t.type === "relationship") {
+      const rel = idx.relationships.get(t.id);
+      if (!rel || !idx.elements.has(rel.sourceId) || !idx.elements.has(rel.destinationId)) return t.id;
+      return rel.description ? `${relLabel(idx, t.id)}: ${rel.description}` : relLabel(idx, t.id);
+    }
+    const r = parseKey(t.id);
+    if (r && validRef(idx, r)) return titleOf(idx, r);
+    const flow = ws.views.dynamicViews.find((v) => v.key === t.id);
+    return flow ? flow.title || flow.description || flow.key : t.id;
+  };
+}
+
+/** The threads about something `before` has and `after` does not: what removing those objects leaves behind (REC-01). */
+export function threadsAboutRemoved(threads: CommentThread[], before: Workspace, after: Workspace): CommentThread[] {
+  const was = targetsIn(before);
+  const is = targetsIn(after);
+  return threads.filter((t) => was(t.target) && !is(t.target));
 }
 
 /** Where a project keeps its comment threads (a folder, one file per thread). */

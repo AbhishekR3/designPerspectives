@@ -323,7 +323,7 @@ describe("review", () => {
     const preview = await ok(c.get(`/api/drafts/${id}/apply-preview`));
     expect(preview.held.items).toBe(2);
     const applied = await ok(c.post(`/api/drafts/${id}/apply`));
-    expect(applied).toEqual({ ok: true, kept: true, held: 2 });
+    expect(applied).toEqual({ ok: true, kept: true, held: 2, threadsDeleted: [], threadsKept: [] });
 
     const main = new Project(dir);
     const idx = buildIndex(main.workspace);
@@ -336,7 +336,7 @@ describe("review", () => {
 
     // An ordinary draft is applied whole, as before.
     const plain = (await ok(c.post("/api/drafts", { title: "Plain" }))).id;
-    expect(await ok(c.post(`/api/drafts/${plain}/apply`))).toEqual({ ok: true, kept: false, held: 0 });
+    expect(await ok(c.post(`/api/drafts/${plain}/apply`))).toEqual({ ok: true, kept: false, held: 0, threadsDeleted: [], threadsKept: [] });
   });
 });
 
