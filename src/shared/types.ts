@@ -1810,7 +1810,7 @@ export interface HandoffManifest {
   files: string[];
 }
 
-/** The import handoff just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
+/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
 export interface HandoffOffer extends HandoffManifest {
   prompt: string;
   /** The folder, relative to the project folder. */
@@ -1952,8 +1952,15 @@ export interface BmoStatus {
   maxOutputTokens: number | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
-  /** May the caller run BMO now (the settings, and `bmo.run` in a project), and if not, why. */
+  /** May the caller run BMO directly now (the settings, and `bmo.run` in a project), and if not, why. The direct route
+   *  only: with the backend "handoff" it says no, and `route` says how BMO is reached instead. */
   canRun: { ok: boolean; reason?: string };
+  /** How BMO reaches an LLM with these settings (Wave 25a): "direct" (dp calls the provider), "handoff" (dp writes the
+   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (not built yet) or
+   *  "none" (LLM use off, or the direct route is not ready). */
+  route: "direct" | "handoff" | "command" | "none";
+  /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
+  routeReady: { ok: boolean; reason?: string };
   /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
   tasks: BmoTaskInfo[];

@@ -20,8 +20,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { BmoError } from "../src/assistant/backend.js";
 import { citeMark, citedCountText } from "../src/assistant/citations.js";
-import { HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
-import { handoffBackend, handoffDir, writeHandoff } from "../src/assistant/handoffBackend.js";
+import { BMO_HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
+import { bmoHandoffDir, handoffBackendAt, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
 import { readSettings } from "../src/assistant/settings.js";
 import { preview } from "../src/assistant/tasks.js";
@@ -79,13 +79,13 @@ async function main(): Promise<void> {
 
   if (mode === "write") {
     const built = preview(plan.task, plan.inputs, plan.context);
-    writeHandoff(project.root, plan.task, built, { template });
-    console.log(`Wrote ${handoffDir(project.root)} (${HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
-    console.log(`Give ${HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);
+    writeBmoHandoff(project.root, plan.task, built, { template });
+    console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
+    console.log(`Give ${BMO_HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);
     return;
   }
 
-  const backend = handoffBackend(project.root);
+  const backend = handoffBackendAt(bmoHandoffDir(project.root), BMO_HANDOFF_FOLDER);
   const dest = destinationOf(settings, backend);
   const pv = previewOf(plan, settings, dest);
   const result = await runBmo({ env, settings, backend, dest, dpDir: path.join(project.root, ".dp"), who: null }, plan, pv.hash);

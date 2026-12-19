@@ -220,6 +220,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PUT /api/bmo/settings": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",
   "POST /api/bmo/run": "bmo.run",
+  "POST /api/bmo/handoff": "bmo.run",
+  "POST /api/bmo/handoff/result": "bmo.run",
   // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
   // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub
   // or the hub permissions); the role definitions of this project are `people.manage`

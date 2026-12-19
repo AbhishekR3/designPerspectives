@@ -118,6 +118,14 @@
           "value": "required"
         },
         {
+          "flags": "--question <text>",
+          "value": "required"
+        },
+        {
+          "flags": "--read-result",
+          "value": "none"
+        },
+        {
           "flags": "--relationship <id>",
           "value": "required"
         },
@@ -1092,6 +1100,16 @@
       "method": "GET",
       "path": "/api/bmo/command",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/handoff",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/handoff/result",
+      "permission": "bmo.run"
     },
     {
       "method": "POST",

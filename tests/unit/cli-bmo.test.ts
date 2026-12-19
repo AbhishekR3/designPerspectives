@@ -81,15 +81,16 @@ async function ollama(answer: () => string, status?: number): Promise<{ endpoint
 }
 
 describe("dp bmo status and set", () => {
-  it("is on by default and says why a run is not possible", async () => {
+  it("is on by default and ready through the person's own agent (the handoff route)", async () => {
     const dir = demoDir();
     const r = await dp("bmo", "status", dir);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("LLM use: on.");
+    expect(r.stdout).toContain("route: handoff");
     expect(r.stdout).toContain("backend:     handoff");
-    expect(r.stdout).toContain("A run is not possible: This needs an LLM: connect one.");
+    expect(r.stdout).toContain("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
     const j = JSON.parse((await dp("bmo", "status", dir, "--json")).stdout);
-    expect(j).toMatchObject({ enabled: true, backend: "handoff", provider: null, canRun: { ok: false } });
+    expect(j).toMatchObject({ enabled: true, backend: "handoff", provider: null, canRun: { ok: false }, route: "handoff", routeReady: { ok: true } });
     expect(fs.existsSync(settingsFile(dir))).toBe(false);
   });
 
@@ -154,11 +155,12 @@ describe("dp bmo run", () => {
     expect(r.status, r.stderr).toBe(0);
   }
 
-  it("refuses with 'This needs an LLM' by default and sends nothing", async () => {
+  it("by default sends nothing: --yes-send writes BMO's handoff for the person's own agent instead", async () => {
     const dir = demoDir();
     const r = await dp("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("BMO cannot run: This needs an LLM: connect one.");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe("Read architecture/import/handoff/bmo/prompt.md and follow it; write your answer to architecture/import/handoff/bmo/result.json.");
+    expect(fs.existsSync(path.join(dir, "architecture", "import", "handoff", "bmo", "prompt.md"))).toBe(true);
     expect(runFiles(dir)).toEqual([]);
   });
 

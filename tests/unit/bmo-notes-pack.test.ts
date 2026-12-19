@@ -65,7 +65,7 @@ const blockOf = (pack: ContextPack, name: string): string => {
   return b ? b.text.split("\n").slice(1, -1).join("\n") : "";
 };
 const OBJ: Selectors = { task: "explain", element: "api-application", lens: "architect" };
-const OPTS = { template: "explain-object@3" };
+const OPTS = { template: "explain-object@4" };
 
 describe("notes in the pack (REC-03)", () => {
   it("an object's note goes in whole, line breaks kept and not cut at 2,000 characters, whatever the lens; it is cited as note:<id>", () => {

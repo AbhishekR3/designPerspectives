@@ -31,11 +31,11 @@ const plan = (text: string, variant: "direct" | "handoff" = "direct") => planTas
 const names = (user: string) => [...user.matchAll(/<<<DATA name="([^"]+)"/g)].map((m) => m[1]);
 
 describe("the help prompt", () => {
-  it("holds the best sections, one data block each, then the question, under help@1", () => {
+  it("holds the best sections, one data block each, then the question, under help@2", () => {
     const p = plan("How do I apply a draft?");
     const pv = preview(p.task, p.inputs, p.context);
     expect(pv.template).toBe(templateRef(TEMPLATES.help));
-    expect(pv.template).toBe("help@1");
+    expect(pv.template).toBe("help@2");
     const inputs = p.inputs as HelpInput;
     expect(inputs.sections.length).toBeGreaterThan(0);
     expect(inputs.sections.length).toBeLessThanOrEqual(6);
@@ -102,7 +102,7 @@ describe("the help route", () => {
     const c = client(dir, { bmoBackend: backend });
     const body = { task: "help", text: "How do I install dp?" };
     const pv = await ok(c.post("/api/bmo/preview", body));
-    expect(pv.template).toBe("help@1");
+    expect(pv.template).toBe("help@2");
     expect(pv.task).toBe("help");
     const status = await ok(c.get("/api/bmo"));
     expect(status.tasks.map((t: { id: string }) => t.id)).toContain("help");

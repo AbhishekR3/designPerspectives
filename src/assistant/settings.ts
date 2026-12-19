@@ -442,6 +442,22 @@ export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok:
   return { ok: true };
 }
 
+/** How BMO reaches an LLM now (Wave 25a): `direct` (dp calls the provider), `handoff` (dp writes the prompt to a file for the
+ *  person's own agent or chat app and reads the answer back), `command` (25b, not built yet) or `none`. */
+export type BmoRoute = "direct" | "handoff" | "command" | "none";
+
+/**
+ * The route the settings give, and whether it is ready (settings only: who may run BMO is `bmo.run`, checked by the route).
+ * LLM use off: `none` with LLM_OFF. Backend direct: `direct` when `canRun` passes, else `none` with its reason. Backend
+ * handoff: `handoff`, always ready (dp calls nothing; the answer comes back by file or paste).
+ */
+export function routeFor(s: BmoSettings, creds: Credentials): { route: BmoRoute; ready: { ok: true } | { ok: false; reason: string } } {
+  if (!s.enabled) return { route: "none", ready: { ok: false, reason: LLM_OFF } };
+  if (s.backend === "handoff") return { route: "handoff", ready: { ok: true } };
+  const r = canRun(s, creds);
+  return r.ok ? { route: "direct", ready: r } : { route: "none", ready: r };
+}
+
 /**
  * The guard of every path that writes a prompt for the person's own agent (the Import page's handoff, `dp scan --prompt`):
  * the settings under `root` (the hub's in a hub), refused with `LLM_OFF` when "Use an LLM" is off. Call it before anything
