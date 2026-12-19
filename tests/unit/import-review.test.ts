@@ -428,7 +428,7 @@ describe("partial apply of an import draft", () => {
     expect(preview.changes.elements.map((e) => e.id)).toEqual(["ledger-events"]);
     expect(preview.changes.relationships.map((r) => r.id)).toEqual(["ledger-events--database"]);
 
-    expect(s.drafts.apply(id)).toEqual({ kept: true, held: 5 });
+    expect(s.drafts.apply(id)).toEqual({ kept: true, held: 5, renumbered: [] });
     // Main: the accepted items only, and valid.
     expect(has(s, "ledger-events")).toBe(true);
     expect(has(s, "ledger-events--database")).toBe(true);
@@ -461,7 +461,7 @@ describe("partial apply of an import draft", () => {
     // Second apply after accepting the rest: the draft is applied whole and removed.
     accept(s, id, Object.keys(r.items));
     expect(s.drafts.preview(id).held).toBeUndefined();
-    expect(s.drafts.apply(id)).toEqual({ kept: false, held: 0 });
+    expect(s.drafts.apply(id)).toEqual({ kept: false, held: 0, renumbered: [] });
     expect(s.drafts.list()).toEqual([]);
     expect(fs.existsSync(reviewPath(s.main.dir, id))).toBe(false);
     expect(fs.existsSync(pendingPath(s.main.dir, id))).toBe(false);
@@ -472,7 +472,7 @@ describe("partial apply of an import draft", () => {
     const one = setup();
     const oid = run(one, sampleImport());
     accept(one, oid, ALL_KEYS);
-    expect(one.drafts.apply(oid)).toEqual({ kept: false, held: 0 });
+    expect(one.drafts.apply(oid)).toEqual({ kept: false, held: 0, renumbered: [] });
     expect(mainFiles(s)).toEqual(mainFiles(one));
     expect(fs.readFileSync(ledgerPath(s.main.dir), "utf-8")).toBe(fs.readFileSync(ledgerPath(one.main.dir), "utf-8"));
   });
@@ -617,7 +617,7 @@ describe("partial apply of an import draft", () => {
       expect(filesOf(path.join(s.main.dir, "import")), where).toEqual(importBefore);
       vi.restoreAllMocks();
       // And it applies afterwards.
-      expect(s.drafts.apply(id)).toEqual({ kept: true, held: 5 });
+      expect(s.drafts.apply(id)).toEqual({ kept: true, held: 5, renumbered: [] });
       expect(has(s, "ledger-events")).toBe(true);
     }
   });
@@ -642,7 +642,7 @@ describe("partial apply of an import draft", () => {
         fs.writeFileSync(path.join(s.main.dir, "import", k), v);
       }
       const fresh = new Drafts(new Project(s.dir));
-      expect(fresh.apply(id), crash).toEqual({ kept: true, held: 5 });
+      expect(fresh.apply(id), crash).toEqual({ kept: true, held: 5, renumbered: [] });
       expect(fs.readFileSync(fresh.main.wsPath, "utf-8"), crash).toBe(mainAfter["workspace.json"]);
       const changes = diffModels(fresh.base(id), fresh.get(id), "base");
       expect(
@@ -663,7 +663,7 @@ describe("partial apply of an import draft", () => {
       decs.push({ ...structuredClone(s.drafts.get(id).decisions.find((d) => d.title === "Keep a separate ledger service")!), title: "Another", file: "0008-another.md" });
     });
     accept(s, id, Object.keys(readReview(s.main.dir, id)!.items));
-    expect(s.drafts.apply(id)).toEqual({ kept: false, held: 0 });
+    expect(s.drafts.apply(id)).toEqual({ kept: false, held: 0, renumbered: [{ from: "0008", to: "0009", title: "Keep a separate ledger service" }] });
     expect(s.main.decisions.map((d) => d.file).slice(-2)).toEqual(["0008-another.md", "0009-keep-a-separate-ledger-service.md"]);
     expect(addedErrors([], errors(s.main.workspace, s.main.sidecar, s.main.decisions))).toEqual([]);
   });

@@ -318,7 +318,7 @@ describe("drafts", () => {
     expect(fs.existsSync(importFilePath(main.dir, id))).toBe(false);
     drafts.get(id).edit((ws, sc) => updateElement(ws, sc, "atm", { name: "Cash Machine" }));
     expect(drafts.preview(id).held).toBeUndefined();
-    expect(drafts.apply(id)).toEqual({ kept: false, held: 0 });
+    expect(drafts.apply(id)).toEqual({ kept: false, held: 0, renumbered: [] });
     expect(buildIndex(main.workspace).el("atm").name).toBe("Cash Machine");
   });
 

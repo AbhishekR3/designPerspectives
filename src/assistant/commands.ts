@@ -209,7 +209,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
   }
   for (const d of c.decisions) {
     if (d.error || d.affects.some((a) => hidden.ids.has(a))) continue;
-    const fields = [d.context, d.decision, d.consequences, d.tags.join(" "), d.id];
+    const fields = [d.context, d.decision, d.consequences, d.compliance ?? "", ...(d.links ?? []).map((l) => `${l.title} ${l.note}`), d.tags.join(" "), d.id];
     add("decision", d.id, `Decision ${d.id}: ${d.title}`, [{ name: "text", text: fields.join("\n") }], { target: { to: "decision", id: d.id, title: d.title } });
     body("decision", d.id, [d.decision, d.context, d.consequences]);
   }

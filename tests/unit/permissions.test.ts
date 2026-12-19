@@ -28,7 +28,7 @@ describe("preset roles", () => {
   const byId = (id: string) => PRESETS.find((r) => r.id === id)!;
   it("Architect holds every project permission and starts in the architect lens", () => {
     expect(byId("architect").permissions).toEqual([...PROJECT_PERMISSIONS]);
-    expect(PROJECT_PERMISSIONS).toHaveLength(17);
+    expect(PROJECT_PERMISSIONS).toHaveLength(18);
     expect(byId("architect").defaultLens).toBe("architect");
   });
   it("Engineer is today's engineer, in the engineer lens", () => {
@@ -43,7 +43,7 @@ describe("preset roles", () => {
     expect(PRESETS.map((r) => r.id)).toEqual(["architect", "engineer", "viewer"]);
   });
   it("reserved permissions are in no preset, are not project permissions, and a roles file naming one is refused", () => {
-    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["attach", "commit", "decision.propose", "push", "reference"]);
+    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["attach", "commit", "decision.propose", "push"]);
     for (const r of RESERVED_PERMISSIONS) {
       for (const preset of PRESETS) expect((preset.permissions as readonly string[]).includes(r)).toBe(false);
       expect((PROJECT_PERMISSIONS as readonly string[]).includes(r)).toBe(false);
@@ -302,7 +302,7 @@ describe("fixed rules", () => {
   it("sign-in off: every permission", async () => {
     const st = await ok(client(demoDir()).get("/api/state"));
     expect(st.permissions).toEqual(PERMISSION_INFO.map((i) => i.name));
-    expect(st.permissions).toHaveLength(20);
+    expect(st.permissions).toHaveLength(21);
     expect(st.loginRequired).toBe(false);
     expect(st.readOnlyServer).toBe(false);
   });

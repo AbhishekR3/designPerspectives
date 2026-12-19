@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import type { CodeSource } from "../core/codeFiles.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
-import type { BmoPackInfo, Decision, Section } from "../shared/types.js";
+import type { BmoPackInfo, Decision, DecisionLink, Section } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
@@ -259,6 +259,9 @@ export const modelItem = (key: string, what: string, text: string, ids: readonly
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
 export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.path}`, what: `the file ${e.sent.path}`, text: e.block, kind: "file", path: e.sent.path, sent: e.sent });
 
+/** A decision link's path text: the URL, the repository path with its lines, or the local path. */
+const decisionLinkPath = (l: DecisionLink): string => (l.kind === "code" && l.lines ? `${l.target}#L${l.lines.from}${l.lines.to !== l.lines.from ? `-L${l.lines.to}` : ""}` : l.target);
+
 /** One decision record as an item: its number, title, status and the text a person wrote. */
 export function decisionItem(d: Decision): PackItem {
   const out = [`### Decision ${d.id}: ${oneLineOf(d.title, 300)}`, `Status: ${d.status} (${d.kind})`];
@@ -270,6 +273,9 @@ export function decisionItem(d: Decision): PackItem {
   if (d.decision.trim()) out.push(`Decision: ${oneLineOf(d.decision, 1500)}`);
   if (d.alternatives.length) out.push("Alternatives:", ...d.alternatives.map((a) => `- ${oneLineOf(a.name, 200)}${a.whyNot ? `: ${oneLineOf(a.whyNot, 400)}` : ""}`));
   if (d.consequences.trim()) out.push(`Consequences: ${oneLineOf(d.consequences, 1500)}`);
+  if (d.compliance?.trim()) out.push(`Compliance: ${oneLineOf(d.compliance, 1500)}`);
+  // Links as path text only: a code or local file is never read here.
+  if (d.links?.length) out.push("Links:", ...d.links.map((l) => `- ${oneLineOf(l.title, 200)} (${l.kind}: ${oneLineOf(decisionLinkPath(l), 600)})${l.note ? `: ${oneLineOf(l.note, 500)}` : ""}`));
   if (d.supersedes.length) out.push(`Replaces: ${d.supersedes.join(", ")}`);
   if (d.supersededBy.length) out.push(`Replaced by: ${d.supersededBy.join(", ")}`);
   return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: out.join("\n") + "\n", kind: "decision", id: d.id, title: d.title };

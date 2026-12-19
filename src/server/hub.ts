@@ -30,6 +30,7 @@ import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ModelError } from "../core/modelEdits.js";
+import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
@@ -51,6 +52,7 @@ import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
+import { registerHubReference } from "./routes/reference.js";
 import { registerUi } from "./routes/ui.js";
 import { body as readBody, HttpError, objBody, sealAtStart } from "./routeContext.js";
 
@@ -355,6 +357,7 @@ export class Hub {
       ...this.opts,
       codeRoot: null,
       tracesDir: null,
+      hubReferenceDir: hubReferencePath(this.dir),
       // Each project has its own testing session (its own `.dp/testing.json`). The catalog describes shared parts, not a running system.
       testingOff: id === CATALOG_ID ? "The shared catalog has no running system to test. Open a project." : null,
       usersFile: null,
@@ -828,6 +831,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
       throw e;
     }
   });
+
+  registerHubReference(app, hubCtx, new ReferenceStore(hubReferencePath(hubDir), "hub", { readOnly }));
 
   // Everything else under /api/ belongs to one project.
   app.all("/api/*", async (c) => {

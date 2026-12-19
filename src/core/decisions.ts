@@ -10,7 +10,10 @@
  *   deciders: [Platform team, "Smith, J."]
  *   affects: [internet-banking-system, database]   element and relationship IDs
  *   supersedes: [0003]                    superseded-by is kept in step (see `syncSupersedes`)
+ *   proposed-by: alice                    who filed a proposed decision (set by the server only)
  *   tags: [data]
+ *   assumptions: [k-0123456789]           checklist item IDs the decision rests on
+ *   # why the review date                 `#` lines and blank lines are kept and written back
  *   review-by: 2027-05-01                 also decide-by (deferred), expires (time-boxed),
  *   ---                                   applies-to (policy)
  *
@@ -22,11 +25,25 @@
  *   - Why not now: nobody can run it
  *   - Would choose if:
  *     - we had a platform team
+ *   ## Compliance                          free Markdown: how the decision is checked
+ *   ## Links
+ *   - [Postgres docs](https://www.postgresql.org/docs/) — the isolation levels
+ *   - [Schema](code:db/schema.sql#L10-L20)
+ *   - [Workshop notes](local:~/specs/design.pdf) — on the reader's own computer
  *   ## Revisit triggers
  *   - [ ] We have a platform team (→ Kafka)
  *
- * The front matter is a small fixed grammar, not YAML: `key: value` or `key: [a, b]` (block lists
- * `  - a` are read too), values in double quotes when they need them. Sections with other headings
+ * Sections are written in that order: Context, Decision, Alternatives, Consequences, Compliance,
+ * Links, Revisit triggers, then the others. A link line is `- [title](target)`, optionally followed by
+ * " — note" (an em dash with a space each side; no other separator). A web target is http or https;
+ * `code:` names a file under the code root (never absolute, `..` or hidden) with optional `#L10` or
+ * `#L10-L20`; `local:` is an absolute or `~/` path on the reader's computer: text only, never read,
+ * resolved or checked against the disk here. A Links section with any line that does not follow this
+ * (or does not pass the link checks) is kept as written, as another section.
+ *
+ * The front matter is the shared grammar of `frontMatter.ts`: `key: value` or `key: [a, b]` (block lists
+ * `  - a` are read too), values in double quotes when they need them; `#` lines and blank lines are kept
+ * as notes (`metaNotes`) and put back next to their key. Sections with other headings
  * and unknown keys are kept as written. A file that does not follow the format is reported and
  * never rewritten. Decisions are written only when they change, so a hand-formatted file keeps its
  * formatting until it is edited here.
@@ -37,15 +54,21 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, isObj, type Obj } from "./util.js";
+import { atomicWrite, isHidden, isObj, type Obj } from "./util.js";
 import { ModelError, slugify } from "./modelEdits.js";
+import { cleanRel } from "./codeFiles.js";
+import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
+import { safeLinkUrl } from "../shared/markdown.js";
 import {
   DECISION_KINDS,
+  DECISION_LINK_KINDS,
   DECISION_STATUSES,
   type Decision,
   type DecisionAlternative,
   type DecisionInput,
   type DecisionKind,
+  type DecisionLink,
+  type DecisionRenumber,
   type DecisionStatus,
   type DecisionSummary,
   type DecisionTrigger,
@@ -60,11 +83,13 @@ const META: [string, keyof Decision, "text" | "list"][] = [
   ["status", "status", "text"],
   ["kind", "kind", "text"],
   ["date", "date", "text"],
+  ["proposed-by", "proposedBy", "text"],
   ["deciders", "deciders", "list"],
   ["affects", "affects", "list"],
   ["supersedes", "supersedes", "list"],
   ["superseded-by", "supersededBy", "list"],
   ["tags", "tags", "list"],
+  ["assumptions", "assumptions", "list"],
   ["review-by", "reviewBy", "text"],
   ["decide-by", "decideBy", "text"],
   ["expires", "expires", "text"],
@@ -72,7 +97,15 @@ const META: [string, keyof Decision, "text" | "list"][] = [
 ];
 const META_KEYS = new Map(META.map(([k, f, t]) => [k, { field: f, type: t }]));
 
-const SECTION = { context: "Context", decision: "Decision", alternatives: "Alternatives", consequences: "Consequences", triggers: "Revisit triggers" } as const;
+const SECTION = {
+  context: "Context",
+  decision: "Decision",
+  alternatives: "Alternatives",
+  consequences: "Consequences",
+  compliance: "Compliance",
+  links: "Links",
+  triggers: "Revisit triggers",
+} as const;
 const WHY_NOT = "Why not now:";
 const WOULD = "Would choose if:";
 const ARROW = " (→ ";
@@ -101,59 +134,15 @@ export function blankDecision(id: string, file: string, title: string, kind: Dec
     triggers: [],
     extra: [],
     extraMeta: [],
+    links: [],
+    compliance: "",
+    assumptions: [],
+    proposedBy: "",
+    metaNotes: [],
   };
 }
 
 export const today = (): string => new Date().toISOString().slice(0, 10);
-
-// ------------------------------------------------------------------ front matter values
-
-function needsQuote(v: string, inList: boolean): boolean {
-  return v === "" || /^\s|\s$|^["[]|\n/.test(v) || (inList && /[,\]"]/.test(v));
-}
-
-const scalar = (v: string) => (needsQuote(v, false) ? JSON.stringify(v) : v);
-const list = (vs: string[]) => `[${vs.map((v) => (needsQuote(v, true) ? JSON.stringify(v) : v)).join(", ")}]`;
-
-function parseScalar(raw: string): string {
-  const v = raw.trim();
-  if (!v.startsWith('"')) return v;
-  try {
-    const s = JSON.parse(v);
-    if (typeof s === "string") return s;
-  } catch {
-    /* fall through */
-  }
-  throw new Error(`the value ${v} is not a valid quoted text`);
-}
-
-function parseList(raw: string): string[] {
-  const v = raw.trim();
-  if (!v.startsWith("[") || !v.endsWith("]")) throw new Error(`"${v}" is not a list like [a, b]`);
-  const inner = v.slice(1, -1);
-  const out: string[] = [];
-  let i = 0;
-  while (i < inner.length) {
-    while (inner[i] === " ") i++;
-    if (i >= inner.length) break;
-    if (inner[i] === '"') {
-      // A JSON string: find its closing quote.
-      let j = i + 1;
-      while (j < inner.length && inner[j] !== '"') j += inner[j] === "\\" ? 2 : 1;
-      out.push(parseScalar(inner.slice(i, j + 1)));
-      i = j + 1;
-      while (inner[i] === " ") i++;
-      if (i < inner.length && inner[i] !== ",") throw new Error(`unexpected text after a quoted value in ${v}`);
-      i++;
-    } else {
-      const j = inner.indexOf(",", i);
-      const item = (j < 0 ? inner.slice(i) : inner.slice(i, j)).trim();
-      if (item) out.push(item);
-      i = j < 0 ? inner.length : j + 1;
-    }
-  }
-  return out;
-}
 
 // ------------------------------------------------------------------ parse
 
@@ -171,29 +160,10 @@ export function parseDecision(file: string, text: string): Decision {
 }
 
 function parseStrict(id: string, file: string, text: string): Decision {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  if (lines[0] !== "---") throw new Error('it must start with a "---" line');
-  const end = lines.indexOf("---", 1);
-  if (end < 0) throw new Error('the front matter has no closing "---" line');
+  const fm = splitFrontMatter(text);
   const d = blankDecision(id, file, "", "choice", "");
-  const seen = new Set<string>();
-
-  const at = (i: number) => lines[i] ?? "";
-  for (let i = 1; i < end; i++) {
-    const line = at(i);
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const km = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/.exec(line);
-    if (!km) throw new Error(`line ${i + 1} of the front matter is not "key: value"`);
-    const key = km[1]!;
-    let value = km[2]!.trim();
-    // A block list: "key:" followed by "  - item" lines.
-    if (!value && i + 1 < end && /^\s+- /.test(at(i + 1))) {
-      const items: string[] = [];
-      while (i + 1 < end && /^\s+- /.test(at(i + 1))) items.push(parseScalar(at(++i).replace(/^\s+- /, "")));
-      value = list(items);
-    }
-    if (seen.has(key)) throw new Error(`"${key}" appears twice in the front matter`);
-    seen.add(key);
+  d.metaNotes = fm.notes;
+  for (const [key, value] of fm.entries) {
     const known = META_KEYS.get(key);
     if (!known) {
       d.extraMeta.push([key, value]);
@@ -206,7 +176,7 @@ function parseStrict(id: string, file: string, text: string): Decision {
   if (!(DECISION_KINDS as readonly string[]).includes(d.kind)) throw new Error(`"${d.kind || "(none)"}" is not a kind (${DECISION_KINDS.join(", ")})`);
 
   // Body: "# Title", text before the first "##", then "##" sections.
-  const body = lines.slice(end + 1);
+  const body = fm.body.split("\n");
   const t = body.findIndex((l) => /^# /.test(l));
   if (t < 0) throw new Error('it has no "# Title" line');
   if (body.slice(0, t).some((l) => l.trim())) throw new Error('there is text between the front matter and the "# Title" line');
@@ -226,7 +196,11 @@ function parseStrict(id: string, file: string, text: string): Decision {
     } else if (h === "context" && once(h)) d.context = text;
     else if (h === "decision" && once(h)) d.decision = text;
     else if (h === "consequences" && once(h)) d.consequences = text;
-    else if (h === "alternatives" && !taken.has(h) && parseAlternatives(text)) {
+    else if (h === "compliance" && once(h)) d.compliance = text;
+    else if (h === "links" && !taken.has(h) && parseLinks(text)) {
+      taken.add(h);
+      d.links = parseLinks(text)!;
+    } else if (h === "alternatives" && !taken.has(h) && parseAlternatives(text)) {
       taken.add(h);
       d.alternatives = parseAlternatives(text)!;
     } else if (h === "revisit triggers" && !taken.has(h) && parseTriggers(text)) {
@@ -308,22 +282,123 @@ function parseTriggers(text: string): DecisionTrigger[] | null {
   return out;
 }
 
+// ------------------------------------------------------------------ links
+
+const NOTE_SEP = " — ";
+const MAX_LINKS = 50;
+const MAX_LINK_TITLE = 200;
+const MAX_LINK_NOTE = 500;
+const MAX_LOCAL = 500;
+const MAX_TARGET = 2000;
+// eslint-disable-next-line no-control-regex
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const CODE_LINES_RE = /^(.*?)(?:#L([1-9]\d*)(?:-L([1-9]\d*))?)?$/;
+const LINK_LINE_RE = /^- \[([^\]\n]*)\]\((.*)$/;
+
+/** A link's target as written in the file: the URL, `code:path#L10-L20` or `local:path`. */
+function linkHref(l: DecisionLink): string {
+  if (l.kind === "web") return l.target;
+  if (l.kind === "local") return `local:${l.target}`;
+  const lines = l.lines ? (l.lines.from === l.lines.to ? `#L${l.lines.from}` : `#L${l.lines.from}-L${l.lines.to}`) : "";
+  return `code:${l.target}${lines}`;
+}
+
+const linkLine = (l: DecisionLink): string => `- [${l.title}](${linkHref(l)})${l.note ? `${NOTE_SEP}${l.note}` : ""}`;
+
+/** Why a link cannot be kept, or null. Text checks only: no path is ever read, resolved or looked up. */
+export function linkProblem(l: DecisionLink): string | null {
+  if (!l.title || l.title.length > MAX_LINK_TITLE) return `A link's title must be 1 to ${MAX_LINK_TITLE} characters.`;
+  if (/[\]\n\r]/.test(l.title) || CONTROL_RE.test(l.title) || l.title !== l.title.trim()) return `The link title "${l.title}" cannot hold "]", a line break or control characters.`;
+  if (l.note.length > MAX_LINK_NOTE) return `The note on the link "${l.title}" is longer than ${MAX_LINK_NOTE} characters.`;
+  if (CONTROL_RE.test(l.note) || l.note !== l.note.trim()) return `The note on the link "${l.title}" cannot hold a line break or control characters.`;
+  const t = l.target;
+  if (!t) return `The link "${l.title}" has no target.`;
+  // The target ends at the first ")" followed by the end of the line or " — ".
+  if (t.includes(`)${NOTE_SEP}`)) return `The target of the link "${l.title}" cannot contain ")${NOTE_SEP}".`;
+  if (l.kind === "web") {
+    if (l.lines) return `The link "${l.title}" is a web page: it has no lines.`;
+    if (t.length > MAX_TARGET || safeLinkUrl(t) === null) return `The link "${l.title}" must be an http or https address with no spaces.`;
+    return null;
+  }
+  if (l.kind === "code") {
+    if (t.length > MAX_TARGET || CONTROL_RE.test(t)) return `The file path of the link "${l.title}" is too long or holds control characters.`;
+    if (cleanRel(t) !== t || t.startsWith("~")) return `The link "${l.title}" must name a file inside the code folder, as a plain relative path (no "..", no leading "/").`;
+    if (isHidden(t)) return `The link "${l.title}" names a hidden file or folder (a name starting with a dot), which cannot be linked.`;
+    if (/#L\d/.test(t)) return `The file path of the link "${l.title}" cannot contain "#L".`;
+    if (l.lines) {
+      const { from, to } = l.lines;
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) return `The lines of the link "${l.title}" must be whole numbers from 1, the first not after the last.`;
+    }
+    return null;
+  }
+  if (l.kind === "local") {
+    if (l.lines) return `The link "${l.title}" is a file on your computer: it has no lines.`;
+    if (t.length > MAX_LOCAL) return `The path of the link "${l.title}" is longer than ${MAX_LOCAL} characters.`;
+    if (CONTROL_RE.test(t)) return `The path of the link "${l.title}" cannot hold a line break or control characters.`;
+    if (!t.startsWith("/") && !t.startsWith("~/")) return `The link "${l.title}" must be an absolute path (starting with "/") or start with "~/".`;
+    if (t !== t.trim()) return `The path of the link "${l.title}" cannot start or end with a space.`;
+    return null;
+  }
+  return `A link's kind must be one of: ${DECISION_LINK_KINDS.join(", ")}.`;
+}
+
+/** One `- [title](target) — note` line, or null. */
+function parseLinkLine(line: string): DecisionLink | null {
+  const m = LINK_LINE_RE.exec(line);
+  if (!m) return null;
+  const title = m[1]!;
+  const rest = m[2]!;
+  // The target ends at the first ")" that ends the line or is followed by " — ".
+  let close = -1;
+  for (let i = rest.indexOf(")"); i >= 0; i = rest.indexOf(")", i + 1)) {
+    if (i === rest.length - 1 || rest.startsWith(NOTE_SEP, i + 1)) {
+      close = i;
+      break;
+    }
+  }
+  if (close < 0) return null;
+  const href = rest.slice(0, close);
+  const note = close === rest.length - 1 ? "" : rest.slice(close + 1 + NOTE_SEP.length);
+  let link: DecisionLink;
+  if (href.startsWith("code:")) {
+    const cm = CODE_LINES_RE.exec(href.slice(5))!;
+    link = { title, kind: "code", target: cm[1]!, note };
+    if (cm[2]) link.lines = { from: Number(cm[2]), to: Number(cm[3] ?? cm[2]) };
+  } else if (href.startsWith("local:")) link = { title, kind: "local", target: href.slice(6), note };
+  else if (/^https?:\/\//i.test(href)) link = { title, kind: "web", target: href, note };
+  else return null;
+  // Only a link that is written back exactly as read, and passes the checks, is read as a link.
+  if (linkProblem(link) !== null || linkLine(link) !== line) return null;
+  return link;
+}
+
+/** The lines of a Links section; null if any line is not a link (the section is then kept as written). */
+function parseLinks(text: string): DecisionLink[] | null {
+  if (!text) return [];
+  const out: DecisionLink[] = [];
+  for (const l of text.split("\n")) {
+    const link = parseLinkLine(l);
+    if (!link) return null;
+    out.push(link);
+  }
+  return out.length > MAX_LINKS ? null : out;
+}
+
 // ------------------------------------------------------------------ write
 
 /** The file text of a decision (the file as it was, for one that cannot be read). */
 export function serializeDecision(d: Decision): string {
   if (d.error !== undefined) return d.raw ?? "";
-  const meta = ["---"];
+  const entries: [string, string][] = [];
   for (const [key, field, type] of META) {
-    const v = d[field];
+    const v = d[field] ?? (type === "list" ? [] : "");
     if (type === "list") {
-      if ((v as string[]).length) meta.push(`${key}: ${list(v as string[])}`);
-    } else if (v || key === "status" || key === "kind" || key === "date") meta.push(`${key}: ${scalar(v as string)}`);
+      if ((v as string[]).length) entries.push([key, list(v as string[])]);
+    } else if (v || key === "status" || key === "kind" || key === "date") entries.push([key, scalar(v as string)]);
   }
-  for (const [k, v] of d.extraMeta) meta.push(`${k}: ${v}`);
-  meta.push("---");
+  for (const [k, v] of d.extraMeta) entries.push([k, v]);
 
-  const blocks: string[] = [meta.join("\n"), `# ${d.title}`];
+  const blocks: string[] = [`# ${d.title}`];
   const pre = d.extra.find((s) => s.heading === "");
   if (pre) blocks.push(pre.body);
   const section = (heading: string, body: string) => blocks.push(body ? `## ${heading}\n\n${body}` : `## ${heading}`);
@@ -342,16 +417,30 @@ export function serializeDecision(d: Decision): string {
     section(SECTION.alternatives, alts.join("\n\n"));
   }
   if (d.consequences) section(SECTION.consequences, d.consequences);
+  if (d.compliance) section(SECTION.compliance, d.compliance);
+  if (d.links?.length) section(SECTION.links, d.links.map(linkLine).join("\n"));
   if (d.triggers.length) {
     section(SECTION.triggers, d.triggers.map((t) => `- [${t.met ? "x" : " "}] ${t.text}${t.alternative ? `${ARROW}${t.alternative})` : ""}`).join("\n"));
   }
   for (const s of d.extra) if (s.heading) section(s.heading, s.body);
-  return blocks.join("\n\n") + "\n";
+  return joinFrontMatter(entries, d.metaNotes ?? [], `\n${blocks.join("\n\n")}\n`);
 }
 
 // ------------------------------------------------------------------ files
 
 export const decisionsDir = (modelDir: string): string => path.join(modelDir, DECISIONS_DIR);
+
+/** The numbers of the decision files in `<modelDir>/decisions/`, from the file names only (no file is read). */
+export function decisionNumbersIn(modelDir: string): string[] {
+  try {
+    return fs
+      .readdirSync(decisionsDir(modelDir))
+      .map((f) => DECISION_FILE_RE.exec(f)?.[1])
+      .filter((x): x is string => x !== undefined);
+  } catch {
+    return [];
+  }
+}
 
 /** Decision file names in a folder, sorted. */
 function decisionFiles(dir: string): string[] {
@@ -485,6 +574,38 @@ function date(v: unknown, what: string): string {
   return s;
 }
 
+/** Checklist item IDs (`checklist.ts`, prefix "k"). */
+const CHECKLIST_ID_RE = /^k-[0-9a-f]{10}$/;
+
+/** A client's links, checked as text only (`linkProblem`): nothing here reads, stats or resolves a path. */
+function linksInput(v: unknown): DecisionLink[] {
+  if (!Array.isArray(v)) throw new ModelError("Links must be a list.");
+  if (v.length > MAX_LINKS) throw new ModelError(`A decision can have at most ${MAX_LINKS} links.`);
+  return v.map((x, n) => {
+    if (!isObj(x)) throw new ModelError(`Link ${n + 1} must be an object.`);
+    const str = (f: unknown, what: string) => {
+      if (f === undefined || f === null) return "";
+      if (typeof f !== "string") throw new ModelError(`Link ${n + 1}'s ${what} must be text.`);
+      return f.trim();
+    };
+    const kind = x.kind;
+    if (!(DECISION_LINK_KINDS as readonly unknown[]).includes(kind)) throw new ModelError(`Link ${n + 1}'s kind must be one of: ${DECISION_LINK_KINDS.join(", ")}.`);
+    let target = str(x.target, "target");
+    if (kind !== "web" && target.startsWith(`${String(kind)}:`)) target = target.slice(String(kind).length + 1);
+    const link: DecisionLink = { title: str(x.title, "title"), kind: kind as DecisionLink["kind"], target, note: str(x.note, "note") };
+    if (x.lines !== undefined && x.lines !== null) {
+      if (!isObj(x.lines)) throw new ModelError(`Link ${n + 1}'s lines must be an object like {"from": 10, "to": 20}.`);
+      const from = x.lines.from;
+      const to = x.lines.to ?? from;
+      if (typeof from !== "number" || typeof to !== "number") throw new ModelError(`Link ${n + 1}'s lines must be numbers.`);
+      link.lines = { from, to };
+    }
+    const why = linkProblem(link);
+    if (why) throw new ModelError(why);
+    return link;
+  });
+}
+
 /** Check a client's fields and copy them onto `d`. */
 export function applyInput(d: Decision, input: unknown): void {
   if (!isObj(input)) throw new ModelError("A decision must be a JSON object.");
@@ -510,7 +631,14 @@ export function applyInput(d: Decision, input: unknown): void {
   if (i.decideBy !== undefined) d.decideBy = date(i.decideBy, "Decide by");
   if (i.expires !== undefined) d.expires = date(i.expires, "Expires");
   if (i.appliesTo !== undefined) d.appliesTo = text(i.appliesTo, "Applies to", true);
-  for (const k of ["context", "decision", "consequences"] as const) if (i[k] !== undefined) d[k] = text(i[k], cap(k));
+  for (const k of ["context", "decision", "consequences", "compliance"] as const) if (i[k] !== undefined) d[k] = text(i[k], cap(k));
+  if (i.links !== undefined) d.links = linksInput(i.links);
+  if (i.assumptions !== undefined) {
+    const ids = [...new Set(texts(i.assumptions, "Assumptions"))];
+    const bad = ids.find((x) => !CHECKLIST_ID_RE.test(x));
+    if (bad !== undefined) throw new ModelError(`"${bad}" is not a checklist item ID (like k-0123456789).`);
+    d.assumptions = ids;
+  }
   if (i.alternatives !== undefined) {
     if (!Array.isArray(i.alternatives)) throw new ModelError("Alternatives must be a list.");
     d.alternatives = i.alternatives.map((a, n) => {
@@ -557,7 +685,9 @@ function find(decs: Decision[], id: string): Decision {
   return d;
 }
 
-const nextId = (decs: Decision[]) => String(Math.max(0, ...decs.map((d) => Number(d.id) || 0)) + 1).padStart(4, "0");
+/** The number after the highest of `decs` and `taken` (numbers used elsewhere: main and the open drafts). */
+export const nextId = (decs: Decision[], taken: Iterable<string> = []): string =>
+  String(Math.max(0, ...decs.map((d) => Number(d.id) || 0), ...[...taken].map((x) => Number(x) || 0)) + 1).padStart(4, "0");
 /** `0007-short-title.md`: the title's slug, cut at a word boundary to at most 50 characters. */
 function fileFor(id: string, title: string): string {
   let slug = slugify(title);
@@ -565,14 +695,22 @@ function fileFor(id: string, title: string): string {
   return `${id}-${slug}.md`;
 }
 
+export interface CreateDecisionOptions {
+  /** Numbers already used elsewhere (main and every open draft, `Drafts.decisionNumbers`): the new one goes above them all. */
+  taken?: Iterable<string>;
+  /** Who files it (`proposed-by`). Set by the server from the signed-in person, never from the client's input. */
+  proposedBy?: string;
+}
+
 /** Add a decision; returns its ID. */
-export function createDecision(decs: Decision[], input: unknown): string {
+export function createDecision(decs: Decision[], input: unknown, opts: CreateDecisionOptions = {}): string {
   const title = isObj(input) && typeof input.title === "string" ? input.title.trim() : "";
   if (!title) throw new ModelError("A decision needs a title.");
-  const id = nextId(decs);
+  const id = nextId(decs, opts.taken);
   if (Number(id) > 9999) throw new ModelError("There are no decision numbers left.");
   const d = blankDecision(id, fileFor(id, title), title);
   applyInput(d, input);
+  if (opts.proposedBy) d.proposedBy = text(opts.proposedBy, "Proposed by", true);
   checkLinks(decs, d);
   decs.push(d);
   syncSupersedes(decs);
@@ -621,21 +759,24 @@ export function decisionsAbout(decs: Decision[], id: string): Decision[] {
  * Before a three-way merge (applying a draft): decisions the draft added whose number main has
  * also used since (for a different file) get the next free numbers, and the draft's links to them
  * follow. Without this, two people writing decisions in parallel would always conflict.
- * Returns the draft's decisions, renumbered (the input is not changed).
+ * `taken`: numbers used elsewhere (the other open drafts), which the new numbers also avoid.
+ * Returns the draft's decisions, renumbered (the input is not changed), and the renames.
  */
-export function renumberAdded(base: Decision[], ours: Decision[], theirs: Decision[]): Decision[] {
+export function planRenumbering(base: Decision[], ours: Decision[], theirs: Decision[], taken: Iterable<string> = []): { decisions: Decision[]; renumbered: DecisionRenumber[] } {
   const baseFiles = new Set(base.map((d) => d.file));
   const ourIds = new Map(ours.map((d) => [d.id, d.file]));
   const out = structuredClone(theirs);
   const used = new Set([...ours, ...theirs].map((d) => d.id));
-  let n = Math.max(0, ...[...used].map((x) => Number(x) || 0));
+  let n = Math.max(0, ...[...used, ...taken].map((x) => Number(x) || 0));
   const renamed = new Map<string, string>();
+  const renumbered: DecisionRenumber[] = [];
   for (const d of out) {
     if (baseFiles.has(d.file)) continue;
     const ourFile = ourIds.get(d.id);
     if (ourFile === undefined || ourFile === d.file) continue;
     const id = String(++n).padStart(4, "0");
     renamed.set(d.id, id);
+    renumbered.push({ from: d.id, to: id, title: d.title });
     d.file = `${id}${d.file.slice(d.id.length)}`;
     d.id = id; // an unreadable file keeps its text; only its name changes
   }
@@ -645,5 +786,10 @@ export function renumberAdded(base: Decision[], ours: Decision[], theirs: Decisi
       d.supersededBy = d.supersededBy.map((s) => renamed.get(s) ?? s);
     }
   }
-  return out;
+  return { decisions: out, renumbered };
+}
+
+/** `planRenumbering`'s decisions only. */
+export function renumberAdded(base: Decision[], ours: Decision[], theirs: Decision[], taken: Iterable<string> = []): Decision[] {
+  return planRenumbering(base, ours, theirs, taken).decisions;
 }

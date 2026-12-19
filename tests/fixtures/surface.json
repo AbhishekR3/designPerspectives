@@ -20,6 +20,7 @@
     "import.final",
     "open",
     "people.manage",
+    "reference",
     "testing"
   ],
   "commands": [
@@ -995,6 +996,36 @@
       "method": "GET",
       "path": "/api/hub/projects/:id/removal",
       "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/reference",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/hub/reference",
+      "permission": "handler"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/hub/reference/:slug",
+      "permission": "handler"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/reference/:slug",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/hub/reference/:slug",
+      "permission": "handler"
+    },
+    {
+      "method": "POST",
+      "path": "/api/hub/reference/starters",
+      "permission": "handler"
     }
   ],
   "importSchemaVersion": 1,
@@ -1022,9 +1053,10 @@
         "bmo.run",
         "testing",
         "checklist",
+        "reference",
         "people.manage"
       ],
-      "reserved": ["decision.propose", "reference", "attach", "commit", "push"]
+      "reserved": ["decision.propose", "attach", "commit", "push"]
     },
     "presets": {
       "architect": {
@@ -1046,6 +1078,7 @@
           "bmo.run",
           "testing",
           "checklist",
+          "reference",
           "people.manage"
         ]
       },
@@ -1083,6 +1116,7 @@
         "import.final",
         "open",
         "people.manage",
+        "reference",
         "testing"
       ],
       "ownDraftsOnly": []
@@ -1666,6 +1700,36 @@
       "method": "POST",
       "path": "/api/redo",
       "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reference",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reference",
+      "permission": "reference"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reference/:slug",
+      "permission": "reference"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reference/:slug",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/reference/:slug",
+      "permission": "reference"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reference/starters",
+      "permission": "reference"
     },
     {
       "method": "POST",

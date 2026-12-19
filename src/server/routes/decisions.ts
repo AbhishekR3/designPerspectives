@@ -28,9 +28,11 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     return c.body(decisions.serializeDecision(d), 200, { "Content-Type": "text/markdown; charset=utf-8" });
   });
 
+  /** The new number goes above every number in main and in every open draft (file names only), so two drafts never take the same one. */
   app.post("/api/decisions", async (c) => {
     const b = await objBody(c);
-    return c.json({ id: edit((_ws, _sc, decs) => decisions.createDecision(decs, b)) });
+    const taken = ctx.drafts.decisionNumbers();
+    return c.json({ id: edit((_ws, _sc, decs) => decisions.createDecision(decs, b, { taken })) });
   });
 
   app.put("/api/decisions/:id", async (c) => {

@@ -29,7 +29,7 @@ const run = (s: ReturnType<typeof setup>, file: ImportFile, title = "Import C2")
 /** Accept every review item (one by one, as an explicit accept), then apply: an import draft applies only accepted items. */
 function applyAccepted(s: ReturnType<typeof setup>, draftId: string) {
   for (const key of Object.keys(readReview(s.main.dir, draftId)!.items)) setDecision(s.drafts, draftId, key, "accepted", "Tester");
-  expect(s.drafts.apply(draftId)).toEqual({ kept: false, held: 0 });
+  expect(s.drafts.apply(draftId)).toEqual({ kept: false, held: 0, renumbered: [] });
 }
 
 /** Every file under a folder, relative path → bytes. */

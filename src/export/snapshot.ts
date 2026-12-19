@@ -50,6 +50,7 @@ const NO_PERMISSIONS: Permissions = {
   import: false,
   test: false,
   checklist: false,
+  reference: false,
 };
 
 /**

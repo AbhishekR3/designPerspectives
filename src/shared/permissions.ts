@@ -28,6 +28,7 @@ export const PROJECT_PERMISSIONS = [
   "bmo.run",
   "testing",
   "checklist",
+  "reference",
   "people.manage",
 ] as const;
 export type ProjectPermission = (typeof PROJECT_PERMISSIONS)[number];
@@ -35,8 +36,8 @@ export type ProjectPermission = (typeof PROJECT_PERMISSIONS)[number];
 export const HUB_PERMISSIONS = ["hub.admin", "credentials", "bmo.settings"] as const;
 export type HubPermission = (typeof HUB_PERMISSIONS)[number];
 
-/** Names later waves add (Wave 3: decision.propose, reference; Wave 16: attach; Wave 17: commit, push). Never granted yet. */
-export const RESERVED_PERMISSIONS = ["decision.propose", "reference", "attach", "commit", "push"] as const;
+/** Names later waves add (Wave 3: decision.propose; Wave 16: attach; Wave 17: commit, push). Never granted yet. */
+export const RESERVED_PERMISSIONS = ["decision.propose", "attach", "commit", "push"] as const;
 export type ReservedPermission = (typeof RESERVED_PERMISSIONS)[number];
 
 export type Permission = ProjectPermission | HubPermission;
@@ -69,6 +70,7 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   { name: "bmo.run", group: "BMO", text: "Preview and run BMO tasks (a task that writes also needs the draft or edit right it writes with)." },
   { name: "testing", group: "System Testing", text: "Open intercept points; pause, change, answer or resend calls." },
   { name: "checklist", group: "Checklist", text: "Add, change, tick, answer and delete checklist items." },
+  { name: "reference", group: "Reference notes", text: "Add, change and delete the project's reference notes." },
   { name: "people.manage", group: "Manage", text: "Give people a role in this project; edit, copy and accept its roles." },
   { name: "hub.admin", group: "Hub", text: "Add and remove projects; add and remove accounts; reset passwords." },
   { name: "credentials", group: "Hub", text: "Add, change, test, back up and remove saved credentials." },

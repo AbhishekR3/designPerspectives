@@ -236,16 +236,19 @@ describe("decisions in drafts", () => {
     const d = c.at(`draft:${draft}`);
     const { id: inDraft } = await ok(d.post("/api/decisions", { title: "From the draft" }));
     const { id: onMain } = await ok(c.post("/api/decisions", { title: "On main meanwhile" }));
-    expect(inDraft).toBe(onMain); // same number on both sides
+    expect(onMain).toBe(String(Number(inDraft) + 1).padStart(4, "0")); // numbers are allocated across main and the open drafts
+    // A decision with the draft's number reaches main another way (a git pull): the apply renumbers the draft's.
+    fs.writeFileSync(path.join(decDir(dir), `${inDraft}-pulled-from-git.md`), "---\nstatus: proposed\nkind: choice\ndate: 2026-01-01\n---\n\n# Pulled from git\n");
 
     const changes = await ok(c.at(`draft:${draft}`, "base").get("/api/changes"));
     expect(changes.decisions).toMatchObject([{ id: inDraft, change: "added", type: "decision" }]);
 
     const preview = await ok(c.get(`/api/drafts/${draft}/apply-preview`));
     expect(preview.conflicts).toEqual([]);
-    await ok(c.post(`/api/drafts/${draft}/apply`, {}));
-    const titles = (await ok(c.get("/api/state"))).decisions.map((x: any) => [x.id, x.title]);
     const next = String(Number(onMain) + 1).padStart(4, "0");
+    expect(preview.renumbered).toEqual([{ from: inDraft, to: next, title: "From the draft" }]);
+    expect((await ok(c.post(`/api/drafts/${draft}/apply`, {}))).renumbered).toEqual([{ from: inDraft, to: next, title: "From the draft" }]);
+    const titles = (await ok(c.get("/api/state"))).decisions.map((x: any) => [x.id, x.title]);
     expect(titles).toEqual(
       expect.arrayContaining([
         [onMain, "On main meanwhile"],

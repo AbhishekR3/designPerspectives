@@ -105,6 +105,7 @@ export const ACTIONS = everyAction([
   "bmo.run",
   "testing",
   "checklist",
+  "reference",
   "people.manage",
   "hub.admin",
   "credentials",
@@ -192,6 +193,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/checklist/:id": "checklist",
   "DELETE /api/checklist/:id": "checklist",
   "POST /api/checklist/clear": "checklist",
+  // routes/reference.ts: reference notes, kept beside the model, not part of it (Wave 3)
+  "POST /api/reference": "reference",
+  "POST /api/reference/starters": "reference",
+  "PUT /api/reference/:slug": "reference",
+  "DELETE /api/reference/:slug": "reference",
   // routes/testing.ts: intercept points and live calls (RUN-06); the model is not changed
   "POST /api/testing/points": "testing",
   "DELETE /api/testing/points/:id": "testing",
@@ -378,6 +384,7 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
     import: yes("import"),
     test: yes("testing"),
     checklist: yes("checklist"),
+    reference: yes("reference"),
   };
 }
 
