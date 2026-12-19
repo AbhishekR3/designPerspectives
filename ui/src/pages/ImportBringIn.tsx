@@ -19,6 +19,8 @@ export interface Problems {
   errors: FieldError[];
   warnings: FieldError[];
   pasteBack: string | null;
+  /** Set when a pasted reply was not usable JSON at all (cut-off, prose-wrapped ...). */
+  problem?: string | null;
 }
 
 /** What a refused call tells: the sentence, the problems by field, and the text for the agent. */
@@ -30,6 +32,7 @@ export function problemsOf(e: unknown): Problems {
     errors,
     warnings: Array.isArray(data?.warnings) ? (data!.warnings as FieldError[]) : [],
     pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : errors.length ? errorsText(errors) : null,
+    problem: typeof data?.problem === "string" ? data.problem : null,
   };
 }
 
@@ -46,7 +49,7 @@ const FieldList = ({ items, testId, tone }: { items: FieldError[]; testId: strin
 
 export function ProblemsView({ problems, testId }: { problems: Problems; testId: string }) {
   return (
-    <div className="problems" data-testid={testId}>
+    <div className="problems" data-testid={testId} data-problem={problems.problem ?? undefined}>
       <p className="error-text" role="alert" data-testid={`${testId}-detail`}>
         {problems.detail}
       </p>

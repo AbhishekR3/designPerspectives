@@ -1,0 +1,157 @@
+/** Wave 25b: the paste box's check of a pasted reply (cut off, prose, invalid JSON, several blocks, too large, empty) and how POST /api/bmo/handoff/result answers each. */
+
+import { describe, expect, it } from "vitest";
+import { citedAnswer } from "../../src/assistant/fakeBackend.js";
+import { checkPaste, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
+import { MAX_ANSWER_BYTES } from "../../src/assistant/tasks.js";
+import { client, demoDir, ok } from "./helpers.js";
+
+const T = { output: "text" } as const;
+const GOOD = citedAnswer([
+  {
+    text: "The API Application serves the banking data.",
+    cites: [{ kind: "model", ref: "api-application" }],
+  },
+]);
+const fail = (text: string) => {
+  const r = checkPaste(text, T);
+  if (r.ok) throw new Error("expected a failure");
+  return r;
+};
+
+describe("checkPaste", () => {
+  it("accepts the bare JSON, and a fenced block, without a note", () => {
+    expect(checkPaste(GOOD, T)).toEqual({
+      ok: true,
+      json: GOOD.trim(),
+      notes: [],
+    });
+    const r = checkPaste("```json\n" + GOOD.trim() + "\n```", T);
+    expect(r).toMatchObject({ ok: true, notes: [] });
+    expect(JSON.parse((r as { json: string }).json)).toEqual(JSON.parse(GOOD));
+  });
+
+  it("accepts prose around a valid block with a note", () => {
+    const r = checkPaste("Sure! Here you go:\n\n```json\n" + GOOD.trim() + "\n```\n\nHope this helps.", T);
+    expect(r).toMatchObject({ ok: true, notes: [PASTE_WRAPPED_NOTE] });
+    const bare = checkPaste("Here is the answer: " + GOOD.trim() + " Done.", T);
+    expect(bare).toMatchObject({ ok: true, notes: [PASTE_WRAPPED_NOTE] });
+  });
+
+  it("empty", () => {
+    expect(fail("  \n ")).toMatchObject({ problem: "empty" });
+  });
+
+  it("cut off: an opening fence with no closing fence, open braces, an unterminated string", () => {
+    const half = GOOD.trim().slice(0, 60);
+    const a = fail("```json\n" + half);
+    expect(a.problem).toBe("cut-off");
+    expect(a.message).toContain("cut off");
+    expect(a.message).toContain("Your reply was cut off. Send the whole answer again as one fenced ```json block, nothing else.");
+    expect(fail('{"statements": [{"text": "a", "cites": []}').problem).toBe("cut-off");
+    const s = fail('{\n  "statements": [\n    {"text": "The API Appl');
+    expect(s.problem).toBe("cut-off");
+    expect(s.message).toContain("it ends inside a string at line 3");
+  });
+
+  it("no JSON in prose", () => {
+    const r = fail("Sure! Here is my answer: the API is great.");
+    expect(r.problem).toBe("prose-wrapped");
+    expect(r.message).toContain("There is no JSON answer in this reply");
+  });
+
+  it("invalid JSON: names the line and column and shows the line, at most 120 characters", () => {
+    const r = fail('{\n  "a": 1,\n  "b": ,\n  "c": 2\n}');
+    expect(r.problem).toBe("not-json");
+    expect(r.message).toMatch(/line 3, column \d+/);
+    expect(r.message).toContain('"b": ,');
+    expect(r.message).not.toContain('"c": 2');
+    const long = fail('{"a": ' + "x".repeat(300) + "}");
+    expect(long.problem).toBe("not-json");
+    expect(long.message.length).toBeLessThan(600);
+  });
+
+  it("several blocks that each parse", () => {
+    const r = fail("```json\n" + GOOD.trim() + "\n```\nor maybe\n```json\n" + GOOD.trim() + "\n```");
+    expect(r.problem).toBe("several-blocks");
+  });
+
+  it("too large", () => {
+    expect(fail("{" + " ".repeat(MAX_ANSWER_BYTES) + "}").problem).toBe("too-large");
+  });
+
+  it("every failure message ends with a sentence to paste back to the chat app", () => {
+    for (const t of ["", "```json\n{", "prose only", '{"a": ,}']) expect(fail(t).message).toMatch(/(Say to the chat app: ".+"\.?|Paste the chat app.+)$/s);
+  });
+});
+
+describe("POST /api/bmo/handoff/result with a pasted reply", () => {
+  const EXPLAIN = {
+    task: "explain",
+    diagram: "containers-internet-banking-system",
+    lens: "architect",
+  };
+  async function setup() {
+    const dir = demoDir();
+    const c = client(dir);
+    const pv = await ok(c.post("/api/bmo/preview", { ...EXPLAIN, route: "handoff" }));
+    await ok(c.post("/api/bmo/handoff", { ...EXPLAIN, hash: pv.hash }));
+    return c;
+  }
+  it.each([
+    ["cut-off", "```json\n" + GOOD.trim().slice(0, 50)],
+    ["prose-wrapped", "Sure! The API is great."],
+    ["not-json", '{"statements": ,}'],
+    ["several-blocks", "```json\n" + GOOD.trim() + "\n```\n```json\n" + GOOD.trim() + "\n```"],
+    ["empty", "   "],
+  ])("%s answers 422 with the problem and the paste-back text", async (problem, reply) => {
+    const c = await setup();
+    const r = await c.post("/api/bmo/handoff/result", { ...EXPLAIN, reply });
+    expect(r.status).toBe(422);
+    const j = r.json();
+    expect(j.problem).toBe(problem);
+    expect(j.errors).toHaveLength(1);
+    expect(j.errors[0].message).toBe(j.detail);
+    expect(j.pasteBack).toMatch(/^dp could not use your answer/);
+  });
+
+  it("prose around a valid block is accepted", async () => {
+    const c = await setup();
+    const res = await ok(
+      c.post("/api/bmo/handoff/result", {
+        ...EXPLAIN,
+        reply: "Here it is:\n```json\n" + GOOD.trim() + "\n```\nThanks!",
+      }),
+    );
+    expect(res.answer.shown).toHaveLength(1);
+    expect(res.pasteNotes).toEqual([PASTE_WRAPPED_NOTE]);
+  });
+
+  it("a wrong hash is 409 stale, before the reply is looked at", async () => {
+    const c = await setup();
+    const r = await c.post("/api/bmo/handoff/result", {
+      ...EXPLAIN,
+      lens: "engineer",
+      reply: "```json\n{",
+    });
+    expect(r.status).toBe(409);
+    expect(r.json().stale).toBe(true);
+  });
+
+  it("an answer for another task is refused with a plain message", async () => {
+    const c = await setup();
+    const decision = JSON.stringify({
+      title: "x",
+      context: "y",
+      decision: "z",
+      alternatives: [],
+      affects: [],
+    });
+    const r = await c.post("/api/bmo/handoff/result", {
+      ...EXPLAIN,
+      reply: decision,
+    });
+    expect(r.status).toBe(422);
+    expect(r.json().errors[0].message).toMatch(/Allowed here: statements, unknowns/);
+  });
+});

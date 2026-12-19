@@ -2123,6 +2123,8 @@ export interface BmoRunInfo {
   model: string | null;
   /** From the prices the person entered and the usage the provider reported; null without either. */
   estCost: BmoCost | null;
+  /** A pasted reply that had text around its JSON (Wave 25b): what dp did about it, to show with the answer. */
+  pasteNotes?: string[];
 }
 
 // ------------------------------------------------------------------ cited answers (Wave 1)
@@ -2204,6 +2206,8 @@ export interface BmoRunFailure {
   errors: FieldError[];
   pasteBack: string;
   warnings?: FieldError[];
+  /** A pasted reply that is not usable as JSON at all (Wave 25b): what is wrong with it (see `assistant/pasteCheck.ts`). */
+  problem?: "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
 }
 
 /** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */

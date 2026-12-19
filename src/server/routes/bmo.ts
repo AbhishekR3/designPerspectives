@@ -58,7 +58,8 @@ import {
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS } from "../../assistant/importTasks.js";
-import { BMO_HANDOFF_FOLDER } from "../../assistant/prompts.js";
+import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { BMO_HANDOFF_FOLDER, PROMPT_VERSION } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import {
@@ -405,7 +406,27 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (reply === undefined && !readHandoffResultAt(dir)) {
         throw new BmoError("off", `There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json, or paste its reply.`);
       }
-      const backend = reply === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, reply);
+      // A pasted reply is checked for one JSON answer first (cut off, no JSON, invalid JSON ...), in words the person can paste back.
+      let json: string | undefined;
+      let notes: string[] = [];
+      if (reply !== undefined) {
+        const pc = checkPaste(reply, { output: plan.task.output });
+        if (!pc.ok) {
+          const pasteBack = pasteProblemBack(plan.task.id, PROMPT_VERSION, pc.message);
+          return c.json(
+            {
+              detail: pc.message,
+              problem: pc.problem,
+              errors: [{ pointer: "", message: pc.message }],
+              pasteBack,
+            } satisfies BmoRunFailure,
+            422,
+          );
+        }
+        json = pc.json;
+        notes = pc.notes;
+      }
+      const backend = json === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, json);
       const dest = destinationOf(s, backend);
       const w = who(c);
       const result = await runBmo(
@@ -414,7 +435,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
         planHashOf(plan, built.hash, dest),
       );
-      return c.json(result satisfies BmoRunResult);
+      return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       return fail(c, e);
     }

@@ -14,6 +14,8 @@ import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { parseHandoffRequest, readHandoffDescription, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
 import { pasteBackText } from "../../assistant/tasks.js";
 import { LEVELS, readEvidence, type Level } from "../../import/scan.js";
@@ -156,7 +158,18 @@ export function registerImport(app: Hono, ctx: Ctx): void {
   app.post("/api/import/handoff/result", async (c) => {
     const b = await objBody(c);
     const text = b.text === undefined || b.text === null ? undefined : needStr(b, "text");
-    const { task, result } = checkHandoffResult(project, drafts, disk, text);
+    let json = text;
+    if (text !== undefined) {
+      const pc = checkPaste(text, { output: "import-file" });
+      if (!pc.ok)
+        return refuse(c, pc.message, {
+          errors: [{ pointer: "", message: pc.message }],
+          pasteBack: pasteProblemBack("import", PROMPT_VERSION, pc.message),
+          problem: pc.problem,
+        });
+      json = pc.json;
+    }
+    const { task, result } = checkHandoffResult(project, drafts, disk, json);
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });
     if (result.output !== "import-file") throw new ModelError("This handoff does not make an import file.");
     try {

@@ -368,6 +368,11 @@ function ResultView({
     : "";
   return (
     <div data-testid="bmo-result">
+      {result.pasteNotes?.map((n, i) => (
+        <p key={i} className="muted small" data-testid="bmo-paste-note">
+          {n}
+        </p>
+      ))}
       {result.output === "text" && (
         <>
           <BmoAnswer

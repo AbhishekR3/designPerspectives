@@ -46,3 +46,6 @@ export const storage = {
  * person chose their own agent or chat app. Kept in this browser only; "Ask again" (BMO settings) clears it.
  */
 export const BMO_CONNECT_KEY = "dp.bmoConnect";
+/** Wave 25b: the chat app limit in tokens (empty = not set) and which kind of chat app the person uses ("agent" or "chat"); this browser only. */
+export const BMO_CHAT_LIMIT_KEY = "dp.bmoChatLimit";
+export const BMO_CHAT_APP_KEY = "dp.bmoChatApp";
