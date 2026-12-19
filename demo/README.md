@@ -32,7 +32,7 @@ This tour takes about 30 minutes. Each stop says what to click and what to notic
 ### Start the demo
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.7.0/designperspectives-0.7.0.tgz   # once; see the README for other ways
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.8.0/designperspectives-0.8.0.tgz   # once; see the README for other ways
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
