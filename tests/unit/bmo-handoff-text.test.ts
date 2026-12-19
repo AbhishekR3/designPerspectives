@@ -77,13 +77,14 @@ describe("the route status", () => {
 
   it("routeFor is the settings alone; a stored key makes the direct route ready", () => {
     const base = { enabled: true, backend: "direct" as const, passBudgetTokens: 100_000, timeoutSeconds: 180, keepPrompts: false, anthropicFallback: true };
-    expect(routeFor({ ...base, backend: "handoff" }, noCreds)).toEqual({ route: "handoff", ready: { ok: true } });
-    expect(routeFor({ ...base, provider: "anthropic" }, noCreds).route).toBe("none");
+    const dir0 = tmpDir();
+    expect(routeFor({ ...base, backend: "handoff" }, noCreds, dir0)).toEqual({ route: "handoff", ready: { ok: true } });
+    expect(routeFor({ ...base, provider: "anthropic" }, noCreds, dir0).route).toBe("none");
     const dir = tmpDir();
     const store = new CredentialStore(dir);
     store.add({ name: "claude", provider: "anthropic", value: "sk-ant-api03-PLANTEDKEY0123456789abcdefghijkl" });
-    expect(routeFor({ ...base, provider: "anthropic" }, store)).toEqual({ route: "direct", ready: { ok: true } });
-    expect(routeFor({ ...base, enabled: false, backend: "handoff" }, store)).toEqual({ route: "none", ready: { ok: false, reason: LLM_OFF } });
+    expect(routeFor({ ...base, provider: "anthropic" }, store, dir0)).toEqual({ route: "direct", ready: { ok: true } });
+    expect(routeFor({ ...base, enabled: false, backend: "handoff" }, store, dir0)).toEqual({ route: "none", ready: { ok: false, reason: LLM_OFF } });
   });
 
   it("both new routes run with `bmo.run`", () => {

@@ -371,6 +371,8 @@ export const api = {
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
   bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, hubLevel: true }),
   bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null, hubLevel: true }),
+  /** Accept the settings' command on this machine: `hash` is the `commandAcceptance.hash` the status showed (409 when it changed since). */
+  bmoAcceptCommand: (hash: string) => request<BmoStatus>("POST", "/bmo/command/accept", { hash }, { project: null, hubLevel: true }),
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),

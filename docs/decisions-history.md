@@ -852,6 +852,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14    | Kept and rewritten: BMO is on by default (was off); size rule rewritten from PRO-16, PRO-19 and PRO-23; roles as permissions (`bmo.run`, `draft.create`, `edit`, `admin`); partial apply and `via` moved to COD-02. |
 | 2026-12-15    | Changed: the digest budget follows the context window; a `command` backend (dp runs the person's own agent tool) comes after the file route is proven; `bmo.run` is a per-role permission.                          |
 | 2026-12-17 | Built in Wave 26a: `bmo.run` replaces `allowedRoles`; an old list is moved into the roles once at a writable start (unfinished until every project is moved); `bmo set --roles` removed; settings change with the hub permission `bmo.settings`. |
+| 2026-12-19 | Changed (security review of Wave 25b): a command in `.dp/bmo.json` runs only once it was accepted on this machine for that folder (`dp bmo set --accept-command`, the settings page's accept, or a command typed and saved here); one a cloned or copied folder brings is no route. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 

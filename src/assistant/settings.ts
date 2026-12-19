@@ -23,6 +23,9 @@
  * - any endpoint is http(s) with no user name or password, query or fragment, and a host that is not loopback
  *   (127.0.0.0/8, ::1, localhost) must use https.
  * The key is only ever sent to the configured provider's host; Ollama gets no key.
+ *
+ * The command backend's `command` is read from this file, but counts only once it was accepted on this machine for this
+ * folder (commandAccept.ts): a cloned or copied folder can bring a file with any command, and `routeFor` gives no route for one.
  */
 
 import { baseOf, checkServiceUrl, isLinkLocal, isLoopback } from "../core/hosts.js";
@@ -32,6 +35,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
+import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
 import { LLM_OFF, NEEDS_LLM } from "../shared/types.js";
 import type { FieldError, Role } from "../shared/types.js";
@@ -523,12 +527,18 @@ export type BmoRoute = "direct" | "handoff" | "command" | "none";
  * The route the settings give, and whether it is ready (settings only: who may run BMO is `bmo.run`, checked by the route).
  * LLM use off: `none` with LLM_OFF. Backend direct: `direct` when `canRun` passes, else `none` with its reason. Backend
  * handoff: `handoff`, always ready (dp calls nothing; the answer comes back by file or paste). Backend command: `command`
- * when a command is set (the parse refuses the backend without one), else `none` with the reason.
+ * when a command is set (the parse refuses the backend without one) and was accepted on this machine for `root` (the folder
+ * holding `.dp/bmo.json`), else `none` with the reason (NOT_ACCEPTED when it was not accepted).
  */
-export function routeFor(s: BmoSettings, creds: Credentials): { route: BmoRoute; ready: { ok: true } | { ok: false; reason: string } } {
+export function routeFor(s: BmoSettings, creds: Credentials, root: string): { route: BmoRoute; ready: { ok: true } | { ok: false; reason: string } } {
   if (!s.enabled) return { route: "none", ready: { ok: false, reason: LLM_OFF } };
   if (s.backend === "handoff") return { route: "handoff", ready: { ok: true } };
-  if (s.backend === "command") return s.command ? { route: "command", ready: { ok: true } } : { route: "none", ready: { ok: false, reason: `${NEEDS_LLM} No command is set in the BMO settings.` } };
+  if (s.backend === "command") {
+    if (!s.command) return { route: "none", ready: { ok: false, reason: `${NEEDS_LLM} No command is set in the BMO settings.` } };
+    // A command counts only when it was accepted on this machine for this folder (commandAccept.ts): one a cloned or copied
+    // folder brought in its `.dp/bmo.json` is no route.
+    return isCommandAccepted(root, s) ? { route: "command", ready: { ok: true } } : { route: "none", ready: { ok: false, reason: NOT_ACCEPTED } };
+  }
   const r = canRun(s, creds);
   return r.ok ? { route: "direct", ready: r } : { route: "none", ready: r };
 }

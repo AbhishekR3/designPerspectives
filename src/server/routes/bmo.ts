@@ -16,6 +16,8 @@
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
+ *   POST /api/bmo/command/accept {hash}: `bmo.settings`; accepts the settings' command on this machine (commandAccept.ts) if
+ *                            `hash` is the `commandAcceptance.hash` the status showed for it (409 when it changed since)
  *
  * The command backend (Wave 25b, COD-08; commandBackend.ts): with the backend "command", `/preview` and `/run` (no `route`)
  * build the handoff variant of the prompt, and `/run` writes it to BMO's handoff folder and runs the configured program there
@@ -23,6 +25,10 @@
  * them. It is refused on a read-only server (it writes the handoff files, as `/handoff` does) and for the import tasks (as
  * BMO's handoff is: the Import page's hand-off writes those). One command run (or command Test) at a time per project:
  * a second gets 409 while one goes on. An answer never carries the program's output (its standard error included).
+ * A command counts only when it was accepted on this machine for the settings folder (the project, or the hub): one a cloned
+ * or copied folder brought in `.dp/bmo.json` is route "none" (NOT_ACCEPTED), and `/run` and the Test start nothing for it.
+ * Saving the settings accepts the command saved (`savingAccepts`: not when it is the same unaccepted command sent back);
+ * `/command/accept` accepts the one the status showed.
  *
  * Every preview lists the values masked in the prompt (`masked`: file, line, key, kind; never the value), and those let
  * through (`sentAsIs`, `notMasked`); the selector `sendAsIs` ("all", or masked items) sends some as they are, and the hash
@@ -55,6 +61,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
 import { commandBackend, testCommand, withCommandLock, type CommandOptions } from "../../assistant/commandBackend.js";
+import { acceptCommand, commandAcceptance, forgetCommand, savingAccepts } from "../../assistant/commandAccept.js";
 import {
   BMO_HANDOFF_INSTRUCTION,
   bmoHandoffDir,
@@ -118,8 +125,8 @@ function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
 
 /** The status the settings page and the run button read. The route (Wave 25a) comes from the settings (`routeFor`): a file
  *  that cannot be read is no route, and a plugged-in backend (tests) stands in for a direct route that is not ready. */
-function statusFor(s: BmoSettings, problem: string | null, creds: CredentialStore, g: { ok: true } | { ok: false; reason: string }, admin: boolean, fake: boolean): BmoStatus {
-  let r = problem ? { route: "none" as const, ready: { ok: false as const, reason: problem } } : routeFor(s, creds);
+function statusFor(root: string, s: BmoSettings, problem: string | null, creds: CredentialStore, g: { ok: true } | { ok: false; reason: string }, admin: boolean, fake: boolean): BmoStatus {
+  let r = problem ? { route: "none" as const, ready: { ok: false as const, reason: problem } } : routeFor(s, creds, root);
   if (fake && s.enabled && r.route === "none") r = { route: "direct", ready: { ok: true } };
   return {
     ...publicStatus(s, creds),
@@ -127,6 +134,7 @@ function statusFor(s: BmoSettings, problem: string | null, creds: CredentialStor
     route: r.route,
     routeReady: r.ready.ok ? { ok: true } : { ok: false, reason: r.ready.reason },
     canAdmin: admin,
+    commandAcceptance: problem ? null : commandAcceptance(root, s),
     tasks: taskList(),
     fake,
     problem,
@@ -145,6 +153,35 @@ function settingsRefusal(c: Context, b: Record<string, unknown>): Response | nul
   const all = [...legacy, ...errors.filter((e) => !legacy.some((l) => e.pointer.startsWith(l.pointer)))];
   if (parsed && !legacy.length) return null;
   return c.json({ detail: `The settings are not valid: ${all.map((e) => `${e.pointer || "/"}: ${e.message}`).join("; ")}`, errors: all }, 422);
+}
+
+/**
+ * Write a settings change typed on this machine, and record its command as accepted here (`savingAccepts`: not the same
+ * arguments as a command in the file that nobody accepted). A change without a command drops the folder's acceptance.
+ */
+function saveSettings(root: string, b: Record<string, unknown>): void {
+  const before = settingsOf(root);
+  const saved = writeSettings(root, b);
+  if (!saved.command) forgetCommand(root);
+  else if (savingAccepts(root, before.problem ? null : before.s, saved)) acceptCommand(root, saved);
+}
+
+/**
+ * `POST /api/bmo/command/accept` (hub and project alike; `bmo.settings`): accept the settings' command on this machine when
+ * `hash` is the one the status showed for it, so the person accepts exactly what they saw.
+ */
+async function acceptRoute(c: Context, root: string, readOnly: boolean, status: () => BmoStatus): Promise<Response> {
+  if (readOnly) throw new HttpError(403, READ_ONLY_SERVER);
+  const b = await objBody(c);
+  for (const k of Object.keys(b)) if (k !== "hash") throw new HttpError(422, `Unknown field "${k}"; send only "hash" (the command's hash the status shows).`);
+  if (typeof b.hash !== "string" || !b.hash) throw new HttpError(422, '"hash" is required: the command\'s hash the status shows (commandAcceptance.hash).');
+  const { s, problem } = settingsOf(root);
+  if (problem) throw new HttpError(422, problem);
+  const a = commandAcceptance(root, s);
+  if (!a) throw new HttpError(422, "No command is set in the BMO settings.");
+  if (a.hash !== b.hash) throw new HttpError(409, "The command in the BMO settings changed since it was shown: look at it again before you accept it.");
+  acceptCommand(root, s);
+  return c.json(status());
 }
 
 /**
@@ -172,7 +209,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     const { s, problem } = settingsOf(root);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
     const g = !s.enabled ? { ok: false as const, reason: problem ?? LLM_OFF } : fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
-    return statusFor(s, problem, credentials, g, admin(c), fake);
+    return statusFor(root, s, problem, credentials, g, admin(c), fake);
   };
   // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
   const forProject = (c: Context): boolean => !!c.req.header("x-dp-project")?.trim();
@@ -184,8 +221,14 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     const b = await objBody(c);
     const refused = settingsRefusal(c, b);
     if (refused) return refused;
-    writeSettings(root, b);
+    saveSettings(root, b);
     return c.json(status(c));
+  });
+  app.post("/api/bmo/command/accept", async (c, next) => {
+    if (forProject(c)) return next();
+    const why = decide("bmo.settings", whoOf(hub, c), "main");
+    if (why) throw new HttpError(403, why);
+    return acceptRoute(c, root, hub.readOnly, () => status(c));
   });
   // Test per route at hub level (Wave 25a): the direct route tests the hub's own settings; the handoff folder belongs to a
   // project, so without `X-DP-Project` it is refused with a plain sentence. With the header the project answers. The command
@@ -205,7 +248,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     if (route === "command") {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-bmo-test-"));
       try {
-        const r = await testCommand(s, tmp, command);
+        const r = await testCommand(s, root, tmp, command);
         return answer(r.result, r.reason);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -248,7 +291,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // The command backend (Wave 25b): ready when a command is set (routeFor); `canRun` stays the direct route's check. It
     // writes the prompt's files in the project before the program runs, so a read-only server refuses it.
     if (s.backend === "command" && ctx.readOnly) return { ok: false, status: 403, reason: COMMAND_READ_ONLY };
-    const r = s.backend === "command" ? routeFor(s, ctx.credentials).ready : canRun(s, ctx.credentials);
+    const r = s.backend === "command" ? routeFor(s, ctx.credentials, root).ready : canRun(s, ctx.credentials);
     return r.ok ? r : { ok: false, status: 409, reason: r.reason };
   };
 
@@ -258,7 +301,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
-    return statusFor(s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
+    return statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
   };
 
   app.get("/api/bmo", (c) => c.json(statusOf(c)));
@@ -310,7 +353,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       }
       // One command run at a time in a project (the Test runs in the same folder); the program's standard error is never answered.
       try {
-        const r = await withCommandLock(project.root, () => testCommand(s, dir, ctx.bmoCommand));
+        const r = await withCommandLock(project.root, () => testCommand(s, root, dir, ctx.bmoCommand));
         return answer(r.result, r.reason);
       } catch (e) {
         if (e instanceof BmoError && e.kind === "busy") return c.json({ detail: e.message }, 409);
@@ -326,9 +369,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const refused = settingsRefusal(c, b);
     if (refused) return refused;
-    writeSettings(root, b);
+    saveSettings(root, b);
     return c.json(statusOf(c));
   });
+
+  // Accept the settings' command on this machine (ROUTE_RULES "bmo.settings"; never on a read-only server).
+  app.post("/api/bmo/command/accept", (c) => acceptRoute(c, root, ctx.readOnly, () => statusOf(c)));
 
   // ---------------------------------------------------------------- preview and run
 
@@ -397,7 +443,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const backendFor = (s: BmoSettings, plan: Planned): Backend => {
     if (ctx.bmoBackend) return ctx.bmoBackend;
     // The command backend runs the settings' program on the prompt built for this plan (it refuses any other prompt).
-    if (commandRoute(s)) return commandBackend(s, { projectDir: project.root, task: plan.task, built: preview(plan.task, plan.inputs, plan.context) }, ctx.bmoCommand);
+    if (commandRoute(s)) return commandBackend(s, { projectDir: project.root, settingsRoot: root, task: plan.task, built: preview(plan.task, plan.inputs, plan.context) }, ctx.bmoCommand);
     // The server's own fetch (tests stub it); the key goes only to the settings' host (providerBackend.ts).
     const doFetch = directFetchOf(ctx.fetch);
     return directBackend(s, ctx.credentials, { fetch: doFetch });

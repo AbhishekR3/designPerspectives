@@ -11,6 +11,8 @@ import { initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import type { Role } from "../../src/shared/types.js";
 import { createApp, type AppOptions } from "../../src/server/app.js";
+import { writeSettings, type BmoSettings } from "../../src/assistant/settings.js";
+import { acceptCommand } from "../../src/assistant/commandAccept.js";
 
 const made: string[] = [];
 afterEach(() => {
@@ -145,4 +147,12 @@ export async function ok(p: Promise<Res>): Promise<any> {
 
 export async function element(c: Client, id: string): Promise<any> {
   return (await ok(c.get("/api/state"))).elements.find((e: any) => e.id === id);
+}
+
+/** Write BMO settings as a person on this machine would (`dp bmo set`, the settings page): a command in them is accepted
+ *  here too (Wave 25b). `writeSettings` alone is what a cloned folder brings: a command nobody accepted. */
+export function writeAcceptedSettings(root: string, input: unknown): BmoSettings {
+  const s = writeSettings(root, input);
+  if (s.command) acceptCommand(root, s);
+  return s;
 }

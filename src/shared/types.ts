@@ -1967,6 +1967,10 @@ export interface BmoStatus {
   routeReady: { ok: boolean; reason?: string };
   /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
+  /** The settings' command (Wave 25b): its hash (sha256 of the canonical argv and timeout) and whether it was accepted on
+   *  this machine for this settings folder; a command that was not is no route. `POST /api/bmo/command/accept` takes the
+   *  hash. Null: no command (or a settings file that cannot be read). */
+  commandAcceptance: { hash: string; accepted: boolean } | null;
   tasks: BmoTaskInfo[];
   /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted (`bmo.run` still applies). */
   fake: boolean;

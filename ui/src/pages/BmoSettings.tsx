@@ -122,6 +122,24 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     return out;
   };
   const dirty = JSON.stringify(body()) !== saved;
+  /** The saved command was not accepted on this machine (a cloned or copied folder brought it): shown as it is, never
+   *  edited in place, until the person accepts it or replaces it. */
+  const savedCommand = saved ? (JSON.parse(saved) as BmoSettingsData).command : undefined;
+  const unaccepted = command && !!status.commandAcceptance && !status.commandAcceptance.accepted && JSON.stringify(form.command) === JSON.stringify(savedCommand);
+  const accept = async () => {
+    if (!status.commandAcceptance) return;
+    setBusy(true);
+    try {
+      adopt(await api.bmoAcceptCommand(status.commandAcceptance.hash));
+      notify.success("Accepted the command on this machine.");
+    } catch (e) {
+      notify.error(errorMessage(e));
+      // The command changed since it was shown (409): show the one there is now.
+      api.bmoHub().then(adopt, () => {});
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -309,47 +327,76 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
               are; nothing from the model, the code or a question is ever added. It runs in the project&rsquo;s BMO handoff folder with a cleaned environment (no keys or tokens), gets the prompt on
               its standard input, and its answer is read from its standard output or a result.json it writes there.
             </p>
-            <ol className="bmo-command-args">
-              {argv.map((a, i) => (
-                <li key={i} className="row">
-                  <input
-                    value={a}
-                    onChange={(e) => setCommand({ argv: argv.map((x, j) => (j === i ? e.target.value : x)) })}
-                    placeholder={i === 0 ? "Program, e.g. my-agent or /usr/local/bin/my-agent" : "Argument"}
-                    aria-label={i === 0 ? "Program" : `Argument ${i}`}
-                    data-testid="bmo-command-arg"
-                  />
-                  <button
-                    type="button"
-                    className="ghost small"
-                    onClick={() => setCommand({ argv: argv.filter((_, j) => j !== i) })}
-                    aria-label={i === 0 ? "Remove the program" : `Remove argument ${i}`}
-                    data-testid="bmo-command-remove"
-                  >
-                    Remove
+            {unaccepted && (
+              <div className="bmo-command-unaccepted" data-testid="bmo-command-unaccepted">
+                <p className="warn-note small" data-testid="bmo-command-not-accepted">
+                  This command was not set on this machine (a cloned or copied folder can bring one), so dp will not run it. Check every argument below; accepting it lets dp run this program here with
+                  BMO&rsquo;s prompt. A copy of this folder at another path needs its own accept.
+                </p>
+                <ol className="bmo-command-args" data-testid="bmo-command-readonly">
+                  {argv.map((a, i) => (
+                    <li key={i}>
+                      <code>{a}</code>
+                    </li>
+                  ))}
+                </ol>
+                <p className="muted small">Most seconds one run may take: {form.command?.timeoutSeconds ?? `${form.timeoutSeconds} (the run timeout)`}</p>
+                <div className="row">
+                  <button type="button" className="primary" onClick={() => void accept()} disabled={busy || dirty} aria-busy={busy} data-testid="bmo-command-accept">
+                    Accept this command
                   </button>
-                </li>
-              ))}
-            </ol>
-            <div className="row">
-              <button type="button" onClick={() => setCommand({ argv: [...argv, ""] })} disabled={argv.length >= 32} data-testid="bmo-command-add">
-                Add an argument
-              </button>
-            </div>
-            <label className="field">
-              <span>Most seconds one run may take</span>
-              <input
-                type="number"
-                min={5}
-                max={1800}
-                step={1}
-                value={form.command?.timeoutSeconds ?? ""}
-                onChange={(e) => setCommand({ timeoutSeconds: e.target.value === "" ? undefined : Number(e.target.value) })}
-                placeholder={`${form.timeoutSeconds} (the run timeout)`}
-                data-testid="bmo-command-timeout"
-              />
-              <span className="muted small">5 to 1800. Past it, dp stops the program. Leave empty for the run timeout.</span>
-            </label>
+                  <button type="button" onClick={() => setCommand({ argv: [""], timeoutSeconds: undefined })} disabled={busy} data-testid="bmo-command-replace">
+                    Replace it
+                  </button>
+                  {dirty && <span className="muted small">Save or discard your other changes first.</span>}
+                </div>
+              </div>
+            )}
+            {!unaccepted && (
+              <>
+                <ol className="bmo-command-args">
+                  {argv.map((a, i) => (
+                    <li key={i} className="row">
+                      <input
+                        value={a}
+                        onChange={(e) => setCommand({ argv: argv.map((x, j) => (j === i ? e.target.value : x)) })}
+                        placeholder={i === 0 ? "Program, e.g. my-agent or /usr/local/bin/my-agent" : "Argument"}
+                        aria-label={i === 0 ? "Program" : `Argument ${i}`}
+                        data-testid="bmo-command-arg"
+                      />
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => setCommand({ argv: argv.filter((_, j) => j !== i) })}
+                        aria-label={i === 0 ? "Remove the program" : `Remove argument ${i}`}
+                        data-testid="bmo-command-remove"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <div className="row">
+                  <button type="button" onClick={() => setCommand({ argv: [...argv, ""] })} disabled={argv.length >= 32} data-testid="bmo-command-add">
+                    Add an argument
+                  </button>
+                </div>
+                <label className="field">
+                  <span>Most seconds one run may take</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={1800}
+                    step={1}
+                    value={form.command?.timeoutSeconds ?? ""}
+                    onChange={(e) => setCommand({ timeoutSeconds: e.target.value === "" ? undefined : Number(e.target.value) })}
+                    placeholder={`${form.timeoutSeconds} (the run timeout)`}
+                    data-testid="bmo-command-timeout"
+                  />
+                  <span className="muted small">5 to 1800. Past it, dp stops the program. Leave empty for the run timeout.</span>
+                </label>
+              </>
+            )}
             <Err field="command" />
           </fieldset>
         )}

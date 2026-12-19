@@ -153,6 +153,10 @@
       "name": "dp bmo set",
       "options": [
         {
+          "flags": "--accept-command",
+          "value": "none"
+        },
+        {
           "flags": "--allow-custom-endpoint",
           "value": "none"
         },
@@ -1112,6 +1116,11 @@
       "method": "GET",
       "path": "/api/bmo/command",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/command/accept",
+      "permission": "bmo.settings"
     },
     {
       "method": "POST",

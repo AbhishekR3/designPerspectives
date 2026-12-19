@@ -87,6 +87,7 @@ import {
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
 import { commandBackend } from "./assistant/commandBackend.js";
+import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
 import { loadCorpus } from "./assistant/help.js";
@@ -896,13 +897,14 @@ function bmoCommands(p: Command): void {
       const s = settingsOf(root);
       const creds = credentialStore(root);
       const st = publicStatus(s, creds);
-      const r = routeFor(s, creds);
-      // The command backend (Wave 25b) is ready when a command is set; canRun stays the direct route's check.
+      const r = routeFor(s, creds, root);
+      // The command backend (Wave 25b) is ready when a command is set and accepted on this machine; canRun stays the direct route's check.
       const can = s.backend === "command" ? r.ready : canRun(s, creds);
       const cmd = effectiveCommand(s);
+      const acceptance = commandAcceptance(root, s);
       if (o.json) {
         // A fixed key order: the same settings print the same bytes.
-        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...(cmd ? { command: cmd } : {}) }, null, 2));
+        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...(cmd ? { command: cmd } : {}), commandAcceptance: acceptance }, null, 2));
         return;
       }
       console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
@@ -912,6 +914,11 @@ function bmoCommands(p: Command): void {
         console.log(`  command:     ${cmd.argv.map(shellWord).join(" ")}`);
         console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
         console.log("  dp runs this program with the prompt on its standard input; no shell.");
+        console.log(
+          acceptance?.accepted
+            ? "  accepted:    yes, on this machine for this folder"
+            : "  accepted:    no: not accepted on this machine (a command a cloned or copied folder brings is never run until it is). Check it, then run dp bmo set --accept-command.",
+        );
       }
       if (r.route === "command") {
         // The program runs on this machine: a provider, model or credential left in the settings is not used, so not shown.
@@ -953,6 +960,10 @@ function bmoCommands(p: Command): void {
     )
     .option("--command-timeout <seconds>", "The command backend: most seconds one run may take (5 to 1800; default the run timeout).")
     .option("--clear-command", "Remove the command (not with --backend command).")
+    .option(
+      "--accept-command",
+      "Accept the command in the settings on this machine for this folder (print it with dp bmo status first): dp runs a command only once it was accepted here, so one a cloned or copied folder brings never runs by itself. Give it alone.",
+    )
     .action(
       (
         dir: string,
@@ -970,8 +981,36 @@ function bmoCommands(p: Command): void {
           commandArg?: string[];
           commandTimeout?: string;
           clearCommand?: boolean;
+          acceptCommand?: boolean;
         },
       ) => {
+        if (o.acceptCommand) {
+          if (Object.entries(o).some(([k, v]) => k !== "acceptCommand" && v !== undefined)) {
+            console.error("Give --accept-command alone: it accepts the command dp bmo status shows, as it is.");
+            process.exit(1);
+          }
+          const root = path.resolve(dir);
+          const s = settingsOf(root);
+          const cmd = commandOf(s);
+          if (!cmd) {
+            console.error("No command is set in the BMO settings (dp bmo set --command-arg sets one).");
+            process.exit(1);
+          }
+          try {
+            acceptCommand(root, s);
+          } catch (e) {
+            if (e instanceof ModelError) {
+              console.error(e.message);
+              process.exit(1);
+            }
+            throw e;
+          }
+          console.log(`Accepted on this machine for ${fs.realpathSync(root)}:`);
+          console.log(`  command:     ${cmd.argv.map(shellWord).join(" ")}`);
+          console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
+          console.log("dp runs this program with BMO's prompt on its standard input (no shell) when the backend is command. A copy of this folder at another path needs its own accept.");
+          return;
+        }
         if (o.enabled && o.disabled) {
           console.error("Give --enabled or --disabled, not both.");
           process.exit(1);
@@ -994,7 +1033,8 @@ function bmoCommands(p: Command): void {
           console.error(e.message);
           process.exit(1);
         }
-        const next: Record<string, unknown> = { ...settingsOf(root) };
+        const before = settingsOf(root);
+        const next: Record<string, unknown> = { ...before };
         for (const k of LEGACY_KEYS) delete next[k]; // never sent: writeSettings keeps the file's own
         if (o.enabled) next.enabled = true;
         if (o.disabled) next.enabled = false;
@@ -1017,8 +1057,13 @@ function bmoCommands(p: Command): void {
           const timeout = o.commandTimeout === undefined ? prevCommand?.timeoutSeconds : /^\d+$/.test(o.commandTimeout) ? Number(o.commandTimeout) : o.commandTimeout;
           next.command = { argv: o.commandArg ?? prevCommand!.argv, ...(timeout !== undefined ? { timeoutSeconds: timeout } : {}) };
         }
+        let saved: BmoSettings;
         try {
-          writeSettings(root, next);
+          saved = writeSettings(root, next);
+          // A command typed here (--command-arg), or one changed around a command accepted here, is accepted on this machine;
+          // the same arguments as a command in the file that nobody accepted here are not (dp bmo set --accept-command does that).
+          if (!saved.command) forgetCommand(root);
+          else if (savingAccepts(root, before, saved, !!o.commandArg)) acceptCommand(root, saved);
         } catch (e) {
           if (e instanceof ModelError) {
             console.error(e.message);
@@ -1027,6 +1072,8 @@ function bmoCommands(p: Command): void {
           throw e;
         }
         console.log(`Wrote ${path.join(root, ".dp", "bmo.json")}.`);
+        const acceptance = commandAcceptance(root, saved);
+        if (acceptance && !acceptance.accepted) console.error(`${NOT_ACCEPTED} (dp bmo status shows the command.)`);
       },
     );
 
@@ -1083,7 +1130,8 @@ function bmoCommands(p: Command): void {
         const creds = credentialStore(project.root);
         // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
         // (and LLM use on) the prompt is written for the person's own agent instead of sent (Wave 25a).
-        const route = routeFor(settings, creds).route;
+        const routed = routeFor(settings, creds, project.root);
+        const route = routed.route;
         const handoff = route === "handoff";
         // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
         const command = route === "command";
@@ -1091,6 +1139,9 @@ function bmoCommands(p: Command): void {
           if ((HANDOFF_TASKS as readonly string[]).includes(task))
             die(`The task "${task}" makes an import file: the command backend does not run it; write its prompt with dp scan --prompt (or the Import page).`);
           if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
+        } else if (settings.enabled && settings.backend === "command") {
+          // A command nobody accepted on this machine for this folder (one a cloned or copied folder brought) never runs.
+          die(`BMO cannot run: ${routed.ready.ok ? "the command backend is not ready." : routed.ready.reason} (dp bmo status shows the command.)`);
         } else if (!handoff) {
           const can = canRun(settings, creds);
           if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
@@ -1195,7 +1246,11 @@ function bmoCommands(p: Command): void {
             process.on("SIGINT", onSignal);
             process.on("SIGTERM", onSignal);
             try {
-              result = await runBmo({ ...runDeps, backend: commandBackend(settings, { projectDir: project.root, task: plan.task, built }), dest, signal: ac.signal }, plan, pv.hash);
+              result = await runBmo(
+                { ...runDeps, backend: commandBackend(settings, { projectDir: project.root, settingsRoot: project.root, task: plan.task, built }), dest, signal: ac.signal },
+                plan,
+                pv.hash,
+              );
             } catch (e) {
               if (got) {
                 err(e instanceof Error ? e.message : "The run was cancelled.");

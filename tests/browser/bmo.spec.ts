@@ -230,6 +230,22 @@ test.describe("the command backend", () => {
     await page.getByTestId("bmo-send").click();
     await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
   });
+  // Wave 25b security review: a command a cloned folder brings in .dp/bmo.json is shown as it is and not run until accepted here.
+  test("a command written to the folder is shown read-only, not run, until it is accepted", async ({ page, server }) => {
+    fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), JSON.stringify({ enabled: true, backend: "command", command: { argv: [process.execPath, "-e", "process.exit(0)"] } }));
+    await openDiagram(page, KEY);
+    await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
+    await expect(page.getByTestId("bmo-command-not-accepted")).toBeVisible();
+    await expect(page.getByTestId("bmo-command-readonly")).toContainText(process.execPath);
+    await expect(page.getByTestId("bmo-command-arg")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-route-line")).toContainText("This command was not set on this machine.");
+    await page.getByTestId("bmo-command-accept").click();
+    await expect(page.getByTestId("toast-success")).toContainText("Accepted the command on this machine");
+    await expect(page.getByTestId("bmo-command-unaccepted")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-command-arg")).toHaveCount(3);
+    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dp runs");
+  });
 });
 
 test.describe("with the fake backend", () => {

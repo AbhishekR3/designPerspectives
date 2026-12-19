@@ -5,12 +5,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { acceptCommand, NOT_ACCEPTED } from "../../src/assistant/commandAccept.js";
 import { cleanEnv, COMMAND_ENV_KEYS, runCommand, SECRET_NAME, type SpawnFn } from "../../src/assistant/commandBackend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
 import { parseSettings, readSettings, routeFor, writeSettings, type Credentials } from "../../src/assistant/settings.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { Client, client, demoDir, ok, tmpDir } from "./helpers.js";
+import { Client, client, demoDir, ok, tmpDir, writeAcceptedSettings } from "./helpers.js";
 
 const NODE = process.execPath;
 const EXPLAIN = { task: "explain", diagram: "containers-internet-banking-system", lens: "architect" };
@@ -98,7 +99,10 @@ describe("the command setting", () => {
     expect(fs.statSync(path.join(dir, ".dp", "bmo.json")).mode & 0o777).toBe(0o600);
     const s = readSettings(dir);
     expect(s.command).toEqual({ argv: ["my-agent", "-p"] });
-    expect(routeFor(s, noCreds)).toEqual({ route: "command", ready: { ok: true } });
+    // Written straight to the file (as a cloned folder would bring it), the command is not accepted here: no route.
+    expect(routeFor(s, noCreds, dir)).toEqual({ route: "none", ready: { ok: false, reason: NOT_ACCEPTED } });
+    acceptCommand(dir, s);
+    expect(routeFor(s, noCreds, dir)).toEqual({ route: "command", ready: { ok: true } });
   });
 });
 
@@ -128,7 +132,7 @@ describe("a run through the server", () => {
     const dir = demoDir();
     const out = path.join(tmpDir(), "seen.json");
     const argv = recorder(out, GOOD, "; rm -rf x", "$(id)", "*", "two words");
-    writeSettings(dir, commandSettings(argv));
+    writeAcceptedSettings(dir, commandSettings(argv));
     const c = client(dir);
     const st = await ok(c.get("/api/bmo"));
     expect(st).toMatchObject({ route: "command", routeReady: { ok: true }, canRun: { ok: true }, backend: "command" });
@@ -164,13 +168,13 @@ describe("a run through the server", () => {
 
   it("takes result.json when the program writes one there, and refuses an unreadable answer", async () => {
     const dir = demoDir();
-    writeSettings(dir, commandSettings(fake(`require("fs").writeFileSync("result.json",${JSON.stringify(GOOD)});process.stdout.write("Done: the answer is in result.json.")`)));
+    writeAcceptedSettings(dir, commandSettings(fake(`require("fs").writeFileSync("result.json",${JSON.stringify(GOOD)});process.stdout.write("Done: the answer is in result.json.")`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const res = await ok(c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }));
     expect(res.answer.shown).toHaveLength(1);
 
-    writeSettings(dir, commandSettings(fake(`process.stdout.write("I could not do it.")`)));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stdout.write("I could not do it.")`)));
     const pv2 = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const bad = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv2.hash });
     expect(bad.status).toBe(422);
@@ -181,20 +185,20 @@ describe("a run through the server", () => {
     const dir = demoDir();
     const spawnFn = vi.fn<SpawnFn>((cmd, args, opts) => spawn(cmd, args, opts));
     const c = client(dir, { bmoCommand: { spawn: spawnFn } });
-    writeSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "a")));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "a")));
     const first = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const stale = await c.post("/api/bmo/run", { ...EXPLAIN, hash: "0".repeat(40) });
     expect(stale.status).toBe(409);
     expect(stale.json().stale).toBe(true);
 
-    writeSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "b")));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "b")));
     const second = await ok(c.post("/api/bmo/preview", EXPLAIN));
     expect(second.hash).not.toBe(first.hash);
     expect(second.destination.command.argv.at(-1)).toBe("b");
     // The command changed after the preview: the old hash no longer runs anything.
     expect((await c.post("/api/bmo/run", { ...EXPLAIN, hash: first.hash })).status).toBe(409);
 
-    writeSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "b"), { timeoutSeconds: 60 }));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stdout.write(${JSON.stringify(GOOD)})`, "b"), { timeoutSeconds: 60 }));
     const third = await ok(c.post("/api/bmo/preview", EXPLAIN));
     expect(third.hash).not.toBe(second.hash);
     expect(third.destination.command.timeoutSeconds).toBe(60);
@@ -207,7 +211,7 @@ describe("a run through the server", () => {
   it("kills a program that prints past the output cap, and one that runs past the timeout", async () => {
     const dir = demoDir();
     const pidFile = path.join(tmpDir(), "pid");
-    writeSettings(dir, commandSettings(flooder(pidFile)));
+    writeAcceptedSettings(dir, commandSettings(flooder(pidFile)));
     const c = client(dir, { bmoCommand: { timeoutMs: 20_000 } });
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const big = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
@@ -215,7 +219,7 @@ describe("a run through the server", () => {
     expect(big.json().detail).toMatch(/printed more than \d+ bytes; dp stopped it/);
     expect(await waitGone(Number(fs.readFileSync(pidFile, "utf-8")))).toBe(true);
 
-    writeSettings(dir, commandSettings(sleeper(pidFile)));
+    writeAcceptedSettings(dir, commandSettings(sleeper(pidFile)));
     const slow = client(dir, { bmoCommand: { timeoutMs: 400 } });
     const pv2 = await ok(slow.post("/api/bmo/preview", EXPLAIN));
     const late = await slow.post("/api/bmo/run", { ...EXPLAIN, hash: pv2.hash });
@@ -226,7 +230,7 @@ describe("a run through the server", () => {
 
   it("names a non-zero exit without the program's standard error, and a program that is not found", async () => {
     const dir = demoDir();
-    writeSettings(dir, commandSettings(fake(`process.stderr.write("login failed with ${SECRET}\\nmore\\n");process.exit(3)`)));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stderr.write("login failed with ${SECRET}\\nmore\\n");process.exit(3)`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
@@ -235,7 +239,7 @@ describe("a run through the server", () => {
     expect(r.text).not.toContain(SECRET);
     expect(r.text).not.toContain("login failed");
 
-    writeSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
+    writeAcceptedSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
     const pv2 = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const missing = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv2.hash });
     expect(missing.status).toBe(502);
@@ -245,13 +249,13 @@ describe("a run through the server", () => {
   it("starts nothing with LLM use off, on a read-only server, or for an import task", async () => {
     const dir = demoDir();
     const spawnFn = watchedSpawn();
-    writeSettings(dir, { ...commandSettings(["my-agent"]), enabled: false });
+    writeAcceptedSettings(dir, { ...commandSettings(["my-agent"]), enabled: false });
     const c = client(dir, { bmoCommand: { spawn: spawnFn } });
     expect((await c.post("/api/bmo/preview", EXPLAIN)).status).toBe(409);
     expect((await c.post("/api/bmo/run", { ...EXPLAIN, hash: "0".repeat(40) })).status).toBe(409);
     expect((await ok(c.post("/api/bmo/test", { route: "command" }))).result).toBe("refused");
 
-    writeSettings(dir, commandSettings(["my-agent"]));
+    writeAcceptedSettings(dir, commandSettings(["my-agent"]));
     const ro = client(dir, { readOnly: true, bmoCommand: { spawn: spawnFn } });
     const st = await ok(ro.get("/api/bmo"));
     expect(st.canRun.ok).toBe(false);
@@ -306,7 +310,7 @@ describe("the end of a run (code review)", () => {
   it("a server request that is aborted (the browser went away) kills the program", async () => {
     const dir = demoDir();
     const pidFile = path.join(tmpDir(), "pid");
-    writeSettings(dir, commandSettings(sleeper(pidFile)));
+    writeAcceptedSettings(dir, commandSettings(sleeper(pidFile)));
     const c = client(dir, { bmoCommand: { timeoutMs: 15_000 } });
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const ac = new AbortController();
@@ -328,7 +332,7 @@ describe("the end of a run (code review)", () => {
 
   it("HTTP answers never carry the program's standard error: the run and the Test", async () => {
     const dir = demoDir();
-    writeSettings(dir, commandSettings(fake(`process.stderr.write("login failed: password=hunter2hunter2\\n");process.exit(1)`)));
+    writeAcceptedSettings(dir, commandSettings(fake(`process.stderr.write("login failed: password=hunter2hunter2\\n");process.exit(1)`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
@@ -348,7 +352,7 @@ describe("the end of a run (code review)", () => {
 
   it("runs one command at a time per project: a second run, or a Test, while one is going is refused with 409", async () => {
     const dir = demoDir();
-    writeSettings(dir, commandSettings(fake(`setTimeout(()=>process.stdout.write(${JSON.stringify(GOOD)}),1000)`)));
+    writeAcceptedSettings(dir, commandSettings(fake(`setTimeout(()=>process.stdout.write(${JSON.stringify(GOOD)}),1000)`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const both = await Promise.all([c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }), c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash })]);
@@ -365,7 +369,7 @@ describe("the end of a run (code review)", () => {
 
   it("the preview of a command run has no cost estimate, whatever price the settings keep", async () => {
     const dir = demoDir();
-    writeSettings(dir, commandSettings(["my-agent"], { provider: "anthropic", pricePerMTok: { input: 3, output: 15 } }));
+    writeAcceptedSettings(dir, commandSettings(["my-agent"], { provider: "anthropic", pricePerMTok: { input: 3, output: 15 } }));
     const pv = await ok(client(dir).post("/api/bmo/preview", EXPLAIN));
     expect(pv.destination.provider).toBe("command");
     expect(pv.estCost).toBeNull();
@@ -377,7 +381,7 @@ describe("Test for the command route", () => {
     const dir = demoDir();
     const out = path.join(tmpDir(), "seen.json");
     const c = client(dir);
-    writeSettings(dir, commandSettings(recorder(out, "pong")));
+    writeAcceptedSettings(dir, commandSettings(recorder(out, "pong")));
     const works = await ok(c.post("/api/bmo/test", { route: "command" }));
     expect(works).toMatchObject({ route: "command", result: "works" });
     const seen = JSON.parse(fs.readFileSync(out, "utf-8"));
@@ -385,11 +389,11 @@ describe("Test for the command route", () => {
     expect(seen.env.DP_SECRET_KEY).toBeUndefined();
     expect(JSON.stringify(works)).not.toContain("pong");
 
-    writeSettings(dir, commandSettings(fake("process.exit(2)")));
+    writeAcceptedSettings(dir, commandSettings(fake("process.exit(2)")));
     expect(await ok(c.post("/api/bmo/test", {}))).toMatchObject({ route: "command", result: "refused" });
-    writeSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
+    writeAcceptedSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
     expect(await ok(c.post("/api/bmo/test", {}))).toMatchObject({ result: "unreachable", reason: "dp could not start dp-no-such-program-w25b: not found." });
-    writeSettings(dir, commandSettings(sleeper(path.join(tmpDir(), "pid"))));
+    writeAcceptedSettings(dir, commandSettings(sleeper(path.join(tmpDir(), "pid"))));
     expect(await ok(client(dir, { bmoCommand: { timeoutMs: 300 } }).post("/api/bmo/test", {}))).toMatchObject({ result: "unreachable" });
   });
 
@@ -397,7 +401,7 @@ describe("Test for the command route", () => {
     const hub = tmpDir();
     copyDemoHub(hub);
     const out = path.join(tmpDir(), "seen.json");
-    writeSettings(hub, commandSettings(recorder(out, "pong")));
+    writeAcceptedSettings(hub, commandSettings(recorder(out, "pong")));
     const { app } = createHubApp(hub);
     const c = new Client("", {}, app);
     expect(await ok(c.post("/api/bmo/test", { route: "command" }))).toMatchObject({ route: "command", result: "works" });

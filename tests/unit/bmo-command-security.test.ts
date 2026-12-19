@@ -6,9 +6,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type SpawnFn } from "../../src/assistant/commandBackend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { writeSettings } from "../../src/assistant/settings.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { Client, client, demoDir, ok, ROLE_USERS, tmpDir } from "./helpers.js";
+import { Client, client, demoDir, ok, ROLE_USERS, tmpDir, writeAcceptedSettings } from "./helpers.js";
 
 const NODE = process.execPath;
 const DIAGRAM = "containers-internet-banking-system";
@@ -53,7 +52,7 @@ describe("the command backend: what reaches the program", () => {
     const out = path.join(t, "seen.json");
     const inj = path.join(t, "injected");
     const args = [`; touch ${inj}`, "$(id)", "`id`", "*", "|", "&&", `&& touch ${inj}`, "> " + inj];
-    writeSettings(dir, cmd(recorder(out, GOOD, ...args)));
+    writeAcceptedSettings(dir, cmd(recorder(out, GOOD, ...args)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     await ok(c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }));
@@ -66,7 +65,7 @@ describe("the command backend: what reaches the program", () => {
     const dir = demoDir();
     const out = path.join(tmpDir(), "seen.json");
     const argv = recorder(out, GOOD, "fixed");
-    writeSettings(dir, cmd(argv));
+    writeAcceptedSettings(dir, cmd(argv));
     const c = client(dir);
     const evil = '; touch /tmp/dp-x $(id) `id` | * && FOO=bar LD_PRELOAD=/x "quoted" \n newline';
     const body = { task: "ask", text: evil, refs: ["api-application"], history: [{ role: "you", text: "FOO=bar PATH=/evil" }] };
@@ -92,7 +91,7 @@ describe("the command backend: what reaches the program", () => {
     const o2 = path.join(t, "2.json");
     const c = client(dir);
     const run = async (o: string) => {
-      writeSettings(dir, cmd(recorder(o, GOOD)));
+      writeAcceptedSettings(dir, cmd(recorder(o, GOOD)));
       const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
       await ok(c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }));
       return pv;
@@ -115,7 +114,7 @@ describe("the command backend: limits", () => {
     const t = tmpDir();
     const marker = path.join(t, "marker");
     const js = `const {spawn}=require("child_process");spawn(process.execPath,["-e","setTimeout(()=>require('fs').writeFileSync(${JSON.stringify(marker)},'x'),3000)"],{stdio:"ignore"});setInterval(()=>{},1000);`;
-    writeSettings(dir, cmd(fake(js)));
+    writeAcceptedSettings(dir, cmd(fake(js)));
     const c = client(dir, { bmoCommand: { timeoutMs: 700 } });
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
@@ -148,14 +147,14 @@ describe("the command backend: permissions, hub, switches", () => {
     const spawnFn = vi.fn<SpawnFn>(() => {
       throw new Error("no spawn");
     });
-    writeSettings(dir, cmd(["my-agent"]));
+    writeAcceptedSettings(dir, cmd(["my-agent"]));
     const ro = client(dir, { readOnly: true, bmoCommand: { spawn: spawnFn } });
     for (const [p, b] of [
       ["/api/bmo/preview", EXPLAIN],
       ["/api/bmo/run", { ...EXPLAIN, hash: "0".repeat(40) }],
     ] as const)
       expect((await ro.post(p, b)).status, p).toBe(403);
-    writeSettings(dir, cmd(["my-agent"], { enabled: false }));
+    writeAcceptedSettings(dir, cmd(["my-agent"], { enabled: false }));
     const off = client(dir, { bmoCommand: { spawn: spawnFn } });
     const r = await off.post("/api/bmo/run", { ...EXPLAIN, hash: "0".repeat(40) });
     expect(r.status).toBe(409);
@@ -165,12 +164,12 @@ describe("the command backend: permissions, hub, switches", () => {
 
   it("the Test answer never holds environment values or keys", async () => {
     const dir = demoDir();
-    writeSettings(dir, cmd(fake(`process.stdout.write(JSON.stringify(process.env));process.stderr.write("${SECRETS.ANTHROPIC_API_KEY}")`)));
+    writeAcceptedSettings(dir, cmd(fake(`process.stdout.write(JSON.stringify(process.env));process.stderr.write("${SECRETS.ANTHROPIC_API_KEY}")`)));
     const c = client(dir);
     const r = await c.post("/api/bmo/test", { route: "command" });
     expect(r.status).toBe(200);
     for (const v of Object.values(SECRETS)) expect(r.text).not.toContain(v);
-    writeSettings(dir, cmd(fake(`process.stderr.write("bad ${SECRETS.ANTHROPIC_API_KEY}");process.exit(1)`)));
+    writeAcceptedSettings(dir, cmd(fake(`process.stderr.write("bad ${SECRETS.ANTHROPIC_API_KEY}");process.exit(1)`)));
     const refused = await c.post("/api/bmo/test", { route: "command" });
     expect(refused.json().result).toBe("refused");
     for (const v of Object.values(SECRETS)) expect(refused.text).not.toContain(v);
@@ -180,7 +179,7 @@ describe("the command backend: permissions, hub, switches", () => {
     const hub = tmpDir();
     copyDemoHub(hub);
     const out = path.join(tmpDir(), "seen.json");
-    writeSettings(hub, cmd(recorder(out, GOOD)));
+    writeAcceptedSettings(hub, cmd(recorder(out, GOOD)));
     const { app } = createHubApp(hub);
     const c = new Client("", {}, app, { "X-DP-Project": "payments" });
     const diagram = (await ok(c.get("/api/state"))).diagrams.find((d: any) => d.key.startsWith("containers-"))?.key ?? "landscape";
@@ -338,7 +337,7 @@ describe("the paste box through both routes", () => {
 
   it("command stdout with prose and one block is accepted through the paste check", async () => {
     const dir = demoDir();
-    writeSettings(dir, cmd(fake(`process.stdout.write("Here you go:\\n\`\`\`json\\n"+${JSON.stringify(GOOD.trim())}+"\\n\`\`\`\\nBye")`)));
+    writeAcceptedSettings(dir, cmd(fake(`process.stdout.write("Here you go:\\n\`\`\`json\\n"+${JSON.stringify(GOOD.trim())}+"\\n\`\`\`\\nBye")`)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const r = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });

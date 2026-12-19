@@ -5,6 +5,8 @@
  * - The program and its arguments are the configured list in the BMO settings (`command.argv`, changed with the hub
  *   permission `bmo.settings`, kept in `.dp/bmo.json` outside git) and nothing else: no model, code or request text is
  *   ever added to it. It is started with `shell: false`, so `;`, `$(...)`, `*` and quotes are plain characters.
+ * - It runs only when it was accepted on this machine for the folder holding `.dp/bmo.json` (commandAccept.ts): a command a
+ *   cloned or copied folder brought along never starts, here or in the Test, whatever the caller checked before.
  * - Its environment is `cleanEnv(process.env)`: an allow-list (COMMAND_ENV_KEYS) with any name that looks like a secret
  *   dropped again (SECRET_NAME), so `DP_SECRET_KEY`, provider keys and tokens never reach it.
  * - It runs in the project's BMO handoff folder (`architecture/import/handoff/bmo/`, `openBmoHandoffDir`), a fixed path
@@ -32,6 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BmoSettings } from "./settings.js";
 import { effectiveCommand } from "./settings.js";
+import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { handoffPrompt, openBmoHandoffDir, readHandoffResultAt, writeBmoHandoff } from "./handoffBackend.js";
 import { checkPaste } from "./pasteCheck.js";
@@ -293,9 +296,11 @@ export function runCommand(
   });
 }
 
-/** What the command backend runs for one previewed prompt: the project, the task and the prompt built for it (the handoff variant). */
+/** What the command backend runs for one previewed prompt: the project, the task and the prompt built for it (the handoff variant).
+ *  `settingsRoot`: the folder holding `.dp/bmo.json` (the hub in a hub), whose acceptance of the command is checked (commandAccept.ts). */
 export interface CommandPrompt<I = unknown> {
   projectDir: string;
+  settingsRoot: string;
   task: Task<I>;
   built: Preview;
 }
@@ -313,6 +318,8 @@ export function commandBackend<I>(settings: BmoSettings, prompt: CommandPrompt<I
     async run(req) {
       const cmd = effectiveCommand(settings);
       if (!settings.enabled || !cmd) throw new BmoError("off", "The command backend is not set in the BMO settings.");
+      // Checked again right here, whatever the caller checked: a command nobody accepted on this machine never starts.
+      if (!isCommandAccepted(prompt.settingsRoot, settings)) throw new BmoError("off", NOT_ACCEPTED);
       // Only the prompt that was built (and previewed) for this run goes in: the same system and user text.
       if (promptHash(req.system, req.user) !== prompt.built.hash) throw new BmoError("refused", "The prompt is not the one built for this run.");
       // One command run at a time in a project: runs share the handoff folder (refused with "busy" while one goes on).
@@ -346,14 +353,21 @@ export function commandBackend<I>(settings: BmoSettings, prompt: CommandPrompt<I
 export const TEST_PROMPT = "ping";
 
 /**
- * Test the command route (`POST /api/bmo/test`, route "command"): run the configured command in `cwd` with the word "ping" on
+ * Test the command route (`POST /api/bmo/test`, route "command"): run the configured (and accepted) command in `cwd` with the word "ping" on
  * standard input, the same environment and caps, for at most 30 s (or the run timeout when lower). works: exit 0 with
  * something on standard output; refused: another exit, or no output; unreachable: not found, or no answer in time. The
  * output is never shown.
  */
-export async function testCommand(settings: BmoSettings, cwd: string, opts: CommandOptions = {}): Promise<{ result: "works" | "refused" | "unreachable"; reason: string; programSaid?: string }> {
+export async function testCommand(
+  settings: BmoSettings,
+  settingsRoot: string,
+  cwd: string,
+  opts: CommandOptions = {},
+): Promise<{ result: "works" | "refused" | "unreachable"; reason: string; programSaid?: string }> {
   const cmd = effectiveCommand(settings);
   if (!cmd) return { result: "refused", reason: "No command is set in the BMO settings." };
+  // A command nobody accepted on this machine for `settingsRoot` (the folder holding `.dp/bmo.json`) is never started.
+  if (!isCommandAccepted(settingsRoot, settings)) return { result: "refused", reason: NOT_ACCEPTED };
   const timeoutMs = opts.timeoutMs ?? Math.min(30, cmd.timeoutSeconds) * 1000;
   const r = await runCommand({ argv: cmd.argv, cwd, stdin: TEST_PROMPT, timeoutMs }, opts);
   const program = path.posix.basename(cmd.argv[0]!);
