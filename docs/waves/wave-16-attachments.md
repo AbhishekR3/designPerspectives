@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**      | Owner answers applied (questions C4 and C5: people with the `attach` permission can attach, up to 10 MB per file, stored locally and opened directly). The wave also builds how files and code files open (SEC-03). Ready to run after Wave 3                |
+| **Status**      | In progress: 16a, then 16b. Owner answers applied (questions C4 and C5: people with the `attach` permission can attach, up to 10 MB per file, stored locally and opened directly). The wave also builds how files and code files open (SEC-03). Ready to run after Wave 3                |
 | **Branch**      | `feat/w16-attachments`, from `main` after Wave 3 is merged                                                                                                                                                                                                   |
 | **Size**        | M–L                                                                                                                                                                                                                                                          |
 | **Release**     | 0.9.0 (with Waves 3, 4, 27, 32a, 34)                                                                                                                                                                                                                         |
@@ -22,20 +22,20 @@ People with the `attach` permission can attach images and files to a diagram, a 
 ## What exists today [Fact]
 
 - **No attachment of any kind.** Comments, notes and decisions are text. Sticky notes on a diagram (REC-02) are comments with a position (`src/core/comments.ts`). Wave 2 turns them into model data (`dp.stickies`, REC-03); placed comments stay.
-- **Comments** need the `comment` permission (REC-01), and are stored one file per thread (`architecture/comments/<threadId>.json`), with a 6,000-character text cap.
-- **A request body must be JSON under 5 MB** (`src/server/requestProtection.ts:12`, `:94-102`). This rule is also the cross-site defence.
-- **Drafts copy the whole decisions folder** into the draft and into its base (`src/core/drafts.ts:208-212`), so a file kept inside `decisions/` would be stored three times per draft.
+- **Comments** need the `comment` permission (REC-01), and are stored one file per thread (`architecture/comments/<threadId>.json`), with a 6,000-character text cap (`COMMENT_MAX`, `src/shared/types.ts:676`).
+- **A request body must be JSON under 5 MB** (`src/server/requestProtection.ts:12`, `:96-106`). This rule is also the cross-site defence.
+- **Drafts copy the whole decisions folder** into the draft and into its base (`create()` in `src/core/drafts.ts:231-235`), so a file kept inside `decisions/` would be stored three times per draft.
 - **Secrets.** A decision holding a secret is refused (COD-03). Binary files cannot be scanned for secrets.
 - **The static export** lists attachments by name and path and leaves the files out by default ([Wave 21](wave-21-static-export.md)).
 - **Precedents for files beside the model** with a store, routes and UI: the comments files (REC-01), the checklist files (REC-05).
 - **Code files** open in dp's own viewer (`FilePanel`); a draft's planned code edits are read through `src/core/codeFiles.ts`. dp can also edit real code files on main today; this wave removes that (item 14).
-- **`dp.links`** holds `{label, url}` lists on elements (`src/core/modelEdits.ts:956-961`).
+- **`dp.links`** holds `{label, url}` lists on elements (`src/core/modelEdits.ts:957-961`).
 
 ## Design
 
 1. **Store** (`src/core/attachments.ts`, new). Content-addressed files in `architecture/attachments/<sha256>.<ext>`. The same bytes are stored once. The store sits outside `decisions/` and outside every draft, so drafts never copy it. Like the comments and checklist files, it is beside the model, not in it; a decision entry adds it to CLAUDE.md's list of files outside the workspace.
 2. **References are model data.** An object that has attachments carries a `dp.attachments` property: a list of `{hash, name, type, size, by, at}`. A decision lists them in an `## Attachments` section. A comment holds the same list in `comments.json`. So references go through drafts, undo, `dp diff` and merge; the file store itself does not.
-3. **Upload, up to 10 MB per file.** Base64 inside the 5 MB JSON limit cannot carry 10 MB, so the upload is a raw body on its own route, `POST /api/attachments`, with its own limit. The cross-site defence has to survive that change, because today it rests on "the body must be JSON" (`requestProtection.ts:94-102`):
+3. **Upload, up to 10 MB per file.** Base64 inside the 5 MB JSON limit cannot carry 10 MB, so the upload is a raw body on its own route, `POST /api/attachments`, with its own limit. The cross-site defence has to survive that change, because today it rests on "the body must be JSON" (`requestProtection.ts:96-106`):
    - the request must be `Content-Type: application/octet-stream` **and** carry a custom header (`X-DP-Upload: 1`, with the file name in `X-DP-Name`, URL-encoded). A web page on another origin cannot send a custom header without a preflight, and this server refuses preflights, so a cross-site page still cannot upload. (A multipart form would not be safe: a page can post one without asking.)
    - the global 5 MB limit and the JSON-only check skip this one route and nothing else; the route has a 10 MB limit and the Host and Origin checks still apply; uploading needs the `attach` permission;
    - the server reads the bytes, works out the type itself from the first bytes, and ignores any type the client claims;
@@ -64,7 +64,7 @@ People with the `attach` permission can attach images and files to a diagram, a 
 12. **Reference a file on this computer** (owner, Q3.5), so a large file need not be copied, and **open it in the system's default app with one click** ("if I click a PDF it opens in Adobe Acrobat, a .xls in Excel").
     - **Storing.** Beside "Upload" in every attach widget there is "Reference a file on this computer". It stores the path (the `local:` kind Wave 3 builds for decision links): an absolute path or one starting with `~/`. It appears in `dp.attachments` as `{local, name, by, at}` beside uploaded entries `{hash, …}`.
     - **Not read by dp.** dp does not read, copy, hash or upload the file. BMO reads it only when the person picks that one file for one run (item 10). A path in git only helps on that machine, and shows a user name unless written with `~/`.
-    - **Opening.** A web page cannot open `file:` links, so dp's server asks the operating system to open the file, the way the CLI already opens the browser (`src/cli.ts:57-60`: `open`, `cmd`, `xdg-open`). **One click on the file name opens it**, with no dialog. Because a link's label can say anything, **a link whose label differs from its path always shows the path beside the label**. The route is a POST with its own `ROUTE_RULES` entry (`open-local`).
+    - **Opening.** A web page cannot open `file:` links, so dp's server asks the operating system to open the file, the way the CLI already opens the browser (`openBrowser`, `src/cli.ts:125-134`: `open` or `xdg-open`, with an argument list). **One click on the file name opens it**, with no dialog. Because a link's label can say anything, **a link whose label differs from its path always shows the path beside the label**. The route is a POST with its own `ROUTE_RULES` entry (`open-local`).
     - **Limits** (the security review decides). A repository from someone else must not be able to start a program on the reader's machine, so:
       - only when the server runs on this machine and the request comes from it (`isLoopback`, `src/core/hosts.ts`). On a hub or a remote server the button is Copy path only, because "open" would open the file on the server's computer;
       - only these document and image types: pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, rtf, png, jpg, gif, webp, plus types a person with `people.manage` adds for the project. **A built-in never list cannot be overridden:** programs, scripts, shortcuts, `.app` bundles, `.html`, `.svg` and macro-enabled Office files (xlsm, docm, pptm);
@@ -94,6 +94,11 @@ People with the `attach` permission can attach images and files to a diagram, a 
 - **Open in the default app** is confirmed over "Copy path only"; Copy path only is the fallback on a server that is not on the reader's machine and, if the security review finds the route unsafe, everywhere (the stop condition below still applies).
 - **Screen parity:** BMO can reach everything a person can see. For attachments that means they are listed, text files' content goes in redacted, and images, PDFs and Office files are listed only (item 10, COD-11), because dp cannot scan those files for secrets. A file outside dp is read only when the person picks that one file for one run.
 - **Code files:** original and planned both open in dp, labelled, with a compare view and "Open in your editor" for originals; dp no longer edits real code files on main (item 14).
+- **At the start of the run (2026-12-19):**
+  - **Parts.** The wave runs in two parts, each its own branch, PR, code review and security review: **16a** builds the store, upload, references, the UI, Markdown images, BMO and the export listing; **16b** builds local-file references with "open in the default app" (item 12) and code files (item 14). Only 16b closes the wave.
+  - **Added open types** (item 12) are kept in `.dp/open-types.json` on the reader's machine, outside git, so a repository from someone else can never widen what opens there.
+  - **Static export** (item 11): names and paths only. `--with attachments` stays "not available yet" and moves to [Wave 21b](wave-21-static-export.md).
+  - **Roles files already accepted** do not gain `attach` by themselves (the accept step of SEC-04 stays). The presets and projects without a role file get it at once; `dp check` and the People page say when no role of a project holds `attach`, and how to add it.
 - **C5:** up to 10 MB per file. Files are stored locally in the project and open directly from it. This needed a raw upload route with its own cross-site rule (item 3); that design and the PDF-inline choice go to the security review.
 
 ## Questions, options and answers
