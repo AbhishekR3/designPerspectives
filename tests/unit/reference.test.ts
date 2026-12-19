@@ -81,10 +81,32 @@ describe("the store", () => {
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ file: "architecture/reference/broken.md" });
     expect(p[0]!.reason).toMatch(/not a kind/);
-    expect(() => store.update("broken", { title: "Fixed" })).toThrow(/could not be read, so dp will not write over it/);
+    expect(() => store.update("broken", { title: "Fixed" })).toThrow(/architecture\/reference\/broken\.md could not be read, so dp will not write over it/);
     expect(() => store.add({ title: "Broken" })).toThrow(/could not be read/);
     expect(() => store.remove("broken")).toThrow(/could not be read/);
     expect(fs.readFileSync(path.join(dir, "broken.md"), "utf-8")).toContain("nonsense");
+  });
+
+  it("two updates in a row keep both changes, even when the file's time and size do not change", () => {
+    const dir = folder();
+    const store = new ReferenceStore(dir, "project");
+    store.add({ title: "Twin", slug: "twin", summary: "aaaa" });
+    const file = path.join(dir, "twin.md");
+    const old = new Date("2020-01-01T00:00:00Z");
+    fs.utimesSync(file, old, old);
+    store.update("twin", { summary: "bbbb" });
+    fs.utimesSync(file, old, old);
+    store.update("twin", { signs: "cccc" });
+    fs.utimesSync(file, old, old);
+    const e = store.get("twin")!;
+    expect([e.summary, e.signs]).toEqual(["bbbb", "cccc"]);
+    expect(new ReferenceStore(dir, "project").get("twin")!.summary).toBe("bbbb");
+  });
+
+  it("a section that starts with a blank line holding spaces saves", () => {
+    const store = new ReferenceStore(folder(), "project");
+    store.add({ title: "Blank", slug: "blank" });
+    expect(store.update("blank", { summary: "  \n  \nText here" }).summary).toBe("Text here");
   });
 
   it("checks input, slugs and duplicates", () => {
@@ -268,6 +290,30 @@ describe("a hub", () => {
     expect((await eng.delete("/api/hub/reference/shared")).status).toBe(403);
     expect((await eng.post("/api/hub/reference/starters")).status).toBe(403);
     expect((await c.get("/api/hub/reference")).status).toBe(401);
+  });
+
+  it("the project route reads the hub's entry of the same slug with ?scope=hub; copy-from-hub keeps the file as it is", async () => {
+    const { dir, c } = hub();
+    const text = "---\nkind: pattern\ntags: [x]\nmystery: kept\n---\n\n# Shared\n\nBefore.\n\n## Summary\nFrom the hub.\n\n## My thoughts\nUnknown section.\n";
+    fs.mkdirSync(path.join(dir, "reference"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "reference", "same.md"), text);
+    const proj = new Client("", {}, (c as Client).app, { "X-DP-Project": "payments" });
+    expect((await proj.post("/api/reference/same/copy-from-hub", {})).status).toBe(200);
+    expect(fs.readFileSync(path.join(referencePath(path.join(dir, "payments")), "same.md"), "utf-8")).toBe(text);
+    await ok(proj.put("/api/reference/same", { summary: "Mine." }));
+    expect((await ok(proj.get("/api/reference/same"))).summary).toBe("Mine.");
+    expect((await ok(proj.get("/api/reference/same?scope=hub"))).summary).toBe("From the hub.");
+    expect((await ok(proj.get("/api/reference/same?scope=project"))).scope).toBe("project");
+    expect((await proj.get("/api/reference/nope?scope=hub")).status).toBe(404);
+    expect((await proj.get("/api/reference/same?scope=x")).status).toBe(422);
+    // already there, or no such hub entry
+    expect((await proj.post("/api/reference/same/copy-from-hub", {})).status).toBe(422);
+    expect((await proj.post("/api/reference/nope/copy-from-hub", {})).status).toBe(404);
+  });
+
+  it("copy-from-hub is refused outside a hub", async () => {
+    const c = client(demoDir());
+    expect((await c.post("/api/reference/x/copy-from-hub", {})).status).toBe(409);
   });
 
   it("the hub routes do not exist in a single project", async () => {

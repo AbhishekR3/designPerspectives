@@ -145,6 +145,7 @@ const REFERENCE_LIST: Clean<ReferenceListResponse> = {
   canEdit: () => false,
   canEditHub: () => false,
   inHub: () => false,
+  off: () => undefined,
 };
 
 /** A decision's `local:` link with the file name only (`--without local-paths`): never a path, and marked so the page says so. */
@@ -152,6 +153,27 @@ export function nameOnly(l: DecisionLink): DecisionLink {
   if (l.kind !== "local") return l;
   const parts = l.target.split("/").filter((p) => p && p !== "~");
   return { ...l, target: parts[parts.length - 1] ?? "(file)", pathRemoved: true };
+}
+
+/** A `local:` path written as text (in a section dp does not parse): up to white space, a closing bracket or a quote. */
+const LOCAL_TEXT = /local:[^\s)>\]"'`]+(?![^\s)>\]"'`])(?! \(file name only\))/g;
+
+/** The `local:` paths written as text in a decision's unparsed sections (any `extra` section, a "Links" one included). */
+export function localPathsInExtra(d: Decision): string[] {
+  return d.extra.flatMap((x) => x.body.match(LOCAL_TEXT) ?? []);
+}
+
+/** A decision with the `local:` paths in its unparsed sections cut to the file name (`--without local-paths`). */
+export function extraNameOnly(d: Decision): Decision {
+  if (!d.extra.some((x) => x.body.includes("local:"))) return d;
+  const cut = (m: string): string => {
+    const parts = m
+      .slice(6)
+      .split("/")
+      .filter((p) => p && p !== "~");
+    return `local:${parts[parts.length - 1] ?? "(file)"} (file name only)`;
+  };
+  return { ...d, extra: d.extra.map((x) => ({ ...x, body: x.body.replace(LOCAL_TEXT, cut) })) };
 }
 
 /** The decisions with each `local:` link's target blanked: what the local-path guard reads in place of the stored targets. */
@@ -255,7 +277,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   answers["/comments"] = await need<CommentList>("/comments");
   answers["/checklist"] = await need<ChecklistResponse>("/checklist");
   const decisions = await need<Decision[]>("/decisions");
-  answers["/decisions"] = opts.localPaths === "name" ? decisions.map((d) => (d.links?.length ? { ...d, links: d.links.map(nameOnly) } : d)) : decisions;
+  answers["/decisions"] = opts.localPaths === "name" ? decisions.map((d) => extraNameOnly(d.links?.length ? { ...d, links: d.links.map(nameOnly) } : d)) : decisions;
   answers["/notes"] = await need<NotesResponse>("/notes");
   const reference = clean(REFERENCE_LIST, await need<ReferenceListResponse>("/reference"), meta, "/api/reference");
   if (reference.entries.length || reference.unreadable?.length) answers["/reference"] = reference;

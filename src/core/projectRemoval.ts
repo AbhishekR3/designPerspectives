@@ -80,7 +80,16 @@ export function removalPlan(hubDir: string, entry: { path: string; madeByDp?: bo
   const hub = realLoose(hubDir);
   if (insideFolder(real, hub, ci)) return refuse(`The folder ${folder} is or holds the hub folder.`);
   // The hub's reference notes (reference.ts `hubReferencePath`; hub.json refuses a project there, checked again here).
-  if (insideFolder(path.join(hub, "reference"), real, ci)) return refuse(`The folder ${folder} is in the folder "reference", which holds the hub's reference notes.`);
+  // Only when it holds notes: a project listed at "reference" before this rule is removed as before.
+  const refDir = path.join(hub, "reference");
+  const holdsNotes = (): boolean => {
+    try {
+      return fs.readdirSync(refDir).some((n) => n.endsWith(".md"));
+    } catch {
+      return false;
+    }
+  };
+  if (insideFolder(refDir, real, ci) && holdsNotes()) return refuse(`The folder ${folder} is in the folder "reference", which holds the hub's reference notes.`);
   const whole = madeByDp && insideFolder(hub, real, ci);
 
   // A folder that holds the catalog or another project (hub.json refuses such a layout; checked again here).

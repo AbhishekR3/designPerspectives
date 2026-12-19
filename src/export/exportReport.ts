@@ -23,6 +23,7 @@ import { allViews, type Element, type Relationship as WsRelationship } from "../
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
 import type { AppState, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, ReferenceListResponse } from "../shared/types.js";
+import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
@@ -354,7 +355,11 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
-  const localPaths = decisions.flatMap((d) => (d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`));
+  const localPaths = decisions.flatMap((d) => [
+    ...(d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`),
+    // Written as text in a section dp does not parse (kept as text; not cut when the file name only is chosen, so it is listed as it is)
+    ...localPathsInExtra(d).map((t) => `Decision ${d.id}: ${shown(t.slice(6))}`),
+  ]);
   const mayNotLeave = [
     list(
       "Comment authors",

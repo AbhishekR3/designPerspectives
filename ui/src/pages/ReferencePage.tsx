@@ -57,17 +57,19 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
   useEffect(() => void load(), [load]);
 
   const selectedSlug = selected?.slice(selected.indexOf(":") + 1) ?? null;
+  // Only a hub row asks for its scope: a project row is what the plain route gives (and what a static export holds).
+  const selectedScope = selected && selected.startsWith("hub:") ? "hub" : undefined;
   useEffect(() => {
     if (!selectedSlug) return void setEntry(null);
     let live = true;
-    (hub ? api.hubReferenceEntry(selectedSlug) : api.referenceEntry(selectedSlug)).then(
+    (hub ? api.hubReferenceEntry(selectedSlug) : api.referenceEntry(selectedSlug, selectedScope)).then(
       (e) => live && (setEntry(e), setEntryError(null)),
       (e) => live && (setEntry(null), setEntryError(errorMessage(e))),
     );
     return () => {
       live = false;
     };
-  }, [selectedSlug, hub, list]);
+  }, [selectedSlug, selectedScope, hub, list]);
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
   const q = query.trim().toLowerCase();
@@ -125,9 +127,8 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
 
   const copyToProject = () => {
     if (!entry) return;
-    const { slug, title, kind, tags, characteristics, rules, sources, check, intro, summary, signs, why, whyHeading, instead, example, notes } = entry;
     void run(async () => {
-      const saved = await api.addReference({ slug, title, kind, tags, characteristics, rules, sources, check, intro, summary, signs, why, whyHeading, instead, example, notes });
+      const saved = await api.copyReferenceFromHub(entry.slug);
       setSelected(key(saved));
       await load();
     });
@@ -216,6 +217,11 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
           </div>
           {loadError && <p className="error-text pad">{loadError}</p>}
           {!list && !loadError && <p className="muted pad">Loading…</p>}
+          {list?.off && (
+            <p className="error-text pad" data-testid="reference-off">
+              {list.off}
+            </p>
+          )}
           {list && (list.unreadable?.length ?? 0) + (list.hubUnreadable?.length ?? 0) > 0 && (
             <p className="error-text pad" data-testid="reference-unreadable">
               Some files cannot be read: {[...(list.unreadable ?? []), ...(list.hubUnreadable ?? [])].map((u) => u.file).join(", ")}. Fix them in a text editor; they are not changed here.
@@ -306,14 +312,14 @@ function EntryView({
   onDelete(): void;
   onCopy(): void;
 }) {
-  const sections: { heading: string; text: string }[] = [
-    { heading: "Summary", text: e.summary },
-    { heading: "Signs to look for", text: e.signs },
-    { heading: e.whyHeading, text: e.why },
-    { heading: "What to do instead", text: e.instead },
-    { heading: "Example", text: e.example },
-    { heading: "My notes", text: e.notes },
-    ...e.extra.map((x) => ({ heading: x.heading, text: x.body })),
+  const sections: { id: string; heading: string; text: string }[] = [
+    { id: "known:summary", heading: "Summary", text: e.summary },
+    { id: "known:signs", heading: "Signs to look for", text: e.signs },
+    { id: "known:why", heading: e.whyHeading, text: e.why },
+    { id: "known:instead", heading: "What to do instead", text: e.instead },
+    { id: "known:example", heading: "Example", text: e.example },
+    { id: "known:notes", heading: "My notes", text: e.notes },
+    ...e.extra.map((x, i) => ({ id: `extra:${i}`, heading: x.heading, text: x.body })),
   ];
   const hubEntryInProject = !hubPage && e.scope === "hub";
   return (
@@ -389,7 +395,7 @@ function EntryView({
       {sections
         .filter((s) => s.text.trim())
         .map((s) => (
-          <section key={s.heading} className="ref-section" aria-label={s.heading}>
+          <section key={s.id} className="ref-section" aria-label={s.heading}>
             <h3>{s.heading}</h3>
             <Markdown text={s.text} links />
           </section>

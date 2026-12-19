@@ -1731,6 +1731,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/reference/:slug/copy-from-hub",
+      "permission": "reference"
+    },
+    {
+      "method": "POST",
       "path": "/api/reference/starters",
       "permission": "reference"
     },

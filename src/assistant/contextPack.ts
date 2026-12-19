@@ -169,6 +169,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   url: { scopes: ["element", "relationship"], pack: { leftOut: "left out on purpose: a link may hold a token" } },
   parent: { scopes: ["element"], pack: "always" },
   relationships: { scopes: ["element"], pack: "always" },
+  // Decision links in the pack: web links as origin and path only (no query, fragment or user:password@); code: paths with lines; local: path text as written.
   decisions: { scopes: ["element", "relationship"], pack: "always" },
   comments: { scopes: ["element", "relationship", "flow", "diagram"], pack: "always" },
   "sticky notes": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
@@ -259,8 +260,21 @@ export const modelItem = (key: string, what: string, text: string, ids: readonly
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
 export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.path}`, what: `the file ${e.sent.path}`, text: e.block, kind: "file", path: e.sent.path, sent: e.sent });
 
-/** A decision link's path text: the URL, the repository path with its lines, or the local path. */
-const decisionLinkPath = (l: DecisionLink): string => (l.kind === "code" && l.lines ? `${l.target}#L${l.lines.from}${l.lines.to !== l.lines.from ? `-L${l.lines.to}` : ""}` : l.target);
+/** A decision link's path text: a web link as origin and path only (see `webOriginPath`), the repository path with its lines, or the local path (path text goes to BMO as written). */
+const decisionLinkPath = (l: DecisionLink): string => {
+  if (l.kind === "web") return webOriginPath(l.target);
+  return l.kind === "code" && l.lines ? `${l.target}#L${l.lines.from}${l.lines.to !== l.lines.from ? `-L${l.lines.to}` : ""}` : l.target;
+};
+
+/** A web link as origin and path only: no user:password@, no query string and no fragment (they may hold a token). */
+export function webOriginPath(target: string): string {
+  try {
+    const u = new URL(target);
+    return `${u.protocol}//${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return target.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, "$1").replace(/[?#].*$/, "");
+  }
+}
 
 /** One decision record as an item: its number, title, status and the text a person wrote. */
 export function decisionItem(d: Decision): PackItem {

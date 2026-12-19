@@ -198,6 +198,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   // routes/reference.ts: reference notes, kept beside the model, not part of it (Wave 3)
   "POST /api/reference": "reference",
   "POST /api/reference/starters": "reference",
+  "POST /api/reference/:slug/copy-from-hub": "reference",
   "PUT /api/reference/:slug": "reference",
   "DELETE /api/reference/:slug": "reference",
   // routes/testing.ts: intercept points and live calls (RUN-06); the model is not changed

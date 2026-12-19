@@ -220,13 +220,36 @@ describe("what the delete step may take", () => {
     for (const folder of ["reference", "reference/notes", ...(caseInsensitiveDisk(dir) ? ["Reference/x"] : [])]) {
       expect(() => hub.addProject(`p-${folder.length}`, "P", folder, "empty"), folder).toThrow(/the folder "reference", which holds the hub's reference notes/);
     }
-    expect(() => checkHub(dir, { projects: [{ id: "r", path: "reference" }] })).toThrow(/holds the hub's reference notes/);
-    expect(() => checkHub(dir, { projects: [{ id: "r", path: "reference/inner" }] })).toThrow(/holds the hub's reference notes/);
+    // An entry already in hub.json still loads (the hub's reference notes are off then, see the next test).
+    expect(checkHub(dir, { projects: [{ id: "r", path: "reference" }] }).projects).toHaveLength(1);
     expect(checkHub(dir, { projects: [{ id: "r", path: "references" }] }).projects).toHaveLength(1);
-    // Even if a hand-made layout put a project there, the delete step refuses it.
+    // Once the folder holds hub notes, the delete step refuses it.
     initProject(path.join(dir, "reference", "inner"));
+    fs.writeFileSync(path.join(dir, "reference", "note.md"), "# Note\n");
     expect(removalPlan(dir, { path: "reference/inner", madeByDp: true }, []).refused).toMatch(/holds the hub's reference notes/);
     expect(removalPlan(dir, { path: ".", madeByDp: true }, []).refused).toMatch(/is or holds the hub folder/);
+  });
+});
+
+describe("a hub.json that already lists a project at reference", () => {
+  it("opens, the project opens, the hub's reference notes are off, and the project can be removed as before", async () => {
+    const dir = newHub();
+    initProject(path.join(dir, "reference"));
+    listByHand(dir, "old", "reference");
+    const { app, hub } = createHubApp(dir);
+    expect(hub.referenceOff()).toMatch(/The hub's reference notes are off: the folder "reference" holds a project/);
+    const c = new Client("", {}, app);
+    expect((await c.get("/api/hub")).status).toBe(200);
+    const list = await (await c.get("/api/hub/reference")).json();
+    expect(list.entries).toEqual([]);
+    expect(list.off).toMatch(/reference notes are off/);
+    for (const r of [c.post("/api/hub/reference", { title: "X" }), c.get("/api/hub/reference/x")]) expect((await r).status).toBe(409);
+    const proj = new Client("", {}, app, { "X-DP-Project": "old" });
+    expect((await proj.get("/api/state")).status).toBe(200);
+    expect((await (await proj.get("/api/reference")).json()).inHub).toBe(false);
+    // Adding a project there is still refused, and a project there is removed as it was before.
+    expect(() => hub.addProject("n", "N", "reference/x", "empty")).toThrow(/holds the hub's reference notes/);
+    expect(removalPlan(dir, { path: "reference" }, []).refused).toBeNull();
   });
 });
 

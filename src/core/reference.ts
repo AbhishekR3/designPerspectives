@@ -255,7 +255,10 @@ const bad = (m: string): never => {
 
 function cleanText(v: unknown, what: string): string {
   if (typeof v !== "string") return bad(`${what} must be text.`);
-  return v.replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
+  return v
+    .replace(/\r\n?/g, "\n")
+    .replace(/^(\s*\n)+/, "")
+    .replace(/\s+$/, "");
 }
 
 function cleanList(v: unknown, what: string): string[] {
@@ -308,6 +311,9 @@ function applyInput(base: ReferenceEntry, i: ReferenceEntryInput): ReferenceEntr
 }
 
 // ------------------------------------------------------------------ the store
+
+/** What tells that a file changed: time of change (to the nanosecond), of its status, its inode, its size and its kind. */
+const stampOf = (st: fs.BigIntStats): string => `${st.mtimeNs}:${st.ctimeNs}:${st.ino}:${st.size}:${st.isSymbolicLink() ? "l" : "f"}`;
 
 interface Slot {
   stamp: string;
@@ -362,23 +368,23 @@ export class ReferenceStore {
       const slug = f.slice(0, -3);
       keep.add(slug);
       const file = path.join(this.dir, f);
-      let st: fs.Stats;
+      let st: fs.BigIntStats;
       try {
-        st = fs.lstatSync(file);
+        st = fs.lstatSync(file, { bigint: true });
       } catch {
         continue;
       }
-      const stamp = `${st.mtimeMs}:${st.size}:${st.isSymbolicLink() ? "l" : "f"}`;
+      const stamp = stampOf(st);
       if (this.slots.get(slug)?.stamp === stamp) continue;
       this.slots.set(slug, this.read(slug, file, st, stamp));
     }
     for (const k of [...this.slots.keys()]) if (!keep.has(k)) this.slots.delete(k);
   }
 
-  private read(slug: string, file: string, st: fs.Stats, stamp: string): Slot {
+  private read(slug: string, file: string, st: fs.BigIntStats, stamp: string): Slot {
     if (st.isSymbolicLink()) return { stamp, entry: null, problem: "it is a link, so dp does not read or write it" };
     if (!st.isFile()) return { stamp, entry: null, problem: "it is not a file" };
-    if (st.size > MAX_ENTRY_CHARS * 4) return { stamp, entry: null, problem: `it is larger than ${MAX_ENTRY_CHARS} characters` };
+    if (st.size > BigInt(MAX_ENTRY_CHARS * 4)) return { stamp, entry: null, problem: `it is larger than ${MAX_ENTRY_CHARS} characters` };
     try {
       const text = fs.readFileSync(file, "utf-8");
       if (text.length > MAX_ENTRY_CHARS) return { stamp, entry: null, problem: `it is longer than ${MAX_ENTRY_CHARS} characters` };
@@ -429,7 +435,7 @@ export class ReferenceStore {
 
   private refuseUnreadable(slug: string): void {
     const s = this.slots.get(slug);
-    if (s?.problem) throw new ModelError(`reference/${slug}.md could not be read, so dp will not write over it. Fix or remove the file.`);
+    if (s?.problem) throw new ModelError(`${this.shown}/${slug}.md could not be read, so dp will not write over it. Fix or remove the file.`);
   }
 
   private fileOf(slug: string): string {
@@ -450,7 +456,11 @@ export class ReferenceStore {
       if (back[k] !== e[k]) bad(`The text of "${k}" has a heading line ("# " or "## ") that would split the entry. Use "###" for headings inside a section.`);
     }
     if (back.extra.length !== e.extra.length) bad('The entry has a heading line ("# " or "## ") that would split it. Use "###" for headings inside a section.');
-    atomicWrite(this.fileOf(e.slug), text);
+    const file = this.fileOf(e.slug);
+    atomicWrite(file, text);
+    // The slot comes from what was written and a fresh stat, so the next change builds on it, never on an older read.
+    back.scope = this.scope;
+    this.slots.set(e.slug, { stamp: stampOf(fs.lstatSync(file, { bigint: true })), entry: back, problem: null });
   }
 
   /** A new entry. The slug defaults to the title's. */
@@ -468,6 +478,37 @@ export class ReferenceStore {
     if (input.kind === undefined) e.kind = "note";
     this.write(e);
     return this.get(slug)!;
+  }
+
+  /** The text of an entry's file as it is on disk, or undefined when there is no readable entry of that slug. */
+  rawText(slug: string): string | undefined {
+    this.load();
+    if (!this.slots.get(slug)?.entry) return undefined;
+    return fs.readFileSync(this.fileOf(slug), "utf-8");
+  }
+
+  /** A new entry from the text of a file (a copy of another folder's entry): the text is kept as it is, with the checks of `add`. */
+  addRaw(slug: string, text: string): ReferenceEntry {
+    this.load();
+    this.refuseWrites();
+    if (this.slots.size >= MAX_ENTRIES) bad(`A reference folder can hold at most ${MAX_ENTRIES} entries.`);
+    const clean = cleanSlug(slug);
+    if (this.slots.has(clean) || fs.existsSync(this.fileOf(clean)) || isLink(this.fileOf(clean))) {
+      this.refuseUnreadable(clean);
+      throw new ModelError(`There is already an entry called "${clean}".`);
+    }
+    if (text.length > MAX_ENTRY_CHARS) bad(`An entry can have at most ${MAX_ENTRY_CHARS} characters.`);
+    let back: ReferenceEntry;
+    try {
+      back = parseReference(clean, text);
+    } catch (err) {
+      return bad(`The entry cannot be copied: ${(err as Error).message}.`);
+    }
+    const file = this.fileOf(clean);
+    atomicWrite(file, text);
+    back.scope = this.scope;
+    this.slots.set(clean, { stamp: stampOf(fs.lstatSync(file, { bigint: true })), entry: back, problem: null });
+    return this.get(clean)!;
   }
 
   /** Change an entry (the fields given; the slug stays). */
@@ -528,7 +569,9 @@ export function mergedList(project: ReferenceStore, hub: ReferenceStore | null):
 }
 
 /** The entry a person reads: the project's, else the hub's. */
-export function mergedGet(slug: string, project: ReferenceStore, hub: ReferenceStore | null): ReferenceEntry | undefined {
+export function mergedGet(slug: string, project: ReferenceStore, hub: ReferenceStore | null, scope?: "project" | "hub"): ReferenceEntry | undefined {
+  if (scope === "hub") return hub?.get(slug);
+  if (scope === "project") return project.get(slug);
   const mine = project.get(slug);
   const entry = mine ?? hub?.get(slug);
   if (!entry) return undefined;

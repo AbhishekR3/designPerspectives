@@ -1,6 +1,7 @@
 /** The reference notes and the decisions' local links in a static export: in by default, `--without library` and `--without local-paths`, a git ref, and the local-path guard that lets only the stored link targets through. */
 
 import os from "node:os";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatReport, readAnswers } from "../../src/export/exportReport.js";
@@ -121,6 +122,29 @@ describe("the decisions' local links", () => {
     await expect(runExport(dir)).rejects.toThrow(/local path/);
     // Without the paths, the context text is still checked.
     await expect(runExport(dir, { without: ["local-paths"] })).rejects.toThrow(/local path/);
+  });
+
+  it("a local path in an unparsed section is listed by default and cut to the file name with --without local-paths", async () => {
+    const { dir, c } = await smallProject();
+    const { id } = await ok(c.post("/api/decisions", { title: "Extra" }));
+    const decDir = path.join(dir, "architecture", "decisions");
+    const file = path.join(
+      decDir,
+      fs.readdirSync(decDir).find((f) => f.startsWith(id))!,
+    );
+    fs.writeFileSync(file, `${fs.readFileSync(file, "utf-8").trimEnd()}\n\n## Background\nSee [the plan](local:~/specs/plan.pdf) and local:/srv/shared/other.txt too.\n`);
+    const kept = await runExport(dir);
+    const list = heading(kept.report, "Local paths");
+    expect(list.count).toBe(2);
+    expect(list.examples.join("\n")).toContain("~/specs/plan.pdf");
+    expect(filesWith(kept.files, "local:~/specs/plan.pdf").filter((f) => !f.startsWith("assets/")).length).toBeGreaterThan(0);
+    const cut = await runExport(dir, { without: ["local-paths"] });
+    expect(heading(cut.report, "Local paths").count).toBe(0);
+    expect(filesWith(cut.files, "~/specs").filter((f) => !f.startsWith("assets/"))).toEqual([]);
+    expect(filesWith(cut.files, "/srv/shared")).toEqual([]);
+    const d = (answersOf(cut.files).get("/decisions") as Decision[]).find((x) => x.id === id)!;
+    expect(d.extra[0]!.body).toContain("local:plan.pdf (file name only)");
+    expect(d.extra[0]!.body).toContain("local:other.txt (file name only)");
   });
 
   it("nameOnly and exemptLocalTargets change only local links", () => {

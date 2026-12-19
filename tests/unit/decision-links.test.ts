@@ -171,6 +171,14 @@ describe("links and compliance", () => {
     expect(parseDecision(d.file, serializeDecision(d)).extra).toEqual(d.extra);
   });
 
+  it("the BMO text drops the query, fragment and credentials of a web link", () => {
+    const d = parseDecision("0002-use-postgres.md", LINKS);
+    d.links = [{ title: "Doc", kind: "web", target: "https://user:pw@example.com/a/b?token=SECRET#frag", note: "" }];
+    const t = decisionItem(d).text;
+    expect(t).toContain("- Doc (web: https://example.com/a/b)");
+    expect(t).not.toMatch(/SECRET|user:pw|frag/);
+  });
+
   it("the BMO text names links by path only", () => {
     const d = parseDecision("0002-use-postgres.md", LINKS);
     const t = decisionItem(d).text;

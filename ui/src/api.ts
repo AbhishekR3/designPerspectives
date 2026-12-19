@@ -303,7 +303,8 @@ export const api = {
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
   // Reference notes (Wave 3): the project's (with the hub's), and the hub's own (`hubReference*`, a hub only).
   reference: () => request<ReferenceListResponse>("GET", "/reference", undefined, { hubLevel: true }),
-  referenceEntry: (slug: string) => request<ReferenceEntry>("GET", `/reference/${enc(slug)}`, undefined, { hubLevel: true }),
+  referenceEntry: (slug: string, scope?: "project" | "hub") => request<ReferenceEntry>("GET", `/reference/${enc(slug)}${scope ? `?scope=${scope}` : ""}`, undefined, { hubLevel: true }),
+  copyReferenceFromHub: (slug: string) => request<ReferenceEntry>("POST", `/reference/${enc(slug)}/copy-from-hub`, {}, { hubLevel: true }),
   addReference: (body: ReferenceEntryInput) => request<ReferenceEntry>("POST", "/reference", body, { hubLevel: true }),
   updateReference: (slug: string, body: ReferenceEntryInput) => request<ReferenceEntry>("PUT", `/reference/${enc(slug)}`, body, { hubLevel: true }),
   deleteReference: (slug: string) => request<{ ok: boolean }>("DELETE", `/reference/${enc(slug)}`, undefined, { hubLevel: true }),

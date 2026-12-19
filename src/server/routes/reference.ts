@@ -40,7 +40,9 @@ export function registerReference(app: Hono, ctx: Ctx): void {
   app.get("/api/reference", (c) => c.json(response(c)));
 
   app.get("/api/reference/:slug", (c) => {
-    const e = mergedGet(c.req.param("slug"), reference, hubReference);
+    const scope = c.req.query("scope");
+    if (scope !== undefined && scope !== "hub" && scope !== "project") throw new HttpError(422, 'scope must be "hub" or "project".');
+    const e = mergedGet(c.req.param("slug"), reference, hubReference, scope);
     if (!e) throw new HttpError(404, `There is no reference note called "${c.req.param("slug")}".`);
     return c.json(e satisfies ReferenceEntry);
   });
@@ -53,6 +55,15 @@ export function registerReference(app: Hono, ctx: Ctx): void {
     return c.json(response(c));
   });
 
+  /** Copy the hub's entry into this project's folder as it is (text, links and all). */
+  app.post("/api/reference/:slug/copy-from-hub", (c) => {
+    const slug = c.req.param("slug");
+    if (!hubReference) throw new HttpError(409, "This project is not in a hub with reference notes.");
+    const text = hubReference.rawText(slug);
+    if (text === undefined) throw new HttpError(404, `The hub has no reference note called "${slug}".`);
+    return c.json(reference.addRaw(slug, text));
+  });
+
   app.put("/api/reference/:slug", async (c) => c.json(reference.update(c.req.param("slug"), inputOf(await objBody(c)))));
 
   app.delete("/api/reference/:slug", (c) => {
@@ -62,7 +73,7 @@ export function registerReference(app: Hono, ctx: Ctx): void {
 }
 
 /** The hub's own routes, on the hub app only: reading needs a person who can open a project (or sign-in off); changes need `hub.admin`. */
-export function registerHubReference(app: Hono, hub: HubCtx, store: ReferenceStore): void {
+export function registerHubReference(app: Hono, hub: HubCtx, store: ReferenceStore, off: () => string | null = () => null): void {
   const canRead = (c: Context): void => {
     if (!hub.auth.loginRequired) return;
     if (!whoOf(hub, c).user || visibleEntries(hub, c).length === 0) throw new HttpError(403, "You need access to a project in this hub to read its reference notes.");
@@ -80,31 +91,43 @@ export function registerHubReference(app: Hono, hub: HubCtx, store: ReferenceSto
     };
   };
 
+  /** Writes: refused with the reason while the notes are off. */
+  const needOn = (): void => {
+    const why = off();
+    if (why) throw new HttpError(409, why);
+  };
   app.get("/api/hub/reference", (c) => {
     canRead(c);
+    const why = off();
+    if (why) return c.json({ entries: [], starters: { total: 0, added: 0 }, canEdit: false, canEditHub: false, inHub: true, off: why } satisfies ReferenceListResponse);
     return c.json(response(c));
   });
   app.get("/api/hub/reference/:slug", (c) => {
     canRead(c);
+    needOn();
     const e = store.get(c.req.param("slug"));
     if (!e) throw new HttpError(404, `There is no reference note called "${c.req.param("slug")}".`);
     return c.json(e);
   });
   app.post("/api/hub/reference", async (c) => {
     needAdmin(hub, c);
+    needOn();
     return c.json(store.add(inputOf(await objBody(c))));
   });
   app.post("/api/hub/reference/starters", (c) => {
     needAdmin(hub, c);
+    needOn();
     store.addStarters(REFERENCE_STARTERS);
     return c.json(response(c));
   });
   app.put("/api/hub/reference/:slug", async (c) => {
     needAdmin(hub, c);
+    needOn();
     return c.json(store.update(c.req.param("slug"), inputOf(await objBody(c))));
   });
   app.delete("/api/hub/reference/:slug", (c) => {
     needAdmin(hub, c);
+    needOn();
     store.remove(c.req.param("slug"));
     return c.json({ ok: true });
   });

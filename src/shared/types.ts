@@ -2671,4 +2671,6 @@ export interface ReferenceListResponse {
   canEditHub: boolean;
   /** This project is in a hub that has reference notes of its own. */
   inHub: boolean;
+  /** Hub reference answer only: why the hub's notes are off (a project is in the folder "reference"). */
+  off?: string;
 }
