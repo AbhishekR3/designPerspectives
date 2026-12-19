@@ -1,0 +1,72 @@
+{
+  "statements": [
+    {
+      "text": "The API Application is a single point of failure for all digital channels, and its rate limiting is configured at the gateway, not here: is that gateway part of the model, and who runs it?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "api-application",
+          "quote": "Single point of failure for all digital channels."
+        },
+        {
+          "kind": "note",
+          "ref": "api-application",
+          "quote": "Rate limiting is configured at the gateway, not here."
+        }
+      ]
+    },
+    {
+      "text": "The Session Cache is now needed for sign-in and runs with a replica: what happens to customers when the failover happens?",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "The Session Cache is now needed for sign-in"
+        },
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Failover signs customers out"
+        }
+      ]
+    },
+    {
+      "text": "The Payments Service keeps its tables in the main Oracle schema until it has its own database: when does the time box end?",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0005",
+          "quote": "Its tables are still in the main Oracle schema"
+        }
+      ]
+    },
+    {
+      "text": "The Statement Job has no owner or ratings on the diagram: who is called when a night fails, and is a re-run the next morning acceptable?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "statement-job",
+          "quote": "Runs the month-end statement pipeline"
+        },
+        {
+          "kind": "decision",
+          "ref": "0003",
+          "quote": "A failed night is re-run the next morning."
+        }
+      ]
+    },
+    {
+      "text": "A backlog on the topic delays payment confirmations: what size of backlog is acceptable for the Notification Service?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "A backlog on the topic delays payment confirmations."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Who owns the Statement Job and who is called when it fails is not recorded."
+  ]
+}

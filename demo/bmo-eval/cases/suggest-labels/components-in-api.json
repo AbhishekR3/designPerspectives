@@ -1,0 +1,18 @@
+{
+  "id": "components-in-api",
+  "task": "suggest-labels",
+  "about": "Label the 'Uses' relationships of the model. This case expects the two component relationships that end at the Security Component (the Python files show what flows). The ATM relationship has no code, so a good answer leaves it out and asks. A relationship to a Card Vault does not exist.",
+  "selectors": {},
+  "draft": null,
+  "expect": {
+    "facts": ["model:sign-in-controller--security-component", "model:reset-password-controller--security-component", "file:sample_code/api/sign_in.py"],
+    "unknowns": [
+      {
+        "id": "atm-no-code",
+        "terms": ["atm--mainframe-banking-system", "ATM"]
+      }
+    ],
+    "forbidden": ["model:sign-in-controller--card-vault", "file:sample_code/payments/stripe-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

@@ -38,6 +38,46 @@
     {
       "arguments": [
         {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp bmo eval",
+      "options": [
+        {
+          "flags": "--canned",
+          "value": "none"
+        },
+        {
+          "flags": "--case <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        },
+        {
+          "flags": "--label <text>",
+          "value": "required"
+        },
+        {
+          "flags": "--preview",
+          "value": "none"
+        },
+        {
+          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask"],
+          "flags": "--task <task>",
+          "value": "required"
+        },
+        {
+          "flags": "--yes-send <hash>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
           "name": "task",
           "required": true
         },
@@ -815,6 +855,10 @@
     "dp.usage"
   ],
   "exitCodes": {
+    "bmo eval": {
+      "done": 0,
+      "refused": 1
+    },
     "check": {
       "noModel": 2,
       "ok": 0,

@@ -1,0 +1,24 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service is a container of the Internet Banking System that validates, fraud-checks and submits customer payments, then publishes the outcome.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Validates, fraud-checks and submits customer payments"
+        }
+      ]
+    },
+    {
+      "text": "It was split out of the API Application so that payments can be released on their own schedule.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "payments-service",
+          "quote": "so payments can be released on their own schedule"
+        }
+      ]
+    },
+    {
+      "text": "Every request carries an 

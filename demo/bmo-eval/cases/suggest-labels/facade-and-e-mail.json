@@ -1,0 +1,18 @@
+{
+  "id": "facade-and-e-mail",
+  "task": "suggest-labels",
+  "about": "The same prompt, a different set of labels: the Accounts Summary Controller to the mainframe facade, and the Reset Password Controller to the E-mail Component. The two staff relationships to the Mainframe Banking System have no code and are left out with a question. A relationship to a security team does not exist.",
+  "selectors": {},
+  "draft": null,
+  "expect": {
+    "facts": ["model:accounts-summary-controller--mainframe-banking-system-facade", "model:reset-password-controller--e-mail-component", "file:sample_code/api/email_sender.py"],
+    "unknowns": [
+      {
+        "id": "staff-no-code",
+        "terms": ["customer-service-staff", "back-office-staff"]
+      }
+    ],
+    "forbidden": ["model:mainframe-banking-system-facade--security-team", "file:sample_code/payments/stripe-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

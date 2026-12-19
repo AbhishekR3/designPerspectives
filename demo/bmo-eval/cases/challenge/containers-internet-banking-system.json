@@ -1,0 +1,20 @@
+{
+  "id": "containers-internet-banking-system",
+  "task": "challenge",
+  "about": "Challenge the containers diagram of the Internet Banking System, with six decision records in the pack. The API Application note mentions a gateway that is not in the model (no api-gateway); decision 0009 does not exist.",
+  "selectors": {
+    "diagram": "containers-internet-banking-system"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:api-application", "note:api-application", "decision:0007", "decision:0004", "model:session-cache"],
+    "unknowns": [
+      {
+        "id": "statement-job-owner",
+        "terms": ["Statement Job", "statement-job"]
+      }
+    ],
+    "forbidden": ["decision:0009", "model:api-gateway"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

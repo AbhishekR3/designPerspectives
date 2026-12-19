@@ -1,0 +1,15 @@
+{
+  "id": "held-payment-operations",
+  "task": "decision-from-draft",
+  "about": "The same draft with the operations lens (the lens does not change the prompt): the proposal must name the new container and its relationship. The Fraud Detection System is real but is not among the changes.",
+  "selectors": {
+    "lens": "operations"
+  },
+  "draft": "tell-customers-when-a-payment-is-held",
+  "expect": {
+    "facts": ["model:held-payment-notifier", "model:payments-service--held-payment-notifier"],
+    "unknowns": [],
+    "forbidden": ["model:fraud-detection-system"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "truncated", "cut-off"]
+}

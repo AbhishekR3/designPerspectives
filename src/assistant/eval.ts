@@ -1,0 +1,636 @@
+/**
+ * BMO's evaluation (Wave 30): a fixed set of cases per task, run on the demo model and its sample code, scored only on
+ * what dp can check (`evalScore.ts`). `dp bmo eval` runs it: with the canned answers that ship with the cases (no
+ * settings, no network: the scorer's own test), or with the configured backend after a combined preview.
+ *
+ * Cases ship in `demo/bmo-eval/` (never copied into a person's project):
+ *   cases/<task>/<id>.json             the selectors of the run and what a good answer cites, lists and must not touch
+ *   answers/<task>/<id>/<kind>.txt     canned answers, exactly as a backend returns them (`cut-off` has no file)
+ *
+ * Every run builds a fixture first: the demo model, its decisions, its sample draft and sample code in a new temporary
+ * folder, scanned once (`makeFixture`). The person's own model is never read. Prompts are always the direct variant,
+ * built with a fixed budget (EVAL_BUDGET_TOKENS), so canned, handoff and provider answers are scored against the same
+ * prompt bytes; only the destination in the confirm hash differs. Prompts hold paths relative to the fixture only.
+ *
+ * Nothing is sent without the combined hash: one sha1 over every case's key and confirm hash (`combinedHash`), shown
+ * by the preview; a send rebuilds every prompt in a new fixture and refuses unless the hash is the same. The evaluation
+ * never carries an answer out (no draft, no decision: it calls `runTask`, never `runBmo`); a direct send writes one run
+ * record per case with the combined hash in `eval`, canned and handoff answers write none.
+ *
+ * Output, all in `<path>/.dp/bmo/eval/` (outside git): `preview/` (eval.json and one handoff folder per case, where a
+ * person's agent may write `result.json`), and one report per run, `<YYYYMMDD-HHMMSS>Z.json` (UTC). The time is only in
+ * the file name: the same answers give the same report bytes.
+ */
+
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DiskCode } from "../core/codeFiles.js";
+import { diagramOf } from "../core/diff.js";
+import { Drafts } from "../core/drafts.js";
+import { buildIndex, ModelError } from "../core/modelEdits.js";
+import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
+import { atomicWrite, isObj } from "../core/util.js";
+import { scanProject } from "../import/importStatus.js";
+import { readEvidence, type Evidence } from "../import/scan.js";
+import type { ChangeSet } from "../shared/types.js";
+import { BmoError, type Backend, type BmoResult } from "./backend.js";
+import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
+import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
+import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
+import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
+import { DEFAULT_SETTINGS, type BmoSettings } from "./settings.js";
+import { preview, runTask, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
+
+export { CANNED_KINDS, type CannedKind };
+
+/** The format of the cases, the preview and the report; part of the combined hash. */
+export const EVAL_FORMAT = 1;
+/** Every eval prompt is built with this budget (the settings' default), whatever the person's settings say. */
+export const EVAL_BUDGET_TOKENS = DEFAULT_SETTINGS.passBudgetTokens;
+/** The shipped cases and canned answers. */
+export const CASES_DIR = path.join(DEMO_DIR, "bmo-eval");
+export const evalDir = (dpDir: string): string => path.join(dpDir, "bmo", "eval");
+export const previewDir = (dpDir: string): string => path.join(evalDir(dpDir), "preview");
+/** The folder of one case's preview, as `prompt.md` and the messages name it (relative to the folder holding `.dp/`). */
+export const previewFolderLabel = (key: string): string => `.dp/bmo/eval/preview/${key}`;
+
+/** An unknown the pack leaves out, which a good answer lists: found when any of `terms` is in one of BMO's unknowns. */
+export interface ExpectedUnknown {
+  id: string;
+  terms: string[];
+}
+
+export interface EvalCase {
+  /** `<task>/<id>`. */
+  key: string;
+  id: string;
+  task: TaskId;
+  /** What the case checks, in plain words. */
+  about: string;
+  /** The selectors of the run (as `dp bmo run` and the routes take them), without the task. */
+  selectors: Omit<Selectors, "task" | "conversation">;
+  /** The demo draft the run reads (decision-from-draft, draft-summary, or a version to explain), or null: the main model. */
+  draft: string | null;
+  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`. */
+  expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
+  canned: CannedKind[];
+}
+
+/** A case file or a filter that cannot be used; the message says which and why. */
+export class EvalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EvalError";
+  }
+}
+
+// ------------------------------------------------------------------ case files
+
+const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
+const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
+const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
+const REF = /^(model|note|file|decision|fact):\S.*$/;
+
+/** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
+export function parseCase(text: string, rel: string): EvalCase {
+  const bad = (m: string): never => {
+    throw new EvalError(`${rel}: ${m}`);
+  };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    return bad(`not valid JSON (${(e as Error).message})`);
+  }
+  if (!isObj(v)) return bad("must be one JSON object");
+  const only = (o: Record<string, unknown>, keys: string[], at: string) => {
+    for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
+    for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
+  };
+  only(v, CASE_KEYS, "");
+  const parts = rel.split("/");
+  const folder = parts.length === 2 ? parts[0]! : "";
+  const file = parts.at(-1)!.replace(/\.json$/, "");
+  if (typeof v.id !== "string" || !CASE_ID.test(v.id)) bad('"id" must be lower-case letters, digits and dashes (at most 61)');
+  if (v.id !== file) bad(`"id" is "${String(v.id)}" but the file is ${file}.json`);
+  if (typeof v.task !== "string" || !(TASK_IDS as string[]).includes(v.task)) bad(`"task" must be one of ${TASK_IDS.join(", ")}`);
+  if (v.task !== folder) bad(`"task" is "${String(v.task)}" but the case is in the folder ${folder || "(none)"}`);
+  if (typeof v.about !== "string" || !v.about.trim()) bad('"about" must say what the case checks');
+  if (!isObj(v.selectors)) return bad('"selectors" must be an object');
+  for (const k of ["task", "conversation"]) if (k in v.selectors) bad(`"selectors" may not hold "${k}"`);
+  let sel: Selectors;
+  try {
+    sel = parseSelectors({ task: v.task, ...v.selectors });
+  } catch (e) {
+    return bad(`"selectors": ${(e as Error).message}`);
+  }
+  if (v.draft !== null && (typeof v.draft !== "string" || !v.draft)) bad('"draft" must be a draft ID or null');
+  if (!isObj(v.expect)) return bad('"expect" must be an object');
+  only(v.expect, EXPECT_KEYS, "expect.");
+  const refs = (x: unknown, at: string): string[] => {
+    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r))) bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, decision:NNNN, fact:ID)`);
+    const list = x as string[];
+    if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
+    return list;
+  };
+  const facts = refs(v.expect.facts, "expect.facts");
+  const forbidden = refs(v.expect.forbidden, "expect.forbidden");
+  for (const f of facts) if (forbidden.includes(f)) bad(`"${f}" is both expected and forbidden`);
+  if (!Array.isArray(v.expect.unknowns)) return bad('"expect.unknowns" must be a list');
+  const unknowns: ExpectedUnknown[] = v.expect.unknowns.map((u, i) => {
+    const at = `expect.unknowns[${i}]`;
+    if (!isObj(u)) return bad(`"${at}" must be {"id": ..., "terms": [...]}`);
+    only(u, ["id", "terms"], `${at}.`);
+    if (typeof u.id !== "string" || !CASE_ID.test(u.id)) bad(`"${at}.id" must be lower-case letters, digits and dashes`);
+    if (!Array.isArray(u.terms) || !u.terms.length || u.terms.some((t) => typeof t !== "string" || !t.trim())) bad(`"${at}.terms" must be a list of one or more terms`);
+    return { id: u.id as string, terms: u.terms as string[] };
+  });
+  if (new Set(unknowns.map((u) => u.id)).size !== unknowns.length) bad('"expect.unknowns" has two entries with the same id');
+  if (!Array.isArray(v.canned) || v.canned.some((k) => typeof k !== "string" || !(CANNED_KINDS as readonly string[]).includes(k))) bad(`"canned" must be a list of: ${CANNED_KINDS.join(", ")}`);
+  const canned = v.canned as CannedKind[];
+  if (new Set(canned).size !== canned.length) bad('"canned" lists a kind twice');
+  if (!canned.includes("good")) bad('"canned" must list "good"');
+  const { task: _task, ...selectors } = sel;
+  void _task;
+  return {
+    key: `${v.task as string}/${v.id as string}`,
+    id: v.id as string,
+    task: v.task as TaskId,
+    about: v.about as string,
+    selectors,
+    draft: v.draft as string | null,
+    expect: { facts, unknowns, forbidden },
+    canned: CANNED_KINDS.filter((k) => canned.includes(k)),
+  };
+}
+
+/**
+ * Every case under `<dir>/cases/`, sorted by key; `only.task` keeps one task's cases, `only.case` one case (`task/id`, or
+ * an id unique across tasks). Throws EvalError listing every file that cannot be used, or for a filter that matches nothing.
+ */
+export function loadCases(dir: string = CASES_DIR, only: { task?: string; case?: string } = {}): EvalCase[] {
+  const root = path.join(dir, "cases");
+  if (!fs.existsSync(root)) throw new EvalError(`There are no cases in ${root}.`);
+  const problems: string[] = [];
+  const cases: EvalCase[] = [];
+  for (const t of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (t.name.startsWith(".")) continue;
+    if (!t.isDirectory() || !(TASK_IDS as string[]).includes(t.name)) {
+      problems.push(`${t.name}: not a folder named after a task (${TASK_IDS.join(", ")})`);
+      continue;
+    }
+    for (const f of fs.readdirSync(path.join(root, t.name), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (f.name.startsWith(".")) continue;
+      const rel = `${t.name}/${f.name}`;
+      if (!f.isFile() || !f.name.endsWith(".json")) {
+        problems.push(`${rel}: not a case file (<id>.json)`);
+        continue;
+      }
+      try {
+        cases.push(parseCase(fs.readFileSync(path.join(root, rel), "utf-8"), rel));
+      } catch (e) {
+        if (!(e instanceof EvalError)) throw e;
+        problems.push(e.message);
+      }
+    }
+  }
+  if (problems.length) throw new EvalError(`Some case files cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
+  cases.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  let out = cases;
+  if (only.task !== undefined) {
+    if (!(TASK_IDS as string[]).includes(only.task)) throw new EvalError(`There is no task "${only.task}". Tasks: ${TASK_IDS.join(", ")}.`);
+    out = out.filter((c) => c.task === only.task);
+  }
+  if (only.case !== undefined) {
+    const hits = out.filter((c) => c.key === only.case || c.id === only.case);
+    if (!hits.length) throw new EvalError(`There is no case "${only.case}"${only.task ? ` for the task ${only.task}` : ""}.`);
+    if (hits.length > 1) throw new EvalError(`"${only.case}" is a case of more than one task: say which (${hits.map((c) => c.key).join(", ")}).`);
+    out = hits;
+  }
+  if (!out.length) throw new EvalError(`There are no cases${only.task ? ` for the task ${only.task}` : ""}.`);
+  return out;
+}
+
+// ------------------------------------------------------------------ the fixture
+
+export interface EvalFixture {
+  /** The temporary project folder (never in a prompt or a report). */
+  root: string;
+  project: Project;
+  drafts: Drafts;
+  disk: DiskCode;
+  /** The scan results of the sample code (what import-level reads and import evidence is checked against). */
+  evidence: Evidence | null;
+  dispose(): void;
+}
+
+/** The demo model, decisions, sample draft and sample code in a new temporary folder, scanned once. `dispose` removes it. */
+export function makeFixture(): EvalFixture {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dp-bmo-eval-")));
+  try {
+    initProject(root, { demo: true });
+    const project = new Project(root, null);
+    const drafts = new Drafts(project, null);
+    const disk = new DiskCode(project.codeRoot);
+    scanProject(project, drafts, disk);
+    return { root, project, drafts, disk, evidence: readEvidence(root), dispose: () => fs.rmSync(root, { recursive: true, force: true }) };
+  } catch (e) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+// ------------------------------------------------------------------ building the prompts
+
+export interface BuiltCase {
+  c: EvalCase;
+  /** The model version the case reads (main, or its draft). */
+  env: BmoEnv;
+  plan: Planned;
+  prompt: Preview;
+  /** `confirmHashOf(prompt.hash, destination)`. */
+  confirmHash: string;
+}
+
+const envOf = (fx: EvalFixture, draft: string | null): BmoEnv =>
+  draft
+    ? { project: fx.project, drafts: fx.drafts, disk: fx.disk, view: { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: fx.drafts.code(draft) } }
+    : { project: fx.project, drafts: fx.drafts, disk: fx.disk, view: { src: fx.project, ref: "main", code: fx.disk } };
+
+/** The ids a draft changes (the decision task's forbidden ids must not be among them). */
+const changedIds = (plan: Planned): Set<string> => {
+  const cs = (plan.inputs as { changes?: ChangeSet }).changes;
+  return new Set([...(cs?.elements ?? []), ...(cs?.relationships ?? [])].map((c) => c.id));
+};
+
+/** Problems of one built case's expectations (empty: none). */
+function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">): string[] {
+  const out: string[] = [];
+  const { c, env, plan, prompt } = b;
+  const src = env.view.src;
+  const idx = buildIndex(src.workspace);
+  const facts = new Set((fx.evidence?.facts ?? []).map((f) => f.id));
+  const decs = new Set(src.decisions.map((d) => d.id));
+  const isFile = (p: string) => env.view.code.kind(p) === "file";
+  const split = (r: string): [string, string] => [r.slice(0, r.indexOf(":")), r.slice(r.indexOf(":") + 1)];
+  const output = plan.task.output;
+  for (const r of c.expect.facts) {
+    const [kind, id] = split(r);
+    // An import file may propose new objects: an expected model: id there need not exist yet.
+    const mayBeNew = kind === "model" && output === "import-file";
+    if ((kind === "model" || kind === "note") && !mayBeNew && !idx.elements.has(id) && !idx.relationships.has(id)) out.push(`expected ${r}: no element or relationship "${id}" in the model`);
+    if (kind === "decision" && !decs.has(id)) out.push(`expected ${r}: no decision ${id}`);
+    if (kind === "file" && !isFile(id)) out.push(`expected ${r}: not a file under the code folder`);
+    if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
+  }
+  if (output === "text") {
+    const ix = prompt.pack.index;
+    const inPack = (r: string): boolean => {
+      const [kind, id] = split(r);
+      if (kind === "model") return ix.objects.has(id);
+      if (kind === "note") return ix.notes.has(id);
+      if (kind === "file") return ix.files.some((f) => f.path === id);
+      if (kind === "decision") return ix.decisions.has(id);
+      return ix.facts.has(id);
+    };
+    for (const r of c.expect.facts) if (!inPack(r)) out.push(`expected ${r} is not in the pack that is sent (a good answer could not cite it)`);
+    for (const r of c.expect.forbidden) if (inPack(r)) out.push(`forbidden ${r} is in the pack that is sent`);
+  } else if (output === "import-file") {
+    for (const r of c.expect.forbidden) {
+      const [kind, id] = split(r);
+      if (kind === "model" && (idx.elements.has(id) || idx.relationships.has(id))) out.push(`forbidden ${r} is already in the model`);
+      if (kind === "file" && isFile(id)) out.push(`forbidden ${r} is a file under the code folder`);
+    }
+  } else {
+    const changed = changedIds(plan);
+    for (const r of c.expect.forbidden) if (r.startsWith("model:") && changed.has(r.slice("model:".length))) out.push(`forbidden ${r} is changed by the draft`);
+    if (c.expect.unknowns.length) out.push("a decision has no unknowns: expect.unknowns must be empty");
+  }
+  return out;
+}
+
+/**
+ * Build every case's prompt in the fixture (direct variant, EVAL_BUDGET_TOKENS) and check its expectations against the
+ * model and the pack. `problems`: one line per case that cannot be used (its prompt cannot be built, an id does not
+ * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key.
+ */
+export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination): { built: BuiltCase[]; problems: string[] } {
+  const built: BuiltCase[] = [];
+  const problems: string[] = [];
+  for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
+    try {
+      if (c.draft !== null) fx.drafts.info(c.draft); // NotFound for an unknown draft
+      const env = envOf(fx, c.draft);
+      const src = env.view.src;
+      const idx = buildIndex(src.workspace);
+      const s = c.selectors;
+      const missing: string[] = [];
+      if (s.element !== undefined && !idx.elements.has(s.element)) missing.push(`no element "${s.element}"`);
+      if (s.container !== undefined && !idx.elements.has(s.container)) missing.push(`no container "${s.container}"`);
+      if (s.relationship !== undefined && !idx.relationships.has(s.relationship)) missing.push(`no relationship "${s.relationship}"`);
+      for (const r of s.refs ?? []) if (!idx.elements.has(r) && !idx.relationships.has(r)) missing.push(`no element or relationship "${r}" (refs)`);
+      if (s.diagram !== undefined && !diagramOf(src, s.diagram, env.view.code)) missing.push(`no diagram "${s.diagram}"`);
+      if (missing.length) {
+        problems.push(`${c.key}: ${missing.join("; ")}`);
+        continue;
+      }
+      const plan = planTask(env, { task: c.task, ...s }, { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct" });
+      const prompt = preview(plan.task, plan.inputs, plan.context);
+      const b = { c, env, plan, prompt };
+      const more = expectationProblems(fx, b);
+      if (more.length) {
+        problems.push(...more.map((m) => `${c.key}: ${m}`));
+        continue;
+      }
+      built.push({ ...b, confirmHash: confirmHashOf(prompt.hash, dest) });
+    } catch (e) {
+      if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) problems.push(`${c.key}: the prompt cannot be built: ${e.message}`);
+      else throw e;
+    }
+  }
+  return { built, problems };
+}
+
+/** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
+export function combinedHash(built: BuiltCase[]): string {
+  const rows = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0)).map((b) => [b.c.key, b.confirmHash]);
+  return createHash("sha1")
+    .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify(rows)}`, "utf-8")
+    .digest("hex");
+}
+
+// ------------------------------------------------------------------ running
+
+/** The shipped answer of one kind for a case (`answers/<task>/<id>/<kind>.txt`, returned as it is); `cut-off` fails as a provider's cut-off does. */
+export function cannedBackend(casesDir: string, b: BuiltCase, kind: CannedKind): Backend {
+  return {
+    id: "canned",
+    run() {
+      if (kind === "cut-off") return Promise.reject(cutOffError("the canned answer"));
+      const file = path.join(casesDir, "answers", b.c.task, b.c.id, `${kind}.txt`);
+      let text: string;
+      try {
+        text = fs.readFileSync(file, "utf-8");
+      } catch {
+        return Promise.reject(new BmoError("off", `There is no canned answer answers/${b.c.key}/${kind}.txt.`));
+      }
+      return Promise.resolve({ text });
+    },
+  };
+}
+
+export interface RunOptions {
+  fx: EvalFixture;
+  built: BuiltCase[];
+  dest: Destination;
+  /** Names the answering model or agent in the report (not hashed). */
+  label?: string | null;
+  /** The backend for one answer of one case. */
+  backendFor: (b: BuiltCase, answer: AnswerKind) => Backend;
+  /** The answers to score per case (default: the model's). */
+  answers?: (b: BuiltCase) => AnswerKind[];
+  /** Direct sends: one run record per case in `<dpDir>/bmo/runs/`, with the combined hash in `eval`. */
+  log?: { dpDir: string; settings: BmoSettings; who: string | null; combined: string };
+  /**
+   * Stop early (the rest are not run, `EvalReport.stopped` says why): at the first "off" (it would repeat for every
+   * case), and at the second backend failure in a row (kind `backend`: no answer in time, not reachable, an error
+   * status), so one slow case does not end the run but a provider that is down does. An answer that cannot be read
+   * (not JSON, no text, cut off) is the answer's fault and never stops the run.
+   */
+  stopOnBackendError?: boolean;
+  /** Called after each answer is scored (progress, usage). */
+  onCase?: (row: CaseScore, usage: BmoResult["usage"] | undefined) => void;
+  /** The combined hash shown in the report (null: none, as for canned answers). */
+  combined?: string | null;
+}
+
+/** Run and score every case's answers, in key order. Never carries an answer out. */
+export async function runEval(o: RunOptions): Promise<EvalReport> {
+  const rows: CaseScore[] = [];
+  let stopped: EvalReport["stopped"];
+  /** Backend failures in a row (see `stopOnBackendError`). */
+  let down = 0;
+  for (const b of [...o.built].sort((x, y) => (x.c.key < y.c.key ? -1 : x.c.key > y.c.key ? 1 : 0))) {
+    for (const answer of o.answers ? o.answers(b) : (["model"] as AnswerKind[])) {
+      let reply: Reply;
+      let usage: BmoResult["usage"] | undefined;
+      if (stopped) reply = { status: "not-run" };
+      else {
+        const inner = o.backendFor(b, answer);
+        let raw: string | undefined;
+        let model: string | undefined;
+        let called = false;
+        const rec: Backend = {
+          id: inner.id,
+          async run(req) {
+            called = true;
+            const r = await inner.run(req);
+            raw = typeof r?.text === "string" ? r.text : undefined;
+            model = r?.model;
+            usage = r?.usage;
+            return r;
+          },
+        };
+        const when = new Date().toISOString();
+        try {
+          const out = await runTask(b.plan.task, b.plan.inputs, b.plan.context, rec, b.prompt.hash);
+          reply = { status: raw !== undefined && readsAsJson(raw) ? "complete" : "not-json", result: out.result, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
+          down = 0;
+        } catch (e) {
+          const err = e instanceof BmoError ? e : new BmoError("backend", e instanceof Error ? e.message : String(e));
+          // invalid-output comes from the answer (cut off, no text, a body that cannot be read), not from the backend.
+          const status = err.cutOff ? "cut-off" : err.kind === "invalid-output" ? "not-json" : err.kind === "off" || err.kind === "refused" ? "no-answer" : "error";
+          reply = { status, kind: err.kind, error: err.message, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
+          down = err.kind === "backend" ? down + 1 : 0;
+          if (o.stopOnBackendError && (err.kind === "off" || down >= 2)) stopped = { case: b.c.key, kind: err.kind === "off" ? "off" : "backend", error: err.message };
+        }
+        if (o.log && called) logEval(o.log, o.dest, b, reply, when, usage);
+      }
+      const row = scoreCase(b, o.fx, reply, answer);
+      if (answer === "model") row.model = o.label ?? reply.model ?? o.dest.model ?? o.dest.provider ?? "model";
+      rows.push(row);
+      o.onCase?.(row, usage);
+    }
+  }
+  const report = makeReport({ destination: o.dest, label: o.label ?? null, combinedHash: o.combined ?? null, budgetTokens: EVAL_BUDGET_TOKENS, rows });
+  return stopped ? { ...report, stopped } : report;
+}
+
+/** One run record for a direct send (as `runBmo` writes one), with the combined hash. */
+function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: BuiltCase, reply: Reply, when: string, usage: BmoResult["usage"] | undefined): void {
+  const p = b.prompt;
+  const r = reply.result;
+  // As runBmo logs a run: a checked answer is ok or invalid, a failure its BmoError kind.
+  const outcome = r ? (r.ok ? "ok" : "invalid") : (reply.kind ?? "backend");
+  try {
+    logRun(
+      log.dpDir,
+      {
+        task: p.task,
+        template: p.template,
+        promptVersion: p.promptVersion,
+        sampling: samplingFor(dest.provider ?? "eval", dest.model),
+        pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
+        promptHash: p.hash,
+        provider: dest.provider ?? "eval",
+        model: dest.model,
+        host: dest.host,
+        who: log.who,
+        when,
+        eval: log.combined,
+        ...(usage ? { usage } : {}),
+        outcome,
+        ...(reply.error ? { error: reply.error } : r && !r.ok ? { error: `The answer had ${r.errors.length} problem${r.errors.length === 1 ? "" : "s"}.` } : {}),
+        attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
+        prompt: { system: p.system, user: p.user },
+        ...(r?.ok && r.output === "text" ? { citations: r.answer.counts } : {}),
+      },
+      log.settings.keepPrompts,
+    );
+  } catch (e) {
+    console.error(`designPerspectives: could not write the BMO run log: ${(e as Error).message}`);
+  }
+}
+
+// ------------------------------------------------------------------ the preview and the report files
+
+const lstat = (p: string): fs.Stats | undefined => fs.lstatSync(p, { throwIfNoEntry: false });
+
+/**
+ * The folder `<dpDir>/bmo/eval/<parts...>`, checked so that no write or delete goes through a link: every part of the
+ * way from `dpDir` on (`.dp`, `bmo`, `eval`, then `parts`) must be a real folder, not a link (lstat), and the real path of
+ * the deepest one that exists must be the real path of the folder holding `dpDir` plus the same names. `create`: make the
+ * missing folders one level at a time (mode 0700), each checked before the next, so no link can be put in between;
+ * otherwise a missing folder is left missing (a caller that only reads finds nothing there). A folder holding `.dp/` may
+ * come from a repository someone else wrote, and git checks a committed link out as a link. Throws EvalError.
+ */
+export function evalFolder(dpDir: string, parts: string[] = [], create = false): string {
+  const root = path.dirname(dpDir);
+  const names = [path.basename(dpDir), "bmo", "eval", ...parts];
+  const rel = (n: number) => path.join(...names.slice(0, n));
+  let cur = root;
+  let depth = 0;
+  for (const name of names) {
+    const next = path.join(cur, name);
+    let st = lstat(next);
+    if (!st && create) {
+      try {
+        fs.mkdirSync(next, { mode: 0o700 });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      }
+      st = lstat(next);
+    }
+    if (!st) break;
+    if (st.isSymbolicLink()) throw new EvalError(`${next} is a link; dp does not write or delete through links. Remove the link and run again.`);
+    if (!st.isDirectory()) throw new EvalError(`${next} is not a folder. Move it away and run again.`);
+    cur = next;
+    depth++;
+  }
+  if (depth > 0) {
+    // Its own name leads somewhere else (a link that lstat did not see, such as a part of the way above `.dp`).
+    let real: string;
+    let expected: string;
+    try {
+      real = fs.realpathSync.native(cur);
+      expected = path.join(fs.realpathSync.native(root), rel(depth));
+    } catch (e) {
+      throw new EvalError(`Cannot check ${cur}: ${(e as Error).message}`);
+    }
+    if (real !== expected) throw new EvalError(`${cur} leads to ${real}, outside ${expected}; dp does not write or delete through links.`);
+  }
+  return path.join(root, ...names);
+}
+
+/**
+ * Remove a case folder of the preview that dp wrote: only when it holds a `handoff.json` (a plain file) that reads as
+ * dp's, and then only the handoff's own file names (a link among them is removed as a link); the folder goes only when
+ * that leaves it empty. Anything else in it, and the folder then, is left as it is.
+ */
+function removeCaseFolder(dir: string): void {
+  if (!lstat(path.join(dir, MANIFEST_FILE))?.isFile() || readManifestAt(dir) === null) return;
+  for (const name of HANDOFF_FILES) {
+    const p = path.join(dir, name);
+    const st = lstat(p);
+    if (st && (st.isFile() || st.isSymbolicLink())) fs.unlinkSync(p);
+  }
+  try {
+    fs.rmdirSync(dir);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ENOTEMPTY" && code !== "EEXIST") throw e;
+  }
+}
+
+/**
+ * Write the combined preview to `<dpDir>/bmo/eval/preview/`: `eval.json` (the combined hash, the destination, per case its
+ * template, hashes, size and files) and one handoff folder per case (`<task>/<id>/`: prompt.md, handoff.json, schema.json).
+ * A `result.json` written for the same prompt is kept. `only`: the filters of this preview (as `loadCases` takes them); a
+ * folder is removed only when its case matches them and is not in this preview (a case that no longer exists), so a
+ * filtered preview leaves the other cases' folders, and their `result.json`, as they are. `eval.json` describes this
+ * preview's cases. Nothing is written or deleted through a link (`evalFolder`): a link on the way to a case folder of
+ * this preview refuses the whole preview before anything is written; a link elsewhere in the folder is left alone, and a
+ * folder is removed only as `removeCaseFolder` says. Returns the folder. Throws EvalError.
+ */
+export function writePreview(dpDir: string, built: BuiltCase[], dest: Destination, combined: string, only: { task?: string; case?: string } = {}): string {
+  // Check every folder this preview writes to before anything is made or removed.
+  for (const b of built) evalFolder(dpDir, ["preview", b.c.task, b.c.id]);
+  const dir = evalFolder(dpDir, ["preview"], true);
+  const keys = new Set(built.map((b) => b.c.key));
+  const inFilter = (task: string, id: string): boolean => (only.task === undefined || task === only.task) && (only.case === undefined || only.case === `${task}/${id}` || only.case === id);
+  for (const task of fs.readdirSync(dir)) {
+    const td = path.join(dir, task);
+    if (!(TASK_IDS as string[]).includes(task) || !lstat(td)?.isDirectory()) continue;
+    for (const id of fs.readdirSync(td)) {
+      const cd = path.join(td, id);
+      if (!CASE_ID.test(id) || !inFilter(task, id) || keys.has(`${task}/${id}`) || !lstat(cd)?.isDirectory()) continue;
+      removeCaseFolder(cd);
+    }
+    if (!fs.readdirSync(td).length) fs.rmdirSync(td);
+  }
+  const sorted = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0));
+  for (const b of sorted) {
+    const cd = evalFolder(dpDir, ["preview", b.c.task, b.c.id], true);
+    writeHandoffAt(cd, b.plan.task, b.prompt, { template: b.prompt.template, folder: previewFolderLabel(b.c.key), keepResult: true });
+  }
+  const manifest = {
+    format: EVAL_FORMAT,
+    combinedHash: combined,
+    destination: { provider: dest.provider, model: dest.model, host: dest.host },
+    budgetTokens: EVAL_BUDGET_TOKENS,
+    cases: sorted.map((b) => ({
+      case: b.c.key,
+      template: b.prompt.template,
+      promptHash: b.prompt.hash,
+      confirmHash: b.confirmHash,
+      estTokens: b.prompt.estTokens,
+      files: b.prompt.attachments.map((a) => ({ path: a.path, bytes: a.bytes, lines: a.lines, redactions: a.redactions })),
+    })),
+  };
+  atomicWrite(path.join(dir, "eval.json"), JSON.stringify(manifest, null, 2) + "\n", 0o600);
+  return dir;
+}
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/**
+ * Write a report to `<dpDir>/bmo/eval/<YYYYMMDD-HHMMSS>Z.json` (UTC; `-2`, `-3`, ... when taken), folder 0700, file 0600.
+ * Never through a link (`evalFolder`; the file is created exclusively, so a link in its place is not written through).
+ * Returns the file. Throws EvalError.
+ */
+export function writeReport(dpDir: string, r: EvalReport, now: Date = new Date()): string {
+  const dir = evalFolder(dpDir, [], true);
+  const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  const text = reportJson(r);
+  for (let n = 1; ; n++) {
+    const file = path.join(dir, `${stamp}${n === 1 ? "" : `-${n}`}.json`);
+    try {
+      fs.writeFileSync(file, text, { encoding: "utf-8", mode: 0o600, flag: "wx" });
+      return file;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+}

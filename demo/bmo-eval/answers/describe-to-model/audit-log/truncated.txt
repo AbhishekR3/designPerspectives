@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "internet-banking-system",
+      "type": "system",
+      "name": "Internet Banking System",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "The Internet Banking System needs an Audit Log container"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "api-application",
+      "type": "container",
+      "name": "API Application",
+      "parent": "internet-banking-system",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "that the API Application writes every sign-in and password reset to"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "audit-log",
+      "type": "container",
+      "name": "Audit Log",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "PostgreSQL"
+     

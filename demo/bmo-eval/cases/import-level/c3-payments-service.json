@@ -1,0 +1,25 @@
+{
+  "id": "c3-payments-service",
+  "task": "import-level",
+  "about": "C3 of one container (payments-service): its five components are already in the model, so a good file restates the ones the code folder shows, with their files as evidence, and asks what it cannot see (the scan has no facts here and no code is mapped to the container). card-vault and stripe-client.ts do not exist.",
+  "selectors": {
+    "level": "c3",
+    "container": "payments-service"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:fraud-check-client", "model:event-publisher", "model:payment-orchestrator--fraud-check-client", "file:sample_code/payments/fraud-client.ts"],
+    "unknowns": [
+      {
+        "id": "no-scan-facts",
+        "terms": ["scan"]
+      },
+      {
+        "id": "session-code",
+        "terms": ["session.ts", "Session Cache"]
+      }
+    ],
+    "forbidden": ["model:card-vault", "file:sample_code/payments/stripe-client.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

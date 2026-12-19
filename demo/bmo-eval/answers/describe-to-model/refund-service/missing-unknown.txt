@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "payments-service",
+      "type": "container",
+      "name": "Payments Service",
+      "parent": "internet-banking-system",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "takes a refund request from the Payments Service"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "payment-network",
+      "type": "system",
+      "name": "Payment Network",
+      "external": true,
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "pays the money back through the Payment Network"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "refund-service",
+      "type": "container",
+      "name": "Refund Service",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "We are adding a Refund Service."
+        },
+        {
+          "kind": "user",
+          "note": "It is a container of the Internet Banking System, written in TypeScript"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "payments-service",
+      "target": "refund-service",
+      "description": "Sends refund requests to",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "takes a refund request from the Payments Service"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "source": "refund-service",
+      "target": "payment-network",
+      "description": "Pays refunds back through",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "pays the money back through the Payment Network"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "questions": [],
+  "assumptions": [
+    "The refund request comes from the Payments Service over the same channel as other payment calls."
+  ]
+}

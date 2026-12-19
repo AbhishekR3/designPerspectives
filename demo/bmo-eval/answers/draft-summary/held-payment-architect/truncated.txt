@@ -1,0 +1,34 @@
+{
+  "statements": [
+    {
+      "text": "The draft adds a Held Payment Notifier container so customers hear when a payment is held, released or blocked.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "held-payment-notifier",
+          "quote": "held-payment-notifier"
+        }
+      ]
+    },
+    {
+      "text": "Added: the relationship that reports held, released and blocked payments from the Payments Service to the Held Payment Notifier.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service--held-payment-notifier",
+          "quote": "Reports held, released and blocked payments to"
+        }
+      ]
+    },
+    {
+      "text": "Changed: the Payments Service description now says it tells the Held Payment Notifier when a payment is held, released or blocked.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Tells the Held Payment Notifier when a payment is held, released or blocked."
+        }
+      ]
+    },
+    {
+      "text": "Added: decision

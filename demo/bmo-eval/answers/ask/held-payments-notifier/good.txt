@@ -1,0 +1,67 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service publishes one event per payment state change to Payment Events (Kafka), and consumers read at their own pace.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0002",
+          "quote": "publishes one event per payment state change to Payment Events (Kafka)"
+        }
+      ]
+    },
+    {
+      "text": "The Notification Service's Event Listener consumes payment outcomes from the Payment Events topic.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Consumes payment outcomes from the Payment Events topic."
+        }
+      ]
+    },
+    {
+      "text": "Its Channel Router then picks e-mail, SMS or push for each message from the customer's preferences.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Picks e-mail, SMS or push for each message from the customer's preferences"
+        }
+      ]
+    },
+    {
+      "text": "If the fraud check times out, payments continue on a fallback score.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "If the fraud check times out, payments continue on a fallback score."
+        }
+      ]
+    },
+    {
+      "text": "The Fraud Check Client waits 300 ms before it gives up.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "with a 300 ms timeout"
+        }
+      ]
+    },
+    {
+      "text": "A backlog on the topic delays payment confirmations.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "A backlog on the topic delays payment confirmations."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The code of the Event Publisher and the Event Listener was not sent, so how events are written and read is not shown."
+  ]
+}

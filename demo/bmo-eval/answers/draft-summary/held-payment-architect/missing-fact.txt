@@ -1,0 +1,52 @@
+{
+  "statements": [
+    {
+      "text": "The draft adds a Held Payment Notifier container so customers hear when a payment is held, released or blocked.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "held-payment-notifier",
+          "quote": "held-payment-notifier"
+        }
+      ]
+    },
+    {
+      "text": "Changed: the Payments Service description now says it tells the Held Payment Notifier when a payment is held, released or blocked.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Tells the Held Payment Notifier when a payment is held, released or blocked."
+        }
+      ]
+    },
+    {
+      "text": "Added: decision 0008, Tell customers by message when a payment is held, as a proposed choice.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "Tell customers by message when a payment is held"
+        }
+      ]
+    },
+    {
+      "text": "For review: check that the message goes through the Notification Service and whether the events of decision 0002 could carry it instead.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "which sends the customer one message through the Notification Service"
+        },
+        {
+          "kind": "decision",
+          "ref": "0002",
+          "quote": "publishes one event per payment state change"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Where the Held Payment Notifier runs, and its technology and owner, are not shown in the changes."
+  ]
+}

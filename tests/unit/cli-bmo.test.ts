@@ -59,8 +59,8 @@ afterEach(() => {
   server = null;
 });
 
-/** Listens on a free local port; `answer` is the text it returns for each chat request. */
-async function ollama(answer: () => string): Promise<{ endpoint: string; requests: { url: string; body: any }[] }> {
+/** Listens on a free local port; `answer` is the text it returns for each chat request. `status`: answer with this HTTP error instead. */
+async function ollama(answer: () => string, status?: number): Promise<{ endpoint: string; requests: { url: string; body: any }[] }> {
   const requests: { url: string; body: any }[] = [];
   server = http.createServer((req, res) => {
     let raw = "";
@@ -68,6 +68,11 @@ async function ollama(answer: () => string): Promise<{ endpoint: string; request
     req.on("end", () => {
       requests.push({ url: req.url ?? "", body: JSON.parse(raw || "null") });
       res.setHeader("content-type", "application/json");
+      if (status) {
+        res.statusCode = status;
+        res.end(JSON.stringify({ error: "model not loaded" }));
+        return;
+      }
       res.end(JSON.stringify({ model: "llama3", message: { role: "assistant", content: answer() }, done: true, done_reason: "stop", prompt_eval_count: 321, eval_count: 12 }));
     });
   });
@@ -247,5 +252,239 @@ describe("dp bmo run", () => {
     expect(bad.stderr).toContain("dp could not use your answer (task describe-to-model");
     expect(fs.readdirSync(path.join(dir, "architecture", "drafts"))).toEqual(drafts);
     expect(runFiles(dir)).toHaveLength(2);
+  });
+});
+
+describe("dp bmo eval", () => {
+  const CASE = "explain/payments-service";
+  const GOOD = (key: string) => path.resolve("demo", "bmo-eval", "answers", key, "good.txt");
+  const evalPath = (dir: string, ...p: string[]) => path.join(dir, ".dp", "bmo", "eval", ...p);
+  const previewHash = (dir: string): string => JSON.parse(fs.readFileSync(evalPath(dir, "preview", "eval.json"), "utf-8")).combinedHash;
+  const reports = (dir: string) => (fs.existsSync(evalPath(dir)) ? fs.readdirSync(evalPath(dir)).filter((f) => f.endsWith(".json")) : []);
+  const readReport = (dir: string) => JSON.parse(fs.readFileSync(evalPath(dir, reports(dir)[0]!), "utf-8"));
+  async function enable(dir: string, endpoint: string): Promise<void> {
+    const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", endpoint);
+    expect(r.status, r.stderr).toBe(0);
+  }
+
+  it("--preview with the default handoff settings writes each case folder and eval.json, and sends nothing", async () => {
+    const dir = demoDir();
+    const r = await dp("bmo", "eval", dir, "--task", "challenge", "--preview");
+    expect(r.status, r.stderr).toBe(0);
+    const keys = ["challenge/components-payments-service", "challenge/containers-internet-banking-system"];
+    for (const k of keys) for (const f of ["prompt.md", "handoff.json"]) expect(fs.existsSync(evalPath(dir, "preview", k, f)), `${k}/${f}`).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(evalPath(dir, "preview", "eval.json"), "utf-8"));
+    expect(manifest.combinedHash).toMatch(/^[0-9a-f]{40}$/);
+    expect(manifest.cases.map((c: { case: string }) => c.case)).toEqual(keys);
+    expect(r.stderr).toContain(manifest.combinedHash);
+    expect(reports(dir)).toEqual([]);
+    expect(runFiles(dir)).toEqual([]);
+  });
+
+  it("without a mode, with two modes or with an unknown case it exits 1 and writes nothing", async () => {
+    const dir = demoDir();
+    const none = await dp("bmo", "eval", dir, "--case", CASE);
+    expect(none.status).toBe(1);
+    expect(none.stderr).toContain("Nothing was sent and nothing was written");
+    const two = await dp("bmo", "eval", dir, "--case", CASE, "--preview", "--canned");
+    expect(two.status).toBe(1);
+    const unknown = await dp("bmo", "eval", dir, "--case", "explain/not-a-case", "--preview");
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain("There is no case");
+    expect(fs.existsSync(evalPath(dir))).toBe(false);
+    expect(fs.existsSync(path.join(dir, ".dp", "bmo"))).toBe(false);
+  });
+
+  it("a wrong hash sends nothing; the right hash sends one request per case, writes a report and one run record each", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => fs.readFileSync(GOOD("challenge/components-payments-service"), "utf-8"));
+    await enable(dir, stand.endpoint);
+    const pre = await dp("bmo", "eval", dir, "--task", "challenge", "--preview");
+    expect(pre.status, pre.stderr).toBe(0);
+    expect(stand.requests).toHaveLength(0);
+    const hash = previewHash(dir);
+    const wrong = await dp("bmo", "eval", dir, "--task", "challenge", "--yes-send", "0".repeat(40));
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain("Nothing was sent");
+    expect(stand.requests).toHaveLength(0);
+    expect(reports(dir)).toEqual([]);
+    const sent = await dp("bmo", "eval", dir, "--task", "challenge", "--yes-send", hash);
+    expect(sent.status, sent.stderr).toBe(0);
+    expect(stand.requests).toHaveLength(2);
+    expect(reports(dir)).toHaveLength(1);
+    expect(readReport(dir).rows).toHaveLength(2);
+    expect(readReport(dir).combinedHash).toBe(hash);
+    const runs = runFiles(dir);
+    expect(runs).toHaveLength(2);
+    for (const f of runs) expect(JSON.parse(fs.readFileSync(path.join(dir, ".dp", "bmo", "runs", f), "utf-8")).eval).toBe(hash);
+    expect(stand.requests.every((r) => r.url === "/api/chat")).toBe(true);
+  });
+
+  it("a handoff round trip scores a copied good answer full and a case without a result as no-answer (exit 0)", async () => {
+    const dir = demoDir();
+    const key = "challenge/components-payments-service";
+    expect((await dp("bmo", "eval", dir, "--task", "challenge", "--preview")).status).toBe(0);
+    fs.copyFileSync(GOOD(key), evalPath(dir, "preview", key, "result.json"));
+    const r = await dp("bmo", "eval", dir, "--task", "challenge", "--yes-send", previewHash(dir), "--json");
+    expect(r.status, r.stderr).toBe(0);
+    const rows = JSON.parse(r.stdout).rows as { case: string; reply: string; full: boolean }[];
+    expect(rows.find((x) => x.case === key)).toMatchObject({ reply: "complete", full: true });
+    expect(rows.find((x) => x.case !== key)).toMatchObject({ reply: "no-answer", full: false });
+    expect(reports(dir)).toHaveLength(1);
+    expect(runFiles(dir)).toEqual([]);
+  });
+
+  it("a preview with --task then a send without it is refused", async () => {
+    const dir = demoDir();
+    expect((await dp("bmo", "eval", dir, "--task", "challenge", "--preview")).status).toBe(0);
+    const r = await dp("bmo", "eval", dir, "--yes-send", previewHash(dir));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("Nothing was sent");
+    expect(reports(dir)).toEqual([]);
+  });
+
+  it("a second preview keeps a result.json whose prompt is unchanged", async () => {
+    const dir = demoDir();
+    expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+    const result = evalPath(dir, "preview", CASE, "result.json");
+    fs.copyFileSync(GOOD(CASE), result);
+    expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+    // a preview of another case leaves this case's folder and its result.json; eval.json lists only the new preview
+    expect((await dp("bmo", "eval", dir, "--case", "ask/overview", "--preview")).status).toBe(0);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+    expect(fs.existsSync(evalPath(dir, "preview", "ask/overview", "prompt.md"))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(evalPath(dir, "preview", "eval.json"), "utf-8")).cases.map((c: { case: string }) => c.case)).toEqual(["ask/overview"]);
+  });
+
+  it("a filtered preview removes only folders of cases that match the filter and are no longer cases", async () => {
+    const dir = demoDir();
+    expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+    const result = evalPath(dir, "preview", CASE, "result.json");
+    fs.copyFileSync(GOOD(CASE), result);
+    // folders dp wrote for cases that were removed since: one of the filtered task, one of another task
+    for (const gone of ["challenge/removed-case", "explain/removed-case"]) {
+      fs.mkdirSync(evalPath(dir, "preview", gone), { recursive: true });
+      fs.copyFileSync(evalPath(dir, "preview", CASE, "handoff.json"), evalPath(dir, "preview", gone, "handoff.json"));
+      fs.writeFileSync(evalPath(dir, "preview", gone, "result.json"), "{}");
+    }
+    const r = await dp("bmo", "eval", dir, "--task", "challenge", "--preview");
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(evalPath(dir, "preview", "challenge/removed-case"))).toBe(false);
+    expect(fs.existsSync(evalPath(dir, "preview", "explain/removed-case", "result.json"))).toBe(true);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+    // an unfiltered preview takes away what is no longer a case, and keeps the result of an unchanged prompt
+    expect((await dp("bmo", "eval", dir, "--preview")).status).toBe(0);
+    expect(fs.existsSync(evalPath(dir, "preview", "explain/removed-case"))).toBe(false);
+    expect(fs.readFileSync(result, "utf-8")).toBe(fs.readFileSync(GOOD(CASE), "utf-8"));
+  });
+
+  it("a send that stops early exits 1: two backend failures in a row stop it and the rest are not run", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => "", 400);
+    await enable(dir, stand.endpoint);
+    expect((await dp("bmo", "eval", dir, "--task", "explain", "--preview")).status).toBe(0);
+    const r = await dp("bmo", "eval", dir, "--task", "explain", "--yes-send", previewHash(dir), "--json");
+    expect(r.status).toBe(1);
+    expect(stand.requests).toHaveLength(2);
+    expect((JSON.parse(r.stdout).rows as { reply: string }[]).map((x) => x.reply)).toEqual(["error", "error", "not-run"]);
+    expect(r.stderr).toContain("The run stopped at explain/payments-service: the backend failed twice in a row");
+    expect(r.stderr).toContain("1 case was not run");
+    expect(reports(dir)).toHaveLength(1);
+  });
+
+  it("the printed send command quotes a path a shell would split", async () => {
+    const dir = path.join(demoDir(), "it's here");
+    fs.mkdirSync(dir);
+    const r = await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(`--case explain/payments-service --yes-send ${previewHash(dir)} '${dir.replace("it's", `it'\\''s`)}'`);
+  });
+
+  it("--canned exits 0 with no settings and writes nothing", async () => {
+    const dir = demoDir();
+    const r = await dp("bmo", "eval", "--canned", "--case", CASE);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("payments-service");
+    const all = await dp("bmo", "eval", dir, "--canned", "--task", "suggest-labels");
+    expect(all.status, all.stderr).toBe(0);
+    expect(fs.existsSync(path.join(dir, ".dp"))).toBe(false);
+  });
+
+  describe("never writes or deletes through a link", () => {
+    /** A folder beside the project that a link may point at: `a/b/file.txt` and an `explain/x/` with a handoff.json. */
+    function victim(base: string): { dir: string; snapshot: () => string[] } {
+      const v = path.join(base, "victim");
+      fs.mkdirSync(path.join(v, "a", "b"), { recursive: true });
+      fs.writeFileSync(path.join(v, "a", "b", "file.txt"), "keep me");
+      fs.mkdirSync(path.join(v, "explain", "x"), { recursive: true });
+      fs.writeFileSync(path.join(v, "explain", "x", "handoff.json"), JSON.stringify({ task: "explain", promptVersion: PROMPT_VERSION, output: "text", hash: "0", files: [] }));
+      const snapshot = () => fs.readdirSync(v, { recursive: true, encoding: "utf-8" }).sort();
+      return { dir: v, snapshot };
+    }
+    /** A project folder (no model needed) inside a fresh temporary folder, with a victim beside it. */
+    function project(): { dir: string; v: ReturnType<typeof victim> } {
+      const base = demoDir();
+      const dir = path.join(base, "project");
+      fs.mkdirSync(dir);
+      return { dir, v: victim(base) };
+    }
+
+    it("refuses a preview when .dp/bmo/eval/preview is a link, and leaves what it leads to as it was", async () => {
+      const { dir, v } = project();
+      fs.mkdirSync(evalPath(dir), { recursive: true });
+      fs.symlinkSync(v.dir, evalPath(dir, "preview"));
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--preview");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+      expect(fs.readFileSync(path.join(v.dir, "a", "b", "file.txt"), "utf-8")).toBe("keep me");
+      expect(fs.existsSync(path.join(v.dir, "explain", "x", "handoff.json"))).toBe(true);
+      expect(fs.existsSync(path.join(v.dir, "eval.json"))).toBe(false);
+    });
+
+    it("refuses a preview when .dp itself is a link", async () => {
+      const { dir, v } = project();
+      fs.symlinkSync(v.dir, path.join(dir, ".dp"));
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--preview");
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+    });
+
+    it("with a linked .dp/bmo/eval, --canned still runs (it writes nothing) but --preview and --yes-send refuse", async () => {
+      const { dir, v } = project();
+      fs.mkdirSync(path.join(dir, ".dp", "bmo"), { recursive: true });
+      fs.symlinkSync(v.dir, evalPath(dir));
+      const before = v.snapshot();
+      const canned = await dp("bmo", "eval", dir, "--canned", "--case", CASE);
+      expect(canned.status, canned.stderr).toBe(0);
+      const pre = await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+      expect(pre.status).toBe(1);
+      expect(pre.stderr).toContain("is a link");
+      const hash = /Combined hash: ([0-9a-f]{40})/.exec(pre.stderr)?.[1];
+      expect(hash).toBeDefined();
+      const send = await dp("bmo", "eval", dir, "--case", CASE, "--yes-send", hash!);
+      expect(send.status).toBe(1);
+      expect(send.stderr).toContain("is a link");
+      expect(v.snapshot()).toEqual(before);
+      expect(fs.readdirSync(path.join(dir, ".dp", "bmo"))).toEqual(["eval"]);
+    });
+
+    it("a re-preview leaves a linked case folder and a folder dp did not write", async () => {
+      const { dir, v } = project();
+      expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
+      fs.symlinkSync(path.join(v.dir, "explain", "x"), evalPath(dir, "preview", "explain", "linked-case"));
+      fs.mkdirSync(evalPath(dir, "preview", "explain", "not-dps"));
+      fs.writeFileSync(evalPath(dir, "preview", "explain", "not-dps", "notes.txt"), "mine");
+      const before = v.snapshot();
+      const r = await dp("bmo", "eval", dir, "--task", "explain", "--preview");
+      expect(r.status, r.stderr).toBe(0);
+      expect(fs.lstatSync(evalPath(dir, "preview", "explain", "linked-case")).isSymbolicLink()).toBe(true);
+      expect(fs.readFileSync(evalPath(dir, "preview", "explain", "not-dps", "notes.txt"), "utf-8")).toBe("mine");
+      expect(v.snapshot()).toEqual(before);
+    });
   });
 });

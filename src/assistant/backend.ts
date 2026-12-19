@@ -47,12 +47,16 @@ export interface Backend {
 export type BmoErrorKind = "off" | "refused" | "invalid-output" | "backend" | "too-large";
 
 export class BmoError extends Error {
+  /** The answer stopped at the output limit before it was complete (kind `invalid-output`): the evaluation counts it apart. */
+  readonly cutOff: boolean;
   constructor(
     readonly kind: BmoErrorKind,
     message: string,
+    opts: { cutOff?: boolean } = {},
   ) {
     super(message);
     this.name = "BmoError";
+    this.cutOff = opts.cutOff === true;
   }
 }
 

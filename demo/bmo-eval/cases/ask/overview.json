@@ -1,0 +1,20 @@
+{
+  "id": "overview",
+  "task": "ask",
+  "about": "A question with no refs and no lens: only the model overview is sent (names, no descriptions). A good answer lists the payment containers it can see and says the overview does not describe them. Decision 0009 and a Payments Gateway container do not exist.",
+  "selectors": {
+    "text": "What does the Internet Banking System do, and which parts handle payments?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:internet-banking-system", "model:payments-service"],
+    "unknowns": [
+      {
+        "id": "no-descriptions",
+        "terms": ["Internet Banking System", "internet-banking-system"]
+      }
+    ],
+    "forbidden": ["decision:0009", "model:payments-gateway"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

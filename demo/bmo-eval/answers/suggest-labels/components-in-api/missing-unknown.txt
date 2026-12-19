@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "all",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [],
+  "relationships": [
+    {
+      "id": "sign-in-controller--security-component",
+      "source": "sign-in-controller",
+      "target": "security-component",
+      "description": "Asks to check sign-in credentials with",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/api/sign_in.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "from .security import authenticate"
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "id": "reset-password-controller--security-component",
+      "source": "reset-password-controller",
+      "target": "security-component",
+      "description": "Hashes new passwords with",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/api/reset_password.py",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "return hash_password(new_password)"
+        }
+      ],
+      "confidence": "medium"
+    }
+  ],
+  "questions": [],
+  "assumptions": []
+}

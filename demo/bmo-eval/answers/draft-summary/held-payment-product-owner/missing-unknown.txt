@@ -1,0 +1,55 @@
+{
+  "statements": [
+    {
+      "text": "The draft lets customers know by message when a payment is held for fraud review, and again when it is released or blocked.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "Tell customers by message when a payment is held"
+        }
+      ]
+    },
+    {
+      "text": "It does this with one new container, the Held Payment Notifier.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "held-payment-notifier",
+          "quote": "held-payment-notifier"
+        }
+      ]
+    },
+    {
+      "text": "The reason given is that a held payment stays pending for up to a day and customers call support to ask where it is.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "Customers call support to ask where it is."
+        }
+      ]
+    },
+    {
+      "text": "The cost named in the decision is one more container to run; messages follow each customer's channel preferences.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "One more container to run."
+        }
+      ]
+    },
+    {
+      "text": "For review: the decision is still proposed, and the alternative of showing the status in the app only was weighed.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0008",
+          "quote": "Show the status in the app only"
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

@@ -1,0 +1,57 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client scores a payment 0.5 and carries on when no score arrives within 300 ms: is that acceptable for a large payment, and who is alerted?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "If no score arrives within 300 ms the payment is scored 0.5 and continues"
+        }
+      ]
+    },
+    {
+      "text": "The Fraud Check Client has fault tolerance 3 with no retry: should one retry be tried before the fallback score is used?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Timeout and fallback score, no retry"
+        }
+      ]
+    },
+    {
+      "text": "The Event Publisher publishes outcomes to Payment Events: what happens if publishing fails after the mainframe has accepted the payment?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "event-publisher--payment-events",
+          "quote": "Publishes payment outcomes to"
+        }
+      ]
+    },
+    {
+      "text": "Losing the Session Cache signs every customer out: how does the Payments Controller behave while it is down?",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "session-cache",
+          "quote": "Losing the cache signs every customer out; it does not lose data."
+        }
+      ]
+    },
+    {
+      "text": "The Payment Validator and the Event Publisher have no ratings: which qualities matter most for them?",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-validator",
+          "quote": "Checks limits, payee details and the available balance."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The code of the components (for example sample_code/payments/orchestrator.ts) was not sent, so how a failed submission is retried is not shown."
+  ]
+}

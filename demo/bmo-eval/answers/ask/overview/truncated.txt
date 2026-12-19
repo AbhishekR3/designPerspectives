@@ -1,0 +1,28 @@
+{
+  "statements": [
+    {
+      "text": "The Internet Banking System is one of the software systems in the model of Big Bank plc.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "internet-banking-system",
+          "quote": "\"Internet Banking System\""
+        }
+      ]
+    },
+    {
+      "text": "The Payments Service is a container of the Internet Banking System.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "\"Payments Service\""
+        }
+      ]
+    },
+    {
+      "text": "The Payment Events container sits beside it in the same system.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-ev

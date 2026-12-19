@@ -1,0 +1,34 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service publishes one event per payment state change to Payment Events (Kafka), and consumers read at their own pace.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0002",
+          "quote": "publishes one event per payment state change to Payment Events (Kafka)"
+        }
+      ]
+    },
+    {
+      "text": "The Notification Service's Event Listener consumes payment outcomes from the Payment Events topic.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Consumes payment outcomes from the Payment Events topic."
+        }
+      ]
+    },
+    {
+      "text": "Its Channel Router then picks e-mail, SMS or push for each message from the customer's preferences.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Picks e-mail, SMS or push for each message from the customer's preferences"
+        }
+      ]
+    },
+    {
+      "text": "If the fraud check times out, payments 

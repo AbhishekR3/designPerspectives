@@ -64,7 +64,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 - [ ] **Blocks.** One real run with each backend you ship: the Claude API, the OpenAI API and Ollama (U1, U3). Check the default model ids against each provider's current list first (U2). **The first of these runs is the real-run gate of [Wave 1](waves/wave-01-review.md)** (one route the owner uses, before the wave closes); the other providers stay here.
 - [ ] Run the C3 candidate task on a real repository to check the folder-skip list, and record whether BMO was on (U26).
 - [ ] Read the context window from a running Ollama server before dp relies on it (U27).
-- [ ] **Blocks.** A BMO evaluation run with a real model ([Wave 30](waves/wave-30-bmo-evaluation.md)): the evaluation cases and the runner, with the result written down, and the harness section of `docs/determinism.md` written and current.
+- [ ] **Blocks.** A BMO evaluation run with a real model ([Wave 30](waves/wave-30-review.md)): `dp bmo eval --preview` and `--yes-send HASH` for each backend you ship (handoff, the Claude API, the OpenAI API, Ollama), with the summary of each written into the release notes or the review, and the harness section of `docs/determinism.md` written and current.
 - [ ] A design review is walked both by hand and with BMO on the demo (Waves 31 and 11).
 
 **Git hosting** (feature J)
@@ -146,7 +146,7 @@ The owner reviews these at the end, before 1.0.0 goes live.
 The owner's list, one line each, with where it is planned today.
 
 - [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-review.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
-- [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-bmo-evaluation.md).
+- [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-review.md).
 - [ ] BMO on by default (A2): [Wave 25](waves/wave-25-bmo-own-subscription.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
 - [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md).

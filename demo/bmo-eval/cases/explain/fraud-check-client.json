@@ -1,0 +1,21 @@
+{
+  "id": "fraud-check-client",
+  "task": "explain",
+  "about": "Explain a component to an architect, whose lens shows code: its two code files are sent, so the answer can cite lines of fraud-client.ts and types.ts. orchestrator.ts is a real file that is not sent, and decision 0004 is not part of this material.",
+  "selectors": {
+    "element": "fraud-check-client",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:fraud-check-client", "file:sample_code/payments/fraud-client.ts", "file:sample_code/payments/types.ts"],
+    "unknowns": [
+      {
+        "id": "fraud-url",
+        "terms": ["FRAUD_URL"]
+      }
+    ],
+    "forbidden": ["decision:0004", "file:sample_code/payments/orchestrator.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

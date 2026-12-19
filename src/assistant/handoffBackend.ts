@@ -16,6 +16,9 @@
  * presents it as a `Backend`, refusing a result written for another prompt. A text answer read this way is
  * checked like a direct one: the task's `validate`, then the citation check (`citations.ts`) against the pack the
  * prompt was built from.
+ *
+ * The `...At` functions do the same in any folder (the evaluation writes one folder per case under `.dp/bmo/eval/preview/`);
+ * the project's own functions call them with `handoffDir`.
  */
 
 import fs from "node:fs";
@@ -49,17 +52,23 @@ function resultSection(output: TaskOutput): string {
 export interface HandoffOptions {
   /** The template that built the prompt, `id@version`: shown in the heading of `prompt.md` and kept in `handoff.json`. */
   template?: string;
+  /** The folder `prompt.md` names (relative to the project or the folder holding `.dp/`); default HANDOFF_FOLDER. */
+  folder?: string;
+  /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
+  keepResult?: boolean;
 }
 
 /** The text of `prompt.md`: a short note for the person and the agent, the result format, the instructions, the material. */
 export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): string {
   const t = opts.template;
+  const folder = opts.folder ?? HANDOFF_FOLDER;
+  const git = folder === HANDOFF_FOLDER ? "dp lists it in `architecture/import/.gitignore`" : "it is inside `.dp/`, which dp keeps out of git";
   return [
     `# BMO: ${task.title}${t ? ` (\`${t}\`)` : ""}`,
     "",
-    `Read this file and follow it; write the result to \`result.json\` in this folder (\`${HANDOFF_FOLDER}/\`).`,
+    `Read this file and follow it; write the result to \`result.json\` in this folder (\`${folder}/\`).`,
     "",
-    `This file was written by designPerspectives (dp) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${HANDOFF_FOLDER}/\`) can hold excerpts of your code, so it is not committed to git: dp lists it in \`architecture/import/.gitignore\`.`,
+    `This file was written by designPerspectives (dp) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${folder}/\`) can hold excerpts of your code, so it is not committed to git: ${git}.`,
     "",
     "## The result",
     "",
@@ -81,7 +90,16 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
  * earlier handoff that are not part of this one (and any `result.json`) are removed.
  */
 export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): HandoffManifest {
-  const dir = handoffDir(projectDir);
+  return writeFolder(handoffDir(projectDir), task, built, opts, () => ensureImportGitignore(importDir(projectDir)));
+}
+
+/** `writeHandoff` into the folder `dir` (made when missing). Keeping it out of git is the caller's job. */
+export function writeHandoffAt<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): HandoffManifest {
+  return writeFolder(dir, task, built, opts);
+}
+
+/** `beforeWrite`: run once the folder exists, before any file is written in it (the project's git ignore). */
+function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions, beforeWrite?: () => void): HandoffManifest {
   const files = new Map<string, string>();
   files.set("prompt.md", handoffPrompt(task, built, opts));
   const schema = answerSchema(task.output);
@@ -100,18 +118,24 @@ export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltP
     hash: promptHash(built.system, built.user),
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
+  const keep = opts.keepResult === true && readManifestAt(dir)?.hash === manifest.hash;
   files.set(MANIFEST_FILE, stableJson(manifest));
   fs.mkdirSync(dir, { recursive: true });
-  ensureImportGitignore(importDir(projectDir));
-  for (const name of HANDOFF_FILES) if (!files.has(name)) fs.rmSync(path.join(dir, name), { force: true });
+  beforeWrite?.();
+  for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
   for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text);
   return manifest;
 }
 
 /** The manifest of the handoff folder, or null when there is none (or it is not one dp wrote). */
 export function readManifest(projectDir: string): HandoffManifest | null {
+  return readManifestAt(handoffDir(projectDir));
+}
+
+/** `readManifest` of the folder `dir`. */
+export function readManifestAt(dir: string): HandoffManifest | null {
   try {
-    const v: unknown = JSON.parse(fs.readFileSync(path.join(handoffDir(projectDir), MANIFEST_FILE), "utf-8"));
+    const v: unknown = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_FILE), "utf-8"));
     if (!isObj(v) || typeof v.task !== "string" || !(TASK_IDS as string[]).includes(v.task) || typeof v.hash !== "string" || typeof v.promptVersion !== "string") return null;
     if (v.output !== "import-file" && v.output !== "text" && v.output !== "decision") return null;
     // `template` is optional: a handoff written before Wave 1 has none and is still read.
@@ -137,7 +161,12 @@ export interface HandoffResult {
 
 /** `result.json` of the handoff folder, or null when there is none yet. Throws `BmoError` for a link, a folder or a file that is too large. */
 export function readHandoffResult(projectDir: string): HandoffResult | null {
-  const file = path.join(handoffDir(projectDir), RESULT_FILE);
+  return readHandoffResultAt(handoffDir(projectDir));
+}
+
+/** `readHandoffResult` of the folder `dir`. */
+export function readHandoffResultAt(dir: string): HandoffResult | null {
+  const file = path.join(dir, RESULT_FILE);
   let st: fs.Stats;
   try {
     st = fs.lstatSync(file);
@@ -148,7 +177,7 @@ export function readHandoffResult(projectDir: string): HandoffResult | null {
   if (st.size > MAX_ANSWER_BYTES) throw new BmoError("too-large", `result.json is ${st.size} bytes; at most ${MAX_ANSWER_BYTES} are read.`);
   const raw = fs.readFileSync(file, "utf-8");
   if (Buffer.byteLength(raw, "utf-8") > MAX_ANSWER_BYTES) throw new BmoError("too-large", `result.json is over ${MAX_ANSWER_BYTES} bytes.`);
-  return { raw, manifest: readManifest(projectDir) };
+  return { raw, manifest: readManifestAt(dir) };
 }
 
 /**
@@ -156,11 +185,16 @@ export function readHandoffResult(projectDir: string): HandoffResult | null {
  * for exactly this prompt (same hash), so `runTask` checks it like any other answer.
  */
 export function handoffBackend(projectDir: string): Backend {
+  return handoffBackendAt(handoffDir(projectDir));
+}
+
+/** `handoffBackend` over the folder `dir`; `folder`: how the messages name it. */
+export function handoffBackendAt(dir: string, folder: string = HANDOFF_FOLDER): Backend {
   return {
     id: "handoff",
     run(req) {
-      const r = readHandoffResult(projectDir);
-      if (!r) return Promise.reject(new BmoError("off", `There is no result yet. Give ${HANDOFF_FOLDER}/prompt.md to your coding agent and let it write ${HANDOFF_FOLDER}/${RESULT_FILE}.`));
+      const r = readHandoffResultAt(dir);
+      if (!r) return Promise.reject(new BmoError("off", `There is no result yet. Give ${folder}/prompt.md to your coding agent and let it write ${folder}/${RESULT_FILE}.`));
       if (!r.manifest || r.manifest.hash !== promptHash(req.system, req.user)) {
         return Promise.reject(new BmoError("refused", "result.json was written for another prompt (the folder was rewritten, or the inputs changed). Write the handoff again and run the new prompt."));
       }

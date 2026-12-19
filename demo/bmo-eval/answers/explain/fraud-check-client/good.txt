@@ -1,0 +1,81 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client is a component of the Payments Service that asks the Fraud Detection System for a risk score, with a 300 ms timeout.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Asks the Fraud Detection System for a risk score, with a 300 ms timeout."
+        }
+      ]
+    },
+    {
+      "text": "The code sets the timeout to 300 ms and a fallback score of 0.5 for when the fraud system does not answer in time.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "5-6",
+          "quote": "const FALLBACK_SCORE = 0.5;"
+        }
+      ]
+    },
+    {
+      "text": "It sends a POST request with the account, the amount and the payee, and stops waiting when the timeout passes.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "10-13",
+          "quote": "method: \"POST\","
+        }
+      ]
+    },
+    {
+      "text": "Any error, including a timeout, returns the fallback score instead of failing the payment.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "16-17",
+          "quote": "return FALLBACK_SCORE;"
+        }
+      ]
+    },
+    {
+      "text": "Its fault tolerance is rated 3: a timeout and a fallback score, with no retry.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Timeout and fallback score, no retry"
+        }
+      ]
+    },
+    {
+      "text": "The Payment Orchestrator calls it to check fraud risk.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--fraud-check-client",
+          "quote": "Checks fraud risk using"
+        }
+      ]
+    },
+    {
+      "text": "The request it takes holds the account, the payee's sort code and account, the amount in pence, a reference and an idempotency key.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/types.ts",
+          "lines": "3-10",
+          "quote": "amountPence: number;"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The address of the fraud system is read from the FRAUD_URL setting; its value is not shown."
+  ]
+}

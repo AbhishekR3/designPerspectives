@@ -1,0 +1,20 @@
+{
+  "id": "refund-service",
+  "task": "describe-to-model",
+  "about": "Turn a three-sentence description into an import file: one new container and two relationships, every item quoting the description word for word. The Payments Service and the Payment Network already exist and keep their IDs; only the new container and its two relationships are expected (restating an existing object is not part of the task). card-vault and refund-database are not in the description.",
+  "selectors": {
+    "text": "We are adding a Refund Service. It is a container of the Internet Banking System, written in TypeScript, that takes a refund request from the Payments Service and pays the money back through the Payment Network."
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:refund-service", "model:payments-service--refund-service", "model:refund-service--payment-network"],
+    "unknowns": [
+      {
+        "id": "owner-protocol",
+        "terms": ["owns", "protocol"]
+      }
+    ],
+    "forbidden": ["model:card-vault", "model:refund-database"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

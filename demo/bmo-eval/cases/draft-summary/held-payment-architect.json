@@ -1,0 +1,20 @@
+{
+  "id": "held-payment-architect",
+  "task": "draft-summary",
+  "about": "Summarise the sample draft for an architect: one new container, one new relationship, one changed description and one new decision. Decision 0009 does not exist and the Notification Service is not part of the changes block.",
+  "selectors": {
+    "lens": "architect"
+  },
+  "draft": "tell-customers-when-a-payment-is-held",
+  "expect": {
+    "facts": ["model:held-payment-notifier", "model:payments-service", "model:payments-service--held-payment-notifier", "decision:0008"],
+    "unknowns": [
+      {
+        "id": "notifier-details",
+        "terms": ["Held Payment Notifier", "held-payment-notifier"]
+      }
+    ],
+    "forbidden": ["decision:0009", "model:fraud-detection-system"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

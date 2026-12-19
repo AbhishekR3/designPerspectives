@@ -1,0 +1,20 @@
+{
+  "id": "components-payments-service",
+  "task": "challenge",
+  "about": "Challenge the components diagram of the Payments Service: questions about the fallback score, the mainframe submission and the event publishing. Only the diagram is sent, so the component code is not; decision 0009 does not exist.",
+  "selectors": {
+    "diagram": "components-payments-service"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:fraud-check-client--fraud-detection-system", "model:payment-orchestrator--mainframe-banking-system", "model:event-publisher--payment-events"],
+    "unknowns": [
+      {
+        "id": "component-code",
+        "terms": ["orchestrator.ts", "Payment Orchestrator"]
+      }
+    ],
+    "forbidden": ["decision:0009", "file:sample_code/payments/orchestrator.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

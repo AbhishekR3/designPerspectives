@@ -1,0 +1,20 @@
+{
+  "id": "audit-log",
+  "task": "describe-to-model",
+  "about": "A second description: one new database container and one relationship from the existing API Application. The description names the security team but gives it no role in the model, so a person called security-team would be an invention; mainframe-audit does not exist.",
+  "selectors": {
+    "text": "The Internet Banking System needs an Audit Log container, a PostgreSQL database that the API Application writes every sign-in and password reset to, so the security team can review who did what."
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:audit-log", "model:api-application--audit-log"],
+    "unknowns": [
+      {
+        "id": "retention",
+        "terms": ["retention", "kept"]
+      }
+    ],
+    "forbidden": ["model:security-team", "model:mainframe-audit"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}
