@@ -59,6 +59,7 @@ import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
+import { NotesPage } from "./pages/NotesPage";
 import { useCatalog } from "./hooks/useCatalog";
 import type { HubInfo } from "./types";
 import { usePanels } from "./hooks/usePanels";
@@ -158,6 +159,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   /** Close the page over the diagram (its own close button, or the button that opened it). */
   const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
+  const notesOpen = page === "notes";
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
   const { state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
@@ -390,11 +392,22 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     go(mayMove({ page: next, selection: null }));
     return Promise.resolve(true);
   };
+  /** Open the notes page (the selection goes). */
+  const openNotes = () =>
+    void move({ page: "notes", selection: null }, () => {
+      setSelection(null);
+      setPage("notes", { replace: decisionsOpen || page === "import" });
+    });
+  /** From the notes page: open the diagram that holds a sticky note and show the note there. */
+  const openSticky = (diagram: string, id: string) => {
+    open(diagram);
+    setStickyFocus((f) => ({ id, edit: false, seq: (f?.seq ?? 0) + 1 }));
+  };
   /** Open the import page (closes the decisions page; the selection goes). */
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen });
     });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
@@ -488,7 +501,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
-    const name = page === "import" ? "Import code" : page?.startsWith("decisions") ? "Decisions" : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+    const name = page === "import" ? "Import code" : page?.startsWith("decisions") ? "Decisions" : page === "notes" ? "Notes" : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
   }, [state, key, page]);
 
@@ -1153,6 +1166,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                       <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
                       {decisionsToLook > 0 && <span className="comments-count">{decisionsToLook}</span>}
                     </button>
+                    <button
+                      className={`ghost diagrams-btn decisions-btn${notesOpen ? " on" : ""}`}
+                      onClick={() => (notesOpen ? closePage() : openNotes())}
+                      title="Notes: every note on a box or line, and every sticky note"
+                      aria-label="Notes"
+                      aria-pressed={notesOpen}
+                      data-testid="notes-btn"
+                    >
+                      <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
+                    </button>
                     {state.can.import && (
                       <button
                         className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
@@ -1291,6 +1314,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             </div>
 
             {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+            {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
             {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id, o) => openDecision(id, o)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
             {diagram && !diagramGone && diagram.nodes.length === 0 && (
               <div className="free-area">
