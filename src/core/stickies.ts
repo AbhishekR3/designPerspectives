@@ -5,7 +5,7 @@
  * A note is stored on the view that `holderOf` gives for the diagram (a static diagram's view is made when it is not
  * stored yet), so landscape, context, container and component diagrams and flows hold notes; connector and code
  * diagrams are refused by `holderOf`. A note may be stuck to an element shown on that diagram or to an explicit
- * (not derived) relationship drawn on it.
+ * (not derived) relationship drawn on it; on a flow only to an element (its lines are steps).
  *
  * This module imports targets.ts and diagrams.ts, which import modelEdits.ts: modelEdits.ts must never import it.
  */
@@ -56,7 +56,7 @@ export function cleanStickyCoord(v: unknown, name: "x" | "y"): number {
 }
 
 /** The view that holds the diagram's notes (made when missing), and the IDs a note may be stuck to there. */
-function place(ws: Workspace, idx: Index, diagramKey: string): { view: View; shown: Set<string> } {
+function place(ws: Workspace, idx: Index, diagramKey: string): { view: View; shown: Set<string>; isFlow: boolean } {
   const view = holderOf(ws, idx, { type: "diagram", id: diagramKey }, true) as View;
   const shown = new Set<string>();
   const r = parseKey(diagramKey);
@@ -66,24 +66,24 @@ function place(ws: Workspace, idx: Index, diagramKey: string): { view: View; sho
     for (const n of nodes) shown.add(n);
     for (const e of edges) if (!e.derived) shown.add(e.id);
   } else {
-    // A flow: the ends of its steps and the relationships it steps over.
+    // A flow: the ends of its steps. Its lines are steps, not relationship lines, so a note is never stuck to one.
     for (const rv of view.relationships) {
       const rel = idx.relationships.get(rv.id);
       if (!rel) continue;
-      shown.add(rel.id);
       shown.add(rel.sourceId);
       shown.add(rel.destinationId);
     }
   }
   const problems = stickyProblems(view.properties?.[STICKIES_KEY]);
   if (problems.length) throw new ModelError(`The sticky notes stored on this diagram cannot be used: ${problems[0]} Fix ${STICKIES_KEY} of view "${view.key}" in workspace.json first.`);
-  return { view, shown };
+  return { view, shown, isFlow };
 }
 
-function cleanOn(idx: Index, shown: Set<string>, v: unknown): string | undefined {
+function cleanOn(idx: Index, { shown, isFlow }: { shown: Set<string>; isFlow: boolean }, v: unknown): string | undefined {
   if (v === undefined || v === null || v === "") return undefined;
   if (typeof v !== "string") throw new ModelError("A sticky note is stuck to an element or relationship by its ID.");
   if (!idx.elements.has(v) && !idx.relationships.has(v)) throw new ModelError(`No element or relationship with ID "${v}".`);
+  if (isFlow && !idx.elements.has(v)) throw new ModelError("On a flow a sticky note can be stuck to a box, not to a line.");
   if (!shown.has(v)) {
     throw new ModelError(
       idx.elements.has(v)
@@ -111,13 +111,14 @@ function newId(taken: Set<string>): string {
 /** Add a note to a diagram; returns its ID. */
 export function addSticky(ws: Workspace, diagramKey: string, input: StickyInput, opts: AddOptions = {}): string {
   const idx = buildIndex(ws);
-  const { view, shown } = place(ws, idx, diagramKey);
+  const at = place(ws, idx, diagramKey);
+  const { view } = at;
   const list = readStickies(view);
   if (list.length >= STICKIES_PER_DIAGRAM) throw new ModelError(`A diagram holds at most ${STICKIES_PER_DIAGRAM} sticky notes. Delete one first.`);
   const text = cleanStickyText(input.text);
   const x = cleanStickyCoord(input.x, "x");
   const y = cleanStickyCoord(input.y, "y");
-  const on = cleanOn(idx, shown, input.on);
+  const on = cleanOn(idx, at, input.on);
   const taken = takenIds(ws);
   let id: string;
   if (opts.id !== undefined) {
@@ -141,14 +142,15 @@ function find(list: StoredSticky[], id: string): StoredSticky {
 /** Change a note's text, place or what it is stuck to. With a new `on` the caller sends the new offset too. */
 export function updateSticky(ws: Workspace, diagramKey: string, id: string, patch: StickyPatch): Sticky {
   const idx = buildIndex(ws);
-  const { view, shown } = place(ws, idx, diagramKey);
+  const at = place(ws, idx, diagramKey);
+  const { view } = at;
   const list = readStickies(view);
   const s = find(list, id);
   if (patch.text !== undefined) s.text = cleanStickyText(patch.text);
   if (patch.x !== undefined) s.x = cleanStickyCoord(patch.x, "x");
   if (patch.y !== undefined) s.y = cleanStickyCoord(patch.y, "y");
   if (patch.on !== undefined) {
-    const on = cleanOn(idx, shown, patch.on);
+    const on = cleanOn(idx, at, patch.on);
     if (on === undefined) delete s.on;
     else s.on = on;
   }

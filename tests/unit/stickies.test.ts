@@ -1,4 +1,5 @@
 /** Sticky notes (Wave 2a, REC-02): the routes, rules and caps, undo, drafts, merge, freeing, diff output, permissions, GET /api/notes, the static export and the stored form. */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,7 +11,7 @@ import { parseSidecar } from "../../src/core/designPerspectivesFile.js";
 import { flatten, unflatten } from "../../src/core/modelUnits.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { addSticky } from "../../src/core/stickies.js";
-import { readStickies, STICKIES_KEY, STICKIES_PER_DIAGRAM, STICKY_TEXT_MAX } from "../../src/core/stickyData.js";
+import { anchorOn, readStickies, STICKIES_KEY, STICKIES_PER_DIAGRAM, STICKY_TEXT_MAX } from "../../src/core/stickyData.js";
 import { errors } from "../../src/core/validate.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
@@ -108,13 +109,45 @@ describe("adding a sticky note", () => {
     await ok(add(c, CONT, note()));
   });
 
-  it("also works on a flow, where it may be stuck to a step's line or end", async () => {
+  it("also works on a flow, where it may be stuck to a step's end but not to a line", async () => {
     const c = client(demoDir());
     const flow = await ok(c.get("/api/diagrams/flow-sign-in"));
     const edge = flow.edges[0];
     const id = await addOk(c, "flow-sign-in", note("on a flow", 1, 2, { on: edge.source }));
     expect((await stickiesOn(c, "flow-sign-in")).map((s: any) => s.id)).toEqual([id]);
     expect((await add(c, "flow-sign-in", note("x", 1, 1, { on: "atm" }))).status).toBe(422);
+    const onLine = await add(c, "flow-sign-in", note("on a step", 1, 1, { on: edge.id }));
+    expect(onLine.status).toBe(422);
+    expect(onLine.json().detail).toBe("On a flow a sticky note can be stuck to a box, not to a line.");
+    const moved = await c.patch(`/api/diagrams/flow-sign-in/stickies/${id}`, {
+      on: edge.id,
+      x: 0,
+      y: 0,
+    });
+    expect(moved.status).toBe(422);
+    expect(await stickiesOn(c, "flow-sign-in")).toEqual([{ id, text: "on a flow", x: 1, y: 2, on: edge.source }]);
+  });
+
+  it("a note stuck to a line on a flow by hand is freed by the next edit, at the offset where it was drawn", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const flow = await ok(c.get("/api/diagrams/flow-sign-in"));
+    const ws = demoWs(dir);
+    const view = ws.views.dynamicViews.find((v) => v.key === "flow-sign-in")!;
+    view.properties = {
+      ...view.properties,
+      [STICKIES_KEY]: JSON.stringify([
+        {
+          id: "st-0000000001",
+          text: "by hand",
+          x: 40,
+          y: 50,
+          on: flow.edges[0].id,
+        },
+      ]),
+    };
+    syncFlows(ws);
+    expect(readStickies(view)).toEqual([{ id: "st-0000000001", text: "by hand", x: 40, y: 50 }]);
   });
 });
 
@@ -283,6 +316,50 @@ describe("drafts", () => {
     await ok(c.post(`/api/drafts/${id}/apply`));
     expect(await stickiesOn(c)).toEqual([{ id: sid, text: "moving", x: 100, y: 110 }]);
   });
+
+  it("a note freed in the draft (its box deleted) and deleted on main is deleted, with no conflict", async () => {
+    const c = client(demoDir());
+    const sid = await addOk(c, CONT, note("on the db", 5, 5, { on: "database" }));
+    const { id } = await ok(c.post("/api/drafts", { title: "Drop the db" }));
+    await ok(c.at(`draft:${id}`).delete("/api/elements/database"));
+    expect((await stickiesOn(c.at(`draft:${id}`))).find((s: any) => s.id === sid).on).toBeUndefined();
+    await ok(c.delete(`/api/diagrams/${CONT}/stickies/${sid}`));
+    expect((await ok(c.get(`/api/drafts/${id}/apply-preview`))).conflicts).toEqual([]);
+    await ok(c.post(`/api/drafts/${id}/apply`));
+    expect(await stickiesOn(c)).toEqual([]);
+  });
+
+  it("a note only moved on main and deleted in the draft is deleted, with no conflict", async () => {
+    const c = client(demoDir());
+    const sid = await addOk(c, CONT, note("short-lived", 1, 1, { on: "database" }));
+    const { id } = await ok(c.post("/api/drafts", { title: "Delete note" }));
+    await ok(c.at(`draft:${id}`).delete(`/api/diagrams/${CONT}/stickies/${sid}`));
+    await ok(
+      c.patch(`/api/diagrams/${CONT}/stickies/${sid}`, {
+        x: 300,
+        y: 310,
+        on: null,
+      }),
+    );
+    expect((await ok(c.get(`/api/drafts/${id}/apply-preview`))).conflicts).toEqual([]);
+    await ok(c.post(`/api/drafts/${id}/apply`));
+    expect(await stickiesOn(c)).toEqual([]);
+  });
+
+  it("a note whose text changed on one side and that was deleted on the other is still a conflict", async () => {
+    const c = client(demoDir());
+    const sid = await addOk(c, CONT, note("disputed", 1, 1));
+    const { id } = await ok(c.post("/api/drafts", { title: "Reword" }));
+    await ok(
+      c.at(`draft:${id}`).patch(`/api/diagrams/${CONT}/stickies/${sid}`, {
+        text: "reworded in the draft",
+      }),
+    );
+    await ok(c.delete(`/api/diagrams/${CONT}/stickies/${sid}`));
+    const preview = await ok(c.get(`/api/drafts/${id}/apply-preview`));
+    expect(preview.conflicts).toHaveLength(1);
+    expect(preview.conflicts[0].reason).toMatch(/removed in main/i);
+  });
 });
 
 describe("when the object it is stuck to leaves the diagram", () => {
@@ -312,6 +389,21 @@ describe("when the object it is stuck to leaves the diagram", () => {
     // apply: the note is still there, free
     await ok(c.post(`/api/drafts/${id}/apply`));
     expect(await stickiesOn(c)).toEqual([{ id: sid, text: "about the db", x: 310, y: 420 }]);
+  });
+
+  it("a view with no notes is not read for positions when the model is synced (the anchor map is built only when needed)", () => {
+    let reads = 0;
+    const view = {
+      get elements() {
+        reads++;
+        return [{ id: "a", x: 20, y: 40 }];
+      },
+    };
+    const at = anchorOn(view, () => null);
+    expect(reads).toBe(0);
+    expect(at("a")).toEqual({ x: 10, y: 20 });
+    expect(at("b")).toBeNull();
+    expect(reads).toBe(1);
   });
 
   it("deleting a line frees a note stuck to it at the middle of its two ends plus the offset", async () => {
@@ -626,5 +718,33 @@ describe("the static export", () => {
   it("--without comments leaves the stickies alone", async () => {
     const { dir } = await withSticky();
     expect(filesWith((await runExport(dir, { without: ["comments"] })).files, PLANTED)).not.toEqual([]);
+  });
+});
+
+const hasGit = (() => {
+  try {
+    execFileSync("git", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe.runIf(hasGit)("history", () => {
+  it("a commit that only adds a sticky note lists it among the commit's items", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Start");
+    await addOk(c, CONT, note("in the history", 1, 1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "A note");
+    const h = await ok(c.get("/api/history"));
+    const latest = h.commits[0].changes[0];
+    expect(latest.summary.added).toBe(1);
+    expect(latest.items).toEqual([expect.objectContaining({ type: "sticky", change: "added" })]);
+    expect(latest.items[0].name).toContain("in the history");
   });
 });

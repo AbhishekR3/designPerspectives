@@ -1,4 +1,4 @@
-/** Comment threads and the model (Wave 2a, REC-01): box anchors on placed notes, "Not in this version" (deleted or only in a draft), and the offer to delete threads about objects an apply removes. */
+/** Comment threads and the model (Wave 2a, REC-01): box anchors on placed notes, "Not in this version" (deleted, or still in main or a draft), and the offer to delete threads about objects an apply removes. */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -129,7 +129,7 @@ describe("anchoring a placed note to a box", () => {
   });
 });
 
-describe("Not in this version: deleted or only in a draft", () => {
+describe("Not in this version: deleted, or still in main or a draft", () => {
   it("a thread about something no version has is 'deleted'; one about something only a draft has is 'draft'", async () => {
     const c = client(demoDir());
     const { id } = await ok(c.post("/api/drafts", { title: "New box" }));

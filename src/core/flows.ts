@@ -208,9 +208,16 @@ export function syncFlow(idx: Index, view: View): void {
   }
   const ids = endpoints(idx, view);
   if (view.properties) {
-    // A sticky note stuck to something the flow no longer shows becomes a free note where it was drawn.
-    const shown = new Set([...ids, ...view.relationships.map((rv) => rv.id)]);
-    freeStickies(view, (id) => shown.has(id), anchorOn(view, endsIn(idx)));
+    // A sticky note stuck to something the flow no longer shows, or to a line (a flow's lines are steps: only boxes hold
+    // notes there; a hand-edited file may still have one), becomes a free note where it was drawn.
+    const shown = new Set(ids);
+    // A line-anchored note was drawn at its offset alone (a flow has no relationship lines to anchor to), so it stays there.
+    const at = anchorOn(view, endsIn(idx));
+    freeStickies(
+      view,
+      (id) => shown.has(id),
+      (id) => (idx.relationships.has(id) ? null : at(id)),
+    );
   }
   const old = new Map(view.elements.map((e) => [e.id, e]));
   view.elements = ids.map((i) => old.get(i) ?? { id: i });

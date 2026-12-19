@@ -9,6 +9,8 @@
  * A sticky note changed on both sides merges field by field: its text conflicts when both changed it differently;
  * its place (x, y and what it is stuck to, one group) is taken from the side that changed it, and from the draft when
  * both did (like layout). What it is stuck to is not checked here: `syncViews` frees a note whose object is gone.
+ * A note deleted on one side and only re-placed or freed on the other (a draft that deletes a box frees the notes on
+ * it) is deleted, with no conflict; a note whose text changed on one side and that was deleted on the other conflicts.
  *
  * An element's parent is part of its unit, so moving an element (to another system or container) is
  * a change to that element: it merges like any other change, conflicts with a different change to
@@ -50,6 +52,7 @@ export function merge3(base: Units, ours: Units, theirs: Units, names: MergeName
     else if (sameUnit(b, o)) pick = t;
     else if (sameUnit(b, t)) pick = o;
     else if (isLayoutUnit((t ?? o)!)) pick = t;
+    else if (b?.t === "stk" && (!o || !t) && onlyPlaced(b, (o ?? t)!)) pick = undefined;
     else if (b?.t === "stk" && o?.t === "stk" && t?.t === "stk" && (b.v.text === o.v.text || b.v.text === t.v.text || o.v.text === t.v.text)) pick = mergeSticky(b, o, t);
     else {
       conflicts.push({ label: unitLabel((t ?? o)!), reason: bothReason(b, o, t, names) });
@@ -83,6 +86,16 @@ export function merge3(base: Units, ours: Units, theirs: Units, names: MergeName
     }
   }
   return { units: placeMoved(chosen, ours, theirs), conflicts };
+}
+
+/** Only the place of a sticky note changed (x, y, what it is stuck to), not its text: a deletion on the other side wins. */
+function onlyPlaced(b: Extract<Unit, { t: "stk" }>, u: Unit): boolean {
+  if (u.t !== "stk") return false;
+  const rest = (s: Extract<Unit, { t: "stk" }>) => {
+    const { x: _x, y: _y, on: _on, ...r } = s.v;
+    return JSON.stringify(r);
+  };
+  return rest(b) === rest(u);
 }
 
 /** A sticky note changed on both sides, with no text conflict: each field group from the side that changed it, the draft's when both did. */

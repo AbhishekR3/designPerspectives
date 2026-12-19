@@ -62,9 +62,12 @@ export const useStickyUi = (): StickyUi => useContext(StickyContext);
 export function useAnchorSpace(diagram: Diagram): { space: AnchorSpace; spaceNow(): AnchorSpace } {
   const storeApi = useStoreApi();
   const lines = useMemo(() => lineAnchorEdges(diagram), [diagram]);
+  // A note is never stuck to a boundary (the server refuses it) or to a ghost of the compared version (not in this one).
+  const skip = useMemo(() => new Set(diagram.nodes.filter((n) => n.ghost).map((n) => n.id)), [diagram]);
   const build = (): AnchorSpace => {
     const boxes = new Map<string, AnchorBox>();
     for (const [id, n] of storeApi.getState().nodeLookup) {
+      if (id.startsWith("boundary:") || skip.has(id)) continue;
       const p = n.internals.positionAbsolute;
       boxes.set(id, { id, x: p.x, y: p.y, w: n.measured?.width ?? n.width ?? 225, h: n.measured?.height ?? n.height ?? 120 });
     }
@@ -77,6 +80,6 @@ export function useAnchorSpace(diagram: Diagram): { space: AnchorSpace; spaceNow
     return out;
   });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the node positions that `build` reads
-  const space = useMemo(build, [sig, lines]);
+  const space = useMemo(build, [sig, lines, skip]);
   return { space, spaceNow: build };
 }

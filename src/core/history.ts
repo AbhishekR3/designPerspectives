@@ -26,7 +26,9 @@ export function commitChange(project: string, models: GitModels, sha: string): H
   const after = models.at(sha);
   const before = parent ? models.at(parent) : empty();
   const cs = diffModels(before, after.present ? after : empty(), parent ?? "empty");
-  const items: HistoryItem[] = [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings].slice(0, MAX_ITEMS).map((c) => ({ type: c.type, name: c.name, change: c.change }));
+  const items: HistoryItem[] = [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies]
+    .slice(0, MAX_ITEMS)
+    .map((c) => ({ type: c.type, name: c.name, change: c.change }));
   const out: HistoryChange = { project, parent, summary: cs.summary, items };
   cache.set(key, out);
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);

@@ -1426,7 +1426,8 @@ function dropFromViews(ws: Workspace, elementIds: Set<string>, relIds: Set<strin
           v.elementId = null; // our flows: scope is re-inferred from the remaining steps
         else continue;
       }
-      freeStickies(v, (id) => !elementIds.has(id) && !relIds.has(id), anchorOn(v, ends));
+      // On a flow a line-anchored note (hand-edited: flows anchor to boxes only) was drawn at its offset alone.
+      freeStickies(v, (id) => !elementIds.has(id) && !relIds.has(id), anchorOn(v, listName === "dynamicViews" ? () => null : ends));
       v.elements = v.elements.filter((e) => !elementIds.has(e.id));
       v.relationships = v.relationships.filter((r) => !relIds.has(r.id));
       kept.push(v);

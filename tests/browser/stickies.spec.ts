@@ -146,3 +146,65 @@ test("a sticky's Markdown links: javascript: is plain text, https is a safe link
   await expect(links).toHaveAttribute("href", "https://example.com/");
   expect(await links.getAttribute("rel")).toContain("noopener");
 });
+
+test("a sticky dropped inside a boundary but on no box stays free: the boundary is not something to stick to", async ({ page, server }) => {
+  const id = await addViaApi(server, {
+    text: "Inside the boundary",
+    x: -600,
+    y: -400,
+  });
+  const diagram = await (await fetch(`${server.url}api/diagrams/${KEY}`)).json();
+  await openDiagram(page, KEY);
+  const card = page.getByTestId(`sticky-${id}`);
+  await expect(card).toHaveAttribute("data-on", "");
+  const boundary = (await page.getByTestId("boundary").first().boundingBox())!;
+  // The boxes and the straight lines between the centres of connected boxes, on screen.
+  const boxes = new Map<string, { x: number; y: number; width: number; height: number }>();
+  for (const n of diagram.nodes) {
+    const b = await page.getByTestId(`node-${n.id}`).boundingBox();
+    if (b) boxes.set(n.id, b);
+  }
+  const mid = (b: { x: number; y: number; width: number; height: number }) => ({
+    x: b.x + b.width / 2,
+    y: b.y + b.height / 2,
+  });
+  const segs = diagram.edges.flatMap((e: any) => (boxes.has(e.source) && boxes.has(e.target) ? [[mid(boxes.get(e.source)!), mid(boxes.get(e.target)!)]] : []));
+  const toSeg = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  };
+  const clearance = (p: { x: number; y: number }) => {
+    let d = Infinity;
+    for (const b of boxes.values()) d = Math.min(d, Math.max(b.x - p.x, p.x - b.x - b.width, b.y - p.y, p.y - b.y - b.height));
+    for (const [a, b] of segs) d = Math.min(d, toSeg(p, a, b));
+    return d;
+  };
+  // The point inside the boundary farthest from every box and line.
+  let spot = { x: 0, y: 0 };
+  let best = -Infinity;
+  for (let fx = 0.05; fx < 0.96; fx += 0.03) {
+    for (let fy = 0.1; fy < 0.92; fy += 0.03) {
+      const p = {
+        x: boundary.x + boundary.width * fx,
+        y: boundary.y + boundary.height * fy,
+      };
+      const d = clearance(p);
+      if (d > best) [best, spot] = [d, p];
+    }
+  }
+  expect(best).toBeGreaterThan(30);
+  const c = await centre(page, `sticky-${id}`);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(spot.x, spot.y, { steps: 10 });
+  await page.mouse.up();
+  const moved = await waitUntil(async () => {
+    const s = (await stickiesOf(server)).find((x) => x.id === id);
+    return s && s.x !== -600 ? s : null;
+  });
+  expect(moved.on).toBeUndefined();
+  await expect(card).toHaveAttribute("data-on", "");
+  await expect(page.getByTestId("toast-error")).toHaveCount(0);
+});

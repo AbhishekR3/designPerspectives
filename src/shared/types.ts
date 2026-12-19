@@ -671,9 +671,10 @@ export interface CommentThread {
   resolvedBy?: string;
   resolvedAt?: string;
   replies: CommentReply[];
-  /** Set by the server for the version shown: the target is not in it (deleted, or only in another draft). */
+  /** Set by the server for the version shown: the target is not in it (deleted, or only in main or another draft). */
   missing?: boolean;
-  /** Set with `missing`: "draft" when the target is in the main model or an open draft, "deleted" when it is in none (REC-01). */
+  /** Set with `missing`: "draft" when the target is still in the main model or an open draft (the UI's "Still in main or a draft"; a
+   *  draft that deletes an object main still has files its threads here too), "deleted" when it is in none (REC-01). */
   missingIn?: "deleted" | "draft";
 }
 /** A file in `architecture/comments/` or `architecture/checklist/` (or the single file of an earlier dp) that dp

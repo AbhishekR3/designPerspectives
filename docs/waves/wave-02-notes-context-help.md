@@ -301,7 +301,7 @@ Options: (1) **notes are model data, written by those who edit the model; every 
 ## Order notes
 
 - **[Wave 25](wave-25-bmo-own-subscription.md)** uses the setting and the deterministic commands built in 2b. Keep the "Use an LLM" setting of COD-10 and the commands (`find`, `help`, `show`, `notes`, `decisions about`) stable and documented; Wave 25 depends on them and runs after this wave.
-- **Comment threads and removed objects (REC-01d, REC-01e, 2a).** The apply dialog says "N comment threads are about objects this draft removes" with "Delete them" ticked by default; the result lists what was deleted. The "Not in this version" list separates "deleted" from "only in a draft" and offers "Delete all threads about deleted objects". The same threads show in every version of the model. A person may delete their own thread or reply; deleting others' needs `comment.moderate`. Notifications and comment counts are [Wave 34](wave-34-notifications.md).
+- **Comment threads and removed objects (REC-01d, REC-01e, 2a).** The apply dialog says "N comment threads are about objects this draft removes" with "Delete them" ticked by default; the result lists what was deleted. The "Not in this version" list separates "deleted" from "still in main or a draft" and offers "Delete all threads about deleted objects". The same threads show in every version of the model. A person may delete their own thread or reply; deleting others' needs `comment.moderate`. Notifications and comment counts are [Wave 34](wave-34-notifications.md).
 
 ## Stop and ask if
 

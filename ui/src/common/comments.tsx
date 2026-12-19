@@ -743,8 +743,8 @@ export function DiagramComments({
           )}
           {goneDraft.length > 0 && (
             <div data-testid="missing-draft">
-              <h5>Only in a draft ({goneDraft.length})</h5>
-              <p className="muted small">These are about objects that exist only in a draft.</p>
+              <h5>Still in main or a draft ({goneDraft.length})</h5>
+              <p className="muted small">These are about objects that are not in the version shown, but are still in the main model or in an open draft.</p>
               {list(goneDraft, false)}
             </div>
           )}

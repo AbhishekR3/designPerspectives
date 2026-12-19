@@ -144,9 +144,13 @@ export function stickyProblems(raw: string | null | undefined): string[] {
  * relationship). Null when the view stores no position for the object (or one of a line's ends).
  */
 export function anchorOn(view: Placed, ends: (id: string) => [string, string] | null): (id: string) => Pt | null {
-  const pos = new Map<string, Pt>();
-  for (const e of view.elements ?? []) if (finite(e.x) && finite(e.y)) pos.set(e.id, { x: e.x / 2, y: e.y / 2 });
+  // Built on the first call: most views have no note to free, and this runs for every view on every edit.
+  let pos: Map<string, Pt> | null = null;
   return (id) => {
+    if (!pos) {
+      pos = new Map();
+      for (const e of view.elements ?? []) if (finite(e.x) && finite(e.y)) pos.set(e.id, { x: e.x / 2, y: e.y / 2 });
+    }
     const p = pos.get(id);
     if (p) return p;
     const pair = ends(id);
