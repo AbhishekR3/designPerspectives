@@ -118,6 +118,14 @@
           "value": "required"
         },
         {
+          "flags": "--question <text>",
+          "value": "required"
+        },
+        {
+          "flags": "--read-result",
+          "value": "none"
+        },
+        {
           "flags": "--relationship <id>",
           "value": "required"
         },
@@ -1095,6 +1103,26 @@
     },
     {
       "method": "POST",
+      "path": "/api/bmo/handoff",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/handoff/result",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bmo/not-secret",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/bmo/not-secret",
+      "permission": "bmo.settings"
+    },
+    {
+      "method": "POST",
       "path": "/api/bmo/preview",
       "permission": "bmo.run"
     },
@@ -1106,6 +1134,11 @@
     {
       "method": "PUT",
       "path": "/api/bmo/settings",
+      "permission": "bmo.settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/test",
       "permission": "bmo.settings"
     },
     {

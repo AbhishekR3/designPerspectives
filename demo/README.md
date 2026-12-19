@@ -16,6 +16,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
 | `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
+| `bmo-example/`                              | One example prompt and reply for BMO by handoff, to try BMO without a key                                             |
 | `ci-examples/`                              | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI)                     |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
@@ -223,6 +224,16 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 `dp bmo eval --canned` scores BMO's shipped answers for the cases in `bmo-eval/` against this model, with no network call. `dp bmo eval --preview` then `--yes-send HASH` runs the same cases with your own LLM.
 
 When no LLM is connected, a run says "This needs an LLM: connect one", and when your role is not allowed to run BMO, these buttons still open a short note that says why.
+
+#### BMO without a key
+
+A first visit needs no key to see what BMO does. The **Connect an LLM** card shows on the first screen (the home line reads "BMO has no LLM yet: Connect") and in any BMO button's sheet while no route is chosen. Choose **Use my own agent or chat app**. Then try the example in `bmo-example/`:
+
+1. Open the **Session Cache** (container diagram of the Internet Banking System) and press **Explain** in its panel. Choose **Use my own agent or chat app** and **Write the files**.
+2. Open **or paste the answer here**, paste the whole of `bmo-example/reply.json` and press **Read the answer**. Or copy `reply.json` to `architecture/import/handoff/bmo/result.json` and press **Read the answer**.
+3. dp checks that the files were written for this exact prompt (the hash), that the reply has the right format, and every citation. The statements are shown with chips that lead to the objects, the decision and the note they cite; nothing is stored.
+
+`bmo-example/prompt.md` is the prompt dp writes for that step, so you can read what a model would be given. `npm run make-demo` writes the folder again, so the hash always matches the shipped demo.
 
 ### 16. Credentials
 

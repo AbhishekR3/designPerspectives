@@ -27,7 +27,7 @@ import type { Intake } from "../import/intake.js";
 import type { BmoCiteKind } from "../shared/types.js";
 import { IMPORT_SCHEMA } from "../import/schema.js";
 import { BmoError } from "./backend.js";
-import { DENY_NAMES, redactText } from "./redact.js";
+import { DENY_NAMES, redactAgain } from "./redact.js";
 import type { TaskId, TaskOutput } from "./tasks.js";
 
 export const PROMPT_VERSION = "2.1.0";
@@ -37,6 +37,11 @@ export type Variant = "direct" | "handoff";
 
 /** The folder the handoff files are written to, relative to the project folder. */
 export const HANDOFF_FOLDER = "architecture/import/handoff";
+
+/** The folder of BMO's own handoff (Wave 25a: the text tasks, the chat, help and a decision from a draft), inside the import
+ *  handoff's folder (so `architecture/import/.gitignore` keeps it out of git) but apart from it: writing one never touches
+ *  the other's files, and the Import page never reads this one's manifest. */
+export const BMO_HANDOFF_FOLDER = `${HANDOFF_FOLDER}/bmo`;
 
 // ------------------------------------------------------------------ data blocks
 
@@ -50,7 +55,8 @@ export interface Block {
  * failing refuses the whole prompt (nothing unredacted is ever placed).
  */
 export function dataBlock(name: string, content: string): Block {
-  const r = redactText(content);
+  // Redacted again (content placed by the pack was redacted item by item): within a build, what it let through stays.
+  const r = redactAgain(content);
   if (r.failed) throw new BmoError("refused", `The ${name} could not be redacted, so nothing was sent.`);
   const body = r.text.replace(/\n+$/, "");
   const fence = createHash("sha1").update(`${name}\u0000${body}`, "utf-8").digest("hex").slice(0, 16);
@@ -121,8 +127,8 @@ const IMPORT_RULES = [
 const schemaText = (schema: object): string => `The answer must follow this JSON Schema:\n\n\`\`\`json\n${stableJson(schema).trimEnd()}\n\`\`\``;
 
 const ANSWER_JSON_DIRECT = "Answer with the JSON only: no prose before or after it, no code fence.";
-const answerJsonHandoff = (what: string) =>
-  `Write ${what} to the file result.json in the folder ${HANDOFF_FOLDER}/ (the folder of this prompt): JSON only. Then tell the person it is ready to load in dp, and list your open questions in your reply too.`;
+const answerJsonHandoff = (what: string, folder: string = HANDOFF_FOLDER) =>
+  `Write ${what} to the file result.json in the folder ${folder}/ (the folder of this prompt): JSON only. Then tell the person it is ready to load in dp, and list your open questions in your reply too.`;
 
 const HANDOFF_READING = [
   "You may read the repository yourself with your own tools: look at the tree and search before reading, skip vendored and generated code and build output, start from entry points and end-to-end tests. The evidence digest below is a starting point, not the whole repository.",
@@ -278,7 +284,7 @@ const MANIFEST_RULE =
 const TEXT_DIRECT = [schemaText(CITED_TEXT_SCHEMA), ANSWER_JSON_DIRECT].join("\n\n");
 const TEXT_HANDOFF = [
   "Work only from the material in this file: do not open other files, and cite only the material.",
-  `${answerJsonHandoff("the answer, one JSON object following schema.json in the same folder")}`,
+  `${answerJsonHandoff("the answer, one JSON object following schema.json in the same folder", BMO_HANDOFF_FOLDER)}`,
 ].join("\n");
 
 /** The fixed parts every text template shares, around its own task text and rules. */
@@ -426,7 +432,7 @@ export function decisionSystem(variant: Variant): string {
       "- The status is always proposed; dp sets it.",
     ].join("\n"),
     schemaText(DECISION_SCHEMA),
-    variant === "handoff" ? answerJsonHandoff("the decision (one JSON object)") : ANSWER_JSON_DIRECT,
+    variant === "handoff" ? answerJsonHandoff("the decision (one JSON object)", BMO_HANDOFF_FOLDER) : ANSWER_JSON_DIRECT,
   ]);
 }
 
@@ -492,9 +498,10 @@ export interface Template<P = void> {
 /**
  * The version of every text template: they share CITE_RULES, so a change to it raises them all (2: a file is cited by its
  * path without the part in brackets; 3: notes, sticky notes and comments in their own blocks, the cite kinds "sticky" and
- * "comment", the rule about text written by people, and the roles block of "ask").
+ * "comment", the rule about text written by people, and the roles block of "ask"; 4: the handoff variant names BMO's own
+ * handoff folder, BMO_HANDOFF_FOLDER, Wave 25a).
  */
-const TEXT_TEMPLATE_VERSION = 3;
+const TEXT_TEMPLATE_VERSION = 4;
 
 const text = (id: TemplateId, task: TaskId, sys: (v: Variant) => string, blocks: BlockName[], shares: Partial<Record<BlockName, number>>, version = TEXT_TEMPLATE_VERSION): Template => ({
   id,
@@ -546,8 +553,8 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     docs: 0.1,
     roles: 0.05,
   }),
-  // help@1 (Wave 2b): "Ask about dp": sections of dp's own help, the question last.
-  help: text("help", "help", helpSystem, ["help", "question"], { help: 0.85 }, 1),
+  // help@1 (Wave 2b): "Ask about dp": sections of dp's own help, the question last. 2: the handoff variant names BMO_HANDOFF_FOLDER (Wave 25a).
+  help: text("help", "help", helpSystem, ["help", "question"], { help: 0.85 }, 2),
   challenge: text("challenge", "challenge", challengeSystem, ["subject", "lint", "decisions", "notes", "stickies", "comments", "docs"], {
     decisions: 0.15,
     notes: 0.1,
@@ -557,8 +564,9 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
   }),
   "draft-summary": text("draft-summary", "draft-summary", draftSummarySystem, ["draft", "changes", "decisions"], { decisions: 0.1 }),
   "decision-from-draft": {
+    // 2: the handoff variant names BMO_HANDOFF_FOLDER (Wave 25a).
     id: "decision-from-draft",
-    version: 1,
+    version: 2,
     task: "decision-from-draft",
     output: "decision",
     system: (v) => decisionSystem(v),

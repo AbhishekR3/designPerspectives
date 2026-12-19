@@ -33,7 +33,7 @@ import type { CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
-import { redactText, type FileSelector } from "./redact.js";
+import { redactAgain, redactItem, type FileSelector } from "./redact.js";
 
 // ------------------------------------------------------------------ inputs
 
@@ -145,6 +145,8 @@ export interface ContextPack {
   info: BmoPackInfo;
   /** sha1 over the blocks' text. */
   hash: string;
+  /** The keys of the items placed, `head:<block>` for a block's head line, and `manifest` (Wave 25a: which masked items the prompt holds). */
+  placed: string[];
 }
 
 // ------------------------------------------------------------------ the fields an object's panels show (screen parity, COD-11)
@@ -426,7 +428,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
       kind: "doc",
       path: c.path,
       heading,
-      sent: { path: c.path, bytes: bytesOf(content), lines: kept.length, redactions: content.split(MASK).length - 1 },
+      sent: { path: c.path, first, bytes: bytesOf(content), lines: kept.length, redactions: content.split(MASK).length - 1 },
     });
   }
   if (cands.length > maxSections)
@@ -612,8 +614,9 @@ export function blockLabel(label: string): string {
   return t.length > 120 ? t.slice(0, 120).trimEnd() : t || "comment";
 }
 
-function redacted(name: string, text: string): { text: string; count: number } {
-  const r = redactText(text);
+/** An item, the head line or the manifest, redacted with its pack key (`redactItem`: the masked items it holds carry that key). */
+function redacted(name: string, text: string, item: { key: string; kind: string; path?: string }): { text: string; count: number } {
+  const r = redactItem(item, text);
   if (r.failed) throw new BmoError("refused", `Part of the ${name} could not be redacted, so nothing was sent.`);
   return { text: r.text, count: r.count };
 }
@@ -624,7 +627,7 @@ function redacted(name: string, text: string): { text: string; count: number } {
  * the count: masking an already masked value counts again but changes nothing.)
  */
 function placedBlock(name: string, content: string, redactions: number): Block {
-  const again = redactText(content);
+  const again = redactAgain(content);
   if (again.failed || again.text !== content) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
   return { text: dataBlock(name, content).text, redactions };
 }
@@ -648,6 +651,8 @@ export function buildPack(i: PackInput): ContextPack {
   for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
 
   const placedAll: Placed[] = [];
+  /** The keys of everything placed (items, head lines, the manifest): what the preview's masked items are filtered by. */
+  const placedKeys: string[] = [];
   const built: {
     name: BlockName;
     content: string;
@@ -677,7 +682,7 @@ export function buildPack(i: PackInput): ContextPack {
       .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
       .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
     const red = visible.map((it) => {
-      const r = redacted(b.name, it.text);
+      const r = redacted(b.name, it.text, it);
       return { item: it, red: r.text, redactions: r.count, tokens: estimateTokens(r.text + joiner) };
     });
     const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()];
@@ -714,6 +719,7 @@ export function buildPack(i: PackInput): ContextPack {
     const placed = red.filter((_, n) => keep.has(n));
     if (!placed.length) continue;
     placedAll.push(...placed);
+    placedKeys.push(...placed.map((p) => p.item.key));
     if (b.separate) {
       const parts = placed.map((p) => ({ name: blockLabel(p.item.label ?? b.name), content: p.red, redactions: p.redactions }));
       built.push({
@@ -727,7 +733,8 @@ export function buildPack(i: PackInput): ContextPack {
       });
       continue;
     }
-    const head = b.head ? redacted(b.name, b.head) : null;
+    const head = b.head ? redacted(b.name, b.head, { key: `head:${b.name}`, kind: "plain" }) : null;
+    if (head) placedKeys.push(`head:${b.name}`);
     const content = [head?.text, placed.map((p) => p.red).join(joiner)].filter((x): x is string => x !== undefined && x !== "").join("\n\n");
     built.push({
       name: b.name,
@@ -741,7 +748,8 @@ export function buildPack(i: PackInput): ContextPack {
   if (t.output === "text") for (const w of NOT_CARRIED_YET) leftOut.push({ what: w, reason: NOT_YET });
 
   const included: PackManifest["included"] = built.map((b) => ({ block: b.name, items: b.items, tokens: b.tokens, budget: b.budget }));
-  const manifest = redacted("manifest", manifestText(included, leftOut, ruleSet));
+  const manifest = redacted("manifest", manifestText(included, leftOut, ruleSet), { key: "manifest", kind: "plain" });
+  placedKeys.push("manifest");
   const out: Block[] = [
     placedBlock("manifest", manifest.text, manifest.count),
     ...built.flatMap((b) => (b.parts ? b.parts.map((x) => placedBlock(x.name, x.content, x.redactions)) : [placedBlock(b.name, b.content, b.redactions)])),
@@ -762,5 +770,6 @@ export function buildPack(i: PackInput): ContextPack {
       leftOut: shownLeftOut,
     },
     hash,
+    placed: placedKeys,
   };
 }

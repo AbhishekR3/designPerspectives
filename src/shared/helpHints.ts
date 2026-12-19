@@ -42,6 +42,10 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-checklist",
     text: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dp ticks the items it can check itself. Right-click a box, a line or empty space and choose Add to checklist… to link an item to it.",
   },
+  {
+    id: "hint-own-agent",
+    text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the one line. A coding agent in this folder: paste the line. A chat app: copy the prompt, paste the reply into or paste the answer. dp checks the answer before showing it.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },
 ];

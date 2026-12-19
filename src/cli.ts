@@ -61,9 +61,10 @@ import {
   type EvalFixture,
 } from "./assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
-import { handoffBackendAt } from "./assistant/handoffBackend.js";
-import { writeImportHandoff } from "./assistant/importTasks.js";
-import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
+import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
+import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
+import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
+import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
@@ -77,6 +78,7 @@ import {
   readSettings,
   readSettingsText,
   requireLlmOn,
+  routeFor,
   writeSettings,
   checkSettingsText,
   writeSettingsText,
@@ -89,7 +91,7 @@ import { loadCorpus } from "./assistant/help.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
-import { TASK_IDS } from "./assistant/tasks.js";
+import { preview as buildPreview, TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
 import { ImportRejected, importToDraft } from "./import/importer.js";
@@ -893,18 +895,22 @@ function bmoCommands(p: Command): void {
       const creds = credentialStore(root);
       const st = publicStatus(s, creds);
       const can = canRun(s, creds);
+      const r = routeFor(s, creds);
       if (o.json) {
-        console.log(JSON.stringify({ ...st, canRun: can }, null, 2));
+        // A fixed key order: the same settings print the same bytes.
+        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready }, null, 2));
         return;
       }
       console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
+      console.log(`route: ${r.route}`);
       console.log(`  backend:     ${st.backend}${st.backend === "handoff" ? " (dp calls no model: your own coding agent runs the prompt)" : ""}`);
       console.log(`  provider:    ${st.provider ?? "(none)"}`);
       console.log(`  model:       ${st.model ?? "(none)"}`);
       console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
       console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
-      console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
+      if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
+      else console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
 
   bmo
@@ -983,7 +989,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends nothing without --yes-send. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends nothing without --yes-send. With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -995,9 +1001,11 @@ function bmoCommands(p: Command): void {
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft (and the version diagrams are read from).")
     .option("--text-file <file>", "describe-to-model: a file with the description (at most 60 KB).")
+    .option("--question <text>", "ask, help: the question (ask: --element and --relationship name the objects it refers to).")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
     .option("--show-prompt", "Also print the whole prompt (system and user text).")
-    .option("--yes-send", "Send the prompt shown. Without it nothing is sent and the exit code is 1.")
+    .option("--yes-send", "Send the prompt shown (backend handoff: write it for your own agent or chat app). Without it nothing is sent or written and the exit code is 1.")
+    .option("--read-result", `Backend handoff: check the answer in ${BMO_HANDOFF_FOLDER}/result.json, written for the prompt these same options build, and print it as a direct run would.`)
     .action(
       async (
         task: string,
@@ -1011,9 +1019,11 @@ function bmoCommands(p: Command): void {
           lens?: string;
           draft?: string;
           textFile?: string;
+          question?: string;
           codeRoot?: string;
           showPrompt?: boolean;
           yesSend?: boolean;
+          readResult?: boolean;
         },
       ) => {
         const err = (m: string) => console.error(m);
@@ -1024,9 +1034,19 @@ function bmoCommands(p: Command): void {
         const project = openProject(dir, o.codeRoot);
         const settings = settingsOf(project.root);
         const creds = credentialStore(project.root);
-        // The person at the command line is the local owner: every permission, as with sign-in off.
-        const can = canRun(settings, creds);
-        if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
+        // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
+        // (and LLM use on) the prompt is written for the person's own agent instead of sent (Wave 25a).
+        const handoff = routeFor(settings, creds).route === "handoff";
+        if (!handoff) {
+          const can = canRun(settings, creds);
+          if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
+          if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
+        } else if ((HANDOFF_TASKS as readonly string[]).includes(task)) {
+          die(`The task "${task}" makes an import file: with the backend handoff, write its prompt with dp scan --prompt (or the Import page).`);
+        }
+        if (o.yesSend && o.readResult) die("Give --yes-send or --read-result, not both.");
+        if (o.question !== undefined && task !== "ask" && task !== "help") die('--question is for the tasks "ask" and "help".');
+        if (o.question !== undefined && o.textFile) die("Give --question or --text-file, not both.");
         const drafts = new Drafts(project, gitUserName(project.dir));
         const disk = new DiskCode(project.codeRoot);
         try {
@@ -1039,20 +1059,26 @@ function bmoCommands(p: Command): void {
           const env: BmoEnv = o.draft
             ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft) } }
             : { project, drafts, disk, view: { src: project, ref: "main", code: disk } };
+          if (o.question !== undefined) text = o.question;
+          // ask refers to objects through "refs" (it takes no "element" or "relationship").
+          const refs = task === "ask" ? [o.element, o.relationship].filter((x): x is string => !!x) : [];
           const selectors = parseSelectors({
             task,
             ...(o.level ? { level: o.level } : {}),
             ...(o.container ? { container: o.container } : {}),
             ...(text !== undefined ? { text } : {}),
             ...(o.diagram ? { diagram: o.diagram } : {}),
-            ...(o.element ? { element: o.element } : {}),
-            ...(o.relationship ? { relationship: o.relationship } : {}),
+            ...(task !== "ask" && o.element ? { element: o.element } : {}),
+            ...(task !== "ask" && o.relationship ? { relationship: o.relationship } : {}),
+            ...(refs.length ? { refs } : {}),
             ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
           });
-          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens });
-          const dest = destinationOf(settings, null);
+          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, ...(handoff ? { variant: "handoff" as const } : {}) });
+          const handoffAt = bmoHandoffDir(project.root);
+          const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
-          err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+          if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
+          else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
@@ -1061,9 +1087,36 @@ function bmoCommands(p: Command): void {
             `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
           );
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
+          for (const m of pv.notMasked) err(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`);
+          if (pv.notSecretProblem) err(pv.notSecretProblem);
           if (o.showPrompt) err(`\n--- system ---\n${pv.system}\n--- user ---\n${pv.user}\n--- end ---`);
-          if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
-          const result = await runBmo({ env, settings, backend: directBackend(settings, creds), dest, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null }, plan, pv.hash);
+          err(`Preview hash: ${pv.hash}`);
+          const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
+          let result;
+          if (handoff && o.readResult) {
+            // The answer must belong to the prompt these options build now: the folder's manifest has that prompt's hash.
+            const dir = openBmoHandoffDir(project.root, false);
+            const manifest = dir ? readManifestAt(dir) : null;
+            if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
+            const built = buildPreview(plan.task, plan.inputs, plan.context);
+            if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
+            if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
+            const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
+            result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+          } else if (handoff) {
+            if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
+            const built = buildPreview(plan.task, plan.inputs, plan.context);
+            const max = plan.context.maxInputTokens;
+            if (max !== undefined && built.estTokens > max)
+              die(`The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Raise the budget (dp bmo set --budget) or ask about a smaller part of the model.`);
+            writeBmoHandoff(project.root, plan.task, built, { template: built.template });
+            err(`Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give your agent or chat app this line, then run the same command with --read-result:`);
+            console.log(BMO_HANDOFF_INSTRUCTION);
+            return;
+          } else {
+            if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
+            result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
+          }
           if (result.usage)
             err(
               `Used ${result.usage.inputTokens ?? "?"} input and ${result.usage.outputTokens ?? "?"} output tokens${result.estCost ? `, about ${result.estCost.total.toFixed(4)} in the price's currency` : ""}.`,
@@ -1071,7 +1124,7 @@ function bmoCommands(p: Command): void {
           if (result.output === "text") {
             // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
             const a = result.answer;
-            err(`BMO · ${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"} · ${citedCountText(a.counts)} · not checked by a person`);
+            err(`BMO · ${handoff ? "handoff" : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`);
             for (const st of a.shown) {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";

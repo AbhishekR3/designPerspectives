@@ -1,0 +1,82 @@
+/**
+ * The Connect an LLM card (Wave 25a): shown when a feature needs an LLM and none is reachable, and from the home line.
+ * It lists the ways to reach one. Choosing "my own agent or chat app" is remembered on this machine only (dp.bmoConnect).
+ * The API key and the local runtime are set up in the BMO settings; the command route comes in the next update.
+ */
+
+import { useEffect, useRef } from "react";
+import { NEEDS_LLM, type BmoStatus } from "../types";
+import { setConnectChoice } from "./bmoConnect";
+
+interface Props {
+  status: BmoStatus;
+  /** Why BMO cannot run now (the status's own words); the NEEDS_LLM lead is cut off. */
+  reason?: string;
+  /** The person chose their own agent or chat app: the caller goes on with the handoff steps. */
+  onHandoff(): void;
+  /** Not now: the caller closes the card. */
+  onNotNow(): void;
+}
+
+export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
+  const root = useRef<HTMLDivElement>(null);
+  // The first button or link of the card takes the focus.
+  useEffect(() => root.current?.querySelector<HTMLElement>("a[href], button")?.focus(), []);
+  const why = reason ? (reason.startsWith(NEEDS_LLM) ? reason.slice(NEEDS_LLM.length).trim() : reason) : "";
+  const admin = status.canAdmin;
+  return (
+    <div className="bmo-connect" data-testid="bmo-connect" ref={root}>
+      <h3>{NEEDS_LLM.replace(/\.$/, "")}</h3>
+      {why && (
+        <p className="small" data-testid="bmo-explainer-reason">
+          {why}
+        </p>
+      )}
+      <p className="muted small">Nothing is sent until you connect one and confirm a preview. Choose a way to reach an LLM:</p>
+      <ul className="bmo-connect-routes">
+        <li data-testid="bmo-connect-key">
+          <strong>An API key</strong> — the Claude API or the OpenAI API; dp calls the provider with a key kept sealed on this computer.{" "}
+          {admin ? (
+            <a href="#/settings/credentials" data-testid="bmo-settings-link">
+              Connect one
+            </a>
+          ) : (
+            <span className="muted small">Someone with the bmo.settings permission can connect one in the BMO settings.</span>
+          )}
+        </li>
+        <li data-testid="bmo-connect-local">
+          <strong>A local runtime</strong> — Ollama on this machine; nothing leaves it. {admin && <a href="#/settings/credentials">Set it up in the BMO settings</a>}
+        </li>
+        <li data-testid="bmo-connect-handoff">
+          <strong>Your own agent or chat app</strong> — dp writes the prompt to a file; your agent or chat app answers; dp checks the answer. dp sends nothing.
+          <div>
+            <button
+              className="primary"
+              onClick={() => {
+                setConnectChoice("handoff");
+                onHandoff();
+              }}
+              data-testid="bmo-connect-use-handoff"
+            >
+              Use my own agent or chat app
+            </button>
+          </div>
+        </li>
+        <li className="muted" data-testid="bmo-connect-command">
+          <strong>A command dp runs for you</strong> — coming in the next update.
+        </li>
+      </ul>
+      <div className="row">
+        <button
+          onClick={() => {
+            setConnectChoice("later");
+            onNotNow();
+          }}
+          data-testid="bmo-connect-not-now"
+        >
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}

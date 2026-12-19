@@ -25,7 +25,9 @@ import { BmoError } from "./backend.js";
 import { buildDigest } from "./codeExcerpts.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
+import { readNotSecret } from "./notSecret.js";
 import { HANDOFF_FOLDER } from "./prompts.js";
+import { RedactionScope, withRedaction } from "./redact.js";
 import { getTask, preview, type DescribeInput, type FeedbackNote, type ImportLevelInput, type SuggestLabelsInput, type Task, type TaskContext, type TaskResult } from "./tasks.js";
 
 /** The tasks that make an import file; the only ones the import handoff offers. */
@@ -148,10 +150,14 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
 /** Build the prompt for the handoff variant and write the handoff folder; returns what the page shows ("Copy prompt") and what the CLI prints. */
 export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest): HandoffOffer {
   const task = getTask(req.task) as Task<unknown>;
-  const inputs = buildInputs(project, drafts, code, req);
+  // The project's "not a secret" list applies here as in a BMO run (Wave 25a). "Send as it is" does not: this handoff has no
+  // preview whose hash a person confirms, so everything else stays masked.
+  const list = readNotSecret(project.root);
+  const redaction = new RedactionScope({ notSecret: list.entries, notSecretProblem: list.problem });
+  const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req));
   let built;
   try {
-    built = preview(task, inputs, taskContext(project, code));
+    built = preview(task, inputs, { ...taskContext(project, code), redaction });
   } catch (e) {
     if (e instanceof BmoError) throw new ModelError(e.message);
     throw e;

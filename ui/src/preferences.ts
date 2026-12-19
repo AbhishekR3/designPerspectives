@@ -40,3 +40,9 @@ export const storage = {
     }
   },
 };
+
+/**
+ * Wave 25a: whether a way to reach an LLM was chosen on this machine. "later" = the person pressed Not now; "handoff" = the
+ * person chose their own agent or chat app. Kept in this browser only; "Ask again" (BMO settings) clears it.
+ */
+export const BMO_CONNECT_KEY = "dp.bmoConnect";

@@ -1810,7 +1810,7 @@ export interface HandoffManifest {
   files: string[];
 }
 
-/** The import handoff just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
+/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
 export interface HandoffOffer extends HandoffManifest {
   prompt: string;
   /** The folder, relative to the project folder. */
@@ -1952,8 +1952,15 @@ export interface BmoStatus {
   maxOutputTokens: number | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
-  /** May the caller run BMO now (the settings, and `bmo.run` in a project), and if not, why. */
+  /** May the caller run BMO directly now (the settings, and `bmo.run` in a project), and if not, why. The direct route
+   *  only: with the backend "handoff" it says no, and `route` says how BMO is reached instead. */
   canRun: { ok: boolean; reason?: string };
+  /** How BMO reaches an LLM with these settings (Wave 25a): "direct" (dp calls the provider), "handoff" (dp writes the
+   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (not built yet) or
+   *  "none" (LLM use off, or the direct route is not ready). */
+  route: "direct" | "handoff" | "command" | "none";
+  /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
+  routeReady: { ok: boolean; reason?: string };
   /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
   tasks: BmoTaskInfo[];
@@ -2009,6 +2016,63 @@ export interface BmoPreview {
    * order they were started: a person may pick some (the `threads` selector), and the preview is built again with them.
    */
   pickableThreads?: BmoPickableThread[];
+  /**
+   * Wave 25a (COD-03): each value still masked in this prompt, by where it is and the rule's kind, never the value (sorted).
+   * One of them, or all, may be sent as it is with the `sendAsIs` selector, which the hash covers.
+   */
+  masked: BmoMaskedItem[];
+  /** Values this prompt sends as they are because the person chose so (`sendAsIs`). */
+  sentAsIs: BmoMaskedItem[];
+  /** Values this prompt sends as they are because an entry of the project's "not a secret" list says so. */
+  notMasked: BmoNotMaskedItem[];
+  /** The choice the prompt was built with (echoed; the hash covers it), when one was given. */
+  sendAsIs?: BmoSendAsIs;
+  /** Why the project's "not a secret" list was not applied (it could not be read), or absent. */
+  notSecretProblem?: string;
+}
+
+/**
+ * One value masked in a prompt (Wave 25a): `file` is the code path of an excerpt (with the file's own line numbers) or a
+ * pack item of dp's own text (`note:<id>`, `comment:<thread>`, `object:<id>`, `intake`, `manifest`, ... with the line in
+ * that item's text). `key`: the key name when the rule has one (`PASSWORD=`, a JSON key, `put("password", ...)`). `kind`:
+ * the rule ("key value", "token", "url credentials", "private key", "jwt", "bearer", "high entropy", "k8s secret", ...).
+ * Never the value, nor any part, length or hint of it.
+ */
+export interface BmoMaskedItem {
+  file: string;
+  line: number;
+  key?: string;
+  kind: string;
+}
+
+/** A value the "not a secret" list let through, and the entry that did it. */
+export interface BmoNotMaskedItem extends BmoMaskedItem {
+  entry: BmoNotSecretEntry;
+}
+
+/** The `sendAsIs` selector: "all" (nothing is masked in this run) or masked items of the same preview, by file, line and key. */
+export type BmoSendAsIs = "all" | { file: string; line: number; key?: string }[];
+
+/**
+ * An entry of a project's "not a secret" list (`.dp/bmo-not-secret.json`, Wave 25a): a file (or pack item) plus a key name,
+ * or a key-name pattern where `*` stands for any run of characters (`*_EXAMPLE`). Never a value: a person never types a
+ * secret to say it is not one.
+ */
+export type BmoNotSecretEntry = { path: string; key: string } | { pattern: string };
+
+/** `GET /api/bmo/not-secret`, and the answer of `PUT`. `problem`: why the file on disk could not be read (it is then not applied). */
+export interface BmoNotSecretList {
+  entries: BmoNotSecretEntry[];
+  /** Where it is kept, relative to the project folder. */
+  file: string;
+  problem: string | null;
+}
+
+/** `POST /api/bmo/test` (Wave 25a): one route's check, with a plain reason; never a key. */
+export interface BmoRouteTest {
+  route: "direct" | "handoff";
+  result: CredentialTestResult;
+  reason: string;
 }
 
 /** A comment thread about the scope that BMO reads only when a person picks it in the preview (REC-03). */

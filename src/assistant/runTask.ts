@@ -43,6 +43,7 @@ import {
   type BmoPickableThread,
   type BmoPreview,
   type BmoRunResult,
+  type BmoSendAsIs,
   type CommentThread,
   type Decision,
   type Diagram,
@@ -60,7 +61,8 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
-import { selectFiles, type FileSelector } from "./redact.js";
+import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
+import { readNotSecret } from "./notSecret.js";
 import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
   getTask,
@@ -114,9 +116,17 @@ export interface Selectors {
    * text, so the preview's hash covers them.
    */
   threads?: string[];
+  /**
+   * Wave 25a (COD-03): send masked values as they are in this run: "all", or items of the preview's `masked` list (file, line
+   * and key name; never a value). Each must be one of this prompt's masked items, else the preview is refused; the hash covers
+   * the choice. Never applies to a code path under `.dp/`, a hidden path or a deny-listed name (they are never opened).
+   */
+  sendAsIs?: BmoSendAsIs;
 }
 
-const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads"] as const;
+const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads", "sendAsIs"] as const;
+/** The most items one run may send as they are (more: send "all"). */
+export const MAX_SEND_AS_IS = 200;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** The most docs a person may pick for one run. */
 export const MAX_DOCS = 5;
@@ -179,7 +189,27 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     }
     out.threads = threads;
   }
+  if (b.sendAsIs !== undefined) out.sendAsIs = parseSendAsIs(b.sendAsIs);
   return out;
+}
+
+const SEND_AS_IS_SHAPE = '"sendAsIs" must be "all" or a list of masked items of the preview, {"file", "line", "key"?}';
+
+function parseSendAsIs(v: unknown): BmoSendAsIs {
+  if (v === "all") return "all";
+  if (!Array.isArray(v) || !v.length || v.length > MAX_SEND_AS_IS) throw new ModelError(`${SEND_AS_IS_SHAPE} (1 to ${MAX_SEND_AS_IS} items).`);
+  return canonicalSendAsIs(
+    v.map((x, i) => {
+      if (!isObject(x)) throw new ModelError(`${SEND_AS_IS_SHAPE}: item ${i + 1} is not one.`);
+      for (const k of Object.keys(x))
+        if (k !== "file" && k !== "line" && k !== "key") throw new ModelError(`"sendAsIs" item ${i + 1}: unknown field "${k}"; only "file", "line" and "key" (never a value).`);
+      if (typeof x.file !== "string" || !x.file || x.file.length > MAX_SELECTOR) throw new ModelError(`"sendAsIs" item ${i + 1}: "file" must be text (up to ${MAX_SELECTOR} characters).`);
+      if (typeof x.line !== "number" || !Number.isInteger(x.line) || x.line < 1) throw new ModelError(`"sendAsIs" item ${i + 1}: "line" must be a line number (1 or more).`);
+      if (x.key !== undefined && (typeof x.key !== "string" || !x.key || x.key.length > MAX_SELECTOR))
+        throw new ModelError(`"sendAsIs" item ${i + 1}: "key" must be text (up to ${MAX_SELECTOR} characters).`);
+      return { file: x.file, line: x.line, ...(typeof x.key === "string" ? { key: x.key } : {}) };
+    }),
+  );
 }
 
 function parseRefs(v: unknown): string[] {
@@ -590,7 +620,7 @@ const diagramPeople = (d: Diagram): PeopleScope => ({
 /** The pack a plan builds, or undefined when the prompt cannot be built (the preview says why). */
 function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): ContextPack | undefined {
   try {
-    return task.build(inputs, ctx).pack;
+    return buildWithRedaction(ctx.redaction, () => task.build(inputs, ctx)).pack;
   } catch {
     return undefined;
   }
@@ -603,13 +633,21 @@ function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): Context
  * size minus the system text. `opts.variant`: "direct" (default) or "handoff".
  */
 export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): Planned {
+  // The build's redaction (Wave 25a): the person's choice and the project's own "not a secret" list (`.dp/` of the project,
+  // in a hub too). Every file read and every build of this plan runs with it.
+  const list = readNotSecret(env.project.root);
+  const scope = new RedactionScope({ sendAsIs: sel.sendAsIs ?? null, notSecret: list.entries, notSecretProblem: list.problem });
+  return withRedaction(scope, () => planIn(env, sel, opts, scope));
+}
+
+function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: RedactionScope): Planned {
   const { passBudgetTokens } = opts;
   const variant: Variant = opts.variant ?? "direct";
   const task = getTask(sel.task) as Task<unknown>;
   const template = templateFor(sel.task, sel);
   const effect = EFFECT[sel.task];
   const maxInputTokens = passBudgetTokens === undefined ? undefined : runTokenLimit(passBudgetTokens);
-  const withMax = (c: TaskContext): TaskContext => (maxInputTokens === undefined ? c : { ...c, maxInputTokens });
+  const withMax = (c: TaskContext): TaskContext => (maxInputTokens === undefined ? { ...c, redaction } : { ...c, maxInputTokens, redaction });
   const mainContext = (): TaskContext => withMax({ model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions }, code: env.disk, variant });
   const viewContext = (): TaskContext => withMax({ model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions }, code: env.view.code, variant });
   const noScope: Planned["scope"] = { diagram: null, lens: null };
@@ -745,7 +783,7 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
       return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant });
+      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant, redaction });
   }
 }
 
@@ -823,7 +861,7 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
  * goes too), then the last-ranked excerpts go; the preview says what went, and the manifest names each turn left out.
  * `passBudgetTokens`: the settings' budget, which (with the intake's and ASK_CODE_TOKENS) caps the excerpts.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number; variant?: Variant } = {}): Planned {
+export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number; variant?: Variant; redaction?: RedactionScope } = {}): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
@@ -832,6 +870,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     code: env.view.code,
     variant: opts.variant ?? "direct",
     ...(opts.maxInputTokens === undefined ? {} : { maxInputTokens: opts.maxInputTokens }),
+    ...(opts.redaction ? { redaction: opts.redaction } : {}),
   };
   const question = (sel.text ?? "").trim();
   if (!question) throw new ModelError('Type a question ("text").');
@@ -943,17 +982,50 @@ export function destinationOf(s: BmoSettings, injected: Backend | null): Destina
   return { provider: s.provider ?? null, model: effectiveModel(s), host: base ? new URL(base).host : null };
 }
 
-/** The hash a run must be confirmed with: the prompt's, and where it goes. A settings change between the preview and the run (another provider, host or model) makes the hash differ, so the run is refused. */
-export const confirmHashOf = (promptHash: string, dest: Destination): string =>
-  createHash("sha1")
+/**
+ * The hash a run must be confirmed with: the prompt's, where it goes, and the "send as it is" choice (Wave 25a, in its
+ * canonical form; without one the hash is what it was before). A settings change between the preview and the run (another
+ * provider, host or model) or another choice makes the hash differ, so the run is refused.
+ */
+export const confirmHashOf = (promptHash: string, dest: Destination, sendAsIs?: BmoSendAsIs | null): string => {
+  const h = createHash("sha1")
     .update(promptHash, "utf-8")
     .update("\u0000", "utf-8")
-    .update(JSON.stringify([dest.provider, dest.host, dest.model]), "utf-8")
-    .digest("hex");
+    .update(JSON.stringify([dest.provider, dest.host, dest.model]), "utf-8");
+  if (sendAsIs) h.update("\u0000sendAsIs\u0000", "utf-8").update(JSON.stringify(canonicalSendAsIs(sendAsIs)), "utf-8");
+  return h.digest("hex");
+};
+
+/** The "send as it is" choice a plan was built with, or null. */
+export const sendAsIsOf = (plan: Planned): BmoSendAsIs | null => plan.context.redaction?.sendAsIs ?? null;
+
+/** The hash a plan's prompt is confirmed with: `confirmHashOf` with the plan's choice. */
+export const planHashOf = (plan: Planned, promptHash: string, dest: Destination): string => confirmHashOf(promptHash, dest, sendAsIsOf(plan));
+
+/**
+ * What a built prompt of `plan` masked and let through (Wave 25a), from its redaction; refused (`BmoError` "refused", 422)
+ * when an item of the "send as it is" choice is not a masked item of this prompt.
+ */
+export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments: readonly { path: string; first?: number; lines: number }[] }): MaskReport {
+  const scope = plan.context.redaction;
+  if (!scope) return { masked: [], sentAsIs: [], notMasked: [], unknown: [] };
+  const r = scope.report(new Set(p.pack.placed), p.attachments);
+  if (r.unknown.length) {
+    const u = r.unknown[0]!;
+    throw new BmoError(
+      "refused",
+      `"sendAsIs" names ${r.unknown.length === 1 ? "an item" : `${r.unknown.length} items`} that ${r.unknown.length === 1 ? "is" : "are"} not masked in this prompt (first: ${u.file} line ${u.line}${u.key ? ` key ${u.key}` : ""}). Pick from the preview's masked items.`,
+    );
+  }
+  return r;
+}
 
 /** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
   const p = preview(plan.task, plan.inputs, plan.context);
+  const m = maskReportOf(plan, p);
+  const choice = sendAsIsOf(plan);
+  const problem = plan.context.redaction?.notSecretProblem;
   return {
     task: p.task,
     output: p.output,
@@ -961,7 +1033,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     template: p.template,
     pack: p.pack.info,
     scope: plan.scope,
-    hash: confirmHashOf(p.hash, dest),
+    hash: planHashOf(plan, p.hash, dest),
     estTokens: p.estTokens,
     maxInputTokens: plan.context.maxInputTokens ?? null,
     destination: dest,
@@ -972,6 +1044,11 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     estCost: estimateCost(s, p.estTokens),
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
+    masked: m.masked,
+    sentAsIs: m.sentAsIs,
+    notMasked: m.notMasked,
+    ...(choice ? { sendAsIs: choice } : {}),
+    ...(problem ? { notSecretProblem: problem } : {}),
   };
 }
 
@@ -1055,7 +1132,8 @@ function makeImportDraft(
  */
 export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string): Promise<BmoRunResult> {
   const p = preview(plan.task, plan.inputs, plan.context);
-  if (!confirmHash || confirmHash !== confirmHashOf(p.hash, deps.dest)) throw new StalePreview();
+  if (!confirmHash || confirmHash !== planHashOf(plan, p.hash, deps.dest)) throw new StalePreview();
+  const masks = maskReportOf(plan, p);
   const when = new Date().toISOString();
   const log = (
     outcome: Parameters<typeof logRun>[1]["outcome"],
@@ -1079,6 +1157,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           when,
           outcome,
           attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
+          // Where values went unmasked (file, line, key; never a value). The prompt, which holds them, is logged only with keepPrompts, as before.
+          ...(masks.sentAsIs.length || masks.notMasked.length ? { unmasked: { sentAsIs: masks.sentAsIs, notMasked: masks.notMasked } } : {}),
           prompt: { system: p.system, user: p.user },
           ...extra,
         },

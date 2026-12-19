@@ -27,6 +27,7 @@ import * as decisions from "../src/core/decisions.js";
 import { addSticky } from "../src/core/stickies.js";
 import { CommentStore } from "../src/core/comments.js";
 import { writeDemoHub } from "./make-demo-hub.js";
+import { buildBmoExample } from "./make-demo-bmo.js";
 import { readTree, writeTree } from "./write-folder.js";
 import type { Decision } from "../src/shared/types.js";
 import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Workspace } from "../src/core/workspace.js";
@@ -1346,6 +1347,8 @@ function main(): void {
   writeSampleDraft();
   writeTree(path.join(DEMO_DIR, "traces"), new Map([["sample.jsonl", demoTrace()]]));
   writeDemoHub(path.join(DEMO_DIR, "hub"));
+  // Last: the example prompt is built on a copy of the demo as just written.
+  writeTree(path.join(DEMO_DIR, "bmo-example"), buildBmoExample().files);
   console.log(`Wrote ${DEMO_DIR}`);
 }
 
