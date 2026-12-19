@@ -1,6 +1,6 @@
 {
   "name": "designperspectives",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Open-source, model-based C4 architecture tool with lenses for different audiences.",
   "license": "MIT",
   "author": "Abhishek Ramesh",

@@ -2,6 +2,37 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.7.0] - December - 19 - 2026
+
+### Added
+- **Roles per project** (SEC-04). Each project defines its roles in `architecture/roles.json` with 17 permissions; Architect, Engineer and Viewer are editable presets with the rights they had. Each role names its default lens.
+- **A changed role file takes effect only after it is accepted** (SEC-04): `dp roles accept`, or Accept on the page; until then nothing it grants applies, and the bell tells the people who manage the project. `dp roles list` shows a project's roles.
+- **The People and permissions page.** Who holds which role in which project, what each role allows in plain words, the hub permissions, add a person with a one-time password, reset a password, remove a person. Every change is shown in words before it is sent, and a refusal says why.
+- **"What can I do here?"** in the user chip, and "What can X do here?" for each person.
+- **"Only people I add"** (SEC-05) when making a project in a hub with sign-in on: nobody else has access until given a role, people added later included.
+- `dp users hub NAME --set LIST` sets a person's hub permissions; routes to manage people and roles; role changes show in History and `dp diff`.
+- **Remove a project from a hub** (HUB-05) on the home page, for people who hold `hub.admin`: remove it from the hub and keep its files, or, in a separate confirmation that lists every path first, also delete its files. The whole folder goes only for a folder dp created inside the hub (`"madeByDp": true` in `hub.json`); otherwise only `architecture/` and `.dp/`. Deleting never follows a link. Routes: `GET /api/hub/projects/:id/removal` and `DELETE /api/hub/projects/:id`.
+- **A new project as a copy of another project**: the model and its decision records, without roles, comments, drafts, history or code (`POST /api/hub/projects` with `template: "copy"`).
+- **Static HTML export** (PRO-18). `dp export html` writes a read-only snapshot of one project (the model on disk, or a git commit with `--model ref:REF`) as a folder that opens in a browser with no server, from a web host or from disk. Without `--yes` it prints a report of what the export holds and writes nothing; `--without` and `--with` choose what goes in; a secret-looking value or a hiding rule refuses the export.
+
+### Fixed
+- BMO's masking no longer hides a database column type (such as `VARCHAR2(128)`) next to a column named like a secret.
+- A committed file name with a line break can no longer make dp read content from outside that commit when it shows or exports an older version.
+
+### Changed
+- The hub permission `admin` is split into `hub.admin`, `credentials` and `bmo.settings`.
+- BMO's `allowedRoles` becomes the permission `bmo.run`. An old list is moved into the roles once, at the first writable start, which may create `architecture/roles.json`.
+- The Overview lens is removed; each role names its default lens instead.
+- The catalog sync runs only for people who may open the project.
+- A credentials backup restore needs `bmo.settings` when the backup carries BMO settings.
+- `hub.json` keeps fields dp does not know when dp writes it.
+- A new hub project that does not adopt an existing model clears any role a person still held for its ID from a removed project. Adding back a project made with "Only people I add" with that box ticked keeps the roles its people had there.
+- The demo's sample values use placeholders instead of token-shaped values.
+- A users file and a `hub.json` from 0.6.0 work unchanged.
+
+### Remove
+- `dp bmo set --roles` (who may run BMO is now the `bmo.run` permission of each role).
+
 ## [0.6.1] - December - 16 - 2026
 
 ### Added
