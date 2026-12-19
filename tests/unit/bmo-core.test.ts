@@ -489,16 +489,16 @@ describe("model text", () => {
  * the preview, the handoff and the run log show, so a text that changed under the same version would be a lie.
  */
 const TEMPLATE_HASHES: Record<string, string> = {
-  "explain-object@2": "0cab6ffd5c6b70697d81546dc9d2724ab47104fc",
-  "explain-relationship@2": "f8a43f667b9c03ccb8f0cc8c16c7a4dfbffc3b5e",
-  "explain-diagram@2": "06d1598369730f92a049a1666ec4e9fde158d36d",
-  "ask@2": "5470c36fcedd75df5e3235ef7df69aa0bd6e42cc",
-  "challenge@2": "8168dde12f3d639557ec139e978bc07c49387be8",
-  "draft-summary@2": "8e9cad10b7911219550d3b0e253002e8f0ced030",
+  "explain-object@3": "50dffdee2efadfc7f92c1fff97a878a336dca956",
+  "explain-relationship@3": "dc7af3d45c53b94447c08c3e15958988f44ad313",
+  "explain-diagram@3": "5412fdd6173585b92fa30df827600bca97b458bf",
+  "ask@3": "0f20be6d08c3e2c2c28dab0480d0b8a7b90bdb68",
+  "challenge@3": "5287d9edf7cef5fba1beb09cb547ad0f6cfc50e4",
+  "draft-summary@3": "9965f9eb725e3358636435b109216a2f480243a7",
   "decision-from-draft@1": "56ab3dd827d5dee63253ae845919bc0f47737717",
-  "import-level@1": "64d80382973e689400aa8d51eb9928adea9bd74c",
-  "describe-to-model@1": "41911d3f83b4a94a4c6a4907ed8f582c0ebf9453",
-  "suggest-labels@1": "652c5b3a05d506ca9f23d8aed8ec6eb43275e2c1",
+  "import-level@2": "9fb5d40e8dd6b5e6161a73224f35495290d01f90",
+  "describe-to-model@2": "c99fdabaf674b4058b6eb42cf5429c06e64da925",
+  "suggest-labels@2": "56048e4a268c2055b297b60ec81b91b645b06700",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {

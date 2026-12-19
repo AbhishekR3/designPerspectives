@@ -39,6 +39,10 @@ interface Props {
   /** A chip of a cited answer: open a file at the cited lines, open a decision. */
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   onOpenDecision?(id: string): void;
+  /** Show a comment thread a cite points at. */
+  onOpenComment?(id: string): void;
+  /** Open the diagram of a sticky note a cite points at, and show the note. */
+  onOpenSticky?(diagram: string, id: string): void;
   onClose(): void;
 }
 
@@ -53,7 +57,7 @@ type Phase =
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onClose }: Props) {
+export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
   const blocked = status && !status.canRun.ok ? status.canRun.reason || "BMO is not available." : null;
   const [text, setText] = useState("");
@@ -247,7 +251,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           <div key={m.id} className={`bmo-msg ${m.role}`} data-testid="bmo-chat-message" data-role={m.role}>
             {m.role === "bmo" ? (
               m.answer ? (
-                <BmoAnswer answer={m.answer} model={m.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} />
+                <BmoAnswer answer={m.answer} model={m.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} onOpenComment={onOpenComment} onOpenSticky={onOpenSticky} />
               ) : (
                 <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
               )

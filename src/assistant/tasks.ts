@@ -142,6 +142,14 @@ export interface DescribeInput {
  */
 export interface PackExtras {
   decisions?: PackItem[];
+  /** Object notes (`packNotes.ts`), whatever the lens. */
+  notes?: PackItem[];
+  /** Sticky notes of the diagram, or stuck to the objects. */
+  stickies?: PackItem[];
+  /** Comment threads (`packComments.ts`): each its own data block, named by its label. */
+  comments?: PackItem[];
+  /** ask: the project's roles (one item). */
+  roles?: PackItem[];
   facts?: PackItem[];
   code?: PackItem[];
   docs?: PackItem[];
@@ -236,11 +244,16 @@ const packBudget = (system: string, ctx: TaskContext): number | null => (ctx.max
 function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: { extras?: PackExtras; handoffFiles?: Record<string, string> } = {}): BuiltPrompt {
   const x = opts.extras ?? {};
   const all = [...blocks];
-  const extra = (name: "decisions" | "facts" | "code" | "docs", head: string, joiner: string) => {
+  const extra = (name: "decisions" | "notes" | "stickies" | "comments" | "roles" | "facts" | "code" | "docs", head: string, joiner: string) => {
     const items = x[name];
-    if (items?.length) all.push({ name, items, head, joiner });
+    // A block the template does not have is not placed (draft-summary takes only decisions).
+    if (items?.length && template.blocks.includes(name)) all.push({ name, items, head, joiner, ...(name === "comments" ? { separate: true } : {}) });
   };
   extra("decisions", "Decision records (cite one by its number):", "\n");
+  extra("notes", 'Notes on objects, written by people who edit the model (cite one with kind "note" and the object\'s ID):', "\n");
+  extra("stickies", 'Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):', "\n");
+  extra("comments", "", "\n");
+  extra("roles", "The project's roles and permissions, as dp acts on them:", "\n");
   extra("facts", 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
   extra("code", "File excerpts; values that looked secret are shown as •••", "\n\n");
   extra("docs", "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");

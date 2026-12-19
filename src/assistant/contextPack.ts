@@ -45,7 +45,7 @@ export interface VisibilityRule {
 
 export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
 
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "plain";
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "plain";
 
 /** One item of a block, placed whole or left out whole. */
 export interface PackItem {
@@ -60,8 +60,20 @@ export interface PackItem {
   path?: string;
   /** doc: the section heading. */
   heading?: string;
-  /** decision: the number ("0003"); fact: the fact ID. */
+  /** decision: the number ("0003"); fact: the fact ID; note: the object's ID; sticky: the sticky's ID; comment: the thread's ID. */
   id?: string;
+  /** sticky: the key of the diagram that holds it. */
+  diagram?: string;
+  /**
+   * In a block with `separate`: the name of this item's own data block, written by dp (a comment's "comment by <author>, not
+   * reviewed"). Made safe here: only letters, digits, spaces and a few marks are kept.
+   */
+  label?: string;
+  /**
+   * Set on an item that goes first under the budget (a resolved thread: "a resolved thread"): it is placed only when every
+   * item of the block without it fitted, and the manifest says why it went.
+   */
+  lowRank?: string;
   /** decision: its title. */
   title?: string;
   /** model: the object IDs the item is about (the visibility rule's ID check). */
@@ -85,6 +97,8 @@ export interface PackBlockInput {
    * kept turns. The items are still placed in the order given. "start" (the default): first-fit in rank order.
    */
   rankFrom?: "start" | "end";
+  /** Each item is its own data block, named by its `label` (comments: the author outside the text). The head is not used. */
+  separate?: boolean;
 }
 
 /** One thing left out of a pack, and why. `block` and `cut` are for the caller's own summaries; only `what` and `reason` are shown. */
@@ -154,8 +168,8 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   parent: { scopes: ["element"], pack: "always" },
   relationships: { scopes: ["element"], pack: "always" },
   decisions: { scopes: ["element", "relationship"], pack: "always" },
-  comments: { scopes: ["element", "relationship", "flow", "diagram"], pack: { leftOut: NOT_YET } },
-  "sticky notes": { scopes: ["diagram"], pack: { leftOut: NOT_YET } },
+  comments: { scopes: ["element", "relationship", "flow", "diagram"], pack: "always" },
+  "sticky notes": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   attachments: { scopes: ["element", "relationship"], pack: { leftOut: NOT_YET } },
   "dp.archType": { scopes: ["element"], pack: "always" },
   "dp.catalog": { scopes: ["element"], pack: "always" },
@@ -174,14 +188,14 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.kind": { scopes: ["relationship"], pack: "always" },
   "dp.level": { scopes: ["diagram"], pack: "always" },
   "dp.links": { scopes: ["element"], pack: { leftOut: "left out on purpose: a link may hold a token" } },
-  "dp.notes": { scopes: ["element", "relationship"], pack: { section: "notes" } },
+  "dp.notes": { scopes: ["element", "relationship"], pack: "always" },
   "dp.otel.service": { scopes: ["element"], pack: { section: "code" } },
   "dp.owner": { scopes: ["element"], pack: "always" },
   "dp.run.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },
   "dp.sensitive": { scopes: ["element", "relationship"], pack: { leftOut: ON_PURPOSE_SECRET } },
   "dp.stages": { scopes: ["relationship"], pack: "always" },
   "dp.stepData": { scopes: ["flow"], pack: { leftOut: "left out on purpose: sample payloads may hold real data" } },
-  "dp.stickies": { scopes: ["diagram", "flow"], pack: { leftOut: NOT_YET } },
+  "dp.stickies": { scopes: ["diagram", "flow"], pack: "always" },
   "dp.tag.*": { scopes: ["element"], pack: "always" },
   "dp.tradeoffs": { scopes: ["element"], pack: { section: "tradeoffs" } },
   "dp.ui.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },
@@ -191,8 +205,11 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
 /** The core fields of PACK_FIELDS (the rest are `dp.*` keys). */
 export const CORE_FIELDS = ["name", "description", "technology", "tags", "url", "parent", "relationships", "decisions", "comments", "sticky notes", "attachments"] as const;
 
-/** Kinds of data no pack carries yet, named once in every text pack's manifest. */
-export const NOT_CARRIED_YET = ["comments", "sticky notes", "attachments"] as const;
+/**
+ * Kinds of data no pack carries yet, named once in every text pack's manifest. Notes, sticky notes and comments are
+ * carried since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`.
+ */
+export const NOT_CARRIED_YET = ["attachments"] as const;
 
 /**
  * What a pack leaves out about one element or relationship: the fields it holds that the lens hides or that are left
@@ -491,7 +508,17 @@ interface Placed {
 
 /** The cite index of the placed items (see `CiteIndex`): from the redacted text exactly as sent. */
 function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
-  const idx: CiteIndex = { objects: new Map(), notes: new Map(), files: [], decisions: new Map(), facts: new Map(), names: [], numbers: new Set() };
+  const idx: CiteIndex = {
+    objects: new Map(),
+    notes: new Map(),
+    stickies: new Map(),
+    comments: new Map(),
+    files: [],
+    decisions: new Map(),
+    facts: new Map(),
+    names: [],
+    numbers: new Set(),
+  };
   const m = ws ? buildIndex(ws) : null;
   const objectTexts = new Map<string, string[]>();
   const names = new Map<string, Matchable>();
@@ -525,6 +552,17 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
     } else if (item.kind === "fact" && item.id) {
       idx.facts.set(item.id, red);
       addNumbers(idx.numbers, red.replace(item.id, " "));
+    } else if (item.kind === "note" && item.id) {
+      // The note as sent; its object counts as sent too (a model cite may quote its note).
+      idx.notes.set(item.id, red);
+      if (m && (m.elements.has(item.id) || m.relationships.has(item.id))) objectTexts.set(item.id, [...(objectTexts.get(item.id) ?? []), red]);
+      addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
+    } else if (item.kind === "sticky" && item.id && item.diagram) {
+      idx.stickies!.set(item.id, { text: red, diagram: item.diagram });
+      addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
+    } else if (item.kind === "comment" && item.id) {
+      idx.comments!.set(item.id, red);
+      addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
     }
   }
   if (m) {
@@ -539,17 +577,6 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
         const desc = (r.description ?? "").trim();
         idx.objects.set(id, { name: `${nm(r.sourceId)} → ${nm(r.destinationId)}${desc ? `: ${desc}` : ""}`, kind: "relationship", text });
         if (desc.split(/\s+/).length >= 3) addName({ text: desc, ref: `model:${id}`, exactCase: false });
-      }
-      // The object's notes count as sent when the text that was sent holds them.
-      const notes = getProps(el ?? m.relationships.get(id)!)["dp.notes"];
-      if (notes?.trim()) {
-        for (const max of [2000, 400]) {
-          const r = redactText(oneLineOf(notes, max));
-          if (!r.failed && r.text && text.includes(r.text)) {
-            idx.notes.set(id, r.text);
-            break;
-          }
-        }
       }
     }
   }
@@ -567,6 +594,18 @@ function manifestText(included: PackManifest["included"], leftOut: LeftOut[], hi
   } else out.push("", "Nothing was left out.");
   if (hiddenLine) out.push("", "Some items are not shown to you and were not sent.");
   return out.join("\n") + "\n";
+}
+
+/**
+ * A data block's name made from a label dp wrote around a person's name: only letters, digits, spaces and . , ' _ @ ( ) -
+ * are kept (no quote, no angle bracket, no line break), at most 120 characters, so the name can never close the block line.
+ */
+export function blockLabel(label: string): string {
+  const t = label
+    .replace(/[^\p{L}\p{N} .,'_@()-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.length > 120 ? t.slice(0, 120).trimEnd() : t || "comment";
 }
 
 function redacted(name: string, text: string): { text: string; count: number } {
@@ -605,7 +644,16 @@ export function buildPack(i: PackInput): ContextPack {
   for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
 
   const placedAll: Placed[] = [];
-  const built: { name: BlockName; content: string; redactions: number; items: number; tokens: number; budget: number | null }[] = [];
+  const built: {
+    name: BlockName;
+    content: string;
+    /** A block with `separate`: one data block per item. */
+    parts?: { name: string; content: string; redactions: number }[];
+    redactions: number;
+    items: number;
+    tokens: number;
+    budget: number | null;
+  }[] = [];
   for (const b of blocks) {
     const share = t.shares[b.name];
     const required = share === undefined;
@@ -632,19 +680,28 @@ export function buildPack(i: PackInput): ContextPack {
     const keep = new Set<number>();
     let used = 0;
     let full = false;
+    // An item with `lowRank` goes in only when nothing of the block was dropped before it (resolved threads go first).
+    let dropped = false;
     for (const n of rank) {
       const x = red[n]!;
+      const low = x.item.lowRank !== undefined;
       if (budget === null) {
         keep.add(n);
-      } else if (!full && used + x.tokens <= budget) {
+      } else if (!full && !(low && dropped) && used + x.tokens <= budget) {
         keep.add(n);
         used += x.tokens;
       } else {
         // A tail block stops at the first item that does not fit (no gap between the items kept).
         if (b.rankFrom === "end") full = true;
+        dropped = true;
         leftOut.push({
           what: x.item.what,
-          reason: by === "cap" ? `budget: did not fit in the code budget of ${fmt(budget)} tokens` : "budget: left out to stay within the size limit",
+          reason:
+            by === "cap"
+              ? `budget: did not fit in the code budget of ${fmt(budget)} tokens`
+              : low
+                ? `budget: ${x.item.lowRank}, left out first to stay within the size limit`
+                : "budget: left out to stay within the size limit",
           block: b.name,
           by,
         });
@@ -652,9 +709,22 @@ export function buildPack(i: PackInput): ContextPack {
     }
     const placed = red.filter((_, n) => keep.has(n));
     if (!placed.length) continue;
+    placedAll.push(...placed);
+    if (b.separate) {
+      const parts = placed.map((p) => ({ name: blockLabel(p.item.label ?? b.name), content: p.red, redactions: p.redactions }));
+      built.push({
+        name: b.name,
+        content: parts.map((x) => x.content).join("\n"),
+        parts,
+        redactions: placed.reduce((n, p) => n + p.redactions, 0),
+        items: placed.length,
+        tokens: parts.reduce((n, x) => n + estimateTokens(x.content), 0),
+        budget,
+      });
+      continue;
+    }
     const head = b.head ? redacted(b.name, b.head) : null;
     const content = [head?.text, placed.map((p) => p.red).join(joiner)].filter((x): x is string => x !== undefined && x !== "").join("\n\n");
-    placedAll.push(...placed);
     built.push({
       name: b.name,
       content,
@@ -668,7 +738,10 @@ export function buildPack(i: PackInput): ContextPack {
 
   const included: PackManifest["included"] = built.map((b) => ({ block: b.name, items: b.items, tokens: b.tokens, budget: b.budget }));
   const manifest = redacted("manifest", manifestText(included, leftOut, ruleSet));
-  const out: Block[] = [placedBlock("manifest", manifest.text, manifest.count), ...built.map((b) => placedBlock(b.name, b.content, b.redactions))];
+  const out: Block[] = [
+    placedBlock("manifest", manifest.text, manifest.count),
+    ...built.flatMap((b) => (b.parts ? b.parts.map((x) => placedBlock(x.name, x.content, x.redactions)) : [placedBlock(b.name, b.content, b.redactions)])),
+  ];
   const hash = createHash("sha1")
     .update(out.map((b) => b.text).join("\n\n"), "utf-8")
     .digest("hex");

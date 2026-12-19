@@ -660,6 +660,24 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (!rightOpen) toggleRight();
   };
 
+  /** From a BMO cite (REC-03): show a comment thread. A thread about a diagram opens that diagram; one about an object reveals the object; then the thread is shown in the discussion. */
+  const openThread = (id: string) => {
+    const t = comments.threads.find((x) => x.id === id);
+    if (!t) return;
+    if (t.target.type === "diagram") {
+      if (t.target.id !== key) open(t.target.id);
+      openNote(id);
+      return;
+    }
+    revealRef(t.target.id);
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="thread-${id}"]`);
+      el?.scrollIntoView({ block: "nearest" });
+      el?.classList.add("flash");
+      window.setTimeout(() => el?.classList.remove("flash"), 1600);
+    }, 150);
+  };
+
   const shownMenu = menu
     ? menuItems(menu, {
         state,
@@ -1276,6 +1294,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 onReveal={revealRef}
                 onOpenFile={openFileAt}
                 onOpenDecision={(id) => void openDecision(id)}
+                onOpenComment={openThread}
+                onOpenSticky={openSticky}
                 onClose={() => setChatOpen(false)}
               />
             )}

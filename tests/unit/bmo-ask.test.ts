@@ -109,7 +109,7 @@ describe("what a question sends", () => {
     const { pv, run } = await previewRun(c, body);
     expect(pv).toMatchObject({ task: "ask", output: "text", destination: { provider: "fake" } });
     expect(pv.ask).toEqual({ objects: [{ id: "api-application", name: "API Application", kind: "container" }], context: "objects", history: { sent: 0, given: 0 }, trimmed: [] });
-    expect(blockNames(pv.user)).toEqual(["manifest", "lens", "objects", "decisions", "question"]);
+    expect(blockNames(pv.user)).toEqual(["manifest", "lens", "objects", "decisions", "notes", "roles", "question"]);
     const obj = block(pv.user, "objects");
     expect(obj).toContain("The person is looking at the diagram");
     expect(obj).toContain("Object: container api-application");
@@ -135,7 +135,7 @@ describe("what a question sends", () => {
     const { c } = app();
     const pv = await ok(c.post("/api/bmo/preview", ASK()));
     expect(pv.files.map((f: any) => f.path)).toEqual(["sample_code/api/sign_in.py", "sample_code/api/security.py", "sample_code/api/store.py"]);
-    expect(blockNames(pv.user)).toEqual(["manifest", "lens", "objects", "code", "question"]);
+    expect(blockNames(pv.user)).toEqual(["manifest", "lens", "objects", "code", "roles", "question"]);
     expect(block(pv.user, "code")).toContain("### sample_code/api/sign_in.py");
     expect(block(pv.user, "code")).toContain("•••");
     expect(pv.files.reduce((n: number, f: any) => n + f.redactions, 0)).toBeGreaterThan(0);
@@ -179,7 +179,7 @@ describe("what a question sends", () => {
     const { c } = app();
     const onDiagram = await ok(c.post("/api/bmo/preview", { task: "ask", text: "What is on this diagram?", diagram: "containers-internet-banking-system", lens: "engineer" }));
     expect(onDiagram.ask).toMatchObject({ objects: [], context: "diagram" });
-    expect(blockNames(onDiagram.user)).toEqual(["manifest", "lens", "context", "decisions", "question"]);
+    expect(blockNames(onDiagram.user)).toEqual(["manifest", "lens", "context", "decisions", "notes", "roles", "question"]);
     expect(block(onDiagram.user, "context")).toMatch(/^Diagram: /);
     const none = await ok(c.post("/api/bmo/preview", { task: "ask", text: "What systems are there?" }));
     expect(none.ask).toMatchObject({ objects: [], context: "overview" });

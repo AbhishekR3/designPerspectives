@@ -31,7 +31,7 @@ An expected unknown counts as listed when any of its `terms` appears, as a whole
 
 ### Refs
 
-A ref is `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN` or `fact:ID`. How each is checked depends on the output:
+A ref is `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`, `sticky:ID` (a sticky note) or `comment:ID` (a comment thread; text answers only). How each is checked depends on the output:
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |

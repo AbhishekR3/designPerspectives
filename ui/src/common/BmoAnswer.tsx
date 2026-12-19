@@ -20,6 +20,10 @@ export interface BmoAnswerProps {
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   /** Open the decisions page at one decision. */
   onOpenDecision?(id: string): void;
+  /** Show a comment thread in the discussion (REC-03). */
+  onOpenComment?(id: string): void;
+  /** Open the diagram that holds a sticky note and show the note there. */
+  onOpenSticky?(diagram: string, id: string): void;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -27,7 +31,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** A statement's inline Markdown; links off, so a URL in an answer is never a link (COD-10). */
 const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} />;
 
-export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision }: BmoAnswerProps) {
+export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky }: BmoAnswerProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const held = answer.heldBack;
@@ -49,14 +53,29 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
           ? () => onOpenFile(t.path, { from: t.from, to: t.to_ })
           : t?.to === "decision" && onOpenDecision
             ? () => onOpenDecision(t.id)
-            : null;
+            : t?.to === "comment" && onOpenComment
+              ? () => onOpenComment(t.id)
+              : t?.to === "sticky" && onOpenSticky
+                ? () => onOpenSticky(t.diagram, t.id)
+                : null;
     if (!go)
       return (
         <span key={key} className="bmo-cite plain">
           {label}
         </span>
       );
-    const title = t?.to === "object" ? `Show ${t.name} on the diagram` : t?.to === "file" ? `Open ${t.path}` : t?.to === "decision" ? `Open the decision: ${t.title}` : undefined;
+    const title =
+      t?.to === "object"
+        ? `Show ${t.name} on the diagram`
+        : t?.to === "file"
+          ? `Open ${t.path}`
+          : t?.to === "decision"
+            ? `Open the decision: ${t.title}`
+            : t?.to === "comment"
+              ? "Show the comment thread"
+              : t?.to === "sticky"
+                ? "Show the sticky note on its diagram"
+                : undefined;
     return (
       <button key={key} type="button" className="chip bmo-cite" onClick={go} title={title} data-testid="bmo-cite" data-cite-to={t?.to}>
         {label}

@@ -93,7 +93,7 @@ describe("the citation schema through each provider", () => {
   it("is what a text task asks for, and the handoff writes it as schema.json", () => {
     expect(answerSchema("text")).toBe(CITED_TEXT_SCHEMA);
     expect(CITED_TEXT_SCHEMA).toMatchObject({ required: ["statements", "unknowns"], additionalProperties: false });
-    expect(JSON.stringify(CITED_TEXT_SCHEMA)).toContain('"enum":["model","file","decision","note","doc","fact"]');
+    expect(JSON.stringify(CITED_TEXT_SCHEMA)).toContain('"enum":["model","file","decision","note","doc","fact","sticky","comment"]');
     for (const id of ["explain", "ask", "challenge", "draft-summary"] as const) expect(TASKS[id].output).toBe("text");
   });
 
@@ -104,7 +104,7 @@ describe("the citation schema through each provider", () => {
     walk(s, (n) => {
       if (n.type === "object") expect(n.additionalProperties).toBe(false);
     });
-    expect(text).toContain('"enum":["model","file","decision","note","doc","fact"]');
+    expect(text).toContain('"enum":["model","file","decision","note","doc","fact","sticky","comment"]');
   });
 
   it("OpenAI: every property required, the optional ones may be null, objects closed, the pattern and list bounds kept", () => {
@@ -122,7 +122,7 @@ describe("the citation schema through each provider", () => {
     const cite = ((s.properties as Record<string, any>).statements.items.properties.cites.items as Record<string, any>).properties as Record<string, any>;
     expect(cite.lines).toEqual({ anyOf: [expect.objectContaining({ type: "string" }), { type: "null" }] });
     expect(cite.quote.anyOf).toContainEqual({ type: "null" });
-    expect(cite.kind).toMatchObject({ enum: ["model", "file", "decision", "note", "doc", "fact"] });
+    expect(cite.kind).toMatchObject({ enum: ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment"] });
   });
 
   it("Ollama: the schema as it is", () => {

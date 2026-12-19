@@ -73,7 +73,7 @@ export interface EvalCase {
   selectors: Omit<Selectors, "task" | "conversation">;
   /** The demo draft the run reads (decision-from-draft, draft-summary, or a version to explain), or null: the main model. */
   draft: string | null;
-  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`. */
+  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
 }
@@ -91,7 +91,7 @@ export class EvalError extends Error {
 const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
 const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-const REF = /^(model|note|file|decision|fact):\S.*$/;
+const REF = /^(model|note|file|decision|fact|sticky|comment):\S.*$/;
 
 /** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
 export function parseCase(text: string, rel: string): EvalCase {
@@ -130,7 +130,7 @@ export function parseCase(text: string, rel: string): EvalCase {
   if (!isObj(v.expect)) return bad('"expect" must be an object');
   only(v.expect, EXPECT_KEYS, "expect.");
   const refs = (x: unknown, at: string): string[] => {
-    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r))) bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, decision:NNNN, fact:ID)`);
+    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r))) bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, decision:NNNN, fact:ID, sticky:ID, comment:ID)`);
     const list = x as string[];
     if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
     return list;

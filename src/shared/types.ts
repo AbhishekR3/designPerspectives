@@ -1594,6 +1594,8 @@ export interface ReviewItem {
   by?: string;
   /** Typed guidance for the next BMO turn, stored as written. */
   feedback?: string;
+  /** A relationship whose description the import replaced: the description before ("" when it had none). Shown as "Was: ...". */
+  oldDescription?: string;
 }
 
 /** `architecture/import/reviews/<draftId>.json`. */
@@ -2002,6 +2004,21 @@ export interface BmoPreview {
   estCost: BmoCost | null;
   /** The ask task only: what the question carries besides itself. */
   ask?: BmoAskInfo;
+  /**
+   * The comment threads about the scope that the pack did not take (their author does not hold `edit` here, REC-03), in the
+   * order they were started: a person may pick some (the `threads` selector), and the preview is built again with them.
+   */
+  pickableThreads?: BmoPickableThread[];
+}
+
+/** A comment thread about the scope that BMO reads only when a person picks it in the preview (REC-03). */
+export interface BmoPickableThread {
+  id: string;
+  author: string;
+  kind: CommentKind;
+  status: "open" | "resolved";
+  /** The first 80 characters of the thread's text (line breaks as spaces). */
+  text: string;
 }
 
 /** The limits of an `ask` request (the server refuses more; the chat sends the latest turns that fit). */
@@ -2047,7 +2064,7 @@ export interface BmoRunInfo {
 // ------------------------------------------------------------------ cited answers (Wave 1)
 
 /** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact. */
-export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact";
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment";
 
 /** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
 export interface BmoCite {
@@ -2058,7 +2075,14 @@ export interface BmoCite {
 }
 
 /** Where a valid cite leads, resolved by the server from the material sent. Never a URL: a chip only moves inside dp. */
-export type BmoCiteTarget = { to: "object"; id: string; name: string; kind: string } | { to: "file"; path: string; from: number; to_: number } | { to: "decision"; id: string; title: string };
+export type BmoCiteTarget =
+  | { to: "object"; id: string; name: string; kind: string }
+  | { to: "file"; path: string; from: number; to_: number }
+  | { to: "decision"; id: string; title: string }
+  /** A comment thread that was sent (REC-03): the chip opens the thread. */
+  | { to: "comment"; id: string }
+  /** A sticky note that was sent: the chip opens `diagram` and shows the note there. */
+  | { to: "sticky"; id: string; diagram: string };
 
 /** A cite after dp checked it against the material sent. */
 export interface BmoCheckedCite extends BmoCite {
@@ -2119,8 +2143,12 @@ export interface BmoRunFailure {
 /** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */
 export const NEEDS_LLM = "This needs an LLM: connect one.";
 
+/** The refusal of everything that would build a prompt, send one or write a handoff file while "Use an LLM" (the BMO
+ *  setting `enabled`) is off (COD-10). BMO itself stays: its fixed commands need no LLM. */
+export const LLM_OFF = "LLM use is off in the BMO settings.";
+
 /** The 409 answer of a run whose preview is out of date (the model, the code or the settings changed since): `stale` tells it
- *  apart from the other 409s (BMO turned off, a settings problem), which say their own reason in `detail`. */
+ *  apart from the other 409s (LLM use off, a settings problem), which say their own reason in `detail`. */
 export interface BmoStaleFailure {
   detail: string;
   stale: true;
