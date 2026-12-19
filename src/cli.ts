@@ -1662,13 +1662,20 @@ function contextCommands(p: Command): void {
 
   p.command("help")
     .description(
-      "Search dp's own docs (README, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help.",
+      "Search dp's own docs (README, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
     )
     .argument("[words...]", "What to look up.")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")
     .action((words: string[], o: { json?: boolean }) => {
       if (!words.length) {
         p.help();
+        return;
+      }
+      // `dp help <command> [<subcommand>]` names a command exactly: its help, as `dp <command> --help` prints it.
+      let cmd: Command | undefined = p;
+      for (const w of words) cmd = cmd?.commands.find((c) => c.name() === w);
+      if (cmd && cmd !== p) {
+        cmd.outputHelp();
         return;
       }
       const query = words.join(" ");
