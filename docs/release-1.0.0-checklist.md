@@ -20,7 +20,7 @@ Status: written 2026-11-20. This is the "1.0.0 checklist" that [CONTRIBUTING.md]
 _Fact:_ the twelve features A to L of [product-vision.md](product-vision.md), the waves in [waves/README.md](waves/README.md), and the releases it lists (0.6.1 to 0.14.0).
 
 - [ ] 0.6.0 released: version bump in `package.json` and the README, changelog section, tag, GitHub release (PRO-11, "Making a release").
-- [ ] Waves of each group built, merged to `main`, with a review file `docs/waves/wave-NN-review.md` and the wave file deleted ([waves/README.md](waves/README.md#closing-a-wave)): 0.6.1 (23, 28a), 0.7.0 (26, 24, 21a), 0.8.0 (1, 30, 2, 25), 0.9.0 (3, 16, 4, 27, 32a, 34), 0.10.0 (5, 14a, 33, 15), 0.11.0 (6, 7, 8, 31), 0.12.0 (9, 11, 18, 17, 19), 0.13.0 (14b, 13, 22, 20), 0.14.0 (21b, 29), 0.15.0 (32b, 28b). Wave 28a has no release of its own: it ships with the next release after it is merged.
+- [ ] Waves of each group built, merged to `main`, with a review file `docs/waves/wave-NN-review.md` and the wave file deleted ([waves/README.md](waves/README.md#closing-a-wave)): 0.6.1 (23, 28a), 0.7.0 (26, 24, 21a), 0.8.0 (1, 30, 2, 25), 0.9.0 (3, 16, 4, 27, 32a, 34), 0.10.0 (5, 14a, 33, 15), 0.11.0 (6, 7, 8, 31), 0.12.0 (9, 11, 18, 17, 19), 0.13.0 (14b, 13, 22, 20), 0.14.0 (21b, 29), 0.15.0 (32b, 35, 28b). Wave 28a has no release of its own: it ships with the next release after it is merged.
 - [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order.
 - [ ] Each feature, one line each, works end to end on the demo and on a real project:
   - [ ] A C4 modelling (five levels, flows, conditions and variants)
@@ -98,6 +98,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 
 - [ ] **Accessibility.** One keyboard-only walkthrough of the main tasks (model, draft, decision, import) and one automated audit. Screen-reader names, focus traps in dialogs, canvas editing by keyboard and colour contrast are unchecked; narrow widths under 760 px and the light theme are unsupported (U18, MOD-14, CAN-05). Either fix or state the limits in the README. [Proposal] **Built as [Wave 28b](waves/wave-28-quality-for-1-0.md)** (an automated audit of every screen and of the exported file, a keyboard-only walk, fixes, the known limits stated in the README). The light theme is not in 1.0.0: the README says "dark only".
 - [ ] **Scale** (the test is [Wave 28a](waves/wave-28-quality-for-1-0.md): a generated model with time budgets; this item is the number written down). A 100+ container model: open, edit, undo, check, the checklist rules and the first load stay usable (U24, manual test plan section 23). Number written down.
+- [ ] **Benchmarks** ([Wave 35](waves/wave-35-benchmarks.md)). The benchmark numbers are in the README and the release notes, each with its N, method and date; no number a run did not produce, and none compared with other tools.
 - [ ] **Failure modes** in manual test plan section 22 and **concurrency** in section 21 are walked, including two browser tabs and a change on disk while the server runs.
 - [ ] The demo tour runs from a fresh install without a step that needs a file outside the package (`npm run dp -- serve --demo`).
 - [ ] Open the demo on two machines and look at the diagrams: label sizes and line routing are estimates and fonts differ (U19).
