@@ -2,6 +2,43 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.8.0] - December - 19 - 2026
+
+### Added
+- **BMO answers cite their sources** (COD-09, COD-11). A text answer (explain, ask, challenge, draft summary) is a list of statements, each with citations that dp checks against what it sent: objects of the model, code lines, decisions, notes, docs and scan facts. A statement that names something without a valid citation is held back under "N claims without a valid citation", and the answer is labelled "BMO · model · N of M statements cited · not checked by a person".
+- **Citation chips** open the object, the code file at the cited lines, or the decision, inside dp only.
+- **One fixed prompt template per situation** (COD-10), shown by name and version in the preview and the run log. Every prompt starts with a manifest of what it holds and what was left out, and why.
+- BMO can read the repository's Markdown docs under the code folder, through the same file gate as code.
+- `docs/determinism.md`: what dp computes and what BMO proposes, per feature, and the BMO harness section (what steers BMO before it answers and what checks it after, with the gaps).
+- **`dp bmo eval`** (COD-10). Fixed evaluation cases for every BMO task, shipped in `demo/bmo-eval/`, scored on cites, expected facts, expected unknowns, forbidden references and complete replies, never on wording. `--canned` scores the shipped answers with no network; `--preview` writes every prompt and one combined hash; `--yes-send HASH` sends exactly those to the configured backend (or reads a hand-off's results) and writes a report to `.dp/bmo/eval/`.
+- **Sticky notes** (REC-03). Short Markdown cards on a diagram, stuck to an object or a line (they follow it) or to the diagram, stored in the model (`dp.stickies`), with drafts, undo, merge, `dp diff`, History and the static export. The Notes page lists every object note and sticky note.
+- Placed comments anchor to the box they are dropped on (REC-01). Applying a draft offers to delete the comment threads about objects it removes.
+- BMO reads every object note and sticky note, and the comment threads of people who can edit (others when picked), each comment labelled not reviewed. New cites: `sticky:` and `comment:`.
+- **`dp context`** prints what BMO would be told about an object or diagram, as Markdown or JSON (COD-14).
+- **BMO with no LLM** (COD-14): `find`, `help`, `show`, `notes` and `decisions about` in the chat, and `dp find` and `dp help` on the command line. The **Use an LLM** switch turns every prompt off.
+- **Help about dp**: a search over dp's own docs (`dp help`, the help card) and "Ask about dp" with cited answers.
+- **BMO without an API key** (COD-08). Every task, the chat included, can go through your own coding agent or chat app: dp writes the prompt to `architecture/import/handoff/bmo/`, reads the answer back from `result.json` or a pasted reply, and checks it with the same validator, citation check and hash as a direct run.
+- **A "Connect an LLM" card** when a feature needs an LLM, and a quiet home-page line "BMO has no LLM yet: Connect". "Not now" and your choice are kept on this machine.
+- The BMO status says how BMO reaches an LLM (direct, hand-off, command or none), with a Test button per route.
+- The paste box names what is wrong with a reply (cut off, no JSON, invalid JSON with its line and column, several blocks) and gives a sentence to paste back to the chat app. The prompt's size is shown against a chat app limit you set.
+- **The command backend.** dp runs your own agent program from a list of arguments, with no shell, a cleaned environment, capped output and a timeout. Set it with `dp bmo set --backend command --command-arg ...` or in the BMO settings; a command runs only once it was accepted on this machine.
+- The preview lists each hidden value by file, line and key name (never the value). "Send as it is" for one value or the whole run is covered by the hash, and a per-project "not a secret" list holds key names.
+- `dp bmo run --read-result` and `--question`; `dp bmo set --command-arg`, `--command-timeout`, `--clear-command` and `--accept-command`.
+- Routes `POST /api/bmo/handoff`, `POST /api/bmo/handoff/result`, `GET` and `PUT /api/bmo/not-secret`, `POST /api/bmo/test` and `POST /api/bmo/command/accept`.
+- The demo's `demo/bmo-example/` and the tour section "BMO without a key".
+
+### Fixed
+- A model line whose id held a word such as "session" or "token" was masked as if it were a secret.
+- Line numbers of a code excerpt stay right after a masked multi-line secret.
+- BMO answers that cite a sticky note or a comment were refused by the answer check; one list of cite kinds now feeds the schema and the check.
+
+### Changed
+- BMO's text templates are versioned per situation (prompt version 2.1.0); an import file written for 1.0.0 gets a warning.
+- Temperature 0 and a seed are sent where the provider takes them (Ollama; older OpenAI models), and the run log records what was sent.
+- The BMO run log records a cut-off answer apart from other failures, and an evaluation send carries its combined hash.
+- BMO's suggested labels replace a relationship's current description when a person accepts them in the import review (COD-02); the review shows the old label.
+- "Not in this version" tells deleted from still in main or a draft.
+
 ## [0.7.0] - December - 19 - 2026
 
 ### Added

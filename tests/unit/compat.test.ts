@@ -20,6 +20,8 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
   "0.6.1/small": { errors: [], warnings: [], missingCodePaths: 0 },
   "0.7.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
   "0.7.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.8.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
+  "0.8.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */
