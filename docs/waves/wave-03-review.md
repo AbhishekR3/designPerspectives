@@ -130,7 +130,7 @@ The session stops before the merge so that the owner can review the starter entr
 ## Limits and not verified
 
 - A project with an accepted roles file gets `reference` and `decision.propose` only after the file is edited and accepted.
-- A person named "bmo" or "Anonymous", created by an admin, could change still-proposed decisions filed under that name. Accepted decisions and the model stay out of reach.
+- The names "bmo" and "anonymous" (any case) are reserved: `addUser` refuses them, and an account that already has one owns no proposals (the propose-only guard refuses it). Decisions filed under those names (BMO's, or filed with no signed-in person) cannot be claimed. Proposals are matched by account name, not an ID, so a removed account's name that is created again takes over its proposals; a stable account ID in `proposed-by` is a later change.
 - The "only this decision changed" check does not cover the view and flow sync that `Project.edit` runs after an edit.
 - The selected reference note is not in the URL.
 - Opening a local file in its default app, and uploads, are Wave 16.

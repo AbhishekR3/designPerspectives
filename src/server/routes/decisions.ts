@@ -22,12 +22,16 @@ const NOT_YOURS = "You can change only your own proposed decisions.";
 const ONLY_PROPOSED = "Without `edit` you can file a decision only as proposed; someone who holds `edit` (or a draft) changes its status.";
 const ONLY_THIS_ONE = "A proposal can change only its own decision file; this change would also change other decisions or the model. Ask someone who holds `edit`, or start a draft.";
 
+import { isReservedUserName } from "../../core/users.js";
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Propose-only: `id` must be a readable proposed decision filed by `me`. */
 function needOwnProposal(decs: Decision[], id: string, me: string): void {
   const d = decs.find((x) => x.id === id);
   if (!d) throw new HttpError(404, `No decision ${id}.`);
+  // An account that already has a reserved name (made before names were reserved) still owns nothing.
+  if (isReservedUserName(me)) throw new HttpError(403, NOT_YOURS);
   if (d.error !== undefined || d.status !== "proposed" || !d.proposedBy || !sameName(d.proposedBy, me)) throw new HttpError(403, NOT_YOURS);
 }
 

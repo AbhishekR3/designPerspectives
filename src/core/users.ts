@@ -164,6 +164,10 @@ export function generatePassword(): string {
 
 // ---------------------------------------------------------------- the file
 
+/** Names dp writes as `proposed-by` for no account (BMO's proposals; filings with no signed-in person). No new account may take one, so nobody can claim those proposals. Compared without case. */
+export const RESERVED_USER_NAMES = ["anonymous", "bmo"] as const;
+export const isReservedUserName = (name: string): boolean => (RESERVED_USER_NAMES as readonly string[]).includes(name.trim().toLowerCase());
+
 export function checkName(name: string): string {
   // Names of dots only ("." and "..") are refused for new names: no path is built from a name, but they read as folders.
   if (!NAME_RE.test(name) || /^\.+$/.test(name)) throw new UsersError(`"${name}" is not a valid user name: use 1 to 40 letters, digits, dots, dashes or underscores (not dots alone).`);
@@ -387,6 +391,7 @@ export function addUser(
   more: Pick<UserChange, "projects" | "hub"> = {},
 ): NewPassword {
   checkName(name);
+  if (isReservedUserName(name)) throw new UsersError(`"${name}" is a name dp uses for proposals that no person filed, so it cannot be an account. Choose another name.`);
   const r = checkRole(role);
   const users = readUsers(file);
   const list = users ?? [];

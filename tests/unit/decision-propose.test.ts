@@ -1,6 +1,7 @@
 /** Wave 3: `decision.propose` (file, change and withdraw one's own proposed decision on main without a draft; nothing else), `proposedBy` set by the server, and assumptions marked wrong on the decisions that cite them. */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
@@ -238,5 +239,17 @@ describe("assumptions marked wrong", () => {
       tone: "warn",
     });
     expect(decisionFlags({ ...base, status: "rejected", assumptionsWrong: ["k-0000000001"] }, "2026-01-01")).toEqual([]);
+  });
+});
+
+describe("names dp keeps for proposals nobody filed", () => {
+  it("no account can be named Anonymous or BMO (any case), so nobody can claim those proposals", async () => {
+    const { addUser, initUsers, UsersError } = await import("../../src/core/users.js");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-reserved-"));
+    const file = path.join(dir, "users.json");
+    initUsers(file);
+    for (const n of ["Anonymous", "anonymous", "BMO", "bmo"]) expect(() => addUser(file, n, "engineer", null), n).toThrow(UsersError);
+    expect(() => addUser(file, "bmo-fan", "engineer", null)).not.toThrow();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
