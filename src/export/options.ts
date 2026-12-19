@@ -10,6 +10,7 @@
  */
 
 import { COST_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
+import { STICKIES_KEY } from "../core/stickyData.js";
 
 export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
 export type WithoutName = (typeof EXPORT_WITHOUT)[number];
@@ -25,7 +26,7 @@ export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "commen
 
 /** The `dp.*` property keys each `--without` name removes from elements, relationships and views. */
 export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>> = {
-  notes: [NOTES_KEY],
+  notes: [NOTES_KEY, STICKIES_KEY],
   costs: [COST_KEY],
   links: [LINKS_KEY],
   owners: [OWNER_KEY],

@@ -2289,3 +2289,34 @@ export interface ExportData {
   /** Path → data file relative to the page, e.g. "data/d-0123456789abcdef.js". */
   lazy: Record<string, string>;
 }
+
+// ---------------------------------------------------------------- notes page (Wave 2a): GET /api/notes
+
+/** What a note is attached to: people and software systems are "landscape" (shown from the landscape and context diagrams). */
+export type NoteObjectLevel = "landscape" | "container" | "component" | "relationship";
+
+export interface NoteObject {
+  id: string;
+  name: string;
+  kind: "person" | "softwareSystem" | "container" | "component" | "relationship";
+  level: NoteObjectLevel;
+  /** The element that holds it (containers, components); a relationship's source element; none for people and systems. */
+  parent?: string;
+  text: string;
+}
+
+export interface NoteSticky {
+  /** Key of the diagram or flow that holds the note. */
+  diagram: string;
+  title: string;
+  level: DiagramLevel;
+  sticky: Sticky;
+  /** The name of what the sticky is stuck to, when `sticky.on` is set and still exists. */
+  onName?: string;
+}
+
+/** Every object note and every sticky note of the version shown, in model order. */
+export interface NotesResponse {
+  objects: NoteObject[];
+  stickies: NoteSticky[];
+}

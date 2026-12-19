@@ -36,6 +36,8 @@ import type {
   BmoTaskId,
   HandoffOffer,
   ImportCheck,
+  NotesResponse,
+  Sticky,
   ImportDraftResult,
   ImportExample,
   ImportOverview,
@@ -190,6 +192,10 @@ export const api = {
   state: () => request<AppState>("GET", "/state"),
   diagram: (key: string) => request<Diagram>("GET", `/diagrams/${enc(key)}`),
   positions: (key: string, positions: Record<string, { x: number; y: number }>, auto = false) => request("PUT", `/diagrams/${enc(key)}/positions${auto ? "?auto=true" : ""}`, { positions }),
+  notes: () => request<NotesResponse>("GET", "/notes"),
+  addSticky: (key: string, sticky: { text: string; x: number; y: number; on?: string }) => request<{ id: string }>("POST", `/diagrams/${enc(key)}/stickies`, sticky),
+  updateSticky: (key: string, id: string, patch: { text?: string; x?: number; y?: number; on?: string | null }) => request<Sticky>("PATCH", `/diagrams/${enc(key)}/stickies/${enc(id)}`, patch),
+  deleteSticky: (key: string, id: string) => request<{ ok: boolean }>("DELETE", `/diagrams/${enc(key)}/stickies/${enc(id)}`),
   layout: (
     key: string,
     patch: {
