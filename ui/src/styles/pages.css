@@ -1580,3 +1580,52 @@ span.bmo-cite {
 .ref-entry code {
   overflow-wrap: anywhere;
 }
+
+/* Decision links, compliance and assumptions (Wave 3) */
+.dec-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.dec-link-path {
+  overflow-wrap: anywhere;
+}
+.dec-assumptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip.dec-assumption.wrong {
+  border: 1px solid var(--warn-line);
+}
+.dec-wrong {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--space-2);
+  color: var(--amber);
+}
+.dec-prose.md {
+  white-space: normal;
+}
+.dec-link-rows {
+  display: grid;
+  gap: var(--space-3);
+}
+.dec-link-row {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.dec-line-no {
+  width: 7rem;
+  flex: none;
+}
+.cl-chip.wrong {
+  color: var(--amber);
+  border-color: var(--warn-line);
+}

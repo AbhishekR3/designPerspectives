@@ -209,14 +209,25 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [openFileLines, setOpenFileLines] = useState<{ path: string; from: number; to: number } | null>(null);
   // Every way of opening or closing the file editor goes through these two, so cited lines never outlive their chip.
   const openFileAt = useCallback((path: string, lines?: { from: number; to: number }) => {
+    setOpenFileView(false);
     setOpenFileLines(lines ? { path, ...lines } : null);
     setOpenFile(path);
   }, []);
   const closeFile = useCallback(() => {
     setOpenFile(null);
     setOpenFileLines(null);
+    setOpenFileView(false);
   }, []);
   const openFilePlain = useCallback((path: string) => openFileAt(path), [openFileAt]);
+  // A file a decision links to opens for reading only.
+  const [openFileView, setOpenFileView] = useState(false);
+  const openFileViewOnly = useCallback(
+    (path: string, lines?: { from: number; to: number }) => {
+      openFileAt(path, lines);
+      setOpenFileView(true);
+    },
+    [openFileAt],
+  );
   const [backtrackQ, setBacktrackQ] = useState<BacktrackQuery | null>(null);
   // The "Move to…" dialog (the element being moved), and the move just done, waiting for the model to reload so the element can be shown.
   const [moveId, setMoveId] = useState<string | null>(null);
@@ -460,7 +471,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const { pasteFrom } = clip;
   const comments = useComments(state);
   // The checklist card and the BMO chat take the same place: opening one closes the other.
-  const checklist = useChecklist(state);
+  const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
   /** Open the checklist card; it closes a page over the diagram. */
   const openChecklist = () =>
@@ -1328,7 +1339,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               </div>
             </div>
             {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
-            {checklistOpen && <ChecklistCard state={state} api={checklist} selected={checklistSelected} onReveal={revealRef} onOpenDiagram={open} onClose={() => setChecklistOpen(false)} />}
+            {checklistOpen && (
+              <ChecklistCard
+                state={state}
+                api={checklist}
+                selected={checklistSelected}
+                onReveal={revealRef}
+                onOpenDiagram={open}
+                onOpenDecision={(id) => void openDecision(id)}
+                onClose={() => setChecklistOpen(false)}
+              />
+            )}
             {chatOpen && !exportView && (
               <BmoChat
                 state={state}
@@ -1383,7 +1404,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
             {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
             {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
-            {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id, o) => openDecision(id, o)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
+            {decisionsOpen && (
+              <DecisionsPage
+                state={panelState}
+                selected={decisionId}
+                onSelect={(id, o) => openDecision(id, o)}
+                onClose={closePage}
+                onReveal={revealFromPage}
+                onOpenFile={openFileViewOnly}
+                mutate={mutate}
+              />
+            )}
             {diagram && !diagramGone && diagram.nodes.length === 0 && (
               <div className="free-area">
                 {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
@@ -1598,6 +1629,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             inDraft={!!draftId}
             onChanged={() => void refresh().catch(() => undefined)}
             readOnlyNote={codeNote}
+            forceReadOnly={openFileView}
           />
         )}
         {modal?.type === "plan" && <PlanDialog state={state} draftId={modal.draftId} onClose={() => setModal(null)} onSaved={() => void refresh().catch(() => undefined)} />}

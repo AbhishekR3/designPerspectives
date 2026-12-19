@@ -76,7 +76,7 @@ export function ApplyDialog({
     try {
       const mine = (preview?.threads ?? []).filter((t) => t.mayDelete);
       const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
-      if (r.threadsDeleted.length || r.threadsKept.length) {
+      if (r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length) {
         setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])) });
         return;
       }
@@ -97,6 +97,15 @@ export function ApplyDialog({
     return (
       <Modal title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)}>
         <div data-testid="apply-threads-result">
+          {result.r.renumbered?.length > 0 && (
+            <ul data-testid="apply-renumbered-result">
+              {result.r.renumbered.map((n) => (
+                <li key={n.from}>
+                  {n.from} became {n.to}: {n.title}
+                </li>
+              ))}
+            </ul>
+          )}
           {result.r.threadsDeleted.length > 0 && (
             <>
               <p>Deleted {result.r.threadsDeleted.length === 1 ? "1 comment thread" : `${result.r.threadsDeleted.length} comment threads`}:</p>
@@ -149,6 +158,15 @@ export function ApplyDialog({
           </p>
         )}
         {error && <p className="danger-text">{error}</p>}
+        {(preview?.renumbered ?? []).length > 0 && (
+          <ul className="muted small" data-testid="apply-renumbered">
+            {(preview?.renumbered ?? []).map((n) => (
+              <li key={n.from}>
+                Decision {n.from} "{n.title}" will become {n.to} (main took {n.from} meanwhile)
+              </li>
+            ))}
+          </ul>
+        )}
         {conflicts.length > 0 && (
           <div data-testid="apply-conflicts">
             <h4 className="danger-text">Conflicts: the draft cannot be applied</h4>

@@ -95,4 +95,58 @@ test.describe("decisions", () => {
     await openDiagram(page, KEY);
     await expect(page.getByTestId("open-decisions")).toContainText(String(lines));
   });
+
+  test("links, Markdown, the topic filter, and a wrong assumption", async ({ page, server }) => {
+    const json = (method: string, p: string, body: unknown) => fetch(`${server.url}api${p}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const item = await (await json("POST", "/checklist", { text: "Traffic stays under 100 requests a second", kind: "assumption" })).json();
+    const r = await json("PUT", "/decisions/0003", {
+      context: "Why we chose it:\n\n- first reason\n- second reason",
+      compliance: "Checked by hand each quarter.",
+      assumptions: [item.id],
+      links: [
+        { title: "Design doc", kind: "web", target: "https://example.com/design", note: "the proposal" },
+        { title: "The pipeline", kind: "code", target: "demo/sample_code/pipeline/dag.py", lines: { from: 1, to: 3 }, note: "" },
+        { title: "Spec", kind: "local", target: "~/specs/design.pdf", note: "private copy" },
+      ],
+    });
+    expect(r.status).toBeLessThan(300);
+
+    await page.goto(`${server.url}#/d/${KEY}?p=decisions/0003`);
+    const record = page.getByTestId("decision-record");
+    await expect(record.locator("li", { hasText: "first reason" })).toBeVisible();
+    await expect(record).toContainText("Checked by hand each quarter.");
+    const web = page.getByTestId("decision-link-0");
+    await expect(web).toHaveAttribute("target", "_blank");
+    await expect(web).toHaveAttribute("rel", /noopener/);
+    await expect(page.getByTestId("decision-link-copy-2")).toBeVisible();
+    await expect(record).toContainText("~/specs/design.pdf");
+    await expect(page.getByTestId("decision-assumption-" + item.id)).toContainText("Traffic stays under");
+    await page.getByTestId("decision-link-1").click();
+    await expect(page.getByRole("dialog", { name: "demo/sample_code/pipeline/dag.py" })).toBeVisible();
+    await expect(page.getByText("Read-only.").first()).toBeVisible();
+    await page.reload();
+
+    // The topic filter narrows the list.
+    await page.goto(`${server.url}#/d/${KEY}?p=decisions`);
+    await expect(page.getByTestId("decision-0002")).toBeVisible();
+    await page.getByTestId("filter-tag").selectOption("data");
+    await expect(page.getByTestId("decision-0003")).toBeVisible();
+    await expect(page.getByTestId("decision-0002")).toHaveCount(0);
+    await page.getByTestId("filter-tag").selectOption("");
+    await page.getByTestId("filter-about").selectOption("payment-events");
+    await expect(page.getByTestId("decision-0002")).toBeVisible();
+    await expect(page.getByTestId("decision-0003")).toHaveCount(0);
+
+    // Marking the assumption wrong puts the decision under "Needs a look".
+    await openDiagram(page, KEY);
+    await page.keyboard.press("l");
+    await page.getByTestId(`checklist-wrong-btn-${item.id}`).click();
+    await expect(page.getByTestId(`checklist-wrong-${item.id}`)).toBeVisible();
+    await expect(page.getByTestId(`checklist-cited-${item.id}`)).toContainText("0003");
+    await page.getByTestId("open-decisions").click();
+    await page.getByTestId("filter-attention").click();
+    await expect(page.getByTestId("decision-0003")).toBeVisible();
+    await page.getByTestId("decision-0003").click();
+    await expect(page.getByTestId("decision-record")).toContainText("Marked wrong");
+  });
 });

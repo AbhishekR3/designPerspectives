@@ -54,10 +54,12 @@ interface CardProps {
   /** Show an element or relationship on the diagram. */
   onReveal(id: string): void;
   onOpenDiagram(key: string): void;
+  /** Open a decision on the Decisions page. */
+  onOpenDecision?(id: string): void;
   onClose(): void;
 }
 
-export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, onClose }: CardProps) {
+export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, onOpenDecision, onClose }: CardProps) {
   const { data, can } = api;
   const [filter, setFilter] = useState<Filter>("open");
   const [shown, setShown] = useState<Record<string, number>>({});
@@ -81,7 +83,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
   const items = useMemo(() => data?.items ?? [], [data]);
   const summary = data?.summary;
   const active: Filter = filter === "selection" && !selected ? "open" : filter;
-  const shownItems = items.filter((i) => (active === "all" ? true : active === "open" ? i.status === "open" : sameTarget(i.target, selected)));
+  const shownItems = items.filter((i) => (active === "all" ? true : active === "open" ? i.status === "open" || i.status === "wrong" : sameTarget(i.target, selected)));
 
   // Sections in order of first appearance; BMO's questions first while one of them is open.
   const sections = useMemo(() => {
@@ -233,7 +235,18 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
                   {shownItems
                     .filter((i) => i.section === s)
                     .map((i) => (
-                      <ItemRow key={i.id} item={i} state={state} api={api} selected={selected} sections={sections} shown={shown[i.id]} onShow={() => step(i)} onOpenTarget={openTarget} />
+                      <ItemRow
+                        key={i.id}
+                        item={i}
+                        state={state}
+                        api={api}
+                        selected={selected}
+                        sections={sections}
+                        shown={shown[i.id]}
+                        onShow={() => step(i)}
+                        onOpenTarget={openTarget}
+                        onOpenDecision={onOpenDecision}
+                      />
                     ))}
                 </ul>
               </div>
@@ -317,14 +330,16 @@ interface RowProps {
   shown: number | undefined;
   onShow(): void;
   onOpenTarget(t: CommentTarget): void;
+  onOpenDecision?(id: string): void;
 }
 
-function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget }: RowProps) {
+function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget, onOpenDecision }: RowProps) {
   const { can } = api;
   const [editing, setEditing] = useState(false);
   const [answering, setAnswering] = useState(false);
   const skipped = item.status === "skipped";
   const done = item.status === "done";
+  const wrong = item.status === "wrong";
   const label = ANSWER_LABEL[item.kind];
   const save = (patch: ChecklistPatch) => api.patch(item.id, patch);
   const ids = item.check?.ids ?? [];
@@ -332,7 +347,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
 
   return (
     <li
-      className={`cl-item${done ? " done" : ""}${skipped ? " skipped" : ""}`}
+      className={`cl-item${done ? " done" : ""}${skipped ? " skipped" : ""}${wrong ? " wrong" : ""}`}
       data-testid={`checklist-item-${item.id}`}
       data-status={item.status}
       data-kind={item.kind}
@@ -385,6 +400,34 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
           )}
           <div className="cl-meta">
             {item.kind !== "task" && <span className={`cl-chip ${item.kind}`}>{CHECKLIST_KIND_LABEL[item.kind]}</span>}
+            {wrong && (
+              <span className="cl-chip wrong" data-testid={`checklist-wrong-${item.id}`}>
+                <Icon name="warning" size={10} /> Wrong
+              </span>
+            )}
+            {item.kind === "assumption" && can && !item.rule && (
+              <button
+                className="tiny"
+                onClick={() => void save({ status: wrong ? "open" : "wrong" })}
+                title={wrong ? "It holds after all: reopen it" : "This did not hold: the decisions that cite it need a look"}
+                data-testid={wrong ? `checklist-unwrong-${item.id}` : `checklist-wrong-btn-${item.id}`}
+              >
+                {wrong ? "Not wrong after all" : "Mark wrong"}
+              </button>
+            )}
+            {item.kind === "assumption" && (item.citedBy ?? []).length > 0 && (
+              <span className="muted small" data-testid={`checklist-cited-${item.id}`}>
+                Cited by{" "}
+                {(item.citedBy ?? []).map((id, i) => (
+                  <span key={id}>
+                    {i > 0 && ", "}
+                    <button className="link" onClick={() => onOpenDecision?.(id)} data-testid={`checklist-cited-${item.id}-${id}`}>
+                      {id}
+                    </button>
+                  </span>
+                ))}
+              </span>
+            )}
             {item.source === "bmo" && (
               <span className="cl-chip bmo" title="BMO asked this when it read the code">
                 BMO

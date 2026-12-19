@@ -6,13 +6,27 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { CopyButton } from "../common/CopyButton";
+import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { DecisionEditor } from "./DecisionEditor";
 import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/shared/decisionAlerts";
-import { DECISION_KIND_INFO, DECISION_KINDS, DECISION_STATUS_LABEL, DECISION_STATUSES, type AppState, type Decision, type DecisionKind, type DecisionStatus, type DecisionSummary } from "../types";
+import {
+  DECISION_KIND_INFO,
+  DECISION_KINDS,
+  DECISION_STATUS_LABEL,
+  DECISION_STATUSES,
+  type AppState,
+  type Decision,
+  type DecisionKind,
+  type DecisionLink,
+  type DecisionStatus,
+  type DecisionSummary,
+  type ChecklistItem,
+} from "../types";
 
 /** What a decision asks of the reader now (shared rules with the server's home summary). */
 export const decisionFlags = (d: Parameters<typeof sharedFlags>[0], now: string) => sharedFlags(d, now);
@@ -32,21 +46,32 @@ interface Props {
   onClose(): void;
   /** Show an element or relationship on its diagram (closes the page). */
   onReveal(id: string): void;
+  /** Open a file of the repository in dp, for reading only, at a line range. */
+  onOpenFile(path: string, lines?: { from: number; to: number }): void;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
 }
 
-export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mutate }: Props) {
+export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate }: Props) {
   const [all, setAll] = useState<Decision[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<DecisionStatus | "open" | "all">("all");
   const [kind, setKind] = useState<DecisionKind | "">("");
+  // The topic filter: a tag and an affected object (kept in state, not in the address).
+  const [tag, setTag] = useState("");
+  const [about, setAbout] = useState("");
+  // The checklist's items, for the assumptions a decision cites.
+  const [items, setItems] = useState<ChecklistItem[] | null>(null);
   // The decision being edited (its ID), so a decision opened for editing right after it is made stays in the editor.
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = editingId !== null && editingId === selected;
   const setEditing = (on: boolean) => setEditingId(on ? selected : null);
   const [creating, setCreating] = useState(false);
   const canEdit = !state.readOnly;
+  // A person who may only propose: files a proposed decision, and changes or withdraws their own.
+  const canPropose = !canEdit && !!state.can?.propose;
+  const me = (state.me?.name ?? "").trim().toLowerCase();
+  const isMine = (d: Decision) => canPropose && d.status === "proposed" && !!me && d.proposedBy.trim().toLowerCase() === me;
   // The editor is in this page's scope (`page:decisions`): another decision, a new one, the diagram or another version
   // leaves it and asks through the navigation gate; its own Cancel asks itself.
 
@@ -62,6 +87,17 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
     };
   }, [state.version]);
 
+  useEffect(() => {
+    let live = true;
+    api.checklist().then(
+      (c) => live && setItems(c.items),
+      () => live && setItems(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [state.version]);
+
   useEffect(() => setEditingId(null), [state.model.ref]);
 
   const summaries = state.decisions;
@@ -71,6 +107,8 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
     return summaries
       .filter((d) => (status === "all" ? true : status === "open" ? needsLook(d, state.today) : d.status === status))
       .filter((d) => !kind || d.kind === kind)
+      .filter((d) => !tag || d.tags.includes(tag))
+      .filter((d) => !about || d.affects.includes(about))
       .filter((d) => {
         if (!q) return true;
         const f = full.get(d.id);
@@ -79,7 +117,12 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
       })
       .slice()
       .reverse(); // newest number first
-  }, [summaries, all, query, status, kind, state.today]);
+  }, [summaries, all, query, status, kind, tag, about, state.today]);
+  const allTags = useMemo(() => [...new Set(summaries.flatMap((d) => d.tags))].sort((a, b) => a.localeCompare(b)), [summaries]);
+  const allAffected = useMemo(
+    () => [...new Set(summaries.flatMap((d) => d.affects))].map((id) => ({ id, name: objectName(state, id) ?? `${id} (removed)` })).sort((a, b) => a.name.localeCompare(b.name)),
+    [summaries, state],
+  );
 
   const current = selected ? (all?.find((d) => d.id === selected) ?? null) : null;
   const currentSummary = selected ? summaries.find((d) => d.id === selected) : undefined;
@@ -103,9 +146,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
         <span className="grow" />
-        {canEdit && (
+        {(canEdit || canPropose) && (
           <button className="primary" onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
-            <Icon name="plus" size={14} /> New decision
+            <Icon name="plus" size={14} /> {canEdit ? "New decision" : "Propose a decision"}
           </button>
         )}
       </header>
@@ -140,6 +183,26 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
                 </option>
               ))}
             </select>
+            {allTags.length > 0 && (
+              <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Tag" data-testid="filter-tag">
+                <option value="">Every tag</option>
+                {allTags.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            )}
+            {allAffected.length > 0 && (
+              <select value={about} onChange={(e) => setAbout(e.target.value)} aria-label="About" data-testid="filter-about">
+                <option value="">About any object</option>
+                {allAffected.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           {shown.length === 0 ? (
             <p className="empty-note">{summaries.length ? "No decision matches." : "No decisions recorded yet."}</p>
@@ -178,11 +241,12 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
           {loadError && <p className="error-text">Could not load the decisions: {loadError}</p>}
           {creating && (
             <NewDecision
+              proposing={!canEdit}
               onCancel={() => setCreating(false)}
               onCreate={async (title, k) => {
                 let id: string | null = null;
                 const ok = await mutate(async () => {
-                  id = (await api.createDecision({ title, kind: k })).id;
+                  id = (await api.createDecision(canEdit ? { title, kind: k } : { title, kind: k, status: "proposed" })).id;
                 });
                 if (ok && id) {
                   setCreating(false);
@@ -206,6 +270,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
               d={current}
               state={state}
               canEdit={canEdit}
+              mine={isMine(current)}
+              items={items}
+              onOpenFile={onOpenFile}
               onEdit={() => setEditing(true)}
               onReveal={onReveal}
               onSelect={onSelect}
@@ -231,6 +298,14 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
               d={current}
               state={state}
               all={all ?? []}
+              items={items ?? []}
+              canChecklist={!!state.can?.checklist}
+              onChecklistChanged={() =>
+                api.checklist().then(
+                  (c) => setItems(c.items),
+                  () => undefined,
+                )
+              }
               onCancel={() => setEditingId(null)}
               onSave={(body) => save(current.id, body)}
               onDiscard={() => setEditingId(null)}
@@ -242,7 +317,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, mu
   );
 }
 
-function NewDecision({ onCancel, onCreate }: { onCancel(): void; onCreate(title: string, kind: DecisionKind): Promise<void> }) {
+function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; onCancel(): void; onCreate(title: string, kind: DecisionKind): Promise<void> }) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<DecisionKind>("choice");
   const [busy, setBusy] = useState(false);
@@ -257,7 +332,7 @@ function NewDecision({ onCancel, onCreate }: { onCancel(): void; onCreate(title:
       }}
       data-testid="decision-new-form"
     >
-      <h2>New decision</h2>
+      <h2>{proposing ? "Propose a decision" : "New decision"}</h2>
       <label className="field">
         <span>Title</span>
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Build statements in a nightly batch" data-testid="decision-new-title" />
@@ -279,7 +354,7 @@ function NewDecision({ onCancel, onCreate }: { onCancel(): void; onCreate(title:
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!title.trim() || busy} data-testid="decision-new-create">
-          Create
+          {proposing ? "Propose" : "Create"}
         </button>
       </div>
     </form>
@@ -335,13 +410,79 @@ export function objectName(state: AppState, id: string): string | null {
 }
 
 function Prose({ text }: { text: string }) {
-  return <div className="dec-prose">{text}</div>;
+  return <Markdown text={text} links className="dec-prose" />;
+}
+
+/** The target of a link as shown: a code link keeps its lines. */
+const linkTarget = (l: DecisionLink) => (l.kind === "code" && l.lines ? `${l.target}${l.lines.from === l.lines.to ? `:${l.lines.from}` : `:${l.lines.from}-${l.lines.to}`}` : l.target);
+
+function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile(path: string, lines?: { from: number; to: number }): void }) {
+  return (
+    <>
+      <h3>Links</h3>
+      <ul className="dec-links" data-testid="decision-links">
+        {links.map((l, i) => {
+          const differs = l.title.trim() !== l.target && l.title.trim() !== linkTarget(l);
+          return (
+            <li key={i} data-kind={l.kind}>
+              {l.kind === "web" && (
+                <a href={l.target} target="_blank" rel="noopener noreferrer" data-testid={`decision-link-${i}`}>
+                  {l.title || l.target}
+                </a>
+              )}
+              {l.kind === "code" && (
+                <button className="link" onClick={() => onOpenFile(l.target, l.lines)} title="Open the file in dp (read only)" data-testid={`decision-link-${i}`}>
+                  {l.title || l.target}
+                </button>
+              )}
+              {l.kind === "local" && <span data-testid={`decision-link-${i}`}>{l.title || l.target}</span>}
+              {differs && <span className="muted small dec-link-target"> {linkTarget(l)}</span>}
+              {l.kind === "local" && (
+                <>
+                  {" "}
+                  <code className="small dec-link-path">{l.target}</code> <CopyButton text={l.target} label="Copy path" className="tiny" testId={`decision-link-copy-${i}`} />
+                </>
+              )}
+              {l.note && <span className="muted"> — {l.note}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function AssumptionsSection({ d, items }: { d: Decision; items: ChecklistItem[] | null }) {
+  return (
+    <>
+      <h3>Assumptions</h3>
+      <div className="dec-assumptions" data-testid="decision-assumptions">
+        {d.assumptions.map((id) => {
+          const item = items?.find((x) => x.id === id);
+          const wrong = d.assumptionsWrong?.includes(id) || item?.status === "wrong";
+          return (
+            <span key={id} className={`chip dec-assumption${wrong ? " wrong" : ""}`} data-testid={`decision-assumption-${id}`}>
+              {item ? item.text : items ? <em>Not in the checklist</em> : id}
+              {wrong && (
+                <strong className="dec-wrong">
+                  <Icon name="warning" size={12} /> Marked wrong
+                </strong>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </>
+  );
 }
 
 function DecisionRecord({
   d,
   state,
   canEdit,
+  mine,
+  items,
+  onOpenFile,
   onEdit,
   onReveal,
   onSelect,
@@ -352,6 +493,10 @@ function DecisionRecord({
   d: Decision;
   state: AppState;
   canEdit: boolean;
+  /** A person who may only propose, and this is their own proposed decision. */
+  mine: boolean;
+  items: ChecklistItem[] | null;
+  onOpenFile(path: string, lines?: { from: number; to: number }): void;
   onEdit(): void;
   onReveal(id: string): void;
   onSelect(id: string): void;
@@ -394,6 +539,16 @@ function DecisionRecord({
             </button>
           </>
         )}
+        {mine && (
+          <>
+            <button className="small" onClick={onEdit} data-testid="decision-edit">
+              <Icon name="edit" size={14} /> Edit
+            </button>
+            <button className="small ghost" onClick={onDelete} title="Take this proposal back" data-testid="decision-delete">
+              Withdraw
+            </button>
+          </>
+        )}
       </div>
       <h2 className="dec-title">{d.title}</h2>
       {flags.some((f) => f.tone === "warn") && (
@@ -414,6 +569,12 @@ function DecisionRecord({
           <>
             <dt>Decided by</dt>
             <dd>{d.deciders.join(", ")}</dd>
+          </>
+        )}
+        {d.proposedBy && (
+          <>
+            <dt>Proposed by</dt>
+            <dd data-testid="decision-proposed-by">{d.proposedBy}</dd>
           </>
         )}
         {d.reviewBy && (
@@ -538,6 +699,14 @@ function DecisionRecord({
           <Prose text={d.consequences} />
         </>
       )}
+      {d.compliance && (
+        <>
+          <h3>Compliance</h3>
+          <Prose text={d.compliance} />
+        </>
+      )}
+      {d.assumptions.length > 0 && <AssumptionsSection d={d} items={items} />}
+      {d.links.length > 0 && <LinksSection links={d.links} onOpenFile={onOpenFile} />}
       {d.triggers.length > 0 && (
         <>
           <h3>Revisit when</h3>
