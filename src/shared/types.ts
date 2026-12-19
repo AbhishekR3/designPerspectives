@@ -1856,6 +1856,8 @@ export interface ImportDraftResult {
   warnings: FieldError[];
   /** How many of the file's questions and assumptions were added to the checklist (REC-05). */
   checklistAdded: number;
+  /** Notes of the paste check (for example: dp ignored the text around the JSON), only on a pasted reply. */
+  pasteNotes?: string[];
 }
 
 /** `GET /api/import/review` (the draft selected by X-DP-Model). */
@@ -1913,12 +1915,14 @@ export type BmoProvider = "anthropic" | "openai" | "ollama";
 /** `.dp/bmo.json` as the settings route reads and writes it (never holds a key: `credential` is a name). */
 export interface BmoSettingsData {
   enabled: boolean;
-  backend: "handoff" | "direct";
+  backend: "handoff" | "direct" | "command";
   provider?: BmoProvider;
   model?: string;
   endpoint?: string;
   allowCustomEndpoint?: boolean;
   credential?: string;
+  /** The command backend (Wave 25b): the person's own agent program as a list of arguments (no shell), and its timeout in seconds. */
+  command?: { argv: string[]; timeoutSeconds?: number };
   /** Read from a settings file written before Wave 26 and moved into the roles (`bmo.run`) once; kept as the file has it until then, never sent by a client. */
   allowedRoles?: Role[];
   /** Read from a settings file written before Wave 26 (per hub project `allowedRoles`); kept as the file has it until moved, never sent by a client. */
@@ -1940,7 +1944,7 @@ export interface BmoTaskInfo {
 /** `GET /api/bmo` and `PUT /api/bmo/settings`: the settings without anything secret, and what the caller may do. */
 export interface BmoStatus {
   enabled: boolean;
-  backend: "handoff" | "direct";
+  backend: "handoff" | "direct" | "command";
   provider: BmoProvider | null;
   model: string | null;
   /** Host (and port) the prompt would go to, or null. */
@@ -1956,13 +1960,17 @@ export interface BmoStatus {
    *  only: with the backend "handoff" it says no, and `route` says how BMO is reached instead. */
   canRun: { ok: boolean; reason?: string };
   /** How BMO reaches an LLM with these settings (Wave 25a): "direct" (dp calls the provider), "handoff" (dp writes the
-   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (not built yet) or
-   *  "none" (LLM use off, or the direct route is not ready). */
+   *  prompt to a file for the person's own agent or chat app and reads the answer back), "command" (dp runs the person's own
+   *  agent program, Wave 25b) or "none" (LLM use off, or the direct route is not ready). */
   route: "direct" | "handoff" | "command" | "none";
   /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
   routeReady: { ok: boolean; reason?: string };
   /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
   canAdmin: boolean;
+  /** The settings' command (Wave 25b): its hash (sha256 of the canonical argv and timeout) and whether it was accepted on
+   *  this machine for this settings folder; a command that was not is no route. `POST /api/bmo/command/accept` takes the
+   *  hash. Null: no command (or a settings file that cannot be read). */
+  commandAcceptance: { hash: string; accepted: boolean } | null;
   tasks: BmoTaskInfo[];
   /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted (`bmo.run` still applies). */
   fake: boolean;
@@ -2001,7 +2009,9 @@ export interface BmoPreview {
   estTokens: number;
   /** The most input tokens a run takes (a prompt over it is refused as too large), or null. */
   maxInputTokens: number | null;
-  destination: { provider: string | null; model: string | null; host: string | null };
+  /** `command` (Wave 25b, the command backend only): the program and arguments dp runs, exactly as configured, and its
+   *  timeout; the hash covers both. */
+  destination: { provider: string | null; model: string | null; host: string | null; command?: { argv: string[]; timeoutSeconds: number } };
   files: BmoSentFile[];
   /** Values hidden in the prompt's data blocks. */
   redactions: number;
@@ -2070,7 +2080,7 @@ export interface BmoNotSecretList {
 
 /** `POST /api/bmo/test` (Wave 25a): one route's check, with a plain reason; never a key. */
 export interface BmoRouteTest {
-  route: "direct" | "handoff";
+  route: "direct" | "handoff" | "command";
   result: CredentialTestResult;
   reason: string;
 }
@@ -2123,6 +2133,8 @@ export interface BmoRunInfo {
   model: string | null;
   /** From the prices the person entered and the usage the provider reported; null without either. */
   estCost: BmoCost | null;
+  /** A pasted reply that had text around its JSON (Wave 25b): what dp did about it, to show with the answer. */
+  pasteNotes?: string[];
 }
 
 // ------------------------------------------------------------------ cited answers (Wave 1)
@@ -2204,6 +2216,8 @@ export interface BmoRunFailure {
   errors: FieldError[];
   pasteBack: string;
   warnings?: FieldError[];
+  /** A pasted reply that is not usable as JSON at all (Wave 25b): what is wrong with it (see `assistant/pasteCheck.ts`). */
+  problem?: "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
 }
 
 /** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */

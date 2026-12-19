@@ -25,12 +25,21 @@ const folder = (server: Server) => path.join(server.root, "architecture", "impor
 const choice = (page: Page) => page.evaluate((k) => window.localStorage.getItem(k), CHOICE);
 
 test.describe("the Connect an LLM card", () => {
+  test("the command route on the card links to the BMO settings", async ({ page }) => {
+    await openExplain(page);
+    const link = page.getByTestId("bmo-connect").getByTestId("bmo-command-settings-link");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "#/settings/credentials");
+    await link.click();
+    await expect(page).toHaveURL(/#\/settings\/credentials/);
+  });
+
   test("with no route chosen the card lists the ways; Tab reaches its buttons and Enter uses them", async ({ page }) => {
     await openExplain(page);
     const explainer = page.getByTestId("bmo-explainer");
     await expect(explainer.getByTestId("bmo-connect")).toBeVisible();
     for (const id of ["bmo-connect-key", "bmo-connect-local", "bmo-connect-handoff", "bmo-connect-command"]) await expect(page.getByTestId(id)).toBeVisible();
-    await expect(page.getByTestId("bmo-connect-command")).toContainText("coming in the next update");
+    await expect(page.getByTestId("bmo-connect-command")).toContainText("your own agent program");
     expect(await choice(page)).toBeNull();
     // The keyboard: Tab leads to the handoff button, Enter chooses it.
     const use = page.getByTestId("bmo-connect-use-handoff");
@@ -75,8 +84,9 @@ test.describe("the handoff steps", () => {
     await page.getByText("or paste the answer here").click();
     await page.getByTestId("bmo-paste").fill("Sure! Here is my answer.");
     await page.getByTestId("bmo-paste-check").click();
-    await expect(page.getByTestId("bmo-handoff-problems")).toContainText(/could not use your answer|not/i);
-    await expect(page.getByTestId("bmo-copy-errors")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff-problems")).toContainText(/no JSON answer/i);
+    await expect(page.getByTestId("bmo-paste-problem")).toHaveAttribute("data-problem", "prose-wrapped");
+    await expect(page.getByTestId("bmo-paste-copy-back")).toBeVisible();
 
     fs.writeFileSync(path.join(folder(server), "result.json"), GOOD);
     await page.getByTestId("bmo-paste").fill("");
@@ -120,6 +130,64 @@ test.describe("the handoff steps", () => {
     await openExplain(page);
     await expect(page.getByTestId("bmo-scope")).toContainText("Diagram:");
     await expect(page.getByTestId("bmo-scope")).toContainText("Lens:");
+  });
+});
+
+test.describe("the paste box", () => {
+  async function chatBox(page: Page) {
+    await page.evaluate(() => window.localStorage.setItem("dp.bmoChatApp", "chat"));
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+  }
+  test("a chat app: copy the prompt with its size, a cut-off reply is named, prose around a valid block is accepted with a note", async ({ page }) => {
+    await chatBox(page);
+    await expect(page.getByTestId("bmo-copy-prompt")).toBeVisible();
+    await expect(page.getByTestId("bmo-copy-line")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-prompt-size")).toContainText(/about [\d,]+ tokens · [\d.]+ KB · limit not set/);
+    await page.getByTestId("bmo-paste").fill("```json\n" + GOOD.slice(0, 40));
+    await page.getByTestId("bmo-paste-check").click();
+    await expect(page.getByTestId("bmo-paste-problem")).toHaveAttribute("data-problem", "cut-off");
+    await expect(page.getByTestId("bmo-paste-problem")).toContainText("cut off");
+    await expect(page.getByTestId("bmo-paste-copy-back")).toBeVisible();
+    await page.getByTestId("bmo-paste").fill("Sure, here it is:\n```json\n" + GOOD + "\n```\nAnything else?");
+    await page.getByTestId("bmo-paste-check").click();
+    await expect(page.getByTestId("bmo-statement").first()).toContainText("lets customers bank online");
+    await expect(page.getByTestId("bmo-paste-note")).toContainText("ignored the text around it");
+  });
+
+  test("the chat app limit: a prompt over it is warned about; the choice is remembered; the box is reachable by keyboard", async ({ page }) => {
+    await chatBox(page);
+    await page.getByTestId("bmo-chat-limit").fill("10");
+    await expect(page.getByTestId("bmo-chat-limit-warning")).toContainText("larger than your chat app limit (10 tokens)");
+    expect(await page.evaluate(() => window.localStorage.getItem("dp.bmoChatLimit"))).toBe("10");
+    await page.getByTestId("bmo-chat-limit").fill("");
+    await expect(page.getByTestId("bmo-chat-limit-warning")).toHaveCount(0);
+    await page.getByTestId("bmo-chat-app").selectOption("agent");
+    expect(await page.evaluate(() => window.localStorage.getItem("dp.bmoChatApp"))).toBe("agent");
+    await expect(page.getByTestId("bmo-copy-line")).toBeVisible();
+    await page.getByTestId("bmo-chat-app").selectOption("chat");
+    await page.getByTestId("bmo-paste").focus();
+    await expect(page.getByTestId("bmo-paste")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("bmo-paste-check")).toBeFocused();
+  });
+
+  test("a reply written for another prompt is named as the wrong hash", async ({ page, server }) => {
+    await chatBox(page);
+    await fetch(`${server.url}api/elements`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "container",
+        parentId: "internet-banking-system",
+        name: "Ledger Box",
+      }),
+    });
+    await page.getByTestId("bmo-paste").fill(GOOD);
+    await page.getByTestId("bmo-paste-check").click();
+    await expect(page.getByTestId("bmo-paste-problem")).toHaveAttribute("data-problem", "wrong-hash");
   });
 });
 

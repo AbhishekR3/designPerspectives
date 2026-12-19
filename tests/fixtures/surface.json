@@ -153,11 +153,15 @@
       "name": "dp bmo set",
       "options": [
         {
+          "flags": "--accept-command",
+          "value": "none"
+        },
+        {
           "flags": "--allow-custom-endpoint",
           "value": "none"
         },
         {
-          "choices": ["handoff", "direct"],
+          "choices": ["handoff", "direct", "command"],
           "flags": "--backend <backend>",
           "value": "required"
         },
@@ -166,8 +170,20 @@
           "value": "required"
         },
         {
+          "flags": "--clear-command",
+          "value": "none"
+        },
+        {
           "flags": "--clear-endpoint",
           "value": "none"
+        },
+        {
+          "flags": "--command-arg <arg>",
+          "value": "required"
+        },
+        {
+          "flags": "--command-timeout <seconds>",
+          "value": "required"
         },
         {
           "flags": "--credential <name>",
@@ -1100,6 +1116,11 @@
       "method": "GET",
       "path": "/api/bmo/command",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/command/accept",
+      "permission": "bmo.settings"
     },
     {
       "method": "POST",

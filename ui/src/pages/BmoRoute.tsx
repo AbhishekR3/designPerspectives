@@ -23,8 +23,9 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
     setTesting(true);
     setTest(null);
     try {
-      const route = status.route === "handoff" ? "handoff" : status.route === "direct" ? "direct" : undefined;
-      // In a hub the direct test is the hub's own (no project); the handoff test is the picked project's.
+      const route = status.route === "handoff" ? "handoff" : status.route === "direct" ? "direct" : status.route === "command" ? "command" : undefined;
+      // In a hub the direct and command tests are the hub's own (no project: the command runs in an empty temporary folder);
+      // the handoff test is the picked project's.
       setTest(await api.bmoTest(route, inHub ? (route === "handoff" ? project : null) : undefined));
     } catch (e) {
       setTest({ error: errorMessage(e) });

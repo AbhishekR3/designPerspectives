@@ -63,7 +63,7 @@ import { diagramText, objectText, overviewText, parentChain } from "./modelText.
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
-import { estimateCost, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
+import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
   getTask,
   pasteBackText,
@@ -969,15 +969,20 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
 
 // ------------------------------------------------------------------ preview and run
 
-/** Where a run goes: the plugged-in backend (tests), or what the settings say. */
+/** Where a run goes: the plugged-in backend (tests), or what the settings say. `command`: the command backend's program and
+ *  arguments, exactly as configured, with its timeout (Wave 25b); the preview shows it and the hash covers it. */
 export interface Destination {
   provider: string | null;
   model: string | null;
   host: string | null;
+  command?: { argv: string[]; timeoutSeconds: number };
 }
 
 export function destinationOf(s: BmoSettings, injected: Backend | null): Destination {
   if (injected) return { provider: injected.id, model: null, host: null };
+  const cmd = effectiveCommand(s);
+  // The command backend: no host (the program runs on this machine); "model" names the program for the run log.
+  if (cmd) return { provider: "command", model: path.posix.basename(cmd.argv[0]!), host: null, command: cmd };
   const base = settingsBase(s);
   return { provider: s.provider ?? null, model: effectiveModel(s), host: base ? new URL(base).host : null };
 }
@@ -985,13 +990,15 @@ export function destinationOf(s: BmoSettings, injected: Backend | null): Destina
 /**
  * The hash a run must be confirmed with: the prompt's, where it goes, and the "send as it is" choice (Wave 25a, in its
  * canonical form; without one the hash is what it was before). A settings change between the preview and the run (another
- * provider, host or model) or another choice makes the hash differ, so the run is refused.
+ * provider, host or model) or another choice makes the hash differ, so the run is refused. The command backend's whole
+ * argument list and its timeout are covered too (Wave 25b): another command, or another timeout, is another hash.
  */
 export const confirmHashOf = (promptHash: string, dest: Destination, sendAsIs?: BmoSendAsIs | null): string => {
   const h = createHash("sha1")
     .update(promptHash, "utf-8")
     .update("\u0000", "utf-8")
     .update(JSON.stringify([dest.provider, dest.host, dest.model]), "utf-8");
+  if (dest.command) h.update("\u0000command\u0000", "utf-8").update(JSON.stringify([dest.command.argv, dest.command.timeoutSeconds]), "utf-8");
   if (sendAsIs) h.update("\u0000sendAsIs\u0000", "utf-8").update(JSON.stringify(canonicalSendAsIs(sendAsIs)), "utf-8");
   return h.digest("hex");
 };
@@ -1041,7 +1048,8 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     redactions: p.redactions,
     system: p.system,
     user: p.user,
-    estCost: estimateCost(s, p.estTokens),
+    // The command backend runs a program on this machine: no price applies, whatever the settings keep.
+    estCost: dest.command ? null : estimateCost(s, p.estTokens),
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     masked: m.masked,

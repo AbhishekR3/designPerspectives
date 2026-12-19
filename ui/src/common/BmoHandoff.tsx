@@ -4,18 +4,21 @@
  * result.json (or the pasted answer) and checks it as a direct answer is checked. dp calls no model and sends nothing.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
 import { CopyButton } from "./CopyButton";
 import { errorMessage } from "./notify";
+import { PasteProblem, PromptBlock, useChatApp, type ChatApp } from "./PasteBox";
 
 interface Failure {
   detail: string;
   errors: FieldError[];
   pasteBack: string | null;
   stale: boolean;
+  /** Set when a pasted reply had no usable JSON in it (cut-off, prose-wrapped, not-json ...). */
+  problem: string | null;
 }
 
 const failureOf = (e: unknown): Failure => {
@@ -25,6 +28,7 @@ const failureOf = (e: unknown): Failure => {
     errors: Array.isArray(data?.errors) ? (data!.errors as FieldError[]) : [],
     pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : null,
     stale: e instanceof ApiError && e.status === 409 && data?.stale === true,
+    problem: typeof data?.problem === "string" ? data.problem : null,
   };
 };
 
@@ -51,6 +55,9 @@ export function BmoHandoffSteps({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
+  const [app, setApp] = useChatApp();
+  // A ref, not state: two pastes in one tick must not both start a read.
+  const reading = useRef(false);
   const t = (s: string) => (idPrefix === "bmo" ? `bmo-${s}` : `${idPrefix}-${s}`);
   // A new preview (another choice, another question): the files written before were for the old one.
   useEffect(() => {
@@ -71,14 +78,23 @@ export function BmoHandoffSteps({
       setBusy(null);
     }
   };
-  const read = async () => {
+  /** Read the answer: the pasted reply when there is one (always in a chat app, so an empty box is named), else result.json. */
+  const read = async (text: string = pasted) => {
+    if (reading.current) return;
+    reading.current = true;
     setBusy("read");
     setFailure(null);
     try {
-      onResult(await api.bmoHandoffResult({ ...handoffBody(request), ...(pasted.trim() ? { reply: pasted } : {}) }));
+      onResult(
+        await api.bmoHandoffResult({
+          ...handoffBody(request),
+          ...(text.trim() || app === "chat" ? { reply: text } : {}),
+        }),
+      );
     } catch (e) {
       setFailure(failureOf(e));
     } finally {
+      reading.current = false;
       setBusy(null);
     }
   };
@@ -89,30 +105,62 @@ export function BmoHandoffSteps({
           {offer || failure?.stale ? "Write the files again" : "Write the files"}
         </button>
       </div>
+      <label className="field small">
+        <span className="muted">Where will the prompt go?</span>
+        <select value={app} onChange={(e) => setApp(e.target.value as ChatApp)} data-testid={t("chat-app")}>
+          <option value="agent">A coding agent that can read files</option>
+          <option value="chat">A chat app in a browser or desktop</option>
+        </select>
+      </label>
       {offer && (
         <div className="handoff-offer" data-testid={t("handoff-offer")}>
           <p className="small">
-            The files are in <code data-testid={t("handoff-folder")}>{offer.folder}</code>. About {offer.estTokens.toLocaleString()} tokens. Give your agent this one line:
+            The files are in <code data-testid={t("handoff-folder")}>{offer.folder}</code>. About {offer.estTokens.toLocaleString()} tokens.
+            {app === "agent" && " Give your agent this one line:"}
           </p>
-          <div className="row wrap">
-            <code className="handoff-line" data-testid={t("handoff-line")}>
-              {offer.instruction}
-            </code>
-            <CopyButton text={offer.instruction} label="Copy the one line" testId={t("copy-line")} />
-            <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
-          </div>
-          <div className="row wrap">
-            <button className="primary" onClick={() => void read()} disabled={busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
-              Read the answer
-            </button>
-          </div>
-          <details>
-            <summary>or paste the answer here</summary>
+          {app === "agent" ? (
+            <>
+              <div className="row wrap">
+                <code className="handoff-line" data-testid={t("handoff-line")}>
+                  {offer.instruction}
+                </code>
+                <CopyButton text={offer.instruction} label="Copy the one line" testId={t("copy-line")} />
+                <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
+              </div>
+              <div className="row wrap">
+                <button className="primary" onClick={() => void read()} disabled={busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+                  Read the answer
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="small">1. Copy the prompt and paste it into your chat app.</p>
+              <PromptBlock prompt={offer.prompt} estTokens={offer.estTokens} t={t} />
+              <p className="small">2. Paste the reply here. dp checks it at once.</p>
+            </>
+          )}
+          <details open={app === "chat" || undefined}>
+            <summary>{app === "chat" ? "Paste the reply" : "or paste the answer here"}</summary>
             <label className="field">
-              <span className="muted small">Paste what your agent or chat app wrote, then press Read the answer.</span>
-              <textarea rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} data-testid={t("paste")} />
+              <span className="muted small">
+                Paste what your agent or chat app wrote
+                {app === "agent" ? ", then press Read the answer" : ""}.
+              </span>
+              <textarea
+                rows={4}
+                value={pasted}
+                onChange={(e) => setPasted(e.target.value)}
+                onPaste={(e) => {
+                  // Chat mode checks what was pasted at once (after the box holds it); with an agent, Read the answer is pressed.
+                  if (app !== "chat") return;
+                  const el = e.currentTarget;
+                  window.setTimeout(() => void read(el.value), 0);
+                }}
+                data-testid={t("paste")}
+              />
             </label>
-            <button onClick={() => void read()} disabled={busy !== null || !pasted.trim()} data-testid={t("paste-check")}>
+            <button onClick={() => void read()} disabled={busy !== null || (app === "agent" && !pasted.trim())} data-testid={t("paste-check")}>
               Check
             </button>
           </details>
@@ -120,10 +168,19 @@ export function BmoHandoffSteps({
       )}
       {failure && (
         <div data-testid={t("handoff-problems")}>
-          <p className="error-text" role="alert" data-testid={t("handoff-problem-detail")}>
-            {failure.detail}
-          </p>
-          {failure.errors.length > 0 && (
+          {failure.problem ? (
+            <PasteProblem problem={failure.problem} message={failure.detail} pasteBack={failure.pasteBack} t={t} />
+          ) : (
+            <p
+              className="error-text"
+              role="alert"
+              data-testid={failure.stale && pasted.trim() ? t("paste-problem") : t("handoff-problem-detail")}
+              data-problem={failure.stale && pasted.trim() ? "wrong-hash" : undefined}
+            >
+              {failure.detail}
+            </p>
+          )}
+          {!failure.problem && failure.errors.length > 0 && (
             <ul className="bmo-errors">
               {failure.errors.map((e, i) => (
                 <li key={i}>
@@ -140,7 +197,7 @@ export function BmoHandoffSteps({
               </button>
             </p>
           )}
-          {failure.pasteBack && <CopyButton text={failure.pasteBack} label="Copy these errors back to your agent" testId={t("copy-errors")} />}
+          {!failure.problem && failure.pasteBack && <CopyButton text={failure.pasteBack} label="Copy these errors back to your agent" testId={t("copy-errors")} />}
         </div>
       )}
     </div>

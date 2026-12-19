@@ -89,9 +89,19 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
       </span>
     ) : null;
   };
-  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "passBudgetTokens", "pricePerMTok"];
-  const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)));
+  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens", "pricePerMTok"];
+  const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)) || (fieldOf(e.pointer) === "command" && form.backend !== "command"));
   const direct = form.backend === "direct";
+  const command = form.backend === "command";
+  const argv = form.command?.argv ?? [];
+  /** Change the command's arguments or timeout (the server checks every one when the settings are saved). */
+  const setCommand = (next: { argv?: string[]; timeoutSeconds?: number | undefined }) =>
+    setForm((f) => {
+      if (!f) return f;
+      const c = { argv: next.argv ?? f.command?.argv ?? [], timeoutSeconds: "timeoutSeconds" in next ? next.timeoutSeconds : f.command?.timeoutSeconds };
+      const out = { ...f, command: { argv: c.argv, ...(c.timeoutSeconds !== undefined ? { timeoutSeconds: c.timeoutSeconds } : {}) } };
+      return out;
+    });
   const provider = form.provider;
   const host = hostOf(form);
   const keys = credentials.filter((c) => c.provider === provider);
@@ -102,9 +112,34 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     if (i || o) out.pricePerMTok = { input: Number(i || 0), output: Number(o || 0) };
     else delete out.pricePerMTok;
     for (const k of ["model", "endpoint", "credential"] as const) if (typeof out[k] === "string" && !out[k]!.trim()) delete out[k];
+    // Empty argument fields are left out (an argument is 1 to 4096 characters); a command with none is kept only for the
+    // command backend, where the server says it is missing.
+    if (out.command) {
+      const args = out.command.argv.filter((a) => a !== "");
+      if (!args.length && out.backend !== "command") delete out.command;
+      else out.command = { argv: args, ...(out.command.timeoutSeconds !== undefined ? { timeoutSeconds: out.command.timeoutSeconds } : {}) };
+    }
     return out;
   };
   const dirty = JSON.stringify(body()) !== saved;
+  /** The saved command was not accepted on this machine (a cloned or copied folder brought it): shown as it is, never
+   *  edited in place, until the person accepts it or replaces it. */
+  const savedCommand = saved ? (JSON.parse(saved) as BmoSettingsData).command : undefined;
+  const unaccepted = command && !!status.commandAcceptance && !status.commandAcceptance.accepted && JSON.stringify(form.command) === JSON.stringify(savedCommand);
+  const accept = async () => {
+    if (!status.commandAcceptance) return;
+    setBusy(true);
+    try {
+      adopt(await api.bmoAcceptCommand(status.commandAcceptance.hash));
+      notify.success("Accepted the command on this machine.");
+    } catch (e) {
+      notify.error(errorMessage(e));
+      // The command changed since it was shown (409): show the one there is now.
+      api.bmoHub().then(adopt, () => {});
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -164,7 +199,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
         <fieldset className="field bmo-choice">
           <legend>How BMO works</legend>
           <label className="check">
-            <input type="radio" name="bmo-backend" checked={!direct} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
+            <input type="radio" name="bmo-backend" checked={form.backend === "handoff"} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
             <span>
               <strong>Handoff.</strong> BMO writes the prompt and files; you run them in your own coding agent and bring the result back. dp sends nothing anywhere.
             </span>
@@ -173,6 +208,18 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
             <input type="radio" name="bmo-backend" checked={direct} onChange={() => set("backend", "direct")} data-testid="bmo-backend-direct" />
             <span>
               <strong>Direct.</strong> dp calls a model for you, with a key stored on the Credentials page.
+            </span>
+          </label>
+          <label className="check">
+            <input
+              type="radio"
+              name="bmo-backend"
+              checked={command}
+              onChange={() => setForm((f) => (f ? { ...f, backend: "command", command: f.command && f.command.argv.length ? f.command : { ...(f.command ?? {}), argv: [""] } } : f))}
+              data-testid="bmo-backend-command"
+            />
+            <span>
+              <strong>Command.</strong> dp runs your own agent program on the machine dp runs on, with the prompt on its standard input, and reads its answer.
             </span>
           </label>
           <Err field="backend" />
@@ -267,6 +314,91 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
               anything is sent, and each run is logged on this server.
             </p>
           </>
+        )}
+
+        {command && (
+          <fieldset className="field bmo-command" data-testid="bmo-command">
+            <legend>The command</legend>
+            <p className="warn-note small" data-testid="bmo-command-warning">
+              Anyone who can change BMO settings can make dp run this program on the machine dp runs on.
+            </p>
+            <p className="muted small">
+              One field per argument, the program first: a program name found on PATH, or an absolute path that starts with /. dp starts it with no shell, so ; $( ) * and quotes are passed as they
+              are; nothing from the model, the code or a question is ever added. It runs in the project&rsquo;s BMO handoff folder with a cleaned environment (no keys or tokens), gets the prompt on
+              its standard input, and its answer is read from its standard output or a result.json it writes there.
+            </p>
+            {unaccepted && (
+              <div className="bmo-command-unaccepted" data-testid="bmo-command-unaccepted">
+                <p className="warn-note small" data-testid="bmo-command-not-accepted">
+                  This command was not set on this machine (a cloned or copied folder can bring one), so dp will not run it. Check every argument below; accepting it lets dp run this program here with
+                  BMO&rsquo;s prompt. A copy of this folder at another path needs its own accept.
+                </p>
+                <ol className="bmo-command-args" data-testid="bmo-command-readonly">
+                  {argv.map((a, i) => (
+                    <li key={i}>
+                      <code>{a}</code>
+                    </li>
+                  ))}
+                </ol>
+                <p className="muted small">Most seconds one run may take: {form.command?.timeoutSeconds ?? `${form.timeoutSeconds} (the run timeout)`}</p>
+                <div className="row">
+                  <button type="button" className="primary" onClick={() => void accept()} disabled={busy || dirty} aria-busy={busy} data-testid="bmo-command-accept">
+                    Accept this command
+                  </button>
+                  <button type="button" onClick={() => setCommand({ argv: [""], timeoutSeconds: undefined })} disabled={busy} data-testid="bmo-command-replace">
+                    Replace it
+                  </button>
+                  {dirty && <span className="muted small">Save or discard your other changes first.</span>}
+                </div>
+              </div>
+            )}
+            {!unaccepted && (
+              <>
+                <ol className="bmo-command-args">
+                  {argv.map((a, i) => (
+                    <li key={i} className="row">
+                      <input
+                        value={a}
+                        onChange={(e) => setCommand({ argv: argv.map((x, j) => (j === i ? e.target.value : x)) })}
+                        placeholder={i === 0 ? "Program, e.g. my-agent or /usr/local/bin/my-agent" : "Argument"}
+                        aria-label={i === 0 ? "Program" : `Argument ${i}`}
+                        data-testid="bmo-command-arg"
+                      />
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => setCommand({ argv: argv.filter((_, j) => j !== i) })}
+                        aria-label={i === 0 ? "Remove the program" : `Remove argument ${i}`}
+                        data-testid="bmo-command-remove"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <div className="row">
+                  <button type="button" onClick={() => setCommand({ argv: [...argv, ""] })} disabled={argv.length >= 32} data-testid="bmo-command-add">
+                    Add an argument
+                  </button>
+                </div>
+                <label className="field">
+                  <span>Most seconds one run may take</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={1800}
+                    step={1}
+                    value={form.command?.timeoutSeconds ?? ""}
+                    onChange={(e) => setCommand({ timeoutSeconds: e.target.value === "" ? undefined : Number(e.target.value) })}
+                    placeholder={`${form.timeoutSeconds} (the run timeout)`}
+                    data-testid="bmo-command-timeout"
+                  />
+                  <span className="muted small">5 to 1800. Past it, dp stops the program. Leave empty for the run timeout.</span>
+                </label>
+              </>
+            )}
+            <Err field="command" />
+          </fieldset>
         )}
 
         <p className="muted small" data-testid="bmo-who-runs">

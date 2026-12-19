@@ -19,7 +19,7 @@ import { BmoHandoffSteps } from "./BmoHandoff";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer, chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { destinationText, Explainer, kb, MaskedValues, PreviewMeta } from "./BmoSheet";
+import { CommandShown, destinationText, Explainer, kb, MaskedValues, PreviewMeta } from "./BmoSheet";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
 import { errorMessage } from "./notify";
@@ -625,6 +625,7 @@ function PreviewCard({
       <p className="bmo-chat-card-title">
         <strong>{handoff ? "Ready to write" : "Ready to send"}</strong> <span className="muted small">to {where}</span>
       </p>
+      <CommandShown preview={preview} />
       <PreviewMeta preview={preview} />
       {ask && ask.objects.length > 0 && (
         <div className="bmo-chat-chips" data-testid="bmo-chat-preview-objects">

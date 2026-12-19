@@ -23,6 +23,9 @@
  * - any endpoint is http(s) with no user name or password, query or fragment, and a host that is not loopback
  *   (127.0.0.0/8, ::1, localhost) must use https.
  * The key is only ever sent to the configured provider's host; Ollama gets no key.
+ *
+ * The command backend's `command` is read from this file, but counts only once it was accepted on this machine for this
+ * folder (commandAccept.ts): a cloned or copied folder can bring a file with any command, and `routeFor` gives no route for one.
  */
 
 import { baseOf, checkServiceUrl, isLinkLocal, isLoopback } from "../core/hosts.js";
@@ -32,6 +35,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
+import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
 import { LLM_OFF, NEEDS_LLM } from "../shared/types.js";
 import type { FieldError, Role } from "../shared/types.js";
@@ -41,7 +45,7 @@ export { LLM_OFF, NEEDS_LLM };
 export const BMO_SETTINGS_FILE = path.join(".dp", "bmo.json");
 export const PROVIDERS = ["anthropic", "openai", "ollama"] as const;
 export type Provider = (typeof PROVIDERS)[number];
-export const BACKENDS = ["handoff", "direct"] as const;
+export const BACKENDS = ["handoff", "direct", "command"] as const;
 export type BackendKind = (typeof BACKENDS)[number];
 export const ROLES: readonly Role[] = ["architect", "engineer", "viewer"];
 
@@ -74,6 +78,12 @@ export interface BmoSettings {
   allowCustomEndpoint?: boolean;
   /** Name in the credentials store; without it, the first usable credential of the provider. */
   credential?: string;
+  /**
+   * The command backend (Wave 25b): the person's own agent program, as a list of arguments (no shell). dp runs it with the
+   * prompt on its standard input (commandBackend.ts). Only ever this configured list: nothing from the model, the code or
+   * a request is added to it. `timeoutSeconds`: the time for one run (default: the settings' `timeoutSeconds`).
+   */
+  command?: BmoCommand;
   /** Read from a file written before Wave 26 (the roles that could run BMO); moved into `bmo.run` once, never taken from a request. */
   allowedRoles?: Role[];
   /** Read from a file written before Wave 26 (per hub project `allowedRoles`); moved into `bmo.run` once, never taken from a request. */
@@ -91,6 +101,15 @@ export interface BmoSettings {
   /** Claude API only: let the API answer a refusal with another model (server-side fallback, beta). Default true. */
   anthropicFallback: boolean;
 }
+
+/** The command backend's program and arguments (argv[0] a bare program name looked up on PATH, or an absolute path). */
+export interface BmoCommand {
+  argv: string[];
+  timeoutSeconds?: number;
+}
+
+/** Limits of a configured command: arguments, characters per argument, and the timeout in seconds. */
+export const COMMAND_LIMITS = { maxArgs: 32, maxArgChars: 4096, minTimeout: 5, maxTimeout: 1800 } as const;
 
 export const DEFAULT_SETTINGS: BmoSettings = Object.freeze({
   enabled: true,
@@ -126,6 +145,7 @@ const KEYS = new Set([
   "endpoint",
   "allowCustomEndpoint",
   "credential",
+  "command",
   "allowedRoles",
   "projects",
   "passBudgetTokens",
@@ -183,6 +203,50 @@ function bool(v: unknown, at: string, errors: FieldError[]): boolean | undefined
 }
 
 /**
+ * A configured command, strictly: only `argv` and `timeoutSeconds`; 1 to 32 arguments of 1 to 4096 characters with no NUL
+ * and no line break; argv[0] a bare program name (no `/`, not `.` or `..`) or a normalised absolute path (no `.` or `..`
+ * segments). A relative path is refused: it would be looked up from the folder the command runs in.
+ */
+function parseCommand(v: unknown, errors: FieldError[]): BmoCommand | undefined {
+  const shape = '{"argv": ["program", "argument", ...], "timeoutSeconds"?: n}';
+  if (!isObj(v) || Object.keys(v).some((k) => k !== "argv" && k !== "timeoutSeconds")) {
+    errors.push({ pointer: "/command", message: `Only ${shape}.` });
+    return undefined;
+  }
+  const L = COMMAND_LIMITS;
+  const argv = v.argv;
+  if (!Array.isArray(argv) || argv.length < 1 || argv.length > L.maxArgs) {
+    errors.push({ pointer: "/command/argv", message: `A list of 1 to ${L.maxArgs} arguments, the program first.` });
+    return undefined;
+  }
+  let bad = false;
+  argv.forEach((a, i) => {
+    if (typeof a !== "string" || a.length < 1 || a.length > L.maxArgChars || a.includes("\0") || a.includes("\n") || a.includes("\r")) {
+      errors.push({ pointer: `/command/argv/${i}`, message: `Text of 1 to ${L.maxArgChars} characters, on one line.` });
+      bad = true;
+    }
+  });
+  if (bad) return undefined;
+  const program = argv[0] as string;
+  if (program.startsWith("/")) {
+    if (path.posix.normalize(program) !== program || program.endsWith("/") || program.split("/").some((seg) => seg === "." || seg === "..")) {
+      errors.push({ pointer: "/command/argv/0", message: "An absolute path written plainly: no ./, ../, // or a / at the end." });
+      return undefined;
+    }
+  } else if (program.includes("/") || program === "." || program === "..") {
+    errors.push({ pointer: "/command/argv/0", message: "A program name (found on PATH) or an absolute path that starts with /; not a relative path." });
+    return undefined;
+  }
+  const out: BmoCommand = { argv: [...(argv as string[])] };
+  if (v.timeoutSeconds !== undefined) {
+    const n = int(v.timeoutSeconds, "/command/timeoutSeconds", L.minTimeout, L.maxTimeout, errors);
+    if (n === undefined) return undefined;
+    out.timeoutSeconds = n;
+  }
+  return out;
+}
+
+/**
  * Strict reading of a settings object: unknown keys are refused, every field is checked, the endpoint rules
  * apply. Missing fields take their defaults. Returns the settings, or the field errors (JSON pointers).
  */
@@ -221,6 +285,13 @@ export function parseSettings(value: unknown): { settings?: BmoSettings; errors:
   if (v.credential !== undefined) {
     if (typeof v.credential === "string" && CREDENTIAL_RE.test(v.credential)) s.credential = v.credential;
     else errors.push({ pointer: "/credential", message: "The name of a stored credential." });
+  }
+  if (v.command !== undefined) {
+    const c = parseCommand(v.command, errors);
+    if (c) s.command = c;
+  }
+  if (s.backend === "command" && !s.command && !errors.some((e) => e.pointer.startsWith("/command"))) {
+    errors.push({ pointer: "/command", message: 'The command backend needs a command: {"argv": ["program", "argument", ...]}.' });
   }
   if (v.allowedRoles !== undefined) {
     const r = roles(v.allowedRoles, "/allowedRoles", errors);
@@ -392,6 +463,10 @@ export function writeSettingsText(root: string, text: string): void {
 /** The credentials store as BMO uses it (a `CredentialStore`, or a stand-in in tests). */
 export type Credentials = Pick<CredentialStore, "list" | "get">;
 
+/** The command a run of the command backend uses, with its timeout in seconds (the command's own, else the settings'), or null. */
+export const effectiveCommand = (s: BmoSettings): { argv: string[]; timeoutSeconds: number } | null =>
+  s.backend === "command" && s.command ? { argv: [...s.command.argv], timeoutSeconds: s.command.timeoutSeconds ?? s.timeoutSeconds } : null;
+
 /** The model a run uses: the one named, or the provider's default (null: none, Ollama needs one). */
 export const effectiveModel = (s: BmoSettings): string | null => (s.provider ? (s.model ?? DEFAULT_MODEL[s.provider]) : null);
 
@@ -430,6 +505,7 @@ export const legacyAllowedRoles = (s: BmoSettings, project?: string | null): Rol
  */
 export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok: false; reason: string } {
   if (!s.enabled) return { ok: false, reason: LLM_OFF };
+  if (s.backend === "command") return { ok: false, reason: "BMO runs your own agent program (the command backend); dp calls no model itself." };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
   if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the local model to use in the BMO settings.` };
@@ -443,17 +519,26 @@ export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok:
 }
 
 /** How BMO reaches an LLM now (Wave 25a): `direct` (dp calls the provider), `handoff` (dp writes the prompt to a file for the
- *  person's own agent or chat app and reads the answer back), `command` (25b, not built yet) or `none`. */
+ *  person's own agent or chat app and reads the answer back), `command` (Wave 25b: dp runs the person's own agent program,
+ *  `command` in the settings) or `none`. */
 export type BmoRoute = "direct" | "handoff" | "command" | "none";
 
 /**
  * The route the settings give, and whether it is ready (settings only: who may run BMO is `bmo.run`, checked by the route).
  * LLM use off: `none` with LLM_OFF. Backend direct: `direct` when `canRun` passes, else `none` with its reason. Backend
- * handoff: `handoff`, always ready (dp calls nothing; the answer comes back by file or paste).
+ * handoff: `handoff`, always ready (dp calls nothing; the answer comes back by file or paste). Backend command: `command`
+ * when a command is set (the parse refuses the backend without one) and was accepted on this machine for `root` (the folder
+ * holding `.dp/bmo.json`), else `none` with the reason (NOT_ACCEPTED when it was not accepted).
  */
-export function routeFor(s: BmoSettings, creds: Credentials): { route: BmoRoute; ready: { ok: true } | { ok: false; reason: string } } {
+export function routeFor(s: BmoSettings, creds: Credentials, root: string): { route: BmoRoute; ready: { ok: true } | { ok: false; reason: string } } {
   if (!s.enabled) return { route: "none", ready: { ok: false, reason: LLM_OFF } };
   if (s.backend === "handoff") return { route: "handoff", ready: { ok: true } };
+  if (s.backend === "command") {
+    if (!s.command) return { route: "none", ready: { ok: false, reason: `${NEEDS_LLM} No command is set in the BMO settings.` } };
+    // A command counts only when it was accepted on this machine for this folder (commandAccept.ts): one a cloned or copied
+    // folder brought in its `.dp/bmo.json` is no route.
+    return isCommandAccepted(root, s) ? { route: "command", ready: { ok: true } } : { route: "none", ready: { ok: false, reason: NOT_ACCEPTED } };
+  }
   const r = canRun(s, creds);
   return r.ok ? { route: "direct", ready: r } : { route: "none", ready: r };
 }

@@ -124,6 +124,8 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
     "",
     resultSection(task.output),
     "",
+    "If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.",
+    "",
     "## Instructions",
     "",
     built.system.trimEnd(),

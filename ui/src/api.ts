@@ -371,6 +371,8 @@ export const api = {
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
   bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, hubLevel: true }),
   bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null, hubLevel: true }),
+  /** Accept the settings' command on this machine: `hash` is the `commandAcceptance.hash` the status showed (409 when it changed since). */
+  bmoAcceptCommand: (hash: string) => request<BmoStatus>("POST", "/bmo/command/accept", { hash }, { project: null, hubLevel: true }),
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
@@ -386,5 +388,5 @@ export const api = {
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),
   bmoNotSecretSave: (entries: BmoNotSecretEntry[], project?: string | null) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }, { project }),
-  bmoTest: (route?: "direct" | "handoff", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
+  bmoTest: (route?: "direct" | "handoff" | "command", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
 };

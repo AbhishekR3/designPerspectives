@@ -66,10 +66,10 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A2 - 01
 
-- Status: Built, except what [Wave 25b](waves/wave-25-bmo-own-subscription.md) builds: the paste box that names what is wrong with a reply, and the `command` backend. Nothing is left to do here once those are built.
+- Status: Built (Wave 25a and Wave 25b). Nothing is left to do here.
 - Feature Information: BMO, the assistant, is on from the start, with `handoff` as the default backend, so that nothing is sent without a connected LLM and a previewed hash. dp asks for an LLM only when a feature that needs one is used, and shows a quiet line on the home page ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine. Every task, text tasks and chat included, can run through the person's own agent or chat: dp writes the prompt to a file (one question per file, earlier turns included), the agent answers, and dp reads the answer back, checks it and shows it. A status says which route is ready (`direct`, `handoff` or `none`). The setting is relabelled "Use an LLM" (COD-10).
 - Feature Value to this tool: BMO is a fundamental part of dp, so it should work from the first run. People who have an LLM subscription but no API credits can use it.
-- Current Implementation: Built in Wave 25a, except the paste box and the `command` backend (Wave 25b).
+- Current Implementation: Built in Wave 25a and Wave 25b.
   - `DEFAULT_SETTINGS.enabled` is `true` and the default backend is `handoff` (`src/assistant/settings.ts`). A run with no LLM connected is refused with "This needs an LLM: connect one".
   - Route status: `GET /api/bmo` answers `route` (`direct`, `handoff` or `none`) and `routeReady`; `dp bmo status` prints `route:`.
   - Asking: a quiet home-page line "BMO has no LLM yet: Connect" and a "Connect an LLM" card (`ui/src/common/ConnectLlm.tsx`); both show until a route is chosen on this machine. "Not now" and the choice "my own agent or chat app" are kept in this browser (`dp.bmoConnect`, `ui/src/common/bmoConnect.ts`); "Ask again" in the BMO settings clears it.
@@ -77,9 +77,10 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Masked values: the preview lists them and the person may send them as they are; the "not a secret" list is `.dp/bmo-not-secret.json` (COD-03). Test per route: `POST /api/bmo/test`.
   - Demo: `demo/bmo-example/` holds one prompt and a reply to try (`scripts/make-demo-bmo.ts`).
   - The setting is labelled "Use an LLM" (COD-10).
+  - Built in Wave 25b: the backend `command` (`src/assistant/commandBackend.ts`, settings `command: {argv, timeoutSeconds}` in `src/assistant/settings.ts`) and the paste box (`src/assistant/pasteCheck.ts`, `ui/src/common/PasteBox.tsx`); see A4 and COD-08. No new route: the existing BMO routes take the command route (`POST /api/bmo/test` accepts `route: "command"`).
 - Proposal: [interpretation]
   1. Route status and ask on use: built (Wave 25a).
-  2. Handoff for the text tasks and chat: built (Wave 25a); the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A "copy the one line" button gives the agent its instruction. Not built (Wave 25b): a paste box that checks a pasted reply, and a `command` backend, where dp runs the person's own agent program (arguments only, no shell, never built from model text, set by a person with the `bmo.settings` permission), comes after the file route is proven.
+  2. Handoff for the text tasks and chat: built (Wave 25a); the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A "copy the one line" button gives the agent its instruction. The paste box (built, Wave 25b): a pasted reply is checked at once and the failure is named (A4). The `command` backend (built, Wave 25b): dp runs the person's own agent program from a list of arguments (no shell, never built from model text), set by a person with the `bmo.settings` permission, from `dp bmo set --backend command --command-arg ARG --command-timeout N` or the BMO settings page; the safeguards are in COD-08 and the security model in [CONTRIBUTING.md](CONTRIBUTING.md#security-model).
   3. The setting label "Use an LLM" (COD-10): built.
 
   Validate with the unit and browser tests updated to the new default, plus one real handoff round trip.
@@ -118,13 +119,15 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A4 - 01
 
-- Status: Partly built. The copy button (one line for the agent, Wave 25a) is built. The paste box and the chat app limit are [Wave 25b](waves/wave-25-bmo-own-subscription.md); the numbered parts are [Wave 33](waves/wave-33-bmo-in-pieces.md); the smaller import for chat-only users has no wave.
+- Status: Partly built. The copy button (one line for the agent, Wave 25a), the paste box, the single-block prompt, the size against a chat app limit and the remembered chat app (Wave 25b) are built. Not built: the numbered parts are [Wave 33](waves/wave-33-bmo-in-pieces.md); the smaller import for chat-only users has no wave.
 - Feature Information: Make it comfortable to use a paid LLM app (the Claude or OpenAI app or web page) as the model behind dp, with the person as the go-between and the text moved back and forth with as little effort as possible. Parts: one copy button for one block with the size shown against a limit the person can set; a prompt that asks for the answer in a single fenced block; a large prompt split into numbered parts that each fit; a paste box that checks the reply at once and says exactly what is wrong, so the person can paste that message back to the chat; dp remembers the chat app the person uses so the instructions match it; a smaller import for chat-only users (paste the digest, get the import file back in one reply). The limit shown against the copy button is the context window of the model (a typed value wins, else a local runtime reports it, else a short shipped table, else "limit not set").
 - Feature Value to this tool: Many people pay for an LLM app but not for API credits. They can use their own subscription with dp.
-- Current Implementation: The file route works for agents that can read and write files, for every task, the chat included (Wave 25a); the paste box and the chat app limit are not built.
+- Current Implementation: The file route works for agents that can read and write files, for every task, the chat included (Wave 25a). Built in Wave 25b for chat apps that cannot read files:
+  - The paste box (`src/assistant/pasteCheck.ts` `checkPaste`, `ui/src/common/PasteBox.tsx`, used by the handoff steps and the Import page) names what is wrong with a reply: cut off, wrapped in prose (no JSON found), not valid JSON (line and column), several blocks, empty or too large. Prose around one valid block is accepted with a note. A result written for another prompt (the folder was rewritten) answers 409. Every failure gives a message to paste back to the chat app. The `prompt.md` wrapper asks a chat app for one fenced `json` block; the wrapper is not in the hash, so no template version changed.
+  - The chat app limit (`dp.bmoChatLimit`) and the remembered kind of chat app, a coding agent or a chat app (`dp.bmoChatApp`), are kept in this browser; the size of the copy block is shown against the limit.
   - An import handoff writes `prompt.md`, `evidence-digest.md`, `schema.json`, `intake.json` and `feedback.json` to `architecture/import/handoff/` and expects `result.json` back; any other task writes to `architecture/import/handoff/bmo/`. The person gives their agent one line, which a button copies: "Read `architecture/import/handoff/prompt.md` and follow it; write the result to `architecture/import/handoff/result.json`." That assumes an agent that can read and write files.
   - A result is refused if its manifest hash does not match the prompt that was shown.
-  - The smaller import for chat-only users is not built.
+  - Not built: the numbered parts and replies across several turns (Wave 33); the smaller import for chat-only users (no wave).
 
   Comparison [interpretation]:
 
@@ -142,7 +145,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: M.
   - Links: COD-02, COD-03, COD-08; entry A2.
   - Context limits are decided (COD-08; Waves 14a and 33): the window is the one the person types, else the one a local runtime reports, else the one in a shipped table of known models, else "limit not set" with a warning; a known window is a limit (a larger request is refused, naming the window, the estimate and what to narrow) and sets the digest budget, with the pass budget as a ceiling. A chat app is the same case: the copy-button limit is the same number.
-  - Open: whether the file route and the chat route share one prompt; how to keep a long import interview going across several replies.
+  - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt); how to keep a long import interview going across several replies.
 - Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dp, so it is the number the person types.
 
 ---

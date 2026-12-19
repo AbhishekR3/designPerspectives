@@ -12,6 +12,7 @@ import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore, type KeySource } from "../core/credentials.js";
 import type { Backend } from "../assistant/backend.js";
+import type { CommandOptions } from "../assistant/commandBackend.js";
 import * as flows from "../core/flows.js";
 import { isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
@@ -236,6 +237,9 @@ export interface AppOptions {
   noCode?: boolean;
   /** A backend for BMO runs, plugged in by code (tests and e2e: a fake). Never chosen by a request or the settings; without it BMO uses the direct backend the settings name. */
   bmoBackend?: Backend;
+  /** How BMO's command backend starts its program (tests: a spawn they watch, shorter limits). Never the command itself:
+   *  that is only ever the settings' `command.argv`. */
+  bmoCommand?: CommandOptions;
 }
 
 /** Everything the route modules work with, built once per app by `createContext`. */
@@ -277,6 +281,8 @@ export interface Ctx {
   projectId: string | null;
   /** The BMO backend plugged in by code (a fake in tests), or null. */
   bmoBackend: Backend | null;
+  /** How the command backend starts its program (AppOptions.bmoCommand; default: node's spawn and the settings' limits). */
+  bmoCommand: CommandOptions;
 }
 
 /** Seal values an older dp left plain. A key that cannot be used is logged (its message, never a key) and the server goes on. */
@@ -411,5 +417,6 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
     projectId: opts.projectId ?? null,
     bmoBackend: opts.bmoBackend ?? null,
+    bmoCommand: opts.bmoCommand ?? {},
   };
 }
