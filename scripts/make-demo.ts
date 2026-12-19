@@ -26,6 +26,9 @@ import type { DemoHistory } from "../src/demo/demoHistory.js";
 import * as decisions from "../src/core/decisions.js";
 import { addSticky } from "../src/core/stickies.js";
 import { CommentStore } from "../src/core/comments.js";
+import { ChecklistStore } from "../src/core/checklist.js";
+import { ReferenceStore } from "../src/core/reference.js";
+import { REFERENCE_STARTERS } from "../src/core/referenceStarters.js";
 import { writeDemoHub } from "./make-demo-hub.js";
 import { buildBmoExample } from "./make-demo-bmo.js";
 import { readTree, writeTree } from "./write-folder.js";
@@ -1198,6 +1201,13 @@ export function demoDecisions(): Decision[] {
     appliesTo: "Every pipeline, export and event stream that sends data to analytics or to a third party",
     context: "Analytics and third parties do not need names, account numbers or addresses.",
     decision: "Personal data is masked or removed in the pipeline before it is loaded or sent. Unmasked data stays in the core banking systems.",
+    compliance: "The masking step is reviewed whenever it changes. Each week a sample of the Data Warehouse is checked for names, e-mail addresses and account numbers.",
+    assumptions: [DEMO_ASSUMPTION.id],
+    links: [
+      { title: "General Data Protection Regulation (EU) 2016/679", kind: "web", target: "https://eur-lex.europa.eu/eli/reg/2016/679/oj", note: "Article 4 says what personal data is" },
+      { title: "The masking step", kind: "code", target: "sample_code/pipeline/mask_pii.py", lines: { from: 3, to: 7 }, note: "The fields it masks" },
+      { title: "Security review notes", kind: "local", target: "~/specs/data-masking-review.pdf", note: "Kept by the security team; ask them for a copy" },
+    ],
   });
   add({
     title: "Keep sessions in the shared Redis cache",
@@ -1336,6 +1346,33 @@ function demoComments(): Map<string, string> {
   }
 }
 
+/** The demo's one checklist item (REC-05): an assumption the masking decision rests on, made with the real store at a fixed time and given a fixed ID. */
+const DEMO_ASSUMPTION = { id: "k-0de0000001", at: Date.parse("2026-01-15T10:00:00Z") };
+function demoChecklist(): Map<string, string> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-checklist-"));
+  try {
+    const store = new ChecklistStore(path.join(tmp, "checklist"), { now: () => DEMO_ASSUMPTION.at });
+    const item = store.add({ kind: "assumption", text: "Analytics and third-party reports need no names, account numbers or addresses.", author: "Security review" });
+    const file = path.join(tmp, "checklist", `${item.id}.json`);
+    const data = { ...JSON.parse(fs.readFileSync(file, "utf-8")), id: DEMO_ASSUMPTION.id };
+    return new Map([[`${DEMO_ASSUMPTION.id}.json`, stableJson(data)]]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** The shipped starter reference notes (Wave 3), written by the real store, so the demo's Reference notes page has entries. */
+function demoReference(): Map<string, string> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-reference-"));
+  try {
+    const store = new ReferenceStore(path.join(tmp, "reference"), "project");
+    store.addStarters(REFERENCE_STARTERS);
+    return readTree(path.join(tmp, "reference"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function main(): void {
   const [ws, sc] = build();
   // Files are written atomically (never half-written), as tests may copy demo/ while this runs.
@@ -1344,6 +1381,8 @@ function main(): void {
   atomicWrite(path.join(DEMO_DIR, "history.json"), JSON.stringify(history(ws), null, 1) + "\n");
   writeTree(path.join(DEMO_DIR, decisions.DECISIONS_DIR), new Map(demoDecisions().map((d) => [d.file, decisions.serializeDecision(d)])));
   writeTree(path.join(DEMO_DIR, "comments"), demoComments());
+  writeTree(path.join(DEMO_DIR, "checklist"), demoChecklist());
+  writeTree(path.join(DEMO_DIR, "reference"), demoReference());
   writeSampleDraft();
   writeTree(path.join(DEMO_DIR, "traces"), new Map([["sample.jsonl", demoTrace()]]));
   writeDemoHub(path.join(DEMO_DIR, "hub"));

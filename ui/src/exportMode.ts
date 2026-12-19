@@ -48,3 +48,9 @@ export function snapshotAnswer(path: string): Promise<unknown> {
   }
   return p;
 }
+
+/** Whether the snapshot holds an answer for an API path (outside an export: false). */
+export function inSnapshot(path: string): boolean {
+  const data = exportData();
+  return !!data && (Object.prototype.hasOwnProperty.call(data.answers, path) || Object.prototype.hasOwnProperty.call(data.lazy, path));
+}

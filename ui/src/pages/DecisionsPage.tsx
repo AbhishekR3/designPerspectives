@@ -422,7 +422,7 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
       <h3>Links</h3>
       <ul className="dec-links" data-testid="decision-links">
         {links.map((l, i) => {
-          const differs = l.title.trim() !== l.target && l.title.trim() !== linkTarget(l);
+          const differs = !l.pathRemoved && l.title.trim() !== l.target && l.title.trim() !== linkTarget(l);
           return (
             <li key={i} data-kind={l.kind}>
               {l.kind === "web" && (
@@ -437,11 +437,17 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
               )}
               {l.kind === "local" && <span data-testid={`decision-link-${i}`}>{l.title || l.target}</span>}
               {differs && <span className="muted small dec-link-target"> {linkTarget(l)}</span>}
-              {l.kind === "local" && (
+              {l.kind === "local" && !l.pathRemoved && (
                 <>
                   {" "}
                   <code className="small dec-link-path">{l.target}</code> <CopyButton text={l.target} label="Copy path" className="tiny" testId={`decision-link-copy-${i}`} />
                 </>
+              )}
+              {l.kind === "local" && l.pathRemoved && (
+                <span className="muted small dec-link-path" data-testid={`decision-link-name-${i}`} title="This snapshot keeps only the file name, not where the file is">
+                  {" "}
+                  {l.target} (file name only)
+                </span>
               )}
               {l.note && <span className="muted"> — {l.note}</span>}
             </li>

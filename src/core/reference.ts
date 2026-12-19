@@ -44,10 +44,14 @@ const MAX_LIST = 50;
 const MAX_ITEM = 200;
 const SUMMARY_CHARS = 300;
 
+/** The reference folder's name inside `architecture/` (and inside a hub). */
+export const REFERENCE_DIR = "reference";
+/** Whether a file name is a reference note the store reads (`<slug>.md`). */
+export const isReferenceFile = (name: string): boolean => name.endsWith(".md") && REFERENCE_SLUG_RE.test(name.slice(0, -3));
 /** A project's reference folder. */
-export const referencePath = (root: string): string => path.join(root, "architecture", "reference");
+export const referencePath = (root: string): string => path.join(root, "architecture", REFERENCE_DIR);
 /** A hub's reference folder. */
-export const hubReferencePath = (hubDir: string): string => path.join(hubDir, "reference");
+export const hubReferencePath = (hubDir: string): string => path.join(hubDir, REFERENCE_DIR);
 
 const KEYS = ["kind", "tags", "characteristics", "rules", "sources", "check"] as const;
 const SECTION_HEADINGS: Record<string, string> = {
@@ -351,7 +355,7 @@ export class ReferenceStore {
       this.slots.clear();
       return;
     }
-    const files = names.filter((n) => n.endsWith(".md") && REFERENCE_SLUG_RE.test(n.slice(0, -3))).sort();
+    const files = names.filter(isReferenceFile).sort();
     if (files.length > MAX_ENTRIES) this.tooMany = true;
     const keep = new Set<string>();
     for (const f of files.slice(0, MAX_ENTRIES)) {

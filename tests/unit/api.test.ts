@@ -186,11 +186,13 @@ describe("API", () => {
   });
 
   test("CLI validate", () => {
-    const dir = demoDir();
+    const dir = demoDir({ withSampleRecords: true });
     const tsx = path.resolve("node_modules", ".bin", "tsx");
     const r = spawnSync(tsx, ["src/cli.ts", "validate", dir], { encoding: "utf-8" });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim()).toBe("OK");
+    // The demo's one note: its decision links to a file on the reader's computer (~/specs/...), which is not here.
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK");
+    expect(r.stdout).not.toContain("!");
     const missing = spawnSync(tsx, ["src/cli.ts", "validate", tmpDir()], { encoding: "utf-8" });
     expect(missing.status).toBe(2);
   });

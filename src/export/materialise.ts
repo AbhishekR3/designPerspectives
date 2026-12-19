@@ -10,6 +10,7 @@
  *   decisions/NNNN-*.md                         unless `--without decisions` (byte for byte)
  *   comments/*.json (and an earlier comments.json)  unless `--without comments`
  *   checklist/*.json (and an earlier checklist.json) only with `--with checklist`
+ *   reference/<slug>.md                          the reference notes (the library), unless `--without library`
  * Never drafts/, import/, roles.json, .dp/ or anything else. In the record folders only plain files are copied
  * (a link could point at any file on the machine). An earlier dp's single `comments.json` / `checklist.json` is
  * copied as it is: the read-only store of the temporary project reads it the way `dp serve --read-only` does, never splitting it.
@@ -24,6 +25,7 @@ import path from "node:path";
 import { CHECKLIST_DIR } from "../core/checklist.js";
 import { COMMENTS_DIR } from "../core/comments.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
+import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
 import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
 import { withoutProperties } from "../core/modelEdits.js";
 import { ARCH_DIR, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
@@ -83,6 +85,7 @@ function folders(choices: ExportChoices): { dir: string; keep: (name: string) =>
   if (!choices.without.has("decisions")) out.push({ dir: DECISIONS_DIR, keep: (n) => DECISION_FILE_RE.test(n), legacy: null });
   if (!choices.without.has("comments")) out.push({ dir: COMMENTS_DIR, keep: () => true, legacy: `${COMMENTS_DIR}.json` });
   if (choices.with.has("checklist")) out.push({ dir: CHECKLIST_DIR, keep: () => true, legacy: `${CHECKLIST_DIR}.json` });
+  if (!choices.without.has("library")) out.push({ dir: REFERENCE_DIR, keep: isReferenceFile, legacy: null });
   return out;
 }
 

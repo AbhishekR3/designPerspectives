@@ -580,6 +580,9 @@ export interface DecisionLink {
   lines?: { from: number; to: number };
   /** The text after " — ", or "". */
   note: string;
+  /** Set only in a static export made with `--without local-paths`: a `local:` link whose `target` is the file name
+   *  alone, the folders left out. Never stored, never sent by the server. */
+  pathRemoved?: true;
 }
 
 /** A `#` line or blank line in a decision's front matter, kept so a rewrite writes it back (`frontMatter.ts`). Never shown. */

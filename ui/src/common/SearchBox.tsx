@@ -19,6 +19,7 @@ export function SearchBox({
   onPick,
   onOpen,
   onPickPage,
+  hidePages = [],
 }: {
   state: AppState;
   onClose(): void;
@@ -26,6 +27,8 @@ export function SearchBox({
   onOpen(key: string): void;
   /** Open a page (see `SEARCH_PAGES`). */
   onPickPage(page: string): void;
+  /** Pages not offered here (e.g. the reference notes in a static export that has none). */
+  hidePages?: readonly string[];
 }) {
   const box = useModalBehavior(onClose);
   const [q, setQ] = useState("");
@@ -39,13 +42,15 @@ export function SearchBox({
     .filter((d) => t && (d.title.toLowerCase().includes(t) || d.label.toLowerCase().includes(t)))
     .slice(0, 5)
     .map((d) => ({ type: "d" as const, id: d.key, label: d.title, sub: `${d.c4 ? `${d.c4} · ` : ""}${LEVEL_LABEL[d.level]} diagram`, icon: "layers" }));
-  const pages = SEARCH_PAGES.filter((p) => t && (p.label.toLowerCase().includes(t) || p.keywords.some((k) => k.includes(t) || (t.length > 2 && t.includes(k))))).map((p) => ({
-    type: "page" as const,
-    id: p.page,
-    label: p.label,
-    sub: p.sub,
-    icon: "document",
-  }));
+  const pages = SEARCH_PAGES.filter((p) => t && !hidePages.includes(p.page) && (p.label.toLowerCase().includes(t) || p.keywords.some((k) => k.includes(t) || (t.length > 2 && t.includes(k))))).map(
+    (p) => ({
+      type: "page" as const,
+      id: p.page,
+      label: p.label,
+      sub: p.sub,
+      icon: "document",
+    }),
+  );
   const items = [...pages, ...els, ...ds];
   const pick = (i: number) => {
     const it = items[i];

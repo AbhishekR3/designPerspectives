@@ -79,6 +79,7 @@ export const test = base.extend<{
   users: UsersOption | null;
   sampleDraft: boolean;
   sampleNotes: boolean;
+  sampleRecords: boolean;
   bmoFake: BmoFakeOption | null;
   outsideStatus: OutsideStatusOption;
 }>({
@@ -88,17 +89,20 @@ export const test = base.extend<{
   sampleDraft: [false, { option: true }],
   /** Keep the demo's shipped sticky notes and comment thread (default: left out, so tests count their own; kept with `sampleDraft`, which was made from a model that has them). */
   sampleNotes: [false, { option: true }],
+  /** Keep the demo's checklist item and reference notes (default: left out, so tests start from an empty checklist and reference folder). */
+  sampleRecords: [false, { option: true }],
   readOnly: [false, { option: true }],
   /** Turn sign-in on with these users (null: off). Opt in with `test.use({ users: { list: ROLE_USERS } })`
    *  (wrapped, because Playwright reads an array given to `use` as a fixture/options pair). */
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, bmoFake, outsideStatus }, use, testInfo) => {
+  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
     initProject(root, { demo: project === "demo" });
     if (!sampleDraft) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
+    if (!sampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(root, "architecture", sub), { recursive: true, force: true });
     if (project === "demo" && !sampleNotes && !sampleDraft) {
       fs.rmSync(path.join(root, "architecture", "comments"), { recursive: true, force: true });
       const file = path.join(root, "architecture", "workspace.json");

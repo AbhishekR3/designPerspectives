@@ -6,7 +6,7 @@ import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api } from "./api";
-import { isExport } from "./exportMode";
+import { inSnapshot, isExport } from "./exportMode";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
@@ -161,7 +161,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const notesOpen = page === "notes";
-  const referenceOpen = page === "reference";
+  /** The reference notes page: in a static export only when the snapshot holds the notes (not with `--without library`). */
+  const referenceShown = !isExport() || inSnapshot("/reference");
+  const referenceOpen = page === "reference" && referenceShown;
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
   const { state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
@@ -360,7 +362,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     }
   }, [testingOn]);
   // While testing, everything that edits the model is off: the screen sees the model as read-only.
-  const viewState = useMemo(() => (testingOn && state ? { ...state, readOnly: true } : state), [testingOn, state]);
+  const viewState = useMemo(() => (testingOn && state ? { ...state, readOnly: true, ...(state.can ? { can: { ...state.can, propose: false } } : {}) } : state), [testingOn, state]);
   const decor = useMemo(() => (testingOn && state && diagram ? testingDecor(diagram, state, tx.state, traceData.trace) : null), [testingOn, state, diagram, tx.state, traceData.trace]);
   // The flow follows the call that gets paused: its step is shown, as if the flow were played to there. No autoplay in this mode.
   const heldSeen = useRef<string[]>([]);
@@ -1245,7 +1247,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     >
                       <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
                     </button>
-                    {!isExport() && (
+                    {referenceShown && (
                       <button
                         className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
                         onClick={() => (referenceOpen ? closePage() : openReference())}
@@ -1649,6 +1651,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               setSearchOpen(false);
               openPageByName(p);
             }}
+            hidePages={referenceShown ? [] : ["reference"]}
           />
         )}
         {modal?.type === "apply" && (

@@ -8,6 +8,8 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `workspace.json`, `designperspectives.json` | The demo model (the files `dp serve --demo` puts in `architecture/`)                                                  |
 | `decisions/`                                | The demo's decision records                                                                                           |
+| `checklist/`                                | The demo's checklist: one assumption, which a decision rests on                                                       |
+| `reference/`                                | The starter reference notes (patterns and anti-patterns), copied to `architecture/reference/`                         |
 | `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
 | `history.json`                              | The made-up git history a new demo folder starts with (for backtracking)                                              |
 | `sample_code/`                              | The example source code the model points to (Python and TypeScript; copied to `sample_code/` in your demo folder)     |
@@ -291,6 +293,12 @@ No LLM is needed for any of these.
 2. In a terminal, run `dp help apply a draft` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
 3. Run `dp context api-application`. It prints the pack BMO would read to explain that container: its fields, relationships, decisions, notes and sticky notes. No system text is printed, and nothing is sent.
 4. In the BMO settings, turn **Use an LLM** off. Type `find API` in the BMO chat. BMO answers with a search and says "Searched; no LLM is on.". Nothing is written to `architecture/import/handoff/`.
+
+### 22. Reference notes and a decision with links
+
+1. Press **Reference notes** in the toolbar. The demo has the starter notes: patterns and anti-patterns such as _Entity Trap_ and _Distributed Monolith_. Pick one to read it, or type in the search box to narrow the list. A note you add is a Markdown file in `architecture/reference/`.
+2. Press **Decisions** and open _Mask personal data before it leaves the bank's own systems_. Its **Links** section has a web page (the regulation's text), a file in the example code with its lines (press it to read `sample_code/pipeline/mask_pii.py` in dp), and a file on someone's own computer (`~/specs/data-masking-review.pdf`): dp keeps only that path, never the file, and **Copy path** copies it. Its **Compliance** section says how the rule is checked, and **Assumptions** shows the checklist item it rests on.
+3. In the export of stop 19, the reference notes and the links are in the snapshot. Add `--without library` to leave the notes out, or `--without local-paths` to keep only the file name of the local link.
 
 ### Start your own
 

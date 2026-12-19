@@ -8,13 +8,22 @@
  * cannot fetch):
  *
  *   data/index.js         window.__DP_EXPORT__ = {"format":1,"meta":…,"answers":{"/me","/hub","/state","/catalog",
- *                         "/comments","/checklist","/decisions"},"lazy":{"/diagrams/<key>":"data/d-<hex>.js",…}};
- *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, where
- *                         <hex16> is the first 16 hex digits of the SHA-256 of the path
+ *                         "/comments","/checklist","/decisions","/notes","/reference"},
+ *                         "lazy":{"/diagrams/<key>":"data/d-<hex>.js","/reference/<slug>":"data/d-<hex>.js",…}};
+ *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
+ *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
+ *                         SHA-256 of the path
  *
  * Keys are the paths after `/api` as `ui/src/api.ts` sends them (the diagram key URI-encoded). The diagrams are those
  * `state.diagrams` and `state.flows` list, and every diagram one of them links to (drill-downs, breadcrumbs, connector
- * and code details) that the app can draw.
+ * and code details) that the app can draw. The reference notes are the project's own (`architecture/reference/`, unless
+ * `--without library`; no `/reference` answer when there are none); a hub's reference notes are never exported (one
+ * project per export).
+ *
+ * `--without local-paths` (`localPaths: "name"`) keeps each decision's `local:` links with the file name only: `target`
+ * becomes the last part of the path and `pathRemoved` is set, so the page shows a name, never a path. By default the
+ * path text the person stored is kept, and the local-path guard lets exactly those strings through, at that one place
+ * (`exemptLocalTargets`); any other local path still refuses the export.
  *
  * Same input, same bytes: no clock, no process counter, no absolute path. JSON keeps the key order the server gives
  * (deterministic; some objects are ordered maps, so keys are not sorted), with every "<" and U+2028/U+2029 escaped
@@ -27,12 +36,29 @@ import os from "node:os";
 import path from "node:path";
 import { buildApp } from "../server/app.js";
 import type { KeySource } from "../core/credentials.js";
-import type { AppState, CatalogEntry, ChecklistResponse, CommentList, Decision, Diagram, ExportData, ExportMeta, HubInfo, MeResponse, NotesResponse, Permissions } from "../shared/types.js";
+import type {
+  AppState,
+  CatalogEntry,
+  ChecklistResponse,
+  CommentList,
+  Decision,
+  DecisionLink,
+  Diagram,
+  ExportData,
+  ExportMeta,
+  HubInfo,
+  MeResponse,
+  NotesResponse,
+  Permissions,
+  ReferenceEntry,
+  ReferenceListResponse,
+} from "../shared/types.js";
 
 export type { ExportMeta } from "../shared/types.js";
 
-/** The paths of the small answers, in the order `data/index.js` lists them. */
-export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes"] as const;
+/** The paths of the small answers, in the order `data/index.js` lists them. `/reference` is there only when the project has
+ *  reference notes (the page then shows its Reference notes button). */
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/reference"] as const;
 
 export const INDEX_FILE = "data/index.js";
 
@@ -110,6 +136,29 @@ const HUB: Clean<HubInfo> = {
   readOnly: () => true,
 };
 
+/** `/reference`: the project's own notes; nothing can be changed and there is no hub (a hub's notes are never exported). */
+const REFERENCE_LIST: Clean<ReferenceListResponse> = {
+  entries: "keep",
+  unreadable: "keep",
+  hubUnreadable: () => undefined,
+  starters: "keep",
+  canEdit: () => false,
+  canEditHub: () => false,
+  inHub: () => false,
+};
+
+/** A decision's `local:` link with the file name only (`--without local-paths`): never a path, and marked so the page says so. */
+export function nameOnly(l: DecisionLink): DecisionLink {
+  if (l.kind !== "local") return l;
+  const parts = l.target.split("/").filter((p) => p && p !== "~");
+  return { ...l, target: parts[parts.length - 1] ?? "(file)", pathRemoved: true };
+}
+
+/** The decisions with each `local:` link's target blanked: what the local-path guard reads in place of the stored targets. */
+export function exemptLocalTargets(decisions: readonly Decision[]): Decision[] {
+  return decisions.map((d) => (d.links?.some((l) => l.kind === "local") ? { ...d, links: d.links.map((l) => (l.kind === "local" ? { ...l, target: "" } : l)) } : d));
+}
+
 const ME: Clean<MeResponse> = {
   loginRequired: () => false,
   user: () => null,
@@ -166,6 +215,8 @@ export interface SnapshotOptions {
   /** More folders whose paths must not appear in any file (the project folder, the code folder). The temporary folder
    *  and the home folder are always checked. */
   forbid?: readonly { label: string; path: string }[];
+  /** The path text of the decisions' `local:` links: kept as stored (the default) or the file name only (`--without local-paths`). */
+  localPaths?: "keep" | "name";
 }
 
 /**
@@ -203,15 +254,24 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   answers["/catalog"] = await need<CatalogEntry[]>("/catalog");
   answers["/comments"] = await need<CommentList>("/comments");
   answers["/checklist"] = await need<ChecklistResponse>("/checklist");
-  answers["/decisions"] = await need<Decision[]>("/decisions");
+  const decisions = await need<Decision[]>("/decisions");
+  answers["/decisions"] = opts.localPaths === "name" ? decisions.map((d) => (d.links?.length ? { ...d, links: d.links.map(nameOnly) } : d)) : decisions;
   answers["/notes"] = await need<NotesResponse>("/notes");
+  const reference = clean(REFERENCE_LIST, await need<ReferenceListResponse>("/reference"), meta, "/api/reference");
+  if (reference.entries.length || reference.unreadable?.length) answers["/reference"] = reference;
+
+  // The answers in data files of their own, loaded when first asked for: each reference note, then each diagram.
+  const lazyAnswers = new Map<string, unknown>();
+  for (const e of reference.entries) {
+    const apiPath = `/reference/${encodeURIComponent(e.slug)}`;
+    lazyAnswers.set(apiPath, await need<ReferenceEntry>(apiPath));
+  }
 
   // Every listed diagram and flow (an error when one cannot be drawn), then what they link to (left out when the app
   // has no such diagram, as the live app would answer 404 there too).
   const listed = new Set([...state.diagrams.map((d) => d.key), ...state.flows.map((f) => f.key)]);
   const queue = [...listed];
   const seen = new Set(queue);
-  const diagrams = new Map<string, Diagram>();
   while (queue.length) {
     const key = queue.shift()!;
     const apiPath = `/diagrams/${encodeURIComponent(key)}`;
@@ -223,7 +283,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
       if (status !== 200) throw new Error(`The export could not read ${apiPath}: ${status}`);
       d = body as Diagram;
     }
-    diagrams.set(apiPath, d);
+    lazyAnswers.set(apiPath, d);
     for (const k of linkedKeys(d)) {
       if (seen.has(k)) continue;
       seen.add(k);
@@ -233,16 +293,22 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
 
   const files = new Map<string, string>();
   const lazy: Record<string, string> = {};
-  for (const apiPath of [...diagrams.keys()].sort()) {
+  for (const apiPath of [...lazyAnswers.keys()].sort()) {
     const file = lazyFile(apiPath);
-    if (files.has(file)) throw new Error(`Two diagrams share the data file ${file}.`); // a SHA-256 prefix clash: not expected
+    if (files.has(file)) throw new Error(`Two answers share the data file ${file}.`); // a SHA-256 prefix clash: not expected
     lazy[apiPath] = file;
-    files.set(file, `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(diagrams.get(apiPath))};\n`);
+    files.set(file, `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(lazyAnswers.get(apiPath))};\n`);
   }
   const data: ExportData = { format: 1, meta, answers, lazy };
   files.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(data)};\n`);
 
-  guardPaths(files, [{ label: "the temporary folder", path: dir }, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
+  // The guard reads every file as it is written, except that in data/index.js the `/decisions` answer has its `local:`
+  // link targets blanked: the path text a person stored in such a link is shown (Wave 21), and only there. The same text
+  // anywhere else (a decision's context, a link's title or note, a comment) is still checked.
+  const checked = new Map(files);
+  const guardData: ExportData = { ...data, answers: { ...answers, "/decisions": exemptLocalTargets(answers["/decisions"] as Decision[]) } };
+  checked.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(guardData)};\n`);
+  guardPaths(checked, [{ label: "the temporary folder", path: dir }, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 

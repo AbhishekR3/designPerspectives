@@ -184,4 +184,24 @@ test.describe("an exported page", () => {
     expect(w.errors).toEqual([]);
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
   });
+
+  test("opens the reference notes read-only, and a decision's local link with its stored path", async ({ page, site }) => {
+    const w = watch(page);
+    await open(page, site);
+    await page.getByTestId("reference-btn").click();
+    await expect(page.getByTestId("reference-page")).toBeVisible();
+    await page.getByTestId("reference-project-entity-trap").click();
+    await expect(page.getByTestId("reference-entry")).toContainText("Entity Trap");
+    await expect(page.getByTestId("reference-entry")).toContainText("Summary");
+    for (const id of ["reference-starters", "reference-new", "reference-edit", "reference-delete"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+
+    await page.goto(`${site.url}#/d/landscape?p=decisions/0006`);
+    const links = page.getByTestId("decision-links");
+    await expect(links).toContainText("Security review notes");
+    await expect(links.locator(".dec-link-path").first()).toHaveText("~/specs/data-masking-review.pdf");
+    await expect(page.getByTestId("decision-link-copy-2")).toBeVisible();
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
 });

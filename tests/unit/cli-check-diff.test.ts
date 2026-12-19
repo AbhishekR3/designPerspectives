@@ -15,10 +15,11 @@ function git(dir: string, ...args: string[]): void {
 
 describe("dp check", () => {
   it("passes on the demo, warns about missing code paths, fails with --strict", async () => {
-    const dir = demoDir();
+    const dir = demoDir({ withSampleRecords: true });
     const okRun = dp("check", dir);
     expect(okRun.status, okRun.stderr).toBe(0);
-    expect(okRun.stdout.trim()).toBe("OK");
+    // Only a note: the demo's masking decision links to a file on the reader's own computer.
+    expect(okRun.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK"]);
 
     await ok(client(dir).patch("/api/elements/atm", { codePaths: ["nowhere/atm.py"] }));
     const warn = dp("check", dir);
@@ -43,7 +44,7 @@ describe("dp check", () => {
   });
 
   it("notes a local: link whose file is not on this computer (never a failure), warns about code: links and cited assumptions not there", async () => {
-    const dir = demoDir();
+    const dir = demoDir({ withSampleRecords: true });
     const c = client(dir);
     const here = path.join(dir, "architecture", "workspace.json");
     const links = [

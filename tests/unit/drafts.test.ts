@@ -275,7 +275,7 @@ describe("drafts", () => {
   });
 
   it("the shipped demo has a sample draft that loads, shows its changes, can be applied and checks clean", async () => {
-    const dir = demoDir({ withSampleDraft: true });
+    const dir = demoDir({ withSampleDraft: true, withSampleRecords: true });
     const c = client(dir);
     const st = await ok(c.get("/api/state"));
     expect(st.drafts).toMatchObject([{ id: "tell-customers-when-a-payment-is-held", author: "Demo", created: "2026-11-09", behind: 0 }]);
@@ -292,7 +292,10 @@ describe("drafts", () => {
     expect(now.compare).toMatchObject({ against: "main", title: "Main model as it is now", summary: changes.summary });
     expect((await ok(c.get(`/api/drafts/${st.drafts[0].id}/apply-preview`))).conflicts).toEqual([]);
     const res = checkProject(new Project(dir));
-    expect(res).toEqual({ errors: [], warnings: [], infos: [] });
+    // Only a note, in main and in the draft: the masking decision links to a file on the reader's own computer.
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
+    expect(res.infos.every((i) => i.includes("~/specs/data-masking-review.pdf"))).toBe(true);
   });
 
   it("a draft compared with main as it is now shows what main changed after the draft started, as well as the draft's own changes", async () => {

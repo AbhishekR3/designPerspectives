@@ -307,6 +307,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
         { label: "the project folder", path: root },
         { label: "the code folder", path: codeRoot },
       ],
+      localPaths: choices.without.has("local-paths") ? "name" : "keep",
     });
     const files = new Map<string, Buffer>();
     files.set("index.html", Buffer.from(pageHtml(`${meta.project} (read-only snapshot)`), "utf8"));

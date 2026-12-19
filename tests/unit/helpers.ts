@@ -34,11 +34,14 @@ const DEMO_STICKIES: [string, string][] = [
 /**
  * A copy of the demo project. The shipped sample draft is left out (tests make their own drafts); `withSampleDraft`
  * keeps it. The shipped sticky notes and comment thread are left out too (tests count their own); `withSampleNotes` keeps them (so does `withSampleDraft`: the draft was made from a model that has them).
+ * The shipped checklist item and reference notes are left out (then decision 0006 cites an assumption that is not there); `withSampleRecords` keeps them.
  */
-export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean } = {}): string {
+export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean } = {}): string {
   const d = tmpDir();
   initProject(d, { demo: true });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
+  // The demo's checklist item and reference notes: most tests start from an empty checklist and reference folder.
+  if (!opts.withSampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(d, "architecture", sub), { recursive: true, force: true });
   if (!opts.withSampleNotes && !opts.withSampleDraft) {
     fs.rmSync(path.join(d, "architecture", "comments"), { recursive: true, force: true });
     const file = path.join(d, "architecture", "workspace.json");
