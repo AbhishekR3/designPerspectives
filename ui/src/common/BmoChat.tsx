@@ -8,29 +8,17 @@
  * the preview's hash. Editing the message, or anything else the request is made of, discards the preview.
  *
  * The conversation lives in this tab only (`useBmoChatLog`, owned by App). Answers are shown as simple Markdown made of
- * React elements, never as HTML.
+ * React elements, never as HTML (`Markdown.tsx`, links off: a URL BMO writes never becomes a link, COD-10).
  */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
 import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
 import { BMO_ASK_LIMITS, type AppState, type BmoPreview, type BmoRunResult, type Diagram, type Lens } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { Explainer, kb, PreviewMeta } from "./BmoSheet";
-import {
-  activeMention,
-  historyText,
-  historyToSend,
-  inlineParts,
-  insertMention,
-  keepPicks,
-  markdownBlocks,
-  mentionTargets,
-  resolveMentions,
-  suggestMentions,
-  type MentionPick,
-  type MentionTarget,
-} from "./bmoChatText";
+import { Markdown } from "./Markdown";
+import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
 import { errorMessage } from "./notify";
 
 /** Text to put in the input when the chat is opened from an object ("Ask BMO about this"); `n` changes for each request. */
@@ -261,7 +249,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               m.answer ? (
                 <BmoAnswer answer={m.answer} model={m.model} onReveal={onReveal} onOpenFile={onOpenFile} onOpenDecision={onOpenDecision} />
               ) : (
-                <Markdown text={m.text} />
+                <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
               )
             ) : (
               <p className="bmo-msg-text">{m.text}</p>
@@ -488,41 +476,6 @@ function PreviewCard({ preview, diagram, onSend, onDiscard, onReveal }: { previe
           Send
         </button>
       </div>
-    </div>
-  );
-}
-
-/** BMO's answer as simple Markdown, built from React elements (text is never parsed as HTML). */
-function Markdown({ text }: { text: string }) {
-  const inline = (s: string): ReactNode[] =>
-    inlineParts(s).map((p, i) => (p.type === "strong" ? <strong key={i}>{p.text}</strong> : p.type === "em" ? <em key={i}>{p.text}</em> : p.type === "code" ? <code key={i}>{p.text}</code> : p.text));
-  return (
-    <div className="bmo-md" data-testid="bmo-chat-answer">
-      {markdownBlocks(text).map((b, i) =>
-        b.type === "p" ? (
-          <p key={i}>{inline(b.text)}</p>
-        ) : b.type === "h" ? (
-          <p key={i}>
-            <strong>{inline(b.text)}</strong>
-          </p>
-        ) : b.type === "code" ? (
-          <pre key={i} className="bmo-text">
-            {b.text}
-          </pre>
-        ) : b.type === "ul" ? (
-          <ul key={i}>
-            {b.items.map((it, j) => (
-              <li key={j}>{inline(it)}</li>
-            ))}
-          </ul>
-        ) : (
-          <ol key={i}>
-            {b.items.map((it, j) => (
-              <li key={j}>{inline(it)}</li>
-            ))}
-          </ol>
-        ),
-      )}
     </div>
   );
 }

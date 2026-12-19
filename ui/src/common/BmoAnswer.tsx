@@ -7,7 +7,8 @@
 
 import { useId, useState, type ReactNode } from "react";
 import type { BmoCheckedCite, BmoCitedAnswer, BmoStatement } from "../types";
-import { chipLabel, inlineParts, labelText } from "./bmoChatText";
+import { chipLabel, labelText } from "./bmoChatText";
+import { MarkdownInline } from "./Markdown";
 
 export interface BmoAnswerProps {
   answer: BmoCitedAnswer;
@@ -23,8 +24,8 @@ export interface BmoAnswerProps {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-const inline = (s: string): ReactNode[] =>
-  inlineParts(s).map((p, i) => (p.type === "strong" ? <strong key={i}>{p.text}</strong> : p.type === "em" ? <em key={i}>{p.text}</em> : p.type === "code" ? <code key={i}>{p.text}</code> : p.text));
+/** A statement's inline Markdown; links off, so a URL in an answer is never a link (COD-10). */
+const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} />;
 
 export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision }: BmoAnswerProps) {
   const [open, setOpen] = useState(false);

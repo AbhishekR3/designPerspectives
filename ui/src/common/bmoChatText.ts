@@ -7,8 +7,8 @@
  *   list (remembered by ID, so two objects with the same name stay apart), else the one object with exactly that name;
  *   otherwise the token is reported as ambiguous or unknown, so the chat can warn before anything is sent;
  * - `historyToSend`: the latest earlier turns that fit the server's limits;
- * - `markdownBlocks` / `inlineParts`: the small Markdown subset BMO's answers use, as plain data the chat renders with
- *   React elements (never as HTML).
+ * - `markdownBlocks` / `inlineMarkdown`: the small Markdown subset BMO's answers use, re-exported from
+ *   `src/shared/markdown.ts`; `Markdown.tsx` renders it with React elements (never as HTML).
  */
 
 import type { BmoCheckedCite, BmoCitedAnswer, BmoTurn, ElementSummary, Relationship } from "../../../src/shared/types.js";
@@ -174,73 +174,8 @@ export function historyToSend(turns: BmoTurn[], limits: { turns: number; turnCha
 
 // ------------------------------------------------------------------ simple Markdown, as data
 
-export type MdBlock = { type: "p"; text: string } | { type: "h"; text: string } | { type: "ul" | "ol"; items: string[] } | { type: "code"; text: string };
-export type MdInline = { type: "text" | "strong" | "em" | "code"; text: string };
-
-/** Paragraphs, headings, bullet and numbered lists and fenced code: the Markdown BMO's answers use. Anything else is text. */
-export function markdownBlocks(text: string): MdBlock[] {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const out: MdBlock[] = [];
-  let para: string[] = [];
-  const flush = () => {
-    if (para.length) out.push({ type: "p", text: para.join("\n") });
-    para = [];
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (/^\s*```/.test(line)) {
-      flush();
-      const body: string[] = [];
-      for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) body.push(lines[i]!);
-      out.push({ type: "code", text: body.join("\n") });
-      continue;
-    }
-    const h = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
-    if (h) {
-      flush();
-      out.push({ type: "h", text: h[1]!.trim() });
-      continue;
-    }
-    const li = /^\s*(?:([-*+])|(\d{1,3})[.)])\s+(.*)$/.exec(line);
-    if (li) {
-      flush();
-      const type = li[1] ? "ul" : "ol";
-      const last = out[out.length - 1];
-      if (last && last.type === type) last.items.push(li[3]!);
-      else out.push({ type, items: [li[3]!] });
-      continue;
-    }
-    if (!line.trim()) {
-      flush();
-      continue;
-    }
-    // A line that continues a list item (indented) joins it.
-    const last = out[out.length - 1];
-    if (!para.length && last && (last.type === "ul" || last.type === "ol") && /^\s+\S/.test(line)) {
-      last.items[last.items.length - 1] += ` ${line.trim()}`;
-      continue;
-    }
-    para.push(line);
-  }
-  flush();
-  return out;
-}
-
-/** `code`, **strong** and *emphasis* in a line of text; everything else stays text. */
-export function inlineParts(text: string): MdInline[] {
-  const out: MdInline[] = [];
-  const re = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*/g;
-  let i = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > i) out.push({ type: "text", text: text.slice(i, m.index) });
-    if (m[1] !== undefined) out.push({ type: "code", text: m[1] });
-    else if (m[2] !== undefined || m[3] !== undefined) out.push({ type: "strong", text: (m[2] ?? m[3])! });
-    else out.push({ type: "em", text: m[4]! });
-    i = m.index! + m[0].length;
-  }
-  if (i < text.length) out.push({ type: "text", text: text.slice(i) });
-  return out;
-}
+// The parser is shared with notes, sticky notes and decision prose (src/shared/markdown.ts); `Markdown.tsx` renders it.
+export { inlineMarkdown, markdownBlocks, type MdBlock, type MdInline } from "../../../src/shared/markdown.js";
 
 // ------------------------------------------------------------------ cited answers (Wave 1)
 
