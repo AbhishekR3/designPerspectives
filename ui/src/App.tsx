@@ -60,6 +60,7 @@ import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestin
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
+import { ReferencePage } from "./pages/ReferencePage";
 import { useCatalog } from "./hooks/useCatalog";
 import type { HubInfo } from "./types";
 import { usePanels } from "./hooks/usePanels";
@@ -160,6 +161,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const notesOpen = page === "notes";
+  const referenceOpen = page === "reference";
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
   const { state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
@@ -400,7 +402,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     const next = id ? `decisions/${id}` : "decisions";
     const go = (clear: boolean) => {
       if (clear) setSelection(null);
-      setPage(next, { replace: pageRef.current?.startsWith("decisions") ?? false });
+      setPage(next, { replace: (pageRef.current?.startsWith("decisions") || pageRef.current === "reference") ?? false });
     };
     if (!opts.app) return move({ page: next, selection: null }, () => go(true));
     if (!mayMove({ page: next })) return Promise.resolve(false);
@@ -411,8 +413,22 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || page === "import" });
+      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen });
     });
+  /** Open the reference notes page (the selection goes). */
+  const openReference = () =>
+    void move({ page: "reference", selection: null }, () => {
+      setSelection(null);
+      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" });
+    });
+  /** A page the search found: open it. */
+  const openPageByName = (p: string) => {
+    if (p === "decisions") void openDecision(null);
+    else if (p === "notes") openNotes();
+    else if (p === "reference") openReference();
+    else if (p === "import") openImport();
+    else if (p === "checklist") openChecklist();
+  };
   /** From the notes page: open the diagram that holds a sticky note and show the note there. */
   const openSticky = (diagram: string, id: string) => {
     open(diagram);
@@ -422,7 +438,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen });
     });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
@@ -516,7 +532,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
-    const name = page === "import" ? "Import code" : page?.startsWith("decisions") ? "Decisions" : page === "notes" ? "Notes" : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+    const name =
+      page === "import"
+        ? "Import code"
+        : page?.startsWith("decisions")
+          ? "Decisions"
+          : page === "notes"
+            ? "Notes"
+            : page === "reference"
+              ? "Reference notes"
+              : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
   }, [state, key, page]);
 
@@ -1209,6 +1234,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     >
                       <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
                     </button>
+                    {!isExport() && (
+                      <button
+                        className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
+                        onClick={() => (referenceOpen ? closePage() : openReference())}
+                        title="Reference notes: patterns and anti-patterns"
+                        aria-label="Reference notes"
+                        aria-pressed={referenceOpen}
+                        data-testid="reference-btn"
+                      >
+                        <Icon name="book" size={14} /> <span className="diagrams-label">Reference notes</span>
+                      </button>
+                    )}
                     {state.can.import && (
                       <button
                         className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
@@ -1344,6 +1381,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             </div>
 
             {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+            {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
             {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
             {decisionsOpen && <DecisionsPage state={panelState} selected={decisionId} onSelect={(id, o) => openDecision(id, o)} onClose={closePage} onReveal={revealFromPage} mutate={mutate} />}
             {diagram && !diagramGone && diagram.nodes.length === 0 && (
@@ -1574,6 +1612,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             onOpen={(k) => {
               setSearchOpen(false);
               open(k);
+            }}
+            onPickPage={(p) => {
+              setSearchOpen(false);
+              openPageByName(p);
             }}
           />
         )}

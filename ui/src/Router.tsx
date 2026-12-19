@@ -22,6 +22,7 @@ function pageOf(hash: string): HubPage | null {
   if (/^#\/catalog(\?.*)?$/.test(hash)) return "catalog";
   if (/^#\/settings\/credentials\/?$/.test(hash)) return "credentials";
   if (/^#\/history(\?.*)?$/.test(hash)) return "history";
+  if (/^#\/reference\/?(\?.*)?$/.test(hash)) return "reference";
   if (/^#\/people(\?.*)?$/.test(hash)) return "people";
   return null;
 }
@@ -67,7 +68,9 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
     };
   }, []);
 
-  const page = pageOf(hash);
+  // Hub-wide reference notes exist only in a hub; one project keeps its notes on its own page.
+  const rawPage = pageOf(hash);
+  const page = rawPage === "reference" && hub && hub.mode !== "hub" ? null : rawPage;
   const h = fromHash();
   const isHub = hub?.mode === "hub";
   const known = isHub && !!h.project && hub.projects.some((p) => p.id === h.project);

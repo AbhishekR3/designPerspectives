@@ -26,6 +26,9 @@ import type {
 } from "./types";
 import type {
   AcceptAllResult,
+  ReferenceEntry,
+  ReferenceEntryInput,
+  ReferenceListResponse,
   AppState,
   ApplyPreviewResponse,
   ApplyResponse,
@@ -298,6 +301,19 @@ export const api = {
   decisions: () => request<Decision[]>("GET", "/decisions"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
+  // Reference notes (Wave 3): the project's (with the hub's), and the hub's own (`hubReference*`, a hub only).
+  reference: () => request<ReferenceListResponse>("GET", "/reference", undefined, { hubLevel: true }),
+  referenceEntry: (slug: string) => request<ReferenceEntry>("GET", `/reference/${enc(slug)}`, undefined, { hubLevel: true }),
+  addReference: (body: ReferenceEntryInput) => request<ReferenceEntry>("POST", "/reference", body, { hubLevel: true }),
+  updateReference: (slug: string, body: ReferenceEntryInput) => request<ReferenceEntry>("PUT", `/reference/${enc(slug)}`, body, { hubLevel: true }),
+  deleteReference: (slug: string) => request<{ ok: boolean }>("DELETE", `/reference/${enc(slug)}`, undefined, { hubLevel: true }),
+  addReferenceStarters: () => request<ReferenceListResponse>("POST", "/reference/starters", {}, { hubLevel: true }),
+  hubReference: () => request<ReferenceListResponse>("GET", "/hub/reference", undefined, { project: null, hubLevel: true }),
+  hubReferenceEntry: (slug: string) => request<ReferenceEntry>("GET", `/hub/reference/${enc(slug)}`, undefined, { project: null, hubLevel: true }),
+  addHubReference: (body: ReferenceEntryInput) => request<ReferenceEntry>("POST", "/hub/reference", body, { project: null, hubLevel: true }),
+  updateHubReference: (slug: string, body: ReferenceEntryInput) => request<ReferenceEntry>("PUT", `/hub/reference/${enc(slug)}`, body, { project: null, hubLevel: true }),
+  deleteHubReference: (slug: string) => request<{ ok: boolean }>("DELETE", `/hub/reference/${enc(slug)}`, undefined, { project: null, hubLevel: true }),
+  addHubReferenceStarters: () => request<ReferenceListResponse>("POST", "/hub/reference/starters", {}, { project: null, hubLevel: true }),
   hub: () => request<HubInfo>("GET", "/hub", undefined, { project: null, hubLevel: true }),
   home: () => request<HomeSummary>("GET", "/home", undefined, { project: null, hubLevel: true }),
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
