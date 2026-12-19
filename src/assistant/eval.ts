@@ -31,12 +31,13 @@ import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
-import { atomicWrite, isObj } from "../core/util.js";
+import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { scanProject } from "../import/importStatus.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
 import type { ChangeSet } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
+import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
@@ -51,6 +52,32 @@ export const EVAL_FORMAT = 1;
 export const EVAL_BUDGET_TOKENS = DEFAULT_SETTINGS.passBudgetTokens;
 /** The shipped cases and canned answers. */
 export const CASES_DIR = path.join(DEMO_DIR, "bmo-eval");
+/** The frozen help corpus of the evaluation: the help task's cases are built from it, never from the live docs, so a docs edit cannot make a canned answer stale. */
+export const HELP_CORPUS_FILE = "help-corpus.json";
+
+/** The frozen corpus the help cases use (`<dir>/help-corpus.json`). Throws EvalError when it is missing or not a list of sections. */
+export function loadEvalHelpCorpus(dir: string = CASES_DIR): HelpSection[] {
+  const file = path.join(dir, HELP_CORPUS_FILE);
+  let v: unknown;
+  try {
+    v = JSON.parse(fs.readFileSync(file, "utf-8"));
+  } catch (e) {
+    throw new EvalError(`${HELP_CORPUS_FILE}: cannot be read (${(e as Error).message}). Refresh it with: npx tsx scripts/make-help-corpus.ts`);
+  }
+  const ok = Array.isArray(v) && v.every((s) => isObj(s) && ["id", "file", "heading", "text"].every((k) => typeof s[k] === "string"));
+  if (!ok) throw new EvalError(`${HELP_CORPUS_FILE}: must be a list of {id, file, heading, text}`);
+  return v as HelpSection[];
+}
+
+/**
+ * The text of the frozen corpus built from `corpus` (the live help sections): all of them, in corpus order, as stable JSON. The whole corpus is kept,
+ * not a part, because the ranking depends on every section: a part would rank the cases' questions differently from the live help.
+ * Refreshed on purpose (scripts/make-help-corpus.ts), never by a test.
+ */
+export function helpCorpusJson(corpus: HelpSection[]): string {
+  return stableJson(corpus) + "\n";
+}
+
 export const evalDir = (dpDir: string): string => path.join(dpDir, "bmo", "eval");
 export const previewDir = (dpDir: string): string => path.join(evalDir(dpDir), "preview");
 /** The folder of one case's preview, as `prompt.md` and the messages name it (relative to the folder holding `.dp/`). */
@@ -73,7 +100,7 @@ export interface EvalCase {
   selectors: Omit<Selectors, "task" | "conversation">;
   /** The demo draft the run reads (decision-from-draft, draft-summary, or a version to explain), or null: the main model. */
   draft: string | null;
-  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. */
+  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
 }
@@ -91,7 +118,7 @@ export class EvalError extends Error {
 const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
 const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-const REF = /^(model|note|file|decision|fact|sticky|comment):\S.*$/;
+const REF = /^(model|note|file|doc|decision|fact|sticky|comment):\S.*$/;
 
 /** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
 export function parseCase(text: string, rel: string): EvalCase {
@@ -130,7 +157,8 @@ export function parseCase(text: string, rel: string): EvalCase {
   if (!isObj(v.expect)) return bad('"expect" must be an object');
   only(v.expect, EXPECT_KEYS, "expect.");
   const refs = (x: unknown, at: string): string[] => {
-    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r))) bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, decision:NNNN, fact:ID, sticky:ID, comment:ID)`);
+    if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r)))
+      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID)`);
     const list = x as string[];
     if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
     return list;
@@ -292,6 +320,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (kind === "model") return ix.objects.has(id);
       if (kind === "note") return ix.notes.has(id);
       if (kind === "file") return ix.files.some((f) => f.path === id);
+      if (kind === "doc") return ix.help?.has(id) ?? false;
       if (kind === "decision") return ix.decisions.has(id);
       return ix.facts.has(id);
     };
@@ -316,7 +345,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
  * model and the pack. `problems`: one line per case that cannot be used (its prompt cannot be built, an id does not
  * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key.
  */
-export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination): { built: BuiltCase[]; problems: string[] } {
+export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination, helpCorpus?: HelpSection[]): { built: BuiltCase[]; problems: string[] } {
   const built: BuiltCase[] = [];
   const problems: string[] = [];
   for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
@@ -336,7 +365,11 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
         problems.push(`${c.key}: ${missing.join("; ")}`);
         continue;
       }
-      const plan = planTask(env, { task: c.task, ...s }, { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct" });
+      const plan = planTask(
+        env,
+        { task: c.task, ...s },
+        { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}) },
+      );
       const prompt = preview(plan.task, plan.inputs, plan.context);
       const b = { c, env, plan, prompt };
       const more = expectationProblems(fx, b);

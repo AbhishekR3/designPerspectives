@@ -133,7 +133,7 @@ describe("prompts", () => {
     const p1 = preview(TASKS["import-level"], levelInputs(dir, project), ctx);
     const p2 = preview(TASKS["import-level"], levelInputs(dir, project), ctx);
     expect(p2).toEqual(p1);
-    expect(TASK_IDS.sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "import-level", "suggest-labels"]);
+    expect(TASK_IDS.sort()).toEqual(["ask", "challenge", "decision-from-draft", "describe-to-model", "draft-summary", "explain", "help", "import-level", "suggest-labels"]);
   });
 });
 
@@ -493,6 +493,7 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "explain-relationship@3": "dc7af3d45c53b94447c08c3e15958988f44ad313",
   "explain-diagram@3": "5412fdd6173585b92fa30df827600bca97b458bf",
   "ask@3": "0f20be6d08c3e2c2c28dab0480d0b8a7b90bdb68",
+  "help@1": "12effe59053e62c878f8cc33ebf3611103f9d982",
   "challenge@3": "5287d9edf7cef5fba1beb09cb547ad0f6cfc50e4",
   "draft-summary@3": "9965f9eb725e3358636435b109216a2f480243a7",
   "decision-from-draft@1": "56ab3dd827d5dee63253ae845919bc0f47737717",
@@ -509,7 +510,7 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the ten templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the eleven templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "ask",
       "challenge",
@@ -519,6 +520,7 @@ describe("the template registry", () => {
       "explain-diagram",
       "explain-object",
       "explain-relationship",
+      "help",
       "import-level",
       "suggest-labels",
     ]);
@@ -542,7 +544,7 @@ describe("the template registry", () => {
   });
 
   it("text templates answer in the citation schema; the system text carries the cite rules and no repository data", () => {
-    for (const id of ["explain-object", "explain-relationship", "explain-diagram", "ask", "challenge", "draft-summary"] as const) {
+    for (const id of ["explain-object", "explain-relationship", "explain-diagram", "ask", "help", "challenge", "draft-summary"] as const) {
       const t = TEMPLATES[id];
       expect(t.output).toBe("text");
       expect(t.schema).toBeTruthy();

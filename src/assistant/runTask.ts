@@ -51,6 +51,7 @@ import {
   type Lens,
 } from "../shared/types.js";
 import { asBmoError, BmoError, type Backend } from "./backend.js";
+import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { buildInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, objectExcerpts } from "./codeExcerpts.js";
@@ -74,6 +75,7 @@ import {
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
+  type HelpInput,
   type Task,
   type TaskContext,
   type TaskId,
@@ -224,6 +226,7 @@ export const EFFECT: Record<TaskId, Effect> = {
   "draft-summary": "none",
   "decision-from-draft": "edit-draft",
   ask: "none",
+  help: "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -274,7 +277,12 @@ export interface PlanOptions {
   passBudgetTokens?: number;
   /** "direct" (default): the backend gets only the prompt. "handoff": the prompt is written for a person's own agent. */
   variant?: Variant;
+  /** help: the help sections to search (default: `loadCorpus()`, dp's own docs). Tests give their own. */
+  helpCorpus?: HelpSection[];
 }
+
+/** The help task reads no model and no code: only the question ("text") is taken. */
+const HELP_SECTIONS = 6;
 
 const draftOf = (env: BmoEnv): string => {
   if (!env.view.ref.startsWith("draft:")) throw new ModelError("This task works on a draft: select one first (header X-DP-Model: draft:<id>, or --draft).");
@@ -724,6 +732,17 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
         inputs.extras = { ...(x.decisions ? { decisions: x.decisions } : {}), leftOut: [] };
       }
       return done({ task, inputs, context: viewContext(), effect, draftId: id, scope: noScope });
+    }
+    case "help": {
+      const question = (sel.text ?? "").trim();
+      if (!question) throw new ModelError('Type a question ("text").');
+      if (question.length > BMO_ASK_LIMITS.questionChars) throw new ModelError(`The question has ${question.length} characters; at most ${BMO_ASK_LIMITS.questionChars}. Shorten it or ask in parts.`);
+      for (const k of ["level", "container", "diagram", "element", "relationship", "lens", "refs", "history", "docs", "threads"] as const) {
+        if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "help": send only the question ("text").`);
+      }
+      const hits = searchHelp(opts.helpCorpus ?? loadCorpus(), question, HELP_SECTIONS);
+      const inputs: HelpInput = { question, sections: hits.map((h) => ({ id: h.section.id, heading: h.section.heading, text: h.section.text })) };
+      return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "ask":
       return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant });

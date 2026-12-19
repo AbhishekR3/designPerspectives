@@ -8,10 +8,11 @@ Nothing here is copied into your own project, and `npm run make-demo` leaves thi
 
 ```
 cases/<task>/<id>.json            one case: the selectors of the run and what to expect
+help-corpus.json                  the frozen help sections the help cases search (see below)
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them
 ```
 
-Every one of the eight tasks has at least two cases: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels` and `ask`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the nine tasks has at least two cases (`help` has three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` and `help`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
 ## A case file
 
@@ -20,9 +21,9 @@ Exactly these fields (anything else is refused; `id` must match the file name an
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the eight task names.                                                                                                                                                 |
+| `task`      | One of the nine task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
-| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`.                                               |
+| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`. `help` takes only `text` (the question).                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
@@ -31,15 +32,15 @@ An expected unknown counts as listed when any of its `terms` appears, as a whole
 
 ### Refs
 
-A ref is `model:ID`, `note:ID`, `file:PATH`, `decision:NNNN`, `fact:ID`, `sticky:ID` (a sticky note) or `comment:ID` (a comment thread; text answers only). How each is checked depends on the output:
+A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note) or `comment:ID` (a comment thread; text answers only). How each is checked depends on the output:
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Text (explain, ask, challenge, draft-summary)         | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
+| Text (explain, ask, challenge, draft-summary, help)   | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
 | Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dp's own checks                  | the file proposes that ID or cites that path or scan fact             |
 | Decision (decision-from-draft)                        | `model:` is an ID in `affects`                                                                                                          | an `affects` entry has that ID                                        |
 
-When a case is built, dp checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). An import file may propose new objects, so an expected `model:` ref of an import case may be a new ID (the describe-to-model cases expect only what the description adds; restating an existing object is not part of the task).
+The `help` task sends the six best-matching sections of dp's own help (README, planned-change, the security model, the changelog, the decisions, the CLI help and the help card's hints) with the question; its cases cite sections with `doc:` kind cites, and cases name README and planned-change sections because those change least. The evaluation does not read the live docs: its help cases are built from the frozen copy `help-corpus.json` (the whole corpus at the time it was written, stable JSON), so an edit to the README or the decisions cannot make a canned answer stale. `dp bmo run help` still searches the live docs. To refresh the copy on purpose (for example after a rewrite of a cited section), run `npx tsx scripts/make-help-corpus.ts`, then `dp bmo eval --canned`, and fix the answers under `answers/help/` that no longer score as their kind says. When a case is built, dp checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). An import file may propose new objects, so an expected `model:` ref of an import case may be a new ID (the describe-to-model cases expect only what the description adds; restating an existing object is not part of the task).
 
 ## Canned answers
 

@@ -45,7 +45,7 @@ export interface VisibilityRule {
 
 export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
 
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "plain";
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "help" | "plain";
 
 /** One item of a block, placed whole or left out whole. */
 export interface PackItem {
@@ -58,9 +58,9 @@ export interface PackItem {
   kind: PackItemKind;
   /** file, doc, fact: the path it comes from (the visibility rule's path check). */
   path?: string;
-  /** doc: the section heading. */
+  /** doc, help: the section heading. */
   heading?: string;
-  /** decision: the number ("0003"); fact: the fact ID; note: the object's ID; sticky: the sticky's ID; comment: the thread's ID. */
+  /** help: the help section's ID (`README.md#install`); decision: the number ("0003"); fact: the fact ID; note: the object's ID; sticky: the sticky's ID; comment: the thread's ID. */
   id?: string;
   /** sticky: the key of the diagram that holds it. */
   diagram?: string;
@@ -560,6 +560,10 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
     } else if (item.kind === "sticky" && item.id && item.diagram) {
       idx.stickies!.set(item.id, { text: red, diagram: item.diagram });
       addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
+    } else if (item.kind === "help" && item.id) {
+      // A help section of dp's own docs: what a `doc:` cite of the help task points at (`CiteIndex.help`).
+      (idx.help ??= new Map()).set(item.id, { heading: item.heading ?? "", text: red });
+      addNumbers(idx.numbers, red);
     } else if (item.kind === "comment" && item.id) {
       idx.comments!.set(item.id, red);
       addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
@@ -671,7 +675,7 @@ export function buildPack(i: PackInput): ContextPack {
     // Visibility first: a hidden item is not measured, not placed and not named.
     const visible = b.items
       .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
-      .map((it) => (it.kind === "file" || it.kind === "doc" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
+      .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
     const red = visible.map((it) => {
       const r = redacted(b.name, it.text);
       return { item: it, red: r.text, redactions: r.count, tokens: estimateTokens(r.text + joiner) };

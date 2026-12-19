@@ -41,6 +41,8 @@ export interface CiteIndex {
   stickies?: Map<string, { text: string; diagram: string }>;
   /** Comment thread id → the thread as sent (absent: none sent). A cite to a thread that is not here is refused. */
   comments?: Map<string, string>;
+  /** The help task only: help section ID (`README.md#install`) → its heading and the text sent. A `doc` cite resolves here, not to a file. */
+  help?: Map<string, { heading: string; text: string }>;
   /** Code excerpts and doc sections sent (a path may have several). */
   files: CiteFile[];
   /** Decision id ("0003") → its title and the text sent. */
@@ -176,6 +178,16 @@ function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
   return bad(c, QUOTE_MISSING);
 }
 
+/** The help task's `doc` cite: the ref is a help section ID that was sent (`doc:` in front is tolerated); a quote must be in that section's text. */
+function checkHelp(c: BmoCite, help: NonNullable<CiteIndex["help"]>): BmoCheckedCite {
+  const id = squashSpace(typeof c.ref === "string" ? c.ref : "").replace(/^doc:\s*/i, "");
+  const s = help.get(id);
+  if (!s) return bad(c, NOT_SENT);
+  const quote = quoteOf(c);
+  if (quote !== undefined && !inText(s.text, quote)) return bad(c, QUOTE_MISSING);
+  return good(c, { to: "doc", id, heading: s.heading });
+}
+
 function objectTarget(idx: CiteIndex, id: string): BmoCiteTarget {
   const o = idx.objects.get(id);
   return { to: "object", id, name: o?.name ?? id, kind: o?.kind ?? "object" };
@@ -238,8 +250,10 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
       if (quote !== undefined && !inText(text, quote)) return bad(c, QUOTE_MISSING);
       return good(c, { to: "comment", id });
     }
-    case "file":
     case "doc":
+      if (idx.help) return checkHelp(c, idx.help);
+      return checkFile(c, idx);
+    case "file":
       return checkFile(c, idx);
     default:
       return bad(c, "not a kind of cite dp knows");
@@ -256,6 +270,7 @@ export function citeKeys(c: BmoCheckedCite): string[] {
   const t = c.ok ? c.target : undefined;
   if (t?.to === "object") return c.kind === "note" ? [`note:${t.id}`, `model:${t.id}`] : [`model:${t.id}`];
   if (t?.to === "file") return [`file:${t.path}`];
+  if (t?.to === "doc") return [`doc:${t.id}`];
   if (t?.to === "decision") return [`decision:${t.id}`];
   if (t?.to === "sticky") return [`sticky:${t.id}`];
   if (t?.to === "comment") return [`comment:${t.id}`];
@@ -270,8 +285,9 @@ export function citeKeys(c: BmoCheckedCite): string[] {
     }
     case "file":
     case "doc": {
-      const p = parseFileRef(ref).path;
-      return p ? [`file:${p}`] : [];
+      // A help section ID has a "#" (`README.md#install`), a path never does.
+      const p = c.kind === "doc" && /^(?:doc:\s*)?[^\s#]+#\S/i.test(squashSpace(ref)) ? squashSpace(ref).replace(/^doc:\s*/i, "") : parseFileRef(ref).path;
+      return p ? [c.kind === "doc" && p.includes("#") ? `doc:${p}` : `file:${p}`] : [];
     }
     case "decision": {
       const id = decisionId(ref) ?? squashSpace(ref);

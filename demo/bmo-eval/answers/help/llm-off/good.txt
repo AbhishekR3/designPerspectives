@@ -1,0 +1,37 @@
+{
+  "statements": [
+    {
+      "text": "BMO is on by default with the handoff backend: no LLM is called until one is connected, and every send is previewed.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "README.md#bmo-the-optional-assistant",
+          "quote": "no LLM is called until one is connected"
+        }
+      ]
+    },
+    {
+      "text": "In handoff mode dp writes the prompt and its files for your own coding agent and calls no model, needs no key and makes no network call.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "README.md#bmo-the-optional-assistant",
+          "quote": "calls no model, needs no key and makes no network call"
+        }
+      ]
+    },
+    {
+      "text": "Nothing is sent until an LLM is connected and a preview is confirmed.",
+      "cites": [
+        {
+          "kind": "doc",
+          "ref": "cli#dp-bmo",
+          "quote": "nothing is sent until an LLM is connected and a preview is confirmed"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "I was not shown which LLM or model is recommended."
+  ]
+}
