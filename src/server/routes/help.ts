@@ -4,7 +4,7 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs (corpus only; needs no project, so a hub answers it too)
  *   GET /api/find?q=                       ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
- *                                          decisions, comments, the project's roles and the docs
+ *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs
  *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
  *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about; a leading
@@ -22,6 +22,7 @@ import { authorLookupOf } from "../../assistant/packComments.js";
 import { snippetOfSection } from "../../assistant/helpSnippet.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
+import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
 import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
 import { HttpError, type Ctx } from "../routeContext.js";
@@ -90,6 +91,7 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
       comments: ctx.comments.list(),
       roles: rolesFor(project.root),
       corpus: helpCorpus(),
+      reference: mergedList(ctx.reference, ctx.hubReference),
       show: (t) => asHttp(() => contextOf(env(), t, { passBudgetTokens: budget() }).markdown),
     };
   };

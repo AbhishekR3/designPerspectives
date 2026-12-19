@@ -213,10 +213,11 @@ describe("decision API", () => {
     expect((await ok(c.get("/api/state"))).decisions.length).toBe(n + 1);
   });
 
-  it("only engineers' drafts may hold their decisions; viewers cannot write", async () => {
+  it("engineers only propose on main (decision.propose) and decide in their drafts; viewers cannot write", async () => {
     const c = client(demoDir(), { users: true });
     const eng = await c.as("engineer");
-    expect((await eng.post("/api/decisions", { title: "On main" })).status).toBe(403);
+    expect((await eng.post("/api/decisions", { title: "On main", status: "accepted" })).status).toBe(403);
+    await ok(eng.post("/api/decisions", { title: "Proposed on main" }));
     const { id } = await ok(eng.post("/api/drafts", { title: "Plan" }));
     await ok(eng.at(`draft:${id}`).post("/api/decisions", { title: "In a draft" }));
     const viewer = await c.as("viewer");

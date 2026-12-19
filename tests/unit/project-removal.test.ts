@@ -6,6 +6,7 @@ import { copyDemoHub, createHubApp, HUB_FILE, initHub, readHubFile, RemovalChang
 import { deletePaths, removalPlan } from "../../src/core/projectRemoval.js";
 import { initProject, NotFound, Project } from "../../src/core/project.js";
 import { ModelError } from "../../src/core/modelEdits.js";
+import { caseInsensitiveDisk } from "../../src/core/util.js";
 import { Client, tmpDir } from "./helpers.js";
 
 afterEach(() => {
@@ -210,6 +211,22 @@ describe("what the delete step may take", () => {
     const parent = path.join(hub, "parent");
     initProject(parent);
     expect(removalPlan(hub, { path: "parent", madeByDp: true }, [path.join(parent, "child")]).refused).toMatch(/holds .*child/);
+  });
+
+  it("the hub's reference folder is never a project's: not added, not listed, never deleted", () => {
+    const dir = newHub();
+    const { hub } = createHubApp(dir);
+    // On a disk that ignores letter case, "Reference" is the same folder.
+    for (const folder of ["reference", "reference/notes", ...(caseInsensitiveDisk(dir) ? ["Reference/x"] : [])]) {
+      expect(() => hub.addProject(`p-${folder.length}`, "P", folder, "empty"), folder).toThrow(/the folder "reference", which holds the hub's reference notes/);
+    }
+    expect(() => checkHub(dir, { projects: [{ id: "r", path: "reference" }] })).toThrow(/holds the hub's reference notes/);
+    expect(() => checkHub(dir, { projects: [{ id: "r", path: "reference/inner" }] })).toThrow(/holds the hub's reference notes/);
+    expect(checkHub(dir, { projects: [{ id: "r", path: "references" }] }).projects).toHaveLength(1);
+    // Even if a hand-made layout put a project there, the delete step refuses it.
+    initProject(path.join(dir, "reference", "inner"));
+    expect(removalPlan(dir, { path: "reference/inner", madeByDp: true }, []).refused).toMatch(/holds the hub's reference notes/);
+    expect(removalPlan(dir, { path: ".", madeByDp: true }, []).refused).toMatch(/is or holds the hub folder/);
   });
 });
 

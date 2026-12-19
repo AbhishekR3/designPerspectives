@@ -75,7 +75,8 @@ export interface Access {
   canEdit: (d: DraftInfo) => boolean;
 }
 
-export function state(project: Project, readOnly = false, sel?: Selection, drafts?: Drafts, gitModels?: GitModels, access?: Access): AppState {
+/** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongIds`), for each decision's `assumptionsWrong`. */
+export function state(project: Project, readOnly = false, sel?: Selection, drafts?: Drafts, gitModels?: GitModels, access?: Access, wrong: ReadonlySet<string> = new Set()): AppState {
   const src = sel?.src ?? project;
   const legacyEdit = !(readOnly || src.readOnly);
   const can: Permissions = access?.can ?? {
@@ -89,6 +90,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     test: !readOnly,
     checklist: !readOnly,
     reference: !readOnly,
+    propose: !readOnly && (sel?.ref ?? "main") === "main",
   };
   const draftList = drafts?.list() ?? [];
   const ws = src.workspace;
@@ -110,7 +112,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
     defaultLens: roleLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
     flows: flows.listFlows(ws),
-    decisions: src.decisions.map(decisionSummary),
+    decisions: src.decisions.map((d) => decisionSummary(d, wrong)),
     today: isoDay(),
     loadErrors: src.loadErrors,
     enums: ops.ENUMS,

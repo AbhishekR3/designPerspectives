@@ -79,6 +79,8 @@ export function removalPlan(hubDir: string, entry: { path: string; madeByDp?: bo
 
   const hub = realLoose(hubDir);
   if (insideFolder(real, hub, ci)) return refuse(`The folder ${folder} is or holds the hub folder.`);
+  // The hub's reference notes (reference.ts `hubReferencePath`; hub.json refuses a project there, checked again here).
+  if (insideFolder(path.join(hub, "reference"), real, ci)) return refuse(`The folder ${folder} is in the folder "reference", which holds the hub's reference notes.`);
   const whole = madeByDp && insideFolder(hub, real, ci);
 
   // A folder that holds the catalog or another project (hub.json refuses such a layout; checked again here).

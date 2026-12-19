@@ -41,6 +41,34 @@ describe("dp check", () => {
     expect(r.stdout).toMatch(/^- Draft "Broken": A person or software system named/m);
     expect(dp("check", tmpDir()).status).toBe(2);
   });
+
+  it("notes a local: link whose file is not on this computer (never a failure), warns about code: links and cited assumptions not there", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const here = path.join(dir, "architecture", "workspace.json");
+    const links = [
+      { title: "Spec", kind: "local", target: "~/no-such-dp-folder/design.pdf" },
+      { title: "Here", kind: "local", target: here },
+    ];
+    const { id } = await ok(c.post("/api/decisions", { title: "Linked", links }));
+    const notes = dp("check", dir, "--strict");
+    expect(notes.status, notes.stdout).toBe(0);
+    expect(notes.stdout).toContain(`i Decision ${id} links to ~/no-such-dp-folder/design.pdf, which is not on this computer.`);
+    expect(notes.stdout).not.toContain(here);
+    expect(notes.stdout.trim().split("\n").at(-1)).toBe("OK");
+
+    const item = await ok(c.post("/api/checklist", { text: "It stays small", kind: "assumption" }));
+    await ok(c.put(`/api/decisions/${id}`, { links: [...links, { title: "Code", kind: "code", target: "nowhere/handler.ts" }], assumptions: [item.id, "k-0123456789"] }));
+    const warn = dp("check", dir);
+    expect(warn.status).toBe(0);
+    expect(warn.stdout).toContain(`! Decision ${id} links to "nowhere/handler.ts", which does not exist in`);
+    expect(warn.stdout).toContain(`! Decision ${id} cites an assumption that is not in the checklist (k-0123456789).`);
+    expect(warn.stdout).not.toContain(item.id);
+    // Notes come after the warnings.
+    expect(warn.stdout.indexOf("i Decision")).toBeGreaterThan(warn.stdout.lastIndexOf("! "));
+    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (2 warnings)");
+    expect(dp("check", dir, "--strict").status).toBe(1);
+  });
 });
 
 describe.skipIf(!hasGit)("dp diff", () => {

@@ -1201,7 +1201,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       const id = plan.draftId!;
       const taken = deps.env.drafts.decisionNumbers(); // above main's and every open draft's numbers
       const made = deps.env.drafts.get(id).edit((_ws, _sc, decs) => {
-        const did = decisions.createDecision(decs, res.decision, { taken });
+        const did = decisions.createDecision(decs, res.decision, { taken, proposedBy: "BMO" }); // BMO filed it (status always proposed)
         const d = decs.find((x) => x.id === did)!;
         return { id: did, file: d.file, title: d.title };
       });

@@ -292,7 +292,7 @@ describe("drafts", () => {
     expect(now.compare).toMatchObject({ against: "main", title: "Main model as it is now", summary: changes.summary });
     expect((await ok(c.get(`/api/drafts/${st.drafts[0].id}/apply-preview`))).conflicts).toEqual([]);
     const res = checkProject(new Project(dir));
-    expect(res).toEqual({ errors: [], warnings: [] });
+    expect(res).toEqual({ errors: [], warnings: [], infos: [] });
   });
 
   it("a draft compared with main as it is now shows what main changed after the draft started, as well as the draft's own changes", async () => {

@@ -238,6 +238,23 @@ describe("a hub", () => {
     expect((await c.get("/api/hub/reference/hub-only")).status).toBe(404);
   });
 
+  it("find (GET /api/find, /find) searches the project's notes and the hub's, the project's entry over the hub's of the same slug", async () => {
+    const { c } = hub();
+    await ok(c.post("/api/hub/reference", { title: "Big Ball of Mud", slug: "mud", summary: "Zebrafish everywhere, from the hub." }));
+    await ok(c.post("/api/hub/reference", { title: "Hub mud", slug: "same", summary: "zebrafish hub version" }));
+    const proj = new Client("", {}, (c as Client).app, { "X-DP-Project": "payments" });
+    await ok(proj.post("/api/reference", { title: "Project mud", slug: "same", summary: "zebrafish project version" }));
+    const hits = (await ok(proj.get("/api/find?q=zebrafish"))).hits.filter((h: any) => h.kind === "reference");
+    expect(hits.map((h: any) => [h.id, h.title]).sort()).toEqual([
+      ["mud", "Big Ball of Mud"],
+      ["same", "Project mud"],
+    ]);
+    expect(hits.every((h: any) => h.target === undefined)).toBe(true);
+    const cmd = await ok(proj.get(`/api/bmo/command?line=${encodeURIComponent("/find zebrafish")}`));
+    expect(cmd.class).toBe("computed");
+    expect(cmd.lines.map((l: any) => l.text)).toContainEqual(expect.stringMatching(/^reference mud: Big Ball of Mud/));
+  });
+
   it("anyone who can open a project reads; changes need hub.admin", async () => {
     const { c } = hub(true);
     const arch = await c.as("architect");

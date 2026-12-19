@@ -8,6 +8,7 @@
     "comment.moderate",
     "credentials",
     "credentials.check",
+    "decision.propose",
     "draft.apply",
     "draft.create",
     "draft.discard",
@@ -1041,6 +1042,7 @@
         "comment",
         "comment.moderate",
         "edit",
+        "decision.propose",
         "draft.create",
         "draft.edit",
         "draft.edit.any",
@@ -1056,7 +1058,7 @@
         "reference",
         "people.manage"
       ],
-      "reserved": ["decision.propose", "attach", "commit", "push"]
+      "reserved": ["attach", "commit", "push"]
     },
     "presets": {
       "architect": {
@@ -1066,6 +1068,7 @@
           "comment",
           "comment.moderate",
           "edit",
+          "decision.propose",
           "draft.create",
           "draft.edit",
           "draft.edit.any",
@@ -1084,7 +1087,7 @@
       },
       "engineer": {
         "defaultLens": "engineer",
-        "permissions": ["open", "comment", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
+        "permissions": ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
       },
       "viewer": {
         "defaultLens": "architect",

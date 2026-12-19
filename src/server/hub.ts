@@ -35,7 +35,7 @@ import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPe
 import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
-import { checkProject, type CheckResult } from "../core/cliReports.js";
+import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
@@ -145,6 +145,8 @@ export function folderProblem(dir: string, p: string, strict: boolean): string |
   const hub = realLoose(dir);
   const real = realLoose(path.resolve(dir, written));
   if (fold(real, ci) === fold(hub, ci)) return "is the hub folder itself";
+  // Kept for the hub-wide reference notes (reference.ts), whatever case or link leads there.
+  if (inside(realLoose(hubReferencePath(dir)), real, ci)) return 'is in the folder "reference", which holds the hub\'s reference notes';
   if (!inside(hub, real, ci) && strict) return "leads outside the hub folder (through a link)";
   if (isHidden(belowCommon(hub, real, ci))) return "leads into a hidden folder (through a link)";
   if (inPrivateFolder(real)) return "leads into a .dp or .git folder";
@@ -873,19 +875,21 @@ export function copyDemoHub(dir: string): void {
 }
 
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
-export function checkHubFolder(dir: string): CheckResult {
+export function checkHubFolder(dir: string, opts: CheckOptions = {}): CheckResult {
   const file = readHubFile(dir);
   const errors: string[] = [];
   const warnings: string[] = [];
+  const infos: string[] = [];
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
-      const r = checkProject(new Project(root));
+      const r = checkProject(new Project(root), opts);
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
+      infos.push(...r.infos.map((i) => `[${id}] ${i}`));
     } catch (e) {
       errors.push(`[${id}] The model cannot be loaded: ${(e as Error).message}`);
     }
   }
-  return { errors, warnings };
+  return { errors, warnings, infos };
 }

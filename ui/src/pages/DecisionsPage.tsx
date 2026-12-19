@@ -15,7 +15,7 @@ import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/sh
 import { DECISION_KIND_INFO, DECISION_KINDS, DECISION_STATUS_LABEL, DECISION_STATUSES, type AppState, type Decision, type DecisionKind, type DecisionStatus, type DecisionSummary } from "../types";
 
 /** What a decision asks of the reader now (shared rules with the server's home summary). */
-export const decisionFlags = (d: DecisionSummary, now: string) => sharedFlags(d, now);
+export const decisionFlags = (d: Parameters<typeof sharedFlags>[0], now: string) => sharedFlags(d, now);
 /** Needs a look on the server's day `now` (the same rule for the top bar, the filter and the list). */
 export const needsLook = (d: DecisionSummary, now: string) => decisionNeedsLook(d, now);
 

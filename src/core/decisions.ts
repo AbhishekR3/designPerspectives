@@ -497,7 +497,11 @@ export function writeDecisions(modelDir: string, before: Decision[], after: Deci
 
 // ------------------------------------------------------------------ summaries and checks
 
-export function decisionSummary(d: Decision): DecisionSummary {
+/** The assumptions `d` cites that are in `wrong` (the IDs of the checklist's assumptions marked wrong), in the order cited. */
+export const assumptionsWrongOf = (d: Pick<Decision, "assumptions">, wrong: ReadonlySet<string>): string[] => (d.assumptions ?? []).filter((id) => wrong.has(id));
+
+/** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongAssumptionIds` in checklist.ts); none when left out. */
+export function decisionSummary(d: Decision, wrong: ReadonlySet<string> = new Set()): DecisionSummary {
   return {
     id: d.id,
     file: d.file,
@@ -513,6 +517,7 @@ export function decisionSummary(d: Decision): DecisionSummary {
     decideBy: d.decideBy,
     expires: d.expires,
     triggers: { open: d.triggers.filter((t) => !t.met).length, met: d.triggers.filter((t) => t.met).length },
+    assumptionsWrong: assumptionsWrongOf(d, wrong),
     ...(d.error !== undefined ? { error: d.error } : {}),
   };
 }

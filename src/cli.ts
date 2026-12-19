@@ -31,6 +31,7 @@ import {
   type NewPassword,
   type RoleScope,
 } from "./core/users.js";
+import { ReferenceStore, referencePath } from "./core/reference.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
@@ -515,12 +516,14 @@ export function program(): Command {
     .description("Check the model, its drafts and its code mapping. Exit code: 0 OK, 1 problems, 2 no model.")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
-    .option("--strict", "Also fail on warnings (code paths that do not exist).")
+    .option("--strict", "Also fail on warnings (code paths that do not exist). Notes (i lines) never fail.")
     .option("--hub", "<path> is a hub: check every project and the shared catalog.")
     .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean }) => {
-      const { errors, warnings } = o.hub ? checkHubFolder(dir) : checkProject(openProject(dir, o.codeRoot));
+      const { errors, warnings, infos } = o.hub ? checkHubFolder(dir, { localLinks: true }) : checkProject(openProject(dir, o.codeRoot), { localLinks: true });
       for (const e of errors) console.log(`- ${e}`);
       for (const w of warnings) console.log(`! ${w}`);
+      // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
+      for (const i of infos) console.log(`i ${i}`);
       if (errors.length || (o.strict && warnings.length)) process.exit(CHECK_EXIT.problems);
       console.log(warnings.length ? `OK (${warnings.length} warning${warnings.length === 1 ? "" : "s"})` : "OK");
     });
@@ -1802,6 +1805,8 @@ function contextCommands(p: Command): void {
     comments: new CommentStore(commentsPath(project.root), { readOnly: true }).list(),
     roles: rolesFor(project.root),
     corpus: loadCorpus(),
+    // The project's reference notes only: from a project folder dp cannot tell which hub (if any) lists it.
+    reference: new ReferenceStore(referencePath(project.root), "project", { readOnly: true }).list(),
   });
   const budgetOf = (root: string): number => {
     try {
@@ -1858,7 +1863,7 @@ function contextCommands(p: Command): void {
 
   p.command("find")
     .description(
-      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
     )
     .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")

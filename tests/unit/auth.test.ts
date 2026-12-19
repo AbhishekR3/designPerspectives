@@ -97,7 +97,19 @@ describe("sign-in", () => {
     expect((await c.post("/api/login", { name: "a", password: "b" })).status).toBe(400);
     const { id } = await ok(c.post("/api/drafts", { title: "D", author: "Someone" }));
     const ds = await ok(c.at(`draft:${id}`).get("/api/state"));
-    expect(ds.can).toEqual({ editThis: true, createDraft: true, applyDraft: true, discardDraft: true, writeCode: false, comment: true, import: true, test: true, checklist: true, reference: true });
+    expect(ds.can).toEqual({
+      editThis: true,
+      createDraft: true,
+      applyDraft: true,
+      discardDraft: true,
+      writeCode: false,
+      comment: true,
+      import: true,
+      test: true,
+      checklist: true,
+      reference: true,
+      propose: false,
+    });
     expect(ds.drafts).toMatchObject([{ id, author: "Someone", canDiscard: true }]);
   });
 
@@ -633,9 +645,45 @@ describe("roles", () => {
     const engDraft = await s.draft("engineer");
     const lens = { architect: "architect", engineer: "engineer", viewer: "architect" };
     const main = {
-      architect: { editThis: true, createDraft: true, applyDraft: true, discardDraft: false, writeCode: true, comment: true, import: true, test: true, checklist: true, reference: true },
-      engineer: { editThis: false, createDraft: true, applyDraft: false, discardDraft: false, writeCode: false, comment: true, import: true, test: true, checklist: true, reference: false },
-      viewer: { editThis: false, createDraft: false, applyDraft: false, discardDraft: false, writeCode: false, comment: true, import: false, test: false, checklist: false, reference: false },
+      architect: {
+        editThis: true,
+        createDraft: true,
+        applyDraft: true,
+        discardDraft: false,
+        writeCode: true,
+        comment: true,
+        import: true,
+        test: true,
+        checklist: true,
+        reference: true,
+        propose: true,
+      },
+      engineer: {
+        editThis: false,
+        createDraft: true,
+        applyDraft: false,
+        discardDraft: false,
+        writeCode: false,
+        comment: true,
+        import: true,
+        test: true,
+        checklist: true,
+        reference: false,
+        propose: true,
+      },
+      viewer: {
+        editThis: false,
+        createDraft: false,
+        applyDraft: false,
+        discardDraft: false,
+        writeCode: false,
+        comment: true,
+        import: false,
+        test: false,
+        checklist: false,
+        reference: false,
+        propose: false,
+      },
     };
     for (const r of ROLES) {
       const st = await ok(s.as[r].get("/api/state"));
@@ -666,6 +714,7 @@ describe("roles", () => {
           test: r !== "viewer",
           checklist: r !== "viewer",
           reference: r === "architect",
+          propose: false, // a draft has its own rights
         });
         expect(ds.readOnly).toBe(!discard);
       }
@@ -689,6 +738,7 @@ describe("roles", () => {
         test: false,
         checklist: false,
         reference: false,
+        propose: false,
       });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });
       expect(res.status).toBe(403);
@@ -713,6 +763,7 @@ describe("roles", () => {
       test: false,
       checklist: false,
       reference: false,
+      propose: false,
     });
     expect((await c.post("/api/drafts", { title: "No" })).json().detail).toBe(READ_ONLY_SERVER);
   });

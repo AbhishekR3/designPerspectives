@@ -502,6 +502,9 @@ export interface Permissions {
   checklist: boolean;
   /** Add, change and delete the project's reference notes (`reference`; not on a --read-only server). */
   reference: boolean;
+  /** File a proposed decision here without a draft, and change or withdraw one's own (`decision.propose`; main only, not on a
+   *  --read-only server). A person with `editThis` may do all of that and more. */
+  propose: boolean;
 }
 
 // ------------------------------------------------------------------ decision records (REC-04)
@@ -635,6 +638,8 @@ export interface Decision {
   error?: string;
   /** The file's text, kept only when it cannot be read (so a draft can still carry it). */
   raw?: string;
+  /** Set by the server in API answers only (never stored, never in the file): the cited `assumptions` the checklist marks wrong. */
+  assumptionsWrong?: string[];
 }
 
 /** What lists and the element panel show. */
@@ -653,12 +658,14 @@ export interface DecisionSummary {
   decideBy: string;
   expires: string;
   triggers: { open: number; met: number };
+  /** The cited assumptions the checklist marks `wrong` (computed for the answer, never stored). */
+  assumptionsWrong: string[];
   error?: string;
 }
 
 /** Fields a client may send when creating or replacing a decision. `proposedBy` is not one of them: the
  *  server sets it (`createDecision`'s `proposedBy` option), and routes never take it from a request. */
-export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes">>;
+export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong">>;
 
 // ------------------------------------------------------------------ comments (REC-01)
 
@@ -736,7 +743,8 @@ export const CHECKLIST_KINDS = ["task", "question", "assumption"] as const;
 export type ChecklistKind = (typeof CHECKLIST_KINDS)[number];
 export const CHECKLIST_KIND_LABEL: Record<ChecklistKind, string> = { task: "Task", question: "Question", assumption: "Assumption" };
 /** `skipped`: does not apply, or nobody knows; it no longer counts as open. */
-export const CHECKLIST_STATUSES = ["open", "done", "skipped"] as const;
+/** `wrong` is for assumptions only: the assumption did not hold (REC-05). It is not done; the decisions that cite it need a look. */
+export const CHECKLIST_STATUSES = ["open", "done", "skipped", "wrong"] as const;
 export type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
 /** Where an item came from: typed by a person, a starter list, or the questions and assumptions of an import file. */
 export type ChecklistSource = "person" | "starter" | "bmo";
@@ -798,6 +806,8 @@ export interface ChecklistItem {
   check?: ChecklistCheck;
   /** Set by the server for the version shown: the target is not in it. */
   missing?: boolean;
+  /** Assumptions only, set by the server for the version shown: the IDs of the decisions that cite it (`assumptions:`). */
+  citedBy?: string[];
 }
 
 export interface ChecklistStarter {
@@ -816,6 +826,8 @@ export interface ChecklistResponse {
     open: number;
     done: number;
     skipped: number;
+    /** Assumptions marked wrong (not done, not counted in `done`). */
+    wrong: number;
     total: number;
     /** Open questions and assumptions from BMO. */
     fromBmo: number;
@@ -2482,17 +2494,17 @@ export interface NotesResponse {
 // ---------------------------------------------------------------- BMO's fixed commands (Wave 2b, COD-10): find, help, show, notes, decisions about
 
 /** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, or a section of dp's own docs. */
-export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "doc";
+export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "reference" | "doc";
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
   kind: FindKind;
-  /** An element or relationship ID, a sticky ID, a decision number, a thread ID, a role ID, or a doc section ID. */
+  /** An element or relationship ID, a sticky ID, a decision number, a thread ID, a role ID, a reference note's slug, or a doc section ID. */
   id: string;
   title: string;
   snippet: string;
   score: number;
-  /** Where a chip leads (an object, a decision, a thread, a sticky note); none for a role or a doc section. */
+  /** Where a chip leads (an object, a decision, a thread, a sticky note); none for a role, a reference note or a doc section. */
   target?: BmoCiteTarget;
 }
 

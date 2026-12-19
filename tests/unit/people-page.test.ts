@@ -454,8 +454,8 @@ describe("a person's access in words", () => {
     expect(accessChange("Sam", "engineer", "viewer", roles, "Payments")).toEqual({
       line: "Sam: Engineer to Viewer in Payments.",
       gained: [],
-      lost: ["draft.create", "draft.edit", "draft.discard", "code", "import", "testing", "checklist"],
-      lines: ["Sam: Engineer to Viewer in Payments.", "Sam loses `draft.create`, `draft.edit`, `draft.discard`, `code`, `import`, `testing`, `checklist`."],
+      lost: ["decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "testing", "checklist"],
+      lines: ["Sam: Engineer to Viewer in Payments.", "Sam loses `decision.propose`, `draft.create`, `draft.edit`, `draft.discard`, `code`, `import`, `testing`, `checklist`."],
     });
     expect(accessChange("Sam", "engineer", NO_ACCESS, roles, "Payments")!.line).toBe("Sam: no access in Payments (was Engineer).");
     expect(accessChange("Sam", NO_ACCESS, "viewer", roles, "Payments")!.lines).toEqual(["Sam: Viewer in Payments (had no access).", "Sam gains `open`, `comment`, `bmo.run`."]);

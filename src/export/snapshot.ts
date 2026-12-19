@@ -51,6 +51,7 @@ const NO_PERMISSIONS: Permissions = {
   test: false,
   checklist: false,
   reference: false,
+  propose: false,
 };
 
 /**
