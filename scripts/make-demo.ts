@@ -24,6 +24,8 @@ import { ARCH_DIR, DEMO_DIR, initProject, Project, WORKSPACE_FILE } from "../src
 import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
 import type { DemoHistory } from "../src/demo/demoHistory.js";
 import * as decisions from "../src/core/decisions.js";
+import { addSticky } from "../src/core/stickies.js";
+import { CommentStore } from "../src/core/comments.js";
 import { writeDemoHub } from "./make-demo-hub.js";
 import { readTree, writeTree } from "./write-folder.js";
 import type { Decision } from "../src/shared/types.js";
@@ -1027,6 +1029,15 @@ export function build(): [Workspace, Sidecar] {
 
   syncViews(ws);
 
+  // Sticky notes (Wave 2a): one stuck to a box, one free on the landscape. Fixed IDs keep the demo the same on every run.
+  addSticky(
+    ws,
+    "containers-internet-banking-system",
+    { text: "**Rate limits** live at the gateway.\nSee the runbook before changing them.", x: 240, y: 0, on: "api-application" },
+    { id: "st-demo-rate-limits" },
+  );
+  addSticky(ws, "landscape", { text: "Grey boxes are systems run by other banks.", x: -200, y: -120 }, { id: "st-demo-landscape" });
+
   syncViews(ws);
   flows.syncFlows(ws);
   const problems = errors(ws, sc);
@@ -1300,6 +1311,30 @@ function demoTrace(): string {
   return JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv("service.name", "payments-service")] }, scopeSpans: [{ spans }] }] }) + "\n";
 }
 
+/** The demo's one placed comment (REC-01, REC-02), made with the real store at a fixed time and given a fixed ID. */
+const DEMO_THREAD = { id: "c-0de0000001", at: Date.parse("2026-11-10T09:30:00Z") };
+function demoComments(): Map<string, string> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-comments-"));
+  try {
+    const store = new CommentStore(path.join(tmp, "comments"), { now: () => DEMO_THREAD.at });
+    const t = store.add({
+      kind: "question",
+      target: { type: "diagram", id: "containers-internet-banking-system" },
+      diagram: "containers-internet-banking-system",
+      // The containers diagram has no stored positions, so this is the fallback point, near the API Application box.
+      position: { x: 420, y: 120 },
+      anchor: { id: "api-application", dx: 180, dy: 60 },
+      text: "Should the mobile app call the API Application directly, or go through the gateway?",
+      author: "Sam (architect)",
+    });
+    const file = path.join(tmp, "comments", `${t.id}.json`);
+    const data = { ...JSON.parse(fs.readFileSync(file, "utf-8")), id: DEMO_THREAD.id };
+    return new Map([[`${DEMO_THREAD.id}.json`, stableJson(data)]]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function main(): void {
   const [ws, sc] = build();
   // Files are written atomically (never half-written), as tests may copy demo/ while this runs.
@@ -1307,6 +1342,7 @@ function main(): void {
   atomicWrite(path.join(DEMO_DIR, "designperspectives.json"), stableJson(sidecarData(sc)));
   atomicWrite(path.join(DEMO_DIR, "history.json"), JSON.stringify(history(ws), null, 1) + "\n");
   writeTree(path.join(DEMO_DIR, decisions.DECISIONS_DIR), new Map(demoDecisions().map((d) => [d.file, decisions.serializeDecision(d)])));
+  writeTree(path.join(DEMO_DIR, "comments"), demoComments());
   writeSampleDraft();
   writeTree(path.join(DEMO_DIR, "traces"), new Map([["sample.jsonl", demoTrace()]]));
   writeDemoHub(path.join(DEMO_DIR, "hub"));

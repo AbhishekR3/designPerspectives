@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect } from "vitest";
-import { readWorkspace, type Workspace } from "../../src/core/workspace.js";
+import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/workspace.js";
+import { deleteSticky } from "../../src/core/stickies.js";
+import { atomicWrite } from "../../src/core/util.js";
 import { initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import type { Role } from "../../src/shared/types.js";
@@ -21,11 +23,27 @@ export function tmpDir(): string {
   return d;
 }
 
-/** A copy of the demo project. The shipped sample draft is left out (tests make their own drafts); `withSampleDraft` keeps it. */
-export function demoDir(opts: { withSampleDraft?: boolean } = {}): string {
+/** The sticky notes and comment thread the demo ships (scripts/make-demo.ts). */
+const DEMO_STICKIES: [string, string][] = [
+  ["containers-internet-banking-system", "st-demo-rate-limits"],
+  ["landscape", "st-demo-landscape"],
+];
+
+/**
+ * A copy of the demo project. The shipped sample draft is left out (tests make their own drafts); `withSampleDraft`
+ * keeps it. The shipped sticky notes and comment thread are left out too (tests count their own); `withSampleNotes` keeps them (so does `withSampleDraft`: the draft was made from a model that has them).
+ */
+export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean } = {}): string {
   const d = tmpDir();
   initProject(d, { demo: true });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
+  if (!opts.withSampleNotes && !opts.withSampleDraft) {
+    fs.rmSync(path.join(d, "architecture", "comments"), { recursive: true, force: true });
+    const file = path.join(d, "architecture", "workspace.json");
+    const ws = readWorkspace(file);
+    for (const [key, id] of DEMO_STICKIES) deleteSticky(ws, key, id);
+    atomicWrite(file, dumpWorkspace(ws));
+  }
   return d;
 }
 

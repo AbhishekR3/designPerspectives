@@ -243,7 +243,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   const arch = path.join(root, ARCH_DIR);
   const wsPath = path.join(arch, WORKSPACE_FILE);
   if (fs.existsSync(wsPath)) throw new AlreadyExists(`${wsPath} already exists`);
-  const demoCopies = demo ? [DECISIONS_DIR, "drafts"].flatMap((d) => filesUnder(path.join(DEMO_DIR, d)).map((f) => path.join(arch, d, f))) : [];
+  const demoCopies = demo ? [DECISIONS_DIR, "drafts", "comments"].flatMap((d) => filesUnder(path.join(DEMO_DIR, d)).map((f) => path.join(arch, d, f))) : [];
   const clash = demoCopies.find((f) => fs.existsSync(f));
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
@@ -264,6 +264,9 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
     // The sample draft(s): a planned change to read, compare and apply (see scripts/make-demo.ts).
     const drafts = path.join(DEMO_DIR, "drafts");
     if (fs.existsSync(drafts)) fs.cpSync(drafts, path.join(arch, "drafts"), { recursive: true });
+    // The sample comment thread (REC-01), so the demo has a placed comment to show.
+    const comments = path.join(DEMO_DIR, "comments");
+    if (fs.existsSync(comments)) fs.cpSync(comments, path.join(arch, "comments"), { recursive: true });
     copySampleCode(root);
     // One made-up trace, so the testing mode has a run to lay over the model (see scripts/make-demo.ts).
     const trace = path.join(DEMO_DIR, "traces", "sample.jsonl");

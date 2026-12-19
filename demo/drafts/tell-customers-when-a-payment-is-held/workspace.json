@@ -1347,7 +1347,8 @@
         "order": 1,
         "description": "System landscape",
         "properties": {
-          "dp.level": "landscape"
+          "dp.level": "landscape",
+          "dp.stickies": "[{\"id\": \"st-demo-landscape\", \"text\": \"Grey boxes are systems run by other banks.\", \"x\": -200, \"y\": -120}]"
         },
         "elements": [
           {
@@ -1519,7 +1520,8 @@
         "order": 4,
         "description": "Internet Banking System — containers",
         "properties": {
-          "dp.level": "container"
+          "dp.level": "container",
+          "dp.stickies": "[{\"id\": \"st-demo-rate-limits\", \"text\": \"**Rate limits** live at the gateway.\\nSee the runbook before changing them.\", \"x\": 240, \"y\": 0, \"on\": \"api-application\"}]"
         },
         "softwareSystemId": "internet-banking-system",
         "elements": [

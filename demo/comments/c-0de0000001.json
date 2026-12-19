@@ -1,0 +1,22 @@
+{
+  "id": "c-0de0000001",
+  "kind": "question",
+  "target": {
+    "type": "diagram",
+    "id": "containers-internet-banking-system"
+  },
+  "position": {
+    "x": 420,
+    "y": 120
+  },
+  "anchor": {
+    "id": "api-application",
+    "dx": 180,
+    "dy": 60
+  },
+  "diagram": "containers-internet-banking-system",
+  "author": "Sam (architect)",
+  "at": "2026-11-10T09:30:00.000Z",
+  "text": "Should the mobile app call the API Application directly, or go through the gateway?",
+  "status": "open"
+}
