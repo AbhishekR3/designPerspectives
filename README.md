@@ -13,8 +13,9 @@ everywhere.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
   check (labels, descriptions, the scan, the import review) tick themselves.
-- **Decision records** explain why the architecture is the way it is: the choice, the alternatives,
-  and when another option would win. One Markdown file per decision, reviewed in drafts like the rest.
+- **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
+  and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](docs/decisions.md), REC-04).
+- **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](docs/decisions.md), REC-06).
 - **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
   written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below).
 
@@ -308,6 +309,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
 | `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics and cost settings (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
+| `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
 | `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch` and `link`) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -488,6 +490,12 @@ hub, and not against a draft.
   record, and a form to write one. Six kinds: choice, conditional, deferred (decide by a date),
   time-boxed (expires), policy (applies to) and reversal (accepting it marks the decisions it replaces
   as superseded). A decision can be watched through its revisit triggers. Accepted decisions stay editable.
+  A decision can link to web pages, code and local files (a local file is only its path, never read or
+  uploaded), cite checklist assumptions, and carry a Compliance section. Ctrl/Cmd+K finds the page by "ADR".
+- **Reference notes**: the **Reference notes** button in the toolbar (`p=reference`) lists the project's
+  notes, and a hub has a page for the shared ones. Each note has a kind (pattern, anti-pattern, principle,
+  checklist or note), tags, sources and its own sections. A project's note with the same name replaces the
+  hub's. Kept in `architecture/reference/`, outside drafts and undo.
 - **Comments, ideas and questions**: right-click a box, a line or empty space and choose **Comment…**.
   Threads can be replied to and resolved. Comments are stored separately from the model, in
   `architecture/comments/` (one file per thread), with no undo step and no place in drafts. A comment

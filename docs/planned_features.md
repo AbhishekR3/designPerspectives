@@ -329,7 +329,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0 (builds on the basic trace files of 1.0.0, RUN-03, and on [A32](#a32---detailed-trace-analysis))
 - Feature Information: dp finds anti-patterns in how a running system behaves (chatty or repeated calls, cycles and deep chains, the observed A/B split) from trace files or other telemetry, and labels each as a suggestion for a person to check.
 - Feature Value to this tool: A model shows what is allowed; observed behaviour shows what the system does.
-- Current Implementation: dp reads OpenTelemetry trace files and lays one trace over the model (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`). The anti-patterns dp finds from the model and code (reference library, rules, BMO review) are separate (Waves 3, 8, 11). Nothing analyses many traces (see A32). Nothing is collected live.
+- Current Implementation: dp reads OpenTelemetry trace files and lays one trace over the model (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`). The reference library (REC-06, built in Wave 3) holds a team's own written notes and finds nothing; the anti-patterns dp finds from the model and code (rules, BMO review) are separate (Waves 8, 11). Nothing analyses many traces (see A32). Nothing is collected live.
 - Proposal: [interpretation] Compute counts and chains from trace files without an LLM; BMO may read the figures dp computes, never produce them. Trace files exported from any telemetry tool are enough for a first cut, so a live cloud telemetry connection is not required to start. Validate on recorded trace files with known patterns.
 - Technical Notes:
   - Size: L.
