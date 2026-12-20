@@ -166,6 +166,11 @@ export function str(v: unknown): string {
   return String(v);
 }
 
+/** Each run of white space that holds a line feed becomes one space; other runs stay. The same result as replacing the pattern "white space, line feed, white space" (each part any length), in linear time. */
+export function joinLines(text: string): string {
+  return text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run));
+}
+
 /**
  * `text` on one line, as dp reads a stored one-line value: each run of white space that holds a line break (CR or LF)
  * becomes one space, every other run stays as it is, and the ends are trimmed. Linear in the length of the text: `\s+`

@@ -228,11 +228,12 @@ export function runUrlOf(el: HasProps | undefined | null): string {
   return props[RUN_URL_KEY] ?? props[UI_URL_KEY] ?? "";
 }
 
-/** A sample payload: blank lines at the ends dropped, refused when longer than EXAMPLE_MAX. */
+/** A sample payload: blank lines at the ends dropped, refused when longer than EXAMPLE_MAX. The same result as the older two `replace` calls, in linear time. */
 export function cleanExample(value: unknown, what: string): string {
-  const text = str(value)
-    .replace(/^\s*\n|\n\s*$/g, "")
-    .replace(/\s+$/, "");
+  const raw = str(value);
+  const lead = /^\s*/.exec(raw)?.[0] ?? "";
+  const cut = lead.lastIndexOf("\n");
+  const text = (cut >= 0 ? raw.slice(cut + 1) : raw).trimEnd();
   if (text.length > EXAMPLE_MAX) throw new ModelError(`The example data for ${what} is ${text.length} characters; the limit is ${EXAMPLE_MAX}. Keep one short, representative sample.`);
   return text;
 }

@@ -113,7 +113,7 @@ describe("a model too large for the check (security review)", () => {
    */
   const BUDGET_MS = 1_000 * scaleFactor;
   const SKIPPED = (people: string, elements: string, lines: string, steps: string) =>
-    `The check for sensitive data that people can delete was skipped: the model is too large for it (${people} people, ${elements} elements and ${lines} lines; following the lines from the people takes more than ${steps} steps). Nothing was checked for deletes: look at the Data access page, which still shows every letter, who can reach which data.`;
+    `The check for sensitive data that people can delete was skipped: the model is too large for it (${people} people, ${elements} elements and ${lines} lines; following the lines from the people takes more than ${steps} steps). Nothing was checked for deletes. The Data access page still shows every letter: look there for who can reach which data.`;
 
   /**
    * A project of m people who each use one gateway, which calls n services, each of which creates, reads, updates and

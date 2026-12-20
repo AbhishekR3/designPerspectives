@@ -151,7 +151,7 @@ export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): 
     const n = (x: number): string => x.toLocaleString("en-US");
     const s = m.skipped;
     out.push(
-      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). Nothing was checked for deletes: look at the Data access page, which still shows every letter, who can reach which data.`,
+      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). Nothing was checked for deletes. The Data access page still shows every letter: look there for who can reach which data.`,
     );
   }
 
