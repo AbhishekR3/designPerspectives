@@ -6,7 +6,7 @@ import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
 import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
 import { changes, formOf, type MessageForm } from "./messageEdit";
 import { notify } from "../common/notify";
-import { sampleProblem } from "../panels/listEditors";
+import { sampleProblem } from "../../../src/shared/samples";
 
 /** Seconds left until a paused call is released by itself. */
 function useCountdown(until: number | undefined): number | null {

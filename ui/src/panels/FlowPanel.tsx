@@ -7,7 +7,7 @@ import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX } from "../types";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
 import { trimNewlines } from "../../../src/shared/text";
-import { sampleProblem } from "./listEditors";
+import { sampleProblem } from "../../../src/shared/samples";
 import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 

@@ -21,7 +21,7 @@ import {
   type Usage,
 } from "../types";
 import { sameKeys, type Common } from "./panelProps";
-import { SAMPLE_MAX, sampleTooLong } from "../../../src/shared/samples";
+import { sampleProblem } from "../../../src/shared/samples";
 import { trimSample } from "../../../src/shared/text";
 
 // ------------------------------------------------------------------ small editors
@@ -732,16 +732,6 @@ export function CostEditor({ element, currency, onSave }: { element: ElementSumm
       </div>
     </div>
   );
-}
-
-/**
- * The message for a sample that is too long, or null (RUN-01), as the server would say it: a new or changed sample is refused when it is
- * longer than SAMPLE_MAX after cleaning (`trim`: `trimSample`, or `trimNewlines` for a flow step), and a sample equal to the stored one is
- * kept however long. `what` names its holder: "this relationship", `stage "Parse"`, "step 2". Pure.
- */
-export function sampleProblem(v: string, stored: string, what: string, trim: (s: string) => string = trimSample): string | null {
-  const t = trim(v);
-  return t.length > SAMPLE_MAX && t !== trim(stored) ? sampleTooLong(what, t.length) : null;
 }
 
 /** Editors for a sample payload and its format (relationship or stage). */
