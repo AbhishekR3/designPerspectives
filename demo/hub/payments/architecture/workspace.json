@@ -96,7 +96,7 @@
                 "technology": "JDBC",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"read\"}, {\"asset\": \"payment_intents\", \"mode\": \"write\"}]"
+                  "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"read\", \"ops\": \"R\"}, {\"asset\": \"payment_intents\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
                 }
               }
             ],
@@ -119,7 +119,7 @@
                 "technology": "JDBC",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\"}, {\"asset\": \"audit_log\", \"mode\": \"write\"}]"
+                  "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"audit_log\", \"mode\": \"write\"}]"
                 }
               },
               {
@@ -130,7 +130,7 @@
                 "technology": "Kafka",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"read\"}]"
+                  "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"read\", \"ops\": \"R\"}]"
                 }
               }
             ],
