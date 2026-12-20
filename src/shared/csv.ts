@@ -20,6 +20,9 @@
  *   So a spreadsheet shows such text as text and never runs it as a formula, whichever of these it splits on. A number
  *   cell is written as it is (`String(n)`): -5 the number stays a number, while "-5" the text gets the apostrophe. A
  *   number that is not finite (NaN, Infinity) is an empty cell.
+ *   Before these rules run, the C0 control characters other than tab, LF and CR (U+0000 to U+0008, U+000B, U+000C,
+ *   U+000E to U+001F) and DEL (U+007F) are removed from a text cell: a spreadsheet may drop them on import, which would
+ *   hide a formula start from the rules.
  * - Byte order mark. A UTF-8 byte order mark (U+FEFF) leads the text only with `bom: true` (a download for a spreadsheet
  *   asks for it, so the spreadsheet reads the text as UTF-8, as tests/TESTS.csv has it).
  * - The same input gives the same text: no dates, no locale, nothing but the input and `bom`.
@@ -43,6 +46,9 @@ const FORMULA_START = /^[ \u00A0]*[=+\-@\t\r]/;
  * from one place only, the character before them.
  */
 const FORMULA_AFTER_SPLIT = /([;\t\r\n][ \u00A0]*)(?=[=+\-@])/g;
+/** C0 control characters other than tab, LF and CR, and DEL: a spreadsheet may drop them on import, so they are removed first. */
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 /** A cell holding one of these is quoted: comma, double quote, CR, LF. */
 const NEEDS_QUOTES = /[",\r\n]/;
 
@@ -51,7 +57,7 @@ export function csvCell(value: CsvCell): string {
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
   // Text: a value of another type from a JavaScript caller is written as its text, and nothing (null, undefined) as "".
   let text = value === null || value === undefined ? "" : String(value);
-  text = text.replace(FORMULA_AFTER_SPLIT, "$1'");
+  text = text.replace(CONTROLS, "").replace(FORMULA_AFTER_SPLIT, "$1'");
   if (FORMULA_START.test(text)) text = `'${text}`;
   return NEEDS_QUOTES.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

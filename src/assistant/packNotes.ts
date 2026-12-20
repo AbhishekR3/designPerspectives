@@ -20,7 +20,7 @@ const KIND_WORD: Record<string, string> = { person: "person", softwareSystem: "s
 const q = (s: string): string => JSON.stringify(s);
 
 /** A person's text as placed: Windows line breaks made plain, trailing blank lines and spaces gone; nothing else changes. */
-const asWritten = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+const asWritten = (s: string): string => s.replace(/\r\n?/g, "\n").trimEnd();
 
 /** "container api \"API Application\"", "relationship r1 \"A → B: Reads\"", or the ID alone when the model does not have it. */
 export function objectWords(idx: Index, id: string): string {

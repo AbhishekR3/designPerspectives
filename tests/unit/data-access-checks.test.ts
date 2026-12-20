@@ -1,4 +1,4 @@
-/** The data access warnings of dp check (Wave 4): sensitive data a person can delete (one warning per data item, naming the first five people with the path, then how many more; skipped with one info line when the walks from the people pass their step budget, so a 2,000-person model finishes in time), data nobody creates and its skips, data neither end lists and its skip, the order of the three checks, and no such warning on the demo. */
+/** The data access warnings of dp check (Wave 4): sensitive data a person can delete (one warning per data item, naming the first five people with the path, then how many more; skipped with one warning when the walks from the people pass their step budget, so a 2,000-person model finishes in time), data nobody creates and its skips, data neither end lists and its skip, the order of the three checks, and no such warning on the demo. */
 import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { checkProject, dataAccessChecks, dataAccessWarnings } from "../../src/core/cliReports.js";
@@ -6,7 +6,8 @@ import { ACCESS_KEY, buildIndex, CATALOG_KEY, createElement, createRelationship,
 import { initProject, Project } from "../../src/core/project.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace, tagsFor, toWorkspace, type Element, type Workspace } from "../../src/core/workspace.js";
-import { demoDir, tmpDir } from "./helpers.js";
+import { createApp } from "../../src/server/app.js";
+import { Client, demoDir, ok, tmpDir } from "./helpers.js";
 import { setRaw, shop, wsFile, type Shop } from "./accessFixture.js";
 import { scaleFactor } from "./largeModel.js";
 
@@ -112,7 +113,7 @@ describe("a model too large for the check (security review)", () => {
    */
   const BUDGET_MS = 1_000 * scaleFactor;
   const SKIPPED = (people: string, elements: string, lines: string, steps: string) =>
-    `The check for sensitive data that people can delete was skipped: the model is too large for it (${people} people, ${elements} elements and ${lines} lines; following the lines from the people takes more than ${steps} steps). The Data access page shows who can reach which data.`;
+    `The check for sensitive data that people can delete was skipped: the model is too large for it (${people} people, ${elements} elements and ${lines} lines; following the lines from the people takes more than ${steps} steps). Nothing was checked for deletes: look at the Data access page, which still shows every letter, who can reach which data.`;
 
   /**
    * A project of m people who each use one gateway, which calls n services, each of which creates, reads, updates and
@@ -162,11 +163,17 @@ describe("a model too large for the check (security review)", () => {
     return r;
   }
 
-  it("2,000 people over 2,000 services: dp check finishes within its budget and says in one info line that the check was skipped", () => {
-    const r = timedCheck(gatewayProject(2000, 2000));
+  it("2,000 people over 2,000 services: dp check finishes within its budget and says in one warning that the check was skipped", async () => {
+    const p = gatewayProject(2000, 2000);
+    const r = timedCheck(p);
     expect(r.errors).toEqual([]);
     expect(r.warnings.filter((w) => w.startsWith("Sensitive data"))).toEqual([]);
-    expect(r.infos.filter((i) => i.includes("people can delete"))).toEqual([SKIPPED("2,000", "6,002", "6,000", "10,000,000")]);
+    expect(r.warnings.filter((w) => w.includes("people can delete"))).toEqual([SKIPPED("2,000", "6,002", "6,000", "10,000,000")]);
+    expect(r.infos.filter((i) => i.includes("people can delete"))).toEqual([]);
+    // The home page counts it and shows it (it shows only errors and warnings), so a skip is not read as a clean check.
+    const home = await ok(new Client("", {}, createApp(p.root)).get("/api/home"));
+    expect(home.projects[0].problems.warnings).toBe(1);
+    expect(home.attention.some((a: { kind: string; text: string }) => a.kind === "warnings" && a.text.includes("was skipped"))).toBe(true);
   });
 
   it("1,000 people over 1,000 services: each warning names five people and counts the rest, so the text grows with the model", () => {
@@ -185,7 +192,7 @@ describe("a model too large for the check (security review)", () => {
     const ws = readWorkspace(wsFile(s.dir));
     setProp(buildIndex(ws).rel(s.rel.apiDb), ACCESS_KEY, acc(W("orders", "UD"), W("ghost", "R")));
     const others = ['Nobody creates "orders" of Database: lines read, update or delete it, but none creates it.', 'Relationship "Api → Database" names the data "ghost", which neither end lists.'];
-    expect(dataAccessChecks(buildIndex(ws), { maxSteps: 5 })).toEqual({ warnings: others, infos: [SKIPPED("2", "6", "6", "5")] });
+    expect(dataAccessChecks(buildIndex(ws), { maxSteps: 5 })).toEqual({ warnings: [SKIPPED("2", "6", "6", "5"), ...others], infos: [] });
     // The default budget checks the same model.
     const checked = dataAccessChecks(buildIndex(ws));
     expect(checked.infos).toEqual([]);

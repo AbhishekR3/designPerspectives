@@ -212,3 +212,25 @@ describe("the access matrix as CSV", () => {
     expect(accessCsv(accessMatrix(people, lines, null)).split("\r\n")[1]).toBe(`Person,ann,Ann;'=1+1;,db,'=Database,${link.replace(";=", ";'=")},,CRUD,,`);
   });
 });
+
+describe("control characters (security re-check)", () => {
+  it("removes a NUL and the other C0 controls (not tab, LF, CR) and DEL before the formula rule, at the start and after a semicolon", () => {
+    expect(csvCell("\u0000=1+1")).toBe("'=1+1");
+    expect(csvCell("orders;\u0000=2+2;")).toBe("orders;'=2+2;");
+    for (const c of ["\u0001", "\u0008", "\u000B", "\u000C", "\u000E", "\u001F", "\u007F"]) {
+      expect(csvCell(`${c}=1+1`)).toBe("'=1+1");
+      expect(csvCell(`a;${c}@b`)).toBe("a;'@b");
+      expect(csvCell(` ${c}-5`)).toBe("' -5");
+    }
+    expect(csvCell("a\u0000b\u007Fc")).toBe("abc");
+  });
+
+  it("keeps tab, LF and CR, writes a cell of only controls as empty, and leaves numbers alone", () => {
+    expect(csvCell("\u0000\u0001\u007F")).toBe("");
+    expect(csvCell("a\tb")).toBe("a\tb");
+    expect(csvCell("a\nb")).toBe('"a\nb"');
+    expect(csvCell("\u0000\t=1")).toBe("'\t'=1");
+    expect(csvCell(0)).toBe("0");
+    expect(csvCell(-5)).toBe("-5");
+  });
+});

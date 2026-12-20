@@ -106,7 +106,7 @@ const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asset">, b: Pick<AccessColumn, "holderName" | "holderId" | "asset">): number =>
   byName(a.holderName, b.holderName) || byId(a.holderId, b.holderId) || byName(a.asset, b.asset) || byId(a.asset, b.asset);
 
-/** The data access warnings of `dp check` (`dataAccessChecks`), without its info line. */
+/** The data access warnings of `dp check` (`dataAccessChecks`). */
 export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {}): string[] {
   return dataAccessChecks(idx, opts).warnings;
 }
@@ -122,7 +122,7 @@ export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {})
  * 3. data a line names that neither end lists (then by the line's name); not when an end is a linked catalog copy (its
  *    shared data is in the hub's catalog).
  * The first check walks the lines from every person, within a budget of steps (ACCESS_CHECK_STEPS, or `maxSteps`): on a
- * model too large for it, it is skipped and an info line says so, with the counts. The other two read only the entries.
+ * model too large for it, it is skipped and a warning says so, with the counts and where to look (a skipped check must not pass as a clean one). The other two read only the entries.
  * Nothing is built when no line names any data, so a large model without data access stays fast.
  */
 export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): { warnings: string[]; infos: string[] } {
@@ -150,8 +150,8 @@ export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): 
   if (m.skipped) {
     const n = (x: number): string => x.toLocaleString("en-US");
     const s = m.skipped;
-    infos.push(
-      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). The Data access page shows who can reach which data.`,
+    out.push(
+      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). Nothing was checked for deletes: look at the Data access page, which still shows every letter, who can reach which data.`,
     );
   }
 
