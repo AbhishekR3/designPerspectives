@@ -4,10 +4,12 @@
  * agent has written `result.json`, checks the answer on the real path: `runBmo` with the handoff backend, so the
  * task's `validate` and the citation check (`citations.ts`) run as they do for a direct answer.
  *
- *   npx tsx scripts/bmo-handoff-gate.ts write <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT]
+ *   npx tsx scripts/bmo-handoff-gate.ts write <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]
  *   npx tsx scripts/bmo-handoff-gate.ts check <projectDir> <task> <the same selectors>
  *
  * For ask, --question is the question and --element / --relationship become its "refs".
+ * --local-file (Wave 16b): the `localFile` selector, a file on this computer that a local attachment of the scope names,
+ * read for this one run as the server reads it where dp runs on this computer (packAttachments.ts `readPickedFile`).
  *
  * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
@@ -20,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BmoError } from "../src/assistant/backend.js";
 import { citeMark, citedCountText } from "../src/assistant/citations.js";
+import { readPickedFile } from "../src/assistant/packAttachments.js";
 import { BMO_HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
 import { bmoHandoffDir, handoffBackendAt, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
 import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
@@ -31,7 +34,7 @@ import { ModelError } from "../src/core/modelEdits.js";
 import { NotFound, Project } from "../src/core/project.js";
 import type { BmoCheckedCite, BmoStatement } from "../src/shared/types.js";
 
-const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT]";
+const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]";
 
 function fail(message: string): never {
   console.error(message);
@@ -42,7 +45,7 @@ function parseArgs(argv: string[]): { mode: "write" | "check"; dir: string; body
   const [mode, dir, task, ...rest] = argv;
   if ((mode !== "write" && mode !== "check") || !dir || !task) fail(USAGE);
   const body: Record<string, unknown> = { task };
-  const flags: Record<string, string> = { "--element": "element", "--relationship": "relationship", "--diagram": "diagram", "--lens": "lens", "--question": "text" };
+  const flags: Record<string, string> = { "--element": "element", "--relationship": "relationship", "--diagram": "diagram", "--lens": "lens", "--question": "text", "--local-file": "localFile" };
   for (let i = 0; i < rest.length; i += 2) {
     const key = flags[rest[i]!];
     const value = rest[i + 1];
@@ -69,8 +72,15 @@ async function main(): Promise<void> {
   const project = new Project(dir, null);
   const drafts = new Drafts(project);
   const disk = new DiskCode(project.codeRoot);
-  // The model on disk, as the routes build it for X-DP-Model: main (src/server/routes/bmo.ts, `env`).
-  const env: BmoEnv = { project, drafts, disk, view: { src: project, ref: "main", code: disk } };
+  // The model on disk, as the routes build it for X-DP-Model: main (src/server/routes/bmo.ts, `env`). With --local-file, the
+  // picked file is read as the server reads it where dp runs on this computer and the request comes from it.
+  const env: BmoEnv = {
+    project,
+    drafts,
+    disk,
+    view: { src: project, ref: "main", code: disk },
+    ...(body.localFile !== undefined ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
+  };
   const settings = readSettings(project.root);
   const selectors = parseSelectors(body);
   const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, variant: "handoff" });
@@ -81,6 +91,7 @@ async function main(): Promise<void> {
     const built = preview(plan.task, plan.inputs, plan.context);
     writeBmoHandoff(project.root, plan.task, built, { template });
     console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
+    if (plan.localFile) console.log(`Read ${plan.localFile.name} from this computer for this run: ${plan.localFile.bytes} bytes, ${plan.localFile.redactions} values masked.`);
     console.log(`Give ${BMO_HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);
     return;
   }
