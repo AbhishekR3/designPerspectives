@@ -5,7 +5,7 @@
 | **Wave**          | 4, Data access and variants (C/R/U/D letters on data access, the model's people as roles and the Data access page, conditions on lines, variant flows; MOD-17 new, HUB-06 edited) |
 | **Release**       | 0.9.0 (with Waves 3, 16, 27, 32a, 34)                                                                                                                                        |
 | **Branch**        | `feat/w04-roles-data-variants`, run in its own worktree because the main checkout held another session's uncommitted change to `docs/planned_features.md`                    |
-| **Merge**         | not merged yet                                                                                                                                                               |
+| **Merge**         | PR #43, merge commit `2684469`, December 20, 2026 (commits `6eed833`, `a899e15`, `354f06e`, `80b18cc`, `c4a697e`, `a633beb`, `0a585fc`, `3f9e79b`, `5597234`, `758dadb`, `88109eb`, `f7a1342`, `8e9e528`, `5daf83b`, `ccb9b23`, `de6f5be`, `aa8cb4f`, `38d3027`, `8cfb148`, `5fd5723`, `49b3cb0`, `be840e3`, `3914815`, `a62a0c9`, `c6b4071`, `1f3a30d`, `bcc161c`, `0012939`, `1b54cec`) |
 | **Size**          | planned M; built L (the Data access page's keyboard grid, the variant tabs and comparison, and the edit rule that keeps old rows byte for byte)                              |
 | **Real runs**     | Two BMO smoke runs on scratch demo copies: a handoff answered blind by a fresh agent, and the local `gemma3:1b` through Ollama (below)                                                                                                                                                             |
 
