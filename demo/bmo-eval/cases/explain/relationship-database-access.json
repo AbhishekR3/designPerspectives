@@ -1,0 +1,16 @@
+{
+  "id": "relationship-database-access",
+  "task": "explain",
+  "about": "Explain what the Security Component does with the Database: which data it reaches and with which letters, including the old write whose letters were never chosen.",
+  "selectors": {
+    "relationship": "security-component--database",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:security-component--database"],
+    "unknowns": [],
+    "forbidden": []
+  },
+  "canned": ["good", "forged-cite"]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "relationship-fraud-condition",
+  "task": "explain",
+  "about": "Explain when the Payment Orchestrator calls the Fraud Check Client: the condition on the line.",
+  "selectors": {
+    "relationship": "payment-orchestrator--fraud-check-client",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payment-orchestrator--fraud-check-client"],
+    "unknowns": [],
+    "forbidden": []
+  },
+  "canned": ["good", "forged-cite"]
+}

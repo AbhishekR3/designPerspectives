@@ -1,0 +1,35 @@
+{
+  "statements": [
+    {
+      "text": "The Payment Orchestrator checks fraud risk using the Fraud Check Client.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--fraud-check-client",
+          "quote": "Checks fraud risk using"
+        }
+      ]
+    },
+    {
+      "text": "The call is conditional: the flag instant-low-value is off.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--nowhere",
+          "quote": "instant-low-value = off"
+        }
+      ]
+    },
+    {
+      "text": "The condition also says the check is always on for payments of £30 or more.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--fraud-check-client",
+          "quote": "always on for payments of £30 or more"
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

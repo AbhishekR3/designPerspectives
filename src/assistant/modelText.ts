@@ -6,7 +6,9 @@
  * IDs are always written next to names, so BMO can refer to existing objects by ID and a re-import keeps them.
  */
 
-import { buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { accessWords } from "../shared/dataAccess.js";
+import { conditionText } from "../shared/conditions.js";
+import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { ChangeSet, Diagram, ObjectChange } from "../shared/types.js";
@@ -67,7 +69,10 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     m++;
     const tech = splitTech(r.technology);
     const paths = getJson<string>(r, CODE_KEY);
-    out.push(`- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}`);
+    const cond = conditionText(conditionOf(r));
+    out.push(
+      `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}`,
+    );
   }
   if (!m) out.push("- (none)");
 
@@ -180,6 +185,10 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (r) {
       const p = getProps(r);
       const paths = getJson<string>(r, CODE_KEY);
+      const cond = conditionText(conditionOf(r));
+      if (cond) out.push(`  condition: ${cond}`);
+      const acc = accessOf(r);
+      if (acc.length) out.push(`  data it accesses: ${acc.map(accessPhrase).join("; ")}`);
       if (show.has("code") && (paths.length || p[CODE_FROM_KEY] || p[CODE_TO_KEY]))
         out.push(`  code: ${[...paths, ...(p[CODE_FROM_KEY] ? [`from ${p[CODE_FROM_KEY]}`] : []), ...(p[CODE_TO_KEY] ? [`to ${p[CODE_TO_KEY]}`] : [])].join(", ")}`);
     }
@@ -187,10 +196,19 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
   if (!d.edges.length) out.push("- (none)");
   if (d.flow) {
     out.push("", `Flow ${q(d.flow.title)}:`);
+    if (d.flow.variant && d.flow.variantOf) out.push(`Variant ${q(d.flow.variant)} of the group ${q(d.flow.variantOf)}`);
     if (d.flow.description.trim()) out.push(`Description: ${oneLine(d.flow.description, 2000)}`);
     d.flow.steps.forEach((s, i) => out.push(`${i + 1}. ${s.relationshipId}${s.response ? " (response)" : ""}: ${q(s.description)}`));
   }
   return out.join("\n") + "\n";
+}
+
+/** One data access entry in words: `creates, reads and updates "users"`, `writes "log" (letters not chosen)`; with no letters at all, the mode alone. */
+export function accessPhrase(a: { asset: string; mode: string; ops?: string; legacy?: boolean }): string {
+  const words = accessWords(a.ops ?? "", a.legacy);
+  if (!words) return `${a.mode} ${JSON.stringify(a.asset)}`;
+  const m = /^(.*), letters not chosen$/.exec(words);
+  return m ? `${m[1]} ${JSON.stringify(a.asset)} (letters not chosen)` : `${words} ${JSON.stringify(a.asset)}`;
 }
 
 const value = (v: unknown): string => (v === null || v === undefined || v === "" ? "(empty)" : typeof v === "string" ? q(oneLine(v, 300)) : oneLine(JSON.stringify(v), 300));

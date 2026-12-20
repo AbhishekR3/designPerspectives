@@ -27,6 +27,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
+import { conditionText } from "../shared/conditions.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
 import { LOCAL_PATH_MAX } from "../core/util.js";
 import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
@@ -64,7 +65,7 @@ import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, t
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
+import { accessPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
@@ -390,7 +391,8 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
   if (s.technologies.length) out.push(`Technology: ${s.technologies.join(", ")}`);
   if (s.kind) out.push(`Kind: ${s.kind}`);
   if (s.format) out.push(`Data format: ${s.format.replace(/\s+/g, " ").trim().slice(0, 300)}`);
-  if (s.dataAccess.length) out.push(`Data it reads or writes: ${s.dataAccess.map((a) => `${a.mode} ${JSON.stringify(a.asset)}`).join(", ")}`);
+  if (s.dataAccess.length) out.push(`Data it accesses: ${s.dataAccess.map(accessPhrase).join("; ")}`);
+  if (s.condition) out.push(`Condition: ${conditionText(s.condition)}`);
   if (s.stages.length)
     out.push(
       "Stages:",

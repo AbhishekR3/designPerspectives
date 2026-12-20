@@ -21,8 +21,9 @@ import { CommentStore, commentsPath, targetNamesIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
-import { accessCell, accessMatrix, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
-import type { AttachmentRef, ChangeSet, FieldChange, ObjectChange } from "../shared/types.js";
+import { conditionText } from "../shared/conditions.js";
+import { accessCell, accessListText, accessMatrix, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import type { AttachmentRef, ChangeSet, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
   errors: string[];
@@ -291,6 +292,8 @@ function fields(c: ObjectChange): string {
 
 /** A field's value for a table cell: attachments by their names. */
 function fieldValue(f: FieldChange, v: unknown): unknown {
+  if (f.field === "condition") return v ? conditionText(v as Condition) : "none";
+  if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
   if (f.field !== "attachments" || !Array.isArray(v)) return v;
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
 }
