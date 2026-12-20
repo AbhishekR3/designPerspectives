@@ -332,6 +332,8 @@ export interface Diagram {
   addable: string[];
   /** The default line shape of this diagram (lines without their own shape use it); null means rounded right angles. */
   lineShape: NonNullable<EdgeLayout["routing"]> | null;
+  /** Whether this diagram's lines show their technology (the sidecar's `lineTechnology`; shown unless it is false). */
+  lineTechnology: boolean;
   /** Kinds in `addable` that only show on this diagram when created connected to an element drawn
    *  in scope here (POST /api/elements with `connectTo` or `connectFrom`). Missing means none. */
   connectRequired?: string[];
@@ -407,8 +409,12 @@ export interface TagValue {
   name: string;
   color: string;
 }
+/** The longest tag group description, in characters (`.length`). */
+export const TAG_DESCRIPTION_MAX = 200;
 export interface TagGroup {
   name: string;
+  /** What the group is for, in one line; absent when there is none. */
+  description?: string;
   values: TagValue[];
 }
 
@@ -1627,7 +1633,7 @@ export interface SharedElementUse {
   kind: Kind;
   technology: string;
   data: number;
-  usedBy: { project: string; elementId: string; drift: string[] }[];
+  usedBy: { project: string; elementId: string; name: string; drift: string[] }[];
 }
 
 /** One data asset (a table, topic, ...) and who reads and writes it, across projects. */

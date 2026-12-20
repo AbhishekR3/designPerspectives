@@ -95,6 +95,7 @@ import {
   DATA_ACCESS_MAX,
   DATA_KINDS,
   DATA_NAME_MAX,
+  TAG_DESCRIPTION_MAX,
   type AttachmentChange,
   type AttachmentRef,
   type AttachmentType,
@@ -1702,6 +1703,15 @@ export function conditionOf(r: HasProps | null | undefined): Condition | null {
   }
   if (out.value && !out.flag) delete out.value;
   return out.flag || out.text ? out : null;
+}
+
+/** A tag group's description as it is stored: line breaks become spaces, at most TAG_DESCRIPTION_MAX characters; null gives "". */
+export function cleanTagGroupDescription(raw: unknown): string {
+  if (raw === null) return "";
+  if (typeof raw !== "string") throw new ModelError("A tag group's description must be text.");
+  const t = lineBreaksAsSpaces(raw);
+  if (t.length > TAG_DESCRIPTION_MAX) throw new ModelError(`A tag group's description is at most ${TAG_DESCRIPTION_MAX} characters (yours is ${t.length.toLocaleString("en-US")}).`);
+  return t;
 }
 
 /**

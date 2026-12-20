@@ -410,8 +410,8 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     out.push("");
   }
   if (settings.length) {
-    out.push("### Settings", "", "| Change | Setting |", "|---|---|");
-    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    out.push("### Settings", "", "| Change | Setting | What changed |", "|---|---|---|");
+    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fields(c))} |`);
     out.push("");
   }
   if (cs.code.length) {
