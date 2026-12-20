@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the decision list.
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at the end of the decision list.
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -766,6 +766,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-055 to HUB-06 (commit 3038bbe).                                                                                                                           |
 | 2026-12-14 | Kept: "who reads and writes" explained as elements, not people; the fields a copy owns listed; "go to the catalog element" as "Not built".                                    |
 | 2026-12-15 | Kept: an "Open in catalog" link; copies take only name, description and technology.                                                                                           |
+| 2026-12-20 | Changed (Wave 4): readers are shown by R and writers by C, U or D, each with its letters; "several writers" counts every project with C, U or D, legacy writes included (MOD-17). |
 
 ## HUB-07 - In a hub, roles are per project, and catalog copies follow the catalog automatically
 
@@ -1064,6 +1065,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-19 | Decided and built (Wave 16a): attachments on elements, relationships, diagrams, decisions, notes, sticky notes and comments; a store named by SHA-256 in `architecture/attachments/`, the type worked out from the bytes, 10 MB per file and 500 MB per project, a raw upload route with its own cross-site rule, and the permission `attach`. |
 | 2026-12-19 | Changed (Wave 16b): a reference to a file on this computer (a `{local}` attachment) can be added with a Reference button on elements, relationships, diagrams, comments and decisions, needing only the right to change the thing; it opens where dp runs on this computer (SEC-03), and BMO can read one picked text file (COD-03). Notes and sticky notes take no local references. |
+
+## MOD-17 - Data access letters, people as roles, conditions on lines, variant flows
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-20 | Decided and built (Wave 4; the owner's answers Q4.1 to Q4.6): C, R, U and D letters on data access, an old `write` read as C, U and D and an old `read` as R; the C4 people as the roles, with the Data access page showing own and "can reach" letters; three `dp check` warnings; the long-form matrix CSV with its formula rule; one optional condition per line (flag, value, text) with a chip and a Show lines filter; variant flows grouped by a name, with tabs and Compare with. |
 
 ## Answered questions and where they went
 
