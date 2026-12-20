@@ -4,11 +4,11 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Owner answers applied. The data half (CRUD letters, role × data matrix) is **kept** in 1.0.0. Ready to run                                                                                                                                                                                                                 |
+| **Status**      | Owner answers applied. The data half (CRUD letters, role × data matrix) is **kept** in 1.0.0. Running (see [Planning notes](#planning-notes-2026-12-20))                                                                                                                                                                                                                 |
 | **Branch**      | `feat/w04-roles-data-variants`, from `main` after the previous wave is merged                                                                                                                                                                                                                                              |
 | **Size**        | M                                                                                                                                                                                                                                                                                                                          |
 | **Release**     | 0.9.0 (with Waves 3, 16, 27, 32a, 34; run before Wave 27, see below)                                                                                                                                                                                                                                                       |
-| **Depends on**  | Nothing in this plan. Wave 13 (contracts, 0.13.0) needs it. Two things in it are shared with other waves: **the CSV writer** `src/core/csv.ts` (step 4) is reused by Waves 7 and 27, and **the condition chip on a line** changes label sizing, which [Wave 27](wave-27-small-batch.md) (technology on lines) changes next |
+| **Depends on**  | Nothing in this plan. Wave 13 (contracts, 0.13.0) needs it. Two things in it are shared with other waves: **the CSV writer** `src/shared/csv.ts` (step 2 of the run) is reused by Waves 7 and 27, and **the condition chip on a line** changes label sizing, which [Wave 27](wave-27-small-batch.md) (technology on lines) changes next |
 | **Owner items** | 20, 5 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                        |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -59,6 +59,91 @@ The explanation of A/B testing in C4 is in section 0.1 of the questions section 
 
 - There is no condition, variant, flag or weight concept anywhere. The only conditions are System Testing breakpoints (`src/core/testing.ts:319-362`) and the "conditional" decision kind (`types.ts:547-569`).
 
+## Planning notes (2026-12-20)
+
+Re-anchored and checked against the code at `main` 983e60c: a Haiku re-anchor, two Sonnet explorations and an Opus design check. Where these notes and the design below differ, these notes win.
+
+### Anchors now [Fact]
+
+| What                           | Now                                                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DataAsset` / `DataAccess`     | `src/shared/types.ts:124-131` / `:134-137`                                                                                                            |
+| `cleanData` / `cleanAccess`    | `src/core/modelEdits.ts:1564-1583` / `:1586-1596`; `updateRelationship` :1538                                                                         |
+| `usageAttention`               | `src/server/routes/hub.ts:82-123` (several writers :100-108, data no end lists :110-111)                                                              |
+| Data table                     | `ui/src/pages/CatalogPage.tsx:205-272` (the table from :229)                                                                                          |
+| Data section hidden for people | `ui/src/panels/ElementPanel.tsx:109`                                                                                                                  |
+| `dp.usage`                     | `types.ts:41-45`                                                                                                                                      |
+| Flow step and flow             | `types.ts:238-245` (`FlowStep`, field `relationshipId`), `Flow` :247-254                                                                              |
+| Renumbering                    | `src/core/flows.ts`: `updateFlow` :158-183, `syncFlow` :191-225, `setStepData` :40-46                                                                 |
+| Flow player                    | `useFlowAutoplay`, `ui/src/hooks/useFlowPlayer.ts:12-34`; the step is reset on every diagram change at `ui/src/hooks/useNavigation.ts:222-223`        |
+| Breakpoints                    | `src/core/testing.ts:319-362`; `cleanBreakpoint` :371                                                                                                 |
+| "conditional" decision kind    | `DECISION_KINDS`, `types.ts:546`                                                                                                                      |
+| Label sizing                   | `ui/src/canvas/labelSize.ts:18-25` and :58 (a badge is `length × 5.2 + 12` px in a 164 px label); `labelSizeOf`, `ui/src/canvas/Canvas.tsx:520-531` |
+
+### Found in planning [Fact]
+
+- **"The existing check" for access to data neither end holds is not in `dp check`.** It is a panel warning (`DataSections.tsx:196`) and a hub home item (`hub.ts:111`). This wave adds it to `dp check`.
+- **The UI sends a relationship's whole access list** (`DataSections.tsx:170-174` → `PATCH /api/relationships/:id` → `cleanAccess`) and moves the changed row to the end. So the server keeps every row whose meaning did not change (below).
+- **The single demo has no data or data access**; only `scripts/make-demo-hub.ts` has some. `tests/unit/drafts.test.ts:294-298` expects `dp check` on a demo copy to give no warnings, so the demo's letters must not trigger the new checks, and the warning cases live in test fixtures.
+- **The UI imports only from `src/shared/`.** So the CSV writer that the page and the static export use is `src/shared/csv.ts`, not `src/core/csv.ts`. Waves 7 and 27 and the README rule are updated.
+- **BMO is touched.** Every `dp.*` key needs a `PACK_FIELDS` entry (`bmo-pack.test.ts:538-546`), and `relationshipText` prints the access mode (`src/assistant/runTask.ts:393`).
+- **There is no flow copy.** "Make a variant" is a new operation and route. A flow's positions are in its dynamic view and its line layout in the sidecar's `layouts`; its sticky notes and attachments are view properties.
+- **A download in an exported page has no test**, and the diagram image download is a data URL. The CSV uses a Blob URL, as `Attachments.tsx:176-184` does.
+- **`dp diff` prints object values as JSON** (`cliReports.ts:208-220`).
+- **The help hint shape is `{id, text}`** (`src/shared/helpHints.ts:6-9`), so the help card link needs a new optional field.
+- **"human" is not a determinism class.** `docs/determinism.md` has computed, approximate, heuristic and proposed. Letters and conditions a person types are model data, not a dp result, so they get no row.
+- **The book notes cited for canary and blue/green** (`docs/notes/c4-model-brown.md:123-132`) cover deployment diagrams but do not name canary or blue/green.
+
+### Decided in planning (within "go with your best thinking", Q4.2)
+
+- **Stored form.** `{"asset", "mode", "ops"}`, in that order. `mode` is derived: `write` if any of C, U, D, else `read`. The API view is `{asset, mode, ops, legacy?}`. One read function, `accessOf`, serves the server, the catalog and BMO.
+- **An edit keeps what did not change.**
+  - A row whose meaning did not change keeps its stored object, byte for byte: an old `read` sent back as `R` stays `{"asset","mode":"read"}`.
+  - A row the view cannot read is kept.
+  - If nothing changed, the property is not written.
+  - A legacy row is confirmed with "Keep C, U and D".
+- **File errors in `dp check`:**
+  - a letter outside CRUD;
+  - letters and a mode that disagree;
+  - a row with no asset, or with another mode;
+  - a bad condition;
+  - a duplicate variant label in one group.
+- **Whose letters.** An access entry belongs to the end of its line that does not hold the data (the holder rule of `catalog.ts:122-135`). "Can reach" follows stored lines from the row:
+  - entering a container or a component includes what is inside it;
+  - entering a software system follows only the system's own lines;
+  - a path never goes through a person;
+  - a path is at most 6 lines, counting the line with the letters.
+- **Checks.**
+  - Sensitive data that people can delete: one warning per data item.
+  - "Nobody creates" skips legacy writes, external holders and linked catalog copies.
+  - "Neither end lists" skips linked catalog copies.
+- **CSV.** Long form, one row per row × data item, with ID columns. A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe; numbers are written as they are.
+- **Condition chip.** Its own row in the line label, cut to 28 characters. The filter is in the diagram panel, for everyone, and is not saved.
+- **Variants.**
+  - The group is a name, not a flow key, and each label is unique in its group.
+  - `POST /api/flows/:key/variants` copies the steps, the step data, the description, the positions and the layout entry. It does not copy sticky notes, attachments or notes.
+- **BMO.** No template or `PROMPT_VERSION` change, because only the data lines change.
+- **`/security-review` runs**, because the CSV formula rule is a security control and the wave adds a route.
+
+### Steps as run
+
+The wave runs in its own worktree (`designPerspectives-w04`), because the main checkout held another session's uncommitted change to `docs/planned_features.md`.
+
+| #   | Step                                                                                | Agent · model            |
+| --- | ----------------------------------------------------------------------------------- | ------------------------ |
+| 0   | Worktree, these notes, the CSV path in other waves                                  | main session             |
+| 1a  | Letters: read, write, compatibility, file errors, catalog and hub                   | general-purpose · Opus   |
+| 1b  | Conditions and variants in the model, the new route, units and diff                 | general-purpose · Opus   |
+| 2   | Reach, checks and the CSV writer (`src/shared/dataAccess.ts`, `src/shared/csv.ts`) | general-purpose · Opus   |
+| 3   | The words: BMO text, `dp diff` values, one eval case                                | general-purpose · Sonnet |
+| 4   | Demo and demo hub                                                                   | general-purpose · Sonnet |
+| 5a  | UI: letters and the Data access page                                                | general-purpose · Sonnet |
+| 5b  | UI: conditions and variants                                                         | general-purpose · Sonnet |
+| 6a  | Unit tests (a different agent)                                                      | general-purpose · Sonnet |
+| 6b  | Browser and BMO tests (a different agent)                                           | general-purpose · Sonnet |
+| 7   | Docs                                                                                | general-purpose · Haiku  |
+| 8   | CI, reviews, smoke runs, close                                                      | main session             |
+
 ## Design
 
 ### A. Roles and CRUD
@@ -76,11 +161,11 @@ The explanation of A/B testing in C4 is in section 0.1 of the questions section 
      - the letters set on the row's own relationships;
      - greyed, the letters the person **can reach** through the containers they use. For person → web app → database, these are the web app's letters on its line to the database.
    - The reach is computed with a depth limit and protection against cycles. It is labelled "can reach", because it says what the path allows, not what the role is allowed to do.
-   - Filters: sensitive data only, and one holder. The table exports as CSV, through **one shared writer, `src/core/csv.ts`, that this wave builds first** (RFC 4180 quoting, a fixed column order, byte-stable output, and a leading formula character neutralised: a cell starting with `=`, `+`, `-` or `@` gets a leading apostrophe, because a spreadsheet can run such a cell). Wave 7 (`dp metrics --csv`) and Wave 27 (`dp export csv`) call the same writer; none of them writes a second one.
+   - Filters: sensitive data only, and one holder. The table exports as CSV, through **one shared writer, `src/shared/csv.ts`, that this wave builds first** (RFC 4180 quoting, a fixed column order, byte-stable output, and a leading formula character neutralised: a cell starting with `=`, `+`, `-` or `@` gets a leading apostrophe, because a spreadsheet can run such a cell). Wave 7 (`dp metrics --csv`) and Wave 27 (`dp export csv`) call the same writer; none of them writes a second one.
 4. **Checks.** These are `dp check` warnings for now; they become Findings in Wave 6 and Wave 8.
    - Sensitive data that a person can delete, explicitly or through reach.
    - An asset nobody creates (not for an entry still marked "legacy write": its letters were never chosen).
-   - The existing check for access to data neither end holds.
+   - Access to data neither end holds. Today this is only a panel warning and a hub home item; this wave adds it to `dp check`.
 5. **dp's own permissions are not shown here.** Each project defines its roles and their permissions, so the table of what a role can do is on the People and permissions page ([Wave 26](wave-26-review.md)); the help card links there.
 
 ### B. Conditions and variants
@@ -99,8 +184,9 @@ The explanation of A/B testing in C4 is in section 0.1 of the questions section 
 
 | Output                                              | Class    |
 | --------------------------------------------------- | -------- |
-| Letters and conditions entered by people            | human    |
 | "Can reach" letters, checks, the variant comparison | computed |
+
+Letters and conditions a person types are model data, not a dp result, so they have no row.
 
 ## Owner answers
 
@@ -256,12 +342,14 @@ See Q4.4 to Q4.6 and Q12.3.
 
 ## Steps and agents
 
+The steps as run are in [Planning notes](#planning-notes-2026-12-20), "Steps as run". The table below is the plan they came from.
+
 | #   | Step                                                            | Agent · model            | Files                                                                                                                                                                                                                         | Done when                                                                                                                         |
 | --- | --------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Re-anchor                                                       | Explore · Haiku          | The files above                                                                                                                                                                                                               | Anchors confirmed                                                                                                                 |
 | 2   | Variant flows and conditions (model, units, merge, renumbering) | general-purpose · Opus   | `src/core/flows.ts`, `modelEdits.ts`, `modelUnits.ts`, `diff.ts`, `src/core/merge.ts`                                                                                                                                         | Variants survive saves, drafts and merges; old flows are unchanged                                                                |
 | 3   | CRUD letters: model and compatibility                           | general-purpose · Sonnet | `modelEdits.ts` (`cleanAccess`), `types.ts`, `catalog.ts`, `DataSections.tsx`, `ElementPanel.tsx`                                                                                                                             | Old files load and save byte-identically when untouched                                                                           |
-| 4   | Matrix page, reach, checks, and the shared CSV writer           | general-purpose · Sonnet | `ui/src/pages/AccessPage.tsx` (new), `src/core/access.ts` (new), `src/core/csv.ts` (new), `src/core/cliReports.ts`, `App.tsx`, `useNavigation.ts`                                                                             | The page works by keyboard; reach handles cycles; the CSV writer quotes, neutralises formula cells and gives the same bytes twice |
+| 4   | Matrix page, reach, checks, and the shared CSV writer           | general-purpose · Sonnet | `ui/src/pages/AccessPage.tsx` (new), `src/shared/dataAccess.ts` (new), `src/shared/csv.ts` (new), `src/core/cliReports.ts`, `App.tsx`, `useNavigation.ts`                                                                             | The page works by keyboard; reach handles cycles; the CSV writer quotes, neutralises formula cells and gives the same bytes twice |
 | 5   | Flow UI: groups, tabs, condition chips, filter                  | general-purpose · Sonnet | `ui/src/panels/FlowPanel.tsx`, `useFlowPlayer.ts`, `ui/src/canvas/BoxesAndLines.tsx`, `ui/src/canvas/FlowPlayer.tsx`                                                                                                          | Tabs work; chips show; the filter works                                                                                           |
 | 6   | Tests by another agent                                          | general-purpose · Sonnet | `tests/unit/`, `tests/browser/`                                                                                                                                                                                               | Tests as listed below                                                                                                             |
 | 7   | Demo and docs                                                   | general-purpose · Haiku  | `scripts/make-demo.ts` (a variant pair and CRUD letters in the demo, and the demo tour says where), decisions.md, the review file (notes for the release entry, not the CHANGELOG), README, CLAUDE.md (`access.ts`, `csv.ts`) | `npm run make-demo` result committed                                                                                              |
@@ -280,7 +368,7 @@ See Q4.4 to Q4.6 and Q12.3.
 
 - **Access compatibility**
   - An untouched old file with `read` and `write` values round-trips byte-identically.
-  - An old `write` reads as C, U and D, and an old `read` as R. A `W` in a file is refused.
+  - An old `write` reads as C, U and D, and an old `read` as R. A `W` is refused by an edit (422) and is a `dp check` error in a file.
   - Letters are cleaned (only C, R, U, D; duplicates removed).
   - `mode` is written alongside `ops` once an entry is saved.
   - The several-writers flag counts C, U and D.
@@ -291,7 +379,7 @@ See Q4.4 to Q4.6 and Q12.3.
   - The depth limit.
   - A person with no relationships.
 - **Checks:** sensitive data deletable by a person; an asset with no creator.
-- **CSV writer** (`src/core/csv.ts`): quoting of commas, quotes and newlines; a cell starting with `=`, `+`, `-` or `@` gets a leading apostrophe; fixed column order; the same bytes twice; an empty table gives the header only.
+- **CSV writer** (`src/shared/csv.ts`): quoting of commas, quotes and newlines; a cell starting with `=`, `+`, `-` or `@` gets a leading apostrophe; fixed column order; the same bytes twice; an empty table gives the header only.
 - **Variants**
   - Renumbering keeps the variant properties.
   - Group, draft, apply.
@@ -306,7 +394,7 @@ See Q4.4 to Q4.6 and Q12.3.
 - **README / help card:** the help card links to the People and permissions page for dp's own roles.
 - **New decision entry:** CRUD letters and their compatibility; people as roles and "can reach"; variants as grouped flows; conditions on relationships.
 - **README:** the A/B guide.
-- **CLAUDE.md:** `access.ts` and `AccessPage.tsx`.
+- **CLAUDE.md:** `src/shared/dataAccess.ts`, `csv.ts`, `conditions.ts`, `variants.ts` and `AccessPage.tsx`.
 - **The review file** (not the CHANGELOG, which the release change writes): notes for the release entry, including that an older dp sees only read or write.
 - **`docs/determinism.md`:** rows for this wave.
 
