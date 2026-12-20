@@ -48,11 +48,90 @@ describe("the formula rule", () => {
     expect(toCsv(["n", "t"], [[-5, "-5"]])).toBe("n,t\r\n-5,'-5\r\n");
   });
 
-  it("does not touch text with such a character anywhere but the start", () => {
+  it("does not touch such a character inside a part of the text, nor a semicolon with no formula character after it", () => {
     expect(csvCell("a=b")).toBe("a=b");
-    expect(csvCell(" =x")).toBe(" =x");
+    expect(csvCell("user@host-name+1")).toBe("user@host-name+1");
+    expect(csvCell("a;b")).toBe("a;b");
+    expect(csvCell("a; b;")).toBe("a; b;");
+  });
+
+  it("puts the apostrophe first when the text starts with spaces or no-break spaces before the character", () => {
+    expect(csvCell(" =2+2")).toBe("' =2+2");
+    expect(csvCell("   +1")).toBe("'   +1");
+    expect(csvCell("\u00A0@SUM(A1)")).toBe("'\u00A0@SUM(A1)");
+    expect(csvCell(" \u00A0-1")).toBe("' \u00A0-1");
+    expect(csvCell(" x =1")).toBe(" x =1");
+  });
+
+  it("puts an apostrophe before such a character after a semicolon or a tab, and any spaces after it, where a spreadsheet may start a cell", () => {
+    expect(csvCell("Ann;=1+1;")).toBe("Ann;'=1+1;");
+    expect(csvCell("orders;=HYPERLINK(CHAR(104)&CHAR(116)&CHAR(116)&CHAR(112));")).toBe("orders;'=HYPERLINK(CHAR(104)&CHAR(116)&CHAR(116)&CHAR(112));");
+    expect(csvCell("a;  +1")).toBe("a;  '+1");
+    expect(csvCell("a;\u00A0@x")).toBe("a;\u00A0'@x");
+    expect(csvCell("x\t=1")).toBe("x\t'=1");
+    expect(csvCell("a;-1;+2;@3")).toBe("a;'-1;'+2;'@3");
+    // A tab at the start gets both: the leading apostrophe, and one after the tab.
+    expect(csvCell("\t=1")).toBe("'\t'=1");
+    expect(csvCell("=a;=b")).toBe("'=a;'=b");
+    // A semicolon followed by a tab: the apostrophe goes where the formula character is.
+    expect(csvCell("a;\t=1")).toBe("a;\t'=1");
+  });
+
+  it("does the same after a line break, which starts a row where the quotes are not read, and quotes the cell as before", () => {
+    expect(csvCell("lf\n=4+4")).toBe(`"lf\n'=4+4"`);
+    expect(csvCell("cr\r-1")).toBe(`"cr\r'-1"`);
+    expect(csvCell("crlf\r\n @x")).toBe(`"crlf\r\n '@x"`);
+    expect(csvCell("\n=1")).toBe(`"\n'=1"`);
+  });
+
+  it("needs no apostrophe after a comma: the cell is quoted, and a spreadsheet that splits on commas keeps it whole", () => {
+    expect(csvCell("a,=1+1")).toBe(`"a,=1+1"`);
+    expect(csvCell('say "=1"')).toBe(`"say ""=1"""`);
+  });
+
+  it("leaves numbers, quoting and line ends as they were", () => {
+    expect(toCsv(["n", "t"], [[-5, "a;=1"]])).toBe("n,t\r\n-5,a;'=1\r\n");
+    expect(toCsv(["h"], [["x,y;=z"]])).toBe(`h\r\n"x,y;'=z"\r\n`);
+  });
+
+  it("leaves no cell that starts with a formula character, read as a spreadsheet splitting on semicolons, tabs or commas reads it, spaces trimmed", () => {
+    const hostile = ["Ann;=1+1;", "orders;=HYPERLINK(CHAR(104)&CHAR(116));", "a;  +1", "x\t=1", " =2+2", "\u00A0=3", "lf\n=4+4", "cr\r=5", "a,=6", "=7", "a;\t =8", ' "=9', "-x;@y\t+z"];
+    const text = toCsv(["Data", "Name"], [hostile, [...hostile].reverse()]);
+    const trimmed = (cell: string) => cell.replace(/^[ \u00A0\t]+|[ \u00A0\t]+$/g, "");
+    // A reading on semicolons or tabs does not see the comma reading's quotes: rows end at every line break; a cell that
+    // starts with a quote is a quoted cell, its opening quote not part of the text.
+    for (const split of [";", "\t"]) {
+      for (const row of text.split(/\r\n|\r|\n/)) {
+        for (const cell of row.split(split)) expect(trimmed(cell).replace(/^"/, ""), `split on ${JSON.stringify(split)}: ${JSON.stringify(cell)}`).not.toMatch(/^[=+\-@]/);
+      }
+    }
+    // The comma reading, as RFC 4180 has it: quoted cells whole.
+    for (const cell of parseCsv(text)) expect(trimmed(cell), `split on ",": ${JSON.stringify(cell)}`).not.toMatch(/^[=+\-@]/);
   });
 });
+
+/** Every cell of a CSV text read as RFC 4180 has it (comma-separated, quoted cells whole, "" a quote inside them). */
+function parseCsv(text: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === "," || ch === "\n") {
+      cells.push(cell);
+      cell = "";
+    } else if (ch !== "\r") cell += ch;
+  }
+  if (cell) cells.push(cell);
+  return cells;
+}
 
 describe("the table", () => {
   it("is only the header when there are no rows", () => {
@@ -121,5 +200,15 @@ describe("the access matrix as CSV", () => {
   it("marks a cell whose letters only an old write gives", () => {
     const old: AccessRelationship[] = [rels[0]!, { id: "api--db", sourceId: "api", destinationId: "db", dataAccess: [{ asset: "orders", mode: "write", ops: "CUD", legacy: true }] }];
     expect(accessCsvRows(accessMatrix(els, old, null)).map((r) => r.at(-1))).toEqual(["yes", "yes"]);
+  });
+
+  it("writes a person and a data item named with a formula after a semicolon so that no part of the cell runs", () => {
+    const link = "orders;=HYPERLINK(CHAR(104)&CHAR(116)&CHAR(116)&CHAR(112)&CHAR(58)&CHAR(47)&CHAR(47)&CHAR(101)&CHAR(120));";
+    const people: AccessElement[] = [
+      { ...els[0]!, id: "ann", name: "Ann;=1+1;" },
+      { ...els[3]!, data: [{ name: link, kind: "table", description: "", owner: "", sensitive: false }] as AccessElement["data"] },
+    ];
+    const lines: AccessRelationship[] = [{ id: "ann--db", sourceId: "ann", destinationId: "db", dataAccess: [{ asset: link, mode: "write", ops: "CRUD" }] }];
+    expect(accessCsv(accessMatrix(people, lines, null)).split("\r\n")[1]).toBe(`Person,ann,Ann;'=1+1;,db,'=Database,${link.replace(";=", ";'=")},,CRUD,,`);
   });
 });
