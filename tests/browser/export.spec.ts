@@ -1,10 +1,12 @@
-/** The exported page opened from a file: address: every diagram and flow of the demo opens, nothing is requested from outside, nothing is written, no control for writing is shown. */
+/** The exported page opened from a file: address: every diagram and flow of the demo opens, nothing is requested from outside, nothing is written, no control for writing is shown; the Data access page and its CSV work, and the help card has no link to People and permissions. */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test as base, expect, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { createApp } from "../../src/server/app.js";
+import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/dataAccess.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { readAnswers } from "../../src/export/exportReport.js";
 import type { Diagram } from "../../src/shared/types.js";
@@ -203,5 +205,70 @@ test.describe("an exported page", () => {
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
+  });
+
+  test("opens Data access, downloads the same CSV as the app, and the help card has no People link", async ({ page, site }) => {
+    const w = watch(page);
+    await open(page, site);
+    await page.getByTestId("access-btn").click();
+    await expect(page.getByTestId("access-page")).toBeVisible();
+    // The letters and the old write marker are drawn from the snapshot.
+    await page.getByTestId("access-tab-container").click();
+    await expect(page.getByTestId("access-cell-api-application-users-database").locator(".access-own")).toHaveText("CRU");
+    await expect(page.getByTestId("access-cell-api-application-access_log-database").locator(".access-legacy-mark")).toBeVisible();
+    await expect(page.getByTestId("access-cell-single-page-application-users-database").locator(".access-reach")).toHaveCount(1);
+    // No link out of the export: the legend has no People or Data page link.
+    await expect(page.getByTestId("access-link-people")).toHaveCount(0);
+    await expect(page.getByTestId("access-link-data")).toHaveCount(0);
+    // A cell opens its detail by keyboard.
+    await page.getByTestId("access-cell-api-application-users-database").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("access-detail")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("access-detail")).toHaveCount(0);
+
+    // The CSV of the exported page has the rows the app itself writes for the same model.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-app-"));
+    try {
+      initProject(root, { demo: true });
+      const state = await (await createApp(root).request("/api/state")).json();
+      const expected = accessCsv(filterAccessMatrix(accessMatrix(state.elements, state.relationships, null), { rowKind: "container" }), { bom: true });
+      const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("access-csv").click()]);
+      expect(dl.suggestedFilename()).toBe("data-access-containers.csv");
+      const text = fs.readFileSync((await dl.path())!, "utf-8");
+      expect(text).toBe(expected);
+      expect(text.startsWith("\uFEFFRow type,Row ID,Row,Held by ID,Held by,Data,Sensitive,Own letters,Can reach,Legacy write\r\n")).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+
+    // The help card: the hint is there, the link to People and permissions is not.
+    await page.getByTestId("access-close").click();
+    await page.keyboard.press("?");
+    await expect(page.locator(".hints")).toContainText("Data access: the Data access button");
+    await expect(page.getByTestId("help-link-hint-data-access-page")).toHaveCount(0);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  test("filters and keys on the exported Data access page, and a condition and a variant flow are shown read-only", async ({ page, site }) => {
+    await open(page, site);
+    await page.getByTestId("access-btn").click();
+    await page.getByTestId("access-tab-container").click();
+    await page.getByTestId("access-sensitive").check();
+    await expect(page.getByTestId("access-col-database-access_log")).toHaveCount(0);
+    await expect(page.getByTestId("access-col-database-users")).toBeVisible();
+    await page.getByTestId("access-close").click();
+    await page.goto(`${site.url}#/d/components-payments-service`);
+    await expect(page.getByTestId("cond-chip-payment-orchestrator--fraud-check-client")).toHaveText("instant-low-value = off");
+    await page.getByTestId("line-filter").selectOption("plain");
+    await expect(page.getByTestId("line-filter-notice")).toContainText("1 line hidden");
+    await page.goto(`${site.url}#/d/flow-make-a-payment`);
+    await expect(page.getByTestId("variant-tabs")).toBeVisible();
+    await page.getByTestId("variant-compare").selectOption("B");
+    await expect(page.getByTestId("variant-only-8")).toBeVisible();
+    await page.getByTestId("variant-tab-B").click();
+    await expect(page.getByTestId("variant-tab-B")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("make-variant")).toHaveCount(0);
   });
 });
