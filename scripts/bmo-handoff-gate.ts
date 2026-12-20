@@ -91,7 +91,8 @@ async function main(): Promise<void> {
     const built = preview(plan.task, plan.inputs, plan.context);
     writeBmoHandoff(project.root, plan.task, built, { template });
     console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
-    if (plan.localFile) console.log(`Read ${plan.localFile.name} from this computer for this run: ${plan.localFile.bytes} bytes, ${plan.localFile.redactions} values masked.`);
+    const lf = plan.localFile;
+    if (lf) console.log(`Read ${lf.name} from this computer for this run: ${lf.bytes} bytes, ${lf.redactions} value${lf.redactions === 1 ? "" : "s"} masked.`);
     console.log(`Give ${BMO_HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);
     return;
   }
