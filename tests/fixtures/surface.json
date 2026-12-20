@@ -1,5 +1,6 @@
 {
   "actions": [
+    "attach",
     "bmo.run",
     "bmo.settings",
     "checklist",
@@ -1041,6 +1042,7 @@
         "open",
         "comment",
         "comment.moderate",
+        "attach",
         "edit",
         "decision.propose",
         "draft.create",
@@ -1058,7 +1060,7 @@
         "reference",
         "people.manage"
       ],
-      "reserved": ["attach", "commit", "push"]
+      "reserved": ["commit", "push"]
     },
     "presets": {
       "architect": {
@@ -1067,6 +1069,7 @@
           "open",
           "comment",
           "comment.moderate",
+          "attach",
           "edit",
           "decision.propose",
           "draft.create",
@@ -1087,11 +1090,11 @@
       },
       "engineer": {
         "defaultLens": "engineer",
-        "permissions": ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
+        "permissions": ["open", "comment", "attach", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"]
       },
       "viewer": {
         "defaultLens": "architect",
-        "permissions": ["open", "comment", "bmo.run"]
+        "permissions": ["open", "comment", "attach", "bmo.run"]
       }
     },
     "roleKeys": ["id", "name", "permissions", "defaultLens", "cannotSee"]
@@ -1099,6 +1102,7 @@
   "roles": {
     "architect": {
       "always": [
+        "attach",
         "bmo.run",
         "bmo.settings",
         "checklist",
@@ -1125,11 +1129,11 @@
       "ownDraftsOnly": []
     },
     "engineer": {
-      "always": ["bmo.run", "checklist", "comment", "draft.create", "import", "open", "testing"],
+      "always": ["attach", "bmo.run", "checklist", "comment", "draft.create", "import", "open", "testing"],
       "ownDraftsOnly": ["code", "draft.discard", "draft.edit", "edit"]
     },
     "viewer": {
-      "always": ["bmo.run", "comment", "open"],
+      "always": ["attach", "bmo.run", "comment", "open"],
       "ownDraftsOnly": []
     }
   },
@@ -1138,6 +1142,31 @@
       "method": "ALL",
       "path": "/api/*",
       "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/attachments",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/attachments",
+      "permission": "attach"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/attachments/:hash",
+      "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/attachments/:hash",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/attachments/remove-unused",
+      "permission": "edit"
     },
     {
       "method": "GET",

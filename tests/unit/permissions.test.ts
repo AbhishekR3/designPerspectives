@@ -28,24 +28,27 @@ describe("preset roles", () => {
   const byId = (id: string) => PRESETS.find((r) => r.id === id)!;
   it("Architect holds every project permission and starts in the architect lens", () => {
     expect(byId("architect").permissions).toEqual([...PROJECT_PERMISSIONS]);
-    expect(PROJECT_PERMISSIONS).toHaveLength(19);
+    expect(PROJECT_PERMISSIONS).toHaveLength(20);
     expect(byId("architect").defaultLens).toBe("architect");
   });
-  it("Engineer is today's engineer, in the engineer lens", () => {
+  it("Engineer is today's engineer plus `attach` (Wave 16), in the engineer lens", () => {
     expect([...byId("engineer").permissions].sort()).toEqual(
-      ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"].sort(),
+      ["open", "comment", "attach", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"].sort(),
     );
     expect(byId("engineer").defaultLens).toBe("engineer");
   });
-  it("Viewer is today's viewer", () => {
-    expect([...byId("viewer").permissions].sort()).toEqual(["bmo.run", "comment", "open"]);
+  it("Viewer is today's viewer plus `attach` (Wave 16)", () => {
+    expect([...byId("viewer").permissions].sort()).toEqual(["attach", "bmo.run", "comment", "open"]);
     expect(byId("viewer").defaultLens).toBe("architect");
+  });
+  it("every preset that holds `comment` holds `attach` (Wave 16, owner's answer C4)", () => {
+    for (const preset of PRESETS) expect(preset.permissions.includes("attach"), preset.id).toBe(preset.permissions.includes("comment"));
   });
   it("there are exactly three presets", () => {
     expect(PRESETS.map((r) => r.id)).toEqual(["architect", "engineer", "viewer"]);
   });
   it("reserved permissions are in no preset, are not project permissions, and a roles file naming one is refused", () => {
-    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["attach", "commit", "push"]);
+    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["commit", "push"]);
     for (const r of RESERVED_PERMISSIONS) {
       for (const preset of PRESETS) expect((preset.permissions as readonly string[]).includes(r)).toBe(false);
       expect((PROJECT_PERMISSIONS as readonly string[]).includes(r)).toBe(false);
@@ -108,10 +111,12 @@ describe("one route per permission, from ROUTE_RULES", () => {
       const [allowedDraft, refusedDraft] = p === "draft.edit" || p === "draft.discard" ? [await own(only, "own draft"), adminDraft] : [adminDraft, adminDraft];
       const allowed = fill(rule, allowedDraft);
       const refused = fill(rule, refusedDraft);
-      const a = await only.req(allowed.method, allowed.url, {});
+      // The upload's body is a file, not JSON (POST /api/attachments, Wave 16a).
+      const send = (who: Client, f: { method: string; url: string }) => (rule === "POST /api/attachments" ? who.upload("a note", "note.txt") : who.req(f.method, f.url, {}));
+      const a = await send(only, allowed);
       expect(a.status, `${rule} for a role holding only ${p}: ${a.text}`).not.toBe(403);
       expect(a.status).not.toBe(401);
-      const r = await lacks.req(refused.method, refused.url, {});
+      const r = await send(lacks, refused);
       expect(r.status, `${rule} for a role without ${p}: ${r.text}`).toBe(403);
       expect(r.json().detail).toContain(`\`${p}\``);
     });
@@ -305,7 +310,7 @@ describe("fixed rules", () => {
   it("sign-in off: every permission", async () => {
     const st = await ok(client(demoDir()).get("/api/state"));
     expect(st.permissions).toEqual(PERMISSION_INFO.map((i) => i.name));
-    expect(st.permissions).toHaveLength(22);
+    expect(st.permissions).toHaveLength(23);
     expect(st.loginRequired).toBe(false);
     expect(st.readOnlyServer).toBe(false);
   });
@@ -386,7 +391,7 @@ describe("AppState.permissions", () => {
 
   it("the presets list their bundles", async () => {
     const c = client(demoDir(), { users: true });
-    expect((await ok((await c.as("viewer")).get("/api/state"))).permissions).toEqual(["open", "comment", "bmo.run"]);
+    expect((await ok((await c.as("viewer")).get("/api/state"))).permissions).toEqual(["open", "comment", "attach", "bmo.run"]);
     expect((await ok((await c.as("architect")).get("/api/state"))).permissions).toEqual(PERMISSION_INFO.map((i) => i.name));
   });
 

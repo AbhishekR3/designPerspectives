@@ -494,6 +494,10 @@ export interface Permissions {
   writeCode: boolean;
   /** Add comments, ideas and questions, reply, and resolve them (`comment`; not on a --read-only server). */
   comment: boolean;
+  /** Upload images and files to the project's attachment store and attach them (`attach`; not on a --read-only server; Wave 16).
+   *  It is the same on every version: attaching to a comment needs `comment` too, and attaching to an object, a diagram, a
+   *  note or a decision also needs the right to change it (`editThis`). */
+  attach: boolean;
   /** Scan the code and bring an import file in as a new draft (`import`; COD-02). */
   import: boolean;
   /** Open intercept points and pause, change or answer live calls in the testing mode (`testing`; not on a --read-only server). */
@@ -737,6 +741,120 @@ export interface CommentList {
   threads: CommentThread[];
   /** Present only when some comment file could not be read. */
   unreadable?: UnreadableFile[];
+}
+
+// ------------------------------------------------------------------ attachments (Wave 16)
+
+/**
+ * What a stored file is. The server works it out from the file's bytes (src/core/attachments.ts); the type a client
+ * claims is never used, and the file name's extension must agree with it.
+ * - `png`, `jpeg`, `gif`, `webp`: an image, shown in the page.
+ * - `pdf`: opened in a browser tab.
+ * - `docx`, `xlsx`, `pptx`: an Office file without macros, downloaded.
+ * - `text`: UTF-8 text uploaded as .txt, .md, .csv or .json, shown as plain text. One type for the four, because the same
+ *   bytes are stored once (content-addressed): a file uploaded as notes.md and again as notes.txt is one stored file.
+ * The id is what a reference stores as `type`; the store keeps the file as `<hash>.<ext>` (ATTACHMENT_TYPE_INFO).
+ */
+export const ATTACHMENT_TYPES = ["png", "jpeg", "gif", "webp", "pdf", "docx", "xlsx", "pptx", "text"] as const;
+export type AttachmentType = (typeof ATTACHMENT_TYPES)[number];
+
+/** How a type is stored, uploaded, served and opened. */
+export interface AttachmentTypeInfo {
+  /** The extension of its file in the store: `<hash>.<ext>`. */
+  ext: string;
+  /** The extensions a file name may end in for this type (lower case; compared without case). */
+  names: readonly string[];
+  /** The Content-Type it is served with. */
+  mime: string;
+  /** How the page opens it: shown in the page, a browser tab, a plain-text dialog, or a download. */
+  opens: "image" | "pdf" | "text" | "download";
+  /** In a sentence: "a PNG image". */
+  label: string;
+}
+
+export const ATTACHMENT_TYPE_INFO: Readonly<Record<AttachmentType, AttachmentTypeInfo>> = {
+  png: { ext: "png", names: ["png"], mime: "image/png", opens: "image", label: "a PNG image" },
+  jpeg: { ext: "jpg", names: ["jpg", "jpeg"], mime: "image/jpeg", opens: "image", label: "a JPEG image" },
+  gif: { ext: "gif", names: ["gif"], mime: "image/gif", opens: "image", label: "a GIF image" },
+  webp: { ext: "webp", names: ["webp"], mime: "image/webp", opens: "image", label: "a WebP image" },
+  pdf: { ext: "pdf", names: ["pdf"], mime: "application/pdf", opens: "pdf", label: "a PDF file" },
+  docx: { ext: "docx", names: ["docx"], mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", opens: "download", label: "a Word document (.docx)" },
+  xlsx: { ext: "xlsx", names: ["xlsx"], mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", opens: "download", label: "an Excel workbook (.xlsx)" },
+  pptx: { ext: "pptx", names: ["pptx"], mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", opens: "download", label: "a PowerPoint presentation (.pptx)" },
+  text: { ext: "txt", names: ["txt", "md", "csv", "json"], mime: "text/plain; charset=utf-8", opens: "text", label: "text" },
+};
+
+/** Largest file that can be attached: 10 MB (exactly 10 MB is accepted). */
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** Largest total of a project's stored files: 500 MB. */
+export const ATTACHMENT_PROJECT_MAX_BYTES = 500 * 1024 * 1024;
+/** From this share of ATTACHMENT_PROJECT_MAX_BYTES on, the usage says the project is near its cap. */
+export const ATTACHMENT_WARN_FRACTION = 0.8;
+/** Longest file name of an attachment, in characters. */
+export const ATTACHMENT_NAME_MAX = 200;
+
+/** A reference to a file in the project's attachment store. The server sets `type`, `size`, `by` and `at`; `name` is the file
+ *  name the person uploaded (what the page shows; the stored file is named by its hash). */
+export interface StoredAttachment {
+  /** The sha256 of the file's bytes, 64 lower-case hex digits. */
+  hash: string;
+  name: string;
+  type: AttachmentType;
+  /** Bytes. */
+  size: number;
+  /** Who attached it. */
+  by: string;
+  /** When (ISO 8601). */
+  at: string;
+}
+
+/** A reference to a file on the reader's own computer (Wave 16b): its path only; dp never reads, copies or uploads it. */
+export interface LocalAttachment {
+  /** An absolute path, or one starting with `~/`. */
+  local: string;
+  name: string;
+  by: string;
+  at: string;
+}
+
+export type AttachmentRef = StoredAttachment | LocalAttachment;
+
+/** One file in the store, as GET /api/attachments lists it. */
+export interface AttachmentFile {
+  hash: string;
+  type: AttachmentType;
+  size: number;
+}
+
+/** POST /api/attachments: the file as stored. `existed`: the same bytes were stored already (nothing new was written). */
+export interface UploadAnswer {
+  hash: string;
+  /** The name sent, trimmed. */
+  name: string;
+  type: AttachmentType;
+  size: number;
+  existed: boolean;
+  /** The project's stored files together after this upload, and the cap they may not pass. */
+  projectBytes: number;
+  capBytes: number;
+  /** True from ATTACHMENT_WARN_FRACTION of the cap on. */
+  nearCap: boolean;
+}
+
+/** GET /api/attachments: what the project's store holds. The references (step 2 of Wave 16a) add the files nothing refers to. */
+export interface AttachmentUsage {
+  /** Every stored file, by hash. */
+  files: AttachmentFile[];
+  /** Bytes of the stored files together. */
+  totalBytes: number;
+  capBytes: number;
+  /** True from ATTACHMENT_WARN_FRACTION of the cap on. */
+  nearCap: boolean;
+}
+
+/** POST /api/attachments/remove-unused: the hashes of the files removed. */
+export interface RemoveUnusedAnswer {
+  removed: string[];
 }
 
 // ------------------------------------------------------------------ the checklist (REC-05)

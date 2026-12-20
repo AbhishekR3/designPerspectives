@@ -104,6 +104,20 @@ export class Client {
     return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
   }
 
+  /** POST /api/attachments as the page sends a file: the raw bytes with Content-Type application/octet-stream, X-DP-Upload: 1
+   *  and the URL-encoded name in X-DP-Name. `headers` (any letter case) adds or replaces headers; null leaves one out. */
+  async upload(bytes: Uint8Array | string, name: string, headers: Record<string, string | null> = {}): Promise<Res> {
+    const h: Record<string, string> = { "content-type": "application/octet-stream", "x-dp-upload": "1", "x-dp-name": encodeURIComponent(name) };
+    for (const [k, v] of Object.entries(this.headers)) h[k.toLowerCase()] = v;
+    for (const [k, v] of Object.entries(headers)) {
+      if (v === null) delete h[k.toLowerCase()];
+      else h[k.toLowerCase()] = v;
+    }
+    const r = await this.app.request("/api/attachments", { method: "POST", headers: h, body: typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes) });
+    const text = await r.text();
+    return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
+  }
+
   get = (url: string, query?: Record<string, string>) => this.req("GET", url, undefined, query);
   post = (url: string, body?: unknown) => this.req("POST", url, body);
   put = (url: string, body?: unknown) => this.req("PUT", url, body);

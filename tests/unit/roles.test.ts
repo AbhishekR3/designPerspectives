@@ -220,7 +220,7 @@ describe("removePermission (the one-time move of BMO's allowedRoles)", () => {
     fs.writeFileSync(rolesPath(dir), CONFLICT);
     expect(removePermission(dir, ["viewer"], "bmo.run")).toBe(true);
     expect(fs.readFileSync(rolesPath(dir), "utf-8")).toBe(CONFLICT);
-    expect(usedRoles(dir).roles.find((r) => r.id === "viewer")!.permissions).toEqual(["open", "comment"]);
+    expect(usedRoles(dir).roles.find((r) => r.id === "viewer")!.permissions).toEqual(["open", "comment", "attach"]);
     expect(pendingRoles(dir)!.problem).toMatch(/not JSON/); // still pending and not valid, as it was
     // Again: nothing left to take, nothing written.
     const accepted = fs.readFileSync(acceptedPath(dir), "utf-8");
@@ -412,27 +412,27 @@ describe("diffRoles", () => {
     );
     expect(d.people).toEqual([
       { name: "eve", gained: ["edit"], lost: [] },
-      { name: "val", gained: [], lost: ["comment", "bmo.run"] },
+      { name: "val", gained: [], lost: ["comment", "attach", "bmo.run"] },
     ]);
     expect(d.lines).toContain("eve gains `edit`.");
-    expect(d.lines).toContain("val loses `comment`, `bmo.run`.");
+    expect(d.lines).toContain("val loses `comment`, `attach`, `bmo.run`.");
     // In a hub project the person's role there counts.
     const hub = diffRoles(before, after, users([{ name: "nia", role: "engineer", projects: { p: "none", q: "viewer" } }]), "q");
-    expect(hub.people).toEqual([{ name: "nia", gained: [], lost: ["comment", "bmo.run"] }]);
+    expect(hub.people).toEqual([{ name: "nia", gained: [], lost: ["comment", "attach", "bmo.run"] }]);
     expect(diffRoles(before, after, users([{ name: "nia", role: "engineer", projects: { p: "none" } }]), "p").people).toEqual([]);
   });
 
   it("a role that loses `open` takes everything from its holders", () => {
     const after = presetRoles();
-    after[2]!.permissions = ["comment", "bmo.run"];
-    expect(diffRoles(before, after, users([{ name: "val", role: "viewer" }])).people).toEqual([{ name: "val", gained: [], lost: ["open", "comment", "bmo.run"] }]);
+    after[2]!.permissions = ["comment", "attach", "bmo.run"];
+    expect(diffRoles(before, after, users([{ name: "val", role: "viewer" }])).people).toEqual([{ name: "val", gained: [], lost: ["open", "comment", "attach", "bmo.run"] }]);
   });
 });
 
 describe("roleAccess", () => {
   it("returns permissions, cannotSee and default lens, and null for an unknown id", () => {
     const dir = demoDir();
-    expect(roleAccess(dir, "viewer")).toEqual({ permissions: ["open", "comment", "bmo.run"], cannotSee: [], defaultLens: "architect" });
+    expect(roleAccess(dir, "viewer")).toEqual({ permissions: ["open", "comment", "attach", "bmo.run"], cannotSee: [], defaultLens: "architect" });
     saveRoles(dir, [...presetRoles(), role("sec", "Sec", ["open", "checklist"], "engineer", ["pii"])], null);
     expect(roleAccess(dir, "sec")).toEqual({ permissions: ["open", "checklist"], cannotSee: ["pii"], defaultLens: "engineer" });
     expect(roleAccess(dir, "nobody")).toBeNull();

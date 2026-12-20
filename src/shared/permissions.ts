@@ -15,6 +15,7 @@ export const PROJECT_PERMISSIONS = [
   "open",
   "comment",
   "comment.moderate",
+  "attach",
   "edit",
   "decision.propose",
   "draft.create",
@@ -37,8 +38,8 @@ export type ProjectPermission = (typeof PROJECT_PERMISSIONS)[number];
 export const HUB_PERMISSIONS = ["hub.admin", "credentials", "bmo.settings"] as const;
 export type HubPermission = (typeof HUB_PERMISSIONS)[number];
 
-/** Names later waves add (Wave 16: attach; Wave 17: commit, push). Never granted yet. */
-export const RESERVED_PERMISSIONS = ["attach", "commit", "push"] as const;
+/** Names later waves add (Wave 17: commit, push). Never granted yet. (`attach` was reserved until Wave 16 added it.) */
+export const RESERVED_PERMISSIONS = ["commit", "push"] as const;
 export type ReservedPermission = (typeof RESERVED_PERMISSIONS)[number];
 
 export type Permission = ProjectPermission | HubPermission;
@@ -58,6 +59,11 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   { name: "open", group: "See", text: "Open the project and read everything in it." },
   { name: "comment", group: "Comment", text: "Add comments, ideas, questions and replies; change or delete one's own." },
   { name: "comment.moderate", group: "Comment", text: "Change or delete other people's comments." },
+  {
+    name: "attach",
+    group: "Comment",
+    text: "Upload images and files to the project and attach them to comments; with the right to change the thing as well, to objects, diagrams, notes and decisions.",
+  },
   { name: "edit", group: "Change the model", text: "Change the main model." },
   { name: "decision.propose", group: "Change the model", text: "File a proposed decision on main without a draft, and change or withdraw your own proposals." },
   { name: "draft.create", group: "Drafts", text: "Start a draft." },
@@ -91,17 +97,21 @@ export interface RoleDef {
   cannotSee: string[];
 }
 
-/** The presets: exactly the bundles the three fixed roles held before roles were defined per project. */
+/**
+ * The presets: the bundles the three fixed roles held before roles were defined per project, plus `attach` (Wave 16, the
+ * owner's answer C4: `attach` is in every preset that holds `comment`). A project whose role definitions were accepted
+ * keeps them as they are: it does not gain `attach` by itself (the accept step of SEC-04).
+ */
 export const PRESETS: readonly RoleDef[] = Object.freeze([
   { id: "architect", name: "Architect", permissions: [...PROJECT_PERMISSIONS], defaultLens: "architect", cannotSee: [] },
   {
     id: "engineer",
     name: "Engineer",
-    permissions: ["open", "comment", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"],
+    permissions: ["open", "comment", "attach", "decision.propose", "draft.create", "draft.edit", "draft.discard", "code", "import", "bmo.run", "testing", "checklist"],
     defaultLens: "engineer",
     cannotSee: [],
   },
-  { id: "viewer", name: "Viewer", permissions: ["open", "comment", "bmo.run"], defaultLens: "architect", cannotSee: [] },
+  { id: "viewer", name: "Viewer", permissions: ["open", "comment", "attach", "bmo.run"], defaultLens: "architect", cannotSee: [] },
 ] satisfies RoleDef[]);
 
 /** The preset role ids, in order. */

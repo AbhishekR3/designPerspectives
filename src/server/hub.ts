@@ -46,7 +46,7 @@ import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
 import { buildApp, onError } from "./app.js";
 import type { AppOptions, Ctx } from "./routeContext.js";
-import { installProtection } from "./requestProtection.js";
+import { installProtection, isUpload } from "./requestProtection.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
@@ -857,14 +857,24 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     if (!id) throw new HttpError(422, "This server serves several projects: say which one with the X-DP-Project header.");
     const target = hub.app(id);
     const req = c.req.raw;
-    const body = SAFE.has(req.method) ? undefined : await c.req.text();
+    // The body goes on as bytes, never decoded: an upload is a file (passed on as a stream, so the project's store cuts
+    // it off at its limit and nothing here holds it in memory); any other body was read once as JSON text above (the
+    // JSON-only check) and goes on as those bytes.
+    const upload = isUpload(c);
+    const body = SAFE.has(req.method) ? undefined : upload ? req.body : await c.req.arrayBuffer();
     // A project works on a model with the catalog's latest shared fields; a catalog change reaches every project.
     // Only for a person who may open the project (the same check its app makes first, `projectAccess`): a person with no
     // access there never causes a write in it (HUB-07).
     const entry = hub.entries().find((e) => e.id === id)!;
     if (id !== CATALOG_ID && auth.canSee(c.get("dpWho")?.user?.name, id, entry.root)) hub.syncCatalog([id]);
-    const res = await target.fetch(new Request(req.url, { method: req.method, headers: req.headers, body }), c.env);
+    // `duplex` is required with a stream body (and missing from the DOM types).
+    const init = { method: req.method, headers: req.headers, body, ...(upload && body ? { duplex: "half" } : {}) } as RequestInit;
+    const res = await target.fetch(new Request(req.url, init), c.env);
     if (id === CATALOG_ID && !SAFE.has(req.method)) hub.syncCatalog();
+    // The project's app chose this answer's policy (an attachment's sandbox, or the app's own): the hub's secureHeaders
+    // would set the app's over it, so it is put back (requestProtection.ts).
+    const csp = res.headers.get("content-security-policy");
+    if (csp) c.set("dpOwnCsp", csp);
     return res;
   });
 

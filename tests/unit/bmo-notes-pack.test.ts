@@ -173,7 +173,7 @@ describe("roles in the ask pack", () => {
     const roles = blockOf(ask, "roles");
     expect(roles).toContain("Sign-in is on");
     expect(roles).toContain("- edit: Change the main model.");
-    expect(roles).toContain("- Viewer (id viewer): open, comment, bmo.run");
+    expect(roles).toContain("- Viewer (id viewer): open, comment, attach, bmo.run");
     expect(blockOf(planTask(e, OBJ).pack!, "roles")).toBe("");
   });
 });

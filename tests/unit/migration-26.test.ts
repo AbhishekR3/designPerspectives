@@ -170,11 +170,11 @@ describe("BMO's allowedRoles move into bmo.run once", () => {
     expect((await canRun(await c.as("engineer"))).status).toBe(200);
     expect((await canRun(await c.as("architect"))).status).toBe(200);
 
-    expect(perms(dir, "viewer")).toEqual(["open", "comment"]);
+    expect(perms(dir, "viewer")).toEqual(["open", "comment", "attach"]);
     expect(perms(dir, "engineer")).toContain("bmo.run");
     expect(perms(dir, "architect")).toContain("bmo.run");
     const expected = presetRoles();
-    expect(JSON.parse(read(rolesPath(dir))).roles.find((x: any) => x.id === "viewer").permissions).toEqual(["open", "comment"]);
+    expect(JSON.parse(read(rolesPath(dir))).roles.find((x: any) => x.id === "viewer").permissions).toEqual(["open", "comment", "attach"]);
     expect(JSON.parse(read(acceptedPath(dir))).roles).toEqual(JSON.parse(read(rolesPath(dir))).roles);
     expect(JSON.parse(read(rolesPath(dir))).roles.map((x: any) => x.id)).toEqual(expected.map((x) => x.id));
     const s = JSON.parse(read(bmoFile(dir)));

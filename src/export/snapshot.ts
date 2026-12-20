@@ -73,6 +73,7 @@ const NO_PERMISSIONS: Permissions = {
   discardDraft: false,
   writeCode: false,
   comment: false,
+  attach: false,
   import: false,
   test: false,
   checklist: false,

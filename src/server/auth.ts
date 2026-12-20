@@ -19,11 +19,14 @@
  *   author is the signed-in name, set by the server), `draft.edit.any` for anyone's (`code` needs `code` as well). The same
  *   for `draft.discard` / `draft.discard.any`. On main, `edit`; `code` on main (the code folder itself) needs `code` and `edit`.
  * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
+ * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
+ *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
+ *   Removing a stored file is decided on main whatever version the request shows (STORE_ROUTES): it needs `edit` there.
  * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again).
  * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
  * A refusal names the missing permission ("You need `draft.apply` here: ...").
  *
- * The presets reproduce the three fixed roles of 0.6.0 exactly (src/shared/permissions.ts, PRESETS). A person with no
+ * The presets reproduce the three fixed roles of 0.6.0, plus `attach` wherever `comment` is (Wave 16; src/shared/permissions.ts, PRESETS). A person with no
  * access to a project (`none`, a role the project does not define, or a role without `open`) is refused everything there,
  * reading included (`projectAccess`). Lenses stay a default view: every role reads everything (MOD-11).
  */
@@ -92,6 +95,7 @@ export const ACTIONS = everyAction([
   "open",
   "comment",
   "comment.moderate",
+  "attach",
   "edit",
   "decision.propose",
   "draft.create",
@@ -189,6 +193,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/comments/:id": "comment",
   "DELETE /api/comments/:id": "comment",
   "DELETE /api/comments/:id/replies/:rid": "comment",
+  // routes/attachments.ts: the project's attachment store, beside the model (Wave 16a). Uploading writes a file to disk, so
+  // it has a permission of its own; removing a file is decided on main whatever version the request shows (STORE_ROUTES)
+  "POST /api/attachments": "attach",
+  "DELETE /api/attachments/:hash": "edit",
+  "POST /api/attachments/remove-unused": "edit",
   // routes/checklist.ts: kept next to the model, not part of it (REC-05)
   "POST /api/checklist": "checklist",
   "POST /api/checklist/starters/:id": "checklist",
@@ -391,6 +400,12 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
 export const PROPOSE_ROUTES: ReadonlySet<string> = new Set(["POST /api/decisions", "PUT /api/decisions/:id", "DELETE /api/decisions/:id"]);
 
 /**
+ * Routes that change the project's attachment store, which every version shares: `authorize` decides them on main
+ * whatever version the request shows (a draft, a git version), so their `edit` means `edit` on main, never a draft right.
+ */
+export const STORE_ROUTES: ReadonlySet<string> = new Set(["DELETE /api/attachments/:hash", "POST /api/attachments/remove-unused"]);
+
+/**
  * How `who` may use the decision route `route` ("METHOD path") on `ref`: "full" (the route's own rule allows it), "propose"
  * (only through `decision.propose`: the route then allows only that person's own proposed decisions), or the refusal of the
  * route's own rule. Any other route: "full" or its refusal, as `decide` answers.
@@ -413,6 +428,7 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
     discardDraft: ref.startsWith("draft:") && yes("draft.discard", ref, openDraftAuthor),
     writeCode: ref === "main" && yes("code"),
     comment: yes("comment"),
+    attach: yes("attach"),
     import: yes("import"),
     test: yes("testing"),
     checklist: yes("checklist"),
@@ -799,7 +815,8 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
     const key = `${route.method} ${route.path}`;
     const action = ROUTE_RULES[key];
     const who = c.get("dpWho");
-    const { ref } = ctx.sel();
+    // The attachment store is the project's: its changes are decided on main, whatever version the request shows.
+    const ref = STORE_ROUTES.has(key) ? "main" : ctx.sel().ref;
     let author: string | null = null;
     // The draft's author matters only to someone who may change (or discard) their own drafts but not anyone's.
     const right = action === "draft.discard" ? "draft.discard" : action === "draft.edit" || ((action === "edit" || action === "code") && ref.startsWith("draft:")) ? "draft.edit" : null;

@@ -22,12 +22,13 @@ import { Project, type ModelSource } from "../core/project.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
-import { Auth, defaultLensFor, heldPermissions, permissions, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { Auth, decide, defaultLensFor, heldPermissions, permissions, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { TestSession } from "./testSession.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
 import { CommentStore, commentsPath } from "../core/comments.js";
+import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import path from "node:path";
 
 /** An HTTP error with a status code; the body is {"detail": message}. */
@@ -86,6 +87,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     discardDraft: !readOnly && (sel?.ref ?? "main").startsWith("draft:"),
     writeCode: legacyEdit && (sel?.ref ?? "main") === "main",
     comment: !readOnly,
+    attach: !readOnly,
     import: !readOnly,
     test: !readOnly,
     checklist: !readOnly,
@@ -276,6 +278,16 @@ export interface Ctx {
   testing: TestSession;
   /** Comments, ideas and questions (comments.ts); one store for the project, whatever version a request shows. */
   comments: CommentStore;
+  /** The project's stored attachments (attachments.ts, Wave 16a); one store for the project, whatever version a request
+   *  shows. Drafts never copy it: they carry references to its files. */
+  attachments: AttachmentStore;
+  /** The hashes of the stored files something refers to: a file in this set is never removed (DELETE
+   *  /api/attachments/:hash, POST /api/attachments/remove-unused). The references to stored files (in the model, decisions,
+   *  comments and Markdown text) come with step 2 of Wave 16a; until then nothing can refer to one and the set is empty. */
+  referencedHashes: () => ReadonlySet<string>;
+  /** Refuse (403, naming the permission) unless the request's person may attach a stored file (`attach`). A route that adds
+   *  a stored file to a comment, an object, a diagram, a note or a decision calls it on top of the right to change that thing. */
+  needAttach: (c: Context) => void;
   /** The checklist (checklist.ts, REC-05); one list for the project, whatever version a request shows. */
   checklist: ChecklistStore;
   /** The project's reference notes (reference.ts, Wave 3); not part of the model, whatever version a request shows. */
@@ -421,6 +433,12 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     traces,
     testing: new TestSession({ root: project.root, workspace: () => project.workspace, allowHosts: opts.targetAllowHosts ?? [], unavailable: opts.testingOff ?? null, now: opts.now }),
     comments: new CommentStore(commentsPath(project.root), { now: opts.now, readOnly }),
+    attachments: new AttachmentStore(attachmentsPath(project.root), { now: opts.now, readOnly }),
+    referencedHashes: () => new Set<string>(),
+    needAttach: (c) => {
+      const why = decide("attach", who(c), sel().ref);
+      if (why) throw new HttpError(403, why);
+    },
     checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
     reference: new ReferenceStore(referencePath(project.root), "project", { readOnly }),
     hubReference: opts.hubReferenceDir ? new ReferenceStore(opts.hubReferenceDir, "hub", { readOnly: true }) : null,
