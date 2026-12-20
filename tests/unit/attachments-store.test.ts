@@ -1,9 +1,12 @@
-/** Wave 16a attachment store: one copy per hash, paths that never leave the folder, the 10 MB file cap and the project cap with its 80% warning, stale part files, no part file left by a refusal, links never followed, a file changed on disk refused on read. */
+/** Wave 16a attachment store: one copy per hash, paths that never leave the folder, the 10 MB file cap and the project cap with its 80% warning, stale part files, no part file left by a refusal, links never followed, a file changed on disk refused on read, and the day of grace before a file nothing refers to counts as unused. */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { AttachmentError, AttachmentStore, attachmentsPath, MAX_FILE_BYTES, MAX_PROJECT_BYTES, STALE_PART_MS, nearCap } from "../../src/core/attachments.js";
+import { AttachmentError, AttachmentStore, attachmentsPath, MAX_FILE_BYTES, MAX_PROJECT_BYTES, STALE_PART_MS, UNUSED_GRACE_MS, nearCap } from "../../src/core/attachments.js";
+import { checkProject } from "../../src/core/cliReports.js";
+import { Project } from "../../src/core/project.js";
+import { ageStoredFiles } from "./attachmentFiles.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -169,6 +172,83 @@ describe("part files", () => {
     fs.utimesSync(old, new Date(0), new Date(0));
     new AttachmentStore(dir, { readOnly: true });
     expect(fs.existsSync(old)).toBe(true);
+  });
+});
+
+describe("the day of grace of a file just uploaded", () => {
+  // A file is uploaded first and referred to when what it goes in is saved (a comment posted, a note saved, a decision on
+  // Save): until then nothing refers to it, and it must not count as unused.
+  const T0 = Date.parse("2026-12-01T10:00:00Z");
+  const unusedOf = async (c: ReturnType<typeof client>) => (await ok(c.get("/api/attachments"))).unused as string[];
+  const removeUnused = async (c: ReturnType<typeof client>) => (await ok(c.post("/api/attachments/remove-unused"))).removed as string[];
+
+  it("a file younger than a day is not unused and remove-unused keeps it; older and referred to by nothing, it is removed", async () => {
+    let now = T0;
+    const dir = demoDir();
+    const c = client(dir, { now: () => now });
+    const up = await ok(c.upload(PNG, "pending.png"));
+    const file = path.join(attachmentsPath(dir), `${up.hash}.png`);
+    expect(await unusedOf(c)).toEqual([]);
+    expect(await removeUnused(c)).toEqual([]);
+    expect(fs.statSync(file).mtimeMs).toBeCloseTo(T0, -1); // its time is the store's clock
+    now = T0 + UNUSED_GRACE_MS - 1000;
+    expect(await unusedOf(c)).toEqual([]);
+    expect(await removeUnused(c)).toEqual([]);
+    expect(fs.existsSync(file)).toBe(true);
+    now = T0 + UNUSED_GRACE_MS + 1000;
+    expect(await unusedOf(c)).toEqual([up.hash]);
+    expect(await removeUnused(c)).toEqual([up.hash]);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("an upload of bytes already stored starts the day again", async () => {
+    let now = T0;
+    const dir = demoDir();
+    const c = client(dir, { now: () => now });
+    const up = await ok(c.upload(PNG, "a.png"));
+    now = T0 + UNUSED_GRACE_MS + 1000;
+    expect(await unusedOf(c)).toEqual([up.hash]);
+    expect(await ok(c.upload(PNG, "b.png"))).toMatchObject({ hash: up.hash, existed: true });
+    expect(fs.statSync(path.join(attachmentsPath(dir), `${up.hash}.png`)).mtimeMs).toBeCloseTo(now, -1);
+    expect(await unusedOf(c)).toEqual([]);
+    expect(await removeUnused(c)).toEqual([]);
+    now += UNUSED_GRACE_MS + 1000;
+    expect(await removeUnused(c)).toEqual([up.hash]);
+  });
+
+  it("the store counts the same way, and a file something refers to is never unused, however old", async () => {
+    let now = T0;
+    const store = new AttachmentStore(path.join(tmpDir(), "attachments"), { now: () => now });
+    const kept = await store.put(PNG, "kept.png");
+    const loose = await store.put(Buffer.from("loose notes"), "loose.txt");
+    expect(store.inGrace(kept.hash)).toBe(true);
+    expect(store.unused(new Set([kept.hash]))).toEqual([]);
+    now += UNUSED_GRACE_MS;
+    expect(store.inGrace(loose.hash)).toBe(false);
+    expect(store.unused(new Set([kept.hash]))).toEqual([loose.hash]);
+    expect(store.removeExcept(new Set([kept.hash]))).toEqual([loose.hash]);
+    expect(store.list().map((i) => i.hash)).toEqual([kept.hash]);
+  });
+
+  it("a person may still delete the one file they pick, however new, unless something refers to it", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const young = await ok(c.upload(PNG, "young.png"));
+    const used = await ok(c.upload(Buffer.from("used notes"), "used.txt"));
+    await ok(c.post("/api/elements/atm/attachments", { add: [{ hash: used.hash, name: "used.txt" }] }));
+    expect((await c.delete(`/api/attachments/${used.hash}`)).status).toBe(422);
+    expect(await ok(c.delete(`/api/attachments/${young.hash}`))).toEqual({ ok: true });
+    expect(fs.existsSync(path.join(attachmentsPath(dir), `${young.hash}.png`))).toBe(false);
+  });
+
+  it("dp check does not call a file uploaded in the last day unused", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const up = await ok(c.upload(PNG, "pending.png"));
+    const unusedWarning = () => checkProject(new Project(dir)).warnings.find((w) => w.includes("not used by anything"));
+    expect(unusedWarning()).toBeUndefined();
+    ageStoredFiles(dir);
+    expect(unusedWarning()).toContain(up.hash);
   });
 });
 

@@ -26,6 +26,13 @@
  * - A name in the folder that dp does not give (a file put there by hand, a part file) is not an attachment: it is never
  *   listed, counted or served.
  * - A read-only store (a --read-only server) never writes: no upload, no removal, no cleaning of part files.
+ * - A file is uploaded first and referred to later, when the person saves what it goes in (a comment when it is posted, a
+ *   note or a sticky note when it is saved, a decision on Save). So a file nothing refers to counts as unused (`unused`,
+ *   `removeExcept`: what "Remove unused files" removes and dp check lists) only once it is older than UNUSED_GRACE_MS.
+ *   Its age is its file's modification time by the store's clock: set when it is stored, and set again by each upload of
+ *   the same bytes, so a file uploaded again for something new gets its full grace again. A file that git writes (a
+ *   clone, a checkout, a pull) has the time it was written, so it counts as unused a day after that at the earliest:
+ *   later than it could, never sooner.
  *
  * The store does not know which files are referenced: the caller refuses to remove a file something refers to.
  */
@@ -61,6 +68,8 @@ export const WARN_FRACTION = ATTACHMENT_WARN_FRACTION;
 export const UPLOADS_PER_MINUTE = 20;
 /** A part file older than this was left by an upload that never finished (a crash, a stopped server). */
 export const STALE_PART_MS = 60 * 60 * 1000;
+/** A stored file nothing refers to is "unused" only once it is older than this (see the header): one day. */
+export const UNUSED_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /** Where a project keeps its stored files. */
 export const attachmentsPath = (root: string): string => path.join(root, "architecture", ATTACHMENTS_DIR);
@@ -619,7 +628,7 @@ export class AttachmentStore {
     return this.files().total;
   }
 
-  /** What the store holds, as GET /api/attachments answers (the route adds the files nothing refers to, and those missing). */
+  /** What the store holds, as GET /api/attachments answers (the route adds the unused files, `unused`, and those missing). */
   usage(): Omit<AttachmentUsage, "unused" | "missing"> {
     const totalBytes = this.totalBytes();
     return { files: this.list().map(({ hash, type, size }) => ({ hash, type, size })), totalBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(totalBytes) };
@@ -664,7 +673,8 @@ export class AttachmentStore {
   /**
    * Store an upload named `name`: streamed to a part file and refused at MAX_FILE_BYTES + 1 byte, then checked (the type
    * from the bytes, which the name must agree with), then the project cap, then renamed to `<hash>.<ext>`. The same bytes
-   * stored already: nothing new is written (`existed`). A refusal is an AttachmentError; the part file never stays.
+   * stored already: nothing new is written (`existed`). Either way the file's time is now, by the store's clock, which
+   * starts its grace (UNUSED_GRACE_MS) again. A refusal is an AttachmentError; the part file never stays.
    */
   async put(body: UploadBody, name: string): Promise<PutResult> {
     this.writable();
@@ -696,7 +706,10 @@ export class AttachmentStore {
       const hash = hasher.digest("hex");
       const file = this.fileFor(hash, type);
       const result = { hash, name: clean, type, size };
-      if (this.holds(file, hash)) return { ...result, existed: true };
+      if (this.holds(file, hash)) {
+        this.stamp(file);
+        return { ...result, existed: true };
+      }
       // A file of that name whose bytes do not match (changed outside dp) is replaced by the right bytes.
       let replaced = 0;
       try {
@@ -707,6 +720,7 @@ export class AttachmentStore {
       }
       this.listing = null;
       if (this.files().total - replaced + size > MAX_PROJECT_BYTES) throw new AttachmentError(OVER_CAP, 413);
+      this.stamp(part);
       fs.renameSync(part, file);
       kept = true;
       this.listing = null;
@@ -736,13 +750,44 @@ export class AttachmentStore {
     return removed;
   }
 
-  /** Remove every stored file whose hash is not in `keep`; the hashes removed, in order. */
+  /** Set the time of `file` (the part file of a new upload, or the stored file the same bytes are in) to now by the store's
+   *  clock, without following a link. A file whose time cannot be set (another user's) keeps the time it has. */
+  private stamp(file: string): void {
+    const now = new Date(this.now());
+    try {
+      fs.lutimesSync(file, now, now);
+    } catch {
+      /* best effort: the grace then counts from the time the file has */
+    }
+  }
+
+  /** True while the stored file of `hash` is younger than UNUSED_GRACE_MS (by its file's time and the store's clock): it
+   *  may have been uploaded for something not saved yet. A time ahead of the clock counts as young. */
+  inGrace(hash: string): boolean {
+    const file = this.path(hash);
+    if (!file) return false;
+    let mtime: number;
+    try {
+      const s = fs.lstatSync(file);
+      if (!s.isFile()) return false;
+      mtime = s.mtimeMs;
+    } catch {
+      return false;
+    }
+    return this.now() - mtime < UNUSED_GRACE_MS;
+  }
+
+  /** The stored files that are unused: not in `keep` (what something refers to) and past their grace; hashes in order. */
+  unused(keep: ReadonlySet<string>): string[] {
+    return this.list()
+      .map((i) => i.hash)
+      .filter((h) => !keep.has(h) && !this.inGrace(h));
+  }
+
+  /** Remove every unused stored file (`unused`): not in `keep` and past its grace. The hashes removed, in order. */
   removeExcept(keep: ReadonlySet<string>): string[] {
     this.writable();
-    const gone = this.list()
-      .map((i) => i.hash)
-      .filter((h) => !keep.has(h));
-    return gone.filter((h) => this.remove(h));
+    return this.unused(keep).filter((h) => this.remove(h));
   }
 
   /** Delete the part files of uploads that never finished (older than STALE_PART_MS). */

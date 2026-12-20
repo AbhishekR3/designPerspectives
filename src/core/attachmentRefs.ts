@@ -12,8 +12,8 @@
  * in the comments and in the project's reference notes, and, on a running server, in the undo and redo steps of the main
  * model and of each draft (so an undo never brings back a reference to a file removed meanwhile). Something dp cannot read
  * keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value, a draft's workspace file or a decision,
- * comment or reference file that does not parse, and a decision's Attachments section that is kept as written are searched
- * for any 64 hex digits.
+ * comment or reference file that does not parse, a decision's Attachments section and a comment's or reply's attachments
+ * that are kept as written are searched for any 64 hex digits.
  *
  * `versionRefs` lists the references of one version with the comments and reference notes, each with where it is, in words
  * (GET /api/attachments `missing`, `dp check`).
@@ -203,10 +203,20 @@ export interface RefSources {
   nameOf: (t: CommentTarget) => string;
 }
 
+/** Every hash the attachments of comments and replies that dp cannot read may hold (comments.ts keeps them as written). */
+function refsInKeptComments(kept: readonly { id: string; text: string }[]): RefUse[] {
+  const refs = new Refs();
+  for (const k of kept) refs.loose(k.text, `The attachments of comment ${k.id} (they cannot be read)`);
+  return refs.out;
+}
+
 /** The comments' and reference notes' references, with what dp could not read in them. */
 function recordRefs(src: RefSources, unreadable: boolean): RefUse[] {
   const out = [...refsInThreads(src.comments.list(), src.nameOf), ...refsInReference(src.reference.list())];
-  if (unreadable) out.push(...refsInUnreadable(src.project.root, [...src.comments.problems(), ...src.reference.problems()]));
+  if (unreadable) {
+    out.push(...refsInUnreadable(src.project.root, [...src.comments.problems(), ...src.reference.problems()]));
+    out.push(...refsInKeptComments(src.comments.keptAttachments()));
+  }
   return out;
 }
 

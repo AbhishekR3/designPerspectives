@@ -1,4 +1,4 @@
-/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision, the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, the demo's runbook in the element panel, a person with only open, comment and attach, and the keyboard. */
+/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision (a file removed in the editor while another uploads stays removed), the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, the demo's runbook in the element panel, a person with only open, comment and attach, and the keyboard. */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -89,6 +89,42 @@ test.describe("attached files", () => {
     expect(fs.readFileSync(path.join(server.root, "architecture", "decisions", file), "utf-8")).toContain(`## Attachments\n\n- [board.png](attachment:${hash}) — png, ${bytes.length} bytes,`);
     await record.getByTestId(`attachment-${hash}`).click();
     await expect(page.getByTestId("attachment-dialog")).toBeVisible();
+  });
+
+  test("a file removed in the decision editor while another uploads stays removed", async ({ page, server }) => {
+    const first = png("decision-first");
+    const second = png("decision-second");
+    await openDiagram(page, KEY);
+    await page.getByTestId("open-decisions").click();
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("decision-new-title").fill("Keep one photo");
+    await page.getByTestId("decision-new-create").click();
+    const editor = page.getByTestId("decision-editor");
+    await editor.getByTestId("attach-input").setInputFiles({ name: "first.png", mimeType: "image/png", buffer: first });
+    await expect(editor.getByTestId(`attachment-${sha(first)}`)).toBeVisible();
+    // The next upload waits until the test lets it through; meanwhile the person removes the first file.
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let uploads = 0;
+    await page.route("**/api/attachments", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      uploads++;
+      await held;
+      await route.continue();
+    });
+    await editor.getByTestId("attach-input").setInputFiles({ name: "second.png", mimeType: "image/png", buffer: second });
+    await waitUntil(async () => uploads === 1);
+    await editor.getByTestId(`attachment-remove-${sha(first)}`).click();
+    await expect(editor.getByTestId(`attachment-${sha(first)}`)).toHaveCount(0);
+    release();
+    await expect(editor.getByTestId(`attachment-${sha(second)}`)).toBeVisible();
+    await expect(editor.getByTestId(`attachment-${sha(first)}`)).toHaveCount(0);
+    await page.getByTestId("decision-save").click();
+    await expect(page.getByTestId("decision-record")).toContainText("Keep one photo");
+    const file = fs.readdirSync(path.join(server.root, "architecture", "decisions")).find((f) => f.includes("keep-one-photo"))!;
+    const text = fs.readFileSync(path.join(server.root, "architecture", "decisions", file), "utf-8");
+    expect(text).toContain(`- [second.png](attachment:${sha(second)})`);
+    expect(text).not.toContain(sha(first));
   });
 
   test("a PDF opens in a new tab from a blob address (or downloads, where the browser blocks the tab)", async ({ page, server, context }) => {

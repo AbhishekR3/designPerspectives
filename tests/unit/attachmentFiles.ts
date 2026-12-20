@@ -1,5 +1,8 @@
-/** Sample files for the attachment tests: a PNG, a JPEG, a PDF and a minimal Office zip, built from bytes (no fixtures on disk). */
+/** Sample files for the attachment tests: a PNG, a JPEG, a PDF and a minimal Office zip, built from bytes (no fixtures on disk), and a way to age stored files past the unused grace. */
+import fs from "node:fs";
+import path from "node:path";
 import zlib from "node:zlib";
+import { attachmentsPath, UNUSED_GRACE_MS } from "../../src/core/attachments.js";
 
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 export const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0"), Buffer.from([0xff, 0xd9])]);
@@ -63,3 +66,15 @@ const CONTENT_TYPES = '<?xml version="1.0"?><Types xmlns="http://schemas.openxml
 export const docx = (extra: Record<string, string> = {}): Buffer => zip({ "[Content_Types].xml": CONTENT_TYPES, "word/document.xml": "<w:document/>", ...extra });
 /** A minimal Excel file. */
 export const xlsx = (extra: Record<string, string> = {}): Buffer => zip({ "[Content_Types].xml": CONTENT_TYPES, "xl/workbook.xml": "<workbook/>", ...extra });
+
+/**
+ * Make the stored files of the project at `root` (all of them, or those of `hashes`) as old as if uploaded two days ago:
+ * past UNUSED_GRACE_MS, so a file nothing refers to counts as unused (GET /api/attachments, remove-unused, dp check).
+ */
+export function ageStoredFiles(root: string, hashes?: readonly string[]): void {
+  const dir = attachmentsPath(root);
+  const then = new Date(Date.now() - 2 * UNUSED_GRACE_MS);
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!hashes || hashes.some((h) => name.startsWith(`${h}.`))) fs.utimesSync(path.join(dir, name), then, then);
+  }
+}

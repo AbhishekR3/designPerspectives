@@ -394,7 +394,8 @@ export function MarkdownAttachment({ hash, children, name }: { hash: string; chi
 
 // ---------------------------------------------------------------- project files
 
-/** "Project files: X MB of 500 MB", and (with edit on main) a way to remove the files nothing refers to. */
+/** "Project files: X MB of 500 MB", and (with edit on main) a way to remove the unused files: nothing refers to them and they
+ *  were uploaded more than a day ago (the server decides: a file uploaded since may be waiting for a save). */
 export function ProjectFiles({ canClean, version }: { canClean: boolean; version: unknown }) {
   const [usage, setUsage] = useState<AttachmentUsage | null>(null);
   const reload = useCallback(async () => {
@@ -412,7 +413,7 @@ export function ProjectFiles({ canClean, version }: { canClean: boolean; version
   const clean = async () => {
     const yes = await confirmDialog({
       title: `Remove ${plural(unused, "unused file")}?`,
-      message: "These files are attached to nothing. They are deleted from the project's files and cannot be brought back.",
+      message: "These files are attached to nothing and were uploaded more than a day ago. They are deleted from the project's files and cannot be brought back.",
       confirmLabel: "Remove",
       danger: true,
     });

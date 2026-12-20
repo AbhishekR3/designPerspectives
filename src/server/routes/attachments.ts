@@ -6,7 +6,7 @@
  *   GET    /api/attachments                    open           AttachmentUsage
  *   GET    /api/attachments/:hash              open           the stored file
  *   DELETE /api/attachments/:hash              edit, on main  refused while something refers to the file -> {ok}
- *   POST   /api/attachments/remove-unused      edit, on main  removes every stored file nothing refers to -> RemoveUnusedAnswer
+ *   POST   /api/attachments/remove-unused      edit, on main  removes every unused stored file -> RemoveUnusedAnswer
  *   POST   /api/elements/:id/attachments       edit           {add?, remove?} (AttachmentChange) -> AttachmentsAnswer
  *   POST   /api/relationships/:id/attachments  edit           the same
  *   POST   /api/diagrams/:key/attachments      edit           the same, on a diagram's or a flow's view (not a connector or
@@ -36,7 +36,9 @@
  * from a cache. It works on a read-only server and for anyone who can open the project.
  *
  * The store is the project's, whatever version a request shows: removing a file is decided on main (auth.ts
- * STORE_ROUTES) and needs `edit` there, and a file something refers to (`ctx.referencedHashes`) is never removed.
+ * STORE_ROUTES) and needs `edit` there, and a file something refers to (`ctx.referencedHashes`) is never removed. An
+ * unused file is one nothing refers to that is older than UNUSED_GRACE_MS (attachments.ts): a file just uploaded for a
+ * comment, a note or a decision not saved yet is not unused. DELETE removes the one file a person picked, whatever its age.
  * A route added later under /api/attachments/<word> (GET or DELETE) must be registered before `/:hash`.
  */
 
@@ -104,13 +106,12 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     return c.json({ ...stored, projectBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(projectBytes) } satisfies UploadAnswer);
   });
 
-  /** The store's usage, with the files nothing refers to (what remove-unused removes) and the files the version shown, the
-   *  comments or the reference notes refer to that the store does not hold. */
+  /** The store's usage, with the unused files (nothing refers to them and they are past their grace: what remove-unused
+   *  removes) and the files the version shown, the comments or the reference notes refer to that the store does not hold. */
   app.get("/api/attachments", (c) => {
     const usage = attachments.usage();
-    const kept = ctx.referencedHashes();
     const held = new Set(usage.files.map((f) => f.hash));
-    const unused = usage.files.map((f) => f.hash).filter((h) => !kept.has(h));
+    const unused = attachments.unused(ctx.referencedHashes());
     const missing = [...new Set(versionRefs(ctx.sel().src, ctx.refSources()).map((r) => r.hash))].filter((h) => !held.has(h));
     return c.json({ ...usage, unused, missing } satisfies AttachmentUsage);
   });

@@ -205,3 +205,23 @@ line ranges and the words "never run git stash, never push", run the checks, upd
 docs, and commit by path. Stop and ask me if a "Stop and ask if" condition is met or an
 answer this wave needs is missing.
 ```
+
+## Part 16a as built
+
+Built on `feat/w16a-attachments` (not merged yet). This part says what exists and where it differs from the design above; the review file is written when 16b closes the wave.
+
+- **Store and upload** (`src/core/attachments.ts`, `src/server/routes/attachments.ts`, REC-07): as items 1 to 5 and 7. Text files (.txt, .md, .csv, .json) share one stored type, `text`, kept as `<hash>.txt` (the name keeps its own extension). Office files are checked inside the zip; zip64, encrypted and macro-enabled files are refused. The hub now passes request bodies on as bytes (an upload as a stream): before, it decoded every body as text, which would have damaged binary files. A route's own Content-Security-Policy is put back after the app's security headers (`ownCsp`).
+- **References** (`dp.attachments`, a decision's `## Attachments` section, comments and replies, `attachment:` in Markdown; `src/core/attachmentRefs.ts`): as items 2, 8 and 9. A file counts as in use when main, an open draft or its base, an undo step, a comment, a decision, a note, a sticky note or a reference note refers to it. A file counts as unused (what **Remove unused files** removes and `dp check` lists) only when nothing refers to it and it was stored more than a day ago (`UNUSED_GRACE_MS`), because a file is uploaded before the thing it is for is saved.
+- **Code review (high), fixed before the security review:**
+  - the name of the person who attached a file is now cleaned the same way wherever it comes from (`cleanAttacher`), so a comment author's typed name can no longer make an entry unreadable and leave its file looking unused;
+  - the one-day grace above;
+  - with links off (BMO's answers), Markdown images and file links show as plain text and fetch nothing;
+  - a sticky note's text typed during an upload is kept;
+  - a comment's `attachments` value that dp cannot read is kept as written, a change to it is refused, and its hashes are kept from removal.
+- **BMO** (`src/assistant/packAttachments.ts`): the `attached-files` block (the name `attachments` was taken: it means the code files a prompt sends). A new cite kind `attachment`; PROMPT_VERSION 2.2.0, text templates @5; the ask template's code share went from 0.25 to 0.2 to make room for the block.
+- **Export**: names and paths only; `--with attachments` stays refused (owner, 2026-12-19: moved to Wave 21b).
+- **Demo**: a sketch on the demo comment thread and `payments-runbook.md` on the Payments Service; `.gitattributes` marks `demo/attachments/**` as `-text`.
+- **Public surface** (`tests/fixtures/surface.json`), changed on purpose:
+  - the permission `attach` (no longer reserved; in the Architect, Engineer and Viewer presets): the owner's answer C4;
+  - the routes `POST /api/attachments` (`attach`), `GET /api/attachments` and `GET /api/attachments/:hash` (`open`), `DELETE /api/attachments/:hash` and `POST /api/attachments/remove-unused` (`edit`, decided on main), and `POST /api/elements/:id/attachments`, `POST /api/relationships/:id/attachments`, `POST /api/diagrams/:key/attachments` (`edit`; adding a stored file also needs `attach`): items 3, 5, 6 and 8;
+  - the `dp.*` key `dp.attachments`: item 2.

@@ -905,7 +905,8 @@ export interface AttachmentUsage {
   /** True from ATTACHMENT_WARN_FRACTION of the cap on. */
   nearCap: boolean;
   /** Hashes of the stored files nothing refers to, in main, any open draft (or its base), a comment, a reference note or
-   *  an undo or redo step of this server: what POST /api/attachments/remove-unused removes. */
+   *  an undo or redo step of this server, and that were uploaded more than a day ago (a file uploaded since may be waiting
+   *  for the comment, note or decision it is for to be saved): what POST /api/attachments/remove-unused removes. */
   unused: string[];
   /** Hashes the version shown (with the comments and the reference notes) refers to that the store does not hold: not
    *  pulled yet, or removed by hand. */

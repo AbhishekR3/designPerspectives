@@ -570,7 +570,11 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
             <div className="row">
               <AttachButton
                 onUploaded={(files: Uploaded[]) =>
-                  set("attachments", [...(f.attachments ?? []), ...files.filter((u) => !(f.attachments ?? []).some((x) => attachmentKey(x) === u.hash)).map(uploadedAsRef)])
+                  // Added to the list as it is when the upload ends: a file removed while it uploaded stays removed.
+                  setF((x) => {
+                    const now = x.attachments ?? [];
+                    return { ...x, attachments: [...now, ...files.filter((u) => !now.some((a) => attachmentKey(a) === u.hash)).map(uploadedAsRef)] };
+                  })
                 }
               />
             </div>

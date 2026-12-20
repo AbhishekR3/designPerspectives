@@ -9,7 +9,7 @@ import { parseDecision, serializeDecision } from "../../src/core/decisions.js";
 import { diffModels, type Snapshot } from "../../src/core/diff.js";
 import { Project } from "../../src/core/project.js";
 import { client, demoDir, element, ok, type Client } from "./helpers.js";
-import { PNG } from "./attachmentFiles.js";
+import { ageStoredFiles, PNG } from "./attachmentFiles.js";
 
 const H = "ab".repeat(32);
 const TEXT = "Notes from the workshop.\n";
@@ -178,6 +178,7 @@ describe("drafts and the store", () => {
     const dir = demoDir();
     const c = client(dir);
     const hash = await stored(c, PNG, "board.png");
+    ageStoredFiles(dir); // past the day of grace a file just uploaded has: only then can it count as unused
     const { id } = await ok(c.post("/api/drafts", { title: "Photos" }));
     const folder = path.join(dir, "architecture", "drafts", id);
     expect(
@@ -216,6 +217,7 @@ describe("drafts and the store", () => {
     await ok(c.post("/api/elements/atm/attachments", { remove: [inUndo] }));
     await ok(c.post("/api/comments", { kind: "comment", target: { type: "element", id: "atm" }, text: "x", attachments: { add: [{ hash: inComment, name: "c.txt" }] } }));
     await ok(c.patch("/api/elements/database", { notes: `see [the file](attachment:${inNote})` }));
+    ageStoredFiles(dir); // past the day of grace a file just uploaded has
     // The undo step still holds `inUndo`, so it is not unused.
     expect((await ok(c.get("/api/attachments"))).unused).toEqual([loose]);
     const removed = (await ok(c.post("/api/attachments/remove-unused"))).removed as string[];
@@ -237,6 +239,7 @@ describe("dp check", () => {
     const f = path.join(folder, `${"ef".repeat(32)}.pdf`);
     fs.writeFileSync(f, "");
     fs.truncateSync(f, Math.ceil(0.8 * MAX_PROJECT_BYTES));
+    ageStoredFiles(dir); // a file put there today is not called unused yet
     const w = checkProject(new Project(dir)).warnings;
     expect(w.some((x) => /at or above 80% of the 500\.0 MB/.test(x))).toBe(true);
     expect(w.some((x) => x.includes("is not used by anything"))).toBe(true);

@@ -4,7 +4,7 @@ import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
 import { ROUTE_RULES } from "../../src/server/auth.js";
 import { client, demoDir, ok, type Client, type TestUser } from "./helpers.js";
-import { PNG } from "./attachmentFiles.js";
+import { ageStoredFiles, PNG } from "./attachmentFiles.js";
 
 const role = (id: string, perms: readonly ProjectPermission[]): RoleDef => ({ id, name: id, permissions: [...perms], defaultLens: "architect", cannotSee: [] });
 
@@ -147,7 +147,8 @@ describe("a draft", () => {
 
 describe("removing files", () => {
   it("needs `edit` on main whatever version the request shows", async () => {
-    const { as, hash } = await setup();
+    const { as, hash, dir } = await setup();
+    ageStoredFiles(dir); // past the day of grace a file just uploaded has, so remove-unused may remove it
     const { id } = await ok((await as("drafter")).post("/api/drafts", { title: "D" }));
     // `draft.edit` is not `edit`: not even with a draft shown, not on the store as a whole either.
     const drafter = await as("drafter");
@@ -162,7 +163,8 @@ describe("removing files", () => {
   });
 
   it("a file something refers to is never removed, by hand or by remove-unused", async () => {
-    const { as, hash } = await setup();
+    const { as, hash, dir } = await setup();
+    ageStoredFiles(dir); // old enough to be removed if nothing referred to it
     const editor = await as("editor");
     await ok(editor.post("/api/elements/atm/attachments", file(hash)));
     expect((await editor.delete(`/api/attachments/${hash}`)).status).toBe(422);

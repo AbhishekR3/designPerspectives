@@ -14,7 +14,7 @@ import { CredentialStore, type KeySource } from "../core/credentials.js";
 import type { Backend } from "../assistant/backend.js";
 import type { CommandOptions } from "../assistant/commandBackend.js";
 import * as flows from "../core/flows.js";
-import { isObj, type Fetch, type Obj } from "../core/util.js";
+import { cleanAttacher, isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
 import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
@@ -31,9 +31,6 @@ import { CommentStore, commentsPath, targetNamesIn } from "../core/comments.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { keptHashes, type RefSources } from "../core/attachmentRefs.js";
 import path from "node:path";
-
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 
 /** An HTTP error with a status code; the body is {"detail": message}. */
 export class HttpError extends Error {
@@ -296,7 +293,8 @@ export interface Ctx {
    *  a stored file to a comment, an object, a diagram, a note or a decision calls it on top of the right to change that thing. */
   needAttach: (c: Context) => void;
   /** Who attaches and when, for a change of attachments (modelEdits.ts `AttachOptions`): `by` is the signed-in person, else
-   *  git's user name, else "Anonymous" (never a name the request sends, as `proposed-by` of a decision); `at` is now. */
+   *  git's user name, else "Anonymous" (never a name the request sends, as `proposed-by` of a decision), cleaned by
+   *  util.ts `cleanAttacher`; `at` is now. */
   attachOptions: (c: Context) => ops.AttachOptions;
   /** The checklist (checklist.ts, REC-05); one list for the project, whatever version a request shows. */
   checklist: ChecklistStore;
@@ -432,11 +430,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
   };
   let gitName: string | null | undefined;
-  /** The name on an attachment: never the request's. Spaces collapsed, control characters dropped, at most 80 characters. */
-  const attacherOf = (c: Context): string => {
-    const name = who(c).user?.name ?? (gitName === undefined ? (gitName = gitUserName(project.dir)) : gitName) ?? "";
-    return name.replace(/\s+/g, " ").replace(CONTROL_CHARS, "").trim().slice(0, 80) || "Anonymous";
-  };
+  /** The name on an attachment: never the request's, and cleaned as every name on an attachment is (util.ts `cleanAttacher`). */
+  const attacherOf = (c: Context): string => cleanAttacher(who(c).user?.name ?? (gitName === undefined ? (gitName = gitUserName(project.dir)) : gitName));
   return {
     readOnly,
     auth,

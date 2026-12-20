@@ -5,13 +5,15 @@
  * (`{add?, remove?}`, Wave 16a): on a new comment or reply only `add` does anything; PATCH changes the thread's own files,
  * which, like its wording, only its author or a holder of `comment.moderate` may do. Attaching a stored file also needs
  * `attach`; who attaches is the comment's author as the request names it (the signed-in person, else the name typed, else git's
- * user name) and when is set by the server (`ctx.attachOptions`).
+ * user name), cleaned as every name on an attachment is (util.ts `cleanAttacher`: the author keeps the name as typed), and
+ * when is set by the server (`ctx.attachOptions`).
  */
 
 import type { Context, Hono } from "hono";
 import { cleanAuthor, targetsIn } from "../../core/comments.js";
 import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { gitUserName } from "../../core/git.js";
+import { cleanAttacher } from "../../core/util.js";
 import type { CommentList, CommentTarget, CommentThread } from "../../shared/types.js";
 import { decide, type Who } from "../auth.js";
 import { HttpError, objBody, optStr, type Ctx } from "../routeContext.js";
@@ -61,12 +63,13 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   const needOwner = (c: Context, author: string, what: string) => needCommentOwner(who(c), author, what);
 
   /** A request's `attachments` (an AttachmentChange), checked; `attach` too when it adds a stored file. Who attached a file to
-   *  a comment is the comment's author as this request names it (`authorOf`: with sign-in off, the name typed). */
+   *  a comment is the comment's author as this request names it (`authorOf`: with sign-in off, the name typed), cleaned by
+   *  `cleanAttacher`: a typed name may hold a character the read check of an entry refuses, which would drop the entry. */
   const filesOf = (c: Context, v: unknown, author: string) => {
     if (v === undefined) return { change: undefined, opts: undefined };
     const change = attachmentChange(v);
     if (addsStoredFile(change)) ctx.needAttach(c);
-    return { change, opts: { ...ctx.attachOptions(c), by: author } };
+    return { change, opts: { ...ctx.attachOptions(c), by: cleanAttacher(author) } };
   };
 
   /** The threads with `missing` set for the version shown (is what each one is about in it?), and with it `missingIn`:

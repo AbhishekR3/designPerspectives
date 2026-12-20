@@ -9,6 +9,7 @@ import { checkProject } from "../../src/core/cliReports.js";
 import { Project } from "../../src/core/project.js";
 import { attachmentRefsIn } from "../../src/shared/markdown.js";
 import { client, demoDir, element, ok } from "./helpers.js";
+import { ageStoredFiles } from "./attachmentFiles.js";
 
 /** A 1x1 PNG, and a second, different file. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -130,6 +131,7 @@ describe("attachment references (smoke)", () => {
     const c = client(dir);
     const used = await ok(c.upload(PNG, "used.png"));
     const unused = await ok(c.upload(TEXT, "notes.txt"));
+    ageStoredFiles(dir); // past the day of grace a file just uploaded has
     const { id } = await ok(c.post("/api/drafts", { title: "Photos" }));
     await ok(c.at(`draft:${id}`).post("/api/elements/atm/attachments", { add: [{ hash: used.hash, name: "used.png" }] }));
 

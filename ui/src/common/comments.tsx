@@ -7,7 +7,7 @@
  */
 
 import { plural } from "./plural";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
@@ -225,6 +225,29 @@ export function useAuthor(me: string | null): [string, (v: string) => void] {
 
 // ---------------------------------------------------------------- composer
 
+/** Where files go in the composer's "insert" mode: the text and the selection when the person put them there (pasted
+ *  images, or left the field to press the attach button). */
+interface Spot {
+  text: string;
+  at: number;
+  end: number;
+}
+
+/**
+ * Where `from` is in the text `now`, which the person may have typed in while the files uploaded: the selection itself
+ * when nothing changed (the files replace it, as a paste would); else the same place when nothing before it changed, the
+ * same distance from the end when nothing after it changed, or the end. Only a selection in unchanged text is replaced,
+ * so nothing the person typed is written over.
+ */
+function placeIn(now: string, from: Spot | null): { at: number; end: number } {
+  if (!from) return { at: now.length, end: now.length };
+  if (now === from.text) return { at: from.at, end: from.end };
+  if (now.startsWith(from.text.slice(0, from.at))) return { at: from.at, end: from.at };
+  const tail = from.text.slice(from.end);
+  const at = now.endsWith(tail) ? now.length - tail.length : now.length;
+  return { at, end: at };
+}
+
 export function Composer({
   placeholder,
   submitLabel,
@@ -252,25 +275,43 @@ export function Composer({
   guard?: boolean;
   testId: string;
   /** Offer to attach files (an attach button; pasted images are taken too). "insert": the file is put in the text as a Markdown
-   *  image or link at the cursor (a sticky note) instead of being kept as an attachment of the comment. */
+   *  image or link (a sticky note) instead of being kept as an attachment of the comment: where it was pasted, or where the
+   *  cursor was when the attach button was pressed, in the text as it is once uploaded (what was typed meanwhile stays). */
   attach?: boolean | "insert";
 }) {
   const [text, setText] = useState(initial);
   const [files, setFiles] = useState<Uploaded[]>([]);
   const { upload } = useUploader();
-  const insertFiles = (done: Uploaded[]) => {
+  // The text as it is now (files arrive after their upload, when the person may have typed more), where the next files
+  // picked with the attach button go (the selection when the person left the field), and the cursor to set once the text
+  // with the files is shown.
+  const textRef = useRef(text);
+  textRef.current = text;
+  const spot = useRef<Spot | null>(null);
+  const caret = useRef<{ at: number; focus: boolean } | null>(null);
+  const here = (): Spot | null => (el.current ? { text: textRef.current, at: el.current.selectionStart, end: el.current.selectionEnd } : null);
+  /** Files uploaded: kept for the comment, or ("insert") put in the text where they were put (`from`), into the text as it
+   *  is now, so what the person typed meanwhile stays. */
+  const insertFiles = (done: Uploaded[], from: Spot | null) => {
     if (!done.length) return;
     if (attach !== "insert") return setFiles((f) => [...f, ...done]);
-    const t = el.current;
-    const at = t ? t.selectionStart : text.length;
-    const end = t ? t.selectionEnd : text.length;
     const md = done.map(attachmentMarkdown).join("\n");
-    const next = `${text.slice(0, at)}${md}${text.slice(end)}`;
-    setText(next.slice(0, COMMENT_MAX));
-    window.setTimeout(() => {
-      el.current?.focus();
-      el.current?.setSelectionRange(at + md.length, at + md.length);
-    });
+    const cur = textRef.current;
+    const { at, end } = placeIn(cur, from);
+    const next = `${cur.slice(0, at)}${md}${cur.slice(end)}`;
+    if (next.length > COMMENT_MAX) {
+      notify.error(`There is no room for ${done.length === 1 ? done[0]!.name : plural(done.length, "file")} in the text: it can be at most ${COMMENT_MAX.toLocaleString("en-US")} characters.`);
+      return;
+    }
+    const t = el.current;
+    const focused = !!t && document.activeElement === t;
+    // Typing meanwhile: the cursor stays in what the person types. Else it goes after the files, and the field takes the
+    // focus back (from the attach button), unless the person is typing in another field.
+    let c = at + md.length;
+    if (t && focused && cur !== from?.text) c = t.selectionStart >= at ? t.selectionStart + md.length : t.selectionStart;
+    caret.current = { at: c, focus: focused || !isTyping(document.activeElement) };
+    textRef.current = next;
+    setText(next);
   };
   const [kind, setKind] = useState<CommentKind>(kinds ?? "comment");
   const [busy, setBusy] = useState(false);
@@ -286,6 +327,15 @@ export function Composer({
   useEffect(() => {
     if (autoFocus) el.current?.focus();
   }, [autoFocus]);
+  // Before the browser draws the text with the inserted files: setting a field's value moves its cursor to the end.
+  useLayoutEffect(() => {
+    const c = caret.current;
+    const t = el.current;
+    if (!c || !t) return;
+    caret.current = null;
+    if (c.focus) t.focus();
+    if (document.activeElement === t) t.setSelectionRange(c.at, c.at);
+  }, [text]);
   const left = COMMENT_MAX - text.length;
   const point = [0, 10, 50, 100].find((n) => left <= n);
   const submit = async () => {
@@ -330,14 +380,19 @@ export function Composer({
           // The change that follows a paste keeps the notice; any other edit clears it.
           if (!pasted.current) setCut(false);
           pasted.current = false;
+          textRef.current = e.target.value;
           setText(e.target.value);
+        }}
+        onBlur={() => {
+          spot.current = here();
         }}
         onPaste={(e) => {
           if (attach) {
             const images = pastedImages(e);
             if (images.length) {
               e.preventDefault();
-              void upload(images).then(insertFiles);
+              const from = here();
+              void upload(images).then((done) => insertFiles(done, from));
               return;
             }
           }
@@ -385,7 +440,7 @@ export function Composer({
         <AttachmentStrip items={files.map(uploadedAsRef)} onRemove={(a) => setFiles((f) => f.filter((x) => x.hash !== ("hash" in a ? a.hash : "")))} testId="attachment-strip" />
       )}
       <div className="composer-actions">
-        {attach && <AttachButton onUploaded={insertFiles} />}
+        {attach && <AttachButton onUploaded={(done) => insertFiles(done, spot.current)} />}
         <button className="primary small" disabled={!text.trim() || busy} onClick={() => void submit()} data-testid={`${testId}-submit`} title="Ctrl/Cmd+Enter">
           {submitLabel}
         </button>

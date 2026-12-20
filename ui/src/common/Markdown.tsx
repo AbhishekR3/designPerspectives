@@ -7,6 +7,11 @@
  * `rel="noopener noreferrer nofollow"`. With `links` off (BMO's answers, COD-10: a URL BMO writes never becomes a link)
  * a link is shown as plain text: its text, then its URL in brackets, "text (https://...)" (just the URL when the text is
  * the URL itself).
+ *
+ * Stored files (Wave 16a): with `links` on (a person's own text: notes, sticky notes, decisions, reference notes) an image
+ * of the project's store is shown and a file link opens the file. With `links` off they are plain text as well, an image
+ * as its alt text and a file link as its text: nothing is fetched and no button is made, so what BMO writes opens nothing
+ * past the citation check (an answer's cites lead to files through the chips of BmoAnswer.tsx only).
  */
 
 import type { ReactNode } from "react";
@@ -15,7 +20,8 @@ import { inlineMarkdown, inlineText, markdownBlocks, type MdInline } from "../..
 
 export interface MarkdownProps {
   text: string;
-  /** Make http and https links clickable. Off: a link is shown as "text (url)" in plain text. */
+  /** Make http and https links clickable, and show stored images and files. Off (BMO's text): a link is shown as
+   *  "text (url)", an image as its alt text and a file link as its text, all plain text. */
   links: boolean;
   className?: string;
   "data-testid"?: string;
@@ -35,8 +41,9 @@ function renderInline(nodes: MdInline[], links: boolean): ReactNode[] {
       case "em":
         return <em key={i}>{renderInline(n.children, links)}</em>;
       case "image":
-        return <MarkdownImage key={i} hash={n.hash} alt={n.alt} />;
+        return links ? <MarkdownImage key={i} hash={n.hash} alt={n.alt} /> : n.alt;
       case "attachment":
+        if (!links) return <span key={i}>{renderInline(n.children, links)}</span>;
         return (
           <MarkdownAttachment key={i} hash={n.hash} name={inlineText(n.children) || "file"}>
             {renderInline(n.children, links)}
@@ -56,7 +63,7 @@ function renderInline(nodes: MdInline[], links: boolean): ReactNode[] {
   });
 }
 
-/** One line of inline Markdown (emphasis, code, links), without blocks: for a statement or a title. */
+/** One line of inline Markdown (emphasis, code, links, stored files), without blocks: for a statement or a title. */
 export function MarkdownInline({ text, links }: { text: string; links: boolean }) {
   return <>{renderInline(inlineMarkdown(text), links)}</>;
 }

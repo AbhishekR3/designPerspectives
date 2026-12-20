@@ -72,7 +72,7 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, inlineJson, isHidden, isObj, localPathProblem, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, localPathProblem, round2, str, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -739,7 +739,8 @@ export function cleanStages(items: unknown, idx: Index): Stage[] {
 
 /** Who attaches and when (set by the server, never taken from a request), and what the store holds. */
 export interface AttachOptions {
-  /** The signed-in person, else git's user name, else "Anonymous". */
+  /** The signed-in person, else git's user name, else "Anonymous" (for a comment: its author). Written as util.ts
+   *  `cleanAttacher` gives it, so every entry the server writes passes the read check (`refProblem`). */
   by: string;
   /** ISO 8601. */
   at: string;
@@ -764,7 +765,7 @@ const LOCAL_KEYS = ["local", "name", "by", "at"];
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-/** Longest "by" an entry may hold when it is read (the server writes at most 80 characters). */
+/** Longest "by" an entry may hold when it is read (the server writes at most ATTACHER_MAX, util.ts `cleanAttacher`). */
 const BY_MAX = 200;
 /** The separator after a local path in a decision's Attachments line (decisions.ts). */
 const DECISION_LOCAL_END = ") — ";
@@ -919,11 +920,12 @@ const lastPart = (p: string): string => p.split("/").filter(Boolean).pop() ?? p;
 
 /**
  * A list of entries with `change` applied: first the entries `remove` names (by hash or local path) are taken off, then
- * the files of `add` are attached, each with the server's `by` and `at`, and a stored file with the type and size the store
- * gives (one the store does not hold is refused). A file already attached is not attached twice: the entry there is kept.
- * Refused when the list would grow past `limits.max`.
+ * the files of `add` are attached, each with the server's `by` (cleaned by util.ts `cleanAttacher`, whoever the caller is)
+ * and `at`, and a stored file with the type and size the store gives (one the store does not hold is refused). A file
+ * already attached is not attached twice: the entry there is kept. Refused when the list would grow past `limits.max`.
  */
 export function applyAttachmentChange(list: readonly AttachmentRef[], change: AttachmentChange, opts: AttachOptions, limits: AttachLimits = OBJECT_ATTACH_LIMITS): AttachmentRef[] {
+  const by = cleanAttacher(opts.by);
   const gone = new Set((change.remove ?? []).map((x) => x.trim()));
   const next = list.filter((e) => !gone.has(removeKey(e)));
   const have = new Set(next.map(refKey));
@@ -937,7 +939,7 @@ export function applyAttachmentChange(list: readonly AttachmentRef[], change: At
       if (have.has(a.hash)) continue;
       const found = opts.lookup(a.hash);
       if (!found) throw new ModelError("That file is not stored in this project: upload it first.");
-      e = { hash: a.hash, name, type: found.type, size: found.size, by: opts.by, at: opts.at };
+      e = { hash: a.hash, name, type: found.type, size: found.size, by, at: opts.at };
     } else {
       const local = a.local.trim();
       const why = localPathProblem(local, "a file on this computer");
@@ -948,7 +950,7 @@ export function applyAttachmentChange(list: readonly AttachmentRef[], change: At
       const bad = attachmentNameProblem(name);
       if (bad) throw new ModelError(bad);
       if (have.has(`local:${local}`)) continue;
-      e = { local, name, by: opts.by, at: opts.at };
+      e = { local, name, by, at: opts.at };
     }
     have.add(refKey(e));
     next.push(e);

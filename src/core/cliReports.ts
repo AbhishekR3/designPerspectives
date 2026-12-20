@@ -119,8 +119,9 @@ function attachmentChecks(main: Project, drafts: Drafts): { warnings: string[]; 
     /* comments or reference notes that cannot be read: their own checks report them */
   }
   if (src && files.length) {
-    const kept = keptHashes(src);
-    const unused = files.filter((f) => !kept.has(f.hash));
+    // Unused: nothing refers to it and it is past its grace (a file uploaded in the last day may be waiting for a save).
+    const gone = new Set(store.unused(keptHashes(src)));
+    const unused = files.filter((f) => gone.has(f.hash));
     if (unused.length) {
       const shown = unused.slice(0, UNUSED_SHOWN).map((f) => `${f.hash} (${f.type}, ${f.size} bytes)`);
       const more = unused.length > UNUSED_SHOWN ? `, and ${unused.length - UNUSED_SHOWN} more` : "";

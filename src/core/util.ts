@@ -203,6 +203,23 @@ export function attachmentNameProblem(name: string): string | null {
   return null;
 }
 
+/** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
+export const ATTACHER_MAX = 80;
+// eslint-disable-next-line no-control-regex
+const ATTACHER_DROPPED = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Who attached a file, as the server writes it in every attachment entry (modelEdits.ts `applyAttachmentChange`): spaces
+ * and line breaks become one space, other control characters and the characters that change the direction of text are
+ * dropped, at most ATTACHER_MAX characters are kept, and "Anonymous" stands for a name with nothing left. So each entry the
+ * server writes reads back: an entry whose name could not be read would be dropped, and with it the last reference to its
+ * file, which "Remove unused files" would then delete.
+ */
+export function cleanAttacher(name: unknown): string {
+  const one = (typeof name === "string" ? name : "").replace(/\s+/g, " ").replace(ATTACHER_DROPPED, "").replace(/\s+/g, " ").trim();
+  return [...one].slice(0, ATTACHER_MAX).join("").trim() || "Anonymous";
+}
+
 export function deepEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
