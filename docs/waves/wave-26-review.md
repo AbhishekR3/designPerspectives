@@ -107,7 +107,7 @@ Commits: `79f62ed` the server pieces, `c033052` the page, `47d47fa` the browser 
 ## Limits and not verified
 
 - `cannotSee` is stored, kept and shown in diffs and on the Roles tab, and enforced by nothing until Wave 19. The visibility symbol of SEC-08 waits for Wave 19.
-- [Wave 4](wave-04-roles-data-variants.md)'s help card will link to the page when that wave is built; nothing links from a help card yet.
+- [Wave 4](wave-04-review.md)'s help card will link to the page when that wave is built; nothing links from a help card yet.
 - The static export function `roleAccess` has no caller yet (Wave 21a).
 - The `dp users` commands and the people routes rewrite the whole users file without a lock: two at once can lose a change (unchanged from before).
 - The bell notice looks again when the model shown changes, not when the browser window gets focus: a role file changed on disk while a tab sits open shows after the next change of model or a reload.
