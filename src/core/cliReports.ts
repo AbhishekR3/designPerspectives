@@ -12,7 +12,7 @@ import { expandPaths } from "./codeMap.js";
 import { decisionWarnings } from "./decisions.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
-import { buildIndex, CODE_KEY, getJson, type Index } from "./modelEdits.js";
+import { ACCESS_KEY, accessOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import { isHidden } from "./util.js";
 import { unmappedCodeWarnings } from "../import/unmappedCode.js";
 import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
@@ -21,6 +21,7 @@ import { CommentStore, commentsPath, targetNamesIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
+import { accessCell, accessMatrix, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import type { AttachmentRef, ChangeSet, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
@@ -44,9 +45,9 @@ const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.hom
 /** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
  *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
  *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
- *  container that no component maps, and for attachments (stored files nothing uses, a store near its cap, references to
- *  files the store does not hold). An info when no role of an accepted roles file holds `attach`. With `localLinks`,
- *  infos for `local:` links whose file is not on this computer. */
+ *  container that no component maps, for the main model's data access (`dataAccessWarnings`), and for attachments (stored
+ *  files nothing uses, a store near its cap, references to files the store does not hold). An info when no role of an
+ *  accepted roles file holds `attach`. With `localLinks`, infos for `local:` links whose file is not on this computer. */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const errors = [...main.loadErrors];
   const warnings: string[] = [];
@@ -76,13 +77,11 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
       for (const m of missing) warnings.push(`${label} points to "${m}", which does not exist in ${main.codeRoot}.`);
     };
     for (const el of idx.elements.values()) check(`"${el.name}"`, getJson<string>(el, CODE_KEY));
-    for (const r of idx.relationships.values()) {
-      const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
-      check(`Relationship "${name}"`, getJson<string>(r, CODE_KEY));
-    }
+    for (const r of idx.relationships.values()) check(`Relationship "${lineName(idx, r)}"`, getJson<string>(r, CODE_KEY));
     const i = idx;
     warnings.push(...decisionWarnings(main.decisions, (id) => i.elements.has(id) || i.relationships.has(id)));
     warnings.push(...unmappedCodeWarnings(main.root, main.workspace));
+    warnings.push(...dataAccessWarnings(idx));
   }
   warnings.push(...decisionLinkWarnings(main));
   const files = attachmentChecks(main, drafts);
@@ -90,6 +89,82 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   infos.push(...files.infos);
   if (opts.localLinks) infos.push(...localLinkInfos(main));
   return { errors, warnings, infos };
+}
+
+/** A relationship as `dp check` names it: "Source → Destination" (an ID for an end that is not in the model). */
+function lineName(idx: Index, r: { sourceId: string; destinationId: string }): string {
+  return `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
+}
+
+const byName = (a: string, b: string): number => a.localeCompare(b, "en");
+const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** Holder name, then data name (IDs break ties): the order of the data access warnings within each check. */
+const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asset">, b: Pick<AccessColumn, "holderName" | "holderId" | "asset">): number =>
+  byName(a.holderName, b.holderName) || byId(a.holderId, b.holderId) || byName(a.asset, b.asset) || byId(a.asset, b.asset);
+
+/**
+ * The data access warnings of `dp check` (Wave 4), on the main model only, from the matrix the Data access page shows
+ * (src/shared/dataAccess.ts) without the hub's catalog, which `dp check` cannot see. In this order, each by holder name, then
+ * data name:
+ * 1. sensitive data that people can delete, on their own line or through what they can reach: one warning per data item,
+ *    naming the people in name order, and the path for one who reaches it;
+ * 2. data that lines read, update or delete but none creates; not when an entry for it is an old write (its letters were
+ *    never chosen), nor when its holder is external or a linked catalog copy (its creators may be outside this model);
+ * 3. data a line names that neither end lists (then by the line's name); not when an end is a linked catalog copy (its
+ *    shared data is in the hub's catalog).
+ * Nothing is built when no line names any data, so a large model without data access stays fast.
+ */
+export function dataAccessWarnings(idx: Index): string[] {
+  const lines = [...idx.relationships.values()];
+  if (!lines.some((r) => r.properties?.[ACCESS_KEY] !== undefined && accessOf(r).length)) return [];
+  const elements = [...idx.elements.keys()].map((id) => elementSummary(idx, id));
+  const m = accessMatrix(elements, lines.map(relationshipSummary), null);
+  const nameOf = (id: string): string => m.names.get(id) ?? id;
+  const columns = [...m.columns].sort(byHolderAndData);
+  const out: string[] = [];
+
+  for (const c of columns) {
+    if (!c.sensitive) continue;
+    const who: string[] = [];
+    for (const r of m.rows) {
+      if (r.kind !== "person") continue;
+      const cell = accessCell(m, r.id, c.key);
+      const own = cell?.ownExamples.D;
+      const reach = cell?.reachExamples.D;
+      if (!cell || !(own ?? reach)) continue;
+      // The surest way first: letters someone chose (the person's own line, then a path), then an old write.
+      const how = own && !own.legacy ? own : reach && !reach.legacy ? reach : (own ?? reach)!;
+      const where = how === own ? "on their own line" : `can reach, through ${how.through.map(nameOf).join(" → ")}`;
+      who.push(`${r.name} (${where}${cell.legacy.includes("D") ? ", an old write: choose its letters" : ""})`);
+    }
+    if (who.length) out.push(`Sensitive data "${c.asset}" in ${c.holderName} can be deleted by ${who.length === 1 ? "1 person" : `${who.length} people`}: ${who.join("; ")}.`);
+  }
+
+  const used = new Map<string, AccessEntry[]>();
+  for (const e of m.entries) {
+    const list = used.get(e.columnKey);
+    if (list) list.push(e);
+    else used.set(e.columnKey, [e]);
+  }
+  for (const c of columns) {
+    // Data neither end lists is the third check's; a linked copy's creators may be in other projects.
+    if (c.group !== "listed" || c.holderExternal || c.holderLinked) continue;
+    const list = used.get(c.key);
+    if (!list || list.some((e) => e.legacy || e.ops.includes("C"))) continue;
+    out.push(`Nobody creates "${c.asset}" of ${c.holderName}: lines read, update or delete it, but none creates it.`);
+  }
+
+  const group = new Map(m.columns.map((c) => [c.key, c.group] as [string, AccessColumn["group"]]));
+  const linked = new Set(elements.filter((e) => e.catalogId).map((e) => e.id));
+  const unlisted = m.entries
+    .filter((e) => group.get(e.columnKey) === "not-listed" && !linked.has(e.holderId) && !linked.has(e.actingId))
+    .map((e) => {
+      const r = idx.relationships.get(e.relationshipId);
+      return { ...e, holderName: nameOf(e.holderId), line: r ? lineName(idx, r) : e.relationshipId };
+    })
+    .sort((a, b) => byHolderAndData(a, b) || byName(a.line, b.line) || byId(a.relationshipId, b.relationshipId));
+  for (const x of unlisted) out.push(`Relationship "${x.line}" names the data "${x.asset}", which neither end lists.`);
+  return out;
 }
 
 /** Unused stored files named in full, then counted. */
