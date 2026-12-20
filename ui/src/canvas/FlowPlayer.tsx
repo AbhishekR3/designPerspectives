@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, iconFor } from "../common/icons";
 import type { AppState, Diagram, Flow } from "../types";
 import { baseName, stepInfo } from "../panels/flowStepInfo";
+import { compareWithLabel, variantGroups } from "../../../src/shared/variants";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 
 /** Flows menu and, while a flow is open, the step card: Introduction, the steps, Conclusion. */
@@ -16,6 +17,9 @@ export function FlowCard({
   setPlaying,
   onOpen,
   onNewFlow,
+  onSwitchVariant,
+  compareVariant,
+  setCompareVariant,
   testing,
 }: {
   state: AppState;
@@ -27,6 +31,11 @@ export function FlowCard({
   setPlaying(v: boolean): void;
   onOpen(key: string): void;
   onNewFlow(): void;
+  /** Open another variant of this flow, at this step (the step is kept). */
+  onSwitchVariant(key: string, step: number | null): void;
+  /** The label of the variant this one is compared with ("" for none). */
+  compareVariant: string;
+  setCompareVariant(label: string): void;
   /** System testing mode: shows each step's liveness and a way into its pipeline. */
   testing?: FlowTesting;
 }) {
@@ -40,6 +49,25 @@ export function FlowCard({
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
 
+  const menuGroups = variantGroups(state.flows);
+  const item = (f: Flow) => (
+    <button
+      key={f.key}
+      role="menuitem"
+      className={f.key === flow?.key ? "on" : ""}
+      onClick={() => {
+        setOpen(false);
+        onOpen(f.key);
+      }}
+      data-testid={`flow-${f.key}`}
+    >
+      <Icon name="flows" size={13} />{" "}
+      <span className="truncate" title={f.title}>
+        {f.title}
+      </span>{" "}
+      {f.variant && <span className="pill">{f.variant}</span>} <span className="muted">{plural(f.steps.length, "step")}</span>
+    </button>
+  );
   const n = flow?.steps.length ?? 0;
   const phase = !flow ? null : flowStep === null ? "intro" : flowStep >= n ? "end" : "step";
   const step = phase === "step" ? flow!.steps[flowStep!] : null;
@@ -51,6 +79,27 @@ export function FlowCard({
   const nodeOf = (id?: string) => diagram?.nodes.find((x) => x.id === id);
   const [from, to] = step?.response ? [nodeOf(edge?.target), nodeOf(edge?.source)] : [nodeOf(edge?.source), nodeOf(edge?.target)];
   const parentKey = diagram && diagram.breadcrumb.length > 1 ? diagram.breadcrumb[diagram.breadcrumb.length - 2].key : "landscape";
+  // The variants of this flow's group, and what this one has that the compared one does not.
+  const mine = flow ? (state.flows.find((f) => f.key === flow.key) ?? flow) : undefined;
+  const group = mine?.variant && mine.variantOf ? variantGroups(state.flows).groups.find((g) => g.name === mine.variantOf) : undefined;
+  const others = group ? group.variants.filter((v) => v.key !== mine?.key) : [];
+  const cmp = mine && compareVariant ? compareWithLabel(state.flows, mine, compareVariant) : null;
+  const tabs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const switchTo = (label: string) => {
+    const to = group?.variants.find((v) => v.variant === label);
+    if (!to || to.key === flow?.key) return;
+    setPlaying(false);
+    onSwitchVariant(to.key, flowStep === null ? null : Math.min(flowStep, to.steps.length));
+    tabs.current[label]?.focus();
+  };
+  const tabKey = (e: React.KeyboardEvent, i: number) => {
+    if (!group) return;
+    const last = group.variants.length - 1;
+    const next = e.key === "ArrowRight" ? (i === last ? 0 : i + 1) : e.key === "ArrowLeft" ? (i === 0 ? last : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? last : null;
+    if (next === null) return;
+    e.preventDefault();
+    switchTo(group.variants[next].variant);
+  };
   const go = (v: number | null) => {
     setPlaying(false);
     setFlowStep(v);
@@ -91,24 +140,15 @@ export function FlowCard({
         {open && (
           <div className="pop-menu wide" role="menu" data-testid="flow-list">
             {state.flows.length === 0 && <div className="empty-note pad">No flows yet.</div>}
-            {state.flows.map((f) => (
-              <button
-                key={f.key}
-                role="menuitem"
-                className={f.key === flow?.key ? "on" : ""}
-                onClick={() => {
-                  setOpen(false);
-                  onOpen(f.key);
-                }}
-                data-testid={`flow-${f.key}`}
-              >
-                <Icon name="flows" size={13} />{" "}
-                <span className="truncate" title={f.title}>
-                  {f.title}
-                </span>{" "}
-                <span className="muted">{plural(f.steps.length, "step")}</span>
-              </button>
+            {menuGroups.groups.map((g) => (
+              <div key={g.name} role="group" aria-label={g.name} data-testid={`flow-group-${g.name}`}>
+                <div className="menu-heading muted small" title={g.name}>
+                  {g.name}
+                </div>
+                {g.variants.map(item)}
+              </div>
             ))}
+            {menuGroups.ungrouped.map(item)}
             {!state.readOnly && (
               <button
                 role="menuitem"
@@ -140,6 +180,7 @@ export function FlowCard({
               {flow.steps.map((_, i) => (
                 <option key={i} value={i}>
                   Step {i + 1} of {n}
+                  {cmp?.onlyA.includes(i) ? " (only in this variant)" : ""}
                 </option>
               ))}
               <option value="end">Conclusion</option>
@@ -148,6 +189,57 @@ export function FlowCard({
               <Icon name="close" size={14} />
             </button>
           </div>
+          {group && group.variants.length > 0 && (
+            <div className="variant-tabs" role="tablist" aria-label={`Variants of ${group.name}`} data-testid="variant-tabs">
+              {group.variants.map((v, i) => (
+                <button
+                  key={v.key}
+                  ref={(el) => void (tabs.current[v.variant] = el)}
+                  role="tab"
+                  aria-selected={v.key === flow.key}
+                  tabIndex={v.key === flow.key ? 0 : -1}
+                  className={v.key === flow.key ? "on" : ""}
+                  onClick={() => switchTo(v.variant)}
+                  onKeyDown={(e) => tabKey(e, i)}
+                  data-testid={`variant-tab-${v.variant}`}
+                >
+                  {v.variant}
+                </button>
+              ))}
+            </div>
+          )}
+          {others.length > 0 && (
+            <label className="field inline variant-compare small">
+              <span>Compare with</span>
+              <select value={cmp ? compareVariant : ""} onChange={(e) => setCompareVariant(e.target.value)} data-testid="variant-compare">
+                <option value="">Nothing</option>
+                {others.map((v) => (
+                  <option key={v.key} value={v.variant}>
+                    Variant {v.variant}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {cmp && (
+            <div className="variant-diff small" data-testid="variant-diff">
+              <div className="muted" data-testid="variant-other-count">
+                Variant {cmp.other.variant} has {plural(cmp.onlyB.length, "step")} this one does not
+              </div>
+              {cmp.onlyA.length > 0 && (
+                <ul>
+                  {cmp.onlyA.map((i) => (
+                    <li key={i} data-testid={`variant-only-${i + 1}`}>
+                      <button className="link" onClick={() => go(i)}>
+                        Step {i + 1}
+                      </button>{" "}
+                      <span className="pill">Only in this variant</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="flow-card-nav">
             <button className="ghost" onClick={() => go(null)} title="Back to the introduction">
               <Icon name="restart" size={13} /> Restart

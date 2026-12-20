@@ -200,8 +200,10 @@ export function useHashSync(p: {
   setMenu(m: null): void;
   setFlowStep(n: number | null): void;
   setPlaying(v: boolean): void;
+  /** Set just before a move between the variants of a flow: the step the next diagram opens at (otherwise a new diagram starts at the introduction). */
+  keepStep?: RefObject<{ key: string; step: number | null } | null>;
 }) {
-  const { key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying } = p;
+  const { key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying, keepStep } = p;
   const navStarted = useRef(false);
 
   useEffect(() => {
@@ -219,7 +221,10 @@ export function useHashSync(p: {
     }
     navStarted.current = true;
     setMenu(null);
-    setFlowStep(null);
+    // One-shot: read and cleared here, and used only by the diagram it was set for.
+    const kept = keepStep?.current ?? null;
+    if (keepStep) keepStep.current = null;
+    setFlowStep(kept && kept.key === key ? kept.step : null);
     setPlaying(false);
     loadDiagram(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setFlowStep, setMenu, setPlaying, versionRef are stable (state setters or refs), so it is safe to leave out of the dependencies

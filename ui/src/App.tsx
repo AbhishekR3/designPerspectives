@@ -1,4 +1,6 @@
 import { ReactFlowProvider } from "@xyflow/react";
+import { compareWithLabel } from "../../src/shared/variants";
+import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, mayMove, move, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
@@ -121,7 +123,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const lensState = useLensState();
-  const { overlay, setOverlay, filters, setFilters } = lensState;
+  const { overlay, setOverlay, filters, setFilters, lineFilter, setLineFilter } = lensState;
   const { key, setKey, keyRef, open: openKey, pickChange: pickChangeNow } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
@@ -284,8 +286,23 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (renameId && diagram && !diagram.nodes.some((n) => n.id === renameId)) clearRename();
   }, [renameId, diagram, clearRename]);
 
-  useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying });
+  /** Moving between the variants of a flow keeps the step (see `useHashSync`), and "Compare with" names the variant compared. */
+  const keepFlowStep = useRef<{ key: string; step: number | null } | null>(null);
+  const [compareVariant, setCompareVariant] = useState("");
+  useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying, keepStep: keepFlowStep });
   const flow = useFlowAutoplay(diagram, player);
+  // The line filter starts again for each diagram; the words of each condition are the title of its chip.
+  useEffect(() => setLineFilter("all"), [key, setLineFilter]);
+  const conditionTexts = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const r of state?.relationships ?? []) if (r.condition) out[r.id] = conditionText(r.condition);
+    return out;
+  }, [state?.relationships]);
+  // Compare with: the variant chosen in the flow card, and the step numbers (from 1) that only this flow has.
+  const variantMarks = useMemo(() => (flow && state && compareVariant ? compareWithLabel(state.flows, flow, compareVariant) : null), [flow, state, compareVariant]);
+  const onlyHereSteps = useMemo(() => (variantMarks ? variantMarks.onlyA.map((i) => i + 1) : null), [variantMarks]);
+  const filterFlags = useMemo(() => (diagram ? lineFilterFlags(diagram.edges) : []), [diagram]);
+  const hasConditions = !!diagram && diagram.edges.some((e) => e.conditions?.chips.length);
   const revealOnDiagram = useReveal(state, diagram, setKey, setSelection);
   /** Where showing an element goes: its diagram, no page over it, the element selected. */
   const revealPlace = useCallback(
@@ -1212,6 +1229,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
                     readOnly={state.readOnly || testingOn}
                     version={versionKey(version.model, version.compare)}
+                    lineFilter={lineFilter}
+                    onShowAllLines={() => setLineFilter("all")}
+                    conditionTexts={conditionTexts}
+                    onlyHereSteps={onlyHereSteps}
                   >
                     <CanvasStickies diagram={diagram} />
                     <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
@@ -1368,6 +1389,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                       setPlaying={setPlaying}
                       onOpen={open}
                       onNewFlow={newFlow}
+                      onSwitchVariant={(to, step) => {
+                        keepFlowStep.current = { key: to, step };
+                        open(to);
+                      }}
+                      compareVariant={compareVariant}
+                      setCompareVariant={setCompareVariant}
                       testing={flowTesting}
                     />
                   </div>
@@ -1604,6 +1631,21 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         </>
                       )}
                     </dl>
+                    {hasConditions && (
+                      <label className="field inline">
+                        <span>Show lines</span>
+                        <select value={lineFilter} onChange={(e) => setLineFilter(e.target.value as LineFilter)} data-testid="line-filter">
+                          <option value="all">All lines</option>
+                          <option value="plain">Lines without a condition</option>
+                          <option value="with">Lines with a condition</option>
+                          {filterFlags.map((f) => (
+                            <option key={f} value={`flag:${f}`}>
+                              Only flag "{f}"
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {canEditHere && (
                       <label className="field inline">
                         <span>Line shape</span>

@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
-import { Fields, TextField } from "./formParts";
+import { Fields, Modal, Section, TextField } from "./formParts";
 import type { AppState, Flow, FlowStep } from "../types";
 import { confirmDialog } from "../common/dialogs";
+import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX } from "../types";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
 import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
@@ -77,6 +78,12 @@ export function FlowPanel({
         <TextField label="Name" value={flow.title} onCommit={(v) => mutate(() => api.updateFlow(flow.key, { title: v }))} />
         <TextField label="Description" value={flow.description} multiline onCommit={(v) => mutate(() => api.updateFlow(flow.key, { description: v }))} />
       </Fields>
+      {!state.readOnly && !testing && <VariantSection flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} />}
+      {(state.readOnly || testing) && flow.variant && flow.variantOf && (
+        <p className="small" data-testid="flow-variant-readonly">
+          Variant {flow.variant} of {flow.variantOf}
+        </p>
+      )}
       {flow.warnings.length > 0 && (
         <div className="warning">
           <strong>May not open in Structurizr:</strong>
@@ -328,5 +335,93 @@ function StepView({
         </button>
       )}
     </div>
+  );
+}
+
+/** The flow's variant label and group (both or neither), and "Make a variant": a copy of this flow as another variant of its group. */
+function VariantSection({ flow, mutate, onOpenDiagram }: { flow: Flow; mutate(fn: () => Promise<unknown>): Promise<boolean>; onOpenDiagram?(key: string): void }) {
+  // A label or a group typed alone waits here until the other is typed: the model takes both or neither.
+  const [pending, setPending] = useState<{ variant: string; variantOf: string } | null>(null);
+  const [making, setMaking] = useState(false);
+  const label = pending?.variant ?? flow.variant ?? "";
+  const group = pending?.variantOf ?? flow.variantOf ?? "";
+  const commit = (part: "variant" | "variantOf", v: string) => {
+    const next = { variant: label, variantOf: group, [part]: v.trim() };
+    if (Boolean(next.variant) !== Boolean(next.variantOf)) {
+      setPending(next);
+      return Promise.resolve(true);
+    }
+    setPending(null);
+    return mutate(() => api.updateFlow(flow.key, next));
+  };
+  return (
+    <Section title="Variant" count={flow.variant ? 1 : 0} testId="sec-flow-variant" defaultOpen={!!flow.variant}>
+      <TextField label="Label" value={label} onCommit={(v) => commit("variant", v)} testId="flow-variant-label" maxLength={VARIANT_LABEL_MAX} placeholder="A, B, control" />
+      <TextField label="Group" value={group} onCommit={(v) => commit("variantOf", v)} testId="flow-variant-group" maxLength={VARIANT_GROUP_MAX} placeholder="The name of the path" />
+      {pending && <p className="muted small">Fill in both the label and the group: a variant has both.</p>}
+      <button onClick={() => setMaking(true)} disabled={!!pending} data-testid="make-variant">
+        Make a variant
+      </button>
+      {making && <MakeVariantDialog flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} onClose={() => setMaking(false)} />}
+    </Section>
+  );
+}
+
+function MakeVariantDialog({ flow, mutate, onOpenDiagram, onClose }: { flow: Flow; mutate(fn: () => Promise<unknown>): Promise<boolean>; onOpenDiagram?(key: string): void; onClose(): void }) {
+  const inGroup = !!flow.variantOf;
+  const [label, setLabel] = useState("");
+  const [group, setGroup] = useState(flow.title);
+  const [sourceLabel, setSourceLabel] = useState("A");
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    if (!label.trim() || busy) return;
+    setBusy(true);
+    let made = "";
+    // A refusal is shown by `mutate` (the server's words) and the dialog stays open.
+    const ok = await mutate(async () => {
+      const r = await api.makeVariant(flow.key, inGroup ? { label } : { label, group, sourceLabel });
+      made = r.key;
+    });
+    setBusy(false);
+    if (ok && made) {
+      onClose();
+      onOpenDiagram?.(made);
+    }
+  };
+  return (
+    <Modal title="Make a variant" onClose={onClose} testId="variant-dialog">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void create();
+        }}
+      >
+        <p className="muted small">A copy of this flow, as another variant of {inGroup ? `"${flow.variantOf}"` : "its group"}. Change its steps after.</p>
+        <label className="field">
+          <span>Label of the new variant</span>
+          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={VARIANT_LABEL_MAX} autoFocus data-testid="variant-new-label" />
+        </label>
+        {!inGroup && (
+          <>
+            <label className="field">
+              <span>Group name</span>
+              <input value={group} onChange={(e) => setGroup(e.target.value)} maxLength={VARIANT_GROUP_MAX} data-testid="variant-group-name" />
+            </label>
+            <label className="field">
+              <span>This flow's label</span>
+              <input value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} maxLength={VARIANT_LABEL_MAX} data-testid="variant-source-label" />
+            </label>
+          </>
+        )}
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!label.trim() || busy} data-testid="variant-create">
+            Make variant
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

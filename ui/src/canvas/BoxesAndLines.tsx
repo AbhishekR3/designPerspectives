@@ -693,6 +693,11 @@ export type C4EdgeData = {
   sensitivityLevel: string | null;
   hasNotes: boolean;
   stageCount: number;
+  /** The condition chip of the line ("" for none; "N conditions" for several) and its full text, the chip's title. */
+  chip?: string;
+  chipTitle?: string;
+  /** A flow step that the variant compared with does not have. */
+  variantOnly?: boolean;
   /** Open comment threads about the relationship, and whether one is a question. */
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
@@ -908,11 +913,22 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   const lx = at.p.x;
   const ly = at.p.y;
   // The label's box as drawn, or as the planner estimates it before it is drawn (handleBesideLabel).
-  const labelSize = labelDrawn ?? estimateLabelSize({ text: data.label, technologies: data.technologies, badges: [], fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined });
+  const labelSize =
+    labelDrawn ?? estimateLabelSize({ text: data.label, technologies: data.technologies, badges: [], chip: data.chip, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined });
   // The grip sits on the bend point when there is one, so it does not jump when released.
   const bend = L.control ?? pointAlong(pts, 0.5).p;
 
-  const cls = ["c4-edge", data.derived ? "derived" : "", selected ? "selected" : "", data.highlight ?? "", data.dimmed ? "dimmed" : "", data.ghost ? "ghost" : ""].filter(Boolean).join(" ");
+  const cls = [
+    "c4-edge",
+    data.derived ? "derived" : "",
+    selected ? "selected" : "",
+    data.highlight ?? "",
+    data.dimmed ? "dimmed" : "",
+    data.ghost ? "ghost" : "",
+    data.variantOnly ? "variant-only" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   /** A dragged end, snapped so the line is straight when it nearly is (feature: a line a few px from straight becomes straight). */
   const snapEnd = (kind: "source" | "target", p: Pt): Pt => {
@@ -1137,6 +1153,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
           style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined, color: data.style.text }}
           data-testid={`edge-${data.testId}`}
+          data-variant-only={data.variantOnly ? "true" : undefined}
           ref={measureLabel}
           onPointerDown={begin("label")}
           onClick={() => data.onSelect(id)}
@@ -1152,6 +1169,13 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           {techs && (
             <div className="edge-tech">
               <Icon name="code" size={10} /> {techs}
+            </div>
+          )}
+          {data.chip && (
+            <div className="edge-cond">
+              <span className="badge cond-chip" title={data.chipTitle} aria-label={data.chipTitle ? `Condition: ${data.chipTitle}` : undefined} data-testid={`cond-chip-${data.testId}`}>
+                {data.chip}
+              </span>
             </div>
           )}
           {(data.kind || data.sensitivityLevel || data.hasNotes || data.stageCount > 0 || (data.comments?.open ?? 0) > 0 || data.testing) && (

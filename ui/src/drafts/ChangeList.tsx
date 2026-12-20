@@ -1,7 +1,9 @@
 /** The list of changes against the compared version, their field details, and the read-only panel of a removed object. */
 import { plural } from "../common/plural";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
-import { KIND_LABEL, DECISION_KIND_INFO, type DecisionKind, type ChangeSet, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
+import { conditionText } from "../../../src/shared/conditions";
+import { accessListText } from "../../../src/shared/dataAccess";
+import { KIND_LABEL, DECISION_KIND_INFO, type DecisionKind, type ChangeSet, type Condition, type DataAccess, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
 
 const TYPE_LABEL: Record<string, string> = { elements: "Elements", relationships: "Relationships", flows: "Flows", decisions: "Decisions", stickies: "Sticky notes", settings: "Settings" };
 
@@ -101,13 +103,20 @@ function FieldDiff({ f }: { f: FieldChange }) {
     <div className="field-diff small">
       <div className="muted">{f.label}</div>
       <div className="before" title="Before">
-        {show(f.before)}
+        {fieldShown(f, f.before)}
       </div>
       <div className="after" title="After">
-        {show(f.after)}
+        {fieldShown(f, f.after)}
       </div>
     </div>
   );
+}
+
+/** A field's value in words: a condition or data access as dp diff words them, never JSON. */
+function fieldShown(f: FieldChange, v: unknown): string {
+  if (f.field === "condition") return v ? conditionText(v as Condition) || "none" : "none";
+  if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
+  return show(v);
 }
 
 function show(v: unknown): string {

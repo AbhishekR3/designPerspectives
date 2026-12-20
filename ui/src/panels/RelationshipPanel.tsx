@@ -7,6 +7,7 @@ import { DataAccessSection } from "./DataSections";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
 import { StylePanel } from "./StylePanel";
+import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../../../src/shared/conditions";
 import { automaticLabel } from "../canvas/lineShapes";
 import { type EdgeLayout, type Relationship } from "../types";
 import type { Common } from "./panelProps";
@@ -94,6 +95,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
                   {r.description}
                   {r.technologies.length > 0 && ` [${r.technologies.join(", ")}]`}
                 </div>
+                {r.condition && (
+                  <div className="muted small" data-testid={`cond-readonly-${r.id}`}>
+                    Condition: {conditionText(r.condition)}
+                  </div>
+                )}
                 {t && (
                   <button className="link small" onClick={() => p.onOpen(t.key)} data-testid={`open-drill-${r.id}`}>
                     Open where it is drawn
@@ -214,6 +220,17 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
           Endpoints: <code>{r.endpoints.map((e) => `${e.method === "*" ? "" : e.method + " "}${e.path}`).join(", ")}</code>
         </p>
       )}
+      {!state.readOnly && (
+        <Section title="Condition" count={r.condition ? 1 : 0} testId="sec-rel-condition" defaultOpen={!!r.condition}>
+          <p className="muted small">When does this line apply? A feature flag and its value, or a few words.</p>
+          <ConditionFields key={r.id} rel={r} save={save} />
+        </Section>
+      )}
+      {state.readOnly && r.condition && (
+        <p className="small" data-testid="cond-readonly">
+          Condition: {conditionText(r.condition)}
+        </p>
+      )}
       {has("notes") && (
         <Section title="Notes" count={r.notes ? 1 : 0}>
           <NotesEditor value={r.notes} onSave={(v) => save({ notes: v })} canAttach={!state.readOnly && !!state.can.attach} />
@@ -273,5 +290,25 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** The three parts of a condition, each saved on its own when it is left; all three empty removes the condition. */
+function ConditionFields({ rel, save }: { rel: Relationship; save(patch: object): unknown }) {
+  const c = rel.condition ?? {};
+  const set = (part: "flag" | "value" | "text", v: string) => save({ condition: { flag: c.flag ?? "", value: c.value ?? "", text: c.text ?? "", [part]: v } });
+  return (
+    <>
+      <Fields loose>
+        <TextField label="Flag" value={c.flag ?? ""} onCommit={(v) => set("flag", v)} testId="cond-flag" maxLength={CONDITION_FLAG_MAX} />
+        <TextField label="Value" value={c.value ?? ""} onCommit={(v) => set("value", v)} testId="cond-value" maxLength={CONDITION_VALUE_MAX} />
+        <TextField label="Text" value={c.text ?? ""} onCommit={(v) => set("text", v)} testId="cond-text" maxLength={CONDITION_TEXT_MAX} />
+      </Fields>
+      {rel.condition && (
+        <button className="ghost small" onClick={() => void save({ condition: null })} data-testid="cond-remove">
+          Remove condition
+        </button>
+      )}
+    </>
   );
 }

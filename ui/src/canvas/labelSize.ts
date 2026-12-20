@@ -20,6 +20,8 @@ export interface LabelContent {
   technologies: string[];
   /** The visible badge texts, in order (kind, stages, sensitivity, notes, comments). */
   badges: string[];
+  /** The condition chip of the line (its own row under the technology line, above the badges), when it has one. */
+  chip?: string;
   /** Font size of the label text, when the line has its own (the default is 10.5). */
   fontSize?: number;
 }
@@ -57,11 +59,13 @@ export function estimateLabelSize(c: LabelContent): { w: number; h: number } {
   const techW = tech ? TECH_ICON + (tech.length + 1) * CHAR * (9.5 / 10.5) : 0;
   const badgeW = c.badges.map((b) => b.length * 5.2 + 12);
   const badgesW = badgeW.reduce((s, x) => s + x, 0) + BADGE_GAP * Math.max(0, badgeW.length - 1);
-  const w = Math.min(MAX_W, Math.ceil(Math.max(textW, techW, badgesW)) + FRAME_X);
+  const chipW = c.chip ? Math.min(inner, c.chip.length * 5.2 + 12) : 0;
+  const w = Math.min(MAX_W, Math.ceil(Math.max(textW, techW, badgesW, chipW)) + FRAME_X);
 
   const lines = Math.min(TEXT_LINES, wrapLines(c.text, charW, inner));
   let h = FRAME_Y + lines * LINE * k;
   if (tech) h += TECH_H;
+  if (chipW) h += 2 + BADGE_ROW;
   if (badgeW.length) {
     let rows = 1;
     let used = 0;

@@ -72,3 +72,30 @@ export function edgeConditions(conditions: readonly (Condition | null | undefine
   }
   return { chips, flags, plain };
 }
+
+/**
+ * The line filter of a diagram (the "Show lines" choice, not saved): `all`, `plain` (lines without a condition), `with`
+ * (lines with a condition) or `flag:<flag>` (lines that name the flag).
+ */
+export type LineFilter = "all" | "plain" | "with" | `flag:${string}`;
+
+/** Whether the filter keeps a line with these conditions. A derived line is judged by the union of its relationships'. */
+export function lineFilterKeeps(filter: LineFilter, c: EdgeConditions | undefined): boolean {
+  if (filter === "all") return true;
+  const plain = c?.plain ?? true;
+  const chips = c?.chips ?? [];
+  if (filter === "plain") return plain;
+  if (filter === "with") return chips.length > 0;
+  return (c?.flags ?? []).includes(filter.slice("flag:".length));
+}
+
+/** The flags named by the lines of a diagram, sorted: what the "Only flag" choices offer. */
+export function lineFilterFlags(edges: readonly { conditions?: EdgeConditions }[]): string[] {
+  return [...new Set(edges.flatMap((e) => e.conditions?.flags ?? []))].sort((a, b) => a.localeCompare(b));
+}
+
+/** The words on a line label for its conditions: the one chip, or "N conditions" for several; "" for none. */
+export function conditionChipText(c: EdgeConditions | undefined): string {
+  const chips = c?.chips ?? [];
+  return chips.length === 0 ? "" : chips.length === 1 ? (chips[0] ?? "") : `${chips.length} conditions`;
+}

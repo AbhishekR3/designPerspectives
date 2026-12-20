@@ -353,6 +353,10 @@
 .edge-label.selected {
   border-color: var(--amber);
 }
+.edge-label.variant-only {
+  border-style: dashed;
+  border-color: var(--amber);
+}
 .edge-label.dimmed {
   opacity: 0.25;
 }
@@ -371,6 +375,30 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
+}
+.edge-cond {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+}
+.edge-cond .cond-chip {
+  color: var(--accent);
+  border-color: var(--line-strong);
+  background: transparent;
+}
+/* what the line filter hides, and the way back */
+.line-filter-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: var(--z-hud);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
 }
 .edge-badges {
   display: flex;
