@@ -828,11 +828,14 @@ export interface StoredAttachment {
 
 /** A reference to a file on the reader's own computer (Wave 16b): its path only; dp never reads, copies or uploads it. */
 export interface LocalAttachment {
-  /** An absolute path, or one starting with `~/`. */
+  /** An absolute path, or one starting with `~/`. In a static export made with `--without local-paths`: the file name alone. */
   local: string;
   name: string;
   by: string;
   at: string;
+  /** Set only in a static export made with `--without local-paths`: `local` is the file name alone, the folders left out.
+   *  Never stored, never sent by the server. */
+  pathRemoved?: true;
 }
 
 export type AttachmentRef = StoredAttachment | LocalAttachment;
@@ -2378,8 +2381,9 @@ export interface BmoRunInfo {
 
 // ------------------------------------------------------------------ cited answers (Wave 1)
 
-/** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact. */
-export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment";
+/** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact,
+ *  a sticky note, a comment thread, an attached file (Wave 16a: by its name or its sha256). */
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment";
 
 /** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
 export interface BmoCite {
@@ -2399,7 +2403,13 @@ export type BmoCiteTarget =
   /** A comment thread that was sent (REC-03): the chip opens the thread. */
   | { to: "comment"; id: string }
   /** A sticky note that was sent: the chip opens `diagram` and shows the note there. */
-  | { to: "sticky"; id: string; diagram: string };
+  | { to: "sticky"; id: string; diagram: string }
+  /**
+   * An attached file the attached-files block listed (Wave 16a): `name` as listed; `hash` for a stored file (the chip may open
+   * it from the project's store), none for a file on the person's computer. `from` and `to_`: the cited lines of a text file
+   * whose contents were sent.
+   */
+  | { to: "attachment"; name: string; hash?: string; from?: number; to_?: number };
 
 /** A cite after dp checked it against the material sent. */
 export interface BmoCheckedCite extends BmoCite {

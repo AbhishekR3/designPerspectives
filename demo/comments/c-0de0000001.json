@@ -18,5 +18,15 @@
   "author": "Sam (architect)",
   "at": "2026-11-10T09:30:00.000Z",
   "text": "Should the mobile app call the API Application directly, or go through the gateway?",
+  "attachments": [
+    {
+      "hash": "4e133c99040f6a9092b91291cd24aa45e0db50bec42e5ecedb012d86b87940f3",
+      "name": "mobile-to-api-sketch.png",
+      "type": "png",
+      "size": 2408,
+      "by": "Sam (architect)",
+      "at": "2026-11-10T09:30:00.000Z"
+    }
+  ],
   "status": "open"
 }

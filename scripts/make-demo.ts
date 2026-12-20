@@ -25,6 +25,8 @@ import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
 import type { DemoHistory } from "../src/demo/demoHistory.js";
 import * as decisions from "../src/core/decisions.js";
 import { addSticky } from "../src/core/stickies.js";
+import { AttachmentStore, ATTACHMENTS_DIR } from "../src/core/attachments.js";
+import { attachTo } from "../src/core/attachmentRefs.js";
 import { CommentStore } from "../src/core/comments.js";
 import { ChecklistStore } from "../src/core/checklist.js";
 import { ReferenceStore } from "../src/core/reference.js";
@@ -35,7 +37,7 @@ import { readTree, writeTree } from "./write-folder.js";
 import type { Decision } from "../src/shared/types.js";
 import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Workspace } from "../src/core/workspace.js";
 
-export function build(): [Workspace, Sidecar] {
+export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   const ws = emptyWorkspace("Big Bank plc");
   ws.description =
     "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in docs/demo-tour.md. Names, numbers, ratings, costs, and links are made-up examples.";
@@ -1042,6 +1044,9 @@ export function build(): [Workspace, Sidecar] {
   );
   addSticky(ws, "landscape", { text: "Grey boxes are systems run by other banks.", x: -200, y: -120 }, { id: "st-demo-landscape" });
 
+  // The runbook the sticky note above points to, attached to the Payments Service (Wave 16a): the real edit, with a fixed who and when.
+  if (files) attachTo(ws, { type: "element", id: DEMO_RUNBOOK.on }, { add: [{ hash: files.runbook.hash, name: files.runbook.name }] }, files.opts(DEMO_RUNBOOK));
+
   syncViews(ws);
   flows.syncFlows(ws);
   const problems = errors(ws, sc);
@@ -1322,22 +1327,144 @@ function demoTrace(): string {
   return JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv("service.name", "payments-service")] }, scopeSpans: [{ spans }] }] }) + "\n";
 }
 
-/** The demo's one placed comment (REC-01, REC-02), made with the real store at a fixed time and given a fixed ID. */
+// ------------------------------------------------------------------ attached files (Wave 16a)
+
+/** The sketch attached to the demo's comment thread: who attached it, when (the thread's own time) and its name. */
+const DEMO_SKETCH = { name: "mobile-to-api-sketch.png", by: "Sam (architect)", at: Date.parse("2026-11-10T09:30:00Z") };
+/** The runbook attached to the Payments Service. Its one secret-looking line is made up and works nowhere: BMO masks it. */
+const DEMO_RUNBOOK = { name: "payments-runbook.md", on: "payments-service", by: "Alex (payments engineer)", at: Date.parse("2026-11-12T14:00:00Z") };
+const DEMO_RUNBOOK_TEXT = `# Payments Service runbook
+
+Owner: the payments team. Made up for the demo, like everything in this model.
+
+## When payments are slow
+
+1. Look at the queue depth of the Payment Orchestrator on the payments dashboard.
+2. If the Payment Network answers slowly, hold new payments instead of failing them.
+3. Customers hear about a held payment from the Notification Service.
+
+## Restarting
+
+- Restart one instance at a time: the service keeps no state between requests.
+- After a restart, check that payment events reach Payment Events again.
+
+## The sandbox account
+
+The sandbox key below is made up and works nowhere:
+
+token: sk-demo-not-a-real-key-0000000000
+
+## Escalation
+
+Page the payments lead after 15 minutes of failed payments.
+`;
+
+/** CRC-32 (ISO 3309) of a PNG chunk, by hand: zlib.crc32 is not in every Node version dp runs on. */
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** A zlib stream (RFC 1950) holding `data` as one stored block, not compressed: the same bytes on every machine and zlib version. */
+function storedZlib(data: Uint8Array): Buffer {
+  if (data.length > 0xffff) throw new Error("storedZlib: more than one stored block can hold");
+  let a = 1;
+  let b = 0;
+  for (const x of data) {
+    a = (a + x) % 65521;
+    b = (b + a) % 65521;
+  }
+  const n = data.length;
+  const head = Buffer.from([0x78, 0x01, 0x01, n & 0xff, n >> 8, ~n & 0xff, (~n >> 8) & 0xff]);
+  const adler = Buffer.alloc(4);
+  adler.writeUInt32BE(((b << 16) | a) >>> 0);
+  return Buffer.concat([head, data, adler]);
+}
+
+/** An 8-bit grey PNG of `width` × `height` from `grey(x, y)` (0 black, 255 white). */
+function greyPng(width: number, height: number, grey: (x: number, y: number) => number): Buffer {
+  const chunk = (type: string, data: Uint8Array): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const out = Buffer.alloc(8 + data.length + 4);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 0, 0, 0, 0], 8); // 8 bits, grey, deflate, no filter method change, no interlace
+  const rows = Buffer.alloc(height * (width + 1));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows[y * (width + 1) + 1 + x] = grey(x, y); // each row: filter 0, then the pixels
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", storedZlib(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** The sketch: the Mobile App box (left) calling the API Application box (right), a line with an arrowhead between them. */
+function demoSketch(): Buffer {
+  const box = (x: number, y: number, x0: number, x1: number) => ((x === x0 || x === x1) && y >= 8 && y <= 27 ? true : (y === 8 || y === 27) && x >= x0 && x <= x1);
+  return greyPng(64, 36, (x, y) => {
+    if (box(x, y, 3, 22) || box(x, y, 41, 60)) return 40;
+    if (y >= 17 && y <= 18 && x > 22 && x < 41) return 90; // the line
+    if (x >= 36 && x <= 40 && Math.abs(y - 17.5) <= (x - 35) * 0.9) return 90; // the arrowhead
+    return 255;
+  });
+}
+
+/** The demo's attached files, put into a real store (`core/attachments.ts`): what each attach answers, the stored files by name, and the attach options. */
+interface DemoFiles {
+  sketch: { hash: string; name: string };
+  runbook: { hash: string; name: string };
+  /** The store's files, `<sha256>.<ext>` to bytes. */
+  stored: Map<string, Buffer>;
+  /** Who attaches and when, and what the store holds: a fixed who and when per file. */
+  opts: (who: { by: string; at: number }) => ops.AttachOptions;
+}
+
+async function demoFiles(): Promise<DemoFiles> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-attachments-"));
+  try {
+    const store = new AttachmentStore(path.join(tmp, ATTACHMENTS_DIR));
+    const sketch = await store.put(demoSketch(), DEMO_SKETCH.name);
+    const runbook = await store.put(Buffer.from(DEMO_RUNBOOK_TEXT, "utf-8"), DEMO_RUNBOOK.name);
+    const infos = store.list();
+    const stored = new Map(infos.map((i) => [`${i.hash}.${i.ext}`, fs.readFileSync(store.path(i.hash)!)]));
+    const sizes = new Map(infos.map((i) => [i.hash, { type: i.type, size: i.size }]));
+    return {
+      sketch: { hash: sketch.hash, name: sketch.name },
+      runbook: { hash: runbook.hash, name: runbook.name },
+      stored,
+      opts: (who) => ({ by: who.by, at: new Date(who.at).toISOString(), lookup: (h) => sizes.get(h) ?? null }),
+    };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** The demo's one placed comment (REC-01, REC-02), made with the real store at a fixed time and given a fixed ID, with the sketch attached. */
 const DEMO_THREAD = { id: "c-0de0000001", at: Date.parse("2026-11-10T09:30:00Z") };
-function demoComments(): Map<string, string> {
+function demoComments(files: DemoFiles): Map<string, string> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-comments-"));
   try {
     const store = new CommentStore(path.join(tmp, "comments"), { now: () => DEMO_THREAD.at });
-    const t = store.add({
-      kind: "question",
-      target: { type: "diagram", id: "containers-internet-banking-system" },
-      diagram: "containers-internet-banking-system",
-      // The containers diagram has no stored positions, so this is the fallback point, near the API Application box.
-      position: { x: 420, y: 120 },
-      anchor: { id: "api-application", dx: 180, dy: 60 },
-      text: "Should the mobile app call the API Application directly, or go through the gateway?",
-      author: "Sam (architect)",
-    });
+    const t = store.add(
+      {
+        kind: "question",
+        target: { type: "diagram", id: "containers-internet-banking-system" },
+        diagram: "containers-internet-banking-system",
+        // The containers diagram has no stored positions, so this is the fallback point, near the API Application box.
+        position: { x: 420, y: 120 },
+        anchor: { id: "api-application", dx: 180, dy: 60 },
+        text: "Should the mobile app call the API Application directly, or go through the gateway?",
+        author: "Sam (architect)",
+        attachments: { add: [{ hash: files.sketch.hash, name: files.sketch.name }] },
+      },
+      files.opts(DEMO_SKETCH),
+    );
     const file = path.join(tmp, "comments", `${t.id}.json`);
     const data = { ...JSON.parse(fs.readFileSync(file, "utf-8")), id: DEMO_THREAD.id };
     return new Map([[`${DEMO_THREAD.id}.json`, stableJson(data)]]);
@@ -1373,14 +1500,16 @@ function demoReference(): Map<string, string> {
   }
 }
 
-function main(): void {
-  const [ws, sc] = build();
+async function main(): Promise<void> {
+  const files = await demoFiles();
+  const [ws, sc] = build(files);
   // Files are written atomically (never half-written), as tests may copy demo/ while this runs.
   atomicWrite(path.join(DEMO_DIR, "workspace.json"), dumpWorkspace(ws));
   atomicWrite(path.join(DEMO_DIR, "designperspectives.json"), stableJson(sidecarData(sc)));
   atomicWrite(path.join(DEMO_DIR, "history.json"), JSON.stringify(history(ws), null, 1) + "\n");
   writeTree(path.join(DEMO_DIR, decisions.DECISIONS_DIR), new Map(demoDecisions().map((d) => [d.file, decisions.serializeDecision(d)])));
-  writeTree(path.join(DEMO_DIR, "comments"), demoComments());
+  writeTree(path.join(DEMO_DIR, "comments"), demoComments(files));
+  writeTree(path.join(DEMO_DIR, ATTACHMENTS_DIR), files.stored);
   writeTree(path.join(DEMO_DIR, "checklist"), demoChecklist());
   writeTree(path.join(DEMO_DIR, "reference"), demoReference());
   writeSampleDraft();
@@ -1391,4 +1520,7 @@ function main(): void {
   console.log(`Wrote ${DEMO_DIR}`);
 }
 
-main();
+main().catch((e: unknown) => {
+  console.error(e);
+  process.exit(1);
+});

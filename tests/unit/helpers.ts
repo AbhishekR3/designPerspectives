@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, expect } from "vitest";
 import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { deleteSticky } from "../../src/core/stickies.js";
-import { atomicWrite } from "../../src/core/util.js";
+import { atomicWrite, stableJson } from "../../src/core/util.js";
 import { initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import type { Role } from "../../src/shared/types.js";
@@ -31,24 +31,41 @@ const DEMO_STICKIES: [string, string][] = [
   ["landscape", "st-demo-landscape"],
 ];
 
+/** The element the demo's runbook is attached to (scripts/make-demo.ts; the sketch is attached to the comment thread). */
+const DEMO_ATTACHED = "payments-service";
+
 /**
  * A copy of the demo project. The shipped sample draft is left out (tests make their own drafts); `withSampleDraft`
  * keeps it. The shipped sticky notes and comment thread are left out too (tests count their own); `withSampleNotes` keeps them (so does `withSampleDraft`: the draft was made from a model that has them).
  * The shipped checklist item and reference notes are left out (then decision 0006 cites an assumption that is not there); `withSampleRecords` keeps them.
+ * The shipped attached files (Wave 16a: the runbook on the Payments Service, the sketch on the comment thread) are left
+ * out, with the references to them; `withSampleAttachments` keeps them (so does `withSampleDraft`, made from a model that has them).
  */
-export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean } = {}): string {
+export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean; withSampleAttachments?: boolean } = {}): string {
   const d = tmpDir();
   initProject(d, { demo: true });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
   // The demo's checklist item and reference notes: most tests start from an empty checklist and reference folder.
   if (!opts.withSampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(d, "architecture", sub), { recursive: true, force: true });
+  const file = path.join(d, "architecture", "workspace.json");
+  const ws = readWorkspace(file);
+  if (!opts.withSampleAttachments && !opts.withSampleDraft) {
+    fs.rmSync(path.join(d, "architecture", "attachments"), { recursive: true, force: true });
+    const el = ws.model.softwareSystems.flatMap((s) => s.containers ?? []).find((c) => c.id === DEMO_ATTACHED);
+    if (el?.properties) delete el.properties["dp.attachments"];
+    const comments = path.join(d, "architecture", "comments");
+    for (const name of fs.existsSync(comments) ? fs.readdirSync(comments) : []) {
+      const data = JSON.parse(fs.readFileSync(path.join(comments, name), "utf-8")) as { attachments?: unknown };
+      if (data.attachments === undefined) continue;
+      delete data.attachments;
+      atomicWrite(path.join(comments, name), stableJson(data));
+    }
+  }
   if (!opts.withSampleNotes && !opts.withSampleDraft) {
     fs.rmSync(path.join(d, "architecture", "comments"), { recursive: true, force: true });
-    const file = path.join(d, "architecture", "workspace.json");
-    const ws = readWorkspace(file);
     for (const [key, id] of DEMO_STICKIES) deleteSticky(ws, key, id);
-    atomicWrite(file, dumpWorkspace(ws));
   }
+  atomicWrite(file, dumpWorkspace(ws));
   return d;
 }
 

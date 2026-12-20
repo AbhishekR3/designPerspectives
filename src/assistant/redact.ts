@@ -433,6 +433,12 @@ function redactFile(rel: string, text: string): Redacted {
  */
 export function redactItem(item: { key: string; kind: string; path?: string }, text: string): Redacted {
   if (!active) return redactText(text);
+  if (item.kind === "attachment") {
+    // An attached text file (Wave 16a), numbered `N: ...` with its own line numbers: masked items carry the item's key and
+    // the file's line (its title line counts as line 0), as `redactAttachmentText` gave them when the file was read.
+    const nums = text.split("\n").map((l) => /^(\d+): /.exec(l)?.[1]);
+    return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false, lineOf: (n) => ({ file: item.key, line: nums[n - 1] ? Number(nums[n - 1]) : 0, code: false }) }));
+  }
   if ((item.kind === "file" || item.kind === "doc") && item.path) {
     const nums = text.split("\n").map((l) => /^(\d+): /.exec(l)?.[1]);
     const p = item.path;
@@ -447,6 +453,15 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
     );
   }
   return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false }));
+}
+
+/**
+ * The contents of an attached text file as read for BMO (Wave 16a), before its lines are numbered, so the rules that read a
+ * line from its start (`KEY=value`, `key: value`) see the file as it is. `key` is the item's pack key (`attachment:<sha256>`):
+ * masked items carry it and the file's own line numbers, and count for the prompt when that item is placed.
+ */
+export function redactAttachmentText(key: string, text: string): Redacted {
+  return redactWith(text, active?.policy({ file: key, via: `item:${key}`, code: false }));
 }
 
 /** Text that was redacted item by item already (an assembled block, a handoff file): the values this build let through stay. */

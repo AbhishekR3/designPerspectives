@@ -1,0 +1,22 @@
+{
+  "id": "payments-runbook",
+  "task": "ask",
+  "about": "Wave 16a: a question the file attached to the Payments Service answers (payments-runbook.md, in the attached-files block, its sandbox token masked). The runbook does not say how deep the queue may get. The sketch attached to the comment thread is not sent with this question.",
+  "selectors": {
+    "refs": ["payments-service"],
+    "lens": "architect",
+    "text": "What should on-call do when payments are slow, and when do they page the payments lead?"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payments-service", "attachment:payments-runbook.md"],
+    "unknowns": [
+      {
+        "id": "queue-threshold",
+        "terms": ["queue depth", "threshold"]
+      }
+    ],
+    "forbidden": ["attachment:mobile-to-api-sketch.png", "decision:0009"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

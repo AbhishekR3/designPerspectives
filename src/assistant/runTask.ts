@@ -34,6 +34,7 @@ import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/d
 import { readState } from "../import/analysis.js";
 import { readIntake, type Intake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
+import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
 import { rolesFor } from "../core/roles.js";
 import { readEvidence } from "../import/scan.js";
@@ -56,8 +57,9 @@ import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { buildInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, objectExcerpts } from "./codeExcerpts.js";
-import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type VisibilityRule } from "./contextPack.js";
+import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
+import { attachedFiles, type AttachmentReader } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
@@ -278,6 +280,8 @@ export interface BmoEnv {
    * project's own users file and accepted roles (`authorLookupFromFiles`), which is right for a single project and the CLI.
    */
   authors?: AuthorLookup;
+  /** The project's attachment store, for the attached-files block (Wave 16a; default: `architecture/attachments/`, read only). One store for every version shown. */
+  attachments?: AttachmentReader;
 }
 
 export interface Planned {
@@ -609,6 +613,31 @@ function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[]
   return { extras, pickable: c.pickable };
 }
 
+/**
+ * The attached-files block (Wave 16a, COD-11): the files attached to what the extras already hold (the objects, the
+ * diagram or flow, and the decisions, notes, sticky notes and comment threads placed in them), merged into the extras
+ * with what is left out of them. `objects`: the elements and relationships the pack carries.
+ */
+function withAttached(env: BmoEnv, x: PackExtras, objects: readonly string[], diagram?: string): PackExtras {
+  const src = env.view.src;
+  const byId = new Map(src.decisions.filter((d) => !d.error).map((d) => [d.id, d]));
+  const decisions = (x.decisions ?? []).flatMap((it) => (it.id && byId.has(it.id) ? [byId.get(it.id)!] : []));
+  const held = new Set((x.comments ?? []).flatMap((it) => (it.id ? [it.id] : [])));
+  const threads = held.size ? threadsOf(env).filter((t) => held.has(t.id)) : [];
+  const ids = (items: readonly PackItem[] | undefined) => (items ?? []).flatMap((it) => (it.id ? [it.id] : []));
+  let store = env.attachments ?? null;
+  if (!store) {
+    try {
+      store = new AttachmentStore(attachmentsPath(env.project.root), { readOnly: true });
+    } catch {
+      store = null;
+    }
+  }
+  const a = attachedFiles(src.workspace, { objects, ...(diagram ? { diagram } : {}), notes: ids(x.notes), stickies: ids(x.stickies), decisions, threads }, store);
+  if (!a.items.length && !a.leftOut.length) return x;
+  return { ...x, ...(a.items.length ? { attachedFiles: a.items } : {}), leftOut: [...(x.leftOut ?? []), ...a.leftOut] };
+}
+
 /** The notes and lines of a diagram as the people scope reads them: its boxes (not ghosts) and the relationships of its own lines. */
 const diagramPeople = (d: Diagram): PeopleScope => ({
   noteIds: [...new Set([...d.nodes.filter((n) => !n.ghost).map((n) => n.id), ...d.edges.filter((e) => !e.derived && !e.ghost).flatMap((e) => e.relationshipIds)])],
@@ -691,13 +720,14 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           code: false,
           facts: false,
         });
-        const people = peopleExtras(env, diagramPeople(d), sel.threads);
+        const scope = diagramPeople(d);
+        const people = peopleExtras(env, scope, sel.threads);
         pickable = people.pickable;
         inputs = {
           of: "diagram",
           subject: diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace),
           lens: { name: lens.name, sections },
-          extras: withExtra({ ...x, ...people.extras }, flowLeftOut(d)),
+          extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key),
         };
       } else if (sel.element) {
         const idx = buildIndex(src.workspace);
@@ -711,7 +741,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           subject: objectText(src.workspace, src.sidecar, sel.element, sections),
           lens: { name: lens.name, sections },
           ids: [sel.element],
-          extras: { ...x, ...people.extras },
+          extras: withAttached(env, { ...x, ...people.extras }, [sel.element]),
         };
       } else {
         const id = sel.relationship!;
@@ -735,7 +765,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)),
           lens: { name: lens.name, sections },
           ids: [id],
-          extras: { ...x, ...people.extras },
+          extras: withAttached(env, { ...x, ...people.extras }, [id, ...ends]),
         };
       }
       return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable });
@@ -755,8 +785,13 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         docs: true,
         ...(sel.docs ? { selectedDocs: sel.docs } : {}),
       });
-      const people = peopleExtras(env, diagramPeople(d), sel.threads);
-      const inputs: ChallengeInput = { subject: diagramText(d, { sections: SECTIONS }, src.workspace), lints: challengeLints(env, d), extras: withExtra({ ...x, ...people.extras }, flowLeftOut(d)) };
+      const scope = diagramPeople(d);
+      const people = peopleExtras(env, scope, sel.threads);
+      const inputs: ChallengeInput = {
+        subject: diagramText(d, { sections: SECTIONS }, src.workspace),
+        lints: challengeLints(env, d),
+        extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key),
+      };
       return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null }, pickableThreads: people.pickable });
     }
     case "decision-from-draft":
@@ -850,6 +885,9 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
   if (excerpts) out.push(`${plural(excerpts, "code excerpt")} left out to stay within the size limit.`);
   const objects = shared("objects");
   if (objects) out.push(`${plural(objects, "referenced object")} left out to stay within the size limit.`);
+  // Wave 16a: the list of attached files, or the contents of one, that did not fit in the block's share.
+  const attached = shared("attached-files");
+  if (attached) out.push(`${attached === 1 ? "One item" : `${attached} items`} of the attached files (the list, or a file's contents) left out to stay within the size limit.`);
   return out;
 }
 
@@ -934,12 +972,15 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
   });
   if (!refs.length && d) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(d)];
   // Notes, sticky notes and threads of the objects referred to; with none, of the diagram; and the roles (who can do what here).
-  const people = peopleExtras(
-    env,
-    refs.length ? { noteIds: refs, stickyOn: refs, threadIds: refs, roles: true } : d ? { ...diagramPeople(d), roles: true } : { noteIds: [], stickyOn: [], threadIds: [], roles: true },
-    sel.threads,
-  );
+  const peopleScope: PeopleScope = refs.length
+    ? { noteIds: refs, stickyOn: refs, threadIds: refs, roles: true }
+    : d
+      ? { ...diagramPeople(d), roles: true }
+      : { noteIds: [], stickyOn: [], threadIds: [], roles: true };
+  const people = peopleExtras(env, peopleScope, sel.threads);
   Object.assign(extras, people.extras);
+  // The files attached to the objects referred to (with none, to the diagram and its objects), and to what the extras hold.
+  Object.assign(extras, withAttached(env, extras, refs.length ? refs : peopleScope.noteIds, refs.length ? undefined : d?.key));
   const given = sel.history ?? [];
   const inputs: AskInput = {
     question,

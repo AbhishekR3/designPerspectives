@@ -537,7 +537,8 @@
               "dp.tag.Tier": "Tier 1",
               "dp.tag.Hosting": "Cloud",
               "dp.tag.Risk": "High",
-              "dp.tag.Lifecycle": "Live"
+              "dp.tag.Lifecycle": "Live",
+              "dp.attachments": "[{\"hash\": \"ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50\", \"name\": \"payments-runbook.md\", \"type\": \"text\", \"size\": 735, \"by\": \"Alex (payments engineer)\", \"at\": \"2026-11-12T14:00:00.000Z\"}]"
             },
             "relationships": [
               {

@@ -1,0 +1,71 @@
+{
+  "statements": [
+    {
+      "text": "A runbook is attached to the Payments Service: payments-runbook.md, attached by Alex (payments engineer).",
+      "cites": [
+        {
+          "kind": "attachment",
+          "ref": "payments-runbook.md",
+          "quote": "Attached by Alex (payments engineer)"
+        }
+      ]
+    },
+    {
+      "text": "When payments are slow, on-call first looks at the queue depth of the Payment Orchestrator on the payments dashboard.",
+      "cites": [
+        {
+          "kind": "attachment",
+          "ref": "payments-runbook.md",
+          "lines": "7",
+          "quote": "Look at the queue depth of the Payment Orchestrator on the payments dashboard."
+        }
+      ]
+    },
+    {
+      "text": "If the Payment Network answers slowly, new payments are held instead of failed, and customers hear about a held payment from the Notification Service.",
+      "cites": [
+        {
+          "kind": "attachment",
+          "ref": "payments-runbook.md",
+          "lines": "8-9",
+          "quote": "hold new payments instead of failing them"
+        }
+      ]
+    },
+    {
+      "text": "Instances are restarted one at a time, because the service keeps no state between requests.",
+      "cites": [
+        {
+          "kind": "attachment",
+          "ref": "payments-runbook.md",
+          "lines": "13",
+          "quote": "Restart one instance at a time: the service keeps no state between requests."
+        }
+      ]
+    },
+    {
+      "text": "The payments lead is paged after 15 minutes of failed payments.",
+      "cites": [
+        {
+          "kind": "attachment",
+          "ref": "payments-runbook.md",
+          "lines": "24",
+          "quote": "Page the payments lead after 15 minutes of failed payments."
+        }
+      ]
+    },
+    {
+      "text": "The Payments Service is the container that validates, fraud-checks and submits customer payments.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Validates, fraud-checks and submits customer payments"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The runbook does not say what queue depth is too deep, so there is no threshold for when to hold payments."
+  ]
+}

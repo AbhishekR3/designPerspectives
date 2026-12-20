@@ -10,6 +10,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `decisions/`                                | The demo's decision records                                                                                           |
 | `checklist/`                                | The demo's checklist: one assumption, which a decision rests on                                                       |
 | `reference/`                                | The starter reference notes (patterns and anti-patterns), copied to `architecture/reference/`                         |
+| `attachments/`                              | Attached files: a sketch on the comment and a runbook on the Payments Service, copied to `architecture/attachments/`  |
 | `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
 | `history.json`                              | The made-up git history a new demo folder starts with (for backtracking)                                              |
 | `sample_code/`                              | The example source code the model points to (Python and TypeScript; copied to `sample_code/` in your demo folder)     |
@@ -281,7 +282,7 @@ The export is one project in one version, never a draft. Its folder holds no `.d
 
 1. Double-click **Internet Banking System**, then open the containers diagram. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
-3. On the same diagram, a question comment is anchored to **API Application**. Click it to read the thread.
+3. On the same diagram, a question comment is anchored to **API Application**. Click it to read the thread; a small sketch is attached to it.
 4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
 5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under "Stuck to".
 
@@ -292,7 +293,8 @@ No LLM is needed for any of these.
 1. Open the help card and type `apply a draft` in its search box. The sections of dp's own docs that match are listed; pick one to read it.
 2. In a terminal, run `dp help apply a draft` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
 3. Run `dp context api-application`. It prints the pack BMO would read to explain that container: its fields, relationships, decisions, notes and sticky notes. No system text is printed, and nothing is sent.
-4. In the BMO settings, turn **Use an LLM** off. Type `find API` in the BMO chat. BMO answers with a search and says "Searched; no LLM is on.". Nothing is written to `architecture/import/handoff/`.
+4. Run `dp context payments-service`. Its attached-files block lists `payments-runbook.md`, the file attached to that container, and shows its lines. The made-up sandbox token in it is shown as •••: BMO masks values that look secret before anything is sent.
+5. In the BMO settings, turn **Use an LLM** off. Type `find API` in the BMO chat. BMO answers with a search and says "Searched; no LLM is on.". Nothing is written to `architecture/import/handoff/`.
 
 ### 22. Reference notes and a decision with links
 
