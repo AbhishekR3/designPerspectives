@@ -1775,18 +1775,34 @@ function readAccessRow(x: unknown): DataAccess | null {
  */
 export function accessOf(r: HasProps | null | undefined): DataAccess[] {
   const stored = storedAccess(r?.properties?.[ACCESS_KEY]);
-  const out = new Map<string, DataAccess>();
-  for (const x of "rows" in stored ? stored.rows : []) {
-    const a = readAccessRow(x);
-    if (!a) continue;
+  return [...accessByAsset(("rows" in stored ? stored.rows : []).map(readAccessRow)).values()].map((x) => x.view);
+}
+
+/** One asset of a stored value: how `accessOf` reads it (its rows joined) and the indexes of its stored rows, in order. */
+interface StoredAsset {
+  view: DataAccess;
+  at: number[];
+}
+
+/**
+ * The readable rows of a stored value (`read`: each row as `readAccessRow` reads it) per asset, in the order first stored.
+ * Two rows for one asset read as one: letters joined, `legacy` if either is. `accessOf` and `cleanAccess` share it, so an
+ * edit compares a request with exactly what the view showed.
+ */
+function accessByAsset(read: readonly (DataAccess | null)[]): Map<string, StoredAsset> {
+  const out = new Map<string, StoredAsset>();
+  read.forEach((a, i) => {
+    if (!a) return;
     const had = out.get(a.asset);
-    if (!had) out.set(a.asset, a);
-    else {
-      const ops = joinLetters(had.ops, a.ops);
-      out.set(a.asset, had.legacy || a.legacy ? { asset: a.asset, mode: modeFor(ops), ops, legacy: true } : { asset: a.asset, mode: modeFor(ops), ops });
+    if (!had) {
+      out.set(a.asset, { view: a, at: [i] });
+      return;
     }
-  }
-  return [...out.values()];
+    const ops = joinLetters(had.view.ops, a.ops);
+    had.view = had.view.legacy || a.legacy ? { asset: a.asset, mode: modeFor(ops), ops, legacy: true } : { asset: a.asset, mode: modeFor(ops), ops };
+    had.at.push(i);
+  });
+  return out;
 }
 
 /**
@@ -1836,12 +1852,18 @@ type AccessChoice = { ops: string } | { mode: "read" | "write" };
  *   sent by older clients and for an untouched old write). Letters are upper-cased, repeats dropped, put in the order
  *   C R U D; any other letter is a ModelError; no letters remove the entry. An asset named twice joins its letters (two
  *   old-form rows: "write" if either is).
- * - A row whose meaning did not change keeps its stored object as it was, unknown keys included: `{asset, ops}` when the
- *   stored row reads as the same letters and is not an old write (so "CUD" confirms an old write), `{asset, mode}` when it
- *   reads as the same mode (its letters, if any, kept). An asset stored in two rows is always written again, as one.
- * - A changed or new row is written as `{"asset", "mode", "ops"}` (mode derived) for an `{asset, ops}` request and as
- *   `{"asset", "mode"}` for an `{asset, mode}` one, with the stored row's keys dp does not know after them.
- * - Stored rows that `accessOf` cannot read are never written over: they are kept, in their order, after the request's rows.
+ * - An asset whose meaning did not change keeps its stored rows as they were, unknown keys included. The request row is
+ *   compared with what the view showed, the asset's stored rows joined as `accessOf` reads them: `{asset, ops}` is unchanged
+ *   for the same letters when that is not an old write (so "CUD" confirms an old write), `{asset, mode}` for the same mode
+ *   (its letters, if any, kept). So an asset stored in two rows (a hand edit, a merge) keeps both rows while it means the same.
+ * - A changed or new asset is written as one row: `{"asset", "mode", "ops"}` (mode derived) for an `{asset, ops}` request and
+ *   `{"asset", "mode"}` for an `{asset, mode}` one, then the keys dp does not know from its stored rows (the first row's
+ *   value when two rows hold one key).
+ * - Where rows go: when the request keeps the view's order (the stored assets it names in the order first stored, then new
+ *   ones, as dp's page sends it), each row stays where it is stored, a changed asset's one row at its first; new assets
+ *   follow. Any other order is a change, written in the request's order with the kept rows of an asset together.
+ * - Stored rows that `accessOf` cannot read are never written over: they are kept, in their order, after the others.
+ * - Nothing changed (every asset the same, none left out or added, the order kept): null.
  */
 export function cleanAccess(items: unknown, stored: unknown[] = []): unknown[] | null {
   const want = new Map<string, AccessChoice>();
@@ -1864,32 +1886,50 @@ export function cleanAccess(items: unknown, stored: unknown[] = []): unknown[] |
   }
 
   const read = stored.map(readAccessRow);
-  const first = new Map<string, number>();
-  const times = new Map<string, number>();
-  read.forEach((a, i) => {
-    if (!a) return;
-    if (!first.has(a.asset)) first.set(a.asset, i);
-    times.set(a.asset, (times.get(a.asset) ?? 0) + 1);
-  });
-  const out: unknown[] = [];
-  const kept: number[] = []; // the stored rows kept as they were, in the order written
-  for (const [asset, w] of want) {
-    if ("ops" in w && !w.ops) continue; // no letters: the entry goes
-    const i = first.get(asset);
-    const a = i === undefined ? null : read[i];
-    if (i !== undefined && a && times.get(asset) === 1 && ("ops" in w ? w.ops === a.ops && !a.legacy : w.mode === a.mode)) {
-      out.push(stored[i]);
-      kept.push(i);
-      continue;
+  const asStored = accessByAsset(read);
+  const chosen = new Map([...want].filter(([, w]) => !("ops" in w) || w.ops)); // no letters: the entry goes
+  /** Whether the request says what the asset's stored rows, joined, read as (the view the person saw). */
+  const same = (asset: string, w: AccessChoice): boolean => {
+    const v = asStored.get(asset)?.view;
+    return !!v && ("ops" in w ? w.ops === v.ops && !v.legacy : w.mode === v.mode);
+  };
+  /** A changed or new asset as one row: the chosen form, then the keys dp does not know from its stored rows, each once. */
+  const rowFor = (asset: string, w: AccessChoice): Obj => {
+    const extra = new Map<string, unknown>();
+    for (const i of asStored.get(asset)?.at ?? []) {
+      const was = stored[i];
+      if (isObj(was)) for (const [k, v] of Object.entries(was)) if (!ACCESS_FIELDS.includes(k) && !extra.has(k)) extra.set(k, v);
     }
-    const row: Obj = "ops" in w ? { asset, mode: modeFor(w.ops), ops: w.ops } : { asset, mode: w.mode };
-    const was = i === undefined ? null : stored[i];
-    if (isObj(was)) for (const [k, v] of Object.entries(was)) if (!ACCESS_FIELDS.includes(k)) row[k] = v;
-    out.push(row);
+    // fromEntries and a spread define each key (a "__proto__" key stays a key, never the prototype).
+    return { ...("ops" in w ? { asset, mode: modeFor(w.ops), ops: w.ops } : { asset, mode: w.mode }), ...Object.fromEntries(extra) };
+  };
+
+  const order = [...chosen.keys()];
+  const stays = [...asStored.keys()].filter((asset) => chosen.has(asset)); // in the order first stored
+  const fresh = order.filter((asset) => !asStored.has(asset));
+  // The request keeps the order the view shows: the stored assets it names in the order first stored, new ones after them.
+  const inPlace = [...stays, ...fresh].every((asset, j) => asset === order[j]);
+  const out: unknown[] = [];
+  if (inPlace) {
+    // Each stored row where it is: kept while its asset means the same; a changed asset's first row becomes its new row and
+    // its other rows go; the rows of an asset the request leaves out go. New assets after them.
+    read.forEach((a, i) => {
+      const w = a ? chosen.get(a.asset) : undefined;
+      if (!a || !w) return;
+      if (same(a.asset, w)) out.push(stored[i]);
+      else if (asStored.get(a.asset)?.at[0] === i) out.push(rowFor(a.asset, w));
+    });
+    for (const asset of fresh) out.push(rowFor(asset, chosen.get(asset)!));
+  } else {
+    for (const [asset, w] of chosen) {
+      const h = asStored.get(asset);
+      if (h && same(asset, w)) out.push(...h.at.map((i) => stored[i]));
+      else out.push(rowFor(asset, w));
+    }
   }
-  // Nothing changed: every readable stored row kept, in its stored order, and nothing added.
-  const readable = read.flatMap((a, i) => (a ? [i] : []));
-  if (out.length === kept.length && kept.length === readable.length && kept.every((k, j) => k === readable[j])) return null;
+  // A new asset is never `same`; an asset left out, or another order, is a change too.
+  const changed = !inPlace || stays.length < asStored.size || [...chosen].some(([asset, w]) => !same(asset, w));
+  if (!changed) return null;
   return [...out, ...stored.filter((_, i) => !read[i])];
 }
 

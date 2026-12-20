@@ -1,7 +1,9 @@
-/** The C, R, U, D letters of dp.data.access (Wave 4): an untouched 0.8.0 model keeps its bytes, old reads and writes read as R and CUD, letters are cleaned and refused as the plan says, sibling rows keep their stored form, and bad stored values are dp check errors that block no other edit. */
+/** The C, R, U, D letters of dp.data.access (Wave 4): an untouched 0.8.0 model keeps its bytes, old reads and writes read as R and CUD, letters are cleaned and refused as the plan says, sibling rows keep their stored form, an asset stored in two rows keeps both while it means the same, and bad stored values are dp check errors that block no other edit. */
 import { describe, expect, it } from "vitest";
 import { checkProject } from "../../src/core/cliReports.js";
+import { cleanAccess } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
+import { inlineJson } from "../../src/core/util.js";
 import { client, ok } from "./helpers.js";
 import { accessRaw, readFile, setRaw, shop } from "./accessFixture.js";
 
@@ -216,6 +218,192 @@ describe("a sibling row changes", () => {
     for (const row of [ROW_OLD_WRITE, ROW_OLD_READ, ROW_BAD, ROW_NO_ASSET, ROW_ODD_MODE]) expect(raw).toContain(row);
     // The bad row is still reported.
     expect(errorsOf(s.dir).join("\n")).toContain('data access to "audit" uses "W"');
+  });
+});
+
+describe("an asset stored in two rows (a hand edit or a merge)", () => {
+  const USERS_WRITE = `{"asset": "users", "mode": "write"}`;
+  const USERS_R = `{"asset": "users", "mode": "read", "ops": "R"}`;
+  const LOG = `{"asset": "log", "mode": "read"}`;
+  const TWO = `[${USERS_WRITE}, ${USERS_R}, ${LOG}]`;
+
+  it("keeps both rows byte for byte when the page changes another asset, and still reads as C, R, U, D marked legacy", async () => {
+    const s = shop();
+    setRaw(s.dir, s.rel.apiDb, KEY, TWO);
+    const c = client(s.dir);
+    expect(await accessOfRel(c, s.rel.apiDb)).toEqual([
+      { asset: "users", mode: "write", ops: "CRUD", legacy: true },
+      { asset: "log", mode: "read", ops: "R" },
+    ]);
+    // What the page sends when the person ticks U for log: the untouched old write as {asset, mode: "write"}.
+    await ok(
+      c.patch(`/api/relationships/${s.rel.apiDb}`, {
+        dataAccess: [
+          { asset: "users", mode: "write" },
+          { asset: "log", ops: "RU" },
+        ],
+      }),
+    );
+    expect(accessRaw(s.dir, s.rel.apiDb)).toBe(`[${USERS_WRITE}, ${USERS_R}, {"asset": "log", "mode": "write", "ops": "RU"}]`);
+    expect(await accessOfRel(c, s.rel.apiDb)).toEqual([
+      { asset: "users", mode: "write", ops: "CRUD", legacy: true },
+      { asset: "log", mode: "write", ops: "RU" },
+    ]);
+  });
+
+  it("cleanAccess keeps the stored objects themselves, in their places, and adds a new asset after them", () => {
+    const stored = JSON.parse(TWO) as unknown[];
+    const next = cleanAccess(
+      [
+        { asset: "users", mode: "write" },
+        { asset: "log", ops: "R" },
+        { asset: "audit", ops: "c" },
+      ],
+      stored,
+    )!;
+    expect(next).toHaveLength(4);
+    for (const i of [0, 1, 2]) expect(next[i]).toBe(stored[i]);
+    expect(next[3]).toEqual({ asset: "audit", mode: "write", ops: "C" });
+    // Letters chosen in both rows mean the same too: stored C and R, sent back as the joined CR.
+    const letters = JSON.parse(`[{"asset": "users", "mode": "write", "ops": "C"}, ${LOG}, {"asset": "users", "mode": "read", "ops": "R"}]`) as unknown[];
+    expect(
+      cleanAccess(
+        [
+          { asset: "users", ops: "CR" },
+          { asset: "log", ops: "R" },
+        ],
+        letters,
+      ),
+    ).toBeNull();
+  });
+
+  it("writes nothing when nothing changed, whatever the rows' places and formatting", async () => {
+    const s = shop();
+    const hand = `[ {"asset":"users","mode":"write"},\n  {"asset":"log","mode":"read"} , {"asset":"users","mode":"read","ops":"R"} ]`;
+    setRaw(s.dir, s.rel.apiDb, KEY, hand);
+    const before = readFile(s.dir);
+    const c = client(s.dir);
+    const view = await accessOfRel(c, s.rel.apiDb);
+    expect(view.map((a: any) => [a.asset, a.ops, !!a.legacy])).toEqual([
+      ["users", "CRUD", true],
+      ["log", "R", false],
+    ]);
+    const echo = [
+      { asset: "users", mode: "write" },
+      { asset: "log", ops: "R" },
+    ];
+    expect(cleanAccess(echo, JSON.parse(hand))).toBeNull();
+    await ok(c.patch(`/api/relationships/${s.rel.apiDb}`, { dataAccess: echo }));
+    expect(readFile(s.dir)).toBe(before);
+  });
+
+  it("a change to that asset writes it again as one row: new letters in the new form, a mode in the old form", async () => {
+    const s = shop();
+    /** Store the two rows again, send `dataAccess` from a fresh client, and return what is stored then. */
+    const send = async (dataAccess: unknown[]) => {
+      setRaw(s.dir, s.rel.apiDb, KEY, TWO);
+      await ok(client(s.dir).patch(`/api/relationships/${s.rel.apiDb}`, { dataAccess }));
+      return accessRaw(s.dir, s.rel.apiDb);
+    };
+    // The person unticks D: the page sends the joined letters without it.
+    expect(
+      await send([
+        { asset: "users", ops: "CRU" },
+        { asset: "log", ops: "R" },
+      ]),
+    ).toBe(`[{"asset": "users", "mode": "write", "ops": "CRU"}, ${LOG}]`);
+    expect(await accessOfRel(client(s.dir), s.rel.apiDb)).toEqual([
+      { asset: "users", mode: "write", ops: "CRU" },
+      { asset: "log", mode: "read", ops: "R" },
+    ]);
+    // An older client's {asset, mode} that changes the meaning: one row in the old form.
+    expect(
+      await send([
+        { asset: "users", mode: "read" },
+        { asset: "log", mode: "read" },
+      ]),
+    ).toBe(`[{"asset": "users", "mode": "read"}, ${LOG}]`);
+    // "Keep C, U and D" on the joined rows chooses the letters: one row with all four.
+    expect(
+      await send([
+        { asset: "users", ops: "CRUD" },
+        { asset: "log", ops: "R" },
+      ]),
+    ).toBe(`[{"asset": "users", "mode": "write", "ops": "CRUD"}, ${LOG}]`);
+  });
+
+  it("joins an asset named twice in the request before comparing it with the stored rows", () => {
+    const stored = JSON.parse(`[{"asset": "users", "mode": "write", "ops": "C"}, {"asset": "users", "mode": "read", "ops": "R"}]`) as unknown[];
+    expect(
+      cleanAccess(
+        [
+          { asset: "users", ops: "C" },
+          { asset: "users", ops: "r" },
+        ],
+        stored,
+      ),
+    ).toBeNull();
+    expect(
+      cleanAccess(
+        [
+          { asset: "users", ops: "C" },
+          { asset: "users", ops: "U" },
+        ],
+        stored,
+      ),
+    ).toEqual([{ asset: "users", mode: "write", ops: "CU" }]);
+  });
+
+  it("rows keep their places when another asset changes; a request in another order is written in that order, the asset's rows together", () => {
+    const apart = JSON.parse(`[${USERS_WRITE}, ${LOG}, ${USERS_R}]`) as unknown[];
+    const inPlace = cleanAccess(
+      [
+        { asset: "users", mode: "write" },
+        { asset: "log", ops: "RU" },
+      ],
+      apart,
+    )!;
+    expect(inPlace).toHaveLength(3);
+    expect(inPlace[0]).toBe(apart[0]);
+    expect(inPlace[1]).toEqual({ asset: "log", mode: "write", ops: "RU" });
+    expect(inPlace[2]).toBe(apart[2]);
+    const reordered = cleanAccess(
+      [
+        { asset: "log", ops: "R" },
+        { asset: "users", mode: "write" },
+      ],
+      apart,
+    )!;
+    expect(reordered).toHaveLength(3);
+    expect(reordered[0]).toBe(apart[1]);
+    expect(reordered[1]).toBe(apart[0]);
+    expect(reordered[2]).toBe(apart[2]);
+  });
+
+  it("keeps a row the view cannot read beside the two rows, and the keys dp does not know when the asset is written as one", () => {
+    const odd = `{"asset": "users", "mode": "admin"}`;
+    const stored = JSON.parse(`[{"asset": "users", "mode": "write", "since": "2025"}, ${odd}, {"asset": "users", "mode": "read", "ops": "R", "since": "2024", "by": "ops"}, ${LOG}]`) as unknown[];
+    const kept = cleanAccess(
+      [
+        { asset: "users", mode: "write" },
+        { asset: "log", ops: "RU" },
+      ],
+      stored,
+    )!;
+    expect(kept).toHaveLength(4);
+    expect(kept[0]).toBe(stored[0]);
+    expect(kept[1]).toBe(stored[2]);
+    expect(kept[2]).toEqual({ asset: "log", mode: "write", ops: "RU" });
+    expect(kept[3]).toBe(stored[1]);
+    // Unticking D writes users as one row with each unknown key once (the first row's value); the odd row is still kept.
+    const changed = cleanAccess(
+      [
+        { asset: "users", ops: "CRU" },
+        { asset: "log", ops: "R" },
+      ],
+      stored,
+    )!;
+    expect(inlineJson(changed)).toBe(`[{"asset": "users", "mode": "write", "ops": "CRU", "since": "2025", "by": "ops"}, ${LOG}, ${odd}]`);
   });
 });
 
