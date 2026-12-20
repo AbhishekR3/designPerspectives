@@ -31,6 +31,7 @@ import { ReferenceStore, referencePath } from "../core/reference.js";
 import { CommentStore, commentsPath, targetNamesIn } from "../core/comments.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { keptHashes, type RefSources } from "../core/attachmentRefs.js";
+import { logError } from "../core/logContext.js";
 import path from "node:path";
 
 /** An HTTP error with a status code; the body is {"detail": message}. */
@@ -330,7 +331,7 @@ export function sealAtStart(store: CredentialStore): void {
   try {
     store.sealPlain();
   } catch (e) {
-    console.error(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
+    logError(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
   }
 }
 

@@ -37,6 +37,7 @@ import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
+import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
 import type { CatalogUpdate, Decision, ExistingModelAnswer, NewProjectAnswer, ProjectRemovalAnswer, ProjectRemovalPreview } from "../shared/types.js";
@@ -44,9 +45,10 @@ import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECA
 import { DECISIONS_DIR } from "../core/decisions.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
-import { buildApp, onError } from "./app.js";
-import type { AppOptions, Ctx } from "./routeContext.js";
+import { buildApp, onError, type ServerOptions } from "./app.js";
+import type { Ctx } from "./routeContext.js";
 import { installProtection, isUpload } from "./requestProtection.js";
+import { logPerson, markForwarded, requestLog } from "./requestLog.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
@@ -297,7 +299,8 @@ export class Hub {
 
   constructor(
     dir: string,
-    private readonly opts: AppOptions,
+    /** The hub's options; each project's app gets them too (`load`), the request log included. */
+    private readonly opts: ServerOptions,
     readonly auth: Auth,
   ) {
     this.dir = path.resolve(dir);
@@ -329,7 +332,7 @@ export class Hub {
       this.stamp = st;
     } catch (e) {
       if (!this.file) throw e;
-      console.error(`Keeping the previous hub.json: ${(e as Error).message}`);
+      logError(`Keeping the previous hub.json: ${(e as Error).message}`);
       this.stamp = st;
     }
   }
@@ -452,7 +455,7 @@ export class Hub {
             run.set(k, entry);
           }
         } catch (e) {
-          console.error(`Could not update the catalog copies in ${p.id}: ${(e as Error).message}`);
+          logError(`Could not update the catalog copies in ${p.id}: ${(e as Error).message}`);
         }
       }
       this.syncKeys.set(p.id, `${cat.revision}|${project.revision}`);
@@ -505,7 +508,7 @@ export class Hub {
       try {
         await loaded.ctx.testing.close();
       } catch (e) {
-        console.error(`Could not close the testing session of ${id}: ${(e as Error).message}`);
+        logError(`Could not close the testing session of ${id}: ${(e as Error).message}`);
       }
     }
     const result = opts.deleteFiles ? deletePaths(plan.paths) : { deleted: [], failed: [] };
@@ -513,7 +516,7 @@ export class Hub {
     const files = opts.deleteFiles
       ? `deleted: ${result.deleted.join(", ") || "nothing"}${result.failed.length ? `; not deleted: ${result.failed.map((f) => `${f.path} (${f.error})`).join(", ")}` : ""}`
       : `files kept in ${plan.folder}`;
-    console.error(`Removed project "${id}" from the hub ${this.dir} (by ${by}); ${files}`);
+    logLine(`Removed project "${id}" from the hub ${this.dir} (by ${by}); ${files}`);
     return result;
   }
 
@@ -637,7 +640,7 @@ export class Hub {
           if (k.text === null) fs.rmSync(k.file, { force: true });
           else if (!fs.existsSync(k.file) || !fs.readFileSync(k.file).equals(k.text)) restoreFile(k.file, k.text, k.mode);
         } catch (u) {
-          console.error(`Could not put ${k.file} back after a failed new project: ${(u as Error).message}`);
+          logError(`Could not put ${k.file} back after a failed new project: ${(u as Error).message}`);
         }
       }
       removePaths(made);
@@ -700,15 +703,16 @@ function removePaths(paths: readonly string[]): void {
     try {
       fs.rmSync(p, { recursive: true, force: true });
     } catch (e) {
-      console.error(`Could not remove ${p} after a failed new project: ${(e as Error).message}`);
+      logError(`Could not remove ${p} after a failed new project: ${(e as Error).message}`);
     }
   }
 }
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** The hub's app: sign-in, hub routes and the UI here; project routes passed on by `X-DP-Project`. */
-export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; hub: Hub } {
+/** The hub's app: sign-in, hub routes and the UI here; project routes passed on by `X-DP-Project`. `opts.requestLog`: this
+ *  app writes the lines of the requests it answers itself, and each project's app those of the requests passed on to it. */
+export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono; hub: Hub } {
   const hubDir = path.resolve(dir);
   const readOnly = opts.readOnly ?? false;
   const auth = new Auth(hubDir, { usersFile: opts.usersFile, readOnly, codeRoot: hubDir, now: opts.now, limits: opts.authLimits });
@@ -721,8 +725,12 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     );
   const app = new Hono();
   onError(app);
+  // First, as in a project's app: the log context (no project: the hub's own routes belong to none) and the request line,
+  // which is not written for a request passed on to a project (`markForwarded` below): the project's app writes that one.
+  app.use("*", requestLog({ project: null, write: opts.requestLog }));
   installProtection(app, { allowedHosts: opts.allowedHosts });
   app.use("/api/*", auth.authenticate);
+  app.use("/api/*", logPerson);
   auth.register(app);
 
   const hubCtx: HubCtx = {
@@ -871,6 +879,8 @@ export function createHubApp(dir: string, opts: AppOptions = {}): { app: Hono; h
     if (id !== CATALOG_ID && auth.canSee(c.get("dpWho")?.user?.name, id, entry.root)) hub.syncCatalog([id]);
     // `duplex` is required with a stream body (and missing from the DOM types).
     const init = { method: req.method, headers: req.headers, body, ...(upload && body ? { duplex: "half" } : {}) } as RequestInit;
+    // The project's app writes this request's line (with its project ID); the hub's request log writes none (requestLog.ts).
+    markForwarded(c);
     const res = await target.fetch(new Request(req.url, init), c.env);
     if (id === CATALOG_ID && !SAFE.has(req.method)) hub.syncCatalog();
     // The project's app chose this answer's policy (an attachment's sandbox, or the app's own): the hub's secureHeaders

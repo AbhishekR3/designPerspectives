@@ -284,7 +284,8 @@ describe("responses", () => {
     expect(r.status).toBe(500);
     expect(r.json()).toEqual({ detail: "Internal error. See the server log." });
     expect(log).toHaveBeenCalled();
-    expect(String(log.mock.calls[0]![0])).toContain("secret detail");
+    // The server log line says what failed, then gives the error itself (core/logContext.ts).
+    expect(log.mock.calls[0]!.map(String).join(" ")).toContain("secret detail");
   });
 });
 

@@ -27,6 +27,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
+import { logError } from "../core/logContext.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
 import { LOCAL_PATH_MAX } from "../core/util.js";
 import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
@@ -1275,7 +1276,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       );
     } catch (e) {
       // The answer is already paid for; a log that cannot be written must not hide it. The server log says so.
-      console.error(`designPerspectives: could not write the BMO run log: ${(e as Error).message}`);
+      logError(`designPerspectives: could not write the BMO run log: ${(e as Error).message}`);
     }
   };
 

@@ -24,6 +24,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
 import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
 import { atomicWrite, isObj } from "./util.js";
@@ -202,7 +203,7 @@ export function usedRoles(root: string): UsedRoles {
     used = text === null ? { roles: presetRoles(), source: "presets", problem: null } : { roles: parseRolesText(text, ACCEPTED_FILE), source: "accepted", problem: null };
   } catch (e) {
     used = { roles: [], source: "accepted", problem: `${(e as Error).message} ${REPAIR}` };
-    console.error(`designPerspectives: ${used.problem} (Project folder: ${path.resolve(root)}.)`);
+    logError(`designPerspectives: ${used.problem} (Project folder: ${path.resolve(root)}.)`);
   }
   cache.set(file, { stamp, used });
   return used;
