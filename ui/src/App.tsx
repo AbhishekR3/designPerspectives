@@ -7,6 +7,7 @@ import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api } from "./api";
 import { inSnapshot, isExport } from "./exportMode";
+import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
@@ -650,8 +651,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     ? "An earlier version from git: read-only."
     : serverReadOnly
       ? "This server is read-only: code files cannot be changed."
-      : state.can.createDraft && state.model.ref === "main"
-        ? "Your role cannot change code files on the main model: read-only. Open a draft to plan code edits."
+      : state.model.ref === "main"
+        ? state.can.createDraft
+          ? "Code files are not changed on main. Open a draft to plan the change: it is written to the code folder when the draft is applied."
+          : "Code files are read-only here."
         : "Your role cannot change code files here: read-only.";
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
@@ -1050,715 +1053,726 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   );
 
   return (
-    <StickyContext.Provider value={stickyUi}>
-      <div className={`app${leftOpen ? "" : " left-closed"}`} style={{ gridTemplateColumns }}>
-        {leftOpen ? (
-          <Sidebar
-            state={panelState}
-            lens={lens}
-            currentKey={key}
-            showAllLevels={showAllLevels}
-            setShowAllLevels={setShowAllLevels}
-            onOpen={open}
-            onClose={toggleLeft}
-            onEditLens={(l) => setModal({ type: "lens", lens: l })}
-            onNewLens={() => setModal({ type: "lens", lens: null })}
-            onEditTagGroup={(g) => setModal({ type: "tag", group: g })}
-            onNewTagGroup={() => setModal({ type: "tag", group: null })}
-            onDeleteTagGroup={(g) => {
-              void confirmDialog({ title: `Delete the tag group "${g.name}"?`, message: "Its values are removed from every object.", confirmLabel: "Delete", danger: true }).then(
-                (yes) => yes && mutate(() => api.deleteTagGroup(g.name)).then((ok) => ok && overlay?.kind === "tag" && overlay.name === g.name && setOverlay(null)),
-              );
-            }}
-            onEditCharacteristics={() => setModal({ type: "chars" })}
-            onEditCost={() => setModal({ type: "cost" })}
-            homeLabel={hub?.mode === "hub" ? hub.name : "Home"}
-            snapshot={exportView}
-            draftsSection={
-              exportView ? null : (
-                <DraftList
-                  state={state}
-                  onSwitch={(ref) => switchTo(ref, ref.startsWith("draft:") ? "base" : null)}
-                  onNewDraft={() => setModal({ type: "draft", mode: "new" })}
-                  onRename={(d) => setModal({ type: "draft", mode: "rename", draftId: d.id })}
-                  onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}
-                  onDiscard={(d) => void discardDraft(d.id, d.title)}
-                  onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
-                />
-              )
-            }
-            onRenameWorkspace={() => {
-              void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
-                if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name }));
-              });
-            }}
-          />
-        ) : (
-          <div />
-        )}
-        {leftOpen ? (
-          <div
-            className="resizer"
-            onPointerDown={startDrag("left")}
-            onDoubleClick={resetLeft}
-            role="separator"
-            aria-orientation="vertical"
-            title="Drag to resize the sidebar (double-click: reset)"
-            data-testid="resize-left"
-          />
-        ) : (
-          <div />
-        )}
-        <main className="main">
-          {exportView && <SnapshotBanner />}
-          {state.model.ref === "main" && state.can.createDraft && !state.permissions.includes("edit") && (
-            <div className="role-banner" data-testid="role-banner">
-              <Icon name="layers" size={14} />
-              <span>You are viewing the main model. Your role proposes changes in a draft.</span>
-              <button className="primary small" onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
-                Start a draft
-              </button>
-            </div>
-          )}
-          {(version.model !== "main" || version.compare) && (
-            <VersionStrip
-              state={state}
-              isDraft={!!draftId}
-              showChanges={!!version.compare}
-              setShowChanges={(v) => switchTo(version.model, v ? "base" : null)}
-              onCompareWith={(against) => switchTo(version.model, against)}
-              onApply={() => draftId && setModal({ type: "apply", draftId, title: state.model.title.replace(/^Draft: /, "") })}
-              onPlan={() => draftId && setModal({ type: "plan", draftId })}
-              onDiscard={() => void discardDraft()}
-              onStopCompare={() => switchTo(version.model, null)}
-              onExit={() => switchTo("main", null)}
+    <LocalFilesProvider canOpen={!!state.can.openLocal}>
+      <StickyContext.Provider value={stickyUi}>
+        <div className={`app${leftOpen ? "" : " left-closed"}`} style={{ gridTemplateColumns }}>
+          {leftOpen ? (
+            <Sidebar
+              state={panelState}
+              lens={lens}
+              currentKey={key}
+              showAllLevels={showAllLevels}
+              setShowAllLevels={setShowAllLevels}
+              onOpen={open}
+              onClose={toggleLeft}
+              onEditLens={(l) => setModal({ type: "lens", lens: l })}
+              onNewLens={() => setModal({ type: "lens", lens: null })}
+              onEditTagGroup={(g) => setModal({ type: "tag", group: g })}
+              onNewTagGroup={() => setModal({ type: "tag", group: null })}
+              onDeleteTagGroup={(g) => {
+                void confirmDialog({ title: `Delete the tag group "${g.name}"?`, message: "Its values are removed from every object.", confirmLabel: "Delete", danger: true }).then(
+                  (yes) => yes && mutate(() => api.deleteTagGroup(g.name)).then((ok) => ok && overlay?.kind === "tag" && overlay.name === g.name && setOverlay(null)),
+                );
+              }}
+              onEditCharacteristics={() => setModal({ type: "chars" })}
+              onEditCost={() => setModal({ type: "cost" })}
+              homeLabel={hub?.mode === "hub" ? hub.name : "Home"}
+              snapshot={exportView}
+              draftsSection={
+                exportView ? null : (
+                  <DraftList
+                    state={state}
+                    onSwitch={(ref) => switchTo(ref, ref.startsWith("draft:") ? "base" : null)}
+                    onNewDraft={() => setModal({ type: "draft", mode: "new" })}
+                    onRename={(d) => setModal({ type: "draft", mode: "rename", draftId: d.id })}
+                    onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}
+                    onDiscard={(d) => void discardDraft(d.id, d.title)}
+                    onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
+                  />
+                )
+              }
+              onRenameWorkspace={() => {
+                void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
+                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name }));
+                });
+              }}
             />
+          ) : (
+            <div />
           )}
-          {testingOn && (
-            <TestingStrip
-              testing={tx.state}
-              denied={tx.denied}
-              canTest={canTest}
-              selectedCall={tx.selectedCall}
-              actions={tx.actions}
-              traces={recentTraces.list}
-              traceId={traceId}
-              onPickTrace={setTraceId}
-              onRefreshTraces={recentTraces.refresh}
-              onOpenPoints={() => setPointsOpen(true)}
-              onExit={() => setTesting(false)}
+          {leftOpen ? (
+            <div
+              className="resizer"
+              onPointerDown={startDrag("left")}
+              onDoubleClick={resetLeft}
+              role="separator"
+              aria-orientation="vertical"
+              title="Drag to resize the sidebar (double-click: reset)"
+              data-testid="resize-left"
             />
+          ) : (
+            <div />
           )}
-          <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">
-            {loading && <div className="load-bar" role="progressbar" aria-label="Loading" data-testid="loading-bar" />}
-            {diagramGone && (
-              <div className="free-area" data-testid="diagram-gone">
-                <div className="empty-start">
-                  <h2>This diagram is not in the model any more</h2>
-                  <p>Your unsaved changes are kept: save or discard them, or open the landscape.</p>
-                  <div className="empty-start-actions">
-                    <button className="primary" onClick={() => open("landscape")} data-testid="diagram-gone-landscape">
-                      Open the landscape
-                    </button>
-                  </div>
-                </div>
+          <main className="main">
+            {exportView && <SnapshotBanner />}
+            {state.model.ref === "main" && state.can.createDraft && !state.permissions.includes("edit") && (
+              <div className="role-banner" data-testid="role-banner">
+                <Icon name="layers" size={14} />
+                <span>You are viewing the main model. Your role proposes changes in a draft.</span>
+                <button className="primary small" onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
+                  Start a draft
+                </button>
               </div>
             )}
-            {diagram && !diagramGone && (
-              <ReactFlowProvider key={diagram.key}>
-                <Canvas
-                  diagram={diagram}
-                  colourful={colourful}
-                  relKinds={relKinds}
-                  lens={lens}
-                  decorate={decorate}
-                  actions={testingOn ? null : nodeActions}
-                  archTypes={state.enums.archTypes}
-                  renameId={renameId}
-                  onRenameStarted={clearRename}
-                  onDropItem={(item, at) => addItem(item, at)}
-                  onConnectToEmpty={connectToEmpty}
-                  flowStep={flowStep}
-                  showChanges={activeOverlay?.kind === "changes"}
-                  selection={selection}
-                  onSelect={(sel) => {
-                    if (testingOn) tx.setSelectedCall(null);
-                    select(sel);
-                  }}
-                  onDrill={open}
-                  onConnect={connect}
-                  onPositions={savePositions}
-                  onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
-                  onOpenFile={openFilePlain}
-                  onContextMenu={testingOn ? () => undefined : openMenuAsk}
-                  handleRef={canvasRef}
-                  commentCounts={comments.counts}
-                  testing={decor}
-                  onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
-                  readOnly={state.readOnly || testingOn}
-                  version={versionKey(version.model, version.compare)}
-                >
-                  <CanvasStickies diagram={diagram} />
-                  <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
-                </Canvas>
-              </ReactFlowProvider>
+            {(version.model !== "main" || version.compare) && (
+              <VersionStrip
+                state={state}
+                isDraft={!!draftId}
+                showChanges={!!version.compare}
+                setShowChanges={(v) => switchTo(version.model, v ? "base" : null)}
+                onCompareWith={(against) => switchTo(version.model, against)}
+                onApply={() => draftId && setModal({ type: "apply", draftId, title: state.model.title.replace(/^Draft: /, "") })}
+                onPlan={() => draftId && setModal({ type: "plan", draftId })}
+                onDiscard={() => void discardDraft()}
+                onStopCompare={() => switchTo(version.model, null)}
+                onExit={() => switchTo("main", null)}
+              />
             )}
+            {testingOn && (
+              <TestingStrip
+                testing={tx.state}
+                denied={tx.denied}
+                canTest={canTest}
+                selectedCall={tx.selectedCall}
+                actions={tx.actions}
+                traces={recentTraces.list}
+                traceId={traceId}
+                onPickTrace={setTraceId}
+                onRefreshTraces={recentTraces.refresh}
+                onOpenPoints={() => setPointsOpen(true)}
+                onExit={() => setTesting(false)}
+              />
+            )}
+            <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">
+              {loading && <div className="load-bar" role="progressbar" aria-label="Loading" data-testid="loading-bar" />}
+              {diagramGone && (
+                <div className="free-area" data-testid="diagram-gone">
+                  <div className="empty-start">
+                    <h2>This diagram is not in the model any more</h2>
+                    <p>Your unsaved changes are kept: save or discard them, or open the landscape.</p>
+                    <div className="empty-start-actions">
+                      <button className="primary" onClick={() => open("landscape")} data-testid="diagram-gone-landscape">
+                        Open the landscape
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {diagram && !diagramGone && (
+                <ReactFlowProvider key={diagram.key}>
+                  <Canvas
+                    diagram={diagram}
+                    colourful={colourful}
+                    relKinds={relKinds}
+                    lens={lens}
+                    decorate={decorate}
+                    actions={testingOn ? null : nodeActions}
+                    archTypes={state.enums.archTypes}
+                    renameId={renameId}
+                    onRenameStarted={clearRename}
+                    onDropItem={(item, at) => addItem(item, at)}
+                    onConnectToEmpty={connectToEmpty}
+                    flowStep={flowStep}
+                    showChanges={activeOverlay?.kind === "changes"}
+                    selection={selection}
+                    onSelect={(sel) => {
+                      if (testingOn) tx.setSelectedCall(null);
+                      select(sel);
+                    }}
+                    onDrill={open}
+                    onConnect={connect}
+                    onPositions={savePositions}
+                    onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
+                    onOpenFile={openFilePlain}
+                    onContextMenu={testingOn ? () => undefined : openMenuAsk}
+                    handleRef={canvasRef}
+                    commentCounts={comments.counts}
+                    testing={decor}
+                    onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
+                    readOnly={state.readOnly || testingOn}
+                    version={versionKey(version.model, version.compare)}
+                  >
+                    <CanvasStickies diagram={diagram} />
+                    <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
+                  </Canvas>
+                </ReactFlowProvider>
+              )}
 
-            <div className="topbar" data-testid="topbar" data-occludes="top">
-              <div className="topbar-main">
-                <div className="float bar nav" data-testid="bar-nav">
-                  <div className="nav-controls">
-                    <button className="ghost icon" onClick={() => open("landscape")} title="System landscape" aria-label="Home" data-testid="nav-home">
-                      <Icon name="home" />
-                    </button>
-                    <button className="ghost icon" onClick={() => window.history.back()} title="Back to the previous diagram (Alt+Left)" aria-label="Back" data-testid="nav-back">
-                      <Icon name="back" />
-                    </button>
-                    <button className="ghost icon" onClick={() => window.history.forward()} title="Forward (Alt+Right)" aria-label="Forward" data-testid="nav-forward">
-                      <Icon name="forward" />
-                    </button>
-                    <span className="divider" />
-                    <button
-                      className={`ghost diagrams-btn${leftOpen ? " on" : ""}`}
-                      onClick={toggleLeft}
-                      title="Show or hide the diagram list"
-                      aria-label="Diagrams"
-                      aria-pressed={leftOpen}
-                      data-testid="toggle-diagrams"
-                    >
-                      <Icon name="panel" size={14} /> <span className="diagrams-label">Diagrams</span>
-                    </button>
-                    <button
-                      className={`ghost diagrams-btn decisions-btn${decisionsOpen ? " on" : ""}`}
-                      onClick={() => (decisionsOpen ? closePage() : openDecision(null))}
-                      title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
-                      aria-label="Decisions"
-                      aria-pressed={decisionsOpen}
-                      data-testid="open-decisions"
-                    >
-                      <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
-                      {decisionsToLook > 0 && <span className="comments-count">{decisionsToLook}</span>}
-                    </button>
-                    <button
-                      className={`ghost diagrams-btn decisions-btn${notesOpen ? " on" : ""}`}
-                      onClick={() => (notesOpen ? closePage() : openNotes())}
-                      title="Notes: every note on a box or line, and every sticky note"
-                      aria-label="Notes"
-                      aria-pressed={notesOpen}
-                      data-testid="notes-btn"
-                    >
-                      <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
-                    </button>
-                    {referenceShown && (
-                      <button
-                        className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
-                        onClick={() => (referenceOpen ? closePage() : openReference())}
-                        title="Reference notes: patterns and anti-patterns"
-                        aria-label="Reference notes"
-                        aria-pressed={referenceOpen}
-                        data-testid="reference-btn"
-                      >
-                        <Icon name="book" size={14} /> <span className="diagrams-label">Reference notes</span>
+              <div className="topbar" data-testid="topbar" data-occludes="top">
+                <div className="topbar-main">
+                  <div className="float bar nav" data-testid="bar-nav">
+                    <div className="nav-controls">
+                      <button className="ghost icon" onClick={() => open("landscape")} title="System landscape" aria-label="Home" data-testid="nav-home">
+                        <Icon name="home" />
                       </button>
-                    )}
-                    {state.can.import && (
-                      <button
-                        className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
-                        onClick={() => (importOpen ? closePage() : openImport())}
-                        title="Import code: scan a codebase and bring it into the model as a draft"
-                        aria-label="Import code"
-                        aria-pressed={importOpen}
-                        data-testid="open-import"
-                      >
-                        <Icon name="code" size={14} /> <span className="diagrams-label">Import code</span>
+                      <button className="ghost icon" onClick={() => window.history.back()} title="Back to the previous diagram (Alt+Left)" aria-label="Back" data-testid="nav-back">
+                        <Icon name="back" />
                       </button>
-                    )}
-                    <button
-                      className={`ghost diagrams-btn decisions-btn checklist-btn${checklistOpen ? " on" : ""}`}
-                      onClick={() => (checklistOpen ? setChecklistOpen(false) : openChecklist())}
-                      title={`Checklist (L): ${checklist.open} open`}
-                      aria-label="Checklist"
-                      aria-pressed={checklistOpen}
-                      data-testid="checklist-open"
-                    >
-                      <Icon name="checklist" size={14} /> <span className="diagrams-label">Checklist</span>
-                      {checklist.open > 0 && <span className="comments-count">{checklist.open > 99 ? "99+" : checklist.open}</span>}
-                    </button>
-                    <span className="divider" />
-                  </div>
-                  <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
-                    <Icon name="layers" size={14} className="muted" />
-                    {diagram?.breadcrumb.map((c, i, all) => (
-                      <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
-                        {i > 0 && <span className="sep">/</span>}
-                        <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
-                          {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
-                          <span className="crumb-label">{c.label}</span>
+                      <button className="ghost icon" onClick={() => window.history.forward()} title="Forward (Alt+Right)" aria-label="Forward" data-testid="nav-forward">
+                        <Icon name="forward" />
+                      </button>
+                      <span className="divider" />
+                      <button
+                        className={`ghost diagrams-btn${leftOpen ? " on" : ""}`}
+                        onClick={toggleLeft}
+                        title="Show or hide the diagram list"
+                        aria-label="Diagrams"
+                        aria-pressed={leftOpen}
+                        data-testid="toggle-diagrams"
+                      >
+                        <Icon name="panel" size={14} /> <span className="diagrams-label">Diagrams</span>
+                      </button>
+                      <button
+                        className={`ghost diagrams-btn decisions-btn${decisionsOpen ? " on" : ""}`}
+                        onClick={() => (decisionsOpen ? closePage() : openDecision(null))}
+                        title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
+                        aria-label="Decisions"
+                        aria-pressed={decisionsOpen}
+                        data-testid="open-decisions"
+                      >
+                        <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
+                        {decisionsToLook > 0 && <span className="comments-count">{decisionsToLook}</span>}
+                      </button>
+                      <button
+                        className={`ghost diagrams-btn decisions-btn${notesOpen ? " on" : ""}`}
+                        onClick={() => (notesOpen ? closePage() : openNotes())}
+                        title="Notes: every note on a box or line, and every sticky note"
+                        aria-label="Notes"
+                        aria-pressed={notesOpen}
+                        data-testid="notes-btn"
+                      >
+                        <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
+                      </button>
+                      {referenceShown && (
+                        <button
+                          className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
+                          onClick={() => (referenceOpen ? closePage() : openReference())}
+                          title="Reference notes: patterns and anti-patterns"
+                          aria-label="Reference notes"
+                          aria-pressed={referenceOpen}
+                          data-testid="reference-btn"
+                        >
+                          <Icon name="book" size={14} /> <span className="diagrams-label">Reference notes</span>
                         </button>
-                      </span>
-                    ))}
-                  </nav>
-                </div>
-                <div className="topbar-right">
-                  <div className="float bar" data-testid="bar-actions">
-                    <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Find an object (Ctrl/Cmd+K)" aria-label="Find an object" data-testid="search">
-                      <Icon name="search" /> <span className="kbd">⌘K</span>
-                    </button>
-                    <span className="divider" />
-                    <label className="lens-pick" title={`Lens: ${lens.name}. What this audience sees by default`}>
-                      <Icon name="eye" size={14} />
-                      <select value={lens.id} onChange={(e) => chooseLens(e.target.value)} data-testid="lens-select" aria-label="Lens">
-                        {state.lenses.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <span className="divider" />
-                    <NotificationBell standing={standing} />
-                    <button className={`ghost icon${helpOpen ? " on" : ""}`} onClick={toggleHelp} aria-label="Help" aria-expanded={helpOpen} title="Help and keyboard shortcuts (?)" data-testid="help">
-                      <Icon name="help" />
-                    </button>
+                      )}
+                      {state.can.import && (
+                        <button
+                          className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
+                          onClick={() => (importOpen ? closePage() : openImport())}
+                          title="Import code: scan a codebase and bring it into the model as a draft"
+                          aria-label="Import code"
+                          aria-pressed={importOpen}
+                          data-testid="open-import"
+                        >
+                          <Icon name="code" size={14} /> <span className="diagrams-label">Import code</span>
+                        </button>
+                      )}
+                      <button
+                        className={`ghost diagrams-btn decisions-btn checklist-btn${checklistOpen ? " on" : ""}`}
+                        onClick={() => (checklistOpen ? setChecklistOpen(false) : openChecklist())}
+                        title={`Checklist (L): ${checklist.open} open`}
+                        aria-label="Checklist"
+                        aria-pressed={checklistOpen}
+                        data-testid="checklist-open"
+                      >
+                        <Icon name="checklist" size={14} /> <span className="diagrams-label">Checklist</span>
+                        {checklist.open > 0 && <span className="comments-count">{checklist.open > 99 ? "99+" : checklist.open}</span>}
+                      </button>
+                      <span className="divider" />
+                    </div>
+                    <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
+                      <Icon name="layers" size={14} className="muted" />
+                      {diagram?.breadcrumb.map((c, i, all) => (
+                        <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
+                          {i > 0 && <span className="sep">/</span>}
+                          <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
+                            {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
+                            <span className="crumb-label">{c.label}</span>
+                          </button>
+                        </span>
+                      ))}
+                    </nav>
                   </div>
+                  <div className="topbar-right">
+                    <div className="float bar" data-testid="bar-actions">
+                      <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Find an object (Ctrl/Cmd+K)" aria-label="Find an object" data-testid="search">
+                        <Icon name="search" /> <span className="kbd">⌘K</span>
+                      </button>
+                      <span className="divider" />
+                      <label className="lens-pick" title={`Lens: ${lens.name}. What this audience sees by default`}>
+                        <Icon name="eye" size={14} />
+                        <select value={lens.id} onChange={(e) => chooseLens(e.target.value)} data-testid="lens-select" aria-label="Lens">
+                          {state.lenses.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <span className="divider" />
+                      <NotificationBell standing={standing} />
+                      <button
+                        className={`ghost icon${helpOpen ? " on" : ""}`}
+                        onClick={toggleHelp}
+                        aria-label="Help"
+                        aria-expanded={helpOpen}
+                        title="Help and keyboard shortcuts (?)"
+                        data-testid="help"
+                      >
+                        <Icon name="help" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="topbar-sub">
+                  <div className="topbar-left">
+                    {diagram && !inLens(lens, diagram.level) && <div className="float note small">This level is not in the {lens.name} lens.</div>}
+                    <FlowCard
+                      state={panelState}
+                      diagram={diagram}
+                      flow={flow}
+                      flowStep={flowStep}
+                      setFlowStep={setFlowStep}
+                      playing={playing}
+                      setPlaying={setPlaying}
+                      onOpen={open}
+                      onNewFlow={newFlow}
+                      testing={flowTesting}
+                    />
+                  </div>
+                  {tools}
                 </div>
               </div>
-              <div className="topbar-sub">
-                <div className="topbar-left">
-                  {diagram && !inLens(lens, diagram.level) && <div className="float note small">This level is not in the {lens.name} lens.</div>}
-                  <FlowCard
+              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
+              {checklistOpen && (
+                <ChecklistCard
+                  state={state}
+                  api={checklist}
+                  selected={checklistSelected}
+                  onReveal={revealRef}
+                  onOpenDiagram={open}
+                  onOpenDecision={(id) => void openDecision(id)}
+                  onClose={() => setChecklistOpen(false)}
+                />
+              )}
+              {chatOpen && !exportView && (
+                <BmoChat
+                  state={state}
+                  diagram={diagram}
+                  lens={lens}
+                  log={chatLog}
+                  seed={chatSeed}
+                  onReveal={revealRef}
+                  onOpenFile={openFileAt}
+                  onOpenDecision={(id) => void openDecision(id)}
+                  onOpenComment={openThread}
+                  onOpenSticky={openSticky}
+                  onOpenDoc={openHelpOn}
+                  onAskHelp={(question) => setBmoSheet({ title: "Ask about dp", request: { task: "help", text: question } })}
+                  onClose={() => setChatOpen(false)}
+                />
+              )}
+
+              <div className="left-stack">
+                {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (
+                  <Palette diagram={diagram} open={paletteOpen} onToggle={togglePalette} onAdd={(it) => addItem(it)} />
+                )}
+                {diagram && diagram.level !== "code" && diagram.level !== "connector" && (
+                  <Dock
                     state={panelState}
                     diagram={diagram}
+                    groups={visibleGroups}
+                    overlay={activeOverlay}
+                    setOverlay={setOverlay}
+                    filters={filters}
+                    setFilters={setFilters}
+                    onEditTagGroup={(g) => setModal({ type: "tag", group: g })}
+                    onNewTagGroup={() => setModal({ type: "tag", group: null })}
+                    onEditCharacteristics={() => setModal({ type: "chars" })}
+                    onEditCost={() => setModal({ type: "cost" })}
+                  />
+                )}
+                {diagram && diagram.level !== "code" && diagram.level !== "flow" && <ColourLegend diagram={diagram} relKinds={relKinds} on={colourful} setOn={setColourful} />}
+              </div>
+
+              {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}
+              <div className="toast-layer">
+                <Toasts>
+                  {serverReadOnly && !exportView && (
+                    <div className="float toast info" data-testid="readonly-banner">
+                      Viewer role: this server is read-only. Changes are refused.
+                    </div>
+                  )}
+                </Toasts>
+              </div>
+
+              {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+              {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
+              {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
+              {decisionsOpen && (
+                <DecisionsPage
+                  state={panelState}
+                  selected={decisionId}
+                  onSelect={(id, o) => openDecision(id, o)}
+                  onClose={closePage}
+                  onReveal={revealFromPage}
+                  onOpenFile={openFileViewOnly}
+                  mutate={mutate}
+                />
+              )}
+              {diagram && !diagramGone && diagram.nodes.length === 0 && (
+                <div className="free-area">
+                  {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
+                    <EmptyStart
+                      onAdd={(testId) => {
+                        const item = paletteItems(diagram).find((it) => it.testId === testId);
+                        if (item) void addItem(item);
+                      }}
+                    />
+                  ) : (
+                    <div className="empty-hint" data-testid="empty-hint">
+                      {emptyHint(diagram.level, state.readOnly)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </main>
+
+          {rightOpen ? (
+            <div
+              className="resizer"
+              onPointerDown={startDrag("right")}
+              onDoubleClick={resetRight}
+              role="separator"
+              aria-orientation="vertical"
+              title="Drag to resize the panel (double-click: reset)"
+              data-testid="resize-right"
+            />
+          ) : (
+            <div />
+          )}
+          {!rightOpen && (
+            <aside className="panel rail" data-testid="panel-rail">
+              <button className="ghost icon" onClick={toggleRight} aria-label="Show the details panel" title="Show the details panel" aria-expanded={false} data-testid="panel-open">
+                <Icon name="panel" className="flip" />
+              </button>
+              {selection && <span className="rail-dot" title="Something is selected: open the details panel to see it" data-testid="panel-selected" />}
+            </aside>
+          )}
+          <aside className="panel" hidden={!rightOpen} data-testid="panel">
+            <div className="panel-head">
+              <span className="muted small">Details</span>
+              <button className="ghost icon" onClick={toggleRight} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
+                <Icon name="panel" className="flip" />
+              </button>
+            </div>
+            <CommentsContext.Provider value={comments}>
+              <ReadOnlyContext.Provider value={state.readOnly || testingOn}>
+                {testingUsable && tx.state && callSel && (
+                  <CallPanel
+                    key={callSel.id}
+                    state={state}
+                    call={callSel}
+                    detail={tx.detail?.id === callSel.id ? tx.detail : null}
+                    actions={tx.actions}
+                    mutate={mutate}
+                    onReveal={revealRef}
+                    onShowTrace={setTraceId}
+                    onClose={() => tx.setSelectedCall(null)}
+                  />
+                )}
+                {testingUsable && tx.state && !callSel && diagram && !showGhost && selection && selection.type !== "nodes" && (
+                  <TestingBlock state={state} diagram={diagram} selection={selection} testing={tx.state} actions={tx.actions} mutate={mutate} />
+                )}
+                {testingUsable && tx.state && !selection && (
+                  <div className="panel-body" data-testid="testing-panel">
+                    {!callSel && (
+                      <>
+                        <RunLog
+                          state={state}
+                          testing={tx.state}
+                          selectedCall={tx.selectedCall}
+                          actions={tx.actions}
+                          onSelect={(c) => {
+                            tx.setSelectedCall(c.id);
+                            revealRef(c.relationshipId);
+                          }}
+                        />
+                        <Watches testing={tx.state} actions={tx.actions} />
+                      </>
+                    )}
+                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />}
+                  </div>
+                )}
+                {testingOn && !testingUsable && !selection && traceId && (
+                  <div className="panel-body">
+                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />
+                  </div>
+                )}
+                {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} change={selectedChange} against={againstLabel} />}
+                {multiIds && diagram && (
+                  <MultiPanel
+                    state={state}
+                    lens={lens}
+                    ids={multiIds}
+                    canEdit={canEditHere}
+                    mutate={mutate}
+                    canDelete={canDeleteHere}
+                    onDelete={() => nodeActions?.removeMany(multiIds.filter((id) => state.elements.some((x) => x.id === id) && !diagram.nodes.find((n) => n.id === id)?.ghost))}
+                  />
+                )}
+                {!reviewInDefault && reviewBlock && (
+                  <div className="panel-body review-above" data-testid="review-above">
+                    {reviewBlock}
+                  </div>
+                )}
+                {!showGhost && selectedChange && selectedChange.change !== "added" && <ChangeDetails change={selectedChange} against={againstLabel} />}
+                {!showGhost && selectedElement && diagram && <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />}
+                {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
+                {!showGhost && !selectedElement && selectedNode?.kind === "file" && diagram && <FilePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
+                {!showGhost && selection?.type === "edge" && diagram && <EdgePanel key={selection.id} edgeId={selection.id} {...panelProps} />}
+                {!selection && flow && (
+                  <FlowPanel
                     flow={flow}
+                    state={diagramPanelState}
+                    mutate={mutate}
+                    onDeleted={() => open("landscape")}
                     flowStep={flowStep}
                     setFlowStep={setFlowStep}
-                    playing={playing}
-                    setPlaying={setPlaying}
-                    onOpen={open}
-                    onNewFlow={newFlow}
+                    onBacktrack={exportView ? undefined : setBacktrackQ}
+                    onOpenDiagram={open}
                     testing={flowTesting}
                   />
-                </div>
-                {tools}
-              </div>
-            </div>
-            {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
-            {checklistOpen && (
-              <ChecklistCard
-                state={state}
-                api={checklist}
-                selected={checklistSelected}
-                onReveal={revealRef}
-                onOpenDiagram={open}
-                onOpenDecision={(id) => void openDecision(id)}
-                onClose={() => setChecklistOpen(false)}
-              />
-            )}
-            {chatOpen && !exportView && (
-              <BmoChat
-                state={state}
-                diagram={diagram}
-                lens={lens}
-                log={chatLog}
-                seed={chatSeed}
-                onReveal={revealRef}
-                onOpenFile={openFileAt}
-                onOpenDecision={(id) => void openDecision(id)}
-                onOpenComment={openThread}
-                onOpenSticky={openSticky}
-                onOpenDoc={openHelpOn}
-                onAskHelp={(question) => setBmoSheet({ title: "Ask about dp", request: { task: "help", text: question } })}
-                onClose={() => setChatOpen(false)}
-              />
-            )}
-
-            <div className="left-stack">
-              {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (
-                <Palette diagram={diagram} open={paletteOpen} onToggle={togglePalette} onAdd={(it) => addItem(it)} />
-              )}
-              {diagram && diagram.level !== "code" && diagram.level !== "connector" && (
-                <Dock
-                  state={panelState}
-                  diagram={diagram}
-                  groups={visibleGroups}
-                  overlay={activeOverlay}
-                  setOverlay={setOverlay}
-                  filters={filters}
-                  setFilters={setFilters}
-                  onEditTagGroup={(g) => setModal({ type: "tag", group: g })}
-                  onNewTagGroup={() => setModal({ type: "tag", group: null })}
-                  onEditCharacteristics={() => setModal({ type: "chars" })}
-                  onEditCost={() => setModal({ type: "cost" })}
-                />
-              )}
-              {diagram && diagram.level !== "code" && diagram.level !== "flow" && <ColourLegend diagram={diagram} relKinds={relKinds} on={colourful} setOn={setColourful} />}
-            </div>
-
-            {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}
-            <div className="toast-layer">
-              <Toasts>
-                {serverReadOnly && !exportView && (
-                  <div className="float toast info" data-testid="readonly-banner">
-                    Viewer role: this server is read-only. Changes are refused.
+                )}
+                {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
+                {!selection && diagram?.level === "code" && <CodeDiagramPanel {...panelProps} state={diagramPanelState} />}
+                {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
+                  <div className="panel-body">
+                    <div className="panel-kind">
+                      {diagram.c4 && `${diagram.c4} · `}
+                      {LEVEL_LABEL[diagram.level]} diagram
+                    </div>
+                    <h2 className="panel-title">{diagram.title}</h2>
+                    <dl className="facts">
+                      <dt>Objects</dt>
+                      <dd>{overlayable(diagram).length}</dd>
+                      <dt>Connections</dt>
+                      <dd>{diagram.edges.length}</dd>
+                      {cost && cost.total > 0 && (
+                        <>
+                          <dt>Monthly cost</dt>
+                          <dd>{formatMoney(cost.total, state.costSettings.currency)}</dd>
+                        </>
+                      )}
+                      {cost && cost.outside > 0 && (
+                        <>
+                          <dt>{cost.outsideLabel}</dt>
+                          <dd>{formatMoney(cost.outside, state.costSettings.currency)}</dd>
+                        </>
+                      )}
+                    </dl>
+                    {canEditHere && (
+                      <label className="field inline">
+                        <span>Line shape</span>
+                        <select
+                          value={diagram.lineShape ?? "rounded"}
+                          // The default option clears the setting (the key is removed) instead of storing "rounded".
+                          onChange={(e) => void mutate(() => api.layout(diagram.key, { lineShape: e.target.value === "rounded" ? null : (e.target.value as LineShape) }))}
+                          data-testid="diagram-line-shape"
+                        >
+                          <option value="rounded">Rounded right angles (default)</option>
+                          <option value="orthogonal">Right angles</option>
+                          <option value="straight">Straight</option>
+                          <option value="curved">Curved</option>
+                          <option value="smooth">Smooth S-curve</option>
+                        </select>
+                      </label>
+                    )}
+                    {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (
+                      <>
+                        <AttachmentsSection target={{ type: "diagram", id: diagram.key }} items={diagram.attachments} canEdit={canSticky} canAttach={!!state.can.attach} mutate={mutate} />
+                        <ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />
+                      </>
+                    )}
+                    <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
+                    {reviewBlock}
+                    {changes && (
+                      <>
+                        <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
+                        <ChangeList changes={changes} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
+                      </>
+                    )}
                   </div>
                 )}
-              </Toasts>
-            </div>
-
-            {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
-            {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
-            {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
-            {decisionsOpen && (
-              <DecisionsPage
-                state={panelState}
-                selected={decisionId}
-                onSelect={(id, o) => openDecision(id, o)}
-                onClose={closePage}
-                onReveal={revealFromPage}
-                onOpenFile={openFileViewOnly}
-                mutate={mutate}
-              />
-            )}
-            {diagram && !diagramGone && diagram.nodes.length === 0 && (
-              <div className="free-area">
-                {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
-                  <EmptyStart
-                    onAdd={(testId) => {
-                      const item = paletteItems(diagram).find((it) => it.testId === testId);
-                      if (item) void addItem(item);
-                    }}
-                  />
-                ) : (
-                  <div className="empty-hint" data-testid="empty-hint">
-                    {emptyHint(diagram.level, state.readOnly)}
+                {!selection && diagram && !diagram.compare?.removed && (
+                  <div className="panel-body">
+                    <StickyList diagram={diagram} />
+                    <DiagramComments state={state} diagram={diagram} onSelect={select} onReveal={reveal} onOpen={open} />
                   </div>
                 )}
-              </div>
-            )}
-          </div>
-        </main>
-
-        {rightOpen ? (
-          <div
-            className="resizer"
-            onPointerDown={startDrag("right")}
-            onDoubleClick={resetRight}
-            role="separator"
-            aria-orientation="vertical"
-            title="Drag to resize the panel (double-click: reset)"
-            data-testid="resize-right"
-          />
-        ) : (
-          <div />
-        )}
-        {!rightOpen && (
-          <aside className="panel rail" data-testid="panel-rail">
-            <button className="ghost icon" onClick={toggleRight} aria-label="Show the details panel" title="Show the details panel" aria-expanded={false} data-testid="panel-open">
-              <Icon name="panel" className="flip" />
-            </button>
-            {selection && <span className="rail-dot" title="Something is selected: open the details panel to see it" data-testid="panel-selected" />}
+              </ReadOnlyContext.Provider>
+            </CommentsContext.Provider>
           </aside>
-        )}
-        <aside className="panel" hidden={!rightOpen} data-testid="panel">
-          <div className="panel-head">
-            <span className="muted small">Details</span>
-            <button className="ghost icon" onClick={toggleRight} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
-              <Icon name="panel" className="flip" />
-            </button>
-          </div>
-          <CommentsContext.Provider value={comments}>
-            <ReadOnlyContext.Provider value={state.readOnly || testingOn}>
-              {testingUsable && tx.state && callSel && (
-                <CallPanel
-                  key={callSel.id}
-                  state={state}
-                  call={callSel}
-                  detail={tx.detail?.id === callSel.id ? tx.detail : null}
-                  actions={tx.actions}
-                  mutate={mutate}
-                  onReveal={revealRef}
-                  onShowTrace={setTraceId}
-                  onClose={() => tx.setSelectedCall(null)}
-                />
-              )}
-              {testingUsable && tx.state && !callSel && diagram && !showGhost && selection && selection.type !== "nodes" && (
-                <TestingBlock state={state} diagram={diagram} selection={selection} testing={tx.state} actions={tx.actions} mutate={mutate} />
-              )}
-              {testingUsable && tx.state && !selection && (
-                <div className="panel-body" data-testid="testing-panel">
-                  {!callSel && (
-                    <>
-                      <RunLog
-                        state={state}
-                        testing={tx.state}
-                        selectedCall={tx.selectedCall}
-                        actions={tx.actions}
-                        onSelect={(c) => {
-                          tx.setSelectedCall(c.id);
-                          revealRef(c.relationshipId);
-                        }}
-                      />
-                      <Watches testing={tx.state} actions={tx.actions} />
-                    </>
-                  )}
-                  {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />}
-                </div>
-              )}
-              {testingOn && !testingUsable && !selection && traceId && (
-                <div className="panel-body">
-                  <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />
-                </div>
-              )}
-              {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} change={selectedChange} against={againstLabel} />}
-              {multiIds && diagram && (
-                <MultiPanel
-                  state={state}
-                  lens={lens}
-                  ids={multiIds}
-                  canEdit={canEditHere}
-                  mutate={mutate}
-                  canDelete={canDeleteHere}
-                  onDelete={() => nodeActions?.removeMany(multiIds.filter((id) => state.elements.some((x) => x.id === id) && !diagram.nodes.find((n) => n.id === id)?.ghost))}
-                />
-              )}
-              {!reviewInDefault && reviewBlock && (
-                <div className="panel-body review-above" data-testid="review-above">
-                  {reviewBlock}
-                </div>
-              )}
-              {!showGhost && selectedChange && selectedChange.change !== "added" && <ChangeDetails change={selectedChange} against={againstLabel} />}
-              {!showGhost && selectedElement && diagram && <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />}
-              {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
-              {!showGhost && !selectedElement && selectedNode?.kind === "file" && diagram && <FilePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
-              {!showGhost && selection?.type === "edge" && diagram && <EdgePanel key={selection.id} edgeId={selection.id} {...panelProps} />}
-              {!selection && flow && (
-                <FlowPanel
-                  flow={flow}
-                  state={diagramPanelState}
-                  mutate={mutate}
-                  onDeleted={() => open("landscape")}
-                  flowStep={flowStep}
-                  setFlowStep={setFlowStep}
-                  onBacktrack={exportView ? undefined : setBacktrackQ}
-                  onOpenDiagram={open}
-                  testing={flowTesting}
-                />
-              )}
-              {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
-              {!selection && diagram?.level === "code" && <CodeDiagramPanel {...panelProps} state={diagramPanelState} />}
-              {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
-                <div className="panel-body">
-                  <div className="panel-kind">
-                    {diagram.c4 && `${diagram.c4} · `}
-                    {LEVEL_LABEL[diagram.level]} diagram
-                  </div>
-                  <h2 className="panel-title">{diagram.title}</h2>
-                  <dl className="facts">
-                    <dt>Objects</dt>
-                    <dd>{overlayable(diagram).length}</dd>
-                    <dt>Connections</dt>
-                    <dd>{diagram.edges.length}</dd>
-                    {cost && cost.total > 0 && (
-                      <>
-                        <dt>Monthly cost</dt>
-                        <dd>{formatMoney(cost.total, state.costSettings.currency)}</dd>
-                      </>
-                    )}
-                    {cost && cost.outside > 0 && (
-                      <>
-                        <dt>{cost.outsideLabel}</dt>
-                        <dd>{formatMoney(cost.outside, state.costSettings.currency)}</dd>
-                      </>
-                    )}
-                  </dl>
-                  {canEditHere && (
-                    <label className="field inline">
-                      <span>Line shape</span>
-                      <select
-                        value={diagram.lineShape ?? "rounded"}
-                        // The default option clears the setting (the key is removed) instead of storing "rounded".
-                        onChange={(e) => void mutate(() => api.layout(diagram.key, { lineShape: e.target.value === "rounded" ? null : (e.target.value as LineShape) }))}
-                        data-testid="diagram-line-shape"
-                      >
-                        <option value="rounded">Rounded right angles (default)</option>
-                        <option value="orthogonal">Right angles</option>
-                        <option value="straight">Straight</option>
-                        <option value="curved">Curved</option>
-                        <option value="smooth">Smooth S-curve</option>
-                      </select>
-                    </label>
-                  )}
-                  {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (
-                    <>
-                      <AttachmentsSection target={{ type: "diagram", id: diagram.key }} items={diagram.attachments} canEdit={canSticky} canAttach={!!state.can.attach} mutate={mutate} />
-                      <ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />
-                    </>
-                  )}
-                  <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
-                  {reviewBlock}
-                  {changes && (
-                    <>
-                      <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
-                      <ChangeList changes={changes} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
-                    </>
-                  )}
-                </div>
-              )}
-              {!selection && diagram && !diagram.compare?.removed && (
-                <div className="panel-body">
-                  <StickyList diagram={diagram} />
-                  <DiagramComments state={state} diagram={diagram} onSelect={select} onReveal={reveal} onOpen={open} />
-                </div>
-              )}
-            </ReadOnlyContext.Provider>
-          </CommentsContext.Provider>
-        </aside>
 
-        {menu && shownMenu.length > 0 && <ContextMenu key={menu.seq} x={menu.x} y={menu.y} items={shownMenu} keyboard={menu.keyboard} onClose={closeMenu} />}
-        {choiceMenu && <ContextMenu key={`choice-${choiceMenu.seq}`} x={choiceMenu.x} y={choiceMenu.y} items={choiceMenu.items} keyboard onClose={() => setChoiceMenu(null)} />}
-        {movingEl && canMove(movingEl) && (
-          <MoveDialog
-            state={state}
-            element={movingEl}
-            onClose={() => setMoveId(null)}
-            onMove={async (parentId) => {
-              await api.moveElement(movingEl.id, parentId);
-              setMoveId(null);
-              setMovedTo({ id: movingEl.id, parentId });
-              await refresh().catch(() => undefined);
-            }}
-          />
-        )}
-        {testingUsable && pointsOpen && tx.state && <SetupHelper state={state} testing={tx.state} actions={tx.actions} onReveal={revealRef} onClose={() => setPointsOpen(false)} />}
-        {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} />}
-        {openFile && (
-          <FileEditor
-            path={openFile}
-            lines={openFileLines?.path === openFile ? openFileLines : undefined}
-            onClose={closeFile}
-            inDraft={!!draftId}
-            onChanged={() => void refresh().catch(() => undefined)}
-            readOnlyNote={codeNote}
-            forceReadOnly={openFileView}
-          />
-        )}
-        {modal?.type === "plan" && <PlanDialog state={state} draftId={modal.draftId} onClose={() => setModal(null)} onSaved={() => void refresh().catch(() => undefined)} />}
-        {searchOpen && (
-          <SearchBox
-            state={state}
-            onClose={() => setSearchOpen(false)}
-            onPick={(id) => {
-              setSearchOpen(false);
-              reveal(id);
-            }}
-            onOpen={(k) => {
-              setSearchOpen(false);
-              open(k);
-            }}
-            onPickPage={(p) => {
-              setSearchOpen(false);
-              openPageByName(p);
-            }}
-            hidePages={referenceShown ? [] : ["reference"]}
-          />
-        )}
-        {modal?.type === "apply" && (
-          <ApplyDialog
-            beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}
-            draftId={modal.draftId}
-            title={modal.title}
-            branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
-            onClose={() => setModal(null)}
-            onApplied={(r, accepted) => {
-              setModal(null);
-              if (r.kept) {
-                // An import draft with items that are not accepted stays open, with only those items left in it.
-                notify.success(
-                  `Applied ${accepted === null ? "the accepted items" : `${accepted} accepted item${accepted === 1 ? "" : "s"}`} of "${modal.title}" to the main model. ${r.held} item${r.held === 1 ? " stays" : "s stay"} in the draft.`,
-                );
-                void refresh().catch(() => undefined);
-                return;
-              }
-              notify.success(`Applied "${modal.title}" to the main model.`);
-              void switchVersion("main", null);
-            }}
-          />
-        )}
-        {modal?.type === "draft" && (
-          <DraftDialog
-            mode={modal.mode}
-            draft={modal.mode === "new" ? undefined : state.drafts.find((d) => d.id === modal.draftId)}
-            onClose={() => setModal(null)}
-            onSubmit={async ({ title, description }) => {
-              if (modal.mode === "new") return createDraft(title, description);
-              else await updateDraft(modal.draftId, modal.mode === "rename" ? { title } : { description });
-            }}
-          />
-        )}
-        {modal?.type === "tag" && <TagGroupEditor group={modal.group} onClose={() => setModal(null)} mutate={mutate} />}
-        {modal?.type === "chars" && <CharacteristicsEditor items={state.characteristics} onClose={() => setModal(null)} mutate={mutate} />}
-        {modal?.type === "cost" && <CostSettingsEditor settings={state.costSettings} onClose={() => setModal(null)} mutate={mutate} />}
-        {modal?.type === "lens" && (
-          <LensEditor
-            lens={modal.lens}
-            tagGroups={state.tagGroups}
-            characteristics={state.characteristics}
-            onClose={() => setModal(null)}
-            mutate={mutate}
-            onSaved={(id) => {
-              // Deleting a lens that is not the one in use changes nothing on screen (the editor names "engineer" as the lens to fall back to).
-              const deletedOther = modal.lens && id !== modal.lens.id && modal.lens.id !== lens.id;
-              if (!deletedOther) chooseLensAfterSave(id);
-            }}
-          />
-        )}
-        {bmoSheet && (
-          <BmoSheet
-            title={bmoSheet.title}
-            request={bmoSheet.request}
-            onClose={() => setBmoSheet(null)}
-            onOpenDecisions={() => openDecision(null)}
-            onReveal={revealRef}
-            onOpenFile={openFileAt}
-            onOpenDecision={(id) => void openDecision(id)}
-            onOpenComment={openThread}
-            onOpenSticky={openSticky}
-            onOpenDoc={openHelpOn}
-            onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
-            textActions={(text, close) => (
-              <>
-                {bmoSheet.challenges && comments.can && (
-                  <button
-                    onClick={async () => {
-                      const at = bmoSheet.challenges!.diagram;
-                      const ok = await comments.add("question", { type: "diagram", id: at }, at, `BMO's challenge:\n${text}`.slice(0, 3900), comments.me ?? "");
-                      if (ok) {
-                        notify.success("Added as a question on this diagram.");
-                        close();
-                      }
-                    }}
-                    data-testid="bmo-add-question"
-                  >
-                    Add as a question
-                  </button>
-                )}
-                {bmoSheet.describes && state.can.editThis && (
-                  <button
-                    onClick={async () => {
-                      const id = bmoSheet.describes!.id;
-                      if (await mutate(() => api.updateElement(id, { description: text.replace(/^- /gm, "").slice(0, 2000) }))) close();
-                    }}
-                    data-testid="bmo-use-description"
-                  >
-                    Use as description
-                  </button>
-                )}
-              </>
-            )}
-          />
-        )}
-        <DialogHost />
-      </div>
-    </StickyContext.Provider>
+          {menu && shownMenu.length > 0 && <ContextMenu key={menu.seq} x={menu.x} y={menu.y} items={shownMenu} keyboard={menu.keyboard} onClose={closeMenu} />}
+          {choiceMenu && <ContextMenu key={`choice-${choiceMenu.seq}`} x={choiceMenu.x} y={choiceMenu.y} items={choiceMenu.items} keyboard onClose={() => setChoiceMenu(null)} />}
+          {movingEl && canMove(movingEl) && (
+            <MoveDialog
+              state={state}
+              element={movingEl}
+              onClose={() => setMoveId(null)}
+              onMove={async (parentId) => {
+                await api.moveElement(movingEl.id, parentId);
+                setMoveId(null);
+                setMovedTo({ id: movingEl.id, parentId });
+                await refresh().catch(() => undefined);
+              }}
+            />
+          )}
+          {testingUsable && pointsOpen && tx.state && <SetupHelper state={state} testing={tx.state} actions={tx.actions} onReveal={revealRef} onClose={() => setPointsOpen(false)} />}
+          {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} />}
+          {openFile && (
+            <FileEditor
+              path={openFile}
+              lines={openFileLines?.path === openFile ? openFileLines : undefined}
+              onClose={closeFile}
+              inDraft={!!draftId}
+              onChanged={() => void refresh().catch(() => undefined)}
+              readOnlyNote={codeNote}
+              forceReadOnly={openFileView}
+              atRef={state.model.ref.startsWith("ref:")}
+              draftTitle={state.drafts.find((d) => d.id === draftId)?.title ?? draftId ?? ""}
+            />
+          )}
+          {modal?.type === "plan" && <PlanDialog state={state} draftId={modal.draftId} onClose={() => setModal(null)} onSaved={() => void refresh().catch(() => undefined)} />}
+          {searchOpen && (
+            <SearchBox
+              state={state}
+              onClose={() => setSearchOpen(false)}
+              onPick={(id) => {
+                setSearchOpen(false);
+                reveal(id);
+              }}
+              onOpen={(k) => {
+                setSearchOpen(false);
+                open(k);
+              }}
+              onPickPage={(p) => {
+                setSearchOpen(false);
+                openPageByName(p);
+              }}
+              hidePages={referenceShown ? [] : ["reference"]}
+            />
+          )}
+          {modal?.type === "apply" && (
+            <ApplyDialog
+              beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}
+              draftId={modal.draftId}
+              title={modal.title}
+              branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
+              onClose={() => setModal(null)}
+              onApplied={(r, accepted) => {
+                setModal(null);
+                if (r.kept) {
+                  // An import draft with items that are not accepted stays open, with only those items left in it.
+                  notify.success(
+                    `Applied ${accepted === null ? "the accepted items" : `${accepted} accepted item${accepted === 1 ? "" : "s"}`} of "${modal.title}" to the main model. ${r.held} item${r.held === 1 ? " stays" : "s stay"} in the draft.`,
+                  );
+                  void refresh().catch(() => undefined);
+                  return;
+                }
+                notify.success(`Applied "${modal.title}" to the main model.`);
+                void switchVersion("main", null);
+              }}
+            />
+          )}
+          {modal?.type === "draft" && (
+            <DraftDialog
+              mode={modal.mode}
+              draft={modal.mode === "new" ? undefined : state.drafts.find((d) => d.id === modal.draftId)}
+              onClose={() => setModal(null)}
+              onSubmit={async ({ title, description }) => {
+                if (modal.mode === "new") return createDraft(title, description);
+                else await updateDraft(modal.draftId, modal.mode === "rename" ? { title } : { description });
+              }}
+            />
+          )}
+          {modal?.type === "tag" && <TagGroupEditor group={modal.group} onClose={() => setModal(null)} mutate={mutate} />}
+          {modal?.type === "chars" && <CharacteristicsEditor items={state.characteristics} onClose={() => setModal(null)} mutate={mutate} />}
+          {modal?.type === "cost" && <CostSettingsEditor settings={state.costSettings} onClose={() => setModal(null)} mutate={mutate} />}
+          {modal?.type === "lens" && (
+            <LensEditor
+              lens={modal.lens}
+              tagGroups={state.tagGroups}
+              characteristics={state.characteristics}
+              onClose={() => setModal(null)}
+              mutate={mutate}
+              onSaved={(id) => {
+                // Deleting a lens that is not the one in use changes nothing on screen (the editor names "engineer" as the lens to fall back to).
+                const deletedOther = modal.lens && id !== modal.lens.id && modal.lens.id !== lens.id;
+                if (!deletedOther) chooseLensAfterSave(id);
+              }}
+            />
+          )}
+          {bmoSheet && (
+            <BmoSheet
+              title={bmoSheet.title}
+              request={bmoSheet.request}
+              onClose={() => setBmoSheet(null)}
+              onOpenDecisions={() => openDecision(null)}
+              onReveal={revealRef}
+              onOpenFile={openFileAt}
+              onOpenDecision={(id) => void openDecision(id)}
+              onOpenComment={openThread}
+              onOpenSticky={openSticky}
+              onOpenDoc={openHelpOn}
+              onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
+              textActions={(text, close) => (
+                <>
+                  {bmoSheet.challenges && comments.can && (
+                    <button
+                      onClick={async () => {
+                        const at = bmoSheet.challenges!.diagram;
+                        const ok = await comments.add("question", { type: "diagram", id: at }, at, `BMO's challenge:\n${text}`.slice(0, 3900), comments.me ?? "");
+                        if (ok) {
+                          notify.success("Added as a question on this diagram.");
+                          close();
+                        }
+                      }}
+                      data-testid="bmo-add-question"
+                    >
+                      Add as a question
+                    </button>
+                  )}
+                  {bmoSheet.describes && state.can.editThis && (
+                    <button
+                      onClick={async () => {
+                        const id = bmoSheet.describes!.id;
+                        if (await mutate(() => api.updateElement(id, { description: text.replace(/^- /gm, "").slice(0, 2000) }))) close();
+                      }}
+                      data-testid="bmo-use-description"
+                    >
+                      Use as description
+                    </button>
+                  )}
+                </>
+              )}
+            />
+          )}
+          <DialogHost />
+        </div>
+      </StickyContext.Provider>
+    </LocalFilesProvider>
   );
 }

@@ -670,3 +670,16 @@ kbd {
     border-bottom: 1px solid var(--line);
   }
 }
+
+/* Code file: the original and the planned change side by side (Wave 16b). */
+.code-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.code-compare-pane {
+  min-width: 0;
+}
+.code-compare-pane .code-editor {
+  width: 100%;
+}

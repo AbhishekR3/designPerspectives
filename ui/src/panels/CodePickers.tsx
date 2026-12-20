@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { confirmDialog, promptDialog } from "../common/dialogs";
+import { run } from "../common/notify";
+import { useLocalFiles } from "../common/LocalFiles";
+import { extOf, neverReason, SOURCE_TEXT } from "../../../src/shared/openLists";
 
 /** Browse the code folder and pick a file or folder. */
 export function CodePicker({ onPick, onClose }: { onPick(path: string): void; onClose(): void }) {
@@ -184,7 +187,13 @@ const PLANNED_TEXT: Record<string, string> = {
   deleted: "This draft plans to delete this file (the current version is shown).",
 };
 
-/** Edit one source file. Saves back to the file on disk; in a draft, to the draft's planned edits. */
+const NOT_IN_FOLDER = "Not in the code folder: a new file planned in this draft.";
+
+/**
+ * Show one source file. On main and at a git ref it is read-only (code is not changed on main: a change is planned in a
+ * draft and written when the draft is applied). In a draft, saving plans the change; a file with a planned change also has
+ * a Compare view with the code folder's file.
+ */
 export function FileEditor({
   path,
   lines,
@@ -193,6 +202,8 @@ export function FileEditor({
   onChanged,
   readOnlyNote = "Read-only.",
   forceReadOnly = false,
+  atRef = false,
+  draftTitle = "",
 }: {
   path: string;
   /** Lines to scroll to and select when the file opens (a cited range). */
@@ -203,7 +214,14 @@ export function FileEditor({
   /** Why the server says the file cannot be saved here (a git version, or the person's role). */ readOnlyNote?: string;
   /** Open it for reading only, whatever the person's role allows (a file a decision links to). */
   forceReadOnly?: boolean;
+  /** The file is shown at an earlier version from git. */
+  atRef?: boolean;
+  /** The title of the draft shown (when `inDraft`). */
+  draftTitle?: string;
 }) {
+  const { canOpen } = useLocalFiles();
+  const [originalFile, setOriginalFile] = useState<{ content: string; mtime: number } | null | undefined>(undefined);
+  const [tab, setTab] = useState<"planned" | "original" | "compare">("planned");
   const [content, setContent] = useState<string | null>(null);
   const [orig, setOrig] = useState("");
   const [mtime, setMtime] = useState(0);
@@ -221,6 +239,7 @@ export function FileEditor({
         setMtime(f.mtime);
         setPlanned(f.planned);
         setReadOnly(f.readOnly);
+        setOriginalFile(f.original);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => {
@@ -276,9 +295,42 @@ export function FileEditor({
         setError(e instanceof Error ? e.message : String(e));
       }
     });
+  const plannedEdit = inDraft && (planned === "changed" || planned === "added") && originalFile !== undefined;
+  const versionLabel = atRef
+    ? "Earlier version from git, read-only"
+    : !inDraft
+      ? "Original (code folder), read-only"
+      : planned === "deleted"
+        ? `Planned deletion in draft ${draftTitle}`
+        : planned
+          ? `Planned change in draft ${draftTitle}`
+          : "Original (code folder)";
+  // The code folder holds this file (so "Open in your editor" has something to open).
+  const inFolder = !atRef && (!inDraft || planned === null || planned === "deleted" || (planned === "changed" && originalFile !== null));
+  const ext = extOf(path);
+  const canEditor = canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
+  const showTab = plannedEdit ? tab : "planned";
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "This file has changes that are not saved.", onDiscard: onClose });
   return (
     <Modal title={path} onClose={onClose} guard={confirmLeave} wide>
+      <div className="muted small" data-testid="code-version-label">
+        {versionLabel}
+      </div>
+      {plannedEdit && (
+        <div className="tabs small" role="tablist" aria-label="Version shown">
+          {(
+            [
+              ["planned", "Planned change"],
+              ["original", "Original"],
+              ["compare", "Compare"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={showTab === k} className={showTab === k ? "on" : ""} onClick={() => setTab(k)} data-testid={`code-tab-${k}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {readOnly && (
         <div className="note small" data-testid="code-readonly-note">
           {readOnlyNote}
@@ -324,7 +376,36 @@ export function FileEditor({
           Loading…
         </p>
       )}
-      {content !== null && (
+      {content !== null && showTab === "original" && (
+        <textarea
+          className="code-editor"
+          readOnly
+          value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+          spellCheck={false}
+          aria-label="Original (code folder), read-only"
+          data-testid="code-original"
+        />
+      )}
+      {content !== null && showTab === "compare" && (
+        <div className="code-compare" data-testid="code-compare">
+          <div className="code-compare-pane">
+            <div className="muted small">Original (code folder), read-only</div>
+            <textarea
+              className="code-editor"
+              readOnly
+              value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+              spellCheck={false}
+              aria-label="Original (code folder), read-only"
+              data-testid="code-compare-original"
+            />
+          </div>
+          <div className="code-compare-pane">
+            <div className="muted small">Planned change in draft {draftTitle}</div>
+            <textarea className="code-editor" readOnly value={content} spellCheck={false} aria-label={`Planned change in draft ${draftTitle}, read-only`} data-testid="code-compare-planned" />
+          </div>
+        </div>
+      )}
+      {content !== null && showTab === "planned" && (
         <textarea
           ref={editor}
           className="code-editor"
@@ -352,9 +433,15 @@ export function FileEditor({
         />
       )}
       <div className="modal-actions">
-        <span className="muted small">
-          {saved ? (inDraft ? "Saved to the draft." : "Saved.") : dirty ? "Unsaved changes" : readOnly ? "" : inDraft ? "Ctrl/Cmd+S saves to the draft" : "Ctrl/Cmd+S saves to the file"}
-        </span>
+        <span className="muted small">{saved ? "Saved to the draft." : dirty ? "Unsaved changes" : readOnly ? "" : "Ctrl/Cmd+S saves to the draft"}</span>
+        {canEditor && (
+          <>
+            <button type="button" className="small" onClick={() => void run(() => api.openCodeLocal(path))} data-testid="code-open-editor">
+              Open in your editor
+            </button>
+            <span className="muted small">Opens the code folder's file in this computer's text editor. Changes made there are not part of any draft.</span>
+          </>
+        )}
         <span className="spacer" />
         <button onClick={async () => (await confirmLeave()) && onClose()}>Close</button>
         {!readOnly && (

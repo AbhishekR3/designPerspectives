@@ -329,7 +329,7 @@ export function CodeDiagramPanel(p: Common) {
     <div className="panel-body" data-testid="code-panel">
       <div className="panel-kind">Code</div>
       <h2 className="panel-title">{diagram.code.ownerName}</h2>
-      <p className="muted small">Files appear as boxes; lines between them are imports found by scanning the code. Double-click a file to open and edit it.</p>
+      <p className="muted small">Files appear as boxes; lines between them are imports found by scanning the code. Double-click a file to open it.</p>
       {!isRel && (
         <p className="muted small" data-testid="code-outside-help">
           Faded boxes are other parts of the model that connect to this one. Each line goes to the file where the call leaves, or arrives. A solid line is a file you set on the relationship, a dashed
@@ -359,7 +359,7 @@ export function FilePanel({ node, ...p }: Common & { node: DiagramNode }) {
       <h2 className="panel-title">{node.name}</h2>
       <div className="muted small">{node.filePath}</div>
       <button className="primary" onClick={() => p.onOpenFile(node.filePath!)} data-testid="open-file">
-        {p.state.readOnly ? "Open file" : "Open file to edit"}
+        {p.state.model.ref.startsWith("draft:") && !p.state.readOnly ? "Open file to plan a change" : "Open file"}
       </button>
       <div className="connections">
         <h4>
