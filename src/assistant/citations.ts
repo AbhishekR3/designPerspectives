@@ -118,9 +118,12 @@ export function decisionId(ref: string): string | null {
   return m ? m[1]!.padStart(4, "0") : null;
 }
 
-/** "a" or "a-b" (spaces and an en dash allowed) as [a, b] with 1 ≤ a ≤ b, or null. */
+/**
+ * "a" or "a-b" (spaces and an en dash allowed) as [a, b] with 1 ≤ a ≤ b, or null. Trimmed first, so no two runs of white
+ * space meet in the pattern: the same results as the older `/^\s*(\d{1,6})\s*(?:[-–]\s*(\d{1,6}))?\s*$/`, in linear time.
+ */
 function parseLines(s: string): [number, number] | null {
-  const m = /^\s*(\d{1,6})\s*(?:[-–]\s*(\d{1,6}))?\s*$/.exec(s);
+  const m = /^(\d{1,6})(?:\s*[-–]\s*(\d{1,6}))?$/.exec(s.trim());
   if (!m) return null;
   const a = Number(m[1]);
   const b = m[2] === undefined ? a : Number(m[2]);
@@ -546,7 +549,10 @@ export function refersTo(text: string, idx: CiteIndex): string[] {
   }
   const nums = numbersOf(idx);
   for (const m of t.matchAll(NUMBER_RE)) {
-    const raw = m[1]!.replace(/,+$/, "");
+    // The commas at its end dropped, as `.replace(/,+$/, "")` dropped them, in time linear in a run of commas.
+    let cut = m[1]!.length;
+    while (cut > 0 && m[1]!.charCodeAt(cut - 1) === 44) cut--; // ","
+    const raw = m[1]!.slice(0, cut);
     const suffix = m[2];
     if (suffix !== undefined && !UNITS.has(suffix.toLowerCase())) continue; // "2nd", "4xx", "3d"-like words
     const end = m.index + raw.length;

@@ -242,7 +242,7 @@ describe("code file size", () => {
     const d = c.at(`draft:${id}`);
     const r = await d.put("/api/code/file", { path: rel, content: big });
     expect(r.status).toBe(422);
-    expect(r.json().detail).toMatch(/too large/);
+    expect(r.json().detail).toBe("The file is 1,000,001 bytes; dp opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dp.");
     expect((await d.post("/api/code/file", { path: "sample_code/big.py", content: big })).status).toBe(422);
     await ok(d.put("/api/code/file", { path: rel, content: "x".repeat(MAX_BYTES) }));
   });

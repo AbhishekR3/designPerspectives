@@ -35,7 +35,8 @@
  *   dp.kind          connector kind (data-pipeline, ...)         relationships
  *   dp.stages        JSON [{"id","name","technologies",...,"example","format"}]  relationships;
  *                    a stage's example is the data leaving that stage
- *   dp.example       sample of the data on the relationship      relationships (text, max EXAMPLE_MAX chars)
+ *   dp.example       sample of the data on the relationship      relationships (text, at most SAMPLE_MAX characters, as a
+ *                    stage's sample and a flow step's: src/shared/samples.ts, `cleanSample`)
  *   dp.format        what that data is (JSON, CSV row, ...)       relationships
  *   dp.endpoints     JSON [{"method","path"}]                  relationships; HTTP calls it carries
  *   dp.condition     JSON {"flag","value","text"}                 relationships; when the line is used: a feature flag and its
@@ -105,6 +106,8 @@ import {
 import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
+import { SAMPLE_MAX, sampleTooLong } from "../shared/samples.js";
+import { trimNewlines, trimSample } from "../shared/text.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -124,8 +127,6 @@ export const KIND_KEY = "dp.kind";
 export const STAGES_KEY = "dp.stages";
 export const EXAMPLE_KEY = "dp.example";
 export const FORMAT_KEY = "dp.format";
-/** Longest sample payload kept on a relationship or stage. Samples explain the data, they are not fixtures. */
-export const EXAMPLE_MAX = 8000;
 
 export const ENDPOINTS_KEY = "dp.endpoints";
 export const RUN_URL_KEY = "dp.run.url";
@@ -228,13 +229,39 @@ export function runUrlOf(el: HasProps | undefined | null): string {
   return props[RUN_URL_KEY] ?? props[UI_URL_KEY] ?? "";
 }
 
-/** A sample payload: blank lines at the ends dropped, refused when longer than EXAMPLE_MAX. The same result as the older two `replace` calls, in linear time. */
-export function cleanExample(value: unknown, what: string): string {
-  const raw = str(value);
-  const lead = /^\s*/.exec(raw)?.[0] ?? "";
-  const cut = lead.lastIndexOf("\n");
-  const text = (cut >= 0 ? raw.slice(cut + 1) : raw).trimEnd();
-  if (text.length > EXAMPLE_MAX) throw new ModelError(`The example data for ${what} is ${text.length} characters; the limit is ${EXAMPLE_MAX}. Keep one short, representative sample.`);
+/** The samples one holder stores (a relationship's own, its stages', a flow's steps'), counted: the multiset `cleanSample` uses up. */
+export type StoredSamples = Map<string, number>;
+
+/**
+ * A holder's stored samples as `cleanSample` takes them: each cleaned with `trim`, as an edit cleans what it is sent, and
+ * counted as often as it is stored. Only those over SAMPLE_MAX are kept: a shorter text is never refused.
+ */
+export function storedSamples(values: Iterable<unknown>, trim: (s: string) => string = trimSample): StoredSamples {
+  const out: StoredSamples = new Map();
+  for (const v of values) {
+    if (typeof v !== "string") continue;
+    const text = trim(v);
+    if (text.length > SAMPLE_MAX) out.set(text, (out.get(text) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * A sample on a relationship, a stage or a flow step (RUN-01): cleaned with `trim` (`trimSample`; a flow step's with
+ * `trimNewlines`), then refused with `sampleTooLong` when longer than SAMPLE_MAX; never cut. Only a new or changed sample is
+ * refused: a text equal to one the holder already stores is kept as it is, however long (`dp check` warns about it).
+ * `stored` holds the holder's stored samples (`storedSamples`, cleaned with the same `trim`) and each long text kept uses one
+ * up. The caller passes one `stored` for the whole edit of a holder, so a stored text may come back as many times as it is
+ * stored and no more: a long stage sample cannot be copied into a new stage. The cleaning is linear, so a long text costs one
+ * pass before it is refused.
+ */
+export function cleanSample(raw: unknown, what: string, stored: StoredSamples, trim: (s: string) => string = trimSample): string {
+  const text = trim(str(raw));
+  if (text.length <= SAMPLE_MAX) return text;
+  const left = stored.get(text) ?? 0;
+  if (!left) throw new ModelError(sampleTooLong(what, text.length));
+  if (left === 1) stored.delete(text);
+  else stored.set(text, left - 1);
   return text;
 }
 export const DETAILS_KEY = "dp.details";
@@ -725,7 +752,11 @@ export function maxSensitivity(items: SensitiveItem[]): string | null {
   return best;
 }
 
-export function cleanStages(items: unknown, idx: Index): Stage[] {
+/**
+ * The stages of a relationship as sent, cleaned. `stored`: the samples of the stages the relationship stores
+ * (`storedSamples`), so a stage list sent back with an older long sample keeps it (`cleanSample`); none for new stages.
+ */
+export function cleanStages(items: unknown, idx: Index, stored: StoredSamples = new Map()): Stage[] {
   const out: Stage[] = [];
   const taken = new Set<string>();
   const archIds = new Set(ARCH_TYPES.map(([a]) => a));
@@ -748,7 +779,7 @@ export function cleanStages(items: unknown, idx: Index): Stage[] {
       if (!archIds.has(arch)) throw new ModelError(`Unknown type "${arch}".`);
       stage.archType = arch;
     }
-    const example = cleanExample(x.example, `stage "${name}"`);
+    const example = cleanSample(x.example, `stage "${name}"`, stored);
     if (example) stage.example = example;
     const format = s(x.format);
     if (format) stage.format = format;
@@ -1253,7 +1284,7 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
     el.location = patch.external ? "External" : null;
   }
   if ("archType" in patch) setArch(el, patch.archType);
-  if ("notes" in patch) setProp(el, NOTES_KEY, str(patch.notes).replace(/^\n+|\n+$/g, "") || null);
+  if ("notes" in patch) setProp(el, NOTES_KEY, trimNewlines(str(patch.notes)) || null);
   if ("details" in patch) setJson(el, DETAILS_KEY, cleanDetails(patch.details));
   if ("tradeoffs" in patch) setJson(el, TRADEOFFS_KEY, cleanTradeoffs(patch.tradeoffs));
   if ("usage" in patch) setJson(el, USAGE_KEY, cleanUsage(patch.usage));
@@ -1567,13 +1598,14 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
   }
   if ("technology" in patch) r.technology = joinTech(patch.technology);
   if ("kind" in patch) setKind(r, patch.kind);
-  if ("notes" in patch) setProp(r, NOTES_KEY, str(patch.notes).replace(/^\n+|\n+$/g, "") || null);
+  if ("notes" in patch) setProp(r, NOTES_KEY, trimNewlines(str(patch.notes)) || null);
   if ("sensitive" in patch) setJson(r, SENSITIVE_KEY, cleanSensitive(patch.sensitive));
   if ("codePaths" in patch) setJson(r, CODE_KEY, cleanPaths(patch.codePaths, getJson<string>(r, CODE_KEY)));
   if ("codeFrom" in patch) setProp(r, CODE_FROM_KEY, cleanCodeEnd(patch.codeFrom, idx.el(r.sourceId), "leaves", "source") || null);
   if ("codeTo" in patch) setProp(r, CODE_TO_KEY, cleanCodeEnd(patch.codeTo, idx.el(r.destinationId), "arrives", "destination") || null);
-  if ("stages" in patch) setJson(r, STAGES_KEY, cleanStages(patch.stages, idx));
-  if ("example" in patch) setProp(r, EXAMPLE_KEY, cleanExample(patch.example, "this relationship") || null);
+  // The cap refuses only a new or changed sample: each holder (the stages, the relationship's own) is matched with what it stores.
+  if ("stages" in patch) setJson(r, STAGES_KEY, cleanStages(patch.stages, idx, storedSamples(getJson(r, STAGES_KEY).map((st) => (isObj(st) ? st.example : undefined)))));
+  if ("example" in patch) setProp(r, EXAMPLE_KEY, cleanSample(patch.example, "this relationship", storedSamples([r.properties?.[EXAMPLE_KEY]])) || null);
   if ("format" in patch) setProp(r, FORMAT_KEY, str(patch.format).trim() || null);
   if ("endpoints" in patch) setJson(r, ENDPOINTS_KEY, cleanEndpoints(patch.endpoints));
   if ("dataAccess" in patch) {

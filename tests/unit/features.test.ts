@@ -98,7 +98,7 @@ describe("features", () => {
     rel = await relOf();
     expect(rel.stages[0].name).toBe("Read events");
     expect(rel.stages.every((s: any) => s.example)).toBe(true);
-    const big = "x".repeat(8001);
+    const big = "x".repeat(1001);
     expect((await c.patch(`/api/relationships/${rid}`, { example: big })).status).toBe(422);
     expect((await c.patch(`/api/relationships/${rid}`, { stages: [{ name: "A", example: big }] })).status).toBe(422);
   });

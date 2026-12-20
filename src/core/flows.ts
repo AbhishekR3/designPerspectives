@@ -23,11 +23,12 @@
 
 import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
 import { inlineJson, isObj, lineBreaksAsSpaces, str, type Obj } from "./util.js";
-import { attachmentsOf, buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, unique, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, cleanSample, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, storedSamples, unique, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { allViews, type RelationshipView, type View, type Workspace } from "./workspace.js";
 import { edgeConditions } from "../shared/conditions.js";
+import { trimNewlines } from "../shared/text.js";
 import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX, type Diagram, type Flow } from "../shared/types.js";
 
 export const FLOW_PROPERTY = "dp.flow";
@@ -153,6 +154,19 @@ export function listFlows(ws: Workspace): Flow[] {
 
 /** The name a flow is shown by. */
 const flowTitle = (v: View): string => v.title || v.description || v.key;
+
+/** Every step sample of every flow as stored, with the flow's name and the step's order, the steps in order (`dp check`). */
+export function stepSamples(ws: Workspace): { flow: string; step: string; example: string }[] {
+  const out: { flow: string; step: string; example: string }[] = [];
+  for (const v of ws.views.dynamicViews) {
+    const data = stepData(v);
+    for (const rv of steps(v)) {
+      const example = data[rv.order ?? ""]?.example;
+      if (typeof example === "string" && example) out.push({ flow: flowTitle(v), step: rv.order ?? "", example });
+    }
+  }
+  return out;
+}
 
 // ---- variants (dp.variant, dp.variantOf)
 
@@ -333,12 +347,19 @@ export function updateFlow(ws: Workspace, key: string, patch: Obj): void {
     const list = Array.isArray(patch.steps) ? patch.steps : [];
     const out: RelationshipView[] = [];
     const data: StepData = {};
+    // A step's sample: line feeds at the ends dropped, at most SAMPLE_MAX characters unless one of the flow's steps already
+    // has it (as often as the steps have it, so the steps can be reordered but a long one not copied: `cleanSample`).
+    const before = stepData(view);
+    const stored = storedSamples(
+      steps(view).map((rv) => before[rv.order ?? ""]?.example),
+      trimNewlines,
+    );
     list.forEach((s0, i) => {
       const s = isObj(s0) ? s0 : {};
       const n = i + 1;
       const rid = str(s.relationshipId);
       if (!idx.relationships.has(rid)) throw new ModelError(`Step ${n}: no relationship with ID "${rid}".`);
-      data[String(n)] = { example: str(s.example).replace(/^\n+|\n+$/g, ""), format: str(s.format).trim() };
+      data[String(n)] = { example: cleanSample(s.example, `step ${n}`, stored, trimNewlines), format: str(s.format).trim() };
       out.push({ id: rid, description: str(s.description).trim() || null, order: String(n), response: Boolean(s.response) });
     });
     view.relationships = out;

@@ -25,6 +25,8 @@
  * any `src` that is not `attachment:<hash>`) stays its literal text, and an entity such as `&#106;` is not decoded.
  */
 
+import { isLineEndCode, isSpaceCode } from "./text.js";
+
 export type MdBlock =
   { type: "p"; text: string } | { type: "h"; level: 3 | 4 | 5 | 6; text: string } | { type: "ul"; items: string[] } | { type: "ol"; items: string[]; start?: number } | { type: "code"; text: string };
 
@@ -41,6 +43,56 @@ export type MdInline =
   | { type: "attachment"; hash: string; children: MdInline[] };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/** The start of a heading line: up to three spaces, one to six `#`, then a space, a tab or the end. */
+const HEADING_START = /^ {0,3}(#{1,6})(?=[ \t]|$)/;
+/** The start of a list item: white space, its marker (`-`, `*`, `+`, or a number and `.` or `)`), the spaces or tabs after it. */
+const ITEM_START = /^\s*(?:([-*+])|(\d{1,9})[.)])[ \t]+/;
+
+const isSpaceOrTab = (c: number): boolean => c === 32 || c === 9;
+
+/** Whether `s` holds, from `from` on, a line break that `.` does not cross. */
+function lineEndFrom(s: string, from: number): boolean {
+  for (let i = from; i < s.length; i++) if (isLineEndCode(s.charCodeAt(i))) return true;
+  return false;
+}
+
+// The three readers below give exactly what the older one-pattern readers gave, in time linear in the line: those patterns
+// took time quadratic in a run of spaces or tabs inside the line (and the older list item one, before a U+2028 or U+2029).
+
+/**
+ * A heading line, as `/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/` read it: the number of `#`, and the text after the first run
+ * of spaces and tabs with the spaces and tabs at its end dropped (undefined when nothing follows the `#`s). null for any
+ * other line, and when a line break that `.` does not cross (U+2028, U+2029) follows the `#`s.
+ */
+function headingOf(line: string): { level: number; text: string | undefined } | null {
+  const m = HEADING_START.exec(line);
+  if (!m) return null;
+  const level = m[1]!.length;
+  let i = m[0].length;
+  if (i === line.length) return { level, text: undefined };
+  while (i < line.length && isSpaceOrTab(line.charCodeAt(i))) i++;
+  if (lineEndFrom(line, i)) return null;
+  let end = line.length;
+  while (end > i && isSpaceOrTab(line.charCodeAt(end - 1))) end--;
+  return { level, text: line.slice(i, end) };
+}
+
+/** `text` without a closing run of `#` and the spaces or tabs before it: `text.replace(/[ \t]+#+$/, "")`. */
+function cutClosingHashes(text: string): string {
+  let k = text.length;
+  while (k > 0 && text.charCodeAt(k - 1) === 35) k--; // "#"
+  if (k === text.length) return text;
+  let w = k;
+  while (w > 0 && isSpaceOrTab(text.charCodeAt(w - 1))) w--;
+  return w === k ? text : text.slice(0, w);
+}
+
+/** A list item line, as `/^\s*(?:([-*+])|(\d{1,9})[.)])[ \t]+(.*)$/` read it: its bullet or its number, and its text; or null. */
+function listItemOf(line: string): { bullet: string | undefined; number: string | undefined; text: string } | null {
+  const m = ITEM_START.exec(line);
+  if (!m || lineEndFrom(line, m[0].length)) return null;
+  return { bullet: m[1], number: m[2], text: line.slice(m[0].length) };
+}
 
 /** The blocks of a text. Inline Markdown inside them is left as written; `inlineMarkdown` parses it. */
 export function markdownBlocks(text: string): MdBlock[] {
@@ -66,25 +118,25 @@ export function markdownBlocks(text: string): MdBlock[] {
       out.push({ type: "code", text: body.join("\n") });
       continue;
     }
-    const h = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/.exec(line);
-    if (h && (h[2] ?? "").replace(/(^|[ \t])#+$/, "").trim()) {
+    const h = headingOf(line);
+    if (h && (h.text ?? "").replace(/(^|[ \t])#+$/, "").trim()) {
       flush();
-      const level = Math.max(3, h[1]!.length) as 3 | 4 | 5 | 6;
-      out.push({ type: "h", level, text: h[2]!.replace(/[ \t]+#+$/, "").trim() });
+      const level = Math.max(3, h.level) as 3 | 4 | 5 | 6;
+      out.push({ type: "h", level, text: cutClosingHashes(h.text!).trim() });
       continue;
     }
-    const li = /^\s*(?:([-*+])|(\d{1,9})[.)])[ \t]+(.*)$/.exec(line);
+    const li = listItemOf(line);
     if (li) {
       flush();
       const last = out[out.length - 1];
-      if (li[1]) {
-        if (last && last.type === "ul") last.items.push(li[3]!);
-        else out.push({ type: "ul", items: [li[3]!] });
+      if (li.bullet) {
+        if (last && last.type === "ul") last.items.push(li.text);
+        else out.push({ type: "ul", items: [li.text] });
       } else {
-        if (last && last.type === "ol") last.items.push(li[3]!);
+        if (last && last.type === "ol") last.items.push(li.text);
         else {
-          const start = Number(li[2]);
-          out.push(start === 1 ? { type: "ol", items: [li[3]!] } : { type: "ol", items: [li[3]!], start });
+          const start = Number(li.number);
+          out.push(start === 1 ? { type: "ol", items: [li.text] } : { type: "ol", items: [li.text], start });
         }
       }
       continue;
@@ -152,6 +204,22 @@ const runAt = (text: string, i: number): string => {
   return text.slice(i, j);
 };
 
+/**
+ * Whether a code span's text has one space at each end around something that is not white space, the padding that is then
+ * dropped: exactly `/^ .*\S.* $/.test(body)` (no line break that `.` does not cross), in linear time.
+ */
+function paddedCode(body: string): boolean {
+  const n = body.length;
+  if (n < 3 || body.charCodeAt(0) !== 32 || body.charCodeAt(n - 1) !== 32) return false;
+  let shown = false;
+  for (let i = 1; i < n - 1; i++) {
+    const c = body.charCodeAt(i);
+    if (isLineEndCode(c)) return false;
+    if (!isSpaceCode(c)) shown = true;
+  }
+  return shown;
+}
+
 /** The inline Markdown of one block's text. */
 export function inlineMarkdown(text: string): MdInline[] {
   return parseInline(text, 0, true);
@@ -191,7 +259,7 @@ function parseInline(text: string, depth: number, allowLinks: boolean): MdInline
       while (end >= 0 && text[end + run.length] === "`") end = text.indexOf(run, runAt(text, end).length + end);
       if (end >= 0) {
         let body = text.slice(i + run.length, end).replace(/\n/g, " ");
-        if (/^ .*\S.* $/.test(body)) body = body.slice(1, -1);
+        if (paddedCode(body)) body = body.slice(1, -1);
         push({ type: "code", text: body });
         i = end + run.length;
       } else {

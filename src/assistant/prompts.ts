@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { stableJson } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import type { BmoCiteKind } from "../shared/types.js";
+import { trimTrailingNewlines } from "../shared/text.js";
 import { IMPORT_SCHEMA } from "../import/schema.js";
 import { BmoError } from "./backend.js";
 import { DENY_NAMES, redactAgain } from "./redact.js";
@@ -58,7 +59,7 @@ export function dataBlock(name: string, content: string): Block {
   // Redacted again (content placed by the pack was redacted item by item): within a build, what it let through stays.
   const r = redactAgain(content);
   if (r.failed) throw new BmoError("refused", `The ${name} could not be redacted, so nothing was sent.`);
-  const body = r.text.replace(/\n+$/, "");
+  const body = trimTrailingNewlines(r.text);
   const fence = createHash("sha1").update(`${name}\u0000${body}`, "utf-8").digest("hex").slice(0, 16);
   return { text: `<<<DATA name="${name}" fence="${fence}">>>\n${body}\n<<<END DATA fence="${fence}">>>`, redactions: r.count };
 }
