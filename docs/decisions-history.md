@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at the end of the decision list.
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 and PRO-24 are at the end of the decision list.
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -260,6 +260,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-12-14 | Kept and rewritten: "deployment nodes are kept whole" added; rejected alternatives shortened.                                                                                                                                                                                             |
 | 2026-12-15 | Kept: one workspace file for 1.0.0; "two people editing one model" joins the real-run gate; the check with the format's own tools is a 1.0.0 checklist item; `workspace.json` and `designperspectives.json` keep opening from 0.6.0, and dp's own files from the 1.0.0 release candidate. |
 | 2026-12-16 | Unknown lens section names (such as `work` from 0.6.0) are kept in the sidecar; the 0.6.0 fixtures are tested (Wave 28a).                                                                                                                                                                 |
+| 2026-12-20 | Changed (Wave 27): two additive sidecar keys, a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`); an older dp keeps them. |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 
@@ -308,6 +309,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-11-21 | Renumbered from DEC-023 to MOD-02 (commit 3038bbe).                                                                                       |
 | 2026-12-14 | Kept and rewritten: one parent per element stays.                                                                                         |
 | 2026-12-15 | Kept: one parent per element; a "used by" badge and list on shared elements; wording "shared resource (a library or a service)".          |
+| 2026-12-20 | Built (Wave 27; the owner's answer Q27.2): the "Used by N" badge shows when three or more software elements use a shared resource (people are not counted, nor a line between an element and its own ancestor), under the lens's Usage section, with the users listed at the top of Incoming in the panel. Two users marked 14 of the 56 demo elements, which is noise. |
 
 ## MOD-03 - Groups can nest
 
@@ -360,6 +362,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-11-14 | Decided as DEC-010: Diagram content is computed from the model. Status then: accepted, open to revisit. |
 | 2026-11-21 | Renumbered from DEC-010 to MOD-08 (commit 3038bbe).                                                     |
 | 2026-12-14 | Kept and shortened.                                                                                     |
+| 2026-12-20 | Changed (Wave 27): the element and relationship panels have "Appears in", the diagrams that show the object, computed in the browser by `src/shared/appearsIn.ts`, which mirrors `diagrams.ts` and is tested against `compute()` for every diagram. Flows and connector diagrams are listed, code diagrams are not, and levels the lens hides are left out with a count. |
 
 ## MOD-09 - A diagram's cost is the cost of what it is about
 
@@ -472,6 +475,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-12-14 | Kept and rewritten as the one lines-and-layout entry (merges CAN-03, CAN-07 and CAN-08); the question of a next routing stage folded in. |
 | 2026-12-15 | Changed: the one entry for lines; CAN-03, CAN-07 and CAN-08 are merged into it.                                                          |
 | 2026-12-15 | Changed: whether a further routing stage is needed is decided from real diagrams before 1.0.0 is published (a release checklist item).   |
+| 2026-12-20 | Changed (Wave 27; the owner's answer Q27.1): each diagram has a "Technology on lines" setting, on by default, stored as `layouts[<diagram>].lineTechnology: false` only when off. The plan asked for off by default, which would have hidden the technology on every existing diagram, because dp has drawn it on every line since the first proof of concept. A lens's "Show type and technology" stays a box setting. |
 
 ## CAN-07 - Default line shape per diagram, lanes, and Make room / Spread out
 
@@ -552,6 +556,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-11-21 | Renumbered from DEC-017 to DRF-04 (commit 3038bbe).                                                          |
 | 2026-12-14 | Kept: `ref:` is built ("later" dropped); draft compare with base or main folded in.                          |
 | 2026-12-15 | Changed: the picker lists recent versions and compares first, per project; the browser always opens on main. |
+| 2026-12-20 | Built (Wave 27): the browser remembers up to five versions and comparisons per project and person, records one only after it has loaded and never plain main, and lists them first in the Drafts section and the git select. Nothing is opened on its own. |
 
 ## DRF-05 - Git versions are read with the git command line
 
@@ -600,6 +605,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-11-21 | Renumbered from DEC-031 to SEC-02 (commit 3038bbe).                                                                                                                                                                                                                                |
 | 2026-12-14 | Kept: hidden code paths refused when entered (from PRO-15); the 1 MB cap explained.                                                                                                                                                                                                |
 | 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
+| 2026-12-20 | Changed (Wave 27, built before Wave 5): the 1 MB refusal gives the file's size in bytes and says to edit it outside dp, when opening, when saving in a draft and for a file from a git version (which was shown cut off). The code level and BMO still read the first 1 MB. The allow-list stays with Wave 5. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -748,6 +754,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-12-14 | Kept: sign-in and visibility stated; hub security fixes folded in (PRO-15); route lists shortened; the roles line removed. |
 | 2026-12-15 | Changed: error lines carry the project id and user; `dp serve --log-requests` writes one line per request.                 |
 | 2026-12-17 | Added (Wave 26b): a hub.json project entry may carry `"onlyPeopleIAdd": true`; fields dp does not know are kept when it writes the file. |
+| 2026-12-20 | Built (Wave 27; the owner's answer Q27.3): error lines written while answering a request name the project (in a hub) and the person; `dp serve --log-requests` writes one JSON line per request to standard error with the route pattern, not the path (paths hold names and IDs); a refused request names the route it asked for; no line holds a value from the path, a query string, a header, a cookie or a body; in a hub, one line per request; intercept points are not logged. The entry said "path" before. |
 
 ## HUB-05 - A new hub starts with the demo project
 
@@ -767,6 +774,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-12-14 | Kept: "who reads and writes" explained as elements, not people; the fields a copy owns listed; "go to the catalog element" as "Not built".                                    |
 | 2026-12-15 | Kept: an "Open in catalog" link; copies take only name, description and technology.                                                                                           |
 | 2026-12-20 | Changed (Wave 4): readers are shown by R and writers by C, U or D, each with its letters; "several writers" counts every project with C, U or D, legacy writes included (MOD-17). |
+| 2026-12-20 | Built (Wave 27): a copy's panel has "Open in catalog" (`#/catalog?e=<id>`; not in the export), the Catalog page focuses that entry, its usage chips name the copy, and the panel says a copy takes the name and description, plus technology for a container or component. |
 
 ## HUB-07 - In a hub, roles are per project, and catalog copies follow the catalog automatically
 
@@ -901,6 +909,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-11-21 | Renumbered from DEC-043 to RUN-01 (commit 3038bbe).                                                                                                                                     |
 | 2026-12-14 | Kept: flow-step samples added; "save an observed body" and backtracking (Wave 13) folded in; the cap is to be lowered, number to be confirmed.                                          |
 | 2026-12-15 | Changed: the sample cap is 1,000 characters for relationship, stage and flow-step samples; System Testing says "too long" instead of cutting; `dp check` warns on older longer samples. |
+| 2026-12-20 | Built (Wave 27): the 1,000-character cap for relationship, stage and flow-step samples (`SAMPLE_MAX`, `src/shared/samples.ts`). Only a new or changed sample is refused, so an older long sample never blocks an edit and cannot be copied; the field keeps a refused text; "Save as example" refuses instead of cutting (it cut at 8,000 characters before); `dp check` warns and changes nothing. |
 
 ## RUN-02 - Observed data stays masked, including personal financial data
 
@@ -1051,6 +1060,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | Date       | Change                                                                                                                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 27): every edit is saved to disk at once; Ctrl+S shows "Everything is saved; nothing to do" and stops the browser's Save dialog; commits are the Commit action of Wave 17. |
+| 2026-12-20 | Built (Wave 27): Ctrl+S or Cmd+S works on every page and never opens the browser's Save dialog. It saves a field that saves when left, gives the unsaved-changes message of a form with a Save button, says "Nothing to save: this is a read-only snapshot." in the static export, and otherwise shows "Everything is saved; nothing to do". The code editor keeps its own Ctrl+S. |
 
 ## SEC-08 - A symbol shows who can see a thing
 
@@ -1073,6 +1083,18 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | 2026-12-20 | Decided and built (Wave 4; the owner's answers Q4.1 to Q4.6): C, R, U and D letters on data access, an old `write` read as C, U and D and an old `read` as R; the C4 people as the roles, with the Data access page showing own and "can reach" letters; three `dp check` warnings; the long-form matrix CSV with its formula rule; one optional condition per line (flag, value, text) with a chip and a Show lines filter; variant flows grouped by a name, with tabs and Compare with. |
 | 2026-12-20 | Changed (Wave 4, security review): the CSV formula rule also puts an apostrophe before a formula character after leading spaces, and after a semicolon, a tab or a line break inside a cell, where a spreadsheet that splits on semicolons or tabs starts a cell. |
 | 2026-12-20 | Changed (Wave 4, security review): the `dp check` warning about sensitive data people can delete names the first five people, then "and N more", and its walks from the people stop at 10,000,000 steps, past which the check is skipped with one warning (the home page counts it and `--strict` fails); a line holds at most 200 data access entries and an entry names data of at most 200 characters, refused at an edit that adds past them and reported when stored. |
+
+## MOD-18 - An element with no owner of its own shows its nearest ancestor's owner
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-20 | Added as a new entry and built (Wave 27): an element with no owner of its own shows the owner of its nearest ancestor that has one; computed (`shownOwner`, `src/shared/owner.ts`) and never stored; the stored owner is what the diff, backtracking, BMO packs, the export report, multi-select and `--without owners` read; the CSV holds the shown owner. |
+
+## PRO-24 - The elements of a model can be taken as a CSV file
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-20 | Added as a new entry and built (Wave 27): `dp export csv` and "Elements as CSV" in the Download menu, one row per element, one column per tag group, through the shared writer; a byte order mark only in a file; a project with a hiding rule is refused until Wave 19 adds `--as`. PRO-19 to PRO-23 are taken in this file, so the number is 24. |
 
 ## Answered questions and where they went
 

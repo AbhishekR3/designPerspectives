@@ -311,6 +311,18 @@ No LLM is needed for any of these.
 5. Open the flows menu. **Make a payment** is one group with two variants: A is the usual path; B is the same payment under £30 to a saved payee, which skips the fraud score. Open variant A, go to step 3, then press the tab for variant B: the step stays 3. Press **Compare with** and choose A: B only leaves steps out, so none of its steps is marked, and the card says variant A has 3 steps this one does not. Go back to the tab for A and compare it with B: steps 8 to 10, the fraud check, are marked "Only in this variant".
 6. Try a check. On the Security Component's line to **Database**, tick **D** on `logins`, which is sensitive data, then run `dp check` in the demo folder. The check warns that the sensitive data can be deleted, and names the person and the path that reach it. Untick **D** again and the warning goes.
 
+### 24. Technology on lines, owners, Used by, the CSV, Ctrl+S and recent versions
+
+1. Open the landscape. Its lines show no technology: the demo turns **Technology on lines** off here. Open the diagram panel and tick **Technology on lines**; the technology appears on every line. Untick it to turn it off again. Other diagrams show it, because the setting is per diagram.
+2. Open the sidebar's tag groups and open **Risk**, **Lifecycle**, **Tier** or **Hosting** in the settings. Each has a short description. Hover a group's name in the sidebar to read it as a tooltip.
+3. Open the **API Application** components diagram and select **Security Component**. It has no owner of its own, so the Owner field shows "Digital Channels team" as a placeholder, with "Inherited from API Application". Press the link to select API Application. Nothing is stored: type an owner in the field and the placeholder goes.
+4. Select **Mainframe Banking System** and look at **Appears in** in its panel. Each entry opens that diagram with the system selected.
+5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: its panel lists the six users at the top of Incoming.
+6. Open the Download menu and press **Elements as CSV**, then open `elements.csv` in a spreadsheet. In a terminal, run `dp export csv` in the demo folder: the same rows print to standard output. Add `--out elements.csv` to write a file instead.
+7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Press Ctrl+S with nothing selected: dp says "Everything is saved; nothing to do".
+8. Commit the demo folder to git as in stop 12, open an older version under Drafts → Git, then go back to main. Open the version picker: the version you opened is listed first, under **Recent**.
+9. In the demo hub (`dp init --hub --demo HUB`, then `dp serve --hub HUB`), open the **Payments** project and select the linked copy **Identity Provider**. Press **Open in catalog**: the Catalog page opens on that entry, and its usage chips name the copy.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

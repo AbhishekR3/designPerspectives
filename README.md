@@ -146,11 +146,12 @@ write starts (this can create `architecture/roles.json`).
 
 | Command                               | What it does                                                                                                                                                                                                                                                                                                              | Main options                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--no-open` |
+| `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                                                                                                             | `--strict` also fail on warnings; `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
+| `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
 | `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
@@ -362,6 +363,14 @@ connector and code diagrams).
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
 - Object panel: name, description, technology, owner, links, tags, details tables, incoming and outgoing
   connections, decisions about the object.
+- **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
+  to it. It is shown only, never stored.
+- **Appears in**: the element and relationship panels list the diagrams that show the object; each entry
+  opens that diagram with the object selected.
+- **Used by**: a shared resource that three or more software elements use shows a "Used by N" badge, and its
+  panel lists the users at the top of Incoming.
+- **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
+  tooltip in the sidebar, the overlay dock and the panel's tag selects.
 - Technology as tags (suggestions from the model), **symbols** per architecture type (database, queue,
   pipeline, web, mobile, cache, storage, cloud, document, service), **notes**, **tradeoffs**, **usage**
   (who, how often), and **sensitive** labels (public to restricted) on objects.
@@ -377,7 +386,8 @@ connector and code diagrams).
     software system: draw the line to a container to see further.
   - An old `write` that has no letters shows as "legacy write, not yet narrowed" until you choose its
     letters.
-- Export a diagram as SVG or PNG (Download menu).
+- Export a diagram as SVG or PNG, or the model's elements as a CSV file (**Elements as CSV**), from the
+  Download menu. `dp export csv` writes the same file.
 
 ### Editing on the canvas
 
@@ -409,6 +419,8 @@ connector and code diagrams).
 
 - Automatic lines are drawn with rounded right angles, go around other boxes, and spread their ends along
   each side of a box. Lines that share a gap are kept apart, and labels avoid other lines.
+- Each diagram can show or hide the technology on its lines (**Technology on lines**, on by default, in the
+  diagram details panel).
 - Each diagram has a default line shape (set in the diagram details panel). A line can have its own:
   straight, curved through a bend point, smooth S-curve, right angles, rounded right angles.
 - Line patterns: solid, dashed, dotted, dash-dot, long dash. Arrowheads: filled, open, diamond, open
@@ -537,6 +549,8 @@ hub, and not against a draft.
   change, connect, disconnect, flow, file). Paths and imports are checked automatically. Set the branch
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
+- **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
+  project, and lists them first in the version picker. It never opens one by itself.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
@@ -569,7 +583,8 @@ hub, and not against a draft.
 ### Using the app
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
-- **Keyboard**: press `?` for every shortcut.
+- **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
+  the field you are in, or says that everything is already saved.
 - **Static export**: `dp export html PATH --out DIR` writes one project (the model on disk, or a git commit with
   `--model ref:HEAD`) as a read-only folder: `index.html` and its files, with no server and no request to another site.
   It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
@@ -580,6 +595,12 @@ hub, and not against a draft.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
   with the error shown.
 - **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: nothing can be changed.
+- **Request log**: `dp serve --log-requests` writes one JSON line per request to standard error (time, person,
+  project, method, route, status, milliseconds). It holds no value from the path, query string, headers or body.
+- **Catalog links**: in a hub, a linked copy's panel has **Open in catalog**, and the Catalog page names the
+  copies that use each entry.
+- **Sample cap**: a sample on a line, a stage or a flow step is at most 1,000 characters; a longer new sample
+  is refused, never cut.
 
 Plan and limits: [docs/planned-change.md](docs/planned-change.md). Future work: [docs/planned_features.md](docs/planned_features.md) (planned work in a fixed format and in compact tables). Open questions are in [docs/open_questions.md](docs/open_questions.md); how each decision changed is in [docs/decisions-history.md](docs/decisions-history.md).
 
