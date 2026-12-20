@@ -96,7 +96,7 @@ From the 16a pull request (#40) and the wave file's "Part 16a as built".
 ### 16b
 
 - `npm run ci` passed after the code review fixes, in 235 s: typecheck, lint, format, 2,479 unit, API and CLI tests (136 files), `tests/TESTS.csv` up to date, the UI build with no change to `static/` or `static-export/`, 426 browser tests (the export spec also in WebKit), the demo regenerated with no change, `dp check --strict` on a new demo (one info line for the demo decision's `local:` file), and the package contents and install check.
-- `npm run ci` passed again on the final tree (after the security review fix and with the wave file removed), in 233 s: the same checks, with 425 browser tests passed and 1 skipped. The skipped one is the home-line test in `tests/browser/bmo-connect.spec.ts` (Wave 25a), which skips itself when the line is not shown at the moment it looks (`isVisible()` does not wait); it ran and passed in the run before, and it skipped once in 16a's run too.
+- `npm run ci` passed again on the final tree (after the security review fix and with the wave file removed), in 233 s: the same checks, with 425 browser tests passed and 1 skipped. The skipped one is the home-line test in `tests/browser/bmo-connect.spec.ts` (Wave 25a), which skips itself when the line is not shown at the moment it looks (`isVisible()` does not wait); it ran and passed in the run before, and it skipped in both of 16a's CI runs.
 - `tests/TESTS.csv` went from 2,322 rows on main to 2,409.
 - `npm run dp -- bmo eval --canned`: exit 0; every canned answer scored as its kind says (124 answers, 21 cases).
 - `npm run surface:check`: matches after the deliberate update.
