@@ -11,9 +11,10 @@
  * - `time`: when the request came in (ISO); `ms`: the milliseconds until the answer was ready (a streamed body may go on).
  * - `person`: the signed-in name, or null (sign-in off, not signed in, or a page or asset, which does not look at the sign-in).
  * - `project`: the project's ID in a hub, or null (a single project; a request the hub answers itself).
- * - `route`: the pattern of the route that answered (`routeOf`), never the path that was asked for: paths hold people's
- *   names, credential names and element and draft IDs. A line holds no value from the path, the query string, a header,
- *   a cookie or the body.
+ * - `route`: the pattern of the route that answered or, when a middleware refused the request first (a 401, a 403 from the
+ *   access or permission check, a 413, a refused host), of the route it asked for (`routeOf`). Never the path that was
+ *   asked for: paths hold people's names, credential names and element and draft IDs. Patterns are the server's own, so a
+ *   line holds no value from the path, the query string, a header, a cookie or the body.
  *
  * Once per request: a hub passes most `/api/*` requests on to a project's app, which writes their line itself. The hub's
  * forwarding route calls `markForwarded` just before it does, and the hub's own `requestLog` then writes nothing. The mark
@@ -38,20 +39,27 @@ export type RequestLogWriter = (line: string) => void;
 /** The writer of `dp serve --log-requests`: each line on standard error. */
 export const stderrRequestLog: RequestLogWriter = (line) => process.stderr.write(line + "\n");
 
-/** What `route` says for the built UI: its catch-all `/*` (index.html and the assets), or any path that is not under /api. */
+/** What `route` says for the UI's catch-all `/*` (index.html and the assets), and for a path outside /api that no route of its own matches. */
 const PAGE = "page";
 const API_PATH = /^\/api(\/|$)/;
 
 /**
- * The route that answered, for a log line: the pattern of the first matched route with a method of its own (not a
- * middleware or a route for every method, whose method is ALL) among the routes that ran, up to the one that answered.
- * The UI's catch-all `/*` is "page". When no such route ran (only middleware answered: a 401 before sign-in, a 413 body,
- * a refused host; or nothing matched: an unknown /api path), it is `/api/*` for an /api path and "page" for any other.
+ * The route a log line names: always a pattern the server registered, never the path that was asked for. A route "of its
+ * own" has a method of its own; middleware and the routes for every method (the /api 404 answer, the hub's forwarding)
+ * have the method ALL.
+ * - A route of its own ran: the first one, up to the one that answered. The UI's catch-all `/*` is "page".
+ * - Only middleware ran, because one answered first (a 401 before sign-in, a 403 from the access or permission check, a
+ *   413 body, a refused host): the first matched route of its own, leaving out the UI's `/*`, so the line says which
+ *   route was refused or cut off.
+ * - No route of its own matches (an unknown /api path; in the hub's own app, a project's route refused before it is
+ *   passed on): `/api/*` for an /api path and "page" for any other.
  */
 export function routeOf(c: Context): string {
-  const ran = matchedRoutes(c).slice(0, c.req.routeIndex + 1);
-  const route = ran.find((r) => r.method !== "ALL");
-  if (route) return route.path === "/*" ? PAGE : route.path;
+  const routes = matchedRoutes(c);
+  const ran = routes.slice(0, c.req.routeIndex + 1).find((r) => r.method !== "ALL");
+  if (ran) return ran.path === "/*" ? PAGE : ran.path;
+  const asked = routes.find((r) => r.method !== "ALL" && r.path !== "/*");
+  if (asked) return asked.path;
   return API_PATH.test(c.req.path) ? "/api/*" : PAGE;
 }
 
