@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
+import { BmoLocalFilePick } from "./BmoLocalFile";
 import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
 import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
 import { BmoHandoffSteps } from "./BmoHandoff";
@@ -79,6 +80,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [, chose] = useState(0);
   const [showConnect, setShowConnect] = useState(false);
   const [asIs, setAsIs] = useState<BmoSendAsIs | undefined>(undefined);
+  // One file on this computer picked for this question only (covered by the hash); sent or discarded, it is forgotten.
+  const [localPick, setLocalPick] = useState<string | null>(null);
   const mode = status ? llmMode(status) : null;
   const handoff = mode === "handoff";
   const blocked = status && mode !== "direct" && mode !== "handoff" ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
@@ -116,9 +119,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       ...(history.length ? { history } : {}),
       ...(handoff ? { route: "handoff" as const } : {}),
       ...(asIs ? { sendAsIs: asIs } : {}),
+      ...(localPick ? { localFile: localPick } : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs is derived from `resolved`; its contents are what matter
-    [text, resolved, diagram?.key, lens.id, history, handoff, asIs],
+    [text, resolved, diagram?.key, lens.id, history, handoff, asIs, localPick],
   );
   const key = useMemo(() => JSON.stringify(body), [body]);
   const previewShown = phase.name === "preview" && phase.key === key ? phase : null;
@@ -194,7 +198,12 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   // A choice belongs to one question: another text starts without it.
   useEffect(() => {
     setAsIs(undefined);
+    setLocalPick(null);
   }, [text]);
+  const chooseLocal = (p: string | null) => {
+    rePreview.current = true;
+    setLocalPick(p);
+  };
   const chooseAsIs = (c: BmoSendAsIs | undefined) => {
     rePreview.current = true;
     setAsIs(c);
@@ -252,6 +261,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setText("");
       setPicks([]);
       setAsIs(undefined);
+      setLocalPick(null);
       setPhase({ name: "running", preview: p.preview });
       try {
         const r: BmoRunResult = await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal);
@@ -281,6 +291,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setText("");
       setPicks([]);
       setAsIs(undefined);
+      setLocalPick(null);
       setPhase({ name: "idle" });
     },
     [log, addAnswer],
@@ -438,6 +449,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onDiscard={() => setPhase({ name: "idle" })}
               onReveal={onReveal}
               onSendAsIs={chooseAsIs}
+              localPick={localPick}
+              onPickLocal={chooseLocal}
               handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview } : undefined}
             />
           )}
@@ -606,6 +619,8 @@ function PreviewCard({
   onDiscard,
   onReveal,
   onSendAsIs,
+  localPick,
+  onPickLocal,
   handoff,
 }: {
   preview: BmoPreview;
@@ -614,6 +629,8 @@ function PreviewCard({
   onDiscard(): void;
   onReveal(id: string): void;
   onSendAsIs(choice: BmoSendAsIs | undefined): void;
+  localPick: string | null;
+  onPickLocal(path: string | null): void;
   /** Your own agent or chat app: the handoff steps replace Send. */
   handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void };
 }) {
@@ -647,6 +664,7 @@ function PreviewCard({
           No object referred to: a short overview of the model (its systems and containers) is sent.
         </p>
       )}
+      <BmoLocalFilePick files={preview.pickableLocalFiles ?? []} picked={localPick} read={preview.localFile} onPick={onPickLocal} />
       {ask && ask.history.given > 0 && <p className="small muted">{plural(ask.history.sent, "earlier message")} sent for context.</p>}
       {preview.files.length > 0 ? (
         <details className="small" data-testid="bmo-chat-preview-files">
