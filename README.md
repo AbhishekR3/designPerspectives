@@ -10,6 +10,7 @@ everywhere.
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
+- **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
   check (labels, descriptions, the scan, the import review) tick themselves.
@@ -280,15 +281,15 @@ else has access to it until you give them a role, people added later included.
 | Preset    | Can do                                                                                                                                               |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architect | Everything: the main model, any draft (change, discard, apply), real code files, people and roles; with a hub-wide Architect role also the hub permissions |
-| Engineer  | Reads everything; creates drafts; changes and discards only the drafts they started; cannot change the main model, write code files or apply a draft |
-| Viewer    | Reads everything and comments; changes nothing                                                                                                       |
+| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model, write code files or apply a draft |
+| Viewer    | Reads everything; comments and attaches files to comments; changes nothing                                                                           |
 
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
 
 Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
-preset can write comments. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist; a viewer reads it. Git versions are read-only for everyone. Sessions end after
+preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist; a viewer reads it. Git versions are read-only for everyone. Sessions end after
 12 hours without activity and are lost when the server restarts. Five failed sign-ins lock a name for
 30 seconds.
 
@@ -305,6 +306,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | File                                   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `architecture/workspace.json`          | A [Structurizr](https://github.com/structurizr/structurizr) workspace: elements, relationships, views, positions, flows. Readable IDs (`api-application`), stable formatting for `git diff`.                                                                                                                                                                                                                                          |
+| `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
 | `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                                                                   |
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
 | `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics and cost settings (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
