@@ -511,7 +511,7 @@
               "dp.details": "[{\"title\": \"Connection\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Host\", \"ibdb.internal.bigbank.example\"], [\"Port\", \"1521\"], [\"Service name\", \"IBPROD\"], [\"Vault path\", \"secret/ib/db (the login is kept there, never here)\"]]}, {\"title\": \"Table USERS\", \"columns\": [\"Column\", \"Type\", \"Nullable\", \"Notes\"], \"rows\": [[\"USER_ID\", \"NUMBER\", \"no\", \"Primary key\"], [\"USERNAME\", \"VARCHAR2(64)\", \"no\", \"Unique\"], [\"PASSWORD_HASH\", \"VARCHAR2(128)\", \"no\", \"Salted hash\"], [\"LAST_LOGIN\", \"TIMESTAMP\", \"yes\", \"\"]]}]",
               "dp.characteristics": "[{\"name\": \"Scalability\", \"rating\": 2, \"note\": \"Vertical scaling only\"}, {\"name\": \"Availability\", \"rating\": 4, \"driving\": true, \"note\": \"Data Guard standby\"}, {\"name\": \"Fault tolerance\", \"rating\": 3}]",
               "dp.cost": "[{\"item\": \"Oracle licences\", \"monthly\": 4200, \"note\": \"Prorated per month\"}, {\"item\": \"Storage and backups\", \"monthly\": 380}]",
-              "dp.data": "[{\"name\": \"users\", \"kind\": \"table\", \"description\": \"One row per customer: username, contact details.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"logins\", \"kind\": \"table\", \"description\": \"Hashed sign-in details and one-time passcode seeds.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"access_log\", \"kind\": \"table\", \"description\": \"Who signed in, from where and when.\", \"owner\": \"Identity team\"}, {\"name\": \"payments\", \"kind\": \"table\", \"description\": \"Each payment and its outcome.\", \"owner\": \"Payments team\"}]",
+              "dp.data": "[{\"name\": \"users\", \"kind\": \"table\", \"description\": \"One row per customer: username, contact details.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"logins\", \"kind\": \"table\", \"description\": \"Hashed sign-in details and one-time passcode seeds.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"access_log\", \"kind\": \"table\", \"description\": \"Who signed in, from where and when.\", \"owner\": \"Identity team\"}]",
               "dp.owner": "Database Operations team",
               "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/ib-database\"}]",
               "dp.tag.Risk": "High",
@@ -545,17 +545,6 @@
               "dp.attachments": "[{\"hash\": \"ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50\", \"name\": \"payments-runbook.md\", \"type\": \"text\", \"size\": 735, \"by\": \"Alex (payments engineer)\", \"at\": \"2026-11-12T14:00:00.000Z\"}]"
             },
             "relationships": [
-              {
-                "id": "payments-service--database",
-                "sourceId": "payments-service",
-                "destinationId": "database",
-                "description": "Reads and writes its tables in",
-                "technology": "SQL/TCP",
-                "tags": "Relationship",
-                "properties": {
-                  "dp.data.access": "[{\"asset\": \"payments\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
-                }
-              },
               {
                 "id": "payments-service--monitoring-platform",
                 "sourceId": "payments-service",
@@ -702,7 +691,8 @@
                     "technology": "Kafka, JSON",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.kind": "async-message"
+                      "dp.kind": "async-message",
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]"
                     }
                   }
                 ],
@@ -716,6 +706,7 @@
             "description": "Topic carrying payment outcomes (completed, rejected, held for review) to other services.",
             "tags": "Element,Container",
             "properties": {
+              "dp.data": "[{\"name\": \"payment.outcomes\", \"kind\": \"topic\", \"description\": \"One record per payment outcome: completed, rejected or held for review.\", \"owner\": \"Payments team\"}]",
               "dp.archType": "queue",
               "dp.owner": "Platform team",
               "dp.links": "[{\"label\": \"Topic browser\", \"url\": \"https://example.com/kafka/topics/payments.outcomes.v1\"}]",
@@ -779,7 +770,8 @@
                     "technology": "Kafka, JSON",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.kind": "async-message"
+                      "dp.kind": "async-message",
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"read\", \"ops\": \"R\"}]"
                     }
                   },
                   {
@@ -1602,9 +1594,6 @@
           },
           {
             "id": "api-application--monitoring-platform"
-          },
-          {
-            "id": "payments-service--database"
           },
           {
             "id": "payments-service--monitoring-platform"

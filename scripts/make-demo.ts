@@ -471,13 +471,12 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   ops.updateRelationship(ws, fraudScore, { endpoints: ["POST /score"] });
   const orchMain = R(orchestrator, mainframe, "Submits approved payments to", "MQ");
   // Data and who may do what to it (Wave 4): the letters are on the lines; one old-form write stays on a non-sensitive table so the tour can show the marker.
-  const payDb = R(payments, db, "Reads and writes its tables in", "SQL/TCP");
+  // The letters sit on lines the diagrams already have (a new line would change how the container diagram's lines are laid out).
   U(db, {
     data: [
       { name: "users", kind: "table", description: "One row per customer: username, contact details.", owner: "Identity team", sensitive: true },
       { name: "logins", kind: "table", description: "Hashed sign-in details and one-time passcode seeds.", owner: "Identity team", sensitive: true },
       { name: "access_log", kind: "table", description: "Who signed in, from where and when.", owner: "Identity team" },
-      { name: "payments", kind: "table", description: "Each payment and its outcome.", owner: "Payments team" },
     ],
   });
   ops.updateRelationship(ws, secDb, {
@@ -487,11 +486,14 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
       { asset: "access_log", mode: "write" },
     ],
   });
-  ops.updateRelationship(ws, payDb, { dataAccess: [{ asset: "payments", ops: "CRU" }] });
   ops.updateRelationship(ws, orchFraud, { condition: { flag: "instant-low-value", value: "off", text: "always on for payments of \u00a330 or more" } });
   const orchPub = R(orchestrator, publisher, "Records the outcome with");
   const pubEvents = R(publisher, paymentEvents, "Publishes payment outcomes to", "Kafka, JSON", "async-message");
   const listenEvents = R(listener, paymentEvents, "Consumes payment outcomes from", "Kafka, JSON", "async-message");
+  // The topic holds the data, so the letters are the publisher's and the listener's: publishing creates a record, consuming reads it.
+  U(paymentEvents, { data: [{ name: "payment.outcomes", kind: "topic", description: "One record per payment outcome: completed, rejected or held for review.", owner: "Payments team" }] });
+  ops.updateRelationship(ws, pubEvents, { dataAccess: [{ asset: "payment.outcomes", ops: "C" }] });
+  ops.updateRelationship(ws, listenEvents, { dataAccess: [{ asset: "payment.outcomes", ops: "R" }] });
   const listenRoute = R(listener, router, "Passes each event to");
   const routeTpl = R(router, templates, "Renders messages with");
   R(router, email, "Sends e-mail using", "SMTP");

@@ -116,7 +116,7 @@ describe("stepInfo", () => {
 
   test("details: data access with its owner, sensitive items, element technologies", () => {
     const i = stepInfo(state, flow, 1)!;
-    expect(i.dataAccess).toEqual([{ asset: "Accounts", mode: "read", owner: "B" }]);
+    expect(i.dataAccess).toEqual([{ asset: "Accounts", mode: "read", ops: "R", owner: "B" }]);
     expect(i.sensitive).toHaveLength(1);
     expect(i.receiver.technology).toBe("Postgres, SQL");
     expect(i.text).toBe("Look the user up");

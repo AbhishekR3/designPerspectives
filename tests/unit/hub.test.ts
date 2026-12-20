@@ -59,8 +59,7 @@ describe("home page, single project", () => {
     const a = u.assets.find((x: any) => x.name === "accounts");
     expect(a).toMatchObject({ kind: "table", sensitive: true, shared: false, projects: 1, writers: 1, flags: [] });
     expect(a.access).toMatchObject([{ elementId: rel.sourceId, mode: "write", relationshipId: rel.id }]);
-    // The demo's Payments Service line names its "payments" table, which this test's data list no longer holds.
-    expect(u.unknown).toMatchObject([{ asset: "nope" }, { asset: "payments", relationshipId: "payments-service--database" }]);
+    expect(u.unknown).toMatchObject([{ asset: "nope" }]);
   });
 });
 
