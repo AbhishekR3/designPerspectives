@@ -98,12 +98,19 @@ export function usageAttention(u: SharedUsage): { attention: AttentionItem[]; sh
       target: { type: "element", id: d.elementId },
     });
   for (const a of u.assets.filter((x) => x.flags.includes("several-writers"))) {
-    const who = [...new Set(a.access.filter((x) => x.mode === "write").map((x) => x.project))];
+    const writes = a.access.filter((x) => x.mode === "write");
+    const who = [...new Set(writes.map((x) => x.project))];
+    // Each project's letters that change the data (C, U, D, on any of its lines), and "an old write" for a write whose letters were never chosen.
+    const how = (project: string): string => {
+      const mine = writes.filter((x) => x.project === project);
+      const letters = [..."CUD"].filter((l) => mine.some((x) => !x.legacy && x.ops.includes(l))).join("");
+      return [letters, ...(mine.some((x) => x.legacy) ? ["an old write"] : [])].filter(Boolean).join(", ");
+    };
     attention.push({
       kind: "multi-writer",
       severity: "warn",
       project: who[0] ?? "",
-      text: `${a.kind[0]!.toUpperCase()}${a.kind.slice(1)} "${a.name}" in ${a.holder.name} is written by ${who.length} projects: ${who.join(", ")}`,
+      text: `${a.kind[0]!.toUpperCase()}${a.kind.slice(1)} "${a.name}" in ${a.holder.name} is changed by ${who.length} projects: ${who.map((p) => `${p} (${how(p)})`).join(", ")}`,
       target: { type: "catalog", id: a.key },
     });
   }

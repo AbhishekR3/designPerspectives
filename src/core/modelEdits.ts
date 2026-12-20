@@ -44,8 +44,9 @@
  *   dp.catalog       ID of the shared catalog element this copies   elements (hub, HUB-06); its name, description
  *                    and technology come from the catalog and are refused here
  *   dp.data          JSON [{"name","kind","description","owner","sensitive"}]  elements; tables, topics, buckets
- *   dp.data.access   JSON [{"asset","mode"}]                       relationships; data of the element at either
- *                    end that the relationship reads or writes (mode "read" | "write")
+ *   dp.data.access   JSON [{"asset","mode","ops"}]                 relationships; data of the element at either end that the
+ *                    relationship uses: "ops" letters in the order C R U D; "mode" "write" if any of C, U, D, else "read" (an older
+ *                    dp reads only "mode"). A row with no "ops" is an old one, kept as it is ("write" reads as C, U, D): `accessOf`, `cleanAccess`
  *   dp.ui.url        the older key for dp.run.url                 elements; read only, removed on the next write
  *   dp.attachments   JSON [{"hash","name","type","size","by","at"} | {"local","name","by","at"}]   elements, relationships;
  *                    files attached to it, in the order attached: a stored file (architecture/attachments/<hash>.<ext>,
@@ -81,6 +82,7 @@ import {
   ATTACHMENT_HASH_RE,
   ATTACHMENT_TYPES,
   ATTACHMENTS_PER_OBJECT,
+  DATA_ACCESS_LETTERS,
   DATA_KINDS,
   type AttachmentChange,
   type AttachmentRef,
@@ -1044,7 +1046,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     example: props[EXAMPLE_KEY] ?? "",
     format: props[FORMAT_KEY] ?? "",
     endpoints: getJson<Endpoint>(r, ENDPOINTS_KEY),
-    dataAccess: getJson<DataAccess>(r, ACCESS_KEY),
+    dataAccess: accessOf(r),
     attachments: attachmentsOf(r),
   };
 }
@@ -1555,7 +1557,12 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
   if ("example" in patch) setProp(r, EXAMPLE_KEY, cleanExample(patch.example, "this relationship") || null);
   if ("format" in patch) setProp(r, FORMAT_KEY, str(patch.format).trim() || null);
   if ("endpoints" in patch) setJson(r, ENDPOINTS_KEY, cleanEndpoints(patch.endpoints));
-  if ("dataAccess" in patch) setJson(r, ACCESS_KEY, cleanAccess(patch.dataAccess));
+  if ("dataAccess" in patch) {
+    const stored = storedAccess(r.properties?.[ACCESS_KEY]);
+    if ("problem" in stored) throw new ModelError(`The data access stored on this relationship cannot be read: ${stored.problem}. Fix ${ACCESS_KEY} in workspace.json first.`);
+    const next = cleanAccess(patch.dataAccess, stored.rows);
+    if (next) setJson(r, ACCESS_KEY, next); // null: nothing changed, so the stored value keeps its bytes
+  }
 }
 
 // --------------------------------------------------------------------------- data assets and the shared catalog (HUB-06)
@@ -1582,17 +1589,177 @@ export function cleanData(items: unknown): DataAsset[] {
   return out;
 }
 
-/** What a relationship reads or writes: one entry per asset ("write" if both were given). */
-export function cleanAccess(items: unknown): DataAccess[] {
+// ---- data access letters (dp.data.access): C, R, U, D, with the old read / write kept as it is
+
+/** The keys of a stored data access row that dp writes; any other key is kept as it was. */
+const ACCESS_FIELDS = ["asset", "mode", "ops"];
+
+/** The mode an older dp reads for these letters: "write" when any of C, U, D is there. */
+const modeFor = (ops: string): "read" | "write" => (/[CUD]/.test(ops) ? "write" : "read");
+const joinLetters = (a: string, b: string): string => [...DATA_ACCESS_LETTERS].filter((l) => a.includes(l) || b.includes(l)).join("");
+const noMode = (mode: unknown): boolean => mode === undefined || mode === null || mode === "";
+
+/** The letters of `text` in the order C R U D (case ignored, repeats dropped), or the first character that is not one of them. */
+function readLetters(text: string): { letters: string; bad: string | null } {
+  const have = new Set<string>();
+  for (const ch of text) {
+    const up = ch.toUpperCase();
+    if (up.length !== 1 || !DATA_ACCESS_LETTERS.includes(up)) return { letters: "", bad: ch };
+    have.add(up);
+  }
+  return { letters: [...DATA_ACCESS_LETTERS].filter((l) => have.has(l)).join(""), bad: null };
+}
+
+/** The rows of a stored `dp.data.access` value as they are ([] when there is none), or why the value cannot be read. */
+function storedAccess(raw: string | null | undefined): { rows: unknown[] } | { problem: string } {
+  if (raw === undefined || raw === null || raw === "") return { rows: [] };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { problem: "the value is not JSON" };
+  }
+  return Array.isArray(data) ? { rows: data } : { problem: "the value is not a list" };
+}
+
+/** How `accessOf` reads one stored row, or null when it cannot: no asset, or no letters and a mode other than read or write. */
+function readAccessRow(x: unknown): DataAccess | null {
+  if (!isObj(x) || typeof x.asset !== "string" || !x.asset.trim()) return null;
+  const asset = x.asset.trim();
+  const ops = typeof x.ops === "string" ? readLetters(x.ops) : null;
+  if (ops && ops.bad === null && ops.letters) return { asset, mode: modeFor(ops.letters), ops: ops.letters };
+  // No letters, or letters outside C, R, U, D (never read as "no letters"): the mode an older dp wrote.
+  if (noMode(x.mode) || x.mode === "read") return { asset, mode: "read", ops: "R" };
+  if (x.mode === "write") return { asset, mode: "write", ops: "CUD", legacy: true };
+  return null;
+}
+
+/**
+ * The data access of a relationship as the API sends it: one entry per asset, in the order stored, `mode` always derived
+ * from the letters. A row reads as its "ops" when every letter is C, R, U or D (case ignored; a stored "mode" that
+ * disagrees is ignored here, and validate.ts reports it); otherwise as its "mode": "read" or none is R, "write" is C, U and
+ * D marked `legacy` (an old write whose letters were never chosen). A row with no asset, or with no letters and another
+ * mode, is left out (validate.ts says how to fix it). Two rows for one asset read as one: letters joined, `legacy` if either is.
+ * The one read of `dp.data.access`: the relationship summary, the shared catalog usage and BMO use it.
+ */
+export function accessOf(r: HasProps | null | undefined): DataAccess[] {
+  const stored = storedAccess(r?.properties?.[ACCESS_KEY]);
   const out = new Map<string, DataAccess>();
+  for (const x of "rows" in stored ? stored.rows : []) {
+    const a = readAccessRow(x);
+    if (!a) continue;
+    const had = out.get(a.asset);
+    if (!had) out.set(a.asset, a);
+    else {
+      const ops = joinLetters(had.ops, a.ops);
+      out.set(a.asset, had.legacy || a.legacy ? { asset: a.asset, mode: modeFor(ops), ops, legacy: true } : { asset: a.asset, mode: modeFor(ops), ops });
+    }
+  }
+  return [...out.values()];
+}
+
+/**
+ * What is wrong with a stored `dp.data.access` value, each in words that follow the relationship's name (validate.ts): a
+ * value that is not a JSON list, a row with no asset, a letter other than C, R, U, D, letters and a mode that disagree
+ * (an older dp reads only the mode), a mode other than read or write. An edit never writes these; a hand-edited file may hold them.
+ */
+export function accessProblems(raw: string | null | undefined): string[] {
+  const stored = storedAccess(raw);
+  if ("problem" in stored) return [`its data access (${ACCESS_KEY}) cannot be read: ${stored.problem}.`];
+  const out: string[] = [];
+  for (const x of stored.rows) {
+    if (!isObj(x) || typeof x.asset !== "string" || !x.asset.trim()) {
+      out.push(`a data access entry has no "asset".`);
+      continue;
+    }
+    const to = `data access to "${x.asset.trim()}"`;
+    let letters = "";
+    if (typeof x.ops === "string") {
+      const r = readLetters(x.ops);
+      if (r.bad !== null) out.push(`${to} uses ${JSON.stringify(r.bad)}; the letters are C, R, U and D.`);
+      else letters = r.letters;
+    } else if (x.ops !== undefined && x.ops !== null) {
+      out.push(`${to} has "ops" ${JSON.stringify(x.ops)}, which is not text; the letters are C, R, U and D, written together, such as "CU".`);
+    }
+    if (letters) {
+      const want = modeFor(letters);
+      if (x.mode !== want && !(want === "read" && noMode(x.mode))) {
+        const has = noMode(x.mode) ? `no "mode"` : `the mode ${JSON.stringify(x.mode)}`;
+        const reads = x.mode === "write" ? "reads as a write" : x.mode === "read" || noMode(x.mode) ? "reads as read-only" : "cannot read";
+        out.push(`${to} has the letters ${letters} but ${has}, which an older dp ${reads}. Set "mode" to "${want}".`);
+      }
+    } else if (!noMode(x.mode) && x.mode !== "read" && x.mode !== "write") {
+      out.push(`${to} has the mode ${JSON.stringify(x.mode)}; use "read" or "write", or letters in "ops".`);
+    }
+  }
+  return out;
+}
+
+/** A request row's choice: the letters chosen, or (the old form) a mode. */
+type AccessChoice = { ops: string } | { mode: "read" | "write" };
+
+/**
+ * The `dp.data.access` rows to write for a request, or null when it changes nothing: the property is then not written, so
+ * its bytes stay as they are. `items` is the whole list; `stored` the relationship's rows as stored (unreadable rows included).
+ * - A request row is `{asset, ops}` (letters chosen; a `mode` sent with it is ignored) or `{asset, mode}` (the old form,
+ *   sent by older clients and for an untouched old write). Letters are upper-cased, repeats dropped, put in the order
+ *   C R U D; any other letter is a ModelError; no letters remove the entry. An asset named twice joins its letters (two
+ *   old-form rows: "write" if either is).
+ * - A row whose meaning did not change keeps its stored object as it was, unknown keys included: `{asset, ops}` when the
+ *   stored row reads as the same letters and is not an old write (so "CUD" confirms an old write), `{asset, mode}` when it
+ *   reads as the same mode (its letters, if any, kept). An asset stored in two rows is always written again, as one.
+ * - A changed or new row is written as `{"asset", "mode", "ops"}` (mode derived) for an `{asset, ops}` request and as
+ *   `{"asset", "mode"}` for an `{asset, mode}` one, with the stored row's keys dp does not know after them.
+ * - Stored rows that `accessOf` cannot read are never written over: they are kept, in their order, after the request's rows.
+ */
+export function cleanAccess(items: unknown, stored: unknown[] = []): unknown[] | null {
+  const want = new Map<string, AccessChoice>();
   for (const x of asRows(items)) {
     const asset = s(x.asset);
     if (!asset) continue;
-    const mode = str(x.mode) || "read";
-    if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${asset}" must be "read" or "write".`);
-    if (out.get(asset)?.mode !== "write") out.set(asset, { asset, mode });
+    const had = want.get(asset);
+    if (x.ops !== undefined && x.ops !== null) {
+      if (typeof x.ops !== "string") throw new ModelError(`Data access to "${asset}": the letters must be text, such as "CU".`);
+      const { letters, bad } = readLetters(x.ops);
+      if (bad !== null) throw new ModelError(`Data access to "${asset}": ${JSON.stringify(bad)} is not one of C, R, U, D.`);
+      const before = !had ? "" : "ops" in had ? had.ops : had.mode === "write" ? "CUD" : "R";
+      want.set(asset, { ops: joinLetters(before, letters) });
+    } else {
+      const mode = str(x.mode) || "read";
+      if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${asset}" must be "read" or "write".`);
+      if (!had || ("mode" in had && mode === "write")) want.set(asset, { mode });
+      else if ("ops" in had) want.set(asset, { ops: joinLetters(had.ops, mode === "write" ? "CUD" : "R") });
+    }
   }
-  return [...out.values()];
+
+  const read = stored.map(readAccessRow);
+  const first = new Map<string, number>();
+  const times = new Map<string, number>();
+  read.forEach((a, i) => {
+    if (!a) return;
+    if (!first.has(a.asset)) first.set(a.asset, i);
+    times.set(a.asset, (times.get(a.asset) ?? 0) + 1);
+  });
+  const out: unknown[] = [];
+  const kept: number[] = []; // the stored rows kept as they were, in the order written
+  for (const [asset, w] of want) {
+    if ("ops" in w && !w.ops) continue; // no letters: the entry goes
+    const i = first.get(asset);
+    const a = i === undefined ? null : read[i];
+    if (i !== undefined && a && times.get(asset) === 1 && ("ops" in w ? w.ops === a.ops && !a.legacy : w.mode === a.mode)) {
+      out.push(stored[i]);
+      kept.push(i);
+      continue;
+    }
+    const row: Obj = "ops" in w ? { asset, mode: modeFor(w.ops), ops: w.ops } : { asset, mode: w.mode };
+    const was = i === undefined ? null : stored[i];
+    if (isObj(was)) for (const [k, v] of Object.entries(was)) if (!ACCESS_FIELDS.includes(k)) row[k] = v;
+    out.push(row);
+  }
+  // Nothing changed: every readable stored row kept, in its stored order, and nothing added.
+  const readable = read.flatMap((a, i) => (a ? [i] : []));
+  if (out.length === kept.length && kept.length === readable.length && kept.every((k, j) => k === readable[j])) return null;
+  return [...out, ...stored.filter((_, i) => !read[i])];
 }
 
 /** The fields a linked copy takes from its catalog element. */

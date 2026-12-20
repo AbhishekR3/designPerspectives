@@ -130,10 +130,21 @@ export interface DataAsset {
   sensitive?: boolean;
 }
 
-/** What a relationship does with an asset of the element at its other end (`dp.data.access`). */
+/** The letters of data access, in their fixed order: create, read, update, delete. */
+export const DATA_ACCESS_LETTERS = "CRUD";
+
+/**
+ * What a relationship does with an asset of the element at its other end (`dp.data.access`), as the API sends it
+ * (modelEdits.ts `accessOf`). One entry per asset.
+ */
 export interface DataAccess {
   asset: string;
+  /** Always derived from `ops`: "write" when any of C, U, D is there, else "read" (what an older dp reads). */
   mode: "read" | "write";
+  /** The letters, in the order C R U D; never empty. */
+  ops: string;
+  /** An old "write" whose letters were never chosen: it reads as C, U and D. */
+  legacy?: true;
 }
 
 export interface ElementSummary {
@@ -1590,8 +1601,9 @@ export interface AssetUse {
   shared: boolean;
   /** The element that holds it: a catalog element, or a project's own element. */
   holder: { name: string; catalogId: string | null; project: string | null; elementId: string | null };
-  access: { project: string; elementId: string; elementName: string; mode: "read" | "write"; relationshipId: string }[];
-  /** Distinct projects that use it / write it. */
+  /** Each line's access, as `DataAccess` reads it: `ops` the letters, `mode` derived from them, `legacy` an old write. */
+  access: { project: string; elementId: string; elementName: string; mode: "read" | "write"; ops: string; legacy?: true; relationshipId: string }[];
+  /** Distinct projects that use it / write it (a write: any of C, U, D, an old write included). */
   projects: number;
   writers: number;
   flags: ("used-by-several" | "several-writers")[];

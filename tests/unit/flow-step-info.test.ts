@@ -41,7 +41,7 @@ const state = {
     }),
     rel("bc", "b", "c", {
       codeFrom: "api/sign_in.py",
-      dataAccess: [{ asset: "Accounts", mode: "read" }],
+      dataAccess: [{ asset: "Accounts", mode: "read", ops: "R" }],
       sensitive: [{ item: "password", level: "high" }],
     }),
   ],

@@ -7,9 +7,9 @@
  * uses what": linked copies that drifted, tables used or written by several projects, unknown data.
  */
 
-import { buildIndex, CATALOG_KEY, catalogSource, DATA_KEY, ACCESS_KEY, getJson, getProps, ModelError, splitTech, syncFromCatalog, type Index } from "./modelEdits.js";
+import { accessOf, buildIndex, CATALOG_KEY, catalogSource, DATA_KEY, getJson, getProps, ModelError, splitTech, syncFromCatalog, type Index } from "./modelEdits.js";
 import type { Workspace } from "./workspace.js";
-import type { AssetUse, CatalogEntry, DataAccess, DataAsset, SharedUsage } from "../shared/types.js";
+import type { AssetUse, CatalogEntry, DataAsset, SharedUsage } from "../shared/types.js";
 
 export interface UsageProject {
   id: string;
@@ -119,7 +119,7 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
     const idx = indexes.get(p.id);
     if (!idx) continue;
     for (const r of idx.relationships.values()) {
-      for (const a of getJson<DataAccess>(r, ACCESS_KEY)) {
+      for (const a of accessOf(r)) {
         // The data belongs to the destination (a service writes to a database), or else to the source
         // (a pipeline reads from a topic that is the source of the relationship).
         const ends: [string, string][] = [
@@ -131,13 +131,15 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
           unknown.push({ project: p.id, relationshipId: r.id, asset: a.asset, holder: idx.elements.get(r.destinationId)?.name ?? r.destinationId });
           continue;
         }
-        hit.asset.access.push({ project: p.id, elementId: hit.other, elementName: idx.elements.get(hit.other)?.name ?? hit.other, mode: a.mode, relationshipId: r.id });
+        const elementName = idx.elements.get(hit.other)?.name ?? hit.other;
+        hit.asset.access.push({ project: p.id, elementId: hit.other, elementName, mode: a.mode, ops: a.ops, ...(a.legacy ? { legacy: true as const } : {}), relationshipId: r.id });
       }
     }
   }
 
   for (const a of assets.values()) {
     a.projects = new Set(a.access.map((x) => x.project)).size;
+    // A writer: any of C, U, D (`mode` is derived from the letters), an old write included.
     a.writers = new Set(a.access.filter((x) => x.mode === "write").map((x) => x.project)).size;
     if (a.projects > 1) a.flags.push("used-by-several");
     if (a.writers > 1) a.flags.push("several-writers");
