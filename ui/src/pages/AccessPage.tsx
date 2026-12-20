@@ -110,6 +110,9 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const [detail, setDetail] = useState<Detail | null>(null);
   const [pos, setPos] = useState({ r: 0, c: 0 });
   const grid = useRef<HTMLTableElement>(null);
+  const detailOpen = useRef(false);
+  detailOpen.current = !!detail;
+  const cellAt = useRef({ r: 0, c: 0 });
 
   const full = useMemo(() => accessMatrix(state.elements, state.relationships, catalog), [state.elements, state.relationships, catalog]);
   const shown = useMemo(() => filterAccessMatrix(full, { rowKind: tab, sensitiveOnly, holderId: holderId || null }), [full, tab, sensitiveOnly, holderId]);
@@ -123,16 +126,27 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const nRows = shown.rows.length;
   const nCols = shown.columns.length;
   const at = { r: Math.min(pos.r, Math.max(nRows - 1, 0)), c: Math.min(pos.c, Math.max(nCols - 1, 0)) };
+  cellAt.current = at;
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && t.closest("[role=dialog]")) return;
+      // The cell detail closes first and the focus goes back to its cell; a second Escape closes the page.
+      if (detailOpen.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDetail(null);
+        const { r, c } = cellAt.current;
+        window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-pos="${r},${c}"]`)?.focus());
+        return;
+      }
       onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture phase: the diagram's own Escape (clear the selection) must not take the key before the page does.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   const focusCell = (r: number, c: number) => {

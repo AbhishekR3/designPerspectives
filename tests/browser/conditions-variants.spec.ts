@@ -40,7 +40,7 @@ test.describe("conditions on lines", () => {
     expect((await relOf(server, COND_REL)).condition).toEqual({ flag: "instant-low-value", value: "off", text: "always on for payments of £30 or more" });
   });
 
-  test("set Flag, Value and Text on a line; a value without a flag is refused; Remove condition", async ({ page, server }) => {
+  test("set Flag, Value and Text on a line; a value without a flag waits with a hint; Remove condition", async ({ page, server }) => {
     await openDiagram(page, COND_DIAGRAM);
     const { plain } = await edgesOf(server, COND_DIAGRAM);
     const target = plain.find((e) => e.relationshipIds.length === 1)!;
@@ -53,14 +53,8 @@ test.describe("conditions on lines", () => {
     // A value with no flag: the server's words are shown and nothing is saved.
     await page.getByTestId("cond-value").fill("on");
     await page.getByTestId("cond-value").blur();
-    await expect(page.getByTestId("error")).toContainText("A condition value needs a flag.");
+    await expect(page.getByTestId("cond-hint")).toContainText("A value needs a flag.");
     expect((await relOf(server, relId)).condition ?? null).toBeNull();
-    await page
-      .getByTestId("error")
-      .getByRole("button")
-      .first()
-      .click({ trial: true })
-      .catch(() => undefined);
 
     await page.getByTestId("cond-flag").fill("beta-checkout");
     await page.getByTestId("cond-flag").blur();
@@ -363,5 +357,70 @@ test.describe("variants: read-only and without edit", () => {
       const r = await callAs(server, "viewer", "POST", `/flows/${A}/variants`, { body: { label: "Z" } });
       expect(r.status).toBe(403);
     });
+  });
+});
+
+test.describe("review fixes", () => {
+  test("a half-typed variant label stays with its flow, not the next one", async ({ page, server }) => {
+    const openSection = () =>
+      page
+        .getByTestId("sec-flow-variant")
+        .getByRole("button", { name: /Variant/ })
+        .click();
+    await openDiagram(page, "flow-sign-in");
+    await openSection();
+    await page.getByTestId("flow-variant-label").fill("B");
+    await page.getByTestId("flow-variant-label").blur();
+    await expect(page.getByTestId("make-variant")).toBeDisabled();
+    await openDiagram(page, "flow-view-account-balances");
+    await openSection();
+    await expect(page.getByTestId("flow-variant-label")).toHaveValue("");
+    await expect(page.getByTestId("flow-variant-group")).toHaveValue("");
+    await page.getByTestId("flow-variant-group").fill("Balances");
+    await page.getByTestId("flow-variant-group").blur();
+    const flows = (await stateOf(server)).flows as { key: string; variant?: string; variantOf?: string }[];
+    expect(flows.find((f) => f.key === "flow-view-account-balances")?.variant).toBeUndefined();
+  });
+
+  test("two condition fields saved one right after the other both keep their parts", async ({ page, server }) => {
+    await openDiagram(page, COND_DIAGRAM);
+    const { plain } = await edgesOf(server, COND_DIAGRAM);
+    const target = plain.find((e) => e.relationshipIds.length === 1)!;
+    const relId = target.relationshipIds[0]!;
+    await selectEdge(page, target.id);
+    await page
+      .getByTestId("sec-rel-condition")
+      .getByRole("button", { name: /Condition/ })
+      .click();
+    await page.getByTestId("cond-flag").fill("fast-lane");
+    await page.keyboard.press("Tab");
+    await page.getByTestId("cond-value").fill("on");
+    await page.keyboard.press("Tab");
+    await page.getByTestId("cond-text").fill("some words");
+    await page.keyboard.press("Tab");
+    await waitUntil(async () => (await relOf(server, relId)).condition?.text === "some words");
+    expect((await relOf(server, relId)).condition).toEqual({ flag: "fast-lane", value: "on", text: "some words" });
+    await expect(page.getByTestId("error")).toHaveCount(0);
+  });
+
+  test("a value typed before its flag waits, with a hint, and is saved once the flag is there", async ({ page, server }) => {
+    await openDiagram(page, COND_DIAGRAM);
+    const { plain } = await edgesOf(server, COND_DIAGRAM);
+    const target = plain.find((e) => e.relationshipIds.length === 1)!;
+    const relId = target.relationshipIds[0]!;
+    await selectEdge(page, target.id);
+    await page
+      .getByTestId("sec-rel-condition")
+      .getByRole("button", { name: /Condition/ })
+      .click();
+    await page.getByTestId("cond-value").fill("on");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("cond-hint")).toContainText("A value needs a flag.");
+    expect((await relOf(server, relId)).condition ?? null).toBeNull();
+    await page.getByTestId("cond-flag").fill("late-flag");
+    await page.keyboard.press("Tab");
+    await waitUntil(async () => (await relOf(server, relId)).condition?.value === "on");
+    expect((await relOf(server, relId)).condition).toMatchObject({ flag: "late-flag", value: "on" });
+    await expect(page.getByTestId("cond-hint")).toHaveCount(0);
   });
 });

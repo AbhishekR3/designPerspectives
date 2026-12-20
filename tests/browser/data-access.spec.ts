@@ -81,6 +81,23 @@ test.describe("the Data access page", () => {
     await expect(page.getByTestId("canvas")).toBeVisible();
   });
 
+  test("Escape inside the cell detail closes the detail first, the page on the second", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await openAccess(page);
+    const customer = page.getByTestId("access-cell-personal-banking-customer-users-database");
+    await customer.focus();
+    await page.keyboard.press("Enter");
+    const detail = page.getByTestId("access-detail");
+    await expect(detail).toBeVisible();
+    await detail.getByRole("button").first().focus();
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await expect(page.getByTestId("access-page")).toBeVisible();
+    await expect(customer).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("access-page")).toHaveCount(0);
+  });
+
   test("containers: own letters of the API Application, the old write marker, and the two links", async ({ page }) => {
     await openDiagram(page, "landscape");
     await openAccess(page);

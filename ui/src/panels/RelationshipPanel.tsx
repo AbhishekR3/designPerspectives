@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { AttachmentsSection } from "../common/Attachments";
 import { Discussion } from "../common/comments";
@@ -293,17 +294,48 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   );
 }
 
-/** The three parts of a condition, each saved on its own when it is left; all three empty removes the condition. */
+/** The three parts of a condition, each saved when it is left; every save is built from the current drafts of all three. All three empty removes the condition. */
 function ConditionFields({ rel, save }: { rel: Relationship; save(patch: object): unknown }) {
   const c = rel.condition ?? {};
-  const set = (part: "flag" | "value" | "text", v: string) => save({ condition: { flag: c.flag ?? "", value: c.value ?? "", text: c.text ?? "", [part]: v } });
+  const [parts, setParts] = useState({ flag: c.flag ?? "", value: c.value ?? "", text: c.text ?? "" });
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
+  const inFlight = useRef(0);
+  const [needsFlag, setNeedsFlag] = useState(false);
+  // The model's value is taken again when it changes while no save of ours is on its way.
+  useEffect(() => {
+    if (inFlight.current > 0) return;
+    const next = { flag: c.flag ?? "", value: c.value ?? "", text: c.text ?? "" };
+    partsRef.current = next;
+    setParts(next);
+    setNeedsFlag(false);
+  }, [c.flag, c.value, c.text]);
+  const set = (part: "flag" | "value" | "text", v: string) => {
+    const next = { ...partsRef.current, [part]: v };
+    partsRef.current = next;
+    setParts(next);
+    if (next.value && !next.flag) {
+      setNeedsFlag(true);
+      return undefined;
+    }
+    setNeedsFlag(false);
+    inFlight.current += 1;
+    return Promise.resolve(save({ condition: next })).finally(() => {
+      inFlight.current -= 1;
+    });
+  };
   return (
     <>
       <Fields loose>
-        <TextField label="Flag" value={c.flag ?? ""} onCommit={(v) => set("flag", v)} testId="cond-flag" maxLength={CONDITION_FLAG_MAX} />
-        <TextField label="Value" value={c.value ?? ""} onCommit={(v) => set("value", v)} testId="cond-value" maxLength={CONDITION_VALUE_MAX} />
-        <TextField label="Text" value={c.text ?? ""} onCommit={(v) => set("text", v)} testId="cond-text" maxLength={CONDITION_TEXT_MAX} />
+        <TextField label="Flag" value={parts.flag} onCommit={(v) => set("flag", v)} testId="cond-flag" maxLength={CONDITION_FLAG_MAX} />
+        <TextField label="Value" value={parts.value} onCommit={(v) => set("value", v)} testId="cond-value" maxLength={CONDITION_VALUE_MAX} />
+        <TextField label="Text" value={parts.text} onCommit={(v) => set("text", v)} testId="cond-text" maxLength={CONDITION_TEXT_MAX} />
       </Fields>
+      {needsFlag && (
+        <p className="muted small" data-testid="cond-hint">
+          A value needs a flag.
+        </p>
+      )}
       {rel.condition && (
         <button className="ghost small" onClick={() => void save({ condition: null })} data-testid="cond-remove">
           Remove condition

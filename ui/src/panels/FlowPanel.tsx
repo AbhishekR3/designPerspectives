@@ -78,7 +78,7 @@ export function FlowPanel({
         <TextField label="Name" value={flow.title} onCommit={(v) => mutate(() => api.updateFlow(flow.key, { title: v }))} />
         <TextField label="Description" value={flow.description} multiline onCommit={(v) => mutate(() => api.updateFlow(flow.key, { description: v }))} />
       </Fields>
-      {!state.readOnly && !testing && <VariantSection flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} />}
+      {!state.readOnly && !testing && <VariantSection key={flow.key} flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} />}
       {(state.readOnly || testing) && flow.variant && flow.variantOf && (
         <p className="small" data-testid="flow-variant-readonly">
           Variant {flow.variant} of {flow.variantOf}

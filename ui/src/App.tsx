@@ -156,7 +156,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
    */
   const open = useCallback(
     (k: string) =>
-      void move({ key: k, page: null, selection: null }, () => {
+      move({ key: k, page: null, selection: null }, () => {
         setPage(null, k === keyRef.current ? { replace: true } : { withNextEntry: true });
         openKey(k);
       }),
@@ -288,9 +288,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
 
   /** Moving between the variants of a flow keeps the step (see `useHashSync`), and "Compare with" names the variant compared. */
   const keepFlowStep = useRef<{ key: string; step: number | null } | null>(null);
-  const [compareVariant, setCompareVariant] = useState("");
+  const [compareChoice, setCompareChoice] = useState<{ group: string; label: string } | null>(null);
   useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying, keepStep: keepFlowStep });
   const flow = useFlowAutoplay(diagram, player);
+  // The compared label belongs to the group it was chosen in: a flow of another group starts with nothing compared.
+  const compareVariant = compareChoice && flow?.variantOf === compareChoice.group ? compareChoice.label : "";
+  const setCompareVariant = useCallback((label: string) => setCompareChoice({ group: flow?.variantOf ?? "", label }), [flow?.variantOf]);
   // The line filter starts again for each diagram; the words of each condition are the title of its chip.
   useEffect(() => setLineFilter("all"), [key, setLineFilter]);
   const conditionTexts = useMemo(() => {
@@ -1391,7 +1394,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                       onNewFlow={newFlow}
                       onSwitchVariant={(to, step) => {
                         keepFlowStep.current = { key: to, step };
-                        open(to);
+                        // A refused move (unsaved changes, answered "stay") leaves nothing to keep.
+                        void open(to).then((went) => {
+                          if (!went) keepFlowStep.current = null;
+                        });
                       }}
                       compareVariant={compareVariant}
                       setCompareVariant={setCompareVariant}

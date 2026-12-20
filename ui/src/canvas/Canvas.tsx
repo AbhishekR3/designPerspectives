@@ -497,9 +497,9 @@ export function Canvas({
   /** How many lines the line filter leaves out (lines between boxes that are shown). */
   const hiddenByFilter = useMemo(() => {
     if (lineFilter === "all") return 0;
-    const ids = new Set(diagram.nodes.map((n) => n.id));
-    return diagram.edges.filter((e) => ids.has(e.source) && ids.has(e.target) && !lineFilterKeeps(lineFilter, e.conditions)).length;
-  }, [diagram, lineFilter]);
+    const ids = new Set(nodes.map((n) => n.id));
+    return diagramEdges.filter((e) => ids.has(e.source) && ids.has(e.target) && !lineFilterKeeps(lineFilter, e.conditions)).length;
+  }, [nodes, diagramEdges, lineFilter]);
 
   const edges: Edge[] = useMemo(() => {
     const groups = new Map<string, string[]>();
