@@ -6,6 +6,8 @@
 export interface HelpHint {
   id: string;
   text: string;
+  /** A link the card draws after the text: `people-roles` is People and permissions (the Roles tab), which a static export does not have. */
+  link?: { text: string; to: "people-roles" };
 }
 export interface ShortcutHint {
   id: string;
@@ -50,6 +52,11 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-reference-notes",
     text: "Reference notes: the Reference notes button in the top bar opens a library of patterns and anti-patterns. Add the starter entries, then edit them or write your own.",
+  },
+  {
+    id: "hint-data-access-page",
+    text: "Data access: the Data access button in the top bar shows, for each person and each container, which letters (create, read, update, delete) they have on which data, and what they can reach by following lines. These are the people of your model, not dp's own roles. A cell opens its lines, and the CSV button saves what the filters show.",
+    link: { text: "People and permissions (dp's own roles)", to: "people-roles" },
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },

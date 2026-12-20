@@ -62,6 +62,7 @@ import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestin
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
+import { AccessPage } from "./pages/AccessPage";
 import { ReferencePage } from "./pages/ReferencePage";
 import { useCatalog } from "./hooks/useCatalog";
 import type { HubInfo } from "./types";
@@ -163,6 +164,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const notesOpen = page === "notes";
+  const accessOpen = page === "access";
   /** The reference notes page: in a static export only when the snapshot holds the notes (not with `--without library`). */
   const referenceShown = !isExport() || inSnapshot("/reference");
   const referenceOpen = page === "reference" && referenceShown;
@@ -428,18 +430,25 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen });
+      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen || accessOpen });
+    });
+  /** Open the data access page (the selection goes). */
+  const openAccess = () =>
+    void move({ page: "access", selection: null }, () => {
+      setSelection(null);
+      setPage("access", { replace: decisionsOpen || notesOpen || page === "import" || referenceOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" });
+      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" || accessOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
     else if (p === "notes") openNotes();
+    else if (p === "access") openAccess();
     else if (p === "reference") openReference();
     else if (p === "import") openImport();
     else if (p === "checklist") openChecklist();
@@ -453,7 +462,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen });
     });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
@@ -552,11 +561,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         ? "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
-          : page === "notes"
-            ? "Notes"
-            : page === "reference"
-              ? "Reference notes"
-              : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+          : page === "access"
+            ? "Data access"
+            : page === "notes"
+              ? "Notes"
+              : page === "reference"
+                ? "Reference notes"
+                : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
   }, [state, key, page]);
 
@@ -1253,6 +1264,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
                       </button>
+                      <button
+                        className={`ghost diagrams-btn decisions-btn${accessOpen ? " on" : ""}`}
+                        onClick={() => (accessOpen ? closePage() : openAccess())}
+                        title="Data access: who creates, reads, updates and deletes which data"
+                        aria-label="Data access"
+                        aria-pressed={accessOpen}
+                        data-testid="access-btn"
+                      >
+                        <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
+                      </button>
                       {referenceShown && (
                         <button
                           className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
@@ -1353,7 +1374,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
+              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}
@@ -1418,6 +1439,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
 
               {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
               {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
+              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
               {decisionsOpen && (
                 <DecisionsPage

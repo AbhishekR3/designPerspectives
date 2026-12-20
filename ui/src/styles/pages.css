@@ -1629,3 +1629,133 @@ span.bmo-cite {
   color: var(--amber);
   border-color: var(--warn-line);
 }
+
+/* ---------------------------------------------------------------- data access (Wave 4) */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.access-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+.access-filter {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.access-legend {
+  margin-bottom: var(--space-3);
+}
+.access-legend summary {
+  cursor: pointer;
+}
+.access-scroll {
+  overflow: auto;
+  max-height: 60vh;
+}
+.access-grid {
+  border-collapse: collapse;
+}
+.access-grid th,
+.access-grid td {
+  border: 1px solid var(--line);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  vertical-align: top;
+}
+.access-grid thead th {
+  position: sticky;
+  background: var(--panel);
+  z-index: 1;
+}
+.access-grid thead tr:first-child th {
+  top: 0;
+}
+.access-grid thead tr:nth-child(2) th {
+  top: 2.4em;
+}
+.access-rowhead {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.access-system th {
+  background: var(--panel);
+  font-weight: 600;
+}
+.access-cell {
+  min-width: 4.5em;
+  text-align: center;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.access-cell:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: -2px;
+}
+.access-cell.open {
+  background: var(--panel);
+}
+.access-own {
+  font-weight: 600;
+}
+.access-reach {
+  color: var(--muted);
+}
+.access-own + .access-reach {
+  margin-left: var(--space-1);
+}
+.access-legacy-mark {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-style: italic;
+}
+.access-detail {
+  margin-top: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: var(--space-2) var(--space-3);
+}
+.access-detail-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+.access-detail h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+.access-detail ul {
+  margin: var(--space-2) 0 0;
+  padding-left: 18px;
+}
+.access-letters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.access-letter {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+.access-letters-text {
+  color: var(--muted);
+  font-size: 11px;
+}

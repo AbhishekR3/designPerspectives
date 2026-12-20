@@ -3,6 +3,7 @@ import { api } from "../api";
 import { isExport } from "../exportMode";
 import type { HelpSearchResponse } from "../types";
 import { errorMessage } from "./notify";
+import { peopleLink } from "../pages/PeoplePage";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS } from "../../../src/shared/helpHints";
 
 const mac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
@@ -11,7 +12,15 @@ const MOD = mac ? "Cmd" : "Ctrl";
 const withMod = (t: string) => t.replaceAll("{MOD}", MOD);
 
 /** The help card: how to work on the canvas and the shortcut list. It scrolls when the window is short, and Escape closes it. */
-export function HelpCard({ onClose, query: initial = "" }: { onClose(): void; /** Search this when the card opens (a BMO help chip opens the card on its section). */ query?: string }) {
+export function HelpCard({
+  onClose,
+  query: initial = "",
+  project = null,
+}: {
+  onClose(): void;
+  /** The hub project shown (for the link to People and permissions). */ project?: string | null;
+  /** Search this when the card opens (a BMO help chip opens the card on its section). */ query?: string;
+}) {
   const [q, setQ] = useState(initial);
   const [found, setFound] = useState<HelpSearchResponse | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,7 +80,17 @@ export function HelpCard({ onClose, query: initial = "" }: { onClose(): void; /*
       </div>
       <ul className="hints">
         {HELP_HINTS.map((h) => (
-          <li key={h.id}>{withMod(h.text)}</li>
+          <li key={h.id}>
+            {withMod(h.text)}
+            {h.link && !isExport() && (
+              <>
+                {" "}
+                <a href={peopleLink("roles", project)} data-testid={`help-link-${h.id}`}>
+                  {h.link.text}
+                </a>
+              </>
+            )}
+          </li>
         ))}
       </ul>
       <h4>Keyboard</h4>

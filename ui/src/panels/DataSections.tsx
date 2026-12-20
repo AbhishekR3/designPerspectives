@@ -9,15 +9,9 @@ import { useState } from "react";
 import { api } from "../api";
 import { Section } from "./formParts";
 import { Icon } from "../common/icons";
-import { DATA_KINDS, type AppState, type CatalogEntry, type DataAccess, type DataAsset, type DataKind, type ElementSummary, type Relationship } from "../types";
+import { DATA_ACCESS_LETTERS, DATA_KINDS, type AppState, type CatalogEntry, type DataAccess, type DataAsset, type DataKind, type ElementSummary, type Relationship } from "../types";
 import type { Common } from "./panelProps";
-
-/** The element's data: the catalog element's (shared, read-only here) and its own. */
-export function assetsOf(el: ElementSummary | undefined, catalog: CatalogEntry[] | null): { shared: DataAsset[]; own: DataAsset[] } {
-  if (!el) return { shared: [], own: [] };
-  const entry = el.catalogId && catalog ? catalog.find((c) => c.id === el.catalogId) : undefined;
-  return { shared: entry?.data ?? [], own: el.data };
-}
+import { LEGACY_WRITE_TEXT, accessWords, assetsOf } from "../../../src/shared/dataAccess";
 
 /** Fields of a linked copy that differ from its catalog element. */
 function driftOf(el: ElementSummary, e: CatalogEntry): string[] {
@@ -144,6 +138,13 @@ export function DataSection({ element, catalog, mutate }: { element: ElementSumm
   );
 }
 
+const LETTER_LABELS: [string, string][] = [
+  ["C", "Creates"],
+  ["R", "Reads"],
+  ["U", "Updates"],
+  ["D", "Deletes"],
+];
+
 export function DataAccessSection({
   rel,
   state,
@@ -164,13 +165,23 @@ export function DataAccessSection({
     return { id, name: el(id)?.name ?? id, assets: [...a.shared, ...a.own] };
   });
   const offered = ends.filter((e) => e.assets.length);
-  const modeOf = (asset: string) => rel.dataAccess.find((x) => x.asset === asset)?.mode ?? "";
+  const rowOf = (asset: string) => rel.dataAccess.find((x) => x.asset === asset);
   const unknown = rel.dataAccess.filter((x) => !ends.some((e) => e.assets.some((a) => a.name === x.asset)));
   if (!offered.length && !rel.dataAccess.length) return null;
-  const setMode = (asset: string, mode: string) => {
-    const next: DataAccess[] = rel.dataAccess.filter((x) => x.asset !== asset);
-    if (mode === "read" || mode === "write") next.push({ asset, mode });
-    void mutate(() => api.updateRelationship(rel.id, { dataAccess: next }));
+  /** The request row of a stored row that stays as it is: an untouched legacy row goes back as `{asset, mode: "write"}`, any other with its letters (never the view row itself). */
+  const echo = (x: DataAccess): { asset: string; ops?: string; mode?: "write" } => (x.legacy ? { asset: x.asset, mode: "write" } : { asset: x.asset, ops: x.ops });
+  /** Send the whole list with one asset's row set to `ops` (replaced in place; added at the end when new; "" removes it). */
+  const setOps = (asset: string, ops: string) => {
+    const has = rel.dataAccess.some((x) => x.asset === asset);
+    const next = rel.dataAccess.map((x) => (x.asset === asset ? { asset, ops } : echo(x)));
+    if (!has) next.push({ asset, ops });
+    void mutate(() => api.updateRelationship(rel.id, { dataAccess: next as DataAccess[] }));
+  };
+  const toggle = (asset: string, letter: string) => {
+    const row = rowOf(asset);
+    const had = row?.ops ?? "";
+    const ops = had.includes(letter) ? had.replace(letter, "") : had + letter;
+    setOps(asset, [...DATA_ACCESS_LETTERS].filter((l) => ops.includes(l)).join(""));
   };
   return (
     <Section title={title} count={rel.dataAccess.length} testId="sec-data-access">
@@ -178,23 +189,49 @@ export function DataAccessSection({
         <div key={e.id}>
           <span className="muted small">Data of {e.name}</span>
           {e.assets.map((a) => (
-            <label key={a.name} className="data-access-row">
+            <div key={a.name} className="data-access-row">
               <span>
                 {a.name} <span className="muted small">{a.kind}</span>
               </span>
-              <select value={modeOf(a.name)} onChange={(ev) => setMode(a.name, ev.target.value)} aria-label={`Access to ${a.name}`} data-testid={`access-${a.name}`}>
-                <option value="">—</option>
-                <option value="read">reads</option>
-                <option value="write">writes</option>
-              </select>
-            </label>
+              <span className="access-letters" role="group" aria-label={`Access to ${a.name}`} data-testid={`access-${a.name}`}>
+                {LETTER_LABELS.map(([l, word]) => {
+                  const row = rowOf(a.name);
+                  return (
+                    <label key={l} className="access-letter">
+                      <input
+                        type="checkbox"
+                        checked={!!row?.ops.includes(l)}
+                        disabled={state.readOnly}
+                        onChange={() => toggle(a.name, l)}
+                        aria-label={`${word} ${a.name}`}
+                        data-testid={`access-${a.name}-${l}`}
+                      />
+                      <span>{l}</span>
+                    </label>
+                  );
+                })}
+                {rowOf(a.name) && !rowOf(a.name)?.legacy && (
+                  <span className="muted small" data-testid={`access-words-${a.name}`}>
+                    {accessWords(rowOf(a.name)!.ops)}
+                  </span>
+                )}
+                {rowOf(a.name)?.legacy && (
+                  <span className="muted small access-legacy" data-testid={`access-legacy-${a.name}`}>
+                    {LEGACY_WRITE_TEXT}{" "}
+                    <button type="button" className="link edit-only" onClick={() => setOps(a.name, "CUD")} data-testid={`access-keep-${a.name}`}>
+                      Keep C, U and D
+                    </button>
+                  </span>
+                )}
+              </span>
+            </div>
           ))}
         </div>
       ))}
       {unknown.map((x) => (
         <p key={x.asset} className="warn-note small">
-          <Icon name="warning" size={12} /> {x.mode === "write" ? "Writes" : "Reads"} "{x.asset}", which neither end lists.{" "}
-          <button className="link edit-only" onClick={() => setMode(x.asset, "")}>
+          <Icon name="warning" size={12} /> {accessWords(x.ops, x.legacy)[0]!.toUpperCase() + accessWords(x.ops, x.legacy).slice(1)} "{x.asset}", which neither end lists.{" "}
+          <button className="link edit-only" onClick={() => setOps(x.asset, "")}>
             Remove
           </button>
         </p>

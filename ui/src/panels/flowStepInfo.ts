@@ -48,7 +48,7 @@ export interface StepInfo {
   goesOn: StepLink | null;
   technologies: string[];
   endpoints: string[];
-  dataAccess: { asset: string; mode: "read" | "write"; owner: string }[];
+  dataAccess: { asset: string; mode: "read" | "write"; ops: string; legacy?: true; owner: string }[];
   stages: { count: number; names: string[] };
   sensitive: { item: string; level: string }[];
   notes: string;
@@ -168,7 +168,7 @@ export function stepInfo(state: Pick<AppState, "elements" | "relationships">, fl
     goesOn,
     technologies: rel.technologies,
     endpoints: rel.endpoints.map((e) => `${e.method} ${e.path}`),
-    dataAccess: rel.dataAccess.map((a) => ({ asset: a.asset, mode: a.mode, owner: ownerOf(a.asset) })),
+    dataAccess: rel.dataAccess.map((a) => ({ asset: a.asset, mode: a.mode, ops: a.ops, ...(a.legacy ? { legacy: true as const } : {}), owner: ownerOf(a.asset) })),
     stages: { count: rel.stages.length, names: rel.stages.map((s) => s.name) },
     sensitive: rel.sensitive,
     notes: rel.notes,

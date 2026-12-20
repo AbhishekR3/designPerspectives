@@ -4,6 +4,7 @@ import { Fields, TextField } from "./formParts";
 import type { AppState, Flow, FlowStep } from "../types";
 import { confirmDialog } from "../common/dialogs";
 import { SamplePayload } from "../inspect/SamplePayload";
+import { accessWords } from "../../../src/shared/dataAccess";
 import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 
@@ -235,7 +236,7 @@ function StepView({
   if (info.technologies.length) details.push(["Carried by", info.technologies.join(", ")]);
   if (info.endpoints.length) details.push(["Endpoints", info.endpoints.join("; ")]);
   if (info.dataAccess.length) {
-    details.push(["Data", info.dataAccess.map((a) => `${a.mode === "write" ? "writes" : "reads"} ${a.asset}${a.owner ? ` of ${a.owner}` : ""}`).join("; ")]);
+    details.push(["Data", info.dataAccess.map((a) => `${accessWords(a.ops, a.legacy)} ${a.asset}${a.owner ? ` of ${a.owner}` : ""}`).join("; ")]);
   }
   if (info.stages.count) details.push(["Stages", `${info.stages.count}: ${info.stages.names.join(" → ")}`]);
   if (info.sensitive.length) details.push(["Sensitive", info.sensitive.map((x) => `${x.item} (${x.level})`).join("; ")]);
