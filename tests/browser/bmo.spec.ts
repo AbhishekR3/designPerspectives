@@ -536,8 +536,9 @@ test.describe("cited answers (Wave 1)", () => {
 
   test("the preview names the template as id@version", async ({ page }) => {
     await openOrchestratorExplain(page);
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@4");
-    await expect(page.getByTestId("bmo-left-out")).toContainText("Left out:");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@5");
+    // Nothing of this box is left out: attachments are carried since Wave 16a (they were "not carried yet"), so the list is not shown.
+    await expect(page.getByTestId("bmo-left-out")).toHaveCount(0);
   });
 
   test("the label, the statuses and the general mark", async ({ page }) => {
@@ -680,7 +681,7 @@ test.describe("cited answers: a decision chip", () => {
     await node(page, "payments-service").click();
     await openRightPanel(page);
     await page.getByTestId("explain-element").click();
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@4");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@5");
     await sendAndWait(page);
     const chip = page.getByTestId("bmo-statement").locator('[data-cite-to="decision"]');
     await expect(chip).toHaveText("[decision 0002]");

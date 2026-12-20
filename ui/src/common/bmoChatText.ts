@@ -196,6 +196,7 @@ export function chipLabel(c: BmoCheckedCite): string {
   if (t?.to === "decision") return `[decision ${t.id}]`;
   if (t?.to === "sticky") return `[sticky: ${t.id}]`;
   if (t?.to === "comment") return `[comment: ${t.id}]`;
+  if (t?.to === "attachment") return `[attachment: ${t.name}${t.from !== undefined ? `:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}` : ""}]`;
   return `[${c.kind}: ${c.ref.replace(/\s+/g, " ").trim()}]`;
 }
 
