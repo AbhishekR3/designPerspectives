@@ -175,6 +175,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "sticky notes": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   attachments: { scopes: ["element", "relationship"], pack: { leftOut: NOT_YET } },
   "dp.archType": { scopes: ["element"], pack: "always" },
+  "dp.attachments": { scopes: ["element", "relationship", "diagram", "flow"], pack: { leftOut: NOT_YET } },
   "dp.catalog": { scopes: ["element"], pack: "always" },
   "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },

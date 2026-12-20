@@ -30,16 +30,26 @@
  *   - [Postgres docs](https://www.postgresql.org/docs/) — the isolation levels
  *   - [Schema](code:db/schema.sql#L10-L20)
  *   - [Workshop notes](local:~/specs/design.pdf) — on the reader's own computer
+ *   ## Attachments
+ *   - [whiteboard.png](attachment:<64 hex digits>) — png, 48213 bytes, Alice, 2026-12-19T10:00:00.000Z
+ *   - [design.pdf](local:~/specs/design.pdf) — Alice, 2026-12-19T10:00:00.000Z
  *   ## Revisit triggers
  *   - [ ] We have a platform team (→ Kafka)
  *
  * Sections are written in that order: Context, Decision, Alternatives, Consequences, Compliance,
- * Links, Revisit triggers, then the others. A link line is `- [title](target)`, optionally followed by
+ * Links, Attachments, Revisit triggers, then the others. A link line is `- [title](target)`, optionally followed by
  * " — note" (an em dash with a space each side; no other separator). A web target is http or https;
  * `code:` names a file under the code root (never absolute, `..` or hidden) with optional `#L10` or
  * `#L10-L20`; `local:` is an absolute or `~/` path on the reader's computer: text only, never read,
  * resolved or checked against the disk here. A Links section with any line that does not follow this
  * (or does not pass the link checks) is kept as written, as another section.
+ *
+ * An attachment line (Wave 16a) is a stored file (`attachment:` and its hash in the project's store, then its type, size,
+ * who attached it and when) or a file on the reader's computer (`local:` and its path, then who and when; text only, as a
+ * `local:` link). In the name, "\" and "]" are written "\\" and "\]". "by" may hold commas: the type and size are read from
+ * the left and the time (ISO 8601, no space or comma) from the right. The server sets type, size, by and at
+ * (modelEdits.ts `applyAttachmentChange`). At most 50 lines; as for Links, a section with any line that does not read back
+ * exactly as written (or the same file twice) is kept as written, as another section.
  *
  * The front matter is the shared grammar of `frontMatter.ts`: `key: value` or `key: [a, b]` (block lists
  * `  - a` are read too), values in double quotes when they need them; `#` lines and blank lines are kept
@@ -54,15 +64,17 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, isHidden, isObj, type Obj } from "./util.js";
-import { ModelError, slugify } from "./modelEdits.js";
+import { atomicWrite, isHidden, isObj, localPathProblem, type Obj } from "./util.js";
+import { applyAttachmentChange, attachmentChange, attachmentEntry, ModelError, publicRef, refKey, slugify, type AttachOptions } from "./modelEdits.js";
 import { cleanRel } from "./codeFiles.js";
 import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
 import { safeLinkUrl } from "../shared/markdown.js";
 import {
+  ATTACHMENTS_PER_OBJECT,
   DECISION_KINDS,
   DECISION_LINK_KINDS,
   DECISION_STATUSES,
+  type AttachmentRef,
   type Decision,
   type DecisionAlternative,
   type DecisionInput,
@@ -104,6 +116,7 @@ const SECTION = {
   consequences: "Consequences",
   compliance: "Compliance",
   links: "Links",
+  attachments: "Attachments",
   triggers: "Revisit triggers",
 } as const;
 const WHY_NOT = "Why not now:";
@@ -200,6 +213,10 @@ function parseStrict(id: string, file: string, text: string): Decision {
     else if (h === "links" && !taken.has(h) && parseLinks(text)) {
       taken.add(h);
       d.links = parseLinks(text)!;
+    } else if (h === "attachments" && !taken.has(h) && parseAttachments(text)) {
+      taken.add(h);
+      const files = parseAttachments(text)!;
+      if (files.length) d.attachments = files;
     } else if (h === "alternatives" && !taken.has(h) && parseAlternatives(text)) {
       taken.add(h);
       d.alternatives = parseAlternatives(text)!;
@@ -288,7 +305,6 @@ const NOTE_SEP = " — ";
 const MAX_LINKS = 50;
 const MAX_LINK_TITLE = 200;
 const MAX_LINK_NOTE = 500;
-const MAX_LOCAL = 500;
 const MAX_TARGET = 2000;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
@@ -333,11 +349,7 @@ export function linkProblem(l: DecisionLink): string | null {
   }
   if (l.kind === "local") {
     if (l.lines) return `The link "${l.title}" is a file on your computer: it has no lines.`;
-    if (t.length > MAX_LOCAL) return `The path of the link "${l.title}" is longer than ${MAX_LOCAL} characters.`;
-    if (CONTROL_RE.test(t)) return `The path of the link "${l.title}" cannot hold a line break or control characters.`;
-    if (!t.startsWith("/") && !t.startsWith("~/")) return `The link "${l.title}" must be an absolute path (starting with "/") or start with "~/".`;
-    if (t !== t.trim()) return `The path of the link "${l.title}" cannot start or end with a space.`;
-    return null;
+    return localPathProblem(t, `the link "${l.title}"`); // the rule a local attachment follows too
   }
   return `A link's kind must be one of: ${DECISION_LINK_KINDS.join(", ")}.`;
 }
@@ -384,6 +396,72 @@ function parseLinks(text: string): DecisionLink[] | null {
   return out.length > MAX_LINKS ? null : out;
 }
 
+// ------------------------------------------------------------------ attachments (Wave 16a)
+
+/** The most lines an Attachments section is read with (as many as a decision may hold). */
+const MAX_ATTACHMENTS = ATTACHMENTS_PER_OBJECT;
+/** The rest of a stored file's line after its name: the hash, then type, size, by and at (at: no space, no comma). */
+const STORED_REST_RE = /^attachment:([0-9a-f]{64})\) — ([a-z]+), (\d+) bytes, (.+), ([^ ,]+)$/;
+/** The end of a local path in its line: the first ") — ". A local path holding it is refused (`applyAttachmentChange`). */
+const LOCAL_END = `)${NOTE_SEP}`;
+
+const escapeName = (name: string): string => name.replace(/[\\\]]/g, (ch) => `\\${ch}`);
+
+/** One attachment's line in a decision file. */
+export function attachmentLine(a: AttachmentRef): string {
+  const head = `- [${escapeName(a.name)}](`;
+  return "hash" in a ? `${head}attachment:${a.hash})${NOTE_SEP}${a.type}, ${a.size} bytes, ${a.by}, ${a.at}` : `${head}local:${a.local}${LOCAL_END}${a.by}, ${a.at}`;
+}
+
+/** One attachment line, or null when it is not one (or does not read back exactly as written, or is not a usable entry). */
+function parseAttachmentLine(line: string): AttachmentRef | null {
+  if (!line.startsWith("- [")) return null;
+  let name = "";
+  let i = 3;
+  for (; i < line.length; i++) {
+    const ch = line[i]!;
+    if (ch === "]") break;
+    if (ch === "\\") {
+      const next = line[i + 1];
+      if (next !== "\\" && next !== "]") return null;
+      name += next;
+      i++;
+    } else name += ch;
+  }
+  if (line[i] !== "]" || line[i + 1] !== "(") return null;
+  const rest = line.slice(i + 2);
+  let v: unknown;
+  const m = STORED_REST_RE.exec(rest);
+  if (m) v = { hash: m[1], name, type: m[2], size: Number(m[3]), by: m[4], at: m[5] };
+  else if (rest.startsWith("local:")) {
+    const end = rest.indexOf(LOCAL_END);
+    if (end < 0) return null;
+    const tail = rest.slice(end + LOCAL_END.length);
+    const comma = tail.lastIndexOf(", ");
+    if (comma < 0) return null;
+    v = { local: rest.slice("local:".length, end), name, by: tail.slice(0, comma), at: tail.slice(comma + 2) };
+  } else return null;
+  const e = attachmentEntry(v);
+  if (!e) return null;
+  const a = publicRef(e);
+  return attachmentLine(a) === line ? a : null;
+}
+
+/** The lines of an Attachments section; null if any line is not an attachment, a file is there twice or there are more
+ *  than MAX_ATTACHMENTS (the section is then kept as written). */
+function parseAttachments(text: string): AttachmentRef[] | null {
+  if (!text) return [];
+  const out: AttachmentRef[] = [];
+  const seen = new Set<string>();
+  for (const l of text.split("\n")) {
+    const a = parseAttachmentLine(l);
+    if (!a || seen.has(refKey(a))) return null;
+    seen.add(refKey(a));
+    out.push(a);
+  }
+  return out.length > MAX_ATTACHMENTS ? null : out;
+}
+
 // ------------------------------------------------------------------ write
 
 /** The file text of a decision (the file as it was, for one that cannot be read). */
@@ -419,6 +497,7 @@ export function serializeDecision(d: Decision): string {
   if (d.consequences) section(SECTION.consequences, d.consequences);
   if (d.compliance) section(SECTION.compliance, d.compliance);
   if (d.links?.length) section(SECTION.links, d.links.map(linkLine).join("\n"));
+  if (d.attachments?.length) section(SECTION.attachments, d.attachments.map(attachmentLine).join("\n"));
   if (d.triggers.length) {
     section(SECTION.triggers, d.triggers.map((t) => `- [${t.met ? "x" : " "}] ${t.text}${t.alternative ? `${ARROW}${t.alternative})` : ""}`).join("\n"));
   }
@@ -611,8 +690,9 @@ function linksInput(v: unknown): DecisionLink[] {
   });
 }
 
-/** Check a client's fields and copy them onto `d`. */
-export function applyInput(d: Decision, input: unknown): void {
+/** Check a client's fields and copy them onto `d`. `attachments` (an AttachmentChange) needs `attach`: who attaches, when,
+ *  and the store's files (set by the server, never by the client). */
+export function applyInput(d: Decision, input: unknown, attach?: AttachOptions): void {
   if (!isObj(input)) throw new ModelError("A decision must be a JSON object.");
   const i = input as Obj;
   if (i.title !== undefined) {
@@ -638,6 +718,16 @@ export function applyInput(d: Decision, input: unknown): void {
   if (i.appliesTo !== undefined) d.appliesTo = text(i.appliesTo, "Applies to", true);
   for (const k of ["context", "decision", "consequences", "compliance"] as const) if (i[k] !== undefined) d[k] = text(i[k], cap(k));
   if (i.links !== undefined) d.links = linksInput(i.links);
+  if (i.attachments !== undefined) {
+    if (!attach) throw new ModelError('Files are attached to a decision only through its attachments (POST or PUT /api/decisions with "attachments").');
+    // A section dp could not read is kept as written: a second, written beside it, would leave two.
+    if (d.extra.some((s) => s.heading.trim().toLowerCase() === "attachments")) {
+      throw new ModelError(`The Attachments section of decision ${d.id} has a line dp cannot read, so dp will not change it. Fix it in a text editor first.`);
+    }
+    const next = applyAttachmentChange(d.attachments ?? [], attachmentChange(i.attachments), attach, { max: MAX_ATTACHMENTS, what: "A decision", decision: true }).map(publicRef);
+    if (next.length) d.attachments = next;
+    else delete d.attachments;
+  }
   if (i.assumptions !== undefined) {
     const ids = [...new Set(texts(i.assumptions, "Assumptions"))];
     const bad = ids.find((x) => !CHECKLIST_ID_RE.test(x));
@@ -705,6 +795,8 @@ export interface CreateDecisionOptions {
   taken?: Iterable<string>;
   /** Who files it (`proposed-by`). Set by the server from the signed-in person, never from the client's input. */
   proposedBy?: string;
+  /** Who attaches files and when (`attachments` in the input; set by the server). */
+  attach?: AttachOptions;
 }
 
 /** Add a decision; returns its ID. */
@@ -714,7 +806,7 @@ export function createDecision(decs: Decision[], input: unknown, opts: CreateDec
   const id = nextId(decs, opts.taken);
   if (Number(id) > 9999) throw new ModelError("There are no decision numbers left.");
   const d = blankDecision(id, fileFor(id, title), title);
-  applyInput(d, input);
+  applyInput(d, input, opts.attach);
   if (opts.proposedBy) d.proposedBy = text(opts.proposedBy, "Proposed by", true);
   checkLinks(decs, d);
   decs.push(d);
@@ -722,9 +814,10 @@ export function createDecision(decs: Decision[], input: unknown, opts: CreateDec
   return id;
 }
 
-export function updateDecision(decs: Decision[], id: string, input: DecisionInput | unknown): void {
+/** Change a decision. `attach`: who attaches files and when, needed when the input has `attachments` (set by the server). */
+export function updateDecision(decs: Decision[], id: string, input: DecisionInput | unknown, attach?: AttachOptions): void {
   const d = find(decs, id);
-  applyInput(d, input);
+  applyInput(d, input, attach);
   checkLinks(decs, d);
   syncSupersedes(decs);
 }

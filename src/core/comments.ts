@@ -19,15 +19,23 @@
  * same canvas units. `position` stays the last point the note was placed or moved to, the place to show it when
  * that object is not on the diagram shown; an anchor without a position is never kept.
  *
+ * A thread and each reply may carry `attachments` (Wave 16a): at most ATTACHMENTS_PER_COMMENT files each, stored files of
+ * the project's store (by hash) or files on the reader's computer (by path), as in `dp.attachments` (modelEdits.ts). They
+ * are written only when there are some, so a file without attachments reads and writes as before. A reply's attachments are
+ * set when it is written; a thread's can be changed later (`update`).
+ *
  * Files changed on disk (by `git checkout`, a merge, another process) are picked up on the next read.
  */
 
 import crypto from "node:crypto";
 import path from "node:path";
 import {
+  ATTACHMENTS_PER_COMMENT,
   AUTHOR_MAX,
   COMMENT_KINDS,
   COMMENT_MAX,
+  type AttachmentChange,
+  type AttachmentRef,
   type CommentAnchor,
   type CommentKind,
   type CommentReply,
@@ -37,7 +45,7 @@ import {
   type UnreadableFile,
 } from "../shared/types.js";
 import { isObj, type Obj } from "./util.js";
-import { buildIndex, ModelError } from "./modelEdits.js";
+import { applyAttachmentChange, buildIndex, cleanAttachmentRefs, ModelError, publicRef, type AttachOptions } from "./modelEdits.js";
 import { keyIsValid, parseKey, relLabel, titleOf, validRef } from "./diagrams.js";
 import type { Workspace } from "./workspace.js";
 import { NotFound } from "./project.js";
@@ -127,9 +135,21 @@ export function cleanAuthor(v: unknown): string {
   return a || "Anonymous";
 }
 
+/** A comment's or reply's attachments from a file: the usable entries, known fields only (a bad one is dropped). */
+const parseAttachments = (v: unknown): AttachmentRef[] => cleanAttachmentRefs(v).map(publicRef);
+
+/** `files` after `change`, within a comment's cap; `what` names the holder in a refusal ("A comment", "A reply"). */
+function attach(files: readonly AttachmentRef[], change: AttachmentChange, opts: AttachOptions | undefined, what: string): AttachmentRef[] {
+  if (!opts) throw new ModelError("Files are attached to a comment only through its attachments.");
+  return applyAttachmentChange(files, change, opts, { max: ATTACHMENTS_PER_COMMENT, what }).map(publicRef);
+}
+
 function parseReply(v: unknown): CommentReply | null {
   if (!isObj(v) || typeof v.id !== "string" || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
-  return { id: v.id, author: typeof v.author === "string" && v.author.trim() ? v.author.slice(0, AUTHOR_MAX) : "Anonymous", at: v.at, text: v.text.slice(0, COMMENT_MAX) };
+  const r: CommentReply = { id: v.id, author: typeof v.author === "string" && v.author.trim() ? v.author.slice(0, AUTHOR_MAX) : "Anonymous", at: v.at, text: v.text.slice(0, COMMENT_MAX) };
+  const files = parseAttachments(v.attachments);
+  if (files.length) r.attachments = files;
+  return r;
 }
 
 /** One thread from a file; null when it is not a valid thread. Replies that are not valid, and a bad position, are dropped. */
@@ -147,6 +167,8 @@ export function parseThread(v: unknown): CommentThread | null {
     status: v.status === "resolved" ? "resolved" : "open",
     replies: (Array.isArray(v.replies) ? v.replies : []).map(parseReply).filter((r): r is CommentReply => r !== null),
   };
+  const files = parseAttachments(v.attachments);
+  if (files.length) t.attachments = files;
   if (t.target.type === "diagram") {
     const position = parsePosition(v.position);
     if (position) {
@@ -168,12 +190,14 @@ function threadData(t: CommentThread): Obj {
   if (t.position) o.position = { x: t.position.x, y: t.position.y };
   if (t.position && t.anchor) o.anchor = { id: t.anchor.id, dx: t.anchor.dx, dy: t.anchor.dy };
   if (t.diagram) o.diagram = t.diagram;
-  Object.assign(o, { author: t.author, at: t.at, text: t.text, status: t.status });
+  Object.assign(o, { author: t.author, at: t.at, text: t.text });
+  if (t.attachments?.length) o.attachments = t.attachments.map(publicRef);
+  o.status = t.status;
   if (t.status === "resolved") {
     if (t.resolvedBy) o.resolvedBy = t.resolvedBy;
     if (t.resolvedAt) o.resolvedAt = t.resolvedAt;
   }
-  if (t.replies.length) o.replies = t.replies.map((r) => ({ id: r.id, author: r.author, at: r.at, text: r.text }));
+  if (t.replies.length) o.replies = t.replies.map((r) => ({ id: r.id, author: r.author, at: r.at, text: r.text, ...(r.attachments?.length ? { attachments: r.attachments.map(publicRef) } : {}) }));
   return o;
 }
 
@@ -250,7 +274,12 @@ export class CommentStore {
     return structuredClone(t);
   }
 
-  add(p: { kind: unknown; target: unknown; diagram?: unknown; position?: unknown; anchor?: unknown; text: unknown; author: string }): CommentThread {
+  /** Start a thread. `attachments`: the files to attach (checked by the caller with `attachmentChange`), with `attach`: who
+   *  attaches them and when, and the store's files (set by the server). */
+  add(
+    p: { kind: unknown; target: unknown; diagram?: unknown; position?: unknown; anchor?: unknown; text: unknown; author: string; attachments?: AttachmentChange },
+    attachOpts?: AttachOptions,
+  ): CommentThread {
     this.files.load();
     this.files.refuse();
     if (this.files.count() >= MAX_THREADS) throw new ModelError(`This project already has ${MAX_THREADS} comment threads. Resolve and delete some first.`);
@@ -276,15 +305,25 @@ export class CommentStore {
       if (!t.position) throw new ModelError(UNPLACED_ANCHOR);
       t.anchor = anchor;
     }
+    if (p.attachments) {
+      const files = attach([], p.attachments, attachOpts, "A comment");
+      if (files.length) t.attachments = files;
+    }
     t.id = this.files.freshIds(1, at)[0]!;
     this.save(t);
     return structuredClone(t);
   }
 
-  reply(id: string, p: { text: unknown; author: string }): CommentThread {
+  /** Add a reply; `attachments` and `attachOpts` as in `add`. */
+  reply(id: string, p: { text: unknown; author: string; attachments?: AttachmentChange }, attachOpts?: AttachOptions): CommentThread {
     const t = this.need(id);
     if (t.replies.length >= MAX_REPLIES) throw new ModelError(`A thread can have at most ${MAX_REPLIES} replies. Start a new thread instead.`);
-    t.replies.push({ id: newId("r"), author: p.author, at: this.time(), text: cleanText(p.text) });
+    const r: CommentReply = { id: newId("r"), author: p.author, at: this.time(), text: cleanText(p.text) };
+    if (p.attachments) {
+      const files = attach([], p.attachments, attachOpts, "A reply");
+      if (files.length) r.attachments = files;
+    }
+    t.replies.push(r);
     this.save(t);
     return structuredClone(t);
   }
@@ -292,14 +331,25 @@ export class CommentStore {
   /**
    * Change a thread in one step: the wording or kind (`text`, `kind`), where its note sits (`position`, null takes
    * it off the diagram and drops its anchor; author and time stay), the box or line it follows (`anchor`, null:
-   * none; needs a position), and resolve or reopen it (`status`, `by` is the person doing it).
+   * none; needs a position), resolve or reopen it (`status`, `by` is the person doing it), and change the files attached
+   * to the thread itself (`attachments`, with `attachOpts` as in `add`).
    * `allow` sees the thread before anything changes and throws to refuse (callers check who may change what).
    */
-  update(id: string, p: { text?: unknown; kind?: unknown; position?: unknown; anchor?: unknown; status?: "open" | "resolved"; by?: string }, allow?: (t: CommentThread) => void): CommentThread {
+  update(
+    id: string,
+    p: { text?: unknown; kind?: unknown; position?: unknown; anchor?: unknown; status?: "open" | "resolved"; by?: string; attachments?: AttachmentChange },
+    allow?: (t: CommentThread) => void,
+    attachOpts?: AttachOptions,
+  ): CommentThread {
     const t = this.need(id);
     allow?.(t);
     if (p.text !== undefined) t.text = cleanText(p.text);
     if (p.kind !== undefined) t.kind = cleanKind(p.kind);
+    if (p.attachments) {
+      const files = attach(t.attachments ?? [], p.attachments, attachOpts, "A comment");
+      if (files.length) t.attachments = files;
+      else delete t.attachments;
+    }
     if (p.position !== undefined) {
       const pos = cleanPosition(p.position);
       if (pos && t.target.type !== "diagram") throw new ModelError("Only a comment about a diagram can be placed on it.");

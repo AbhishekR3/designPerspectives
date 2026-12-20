@@ -25,7 +25,7 @@
 import { codeDiagram, type CodeInput } from "./codeMap.js";
 import { connectorDiagram } from "./connectors.js";
 import { roundHalfEven } from "./util.js";
-import { buildIndex, CODE_KEY, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
 import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
 import { allViews, VIEW_LISTS, type View, type ViewList, type Workspace } from "./workspace.js";
@@ -384,8 +384,11 @@ function staticDiagram(ws: Workspace, idx: Index, r: DiagramRef, drawn: Map<stri
   }
   const boundary = r.level === "container" || r.level === "component" ? { id: r.scope!, name: idx.elements.get(r.scope!)!.name, kind: idx.kindOf(r.scope!) } : null;
   const d: RawDiagram = { key: r.key, level: r.level, scope: r.scope, title: titleOf(idx, r), boundary, nodes, edges };
-  const stickies = stickiesOf(findView(ws, r.key));
+  const view = findView(ws, r.key);
+  const stickies = stickiesOf(view);
   if (stickies.length) d.stickies = stickies;
+  const attachments = attachmentsOf(view);
+  if (attachments.length) d.attachments = attachments;
   return d;
 }
 

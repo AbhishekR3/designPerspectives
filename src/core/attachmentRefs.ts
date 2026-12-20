@@ -1,0 +1,282 @@
+/**
+ * Where the project's stored attachments are referred to (Wave 16a), and changing the files attached to an object.
+ *
+ * A stored file (attachments.ts) is referred to by its hash from:
+ * - `dp.attachments` on an element, a relationship or a view (a diagram or a flow; modelEdits.ts `setAttachments`);
+ * - a decision's `## Attachments` section (decisions.ts);
+ * - Markdown text, `![alt](attachment:<hash>)` or `[text](attachment:<hash>)` (shared/markdown.ts `attachmentRefsIn`): object
+ *   notes (`dp.notes`), sticky notes, a decision's prose, comment and reply texts, and reference notes;
+ * - the attachments of a comment thread or a reply (comments.ts).
+ *
+ * `keptHashes` is the set no removal may touch: every reference in the main model, in each open draft and in its base copy,
+ * in the comments and in the project's reference notes, and, on a running server, in the undo and redo steps of the main
+ * model and of each draft (so an undo never brings back a reference to a file removed meanwhile). Something dp cannot read
+ * keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value, a draft's workspace file or a decision,
+ * comment or reference file that does not parse, and a decision's Attachments section that is kept as written are searched
+ * for any 64 hex digits.
+ *
+ * `versionRefs` lists the references of one version with the comments and reference notes, each with where it is, in words
+ * (GET /api/attachments `missing`, `dp check`).
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { attachmentRefsIn } from "../shared/markdown.js";
+import { ATTACHMENTS_KEY, attachmentProblems, buildIndex, cleanAttachmentRefs, NOTES_KEY, setAttachments, type AttachOptions, type Index } from "./modelEdits.js";
+import { holderOf, type Holder } from "./targets.js";
+import { parseKey, titleOf, validRef } from "./diagrams.js";
+import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
+import { allViews, type View, type Workspace } from "./workspace.js";
+import type { CommentStore } from "./comments.js";
+import type { Drafts } from "./drafts.js";
+import { WORKSPACE_FILE, type ModelSource, type Project } from "./project.js";
+import type { ReferenceStore } from "./reference.js";
+import type { AttachmentChange, AttachmentRef, CommentTarget, CommentThread, Decision, ReferenceEntry, UnreadableFile } from "../shared/types.js";
+
+/** What files can be attached to through the attach routes: an element, a relationship, or a diagram or flow (its view). */
+export type AttachTarget = { type: "element" | "relationship" | "diagram"; id: string };
+
+/**
+ * Change the files attached to `target` in `ws` as one edit (modelEdits.ts `setAttachments`), and return its list after
+ * the change. A diagram that has no view yet gets one only when something is attached; connector and code diagrams are
+ * refused (they have no view to hold them).
+ */
+export function attachTo(ws: Workspace, target: AttachTarget, change: AttachmentChange, opts: AttachOptions): AttachmentRef[] {
+  const holder = holderOf(ws, buildIndex(ws), target, !!change.add?.length);
+  if (!holder) return []; // a diagram never laid out, and nothing to attach: it holds none
+  return setAttachments(holder, change, opts);
+}
+
+/** One reference to a stored file: its hash, where it is (in words), and the name it is attached under (none for Markdown). */
+export interface RefUse {
+  hash: string;
+  where: string;
+  name?: string;
+}
+
+/** Any 64 hex digits: what something dp cannot read may hold as a hash. */
+const ANY_HASH = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g;
+/** Largest file searched when dp cannot read it (larger: no store caps let dp write one, so it is not dp's). */
+const LOOSE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Collects references; `loose` adds every hash that a text dp cannot read may hold. */
+class Refs {
+  readonly out: RefUse[] = [];
+  constructor(private readonly prefix = "") {}
+
+  file(a: AttachmentRef, where: string): void {
+    if ("hash" in a) this.out.push({ hash: a.hash, where: this.prefix + where, name: a.name });
+  }
+
+  text(text: string | null | undefined, where: string): void {
+    if (text) for (const hash of attachmentRefsIn(text)) this.out.push({ hash, where: this.prefix + where });
+  }
+
+  loose(text: string | null | undefined, where: string): void {
+    if (text) for (const m of text.matchAll(ANY_HASH)) this.out.push({ hash: m[0], where: this.prefix + where });
+  }
+}
+
+/** How a view is named in a reference: "The diagram "…"" or "The flow "…"". */
+function viewName(idx: Index, v: View, flow: boolean): string {
+  if (flow) return `The flow "${v.title || v.key}"`;
+  const r = parseKey(v.key);
+  return `The diagram "${r && validRef(idx, r) ? titleOf(idx, r) : v.title || v.key}"`;
+}
+
+/** The references of one model version: its objects, views and decisions. `unreadable`: also search what dp cannot read. */
+export function refsInVersion(ws: Workspace, decisions: readonly Decision[], opts: { unreadable?: boolean; prefix?: string } = {}): RefUse[] {
+  const refs = new Refs(opts.prefix);
+  let idx: Index;
+  try {
+    idx = buildIndex(ws);
+  } catch {
+    return refsInRaw(ws, decisions, opts); // duplicate IDs: an error of its own; search the whole workspace instead
+  }
+  const fromHolder = (h: Holder, where: string, notesWhere: string | null) => {
+    const raw = h.properties?.[ATTACHMENTS_KEY];
+    if (raw !== undefined) {
+      for (const a of cleanAttachmentRefs(raw)) refs.file(a, where);
+      if (opts.unreadable && attachmentProblems(raw).length) refs.loose(raw, where);
+    }
+    if (notesWhere) refs.text(h.properties?.[NOTES_KEY], notesWhere);
+  };
+  for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`);
+  for (const r of idx.relationships.values()) {
+    const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
+    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`);
+  }
+  const flows = new Set(ws.views.dynamicViews);
+  for (const v of allViews(ws)) {
+    const name = viewName(idx, v, flows.has(v));
+    fromHolder(v, name, null);
+    const raw = v.properties?.[STICKIES_KEY];
+    if (raw === undefined) continue;
+    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
+    if (opts.unreadable && stickyProblems(raw).length) refs.loose(raw, `The sticky notes of ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
+  }
+  refsInDecisions(refs, decisions, !!opts.unreadable);
+  return refs.out;
+}
+
+/** A workspace whose IDs cannot be indexed: every property value of every object, searched as text dp cannot read. */
+function refsInRaw(ws: Workspace, decisions: readonly Decision[], opts: { unreadable?: boolean; prefix?: string }): RefUse[] {
+  const refs = new Refs(opts.prefix);
+  if (opts.unreadable) refs.loose(JSON.stringify(ws), "The workspace (it has duplicate IDs)");
+  refsInDecisions(refs, decisions, !!opts.unreadable);
+  return refs.out;
+}
+
+function refsInDecisions(refs: Refs, decisions: readonly Decision[], unreadable: boolean): void {
+  for (const d of decisions) {
+    if (d.error !== undefined) {
+      if (unreadable) refs.loose(d.raw, `The decision file "${d.file}" (it cannot be read)`);
+      continue;
+    }
+    for (const a of d.attachments ?? []) refs.file(a, `Decision ${d.id}`);
+    const where = `The text of decision ${d.id}`;
+    const texts = [d.context, d.decision, d.consequences, d.compliance, ...d.alternatives.flatMap((a) => [a.notes, a.whyNot, ...a.wouldChooseIf]), ...d.triggers.map((t) => t.text)];
+    for (const t of texts) refs.text(t, where);
+    for (const s of d.extra) {
+      refs.text(s.body, where);
+      // An Attachments section dp did not read (a line it does not know): it keeps what it may refer to.
+      if (unreadable && s.heading.trim().toLowerCase() === "attachments") refs.loose(s.body, `Decision ${d.id}`);
+    }
+  }
+}
+
+/** The references in comment threads and their replies. `nameOf`: what a thread is about, in words. */
+export function refsInThreads(threads: readonly CommentThread[], nameOf: (t: CommentTarget) => string): RefUse[] {
+  const refs = new Refs();
+  for (const t of threads) {
+    const about = nameOf(t.target);
+    const where = `A comment about "${about}"`;
+    for (const a of t.attachments ?? []) refs.file(a, where);
+    refs.text(t.text, where);
+    for (const r of t.replies) {
+      const rw = `A reply in a comment about "${about}"`;
+      for (const a of r.attachments ?? []) refs.file(a, rw);
+      refs.text(r.text, rw);
+    }
+  }
+  return refs.out;
+}
+
+/** The references in reference notes (their Markdown text). */
+export function refsInReference(entries: readonly ReferenceEntry[]): RefUse[] {
+  const refs = new Refs();
+  for (const e of entries) {
+    const where = `The reference note "${e.slug}"`;
+    for (const t of [e.intro, e.summary, e.signs, e.why, e.instead, e.example, e.notes, ...e.extra.map((s) => s.body)]) refs.text(t, where);
+  }
+  return refs.out;
+}
+
+/** Every hash the files dp could not read (comment threads, reference notes) may hold. A path outside `root`, a link, a
+ *  folder or a very large file is not read. */
+export function refsInUnreadable(root: string, files: readonly UnreadableFile[]): RefUse[] {
+  const refs = new Refs();
+  const base = path.resolve(root);
+  for (const f of files) {
+    const abs = path.resolve(base, f.file);
+    if (!abs.startsWith(base + path.sep)) continue;
+    let text: string;
+    try {
+      const st = fs.lstatSync(abs);
+      if (!st.isFile() || st.size > LOOSE_MAX_BYTES) continue;
+      text = fs.readFileSync(abs, "utf-8");
+    } catch {
+      continue;
+    }
+    refs.loose(text, `The file ${f.file} (it cannot be read)`);
+  }
+  return refs.out;
+}
+
+/** What the references of a project are read from. */
+export interface RefSources {
+  project: Project;
+  drafts: Drafts;
+  comments: CommentStore;
+  reference: ReferenceStore;
+  /** What a comment is about, in words (comments.ts `targetNamesIn` on the main model). */
+  nameOf: (t: CommentTarget) => string;
+}
+
+/** The comments' and reference notes' references, with what dp could not read in them. */
+function recordRefs(src: RefSources, unreadable: boolean): RefUse[] {
+  const out = [...refsInThreads(src.comments.list(), src.nameOf), ...refsInReference(src.reference.list())];
+  if (unreadable) out.push(...refsInUnreadable(src.project.root, [...src.comments.problems(), ...src.reference.problems()]));
+  return out;
+}
+
+/** The title of a draft as a reference names it. */
+function draftTitle(drafts: Drafts, id: string): string {
+  try {
+    return drafts.info(id).title;
+  } catch {
+    return id;
+  }
+}
+
+/**
+ * The references of the main model and of each open draft (named "Draft "…": "), with the comments and the reference
+ * notes: what `dp check` looks for missing files in. A draft that cannot be read is left out (dp check reports it).
+ */
+export function projectRefs(src: RefSources): RefUse[] {
+  const out = refsInVersion(src.project.workspace, src.project.decisions);
+  for (const id of src.drafts.ids()) {
+    try {
+      const d = src.drafts.get(id);
+      d.reloadIfChanged();
+      out.push(...refsInVersion(d.workspace, d.decisions, { prefix: `Draft "${draftTitle(src.drafts, id)}": ` }));
+    } catch {
+      /* a draft that cannot be read */
+    }
+  }
+  out.push(...recordRefs(src, false));
+  return out;
+}
+
+/** The references of one version (the one a request shows) with the comments and the reference notes. */
+export function versionRefs(version: ModelSource, src: RefSources): RefUse[] {
+  return [...refsInVersion(version.workspace, version.decisions), ...recordRefs(src, false)];
+}
+
+/**
+ * The hashes that no removal may touch (see the header): main, each open draft and its base copy, the comments and the
+ * reference notes, with what dp cannot read in any of them; `history` (a running server): also the undo and redo steps
+ * of main and of the drafts open in this process.
+ */
+export function keptHashes(src: RefSources, opts: { history?: boolean } = {}): Set<string> {
+  const keep = new Set<string>();
+  const add = (refs: RefUse[]) => {
+    for (const r of refs) keep.add(r.hash);
+  };
+  const version = (m: { workspace: Workspace; decisions: Decision[] }) => add(refsInVersion(m.workspace, m.decisions, { unreadable: true }));
+  const steps = (p: Project) => {
+    if (!opts.history) return;
+    for (const [ws, , decs] of [...p.undoStack, ...p.redoStack]) add(refsInVersion(ws, decs, { unreadable: true }));
+  };
+  src.project.reloadIfChanged();
+  version(src.project);
+  steps(src.project);
+  for (const id of src.drafts.ids()) {
+    try {
+      const d = src.drafts.get(id);
+      d.reloadIfChanged();
+      version(d);
+      steps(d);
+    } catch {
+      // A draft whose model cannot be read keeps every hash its workspace file holds.
+      add(refsInUnreadable(src.project.root, [{ file: path.relative(src.project.root, path.join(src.drafts.dir, id, WORKSPACE_FILE)), reason: "" }]));
+    }
+    try {
+      version(src.drafts.base(id));
+    } catch {
+      /* no readable base copy (an older or hand-made draft) */
+    }
+  }
+  add(recordRefs(src, true));
+  return keep;
+}

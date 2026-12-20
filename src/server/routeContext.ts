@@ -27,9 +27,13 @@ import { TestSession } from "./testSession.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
-import { CommentStore, commentsPath } from "../core/comments.js";
+import { CommentStore, commentsPath, targetNamesIn } from "../core/comments.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
+import { keptHashes, type RefSources } from "../core/attachmentRefs.js";
 import path from "node:path";
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 
 /** An HTTP error with a status code; the body is {"detail": message}. */
 export class HttpError extends Error {
@@ -282,12 +286,18 @@ export interface Ctx {
    *  shows. Drafts never copy it: they carry references to its files. */
   attachments: AttachmentStore;
   /** The hashes of the stored files something refers to: a file in this set is never removed (DELETE
-   *  /api/attachments/:hash, POST /api/attachments/remove-unused). The references to stored files (in the model, decisions,
-   *  comments and Markdown text) come with step 2 of Wave 16a; until then nothing can refer to one and the set is empty. */
+   *  /api/attachments/:hash, POST /api/attachments/remove-unused). attachmentRefs.ts `keptHashes`: main, each open draft and
+   *  its base, the comments and the reference notes, what dp cannot read in any of them, and the undo and redo steps. */
   referencedHashes: () => ReadonlySet<string>;
+  /** Where references to stored files are read from (attachmentRefs.ts): the main model, the drafts, the comments and the
+   *  project's reference notes. */
+  refSources: () => RefSources;
   /** Refuse (403, naming the permission) unless the request's person may attach a stored file (`attach`). A route that adds
    *  a stored file to a comment, an object, a diagram, a note or a decision calls it on top of the right to change that thing. */
   needAttach: (c: Context) => void;
+  /** Who attaches and when, for a change of attachments (modelEdits.ts `AttachOptions`): `by` is the signed-in person, else
+   *  git's user name, else "Anonymous" (never a name the request sends, as `proposed-by` of a decision); `at` is now. */
+  attachOptions: (c: Context) => ops.AttachOptions;
   /** The checklist (checklist.ts, REC-05); one list for the project, whatever version a request shows. */
   checklist: ChecklistStore;
   /** The project's reference notes (reference.ts, Wave 3); not part of the model, whatever version a request shows. */
@@ -414,6 +424,19 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   };
 
   const traces = new TraceStore(opts.tracesDir ? path.resolve(opts.tracesDir) : path.join(project.root, "traces"));
+  const comments = new CommentStore(commentsPath(project.root), { now: opts.now, readOnly });
+  const attachments = new AttachmentStore(attachmentsPath(project.root), { now: opts.now, readOnly });
+  const reference = new ReferenceStore(referencePath(project.root), "project", { readOnly });
+  const refSources = (): RefSources => {
+    project.reloadIfChanged();
+    return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
+  };
+  let gitName: string | null | undefined;
+  /** The name on an attachment: never the request's. Spaces collapsed, control characters dropped, at most 80 characters. */
+  const attacherOf = (c: Context): string => {
+    const name = who(c).user?.name ?? (gitName === undefined ? (gitName = gitUserName(project.dir)) : gitName) ?? "";
+    return name.replace(/\s+/g, " ").replace(CONTROL_CHARS, "").trim().slice(0, 80) || "Anonymous";
+  };
   return {
     readOnly,
     auth,
@@ -432,15 +455,17 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     selectVersion,
     traces,
     testing: new TestSession({ root: project.root, workspace: () => project.workspace, allowHosts: opts.targetAllowHosts ?? [], unavailable: opts.testingOff ?? null, now: opts.now }),
-    comments: new CommentStore(commentsPath(project.root), { now: opts.now, readOnly }),
-    attachments: new AttachmentStore(attachmentsPath(project.root), { now: opts.now, readOnly }),
-    referencedHashes: () => new Set<string>(),
+    comments,
+    attachments,
+    referencedHashes: () => keptHashes(refSources(), { history: true }),
+    refSources,
     needAttach: (c) => {
       const why = decide("attach", who(c), sel().ref);
       if (why) throw new HttpError(403, why);
     },
+    attachOptions: (c) => ({ by: attacherOf(c), at: new Date((opts.now ?? Date.now)()).toISOString(), lookup: (hash) => attachments.info(hash) }),
     checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
-    reference: new ReferenceStore(referencePath(project.root), "project", { readOnly }),
+    reference,
     hubReference: opts.hubReferenceDir ? new ReferenceStore(opts.hubReferenceDir, "hub", { readOnly: true }) : null,
     catalog: opts.catalog ?? (() => null),
     credentials,

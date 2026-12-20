@@ -36,7 +36,6 @@ import path from "node:path";
 import zlib from "node:zlib";
 import {
   ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_NAME_MAX,
   ATTACHMENT_PROJECT_MAX_BYTES,
   ATTACHMENT_TYPE_INFO,
   ATTACHMENT_TYPES,
@@ -46,6 +45,7 @@ import {
   type AttachmentUsage,
 } from "../shared/types.js";
 import { ModelError } from "./modelEdits.js";
+import { attachmentNameProblem } from "./util.js";
 
 export { ATTACHMENT_TYPE_INFO, ATTACHMENT_TYPES };
 
@@ -155,22 +155,16 @@ const refusedName = (ext: string): string => REFUSED_NAMES.find(([exts]) => exts
 
 // ---------------------------------------------------------------- file names
 
-// Control characters, and the characters that change the direction of text (a right-to-left override can make a name
-// that ends in .pdf show as one that ends in .png).
-// eslint-disable-next-line no-control-regex
-const NAME_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
-
 /**
  * The file name of an upload, trimmed. Refused, never cut down or changed, so the name shown is the name sent: an empty
  * name, one longer than ATTACHMENT_NAME_MAX characters, one with a control or text-direction character, and a path (a
- * "/" or "\"). The name is only ever shown: no path on disk is built from it.
+ * "/" or "\"). The name is only ever shown: no path on disk is built from it. The rule is `attachmentNameProblem`
+ * (util.ts), which the references to a file (modelEdits.ts) check too.
  */
 export function cleanAttachmentName(v: unknown): string {
   const name = typeof v === "string" ? v.trim() : "";
-  if (!name) throw new AttachmentError("The file needs a name.");
-  if ([...name].length > ATTACHMENT_NAME_MAX) throw new AttachmentError(`A file name can be at most ${ATTACHMENT_NAME_MAX} characters.`);
-  if (NAME_BAD.test(name)) throw new AttachmentError("A file name cannot hold control characters or characters that change the direction of text.");
-  if (/[/\\]/.test(name)) throw new AttachmentError('A file name cannot hold "/" or "\\": send the name of the file only, without its folder.');
+  const why = attachmentNameProblem(name);
+  if (why) throw new AttachmentError(why);
   return name;
 }
 
@@ -625,8 +619,8 @@ export class AttachmentStore {
     return this.files().total;
   }
 
-  /** What the store holds, as GET /api/attachments answers. */
-  usage(): AttachmentUsage {
+  /** What the store holds, as GET /api/attachments answers (the route adds the files nothing refers to, and those missing). */
+  usage(): Omit<AttachmentUsage, "unused" | "missing"> {
     const totalBytes = this.totalBytes();
     return { files: this.list().map(({ hash, type, size }) => ({ hash, type, size })), totalBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(totalBytes) };
   }

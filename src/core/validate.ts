@@ -7,7 +7,7 @@
  */
 
 import { decisionErrors } from "./decisions.js";
-import { buildIndex, CHARS_KEY, getJson, getProps, ModelError, TAG_PREFIX, toRating, type Index } from "./modelEdits.js";
+import { attachmentProblems, ATTACHMENTS_KEY, buildIndex, CHARS_KEY, getJson, getProps, ModelError, TAG_PREFIX, toRating, type Index } from "./modelEdits.js";
 import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
@@ -126,6 +126,17 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
     }
   }
   for (const [id, c] of counts(stickyIds)) if (c > 1) out.push(`Sticky notes on different diagrams share the ID "${id}".${times(c)}`);
+
+  // Attachments (dp.attachments on elements, relationships and views): readable, within the cap, each file once.
+  for (const el of idx.elements.values()) for (const p of attachmentProblems(el.properties?.[ATTACHMENTS_KEY])) out.push(`"${el.name}": ${p}`);
+  for (const r of idx.relationships.values()) {
+    const problems = attachmentProblems(r.properties?.[ATTACHMENTS_KEY]);
+    if (problems.length) {
+      const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
+      for (const p of problems) out.push(`Relationship "${name}": ${p}`);
+    }
+  }
+  for (const v of allViews(ws)) for (const p of attachmentProblems(v.properties?.[ATTACHMENTS_KEY])) out.push(`The view with key "${v.key}": ${p}`);
 
   // Sidecar
   const groups = new Map<string, Set<string>>();

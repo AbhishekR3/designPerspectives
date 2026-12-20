@@ -47,6 +47,10 @@
  *   dp.data.access   JSON [{"asset","mode"}]                       relationships; data of the element at either
  *                    end that the relationship reads or writes (mode "read" | "write")
  *   dp.ui.url        the older key for dp.run.url                 elements; read only, removed on the next write
+ *   dp.attachments   JSON [{"hash","name","type","size","by","at"} | {"local","name","by","at"}]   elements, relationships;
+ *                    files attached to it, in the order attached: a stored file (architecture/attachments/<hash>.<ext>,
+ *                    attachments.ts) or a file on the reader's computer (its path only, never read). Changed only by
+ *                    `setAttachments` (never by updateElement / updateRelationship); the server sets type, size, by, at
  *
  * and on views:
  *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
@@ -56,6 +60,9 @@
  *                    positions in CANVAS units (not Structurizr units); with "on" (an element or relationship
  *                    shown there) x, y is the offset from that object. Edited by stickies.ts; freed, never
  *                    deleted, when their object leaves the diagram
+ *   dp.attachments   the list above, on a diagram's or flow's view: files attached to the diagram itself (connector
+ *                    and code diagrams have no view, so they hold none). An unreadable value is reported by validate.ts
+ *                    and never written over, as dp.stickies
  *
  * `withoutProperties` removes chosen keys (and, with `urls`, the Structurizr `url` of elements and relationships) from every element, relationship and view: the `--without` choices of a
  * static export (src/export/options.ts maps each name to its keys), run on the export's own copy of the model.
@@ -65,15 +72,28 @@
  */
 
 import path from "node:path";
-import { inlineJson, isHidden, isObj, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, inlineJson, isHidden, isObj, localPathProblem, round2, str, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
-import { DATA_KINDS, type DataAccess, type DataAsset, type DataKind } from "../shared/types.js";
+import {
+  ATTACHMENT_HASH_RE,
+  ATTACHMENT_TYPES,
+  ATTACHMENTS_PER_OBJECT,
+  DATA_KINDS,
+  type AttachmentChange,
+  type AttachmentRef,
+  type AttachmentType,
+  type DataAccess,
+  type DataAsset,
+  type DataKind,
+} from "../shared/types.js";
 import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
+/** Files attached to an element, a relationship or a diagram's view (Wave 16a): see `setAttachments`. */
+export const ATTACHMENTS_KEY = "dp.attachments";
 export const TAG_PREFIX = "dp.tag.";
 export const ARCH_KEY = "dp.archType";
 export const NOTES_KEY = "dp.notes";
@@ -105,6 +125,7 @@ export const ACCESS_KEY = "dp.data.access";
  */
 export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.archType",
+  "dp.attachments",
   "dp.catalog",
   "dp.characteristics",
   "dp.code.from",
@@ -714,6 +735,242 @@ export function cleanStages(items: unknown, idx: Index): Stage[] {
   return out;
 }
 
+// ---- attachments (Wave 16a)
+
+/** Who attaches and when (set by the server, never taken from a request), and what the store holds. */
+export interface AttachOptions {
+  /** The signed-in person, else git's user name, else "Anonymous". */
+  by: string;
+  /** ISO 8601. */
+  at: string;
+  /** A stored file's type and size by its hash; null when the store does not hold it. */
+  lookup: (hash: string) => { type: AttachmentType; size: number } | null;
+}
+
+/** The cap of one holder and how the refusal names it ("An object", "A decision", "A comment"). `decision`: the entries go
+ *  into a decision's `## Attachments` section, whose lines cannot hold a local path with ") — " in it (decisions.ts). */
+export interface AttachLimits {
+  max: number;
+  what: string;
+  decision?: boolean;
+}
+
+/** The limits of an element, a relationship, a diagram or a flow. */
+export const OBJECT_ATTACH_LIMITS: AttachLimits = { max: ATTACHMENTS_PER_OBJECT, what: "An object" };
+
+const STORED_KEYS = ["hash", "name", "type", "size", "by", "at"];
+const LOCAL_KEYS = ["local", "name", "by", "at"];
+/** Times as dp writes them (toISOString), or a date, or a time with an offset: no space and no comma (decisions.ts). */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Longest "by" an entry may hold when it is read (the server writes at most 80 characters). */
+const BY_MAX = 200;
+/** The separator after a local path in a decision's Attachments line (decisions.ts). */
+const DECISION_LOCAL_END = ") — ";
+
+/** The key an entry is matched by: a stored file's hash, or "local:" and the path. */
+export const refKey = (r: AttachmentRef): string => ("hash" in r ? r.hash : `local:${r.local}`);
+/** What a request's `remove` names an entry by: a stored file's hash, or the path. */
+const removeKey = (r: AttachmentRef): string => ("hash" in r ? r.hash : r.local);
+
+/** Why `v` is not a usable attachment entry (a sentence about "Attachment `n`"), or null. */
+function refProblem(v: unknown, n: number): string | null {
+  const it = `Attachment ${n}`;
+  if (!isObj(v)) return `${it} is not an object.`;
+  const stored = "hash" in v;
+  if (stored === "local" in v)
+    return stored ? `${it} has both a stored file (hash) and a file on this computer (local).` : `${it} has neither a stored file (hash) nor a file on this computer (local).`;
+  if (stored) {
+    if (typeof v.hash !== "string" || !ATTACHMENT_HASH_RE.test(v.hash)) return `${it} has no usable hash (64 lower-case hex digits).`;
+    if (!(ATTACHMENT_TYPES as readonly unknown[]).includes(v.type)) return `${it} has no usable type (one of ${ATTACHMENT_TYPES.join(", ")}).`;
+    if (typeof v.size !== "number" || !Number.isSafeInteger(v.size) || v.size < 0) return `${it} has no usable size (a whole number of bytes).`;
+  } else {
+    if (typeof v.local !== "string") return `${it} has no usable path.`;
+    const why = localPathProblem(v.local, `attachment ${n}`);
+    if (why) return why;
+  }
+  if (typeof v.name !== "string") return `${it} has no name.`;
+  const bad = attachmentNameProblem(v.name.trim());
+  if (bad) return `${it}: ${bad}`;
+  if (typeof v.by !== "string" || !v.by.trim() || v.by.length > BY_MAX || CONTROL.test(v.by)) return `${it} does not say who attached it ("by": a name of 1 to ${BY_MAX} characters on one line).`;
+  if (typeof v.at !== "string" || !ISO_TIME.test(v.at) || Number.isNaN(Date.parse(v.at))) return `${it} does not say when it was attached ("at": an ISO 8601 time).`;
+  return null;
+}
+
+/** One usable entry, or null. A copy with every field it has: a field dp does not know rides along (`storedRefData` writes
+ *  it back after the known ones; `publicRef` leaves it out). */
+export function attachmentEntry(v: unknown): AttachmentRef | null {
+  return refProblem(v, 0) === null ? ({ ...(v as Obj) } as unknown as AttachmentRef) : null;
+}
+
+/**
+ * The attachments of a stored value (the text of `dp.attachments`, or a list already parsed), in stored order. Tolerant,
+ * like `readStickies`: unreadable JSON gives [], entries that are not usable and repeats of a file are left out.
+ */
+export function cleanAttachmentRefs(v: unknown): AttachmentRef[] {
+  let data = v;
+  if (typeof v === "string") {
+    try {
+      data = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(data)) return [];
+  const out: AttachmentRef[] = [];
+  const seen = new Set<string>();
+  for (const x of data) {
+    const e = attachmentEntry(x);
+    if (!e || seen.has(refKey(e))) continue;
+    seen.add(refKey(e));
+    out.push(e);
+  }
+  return out;
+}
+
+/** What is wrong with a stored `dp.attachments` value, in plain sentences (none when it is fine). A value with problems is
+ *  shown as far as it can be read, and never written over (`setAttachments` refuses to change it). */
+export function attachmentProblems(raw: string | null | undefined): string[] {
+  if (raw === undefined || raw === null) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [`Its attachments (${ATTACHMENTS_KEY}) cannot be read: the value is not JSON.`];
+  }
+  if (!Array.isArray(data)) return [`Its attachments (${ATTACHMENTS_KEY}) cannot be read: the value is not a list.`];
+  const out: string[] = [];
+  if (data.length > ATTACHMENTS_PER_OBJECT) out.push(`It has ${data.length} attachments; the limit is ${ATTACHMENTS_PER_OBJECT}.`);
+  const seen = new Set<string>();
+  data.forEach((v, i) => {
+    const why = refProblem(v, i + 1);
+    if (why) out.push(why);
+    else {
+      const k = refKey(v as AttachmentRef);
+      if (seen.has(k)) out.push(`Attachment ${i + 1} is the same file as an earlier one.`);
+      seen.add(k);
+    }
+  });
+  return out;
+}
+
+/** An entry as the API sends it: the known fields only, in a fixed order. */
+export function publicRef(e: AttachmentRef): AttachmentRef {
+  return "hash" in e ? { hash: e.hash, name: e.name, type: e.type, size: e.size, by: e.by, at: e.at } : { local: e.local, name: e.name, by: e.by, at: e.at };
+}
+
+/** An entry as it is written: the known fields in a fixed order, then the fields dp does not know, as they were. */
+export function storedRefData(e: AttachmentRef): Obj {
+  const known = "hash" in e ? STORED_KEYS : LOCAL_KEYS;
+  const o: Obj = { ...(publicRef(e) as unknown as Obj) };
+  for (const [k, v] of Object.entries(e as unknown as Obj)) if (!known.includes(k) && v !== undefined) o[k] = v;
+  return o;
+}
+
+/** The attachments of an element, a relationship or a view, as the API sends them. */
+export function attachmentsOf(h: HasProps | null | undefined): AttachmentRef[] {
+  return cleanAttachmentRefs(h?.properties?.[ATTACHMENTS_KEY]).map(publicRef);
+}
+
+/**
+ * A request's `attachments` value: `{add?, remove?}` (AttachmentChange). `add` holds `{hash, name}` (a stored file) or
+ * `{local, name?}` (a file on this computer); any other field (a `type`, `size`, `by` or `at` sent along) is ignored, as
+ * the server sets those. `remove` holds hashes and local paths. A whole list of entries is refused.
+ */
+export function attachmentChange(v: unknown): AttachmentChange {
+  const shape = '"attachments" must be {"add": [...], "remove": [...]}: the files to attach and the hashes or paths to take off.';
+  if (!isObj(v)) throw new ModelError(shape);
+  const extra = Object.keys(v).find((k) => k !== "add" && k !== "remove");
+  if (extra !== undefined) throw new ModelError(`${shape} "${extra}" is not one of them.`);
+  const listOf = (x: unknown, what: string): unknown[] => {
+    if (x === undefined || x === null) return [];
+    if (!Array.isArray(x)) throw new ModelError(`"attachments.${what}" must be a list.`);
+    if (x.length > ATTACHMENTS_PER_OBJECT) throw new ModelError(`"attachments.${what}" can name at most ${ATTACHMENTS_PER_OBJECT} files at once.`);
+    return x;
+  };
+  const out: AttachmentChange = {};
+  const add = listOf(v.add, "add").map((x, i) => {
+    const n = `File ${i + 1} to attach`;
+    if (!isObj(x) || "hash" in x === "local" in x) throw new ModelError(`${n} must be {"hash", "name"} (a stored file) or {"local", "name"} (a file on this computer).`);
+    if (x.name !== undefined && x.name !== null && typeof x.name !== "string") throw new ModelError(`The name of ${n.toLowerCase()} must be text.`);
+    if ("hash" in x) {
+      if (typeof x.hash !== "string" || !ATTACHMENT_HASH_RE.test(x.hash)) throw new ModelError(`${n} has no usable hash: send the 64 hex digits the upload answered with.`);
+      if (typeof x.name !== "string") throw new ModelError(`${n} needs its file name ("name").`);
+      return { hash: x.hash, name: x.name };
+    }
+    if (typeof x.local !== "string") throw new ModelError(`${n} needs the path of the file ("local").`);
+    return typeof x.name === "string" ? { local: x.local, name: x.name } : { local: x.local };
+  });
+  const remove = listOf(v.remove, "remove").map((x, i) => {
+    if (typeof x !== "string" || !x.trim()) throw new ModelError(`File ${i + 1} to take off must be a stored file's hash or a local path.`);
+    return x.trim();
+  });
+  if (add.length) out.add = add;
+  if (remove.length) out.remove = remove;
+  return out;
+}
+
+/** True when the change attaches a stored file: that needs `attach` on top of the right to change the thing. */
+export const addsStoredFile = (c: AttachmentChange): boolean => (c.add ?? []).some((a) => "hash" in a);
+
+/** The last part of a path (the default name of a local reference). */
+const lastPart = (p: string): string => p.split("/").filter(Boolean).pop() ?? p;
+
+/**
+ * A list of entries with `change` applied: first the entries `remove` names (by hash or local path) are taken off, then
+ * the files of `add` are attached, each with the server's `by` and `at`, and a stored file with the type and size the store
+ * gives (one the store does not hold is refused). A file already attached is not attached twice: the entry there is kept.
+ * Refused when the list would grow past `limits.max`.
+ */
+export function applyAttachmentChange(list: readonly AttachmentRef[], change: AttachmentChange, opts: AttachOptions, limits: AttachLimits = OBJECT_ATTACH_LIMITS): AttachmentRef[] {
+  const gone = new Set((change.remove ?? []).map((x) => x.trim()));
+  const next = list.filter((e) => !gone.has(removeKey(e)));
+  const have = new Set(next.map(refKey));
+  for (const a of change.add ?? []) {
+    let e: AttachmentRef;
+    if ("hash" in a) {
+      const name = a.name.trim();
+      const why = attachmentNameProblem(name);
+      if (why) throw new ModelError(why);
+      if (!ATTACHMENT_HASH_RE.test(a.hash)) throw new ModelError("A stored file is named by its hash: the 64 hex digits the upload answered with.");
+      if (have.has(a.hash)) continue;
+      const found = opts.lookup(a.hash);
+      if (!found) throw new ModelError("That file is not stored in this project: upload it first.");
+      e = { hash: a.hash, name, type: found.type, size: found.size, by: opts.by, at: opts.at };
+    } else {
+      const local = a.local.trim();
+      const why = localPathProblem(local, "a file on this computer");
+      if (why) throw new ModelError(why);
+      if (limits.decision && local.includes(DECISION_LOCAL_END))
+        throw new ModelError(`A decision cannot attach a path that holds "${DECISION_LOCAL_END}": its line in the decision file would not read back.`);
+      const name = (a.name ?? "").trim() || lastPart(local);
+      const bad = attachmentNameProblem(name);
+      if (bad) throw new ModelError(bad);
+      if (have.has(`local:${local}`)) continue;
+      e = { local, name, by: opts.by, at: opts.at };
+    }
+    have.add(refKey(e));
+    next.push(e);
+  }
+  if (next.length > limits.max && next.length > list.length) throw new ModelError(`${limits.what} can hold at most ${limits.max} attachments. Take one off first.`);
+  return next;
+}
+
+/**
+ * Change the files attached to an element, a relationship or a view (`dp.attachments`) as one edit, and return the list
+ * after it (as the API sends it). An empty list removes the property. A stored value with problems (`attachmentProblems`)
+ * is refused and never written over. The caller finds the holder (a diagram's view: targets.ts `holderOf`).
+ */
+export function setAttachments(holder: HasProps, change: AttachmentChange, opts: AttachOptions, limits: AttachLimits = OBJECT_ATTACH_LIMITS): AttachmentRef[] {
+  const raw = holder.properties?.[ATTACHMENTS_KEY];
+  const problems = attachmentProblems(raw);
+  if (problems.length) throw new ModelError(`The attachments stored here cannot be used: ${problems[0]} Fix ${ATTACHMENTS_KEY} in workspace.json first.`);
+  const next = applyAttachmentChange(cleanAttachmentRefs(raw), change, opts, limits);
+  setProp(holder, ATTACHMENTS_KEY, next.length ? inlineJson(next.map(storedRefData)) : null);
+  return next.map(publicRef);
+}
+
 // ---- summaries
 
 /** Flat description of one element, as the UI uses it. */
@@ -753,6 +1010,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     otelService: props[OTEL_SERVICE_KEY] ?? "",
     catalogId: props[CATALOG_KEY] ?? "",
     data: getJson<DataAsset>(el, DATA_KEY),
+    attachments: attachmentsOf(el),
   };
 }
 
@@ -779,6 +1037,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     format: props[FORMAT_KEY] ?? "",
     endpoints: getJson<Endpoint>(r, ENDPOINTS_KEY),
     dataAccess: getJson<DataAccess>(r, ACCESS_KEY),
+    attachments: attachmentsOf(r),
   };
 }
 
@@ -1148,7 +1407,7 @@ export function moveElement(ws: Workspace, elementId: string, parentId: string):
   (target[list] ??= []).push(el);
 }
 
-/** Copy one element (not its children or connections) next to the original. The copy keeps cost, tags
+/** Copy one element (not its children or connections) next to the original. The copy keeps cost, tags, attachments
  *  and the rest, but not the code paths (it would map to the same files). */
 export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: string): string {
   const idx = buildIndex(ws);

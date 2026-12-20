@@ -198,6 +198,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/attachments": "attach",
   "DELETE /api/attachments/:hash": "edit",
   "POST /api/attachments/remove-unused": "edit",
+  // ... and the files attached to an element, a relationship or a diagram: a change of the model (a draft: `draft.edit`);
+  // attaching a stored file needs `attach` too (the route calls ctx.needAttach)
+  "POST /api/elements/:id/attachments": "edit",
+  "POST /api/relationships/:id/attachments": "edit",
+  "POST /api/diagrams/:key/attachments": "edit",
   // routes/checklist.ts: kept next to the model, not part of it (REC-05)
   "POST /api/checklist": "checklist",
   "POST /api/checklist/starters/:id": "checklist",

@@ -926,6 +926,7 @@
   ],
   "dpPropertyKeys": [
     "dp.archType",
+    "dp.attachments",
     "dp.catalog",
     "dp.characteristics",
     "dp.code.from",
@@ -1434,6 +1435,11 @@
       "permission": "open"
     },
     {
+      "method": "POST",
+      "path": "/api/diagrams/:key/attachments",
+      "permission": "edit"
+    },
+    {
       "method": "PUT",
       "path": "/api/diagrams/:key/layout",
       "permission": "edit"
@@ -1501,6 +1507,11 @@
     {
       "method": "PATCH",
       "path": "/api/elements/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/elements/:id/attachments",
       "permission": "edit"
     },
     {
@@ -1781,6 +1792,11 @@
     {
       "method": "PATCH",
       "path": "/api/relationships/:id",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/relationships/:id/attachments",
       "permission": "edit"
     },
     {

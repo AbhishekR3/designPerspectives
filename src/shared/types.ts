@@ -171,6 +171,8 @@ export interface ElementSummary {
   catalogId: string;
   /** Data the element holds, its own (`dp.data`). A linked copy also has the catalog element's. */
   data: DataAsset[];
+  /** Files attached to it (`dp.attachments`): stored files and files on the reader's computer, in the order attached. */
+  attachments: AttachmentRef[];
 }
 
 export interface DiagramNode extends ElementSummary {
@@ -299,6 +301,9 @@ export interface Diagram {
   compare?: { against: string; removed: boolean };
   /** The sticky notes stored on this diagram, in stored order; missing when it has none. */
   stickies?: Sticky[];
+  /** Files attached to the diagram itself (`dp.attachments` on its view), in the order attached; missing when it has none
+   *  (and always for connector and code diagrams, which have no view to hold them). */
+  attachments?: AttachmentRef[];
 }
 
 export interface Relationship {
@@ -325,6 +330,8 @@ export interface Relationship {
   endpoints: Endpoint[];
   /** Data of the element at either end that this relationship reads or writes. */
   dataAccess: DataAccess[];
+  /** Files attached to it (`dp.attachments`), in the order attached. */
+  attachments: AttachmentRef[];
 }
 
 /** An HTTP call pattern: method ("*" for any) and a path ("/api/accounts/:id", "*" matches the rest) or a full URL. */
@@ -633,6 +640,9 @@ export interface Decision {
   extraMeta: [string, string][];
   /** `## Links`: web pages, repository files and files on the reader's computer. */
   links: DecisionLink[];
+  /** `## Attachments`: stored files and files on the reader's computer, in the order attached (src/core/decisions.ts has the
+   *  line format). Absent when there are none. Changed only through `attachments` (an AttachmentChange) in a request. */
+  attachments?: AttachmentRef[];
   /** `## Compliance`: how the decision is checked (free Markdown), or "". */
   compliance: string;
   /** `assumptions:`: IDs of the checklist items the decision rests on (`k-<10 hex>`). */
@@ -671,8 +681,11 @@ export interface DecisionSummary {
 }
 
 /** Fields a client may send when creating or replacing a decision. `proposedBy` is not one of them: the
- *  server sets it (`createDecision`'s `proposedBy` option), and routes never take it from a request. */
-export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong">>;
+ *  server sets it (`createDecision`'s `proposedBy` option), and routes never take it from a request. Nor is the list of
+ *  `attachments`: POST /api/decisions and PUT /api/decisions/:id take `attachments` as an AttachmentChange (what to attach
+ *  and take off: `DecisionInput & { attachments?: AttachmentChange }`), so a client never sets who attached a file, when,
+ *  or its type and size. */
+export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong" | "attachments">>;
 
 // ------------------------------------------------------------------ comments (REC-01)
 
@@ -698,6 +711,8 @@ export interface CommentReply {
   /** ISO 8601 time. */
   at: string;
   text: string;
+  /** Files attached to the reply (at most ATTACHMENTS_PER_COMMENT), in the order attached; absent when none. */
+  attachments?: AttachmentRef[];
 }
 /** A placed note anchored to a box or line on its diagram (REC-02): the object's ID and the note's offset from it, in canvas units. */
 export interface CommentAnchor {
@@ -719,6 +734,9 @@ export interface CommentThread {
   author: string;
   at: string;
   text: string;
+  /** Files attached to the comment itself (at most ATTACHMENTS_PER_COMMENT), in the order attached; absent when none.
+   *  Changed by its author or a holder of `comment.moderate`. */
+  attachments?: AttachmentRef[];
   status: "open" | "resolved";
   resolvedBy?: string;
   resolvedAt?: string;
@@ -819,6 +837,39 @@ export interface LocalAttachment {
 
 export type AttachmentRef = StoredAttachment | LocalAttachment;
 
+/** A stored file's hash: its sha256, 64 lower-case hex digits. */
+export const ATTACHMENT_HASH_RE = /^[0-9a-f]{64}$/;
+/** Most attachments an element, a relationship, a diagram, a flow or a decision holds. */
+export const ATTACHMENTS_PER_OBJECT = 50;
+/** Most attachments a comment, or one reply, holds. */
+export const ATTACHMENTS_PER_COMMENT = 10;
+
+/**
+ * One file to attach: a stored file by its hash, with the name to show (the file name it was uploaded under), or a file on
+ * the reader's computer by its path (an absolute path or one starting with `~/`; `name` defaults to the path's last part).
+ * The server adds `type` and `size` (from the store) and `by` and `at`: a client never sends them.
+ */
+export type AttachmentAdd = { hash: string; name: string } | { local: string; name?: string };
+
+/**
+ * A change to the attachments of one thing (`attachments` in a request body): what to attach and what to take off, never a
+ * whole list. `remove` names entries by a stored file's hash or a local path; one that is not there is ignored, and so is an
+ * `add` of a file already attached (the entry already there is kept). Removing comes first, then adding.
+ * Sent to POST /api/elements/:id/attachments, /api/relationships/:id/attachments and /api/diagrams/:key/attachments, as
+ * `attachments` in POST /api/decisions and PUT /api/decisions/:id, and as `attachments` in POST /api/comments,
+ * POST /api/comments/:id/replies and PATCH /api/comments/:id. Attaching a stored file also needs `attach`.
+ */
+export interface AttachmentChange {
+  add?: AttachmentAdd[];
+  remove?: string[];
+}
+
+/** POST /api/elements/:id/attachments, /api/relationships/:id/attachments, /api/diagrams/:key/attachments: the list after the change. */
+export interface AttachmentsAnswer {
+  ok: true;
+  attachments: AttachmentRef[];
+}
+
 /** One file in the store, as GET /api/attachments lists it. */
 export interface AttachmentFile {
   hash: string;
@@ -841,7 +892,7 @@ export interface UploadAnswer {
   nearCap: boolean;
 }
 
-/** GET /api/attachments: what the project's store holds. The references (step 2 of Wave 16a) add the files nothing refers to. */
+/** GET /api/attachments: what the project's store holds, and which of its files nothing refers to. */
 export interface AttachmentUsage {
   /** Every stored file, by hash. */
   files: AttachmentFile[];
@@ -850,6 +901,12 @@ export interface AttachmentUsage {
   capBytes: number;
   /** True from ATTACHMENT_WARN_FRACTION of the cap on. */
   nearCap: boolean;
+  /** Hashes of the stored files nothing refers to, in main, any open draft (or its base), a comment, a reference note or
+   *  an undo or redo step of this server: what POST /api/attachments/remove-unused removes. */
+  unused: string[];
+  /** Hashes the version shown (with the comments and the reference notes) refers to that the store does not hold: not
+   *  pulled yet, or removed by hand. */
+  missing: string[];
 }
 
 /** POST /api/attachments/remove-unused: the hashes of the files removed. */

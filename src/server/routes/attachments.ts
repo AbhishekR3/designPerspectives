@@ -1,11 +1,20 @@
 /**
- * Attachment routes (Wave 16a): the raw upload, a stored file, the store's usage, and removing files nothing refers to.
+ * Attachment routes (Wave 16a): the raw upload, a stored file, the store's usage, removing files nothing refers to, and the
+ * files attached to an element, a relationship or a diagram.
  *
- *   POST   /api/attachments                 attach         the file's bytes as the body -> UploadAnswer
- *   GET    /api/attachments                 open           AttachmentUsage
- *   GET    /api/attachments/:hash           open           the stored file
- *   DELETE /api/attachments/:hash           edit, on main  refused while something refers to the file -> {ok}
- *   POST   /api/attachments/remove-unused   edit, on main  removes every stored file nothing refers to -> RemoveUnusedAnswer
+ *   POST   /api/attachments                    attach         the file's bytes as the body -> UploadAnswer
+ *   GET    /api/attachments                    open           AttachmentUsage
+ *   GET    /api/attachments/:hash              open           the stored file
+ *   DELETE /api/attachments/:hash              edit, on main  refused while something refers to the file -> {ok}
+ *   POST   /api/attachments/remove-unused      edit, on main  removes every stored file nothing refers to -> RemoveUnusedAnswer
+ *   POST   /api/elements/:id/attachments       edit           {add?, remove?} (AttachmentChange) -> AttachmentsAnswer
+ *   POST   /api/relationships/:id/attachments  edit           the same
+ *   POST   /api/diagrams/:key/attachments      edit           the same, on a diagram's or a flow's view (not a connector or
+ *                                                             code diagram: they have no view)
+ *
+ * The last three change the model of the version shown (a draft: `draft.edit`), as one undo step; attaching a stored file
+ * (an `add` entry with a hash) also needs `attach`. Who attaches and when are set here (`ctx.attachOptions`), never taken
+ * from the request; a stored file must be in the store (upload it first).
  *
  * The upload. Its cross-site rule (requestProtection.ts `uploadRefusal`) runs before the body is read and before sign-in
  * is looked at, in place of the 5 MB limit and the JSON-only rule: `Content-Type: application/octet-stream`, the header
@@ -33,12 +42,13 @@
 
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { ModelError } from "../../core/modelEdits.js";
+import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { ATTACHMENT_TYPE_INFO, cleanAttachmentName, isAttachmentHash, MAX_PROJECT_BYTES, nearCap, typeOfFileName, UPLOADS_PER_MINUTE } from "../../core/attachments.js";
-import type { AttachmentUsage, RemoveUnusedAnswer, UploadAnswer } from "../../shared/types.js";
+import { attachTo, versionRefs, type AttachTarget } from "../../core/attachmentRefs.js";
+import type { AttachmentsAnswer, AttachmentUsage, RemoveUnusedAnswer, UploadAnswer } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { ownCsp, SANDBOX_CSP, uploadRefusal } from "../requestProtection.js";
-import { HttpError, type Ctx } from "../routeContext.js";
+import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
 const NO_SUCH = "There is no such attachment in this project.";
 
@@ -94,7 +104,16 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     return c.json({ ...stored, projectBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(projectBytes) } satisfies UploadAnswer);
   });
 
-  app.get("/api/attachments", (c) => c.json(attachments.usage() satisfies AttachmentUsage));
+  /** The store's usage, with the files nothing refers to (what remove-unused removes) and the files the version shown, the
+   *  comments or the reference notes refer to that the store does not hold. */
+  app.get("/api/attachments", (c) => {
+    const usage = attachments.usage();
+    const kept = ctx.referencedHashes();
+    const held = new Set(usage.files.map((f) => f.hash));
+    const unused = usage.files.map((f) => f.hash).filter((h) => !kept.has(h));
+    const missing = [...new Set(versionRefs(ctx.sel().src, ctx.refSources()).map((r) => r.hash))].filter((h) => !held.has(h));
+    return c.json({ ...usage, unused, missing } satisfies AttachmentUsage);
+  });
 
   app.get("/api/attachments/:hash", (c) => {
     const hash = c.req.param("hash");
@@ -131,4 +150,35 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     needEditOnMain(c);
     return c.json({ removed: attachments.removeExcept(ctx.referencedHashes()) } satisfies RemoveUnusedAnswer);
   });
+
+  // ------------------------------------------------------------ the files attached to an object or a diagram
+
+  /** `{add?, remove?}` and nothing else; `attach` on top of the route's `edit` when a stored file is added. */
+  const changeOf = async (c: Context) => {
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "add" && k !== "remove");
+    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of a change of attachments: send "add" and "remove".`);
+    const change = attachmentChange(b);
+    if (addsStoredFile(change)) ctx.needAttach(c);
+    return change;
+  };
+  const attachRoute = (target: (c: Context) => AttachTarget) => async (c: Context) => {
+    const change = await changeOf(c);
+    const t = target(c);
+    const opts = ctx.attachOptions(c);
+    const files = ctx.edit((ws) => attachTo(ws, t, change, opts));
+    return c.json({ ok: true, attachments: files } satisfies AttachmentsAnswer);
+  };
+  app.post(
+    "/api/elements/:id/attachments",
+    attachRoute((c) => ({ type: "element", id: c.req.param("id")! })),
+  );
+  app.post(
+    "/api/relationships/:id/attachments",
+    attachRoute((c) => ({ type: "relationship", id: c.req.param("id")! })),
+  );
+  app.post(
+    "/api/diagrams/:key/attachments",
+    attachRoute((c) => ({ type: "diagram", id: c.req.param("key")! })),
+  );
 }

@@ -16,9 +16,13 @@
  * - `code`, **strong** or __strong__, *emphasis*, nested (`**a *b* c**`, `***both***`); `\*` is a literal star;
  * - links `[text](url)`, kept only when `safeLinkUrl` accepts the URL (http or https only); otherwise the whole
  *   `[text](url)` stays literal text. Bare URLs are not made into links.
+ * - a stored attachment (Wave 16a): `![alt](attachment:<hash>)` is an `image` node and `[text](attachment:<hash>)` an
+ *   `attachment` node, where `<hash>` is exactly 64 lower-case hex digits, a file of the project's store. The node carries
+ *   the hash only: the UI shows the file from the project's own store (GET /api/attachments/<hash>), never from a URL in
+ *   the text. `attachmentRefsIn` lists the hashes a text refers to this way (what keeps a stored file from being removed).
  *
- * Everything else is text: raw HTML (`<script>`, `<img onerror=...>`) is shown as typed, images (`![alt](src)`) stay
- * their literal text, and an entity such as `&#106;` is not decoded.
+ * Everything else is text: raw HTML (`<script>`, `<img onerror=...>`) is shown as typed, every other image (`![alt](src)`,
+ * any `src` that is not `attachment:<hash>`) stays its literal text, and an entity such as `&#106;` is not decoded.
  */
 
 export type MdBlock =
@@ -30,7 +34,11 @@ export type MdInline =
   | { type: "br" }
   | { type: "strong" | "em"; children: MdInline[] }
   /** `href` is the checked, normalised URL (http or https); `children` the link text. */
-  | { type: "link"; href: string; children: MdInline[] };
+  | { type: "link"; href: string; children: MdInline[] }
+  /** `![alt](attachment:<hash>)`: a stored image, shown from the project's store; `alt` is plain text. */
+  | { type: "image"; hash: string; alt: string }
+  /** `[text](attachment:<hash>)`: a stored file, opened from the project's store; `children` the link text. */
+  | { type: "attachment"; hash: string; children: MdInline[] };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
@@ -116,6 +124,11 @@ export function safeLinkUrl(url: string): string | null {
   return u.href;
 }
 
+/** The target of a stored attachment: `attachment:` and 64 lower-case hex digits, nothing else. */
+const ATTACHMENT_TARGET = /^attachment:([0-9a-f]{64})$/;
+/** The hash of a stored attachment's target, or null. */
+const attachmentHashOf = (target: string): string | null => ATTACHMENT_TARGET.exec(target)?.[1] ?? null;
+
 /** Characters a backslash makes literal. */
 const ESCAPABLE = "\\`*_{}[]()#+-.!<>|~";
 // Sticky patterns, tried at the current position. Bounded lengths keep a long note linear enough.
@@ -186,14 +199,20 @@ function parseInline(text: string, depth: number, allowLinks: boolean): MdInline
         i += run.length;
       }
     } else if (c === "!") {
-      // An image is never shown: `![alt](src)` stays its literal text, and its inner `[alt](src)` is no link either.
+      // Only a stored attachment is shown as an image. Any other `![alt](src)` stays its literal text, and its inner
+      // `[alt](src)` is no link either.
       const img = text[i + 1] === "[" ? at(LINK, text, i + 1) : null;
-      buf += img ? `!${img[0]}` : c;
+      const hash = img && allowLinks && depth < MAX_DEPTH ? attachmentHashOf(img[2]!) : null;
+      if (img && hash) push({ type: "image", hash, alt: inlineText(parseInline(img[1]!, depth + 1, false)) });
+      else buf += img ? `!${img[0]}` : c;
       i += img ? 1 + img[0].length : 1;
     } else if (c === "[") {
       const m = at(LINK, text, i);
-      const href = m && allowLinks && depth < MAX_DEPTH ? safeLinkUrl(m[2]!) : null;
-      if (m && href) push({ type: "link", href, children: parseInline(m[1]!, depth + 1, false) });
+      const ok = m && allowLinks && depth < MAX_DEPTH;
+      const hash = ok ? attachmentHashOf(m[2]!) : null;
+      const href = ok && !hash ? safeLinkUrl(m[2]!) : null;
+      if (m && hash) push({ type: "attachment", hash, children: parseInline(m[1]!, depth + 1, false) });
+      else if (m && href) push({ type: "link", href, children: parseInline(m[1]!, depth + 1, false) });
       else buf += m ? m[0] : c;
       i += m ? m[0].length : 1;
     } else {
@@ -214,7 +233,25 @@ function parseInline(text: string, depth: number, allowLinks: boolean): MdInline
   return out;
 }
 
-/** The plain text of inline nodes (a link's text without its URL, a line break as "\n"). */
+/** The plain text of inline nodes (a link's text without its URL, an image's alt text, a line break as "\n"). */
 export function inlineText(nodes: MdInline[]): string {
-  return nodes.map((n) => (n.type === "br" ? "\n" : n.type === "text" || n.type === "code" ? n.text : inlineText(n.children))).join("");
+  return nodes.map((n) => (n.type === "br" ? "\n" : n.type === "text" || n.type === "code" ? n.text : n.type === "image" ? n.alt : inlineText(n.children))).join("");
+}
+
+/** The hashes of the stored files a text refers to (`![alt](attachment:<hash>)` and `[text](attachment:<hash>)`, read as
+ *  the parser reads them: not inside code), each once, in order of first use. */
+export function attachmentRefsIn(text: string): string[] {
+  const out = new Set<string>();
+  const walk = (nodes: MdInline[]): void => {
+    for (const n of nodes) {
+      if (n.type === "image" || n.type === "attachment") out.add(n.hash);
+      if (n.type === "strong" || n.type === "em" || n.type === "link" || n.type === "attachment") walk(n.children);
+    }
+  };
+  if (!text.includes("attachment:")) return [];
+  for (const b of markdownBlocks(text)) {
+    if (b.type === "p" || b.type === "h") walk(inlineMarkdown(b.text));
+    else if (b.type === "ul" || b.type === "ol") for (const item of b.items) walk(inlineMarkdown(item));
+  }
+  return [...out];
 }
