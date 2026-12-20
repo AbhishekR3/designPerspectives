@@ -34,7 +34,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 |      |                                   | Sharing                 | PRO-18                                 |
 | STK  | Stack, files and repo layout      | Stack and delivery      | STK-01                                 |
 |      |                                   | Model file format       | STK-04                                 |
-| MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16                 |
+| MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16, MOD-17         |
 |      |                                   | Diagram content         | MOD-08, MOD-09, MOD-10                 |
 |      |                                   | Lenses                  | MOD-12, MOD-13                         |
 |      |                                   | Colour and overlays     | MOD-14, MOD-15                         |
@@ -213,6 +213,26 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - `createElement` and `createRelationship` in `modelEdits.ts` already ask only for the structure; today only some checklist rules report missing descriptions and technology.
 - Non-Technical Notes:
   - Warnings can be ignored; the add dialog stays one field.
+
+### MOD - 17 - Data access letters, people as roles, conditions on lines, variant flows
+
+- Decision: data access on a line is a set of letters: C (creates), R (reads), U (updates) and D (deletes). There is no W. The C4 people of the model are the roles: the Data access page (`p=access`) shows, for each person and each container, the letters on its own lines and, greyed, the letters it "can reach" by following lines. These are the people of the model, not dp's own sign-in roles (SEC-04). A line's condition is one optional text: a flag, a value and a free text, shown as a chip on the line. An experiment or a conditional path is one flow per variant, the variants grouped by a name and shown as tabs.
+- Why: C, R, U and D say what each part of the system does with data, and the matrix shows who can reach it, without a second data model. Conditions and variants stay valid Structurizr: a condition is a property of a line, and a variant is an ordinary dynamic view.
+- Technical Notes:
+  - The stored form is `dp.data.access`: `{"asset","mode","ops"}` in that key order, with `ops` the letters in the order C R U D. `mode` is derived: `write` if any of C, U or D is present, else `read`, so an older dp keeps the meaning.
+  - An entry with no `ops` is an old entry, and stays as it is. An old `write` reads as C, U and D with the marker "legacy write, not yet narrowed"; an old `read` reads as R. `accessOf` in `src/core/modelEdits.ts` is the one read, used by the summary, the catalog and BMO.
+  - `cleanAccess` keeps every row whose meaning did not change as its stored object, so an edit of one row does not rewrite its siblings. When nothing changes, the property is not written. A row with bad letters, no asset or another mode is kept and reported by `validate.ts`, so `dp check` exits 1 and other edits stay possible.
+  - Reach (`src/shared/dataAccess.ts`): an access entry belongs to the end of its line that does not hold the data. A breadth-first walk from a person, or from a container with its components, follows stored lines source to destination. Entering a container or a component adds what is inside it; entering a software system adds only the system; a path never passes through a person; a visited set stops cycles; a path is at most 6 lines, the line with the letters included.
+  - `dp check` (`src/core/cliReports.ts`, main model only) has three warnings: sensitive data that a person can delete (one per data item, naming each person and the path); data nobody creates (not for a legacy write, an external holder or a linked catalog copy); access to data that neither end lists (not for a linked catalog copy).
+  - The matrix CSV (`src/shared/csv.ts`) is RFC 4180 with CRLF line ends, in long form. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe; a number is written as it is. Waves 7 and 27 use the same writer.
+  - `dp.condition` is `{flag, value, text}`: a value needs a flag, at least one part is needed, and the limits are 60, 60 and 200 characters, one line each (`src/shared/conditions.ts`, `src/core/modelEdits.ts`). The chip is cut to 28 characters.
+  - The Show lines filter is view state (`useLensState`), not saved in the model or in the sidecar.
+  - `dp.variant` (a label, 40 characters at most) and `dp.variantOf` (a group name, 80 at most) are set together. A label is used once in a group, case ignored. `makeVariant` in `src/core/flows.ts` copies the steps, step data, description, positions and layout entry in one edit; it does not copy sticky notes, attachments, notes or comments. The route is `POST /api/flows/:key/variants`, permission `edit` (`draft.edit` in a draft). Renumbering keeps the variant properties.
+- Non-Technical Notes:
+  - A line with an old `write` shows C, U and D until someone chooses its letters (**Keep C, U and D** confirms them, and the Data section narrows them). An older dp reads only read or write, and when it edits that line's access it drops the letters.
+  - "Can reach" says what the path allows, not what a role is allowed to do. A line to a whole software system counts only that system's own lines; draw the line to a container to see further.
+  - A condition is a note for people. dp does not evaluate it, and it does not decide which path runs.
+  - A variant is a separate flow, so a branch inside one flow is not supported. Policy letters ("allowed") and canary or blue/green splits are not decided; see [planned_features.md](planned_features.md).
 
 ## Diagram content
 
@@ -761,11 +781,11 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 
 ### HUB - 06 - Shared elements live once in a catalog; projects keep linked copies; data shows which elements read and write it
 
-- Decision: a hub's catalog holds shared people, systems, databases and brokers once; each project keeps a linked copy of what it uses. Data held by an element is listed with the elements that read and write it.
+- Decision: a hub's catalog holds shared people, systems, databases and brokers once; each project keeps a linked copy of what it uses. Data held by an element is listed with the elements that read it (R) and the elements that write it (C, U or D), each with its letters.
 - Why: a linked copy keeps each project a complete Structurizr file for export, history and `git diff`; listing readers and writers shows which elements are affected by a change to a table and flags several writers, the coupling worth seeing.
 - Technical Notes:
   - The catalog is a normal project folder (`<hub>/catalog/`). A copy is marked `dp.catalog`; it takes only its name, description and technology from the catalog, which cannot be changed in the project; everything else on it (notes, cost, owner, tags, its own data) is the project's. "Add from the catalog", "Link", "Unlink" and "Update from catalog" are edits (`modelEdits.ts`).
-  - `dp.data` on an element lists tables, topics, queues, buckets and other data; `dp.data.access` on a relationship says what it reads or writes. `core/catalog.ts` computes users, drift, readers and writers across projects.
+  - `dp.data` on an element lists tables, topics, queues, buckets and other data; `dp.data.access` on a relationship says which letters it has (C, R, U, D; MOD-17). `core/catalog.ts` computes users, drift, readers and writers across projects through `accessOf`, so an old `write` counts as writing. "Several writers" counts every project with an entry that has C, U or D, legacy writes included.
 - Non-Technical Notes:
   - Not built (Wave 27): "Open in catalog" in a copy's panel, and in the catalog, each element's name linking to its copies.
   - Data access counts only through modelled relationships. A linked copy has no marker on the canvas. Without a hub there is no catalog; the Data page shows one project.

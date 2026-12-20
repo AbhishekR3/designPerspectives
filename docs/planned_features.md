@@ -34,7 +34,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | Sharing                            | A9, A26                        |
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
-| MOD - Model and diagrams                | Model structure                    | A10                            |
+| MOD - Model and diagrams                | Model structure                    | A10, A38, A39                  |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6            |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
@@ -48,7 +48,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30                  |
 | COD - Code import, code reading and BMO | Import                             | A20                            |
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
-| RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32                       |
+| RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32, A40                  |
 | DRF - Drafts, compare and history       | Code files                         | A35                            |
 
 ---
@@ -654,3 +654,54 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: S.
   - Links: REC-07, REC-03, SEC-03.
 - Non-Technical Notes: Until then, reference the file on the object the note is about.
+
+---
+
+# A38 - Policy letters on data access ("allowed" beside "does")
+
+## A38 - 01
+
+- Status: Proposed, not planned (a second set of letters needs a decision first)
+- Feature Information: a second set of letters on a person or container, saying what the model's owner allows (allowed), beside the letters that the lines do (does). The Data access page would then show where the two differ.
+- Feature Value to this tool: A reader can see where a path reaches data that policy does not allow, not only what the path does.
+- Current Implementation: Letters on a line record what it does (C, R, U, D, MOD-17). The Data access page shows what a path can reach (MOD-17). There are no policy letters: MOD-17 records that a role's allowed letters are not modelled for now, because a second set of letters is a second thing to keep true. dp's own permissions (SEC-04) are a different thing and are not policy about data.
+- Proposal: [interpretation] Add an "allowed" letter set to the same `dp.data.access` rows, or to a separate property on the person, with a cell mark where "does" goes beyond "allowed". Validate on a model with one known gap and one known match.
+- Technical Notes:
+  - Size: M.
+  - Links: MOD-17, SEC-04.
+  - Open: whether the policy belongs in the model or in a decision record; whether a gap is a `dp check` warning.
+- Non-Technical Notes: Until then, write the policy as a note on the person, or as a decision record that says what the person may do with the data.
+
+---
+
+# A39 - Canary and blue/green releases on deployment diagrams
+
+## A39 - 01
+
+- Status: Proposed, after 1.0.0 (deployment diagrams come first)
+- Feature Information: a deployment diagram shows two copies of one container in one environment, with the share of traffic that each copy takes (a canary release, or a blue/green switch).
+- Feature Value to this tool: The release plan is in the model next to the structure, not only in a deployment tool.
+- Current Implementation: dp has no deployment diagrams. A line can carry a condition as text, such as "10% of users" (MOD-17), and dp does not evaluate it. The C4 book notes cover deployment diagrams (`docs/notes/c4-model-brown.md`, lines 123 to 132) but do not name canary or blue/green releases.
+- Proposal: [interpretation] Build deployment diagrams first, then give a deployment node a version and the share of traffic on its routing line. Validate on a model of a canary release and of a blue/green switch.
+- Technical Notes:
+  - Size: L.
+  - Links: MOD-17 (the condition the split can use until then).
+  - Open: whether the share belongs on the line's condition or on the node.
+- Non-Technical Notes: Until then, the split is modelled as a condition on the line and a note, as the README's section on A/B tests and feature flags says.
+
+---
+
+# A40 - Observed A/B split from telemetry
+
+## A40 - 01
+
+- Status: Proposed, after 1.0.0 (runtime telemetry is not planned for 1.0.0)
+- Feature Information: dp counts how calls really split between the variants of an experiment, from telemetry that records which variant each request used, and shows the share on the variant's flow.
+- Feature Value to this tool: The model says what a condition is; the observed split says how much traffic took each path.
+- Current Implementation: dp reads OpenTelemetry trace files (`src/core/traces.ts`), and it sees a variant only when an app puts that attribute on its spans. Conditions on lines (MOD-17) are text and are not evaluated. OpenTelemetry's feature flag convention (a `feature_flag.evaluation` event with the flag key and the variant; its status is Release Candidate, as the planning notes of Wave 4 record) is not read. Nothing is collected live.
+- Proposal: [interpretation] Count the variant attribute in the trace files dp already reads, per flow variant, with no LLM. Validate on trace files with a known split.
+- Technical Notes:
+  - Size: M.
+  - Links: [A16](#a16---architecture-anti-patterns-from-observed-behaviour) (anti-patterns from observed behaviour; this entry is the split only), A32 (detailed trace analysis), MOD-17, RUN-03.
+  - Open: which attribute names to read; the convention is not yet stable.
+- Non-Technical Notes: Needs trace files that record the variant. Until then, measure an experiment with an event store, as an ordinary data flow.
