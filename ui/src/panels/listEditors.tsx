@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
+import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../common/Attachments";
 import { Icon } from "../common/icons";
 import { RATING_COLORS, formatMoney, isRated, nearestRating } from "../colourOverlays";
 import { TagInput, TextField, useBusy } from "./formParts";
@@ -92,8 +93,30 @@ export function Rows<T extends object>({
   );
 }
 
-export function NotesEditor({ value, onSave }: { value: string; onSave(v: string): void }) {
-  return <TextField label="" value={value} multiline rows={5} placeholder="Free-form notes about this object…" onCommit={onSave} testId="field-notes" />;
+export function NotesEditor({ value, onSave, canAttach = false }: { value: string; onSave(v: string): void; canAttach?: boolean }) {
+  const { upload } = useUploader();
+  return (
+    <TextField
+      label=""
+      value={value}
+      multiline
+      rows={5}
+      placeholder="Free-form notes about this object…"
+      onCommit={onSave}
+      testId="field-notes"
+      onPasteFiles={
+        canAttach
+          ? (e, insert) => {
+              const images = pastedImages(e);
+              if (!images.length) return false;
+              void upload(images).then((done) => done.length && insert(done.map(attachmentMarkdown).join("\n")));
+              return true;
+            }
+          : undefined
+      }
+      tools={canAttach ? (insert) => <AttachButton onUploaded={(files) => insert(files.map(attachmentMarkdown).join("\n"))} label="Attach a file to the note" /> : undefined}
+    />
+  );
 }
 
 const DETAIL_TEMPLATES: Record<string, DetailTable> = {

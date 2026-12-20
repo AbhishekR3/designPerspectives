@@ -10,6 +10,7 @@
  */
 
 import type { ReactNode } from "react";
+import { MarkdownAttachment, MarkdownImage } from "./Attachments";
 import { inlineMarkdown, inlineText, markdownBlocks, type MdInline } from "../../../src/shared/markdown";
 
 export interface MarkdownProps {
@@ -33,6 +34,14 @@ function renderInline(nodes: MdInline[], links: boolean): ReactNode[] {
         return <strong key={i}>{renderInline(n.children, links)}</strong>;
       case "em":
         return <em key={i}>{renderInline(n.children, links)}</em>;
+      case "image":
+        return <MarkdownImage key={i} hash={n.hash} alt={n.alt} />;
+      case "attachment":
+        return (
+          <MarkdownAttachment key={i} hash={n.hash} name={inlineText(n.children) || "file"}>
+            {renderInline(n.children, links)}
+          </MarkdownAttachment>
+        );
       case "link": {
         if (links)
           return (

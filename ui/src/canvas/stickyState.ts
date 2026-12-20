@@ -27,6 +27,8 @@ export interface StickyFocus {
 export interface StickyUi {
   /** The person may change sticky notes on the diagram shown (not read-only, a diagram that can hold them). */
   can: boolean;
+  /** Files may be attached to a sticky note (`attach` as well). */
+  attach: boolean;
   draft: StickyDraft | null;
   startDraft(d: { on?: string; x: number | null; y: number | null }): void;
   endDraft(): void;
@@ -42,6 +44,7 @@ export interface StickyUi {
 
 const NONE: StickyUi = {
   can: false,
+  attach: false,
   draft: null,
   startDraft: () => undefined,
   endDraft: () => undefined,

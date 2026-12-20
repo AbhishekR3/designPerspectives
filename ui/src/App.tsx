@@ -21,6 +21,7 @@ import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
 import { canHoldStickies, commentToSticky } from "./canvas/anchors";
+import { AttachmentsSection, ProjectFiles } from "./common/Attachments";
 import { StickyContext, type StickyDraft, type StickyFocus, type StickyUi } from "./canvas/stickyState";
 import { StickyList } from "./panels/StickyList";
 import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from "./common/comments";
@@ -658,6 +659,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
     can: canSticky,
+    attach: canSticky && !!state?.can.attach,
     draft: stickyDraft,
     startDraft: (d) => key && setStickyDraft({ key, ...d }),
     endDraft: () => setStickyDraft(null),
@@ -1585,6 +1587,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         <option value="smooth">Smooth S-curve</option>
                       </select>
                     </label>
+                  )}
+                  {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (
+                    <>
+                      <AttachmentsSection target={{ type: "diagram", id: diagram.key }} items={diagram.attachments} canEdit={canSticky} canAttach={!!state.can.attach} mutate={mutate} />
+                      <ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />
+                    </>
                   )}
                   <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
                   {reviewBlock}

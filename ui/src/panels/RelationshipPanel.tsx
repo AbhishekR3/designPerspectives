@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { AttachmentsSection } from "../common/Attachments";
 import { Discussion } from "../common/comments";
 import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
@@ -215,9 +216,10 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       )}
       {has("notes") && (
         <Section title="Notes" count={r.notes ? 1 : 0}>
-          <NotesEditor value={r.notes} onSave={(v) => save({ notes: v })} />
+          <NotesEditor value={r.notes} onSave={(v) => save({ notes: v })} canAttach={!state.readOnly && !!state.can.attach} />
         </Section>
       )}
+      {has("notes") && <AttachmentsSection target={{ type: "relationship", id: r.id }} items={r.attachments} canEdit={!state.readOnly} canAttach={!!state.can.attach} mutate={mutate} />}
       {has("sensitive") && (
         <Section title="Sensitive information" count={r.sensitive.length}>
           <SensitiveEditor rows={r.sensitive} levels={state.enums.sensitivity} onSave={(v) => save({ sensitive: v })} />

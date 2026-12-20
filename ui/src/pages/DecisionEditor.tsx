@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api } from "../api";
+import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
 import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
@@ -13,6 +14,7 @@ import {
   DECISION_STATUS_LABEL,
   DECISION_STATUSES,
   type AppState,
+  type AttachmentChange,
   type Decision,
   DECISION_LINK_KINDS,
   type ChecklistItem,
@@ -42,6 +44,9 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+/** What a save sends: the decision's fields, and the attachments as a change (never the list itself). */
+export type DecisionBody = Partial<Omit<Decision, "attachments">> & { attachments?: AttachmentChange };
+
 interface Props {
   d: Decision;
   state: AppState;
@@ -52,7 +57,7 @@ interface Props {
   canChecklist: boolean;
   onChecklistChanged(): void;
   onCancel(): void;
-  onSave(body: Partial<Decision>): Promise<boolean>;
+  onSave(body: DecisionBody): Promise<boolean>;
   /** The changes were discarded to move elsewhere in the app: close the editor. */
   onDiscard(): void;
 }
@@ -106,7 +111,15 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
   const hint = DECISION_KIND_INFO[kind].hint;
 
   const alternatives = () => f.alternatives.map((a, i) => ({ ...a, wouldChooseIf: lines(conds[i] ?? "") }));
-  const body = (): Partial<Decision> => ({
+  /** What was attached and taken off in this edit, against the record as it was opened. */
+  const attachmentChange = (): AttachmentChange | undefined => {
+    const before = new Set((d.attachments ?? []).map(attachmentKey));
+    const now = new Set((f.attachments ?? []).map(attachmentKey));
+    const add = (f.attachments ?? []).filter((a) => !before.has(attachmentKey(a))).map((a) => ("hash" in a ? { hash: a.hash, name: a.name } : { local: a.local, name: a.name }));
+    const remove = [...before].filter((k) => !now.has(k));
+    return add.length || remove.length ? { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) } : undefined;
+  };
+  const body = (): DecisionBody => ({
     title: f.title,
     status: f.status,
     kind: f.kind,
@@ -127,6 +140,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
     links: f.links.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink),
     assumptions: f.assumptions,
     triggers: f.triggers.filter((t) => t.text.trim()),
+    ...(attachmentChange() ? { attachments: attachmentChange() } : {}),
   });
   const secret = SECRET_TEXT.test(JSON.stringify(body()));
 
@@ -539,6 +553,30 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
           </button>
         </div>
       </div>
+
+      {(state.can.attach || (f.attachments?.length ?? 0) > 0) && (
+        <div className="field" data-testid="decision-attachments">
+          <span>Attachments</span>
+          <AttachmentStrip
+            items={f.attachments}
+            onRemove={(a) =>
+              set(
+                "attachments",
+                (f.attachments ?? []).filter((x) => attachmentKey(x) !== attachmentKey(a)),
+              )
+            }
+          />
+          {state.can.attach && (
+            <div className="row">
+              <AttachButton
+                onUploaded={(files: Uploaded[]) =>
+                  set("attachments", [...(f.attachments ?? []), ...files.filter((u) => !(f.attachments ?? []).some((x) => attachmentKey(x) === u.hash)).map(uploadedAsRef)])
+                }
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       <label className="field">
         <span>Consequences</span>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { AttachmentsSection } from "../common/Attachments";
 import { Discussion } from "../common/comments";
 import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
@@ -137,9 +138,10 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       )}
       {has("notes") && (
         <Section title="Notes" count={element.notes ? 1 : 0} testId="sec-notes">
-          <NotesEditor value={element.notes} onSave={(v) => save({ notes: v })} />
+          <NotesEditor value={element.notes} onSave={(v) => save({ notes: v })} canAttach={editable && !!state.can.attach} />
         </Section>
       )}
+      {has("notes") && <AttachmentsSection target={{ type: "element", id: element.id }} items={element.attachments} canEdit={editable} canAttach={!!state.can.attach} mutate={p.mutate} />}
       {has("tradeoffs") && (
         <Section title="Tradeoffs" count={element.tradeoffs.length} testId="sec-tradeoffs">
           <TradeoffsEditor rows={element.tradeoffs} onSave={(r) => save({ tradeoffs: r })} />

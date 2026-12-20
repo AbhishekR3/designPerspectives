@@ -12,6 +12,7 @@ import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
+import { AttachButton, attachmentMarkdown, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
 import { useStickyUi } from "../canvas/stickyState";
 import { notify, run } from "./notify";
@@ -23,6 +24,7 @@ import {
   COMMENT_KINDS,
   COMMENT_MAX,
   type AppState,
+  type AttachmentChange,
   type CommentKind,
   type CommentAnchor,
   type CommentTarget,
@@ -69,6 +71,8 @@ export interface CommentsApi {
   unreadable: UnreadableFile[];
   /** The server takes comments (not a --read-only server). */
   can: boolean;
+  /** Files may be attached to a comment (`attach` as well as `comment`). */
+  canAttach: boolean;
   /** Signed-in name, or null when sign-in is off. */
   me: string | null;
   canModerate: boolean;
@@ -79,21 +83,24 @@ export interface CommentsApi {
   askFor(t: CommentTarget): void;
   request: { seq: number; key: string } | null;
   claimed: { current: number };
-  add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor): Promise<boolean>;
+  add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor, files?: Uploaded[]): Promise<boolean>;
   /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null).
    *  `anchor`: the box or line it follows (REC-02); null removes it; left out keeps what it has. */
   place(id: string, position: Pt | null, anchor?: CommentAnchor | null): Promise<boolean>;
   /** Set by the notes layer of the diagram on screen: its key and the point that is the centre of the view for a new note. */
   viewCentre: { current: { key: string; centre(): Pt } | null };
-  reply(id: string, text: string, author: string): Promise<boolean>;
+  reply(id: string, text: string, author: string, files?: Uploaded[]): Promise<boolean>;
   setStatus(id: string, status: "open" | "resolved", author: string): Promise<boolean>;
-  edit(id: string, patch: { text?: string; kind?: CommentKind }): Promise<boolean>;
+  edit(id: string, patch: { text?: string; kind?: CommentKind; attachments?: AttachmentChange }): Promise<boolean>;
   remove(id: string): Promise<boolean>;
   removeReply(id: string, replyId: string): Promise<boolean>;
 }
 
 export const CommentsContext = createContext<CommentsApi | null>(null);
 export const useCommentsApi = (): CommentsApi | null => useContext(CommentsContext);
+
+/** The `attachments` part of a request for files just uploaded; nothing when there are none. */
+const addOf = (files?: Uploaded[]): { attachments?: AttachmentChange } => (files?.length ? { attachments: { add: files.map((f) => ({ hash: f.hash, name: f.name })) } } : {});
 
 const EMPTY: CommentThread[] = [];
 const NONE: UnreadableFile[] = [];
@@ -160,6 +167,7 @@ export function useComments(state: AppState | null): CommentsApi {
     threads,
     unreadable,
     can,
+    canAttach: can && !!state?.can.attach,
     me: state?.me?.name ?? null,
     canModerate: !!state?.permissions.includes("comment.moderate"),
     counts,
@@ -168,10 +176,10 @@ export function useComments(state: AppState | null): CommentsApi {
     claimed,
     viewCentre,
     askFor: (t) => setRequest((r) => ({ seq: (r?.seq ?? 0) + 1, key: targetKey(t) })),
-    add: (kind, target, diagram, text, author, position, anchor) =>
-      act(() => api.addComment({ kind, target, diagram, text, ...(position ? { position } : {}), ...(anchor ? { anchor } : {}), ...(author ? { author } : {}) })),
+    add: (kind, target, diagram, text, author, position, anchor, files) =>
+      act(() => api.addComment({ kind, target, diagram, text, ...(position ? { position } : {}), ...(anchor ? { anchor } : {}), ...(author ? { author } : {}), ...addOf(files) })),
     place: (id, position, anchor) => act(() => api.updateComment(id, { position, ...(anchor !== undefined ? { anchor } : {}) })),
-    reply: (id, text, author) => act(() => api.replyToComment(id, text, author || undefined)),
+    reply: (id, text, author, files) => act(() => api.replyToComment(id, text, author || undefined, addOf(files)?.attachments)),
     setStatus: (id, status, author) => act(() => api.updateComment(id, { status, ...(author ? { author } : {}) })),
     edit: (id, patch) => act(() => api.updateComment(id, patch)),
     remove: (id) => act(() => api.deleteComment(id)),
@@ -228,6 +236,7 @@ export function Composer({
   onCancel,
   guard = false,
   testId,
+  attach = false,
 }: {
   placeholder?: string;
   submitLabel: string;
@@ -237,13 +246,32 @@ export function Composer({
   autoFocus?: boolean;
   /** Offer a name field (sign-in is off). */
   askName?: { value: string; onChange(v: string): void };
-  onSubmit(text: string, kind: CommentKind): Promise<boolean>;
+  onSubmit(text: string, kind: CommentKind, files: Uploaded[]): Promise<boolean>;
   onCancel?(): void;
   /** Guard the text against being lost (an edit of a stored note, which has a Save button; a new note or a reply is a draft, not a form). */
   guard?: boolean;
   testId: string;
+  /** Offer to attach files (an attach button; pasted images are taken too). "insert": the file is put in the text as a Markdown
+   *  image or link at the cursor (a sticky note) instead of being kept as an attachment of the comment. */
+  attach?: boolean | "insert";
 }) {
   const [text, setText] = useState(initial);
+  const [files, setFiles] = useState<Uploaded[]>([]);
+  const { upload } = useUploader();
+  const insertFiles = (done: Uploaded[]) => {
+    if (!done.length) return;
+    if (attach !== "insert") return setFiles((f) => [...f, ...done]);
+    const t = el.current;
+    const at = t ? t.selectionStart : text.length;
+    const end = t ? t.selectionEnd : text.length;
+    const md = done.map(attachmentMarkdown).join("\n");
+    const next = `${text.slice(0, at)}${md}${text.slice(end)}`;
+    setText(next.slice(0, COMMENT_MAX));
+    window.setTimeout(() => {
+      el.current?.focus();
+      el.current?.setSelectionRange(at + md.length, at + md.length);
+    });
+  };
   const [kind, setKind] = useState<CommentKind>(kinds ?? "comment");
   const [busy, setBusy] = useState(false);
   const [cut, setCut] = useState(false);
@@ -263,10 +291,11 @@ export function Composer({
   const submit = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    const done = await onSubmit(text, kind);
+    const done = await onSubmit(text, kind, files);
     setBusy(false);
     if (done) {
       setText("");
+      setFiles([]);
       onCancel?.();
     }
   };
@@ -304,6 +333,14 @@ export function Composer({
           setText(e.target.value);
         }}
         onPaste={(e) => {
+          if (attach) {
+            const images = pastedImages(e);
+            if (images.length) {
+              e.preventDefault();
+              void upload(images).then(insertFiles);
+              return;
+            }
+          }
           const t = e.currentTarget;
           const kept = text.length - (t.selectionEnd - t.selectionStart);
           pasted.current = true;
@@ -344,7 +381,11 @@ export function Composer({
           data-testid={`${testId}-name`}
         />
       )}
+      {attach === true && files.length > 0 && (
+        <AttachmentStrip items={files.map(uploadedAsRef)} onRemove={(a) => setFiles((f) => f.filter((x) => x.hash !== ("hash" in a ? a.hash : "")))} testId="attachment-strip" />
+      )}
       <div className="composer-actions">
+        {attach && <AttachButton onUploaded={insertFiles} />}
         <button className="primary small" disabled={!text.trim() || busy} onClick={() => void submit()} data-testid={`${testId}-submit`} title="Ctrl/Cmd+Enter">
           {submitLabel}
         </button>
@@ -400,11 +441,18 @@ function ThreadView({
           kinds={t.kind}
           autoFocus
           testId={`edit-${t.id}`}
-          onSubmit={(text, kind) => c.edit(t.id, { text, kind })}
+          attach={c.canAttach}
+          onSubmit={(text, kind, files) => c.edit(t.id, { text, kind, ...addOf(files) })}
           onCancel={() => setEditing(false)}
         />
       ) : (
         <p className="thread-text">{t.text}</p>
+      )}
+      {!editing && (
+        <AttachmentStrip
+          items={t.attachments}
+          onRemove={c.can && mine(t.author) ? (a) => ("hash" in a ? c.edit(t.id, { attachments: { remove: [a.hash] } }) : c.edit(t.id, { attachments: { remove: [a.local] } })) : undefined}
+        />
       )}
       {t.replies.length > 0 && (
         <ul className="replies">
@@ -429,6 +477,7 @@ function ThreadView({
                 )}
               </div>
               <p className="thread-text">{r.text}</p>
+              <AttachmentStrip items={r.attachments} />
             </li>
           ))}
         </ul>
@@ -440,7 +489,8 @@ function ThreadView({
           autoFocus
           askName={askName}
           testId={`reply-box-${t.id}`}
-          onSubmit={(text) => c.reply(t.id, text, c.me ? "" : name)}
+          attach={c.canAttach}
+          onSubmit={(text, _kind, files) => c.reply(t.id, text, c.me ? "" : name, files)}
           onCancel={() => setReplying(false)}
         />
       )}
@@ -579,7 +629,8 @@ export function Discussion({ target, diagramKey, title = "Discussion" }: { targe
             submitLabel="Post"
             askName={c.me ? undefined : { value: name, onChange: setName }}
             testId="new-comment"
-            onSubmit={(text, kind) => c.add(kind, target, diagramKey, text, c.me ? "" : name)}
+            attach={c.canAttach}
+            onSubmit={(text, kind, files) => c.add(kind, target, diagramKey, text, c.me ? "" : name, undefined, undefined, files)}
             onCancel={() => setComposing(false)}
           />
         ) : (

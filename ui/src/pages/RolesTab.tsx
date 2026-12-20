@@ -166,6 +166,11 @@ function RolesEditor({
           {hub.readOnly ? "This server is read-only: the roles can be read, not changed." : "You can read these roles. Changing them needs people.manage in this project."}
         </p>
       )}
+      {!draft.some((r) => r.permissions.includes("attach" as ProjectPermission)) && (
+        <p className="warn-note" data-testid="roles-no-attach">
+          No role here holds <code>attach</code>, so nobody can attach files. Add it to a role below.
+        </p>
+      )}
       <div className="row roles-actions">
         <span className="muted grow">
           {info.source === "presets" ? "These are the preset roles: nothing has been saved for this project yet." : "The roles this project uses."} A change takes effect on the person's next request.
