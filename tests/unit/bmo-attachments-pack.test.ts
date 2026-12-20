@@ -269,3 +269,37 @@ describe('cites of kind "attachment"', () => {
     expect(checkCite({ kind: "attachment", ref: `sha256 ${one.hash.slice(0, 12)}` }, idx, OPTS)).toMatchObject({ ok: true, target: { hash: one.hash } });
   });
 });
+
+describe("real image, PDF and Office bytes", () => {
+  it("are in no pack, preview or dp context: not raw, not as base64, not as a marker text inside them", async () => {
+    const dir = demoDir({ withSampleNotes: true });
+    const c = client(dir);
+    const MARK = "PLANTEDMARKER-0451-secret-inside-a-binary";
+    const png = Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), Buffer.from(MARK)]);
+    const pdf = Buffer.from(`%PDF-1.4\n% ${MARK}\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n`);
+    const { docx } = await import("./attachmentFiles.js");
+    const doc = docx({ "word/document.xml": `<w:document>${MARK}</w:document>` });
+    const files: [Buffer, string][] = [
+      [png, "photo.png"],
+      [pdf, "spec.pdf"],
+      [doc, "plan.docx"],
+    ];
+    for (const [bytes, name] of files) {
+      const up = await ok(c.upload(bytes, name));
+      await ok(c.post("/api/elements/payments-service/attachments", { add: [{ hash: up.hash, name }] }));
+    }
+    const pack = planTask(env(dir), EXPLAIN({ element: "payments-service" })).pack!;
+    const everything = [text(pack), JSON.stringify(await ok(c.get("/api/context", { target: "payments-service", format: "json" }))), dp("context", "payments-service", dir).stdout];
+    for (const where of everything) {
+      expect(where).toContain("photo.png");
+      expect(where).toContain("spec.pdf");
+      expect(where).toContain("plan.docx");
+      for (const [bytes] of files) {
+        expect(where).not.toContain(MARK);
+        expect(where).not.toContain(bytes.toString("base64").slice(0, 40));
+        expect(where).not.toContain(bytes.toString("latin1").slice(0, 24));
+      }
+    }
+    expect(blockOf(pack, "manifest")).toContain("3 attachments, contents not sent");
+  });
+});
