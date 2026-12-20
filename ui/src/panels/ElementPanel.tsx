@@ -11,7 +11,7 @@ import { formatMoney } from "../colourOverlays";
 import { ShapeIcon } from "../canvas/typeSymbols";
 import { StylePanel } from "./StylePanel";
 import { shownOwner } from "../../../src/shared/owner";
-import { subtreeOf } from "../../../src/shared/usedBy";
+import { subtreeOf, USED_BY_MIN } from "../../../src/shared/usedBy";
 import { AppearsInSection } from "./AppearsInSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
@@ -228,7 +228,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
         </Section>
       )}
 
-      {users.length > 0 && (
+      {users.length >= USED_BY_MIN && (
         <div className="connections used-by" data-testid="used-by-list">
           <p className="small">
             Used by {users.length}:{" "}

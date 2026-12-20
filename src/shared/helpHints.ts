@@ -74,6 +74,7 @@ export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-select-several", keys: "Shift+click or {MOD}+click, Shift+drag", text: "Select several boxes" },
   { id: "hint-key-copy-paste", keys: "{MOD}+C, {MOD}+V, {MOD}+D", text: "Copy, paste, duplicate the selected box" },
   { id: "hint-key-undo-redo", keys: "{MOD}+Z, {MOD}+Shift+Z", text: "Undo, redo" },
+  { id: "hint-key-save", keys: "{MOD}+S", text: "Nothing to save: every change is saved at once" },
   { id: "hint-key-zoom", keys: "{MOD}+0, {MOD}+plus, {MOD}+minus", text: "Fit the diagram to the window, zoom in, zoom out" },
   { id: "hint-key-menu", keys: "Shift+F10, Menu key", text: "Open the right-click menu for the selection" },
   { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams" },

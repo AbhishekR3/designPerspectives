@@ -5,8 +5,8 @@ import { SamplePayload } from "../inspect/SamplePayload";
 import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
 import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
 import { changes, formOf, type MessageForm } from "./messageEdit";
-
-const EXAMPLE_LIMIT = 8000;
+import { notify } from "../common/notify";
+import { sampleProblem } from "../panels/listEditors";
 
 /** Seconds left until a paused call is released by itself. */
 function useCountdown(until: number | undefined): number | null {
@@ -131,7 +131,10 @@ export function CallPanel({
   const requestBody = detail?.request.body ?? "";
   const saveExample = () => {
     if (!rel || !detail) return;
-    const body = (detail.request.body ?? detail.response?.body ?? "").slice(0, EXAMPLE_LIMIT);
+    // Never cut: a sample over the cap is refused here, as the server would (RUN-01), and nothing is sent.
+    const body = detail.request.body ?? detail.response?.body ?? "";
+    const tooLong = sampleProblem(body, rel.example ?? "", "this relationship");
+    if (tooLong) return notify.error(tooLong);
     const json = (detail.request.body ? detail.request.bodyKind : detail.response?.bodyKind) === "json";
     void mutate(() => api.updateRelationship(rel.id, { example: body, format: json ? "JSON, seen in a test" : "Text, seen in a test" }));
   };

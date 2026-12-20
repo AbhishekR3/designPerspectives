@@ -6,6 +6,8 @@ import { confirmDialog } from "../common/dialogs";
 import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX } from "../types";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
+import { trimNewlines } from "../../../src/shared/text";
+import { sampleProblem } from "./listEditors";
 import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 
@@ -157,6 +159,7 @@ export function FlowPanel({
                 rows={4}
                 placeholder='e.g. {"username": "alice"}'
                 onCommit={(v) => setStep(i, { example: v })}
+                check={(v) => sampleProblem(v, s.example ?? "", `step ${i + 1}`, trimNewlines)}
                 testId={`step-example-${i}`}
               />
               <label className="check small">

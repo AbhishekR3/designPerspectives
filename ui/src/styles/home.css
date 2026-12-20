@@ -283,6 +283,10 @@
 .home-table tr.focus td {
   background: #142a31;
 }
+.home-table tr[data-entry]:focus {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
 .home-table a,
 .home-box a,
 .attn a,

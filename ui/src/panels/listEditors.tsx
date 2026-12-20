@@ -21,6 +21,8 @@ import {
   type Usage,
 } from "../types";
 import { sameKeys, type Common } from "./panelProps";
+import { SAMPLE_MAX, sampleTooLong } from "../../../src/shared/samples";
+import { trimSample } from "../../../src/shared/text";
 
 // ------------------------------------------------------------------ small editors
 
@@ -732,6 +734,16 @@ export function CostEditor({ element, currency, onSave }: { element: ElementSumm
   );
 }
 
+/**
+ * The message for a sample that is too long, or null (RUN-01), as the server would say it: a new or changed sample is refused when it is
+ * longer than SAMPLE_MAX after cleaning (`trim`: `trimSample`, or `trimNewlines` for a flow step), and a sample equal to the stored one is
+ * kept however long. `what` names its holder: "this relationship", `stage "Parse"`, "step 2". Pure.
+ */
+export function sampleProblem(v: string, stored: string, what: string, trim: (s: string) => string = trimSample): string | null {
+  const t = trim(v);
+  return t.length > SAMPLE_MAX && t !== trim(stored) ? sampleTooLong(what, t.length) : null;
+}
+
 /** Editors for a sample payload and its format (relationship or stage). */
 export function ExampleFields({
   example,
@@ -739,17 +751,31 @@ export function ExampleFields({
   onSave,
   testId,
   label = "Example data",
+  what = "this relationship",
+  trim = trimSample,
 }: {
   example: string;
   format: string;
   onSave(patch: { example?: string; format?: string }): void;
   testId?: string;
   label?: string;
+  /** Who holds the sample, as the server names it in its refusal: "this relationship" or `stage "Parse"`. */
+  what?: string;
+  trim?(s: string): string;
 }) {
   return (
     <>
       <TextField label="Data format" value={format} placeholder="e.g. JSON event, CSV row, SQL" onCommit={(v) => onSave({ format: v })} testId={testId && `${testId}-format`} />
-      <TextField label={label} value={example} multiline rows={6} placeholder='e.g. {"user_id": 42, "event": "login"}' onCommit={(v) => onSave({ example: v })} testId={testId} />
+      <TextField
+        label={label}
+        value={example}
+        multiline
+        rows={6}
+        placeholder='e.g. {"user_id": 42, "event": "login"}'
+        onCommit={(v) => onSave({ example: v })}
+        check={(v) => sampleProblem(v, example, what, trim)}
+        testId={testId}
+      />
     </>
   );
 }

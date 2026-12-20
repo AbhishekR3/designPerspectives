@@ -141,6 +141,8 @@ export function TextField({
     placeholder,
     maxLength,
     "data-testid": testId,
+    // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts): the text differs from the saved value.
+    "data-unsaved": draft !== value ? "true" : undefined,
     "aria-invalid": problem ? true : undefined,
     "aria-describedby": problem ? problemId : undefined,
     onChange: (e: { target: { value: string } }) => {

@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { compareWithLabel } from "../../src/shared/variants";
 import { usedByIndex } from "../../src/shared/usedBy";
+import { elementsCsv } from "../../src/shared/elementsCsv";
 import { appearsInIndex } from "../../src/shared/appearsIn";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
@@ -181,7 +182,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const referenceOpen = page === "reference" && referenceShown;
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   const importOpen = page === "import";
-  const { state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
+  const { recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
     setSelection,
@@ -229,6 +230,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setHelpOpen(false);
   };
   const [exportOpen, setExportOpen] = useState(false);
+  /** The elements of the version shown as a CSV file (opens in a spreadsheet; a download needs no server, so it works read-only and in an export). */
+  const downloadElementsCsv = () => {
+    if (!state) return;
+    const url = URL.createObjectURL(new Blob([elementsCsv(state.elements, state.tagGroups, { bom: true })], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "elements.csv";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
   const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
   const bmoMenuRef = useDismiss<HTMLSpanElement>(bmoMenuOpen, () => setBmoMenuOpen(false));
@@ -1105,6 +1119,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 {f.toUpperCase()}
               </button>
             ))}
+            <button
+              role="menuitem"
+              data-testid="export-csv"
+              onClick={() => {
+                setExportOpen(false);
+                downloadElementsCsv();
+              }}
+            >
+              Elements as CSV
+            </button>
           </div>
         )}
       </span>
@@ -1142,6 +1166,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   <DraftList
                     state={state}
                     onSwitch={(ref) => switchTo(ref, ref.startsWith("draft:") ? "base" : null)}
+                    recent={recent}
+                    shown={version}
+                    onOpenVersion={(m, c) => switchTo(m, c ?? null)}
                     onNewDraft={() => setModal({ type: "draft", mode: "new" })}
                     onRename={(d) => setModal({ type: "draft", mode: "rename", draftId: d.id })}
                     onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}

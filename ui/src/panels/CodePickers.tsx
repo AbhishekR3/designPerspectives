@@ -417,7 +417,7 @@ export function FileEditor({
             setSaved(false);
           }}
           onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
               e.preventDefault();
               if (canSave) void save();
             }

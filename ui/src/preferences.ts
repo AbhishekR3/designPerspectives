@@ -8,6 +8,58 @@ export const LENS_KEY = "dp.lens";
  * sign-in starts in the default lens of the person's role.
  */
 export const lensKey = (root: string, user?: string | null) => `${LENS_KEY}:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}`;
+
+/** The key of the recent model versions of the project in `root` (like `lensKey`: per project, and per signed-in name). */
+export const recentVersionsKey = (root: string, user?: string | null) =>
+  `dp.recentVersions:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}`;
+
+/** A model version opened before: the model shown (`m`) and what it was compared with (`c`), if anything. */
+export interface RecentVersion {
+  m: string;
+  c?: string;
+}
+export const RECENT_MAX = 5;
+const validModel = (m: unknown): m is string => typeof m === "string" && (m === "main" || (/^(draft|ref):./.test(m) && m.length < 300));
+const validCompare = (c: unknown): c is string => typeof c === "string" && (c === "base" || c === "main" || (c.startsWith("ref:") && c.length > 4 && c.length < 300));
+
+/** The recent versions from the stored text: bad entries are dropped, at most 5 kept. Never throws. */
+export function readRecent(raw: string | null): RecentVersion[] {
+  let data: unknown;
+  try {
+    data = raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  const out: RecentVersion[] = [];
+  for (const x of data) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const { m, c } = x as { m?: unknown; c?: unknown };
+    if (!validModel(m)) continue;
+    if (c !== undefined && !validCompare(c)) continue;
+    out.push(c === undefined ? { m } : { m, c });
+  }
+  return out.slice(0, RECENT_MAX);
+}
+
+/** The entry first, any earlier entry for the same version and comparison removed, at most 5. Plain main with no comparison is never added. */
+export function addRecent(list: readonly RecentVersion[], entry: RecentVersion): RecentVersion[] {
+  if (entry.m === "main" && !entry.c) return list.slice(0, RECENT_MAX);
+  const same = (a: RecentVersion) => a.m === entry.m && (a.c ?? null) === (entry.c ?? null);
+  return [entry.c === undefined ? { m: entry.m } : { m: entry.m, c: entry.c }, ...list.filter((a) => !same(a))].slice(0, RECENT_MAX);
+}
+
+/** The words for a recent version. `draftName(id)` gives a draft's name, or null when the draft is gone (then there is no label). */
+export function recentLabel(r: RecentVersion, draftName: (id: string) => string | null): string | null {
+  const draft = r.m.startsWith("draft:") ? draftName(r.m.slice("draft:".length)) : null;
+  if (r.m.startsWith("draft:") && draft === null) return null;
+  const compared = r.c?.startsWith("ref:") ? r.c.slice(4) : null;
+  if (r.m === "main") return compared ? `Main compared with ${compared}` : null;
+  if (draft !== null) return r.c === "main" ? `Draft ${draft} compared with main` : compared ? `Draft ${draft} compared with ${compared}` : `Draft: ${draft}`;
+  const ref = r.m.slice(4);
+  return r.c === "main" ? `Git: ${ref} compared with main` : compared ? `Git: ${ref} compared with ${compared}` : `Git: ${ref} (read-only)`;
+}
+
 export const LEFT_KEY = "dp.leftWidth";
 export const RIGHT_KEY = "dp.rightWidth";
 export const LEFT_OPEN_KEY = "dp.leftOpen";

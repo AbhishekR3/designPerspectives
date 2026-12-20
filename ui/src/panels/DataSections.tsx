@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import { api } from "../api";
+import { isExport } from "../exportMode";
 import { Section } from "./formParts";
 import { Icon } from "../common/icons";
 import { DATA_ACCESS_LETTERS, DATA_KINDS, type AppState, type CatalogEntry, type DataAccess, type DataAsset, type DataKind, type ElementSummary, type Relationship } from "../types";
@@ -33,7 +34,13 @@ export function CatalogSection({ element, catalog, mutate, readOnly }: { element
         <>
           <p className="panel-note" data-testid="catalog-linked">
             <Icon name="star" size={12} /> A copy of the shared catalog's <strong>{entry?.name ?? element.catalogId}</strong>
-            {entry?.parentName ? ` (in ${entry.parentName})` : ""}. Its name, description and technology are kept in the catalog and copied here when the catalog changes.
+            {entry?.parentName ? ` (in ${entry.parentName})` : ""}. Its name and description (and technology, for a container or component) come from the catalog; notes, cost, owner and tags are this
+            project's own.{" "}
+            {entry && !isExport() && (
+              <a href={`#/catalog?e=${encodeURIComponent(element.catalogId)}`} data-testid="catalog-open">
+                Open in catalog
+              </a>
+            )}
           </p>
           {!entry && <p className="error-text small">That element is no longer in the catalog.</p>}
           {drift.length > 0 && (

@@ -8,6 +8,7 @@ import { Modal } from "../panels/formParts";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { recentLabel, type RecentVersion } from "../preferences";
 import type { AppState, DraftInfo } from "../types";
 
 const OTHER_REF = "__other";
@@ -146,8 +147,16 @@ export function DraftList({
   onRename,
   onEditDescription,
   onDiscard,
+  recent = [],
+  shown,
+  onOpenVersion,
 }: {
   state: AppState;
+  /** Versions opened before in this browser, newest first (DRF-04), and the version on screen now. */
+  recent?: RecentVersion[];
+  shown?: { model: string; compare: string | null };
+  /** Open a recent version with its comparison. */
+  onOpenVersion?(model: string, compare?: string): void;
   onSwitch(ref: string): void;
   onNewDraft(): void;
   onCompareRef(ref: string): void;
@@ -160,9 +169,41 @@ export function DraftList({
     if (gitRef !== OTHER_REF) return gitRef;
     return promptDialog({ title: "Branch, tag or commit", placeholder: "e.g. main, v1.0, HEAD~3, a1b2c3d", confirmLabel: "Use" });
   };
+  const draftName = (id: string) => state.drafts.find((d) => d.id === id)?.title ?? null;
+  const recentShown = onOpenVersion
+    ? recent
+        .filter((r) => !shown || r.m !== shown.model || (r.c ?? null) !== shown.compare)
+        .map((r) => ({ r, label: recentLabel(r, draftName) }))
+        .filter((x): x is { r: RecentVersion; label: string } => x.label !== null)
+        .slice(0, 5)
+    : [];
+  // Refs typed under "Other…" before: offered again in the list.
+  const known = new Set(state.git?.refs ?? []);
+  const recentRefs = [
+    ...new Set(
+      recent
+        .flatMap((r) => [r.m, r.c ?? ""])
+        .filter((x) => x.startsWith("ref:"))
+        .map((x) => x.slice(4)),
+    ),
+  ].filter((r) => !known.has(r));
   return (
     <section data-testid="draft-list">
       <h3 title="A draft is a planned change: a copy of the model you edit, compare and then apply or discard">Drafts</h3>
+      {recentShown.length > 0 && (
+        <div data-testid="recent-versions">
+          <div className="muted small">Recent</div>
+          <ul className="tree">
+            {recentShown.map(({ r, label }, n) => (
+              <li key={`${r.m}|${r.c ?? ""}`}>
+                <button className="link" onClick={() => onOpenVersion?.(r.m, r.c)} data-testid={`recent-version-${n}`}>
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ul className="tree">
         <li>
           <button
@@ -202,6 +243,15 @@ export function DraftList({
                 {r}
               </option>
             ))}
+            {recentRefs.length > 0 && (
+              <optgroup label="Recent">
+                {recentRefs.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value={OTHER_REF}>Other…</option>
           </select>
           <button
