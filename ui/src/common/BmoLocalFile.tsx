@@ -31,7 +31,17 @@ export function BmoLocalFilePick({ files, picked, read, onPick }: { files: reado
                 data-testid={`bmo-local-pick-${f.path}`}
               />
               <span>
-                <strong>{f.name}</strong> <span className="muted small">Use this file for one run</span>
+                <strong>{f.name}</strong>
+                {/* As in the strip of files: a label that differs from the path shows the path, so a reference cannot name another file. */}
+                {f.name !== f.path && (
+                  <>
+                    {" "}
+                    <span className="muted small att-path" data-testid="bmo-local-path">
+                      {f.path}
+                    </span>
+                  </>
+                )}{" "}
+                <span className="muted small">Use this file for one run</span>
               </span>
             </label>
           </li>

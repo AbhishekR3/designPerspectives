@@ -124,6 +124,8 @@ test.describe("BMO and a picked file", () => {
     const file = await setup(server);
     await openExplain(page);
     await expect(page.getByTestId("bmo-local-files")).toBeVisible();
+    // The path is shown beside the label, as in the strip of files.
+    await expect(page.getByTestId("bmo-local-path")).toHaveText(file);
     await expect(page.getByTestId("bmo-local-file")).toHaveCount(0);
     await page.getByTestId("bmo-prompt").locator("summary").click();
     await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("Page the payments lead");
