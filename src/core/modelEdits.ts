@@ -82,7 +82,7 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, localPathProblem, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, round2, str, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -1651,8 +1651,8 @@ function sameJson(a: Obj, b: Obj): boolean {
 
 /**
  * The condition on a relationship as the API sends it, or null: none stored, or a value that is not a JSON object. Read
- * leniently (validate.ts reports what is wrong): each part that is text is trimmed and its line breaks become spaces, a part
- * over its limit is kept whole, a value with no flag is left out, and nothing left gives null.
+ * leniently (validate.ts reports what is wrong): each part that is text is trimmed and its line breaks become spaces (in
+ * time linear in its length), a part over its limit is kept whole, a value with no flag is left out, and nothing left gives null.
  */
 export function conditionOf(r: HasProps | null | undefined): Condition | null {
   const stored = storedCondition(r?.properties?.[CONDITION_KEY]);
@@ -1662,7 +1662,7 @@ export function conditionOf(r: HasProps | null | undefined): Condition | null {
   for (const part of CONDITION_PARTS) {
     const v = c[part];
     if (typeof v !== "string") continue;
-    const t = v.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    const t = lineBreaksAsSpaces(v);
     if (t) out[part] = t;
   }
   if (out.value && !out.flag) delete out.value;

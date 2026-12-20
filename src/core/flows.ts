@@ -22,7 +22,7 @@
  */
 
 import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
-import { inlineJson, isObj, str, type Obj } from "./util.js";
+import { inlineJson, isObj, lineBreaksAsSpaces, str, type Obj } from "./util.js";
 import { attachmentsOf, buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, unique, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
@@ -159,8 +159,8 @@ const flowTitle = (v: View): string => v.title || v.description || v.key;
 /** A key of dp's own properties: the namespace, not one key (DP_PROPERTY_KEYS lists those). */
 const DP_KEY = /^dp\./;
 
-/** A stored label or group as dp reads it: trimmed, line breaks as spaces ("" when not set). */
-const readPart = (raw: string | undefined): string => (raw ?? "").replace(/\s*[\r\n]+\s*/g, " ").trim();
+/** A stored label or group as dp reads it: trimmed, line breaks as spaces ("" when not set), in time linear in its length. */
+const readPart = (raw: string | undefined): string => lineBreaksAsSpaces(raw ?? "");
 
 /** A flow's label and group, or null unless both are set (validate.ts reports a flow with one of them). */
 function readVariant(v: View): { label: string; group: string } | null {
@@ -169,13 +169,17 @@ function readVariant(v: View): { label: string; group: string } | null {
   return label && group ? { label, group } : null;
 }
 
-/** A label or group from a request: trimmed text on one line, within its limit ("" clears it). */
+/**
+ * A label or group from a request: trimmed text on one line, within its limit ("" clears it). The limit is checked first,
+ * on the text as sent, so nothing else is done to a longer one.
+ */
 function cleanVariantPart(value: unknown, what: "label" | "group"): string {
   if (value !== undefined && value !== null && typeof value !== "string") throw new ModelError(`A variant ${what} must be text.`);
-  const t = str(value).trim();
-  if (/[\r\n]/.test(t)) throw new ModelError(`A variant ${what} is one line.`);
   const max = what === "label" ? VARIANT_LABEL_MAX : VARIANT_GROUP_MAX;
-  if (t.length > max) throw new ModelError(`A variant ${what} is at most ${max} characters.`);
+  const sent = str(value);
+  if (sent.length > max) throw new ModelError(`A variant ${what} is at most ${max} characters.`);
+  const t = sent.trim();
+  if (/[\r\n]/.test(t)) throw new ModelError(`A variant ${what} is one line.`);
   return t;
 }
 
@@ -221,8 +225,10 @@ export function makeVariant(ws: Workspace, sc: Sidecar, key: string, opts: { lab
     if (askedGroup && askedGroup !== group) throw new ModelError(`This flow is already in the variant group "${group}": a new variant joins that group.`);
     if (askedSource && askedSource.toLowerCase() !== was.label.toLowerCase()) throw new ModelError(`This flow is already variant "${was.label}" of "${group}": change its label on the flow itself.`);
   } else {
-    group = askedGroup || readPart(flowTitle(view));
-    if (group.length > VARIANT_GROUP_MAX) throw new ModelError(`The flow's name is longer than ${VARIANT_GROUP_MAX} characters: give the variant group a shorter name.`);
+    // The flow's name as the group: its length is checked on the name as stored, before it is cleaned (cleaning only shortens it).
+    const name = flowTitle(view);
+    if (!askedGroup && name.length > VARIANT_GROUP_MAX) throw new ModelError(`The flow's name is longer than ${VARIANT_GROUP_MAX} characters: give the variant group a shorter name.`);
+    group = askedGroup || readPart(name);
     const sourceLabel = askedSource || "A";
     if (sourceLabel.toLowerCase() === label.toLowerCase()) throw new ModelError(`The group "${group}" already has a variant "${sourceLabel}".`);
     checkLabelFree(ws, group, sourceLabel, key);
