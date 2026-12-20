@@ -21,6 +21,8 @@ export interface BmoRequest {
   history?: BmoTurn[];
   /** explain, ask, challenge: comment threads the person picked in the preview (covered by the preview hash). */
   threads?: string[];
+  /** explain, ask, challenge: one file on this computer the person picked for this run (covered by the preview hash). */
+  localFile?: string;
   /** Wave 25a: "handoff" previews the prompt BMO writes for the person's own agent or chat app (nothing is sent by dp). */
   route?: "handoff";
   /** Wave 25a: values masked in the preview that the person chose to send as they are (the hash covers the choice). */

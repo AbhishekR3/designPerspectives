@@ -87,6 +87,8 @@ export class Client {
     opts: AppOptions = {},
     app?: ReturnType<typeof createApp>,
     readonly headers: Record<string, string> = {},
+    /** What @hono/node-server passes a request (`from` sets the connection's remote address); absent: a request made in process. */
+    readonly env?: object,
   ) {
     this.app = app ?? createApp(dir, opts);
   }
@@ -96,7 +98,7 @@ export class Client {
     const h: Record<string, string> = { "X-DP-Model": model };
     if (compare) h["X-DP-Compare"] = compare;
     if (this.headers.Cookie) h.Cookie = this.headers.Cookie;
-    return new Client("", {}, this.app, h);
+    return new Client("", {}, this.app, h, this.env);
   }
 
   /** The same server, signed in as `name` (password: `testPassword(name)` unless given). */
@@ -105,7 +107,21 @@ export class Client {
     expect(r.status, r.text).toBe(200);
     const m = /(dp_session(?:_\d+)?)=([^;]+)/.exec(r.headers.get("set-cookie") ?? "");
     expect(m?.[2]).toBeTruthy();
-    return new Client("", {}, this.app, { ...this.headers, Cookie: `${m![1]}=${m![2]}` });
+    return new Client("", {}, this.app, { ...this.headers, Cookie: `${m![1]}=${m![2]}` }, this.env);
+  }
+
+  /** The same server and sign-in, with requests that come from `address`: the remote address of the connection, as
+   *  @hono/node-server gives it (`env.incoming.socket.remoteAddress`). A loopback address is a browser on this computer. */
+  from(address: string): Client {
+    return new Client("", {}, this.app, this.headers, { incoming: { socket: { remoteAddress: address } } });
+  }
+
+  /** The same server, sign-in and address, with `name: value` sent on every request too (null leaves one out). */
+  header(name: string, value: string | null): Client {
+    const h = { ...this.headers };
+    if (value === null) delete h[name];
+    else h[name] = value;
+    return new Client("", {}, this.app, h, this.env);
   }
 
   async req(method: string, url: string, body?: unknown, query?: Record<string, string>): Promise<Res> {
@@ -116,7 +132,7 @@ export class Client {
       init.body = JSON.stringify(body);
       headers["Content-Type"] = "application/json";
     }
-    const r = await this.app.request(url + qs, init);
+    const r = await this.app.request(url + qs, init, this.env);
     const text = await r.text();
     return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
   }
@@ -130,7 +146,7 @@ export class Client {
       if (v === null) delete h[k.toLowerCase()];
       else h[k.toLowerCase()] = v;
     }
-    const r = await this.app.request("/api/attachments", { method: "POST", headers: h, body: typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes) });
+    const r = await this.app.request("/api/attachments", { method: "POST", headers: h, body: typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes) }, this.env);
     const text = await r.text();
     return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
   }

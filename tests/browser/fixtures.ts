@@ -14,6 +14,7 @@ import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import type { Role } from "../../src/shared/types.js";
 import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { createApp } from "../../src/server/app.js";
+import { stubOpener, type StubOpener } from "../unit/openerFixture.js";
 import { keySource, type KeySource } from "../../src/core/credentials.js";
 
 /** The demo's shipped sticky notes (the model data) and, besides them, the comment thread in `architecture/comments/`. */
@@ -31,6 +32,8 @@ export interface Server {
   keys: KeySource;
   /** The calls the server made to other services (the stub `fetch`), as `METHOD url`. */
   outgoing: string[];
+  /** The stand-in opener (see the `opener` option): each program it was asked to start, recorded and never started; absent without one. */
+  opened?: StubOpener["calls"];
 }
 
 /** Which project a test starts on: the demo (default) or an empty model. Opt in with `test.use({ project: "empty" })`. */
@@ -72,7 +75,11 @@ export interface OutsideStatusOption {
   status: number;
 }
 
+/** `"stub"` plugs in a stand-in opener that records calls and starts nothing (code, never the system's opener); `null` (default): opening is not possible, as in a hub. */
+export type OpenerOption = "stub" | null;
+
 export const test = base.extend<{
+  opener: OpenerOption;
   server: Server;
   project: ProjectKind;
   readOnly: boolean;
@@ -84,6 +91,7 @@ export const test = base.extend<{
   outsideStatus: OutsideStatusOption;
 }>({
   outsideStatus: [{ status: 401 }, { option: true }],
+  opener: [null, { option: true }],
   project: ["demo", { option: true }],
   /** Keep the demo's shipped sample draft (default: left out, so tests start with no drafts). */
   sampleDraft: [false, { option: true }],
@@ -97,7 +105,7 @@ export const test = base.extend<{
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus }, use, testInfo) => {
+  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
     initProject(root, { demo: project === "demo" });
@@ -120,12 +128,13 @@ export const test = base.extend<{
       outgoing.push(`${init.method ?? "GET"} ${url}`);
       return { ok: outsideStatus.status >= 200 && outsideStatus.status < 300, status: outsideStatus.status, json: async () => ({}), text: async () => "{}" };
     };
-    const app = createApp(root, { readOnly, keys, fetch: fetchStub, ...(bmo ? { bmoBackend: bmo } : {}) });
+    const stub = opener === "stub" ? stubOpener() : undefined;
+    const app = createApp(root, { readOnly, keys, fetch: fetchStub, ...(bmo ? { bmoBackend: bmo } : {}), ...(stub ? { opener: stub } : {}) });
     const srv = await new Promise<ReturnType<typeof serve>>((resolve) => {
       const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
     });
     const { port } = srv.address() as AddressInfo;
-    await use({ url: `http://127.0.0.1:${port}/`, root, keys, outgoing, ...(bmo ? { bmo } : {}) });
+    await use({ url: `http://127.0.0.1:${port}/`, root, keys, outgoing, ...(bmo ? { bmo } : {}), ...(stub ? { opened: stub.calls } : {}) });
     // Browsers keep connections open; without this, close() can wait on them until the test times out.
     (srv as { closeAllConnections?: () => void }).closeAllConnections?.();
     await new Promise((r) => srv.close(r));

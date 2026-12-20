@@ -131,7 +131,7 @@ test("clicking a pipeline shows its sample data, stage by stage", async ({ page 
   await expect(page.getByTestId("stage-sample")).toContainText("user_ref");
 });
 
-test("connector detail, code and file edit", async ({ page, server }) => {
+test("connector detail, code and a file that is read-only on main", async ({ page, server }) => {
   await openDiagram(page, "containers-analytics-platform");
   await page.getByTestId("edge-event-stream--data-warehouse").dblclick();
   await expect(page.getByTestId("connector-panel")).toBeVisible();
@@ -145,10 +145,12 @@ test("connector detail, code and file edit", async ({ page, server }) => {
   await page.getByTestId("node-file:sample_code/pipeline/mask_pii.py").dblclick();
   const editor = page.getByTestId("code-editor");
   await expect(editor).toBeVisible();
-  await editor.fill((await editor.inputValue()) + "\n# edited in the browser\n");
-  await page.getByTestId("code-save").click();
-  await page.waitForTimeout(500);
-  expect(fs.readFileSync(path.join(server.root, "sample_code/pipeline/mask_pii.py"), "utf-8")).toContain("# edited in the browser");
+  // Code files are not changed on main: the editor is read-only, says so, and has no save.
+  await expect(editor).toHaveJSProperty("readOnly", true);
+  await expect(page.getByTestId("code-version-label")).toContainText("Original (code folder), read-only");
+  await expect(page.getByTestId("code-readonly-note")).toContainText("Code files are not changed on main");
+  await expect(page.getByTestId("code-save")).toHaveCount(0);
+  expect(fs.readFileSync(path.join(server.root, "sample_code/pipeline/mask_pii.py"), "utf-8")).not.toContain("# edited in the browser");
 });
 
 test("sidebars resize and levels indent", async ({ page }) => {

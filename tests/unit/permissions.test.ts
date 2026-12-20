@@ -4,6 +4,7 @@ import { changeUser, usersPath } from "../../src/core/users.js";
 import { parseRoles, presetRoles, saveRoles } from "../../src/core/roles.js";
 import { HUB_PERMISSIONS, PERMISSION_INFO, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef } from "../../src/shared/permissions.js";
 import { decide, defaultLensFor, heldPermissions, permissions, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, type Who } from "../../src/server/auth.js";
+import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
 import { canFinalizeImport } from "../../ui/src/pages/importPermissions.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
@@ -74,7 +75,10 @@ describe("one route per permission, from ROUTE_RULES", () => {
   const perms = PROJECT_PERMISSIONS.filter((p) => !NO_ROUTE_OF_THEIR_OWN.includes(p));
   /** What a role that holds `p` alone needs besides: `code` on main needs `edit`; a draft right needs a draft to own. */
   const EXTRA: Partial<Record<ProjectPermission, ProjectPermission[]>> = { code: ["edit"], "draft.edit": ["draft.create"], "draft.discard": ["draft.create"] };
-  const routeFor = (p: string) => Object.entries(ROUTE_RULES).find(([, a]) => a === p)![0];
+  /** Routes their handler refuses here whatever the role holds, so another route of the same rule is tried: a code file is
+   *  never changed on main (Wave 16b), and the open types are set only from the computer that runs dp (openLocal.ts). */
+  const REFUSED_HERE = new Set(["PUT /api/code/file", "PUT /api/attachments/open-types"]);
+  const routeFor = (p: string) => Object.entries(ROUTE_RULES).find(([r, a]) => a === p && !REFUSED_HERE.has(r))![0];
   const fill = (rule: string, draft: string) => {
     const [method, pattern] = rule.split(" ") as [string, string];
     const url = pattern
@@ -244,7 +248,7 @@ describe("draft rules", () => {
     expect(r2.json().detail).toContain("`edit`");
   });
 
-  it("code inside a draft needs `code` and the draft right; code on main needs `code` and `edit`", async () => {
+  it("code inside a draft needs `code` and the draft right; on main `code` and `edit` are asked first, then main refuses every code change", async () => {
     const codeFile = { path: "src/x.txt", content: "hi", mtime: null };
     const { c } = project(
       [
@@ -272,7 +276,10 @@ describe("draft rules", () => {
     const codeonly = await put(await c.as("codeonly"));
     expect(codeonly.status).toBe(403);
     expect(codeonly.json().detail).toContain("`edit`");
-    expect((await put(await c.as("codeedit"))).status).not.toBe(403);
+    // Wave 16b: holding both no longer changes a code file on main; the route says to plan it in a draft.
+    const codeedit = await put(await c.as("codeedit"));
+    expect(codeedit.status).toBe(403);
+    expect(codeedit.json().detail).toBe(CODE_ON_MAIN);
   });
 });
 
@@ -348,7 +355,7 @@ describe("fixed rules", () => {
       expect(decide("open", who, "ref:HEAD")).toBeNull();
       const can = permissions(who, "ref:HEAD");
       expect(can.editThis).toBe(false);
-      expect(can.writeCode).toBe(false);
+      expect(can.openLocal).toBe(false);
       expect(can.discardDraft).toBe(false);
     }
   });

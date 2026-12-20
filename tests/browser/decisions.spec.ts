@@ -123,7 +123,7 @@ test.describe("decisions", () => {
     await expect(page.getByTestId("decision-assumption-" + item.id)).toContainText("Traffic stays under");
     await page.getByTestId("decision-link-1").click();
     await expect(page.getByRole("dialog", { name: "demo/sample_code/pipeline/dag.py" })).toBeVisible();
-    await expect(page.getByText("Read-only.").first()).toBeVisible();
+    await expect(page.getByTestId("code-version-label")).toContainText("read-only");
     await page.reload();
 
     // The topic filter narrows the list.

@@ -17,7 +17,12 @@
  * - A git version (`ref:`) is read-only: `edit` and `code` are refused there.
  * - Drafts: `edit` and `code` inside a draft need the draft right for that draft: `draft.edit` for one's own (the draft's
  *   author is the signed-in name, set by the server), `draft.edit.any` for anyone's (`code` needs `code` as well). The same
- *   for `draft.discard` / `draft.discard.any`. On main, `edit`; `code` on main (the code folder itself) needs `code` and `edit`.
+ *   for `draft.discard` / `draft.discard.any`. On main, `edit`. Code files are never changed on main (Wave 16b): `code` there
+ *   still asks for `code` and `edit`, and the code routes then refuse everyone (routes/code.ts); planned edits reach the code
+ *   folder when their draft is applied (`draft.apply`).
+ * - Opening a file on this computer (Wave 16b, SEC-03: POST /api/open-local, POST /api/code/open-local) is `open`, on a
+ *   read-only server too: it changes nothing here. The route allows it only where dp runs on this computer (openLocal.ts).
+ *   The project's added open types are `people.manage` (PUT /api/attachments/open-types).
  * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
  * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
@@ -182,11 +187,13 @@ export const ROUTE_RULES: Record<string, Action> = {
   // routes/readModel.ts (undo/redo of the selected version)
   "POST /api/undo": "edit",
   "POST /api/redo": "edit",
-  // routes/code.ts (main: the code folder itself; a draft: its planned edits)
+  // routes/code.ts: a draft's planned code edits (on main the routes refuse: code files change when a draft is applied)
   "PUT /api/code/file": "code",
   "POST /api/code/file": "code",
   "DELETE /api/code/file": "code",
   "POST /api/code/revert": "code",
+  // ... and opening a code folder's file in the text editor of the computer that runs dp (Wave 16b): changes nothing here
+  "POST /api/code/open-local": "open",
   // routes/comments.ts: a conversation about the model, kept in its own file, not part of it (REC-01)
   "POST /api/comments": "comment",
   "POST /api/comments/:id/replies": "comment",
@@ -198,6 +205,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/attachments": "attach",
   "DELETE /api/attachments/:hash": "edit",
   "POST /api/attachments/remove-unused": "edit",
+  // Wave 16b (SEC-03): open a file a local reference names in its default app, on the computer that runs dp; it changes
+  // nothing here, so it is `open` (openLocal.ts decides whether it is possible at all). The types a project adds to what
+  // opens are kept on this machine and changed by someone who manages the project.
+  "POST /api/open-local": "open",
+  "PUT /api/attachments/open-types": "people.manage",
   // ... and the files attached to an element, a relationship or a diagram: a change of the model (a draft: `draft.edit`);
   // attaching a stored file needs `attach` too (the route calls ctx.needAttach)
   "POST /api/elements/:id/attachments": "edit",
@@ -423,15 +435,17 @@ export function decideRoute(route: string, who: Who, ref: string, author?: strin
   return why;
 }
 
-/** What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. */
-export function permissions(who: Who, ref: string, openDraftAuthor: string | null = null): Permissions {
+/**
+ * What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. `openLocal`: whether this
+ * request may open a file on this computer (openLocal.ts `canOpenHere`: dp runs here and the request came from here).
+ */
+export function permissions(who: Who, ref: string, openDraftAuthor: string | null = null, openLocal = false): Permissions {
   const yes = (a: Action, r = ref, author?: string | null) => decide(a, who, r, author) === null;
   return {
     editThis: yes("edit", ref, openDraftAuthor),
     createDraft: yes("draft.create"),
     applyDraft: yes("draft.apply"),
     discardDraft: ref.startsWith("draft:") && yes("draft.discard", ref, openDraftAuthor),
-    writeCode: ref === "main" && yes("code"),
     comment: yes("comment"),
     attach: yes("attach"),
     import: yes("import"),
@@ -439,6 +453,7 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
     checklist: yes("checklist"),
     reference: yes("reference"),
     propose: yes("decision.propose"),
+    openLocal,
   };
 }
 

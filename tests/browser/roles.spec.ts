@@ -177,7 +177,7 @@ test.describe("with sign-in", () => {
     await page.getByTestId("open-file").click();
     await expect(page.getByTestId("code-editor")).toBeVisible();
     await expect(page.getByTestId("code-editor")).toHaveJSProperty("readOnly", true);
-    await expect(page.getByTestId("code-readonly-note")).toContainText("Your role cannot change code files here");
+    await expect(page.getByTestId("code-readonly-note")).toContainText("Code files are read-only here");
     await expect(page.getByTestId("code-save")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("code-editor")).toHaveCount(0);

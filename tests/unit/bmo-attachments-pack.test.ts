@@ -1,4 +1,4 @@
-/** BMO's attached-files block (Wave 16a): every file of the scope listed once, a text file's contents numbered with secrets masked, images, PDFs and Office files listed only (never read), a file on the person's computer by its file name only (never read, also in dp context), names dp never sends left out on purpose, items dropped whole for the budget, the same bytes for the same input, and cites of kind "attachment". */
+/** BMO's attached-files block (Wave 16a): every file of the scope listed once, a text file's contents numbered with secrets masked, images, PDFs and Office files listed only (never read), a file on the person's computer by its file name only (not read unless picked, also in dp context), names dp never sends left out on purpose, items dropped whole for the budget, the same bytes for the same input, and cites of kind "attachment". */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -39,7 +39,7 @@ function blockOf(pack: ContextPack, name: string): string {
   return b ? b.text.split("\n").slice(1, -1).join("\n") : "";
 }
 const EXPLAIN = (sel: Partial<Selectors>): Selectors => ({ task: "explain", lens: "architect", ...sel });
-const OPTS = { template: "explain-object@5" };
+const OPTS = { template: "explain-object@6" };
 const listLines = (pack: ContextPack) =>
   blockOf(pack, "attached-files")
     .split("\n")
@@ -136,7 +136,7 @@ describe("the attached-files block", () => {
     expect(none.leftOut.filter((l) => l.reason.startsWith("not opened: the file is not in this project's attachment store"))).toHaveLength(5);
   });
 
-  it("a file on the person's computer is listed by its file name only and never read, in a pack and in dp context", async () => {
+  it("a file on the person's computer is listed by its file name only and not read unless picked, in a pack and in dp context", async () => {
     const dir = demo();
     const outside = path.join(tmpDir(), "private-folder");
     fs.mkdirSync(outside);
@@ -148,7 +148,7 @@ describe("the attached-files block", () => {
     const lines = listLines(pack);
     expect(lines[1]).toMatch(/^2\. "on-call-plan\.txt" \(a file on the person's computer, not read\)\. Attached by .+ Where: attached to container payments-service "Payments Service"\.$/);
     expect(blockOf(pack, "manifest")).toContain(
-      "- 1 attachment on the person's computer, not read — left out on purpose: dp never reads a file on the person's computer (it is listed by its file name only)",
+      "- 1 attachment on the person's computer, not read — left out on purpose: dp reads a file on the person's computer only when the person picks it for one question (it is listed by its file name only)",
     );
     for (const s of ["LOCALCONTENT", outside, "private-folder"]) expect(text(pack)).not.toContain(s);
     expect(localFileName("C:\\Users\\ana\\plan.docx")).toBe("plan.docx");

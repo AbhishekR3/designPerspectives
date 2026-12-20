@@ -6,8 +6,9 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
+import { BmoLocalFilePick } from "./BmoLocalFile";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
-import { NEEDS_LLM, type BmoMaskedItem, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type BmoStatus } from "../types";
+import { NEEDS_LLM, type BmoMaskedItem, type BmoPickableLocalFile, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type BmoStatus } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { llmMode } from "./bmoConnect";
@@ -66,9 +67,18 @@ export function BmoSheet({
   // Hidden values the person chose to send as they are (the hash covers the choice, so the preview is built again).
   const [asIs, setAsIs] = useState<BmoSendAsIs | undefined>(undefined);
   const seen = useRef(new Map<string, BmoPickableThread>());
+  // The one file on this computer picked for this run (covered by the hash); nothing keeps it after the sheet closes.
+  const [localPick, setLocalPick] = useState<string | null>(null);
+  const seenLocal = useRef(new Map<string, BmoPickableLocalFile>());
   const sent = useMemo<BmoRequest>(
-    () => ({ ...request, ...(picked.length ? { threads: picked } : {}), ...(handoff ? { route: "handoff" as const } : {}), ...(asIs ? { sendAsIs: asIs } : {}) }),
-    [request, picked, handoff, asIs],
+    () => ({
+      ...request,
+      ...(picked.length ? { threads: picked } : {}),
+      ...(localPick ? { localFile: localPick } : {}),
+      ...(handoff ? { route: "handoff" as const } : {}),
+      ...(asIs ? { sendAsIs: asIs } : {}),
+    }),
+    [request, picked, localPick, handoff, asIs],
   );
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
@@ -80,6 +90,7 @@ export function BmoSheet({
   // A handoff answer is shown through the same result view as a direct one.
   const phase = useMemo(() => (result ? ({ name: "done", result } as const) : runPhase), [result, runPhase]);
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
+  if (phase.name === "preview" || phase.name === "running") for (const f of phase.preview.pickableLocalFiles ?? []) seenLocal.current.set(f.path, f);
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -119,12 +130,20 @@ export function BmoSheet({
               Clear the choice and preview again
             </button>
           )}
+          {localPick && (
+            <button onClick={() => setLocalPick(null)} data-testid="bmo-local-clear">
+              Do not use the picked file, and preview again
+            </button>
+          )}
         </>
       )}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
         <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} onSendAsIs={setAsIs} />
       )}
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
+      {status && !blocked && phase.name === "preview" && (seenLocal.current.size > 0 || phase.preview.localFile) && (
+        <BmoLocalFilePick files={[...seenLocal.current.values()]} picked={localPick} read={phase.preview.localFile} onPick={setLocalPick} />
+      )}
       {phase.name === "running" && (
         <p role="status" className="bmo-running" data-testid="bmo-running">
           <span className="spinner" aria-hidden="true" /> BMO is working. You can cancel; nothing is changed until the answer is checked.

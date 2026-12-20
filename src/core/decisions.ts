@@ -41,7 +41,7 @@
  * " — note" (an em dash with a space each side; no other separator). A web target is http or https;
  * `code:` names a file under the code root (never absolute, `..` or hidden) with optional `#L10` or
  * `#L10-L20`; `local:` is an absolute or `~/` path on the reader's computer: text only, never read,
- * resolved or checked against the disk here. A Links section with any line that does not follow this
+ * resolved or checked against the disk here (POST /api/open-local may open it, Wave 16b). A Links section with any line that does not follow this
  * (or does not pass the link checks) is kept as written, as another section.
  *
  * An attachment line (Wave 16a) is a stored file (`attachment:` and its hash in the project's store, then its type, size,

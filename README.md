@@ -11,6 +11,8 @@ everywhere.
 - **Lenses** show the same model differently for different audiences.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
 - **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
+- **Files on your computer.** Reference a file on this computer from a box, a line, a diagram, a comment or a decision: dp keeps only the path. Where dp runs on your computer, one click opens it in its default app, within fixed limits (documents and images only, never programs or scripts). BMO can read one picked text file for one run.
+- **Code files** open in dp labelled as the original or as a planned change, with a compare view in a draft, and **Open in your editor** opens a source file in your own editor. dp changes code files only when a draft is applied.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
   check (labels, descriptions, the scan, the import review) tick themselves.
@@ -280,8 +282,8 @@ else has access to it until you give them a role, people added later included.
 
 | Preset    | Can do                                                                                                                                               |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Architect | Everything: the main model, any draft (change, discard, apply), real code files, people and roles; with a hub-wide Architect role also the hub permissions |
-| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model, write code files or apply a draft |
+| Architect | Everything: the main model, any draft (change, discard, apply), planned code edits in drafts, people and roles; with a hub-wide Architect role also the hub permissions |
+| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model or apply a draft; plans code edits only in their own drafts |
 | Viewer    | Reads everything; comments and attaches files to comments; changes nothing                                                                           |
 
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset

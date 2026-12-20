@@ -1165,6 +1165,16 @@
       "permission": "open"
     },
     {
+      "method": "GET",
+      "path": "/api/attachments/open-types",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/attachments/open-types",
+      "permission": "people.manage"
+    },
+    {
       "method": "POST",
       "path": "/api/attachments/remove-unused",
       "permission": "edit"
@@ -1302,6 +1312,11 @@
     {
       "method": "GET",
       "path": "/api/code/files",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code/open-local",
       "permission": "open"
     },
     {
@@ -1707,6 +1722,11 @@
     {
       "method": "GET",
       "path": "/api/notes",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/open-local",
       "permission": "open"
     },
     {

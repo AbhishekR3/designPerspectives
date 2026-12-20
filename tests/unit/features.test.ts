@@ -271,10 +271,24 @@ describe("features", () => {
     const pairs = new Set(d.edges.filter((e: any) => e.id.startsWith("file:")).map((e: any) => `${e.source.split("/").pop()}>${e.target.split("/").pop()}`));
     expect(pairs).toEqual(new Set(["sign_in.py>security.py", "security.py>store.py"]));
     const f = await ok(c.get("/api/code/file", { path: "sample_code/api/store.py" }));
-    await ok(c.put("/api/code/file", { path: "sample_code/api/store.py", content: f.content + "\n# x\n", mtime: f.mtime }));
-    expect(fs.readFileSync(path.join(dir, "sample_code/api/store.py"), "utf-8").endsWith("# x\n")).toBe(true);
+    expect(f).toMatchObject({ planned: null, readOnly: true });
+    expect(f.original).toBeUndefined();
+    // Main changes no code file (Wave 16b): the edit is planned in a draft and written when the draft is applied.
+    expect((await c.put("/api/code/file", { path: "sample_code/api/store.py", content: f.content + "\n# x\n", mtime: f.mtime })).status).toBe(403);
+    const { id } = await ok(c.post("/api/drafts", { title: "Store" }));
+    const dc = c.at(`draft:${id}`);
+    const df = await ok(dc.get("/api/code/file", { path: "sample_code/api/store.py" }));
+    expect(df).toMatchObject({ planned: null, readOnly: false });
+    expect(df.original).toBeUndefined();
+    await ok(dc.put("/api/code/file", { path: "sample_code/api/store.py", content: df.content + "\n# x\n", mtime: df.mtime }));
+    expect(fs.readFileSync(path.join(dir, "sample_code/api/store.py"), "utf-8")).toBe(f.content);
+    // In the draft, the planned file carries the code folder's file as it is now, to compare with.
+    const planned = await ok(dc.get("/api/code/file", { path: "sample_code/api/store.py" }));
+    expect(planned).toMatchObject({ planned: "changed", content: f.content + "\n# x\n", original: { content: f.content, mtime: f.mtime } });
     // a stale mtime is refused
-    expect((await c.put("/api/code/file", { path: "sample_code/api/store.py", content: "", mtime: f.mtime })).status).toBe(422);
+    expect((await dc.put("/api/code/file", { path: "sample_code/api/store.py", content: "", mtime: f.mtime })).status).toBe(422);
+    await ok(c.post(`/api/drafts/${id}/apply`, { code: true }));
+    expect(fs.readFileSync(path.join(dir, "sample_code/api/store.py"), "utf-8").endsWith("# x\n")).toBe(true);
     const tree = await ok(c.get("/api/code/tree", { path: "sample_code" }));
     expect(tree.entries.map((e: any) => e.name)).toEqual(["api", "notifications", "payments", "pipeline", "statements", "config.example.env", "docker-compose.yml"]);
   });

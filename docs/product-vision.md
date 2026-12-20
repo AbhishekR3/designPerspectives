@@ -116,5 +116,5 @@ One candidate sentence: "dp is a modelling tool with deterministic checks; data 
 
 - The vision is written up in [../product-vision.md](product-vision.md), with the twelve features checked against what is built and planned.
 - Everything built or planned outside software architecture was listed item by item for your decision, and reviewed item by item; the result is in "The line, item by item" above.
-- Gaps the twelve features exposed: **E** (images and files: new [Wave 16](waves/wave-16-attachments.md)); **L** ("ADR broken or violated": added to [Wave 11](waves/wave-11-bmo-reviews.md)); **D** (a DevOps lens), **C** (rebase and merge editor) and **I** (git-style commits) are in no wave. They are Part C questions.
+- Gaps the twelve features exposed: **E** (images and files: new [Wave 16](waves/wave-16-review.md)); **L** ("ADR broken or violated": added to [Wave 11](waves/wave-11-bmo-reviews.md)); **D** (a DevOps lens), **C** (rebase and merge editor) and **I** (git-style commits) are in no wave. They are Part C questions.
 - The earlier recommendation, "write a vision before Wave 7", is done.

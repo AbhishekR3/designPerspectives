@@ -383,6 +383,8 @@ export class Hub {
       catalog,
       projectId: id,
       credentials: this.credentials,
+      // A hub never opens a file on the computer it runs on (Wave 16b, SEC-03): its pages offer Copy path only.
+      opener: null,
     });
     const entry = { root, ...built };
     this.apps.set(id, entry);
