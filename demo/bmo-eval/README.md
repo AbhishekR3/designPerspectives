@@ -12,7 +12,7 @@ help-corpus.json                  the frozen help sections the help cases search
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them
 ```
 
-Every one of the nine tasks has at least two cases (`help` has three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` and `help`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the nine tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` and `help`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
 ## A case file
 
@@ -32,7 +32,7 @@ An expected unknown counts as listed when any of its `terms` appears, as a whole
 
 ### Refs
 
-A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note) or `comment:ID` (a comment thread; text answers only). How each is checked depends on the output:
+A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note), `comment:ID` (a comment thread; text answers only) or `attachment:NAME` (an attached file, by its name as the attached-files block lists it or by its sha256; text answers only). How each is checked depends on the output:
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |

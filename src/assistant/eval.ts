@@ -102,7 +102,10 @@ export interface EvalCase {
   selectors: Omit<Selectors, "task" | "conversation">;
   /** The demo draft the run reads (decision-from-draft, draft-summary, or a version to explain), or null: the main model. */
   draft: string | null;
-  /** Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. */
+  /**
+   * Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
+   * `attachment:NAME` (an attached file by its name as the attached-files block lists it, or by its sha256).
+   */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
 }
@@ -120,7 +123,7 @@ export class EvalError extends Error {
 const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
 const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-const REF = /^(model|note|file|doc|decision|fact|sticky|comment):\S.*$/;
+const REF = /^(model|note|file|doc|decision|fact|sticky|comment|attachment):\S.*$/;
 
 /** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
 export function parseCase(text: string, rel: string): EvalCase {
@@ -160,7 +163,7 @@ export function parseCase(text: string, rel: string): EvalCase {
   only(v.expect, EXPECT_KEYS, "expect.");
   const refs = (x: unknown, at: string): string[] => {
     if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r)))
-      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID)`);
+      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID, attachment:NAME)`);
     const list = x as string[];
     if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
     return list;
@@ -327,6 +330,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
     if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
     if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
+    if (kind === "attachment" && output !== "text") out.push(`expected ${r}: only the pack of a text task holds attached files`);
   }
   if (output === "text") {
     const ix = prompt.pack.index;
@@ -339,6 +343,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (kind === "decision") return ix.decisions.has(id);
       if (kind === "sticky") return ix.stickies?.has(id) ?? false;
       if (kind === "comment") return ix.comments?.has(id) ?? false;
+      // An attached file by its sha256 or by its name as listed (a file whose name the pack hides has none).
+      if (kind === "attachment") return [...(ix.attachments?.values() ?? [])].some((a) => a.hash === id.toLowerCase() || a.name === id);
       return ix.facts.has(id);
     };
     for (const r of c.expect.facts) if (!inPack(r)) out.push(`expected ${r} is not in the pack that is sent (a good answer could not cite it)`);

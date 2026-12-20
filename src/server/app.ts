@@ -2,6 +2,7 @@
 
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { AttachmentError } from "../core/attachments.js";
 import { ApplyConflict } from "../core/drafts.js";
 import { GitError } from "../core/git.js";
 import * as diagrams from "../core/diagrams.js";
@@ -11,6 +12,7 @@ import { createContext, HttpError, type AppOptions, type Ctx } from "./routeCont
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { authorize } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
+import { registerAttachments } from "./routes/attachments.js";
 import { registerCode } from "./routes/code.js";
 import { registerChecklist } from "./routes/checklist.js";
 import { registerReference } from "./routes/reference.js";
@@ -43,6 +45,7 @@ export function onError(app: Hono): void {
     if (err instanceof GitError) return c.json({ detail: err.message }, 422);
     if (err instanceof ApplyConflict) return c.json({ detail: err.message, conflicts: err.conflicts }, 409);
     if (err instanceof NotFound) return c.json({ detail: err.message }, 404);
+    if (err instanceof AttachmentError) return c.json({ detail: err.message }, err.status); // 413 for a size, else 422
     if (err instanceof ModelError) return c.json({ detail: err.message }, 422);
     if (err instanceof HttpError) return c.json({ detail: err.message }, err.status as 400);
     if (err instanceof diagrams.UnknownDiagram) return c.json({ detail: `No diagram ${err.message}` }, 404);
@@ -98,6 +101,7 @@ export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}
   registerTesting(app, ctx);
   registerBacktrack(app, ctx);
   registerComments(app, ctx);
+  registerAttachments(app, ctx); // /api/attachments*: the project's attachment store, beside the model like comments
   registerChecklist(app, ctx);
   registerReference(app, ctx);
   registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)

@@ -30,7 +30,7 @@ describe("dp roles list", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("Roles in use, the presets (nothing accepted yet):");
     expect(r.stdout).toContain("Architect (architect):");
-    expect(r.stdout).toContain("Viewer (viewer): open, comment, bmo.run; starts in the architect lens");
+    expect(r.stdout).toContain("Viewer (viewer): open, comment, attach, bmo.run; starts in the architect lens");
     expect(r.stdout).toContain("Engineer (engineer):");
     expect(r.stdout).toContain("Nothing waits to be accepted.");
   });

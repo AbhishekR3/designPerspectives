@@ -65,7 +65,7 @@ const blockOf = (pack: ContextPack, name: string): string => {
   return b ? b.text.split("\n").slice(1, -1).join("\n") : "";
 };
 const OBJ: Selectors = { task: "explain", element: "api-application", lens: "architect" };
-const OPTS = { template: "explain-object@4" };
+const OPTS = { template: "explain-object@5" };
 
 describe("notes in the pack (REC-03)", () => {
   it("an object's note goes in whole, line breaks kept and not cut at 2,000 characters, whatever the lens; it is cited as note:<id>", () => {
@@ -173,7 +173,7 @@ describe("roles in the ask pack", () => {
     const roles = blockOf(ask, "roles");
     expect(roles).toContain("Sign-in is on");
     expect(roles).toContain("- edit: Change the main model.");
-    expect(roles).toContain("- Viewer (id viewer): open, comment, bmo.run");
+    expect(roles).toContain("- Viewer (id viewer): open, comment, attach, bmo.run");
     expect(blockOf(planTask(e, OBJ).pack!, "roles")).toBe("");
   });
 });

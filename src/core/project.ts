@@ -239,8 +239,9 @@ function filesUnder(dir: string, prefix = ""): string[] {
  *  refuses, before writing anything, when the model file exists or when a demo draft or decision file
  *  would replace a file already in `drafts/` or `decisions/`. */
 /** The demo's record folders that `initProject` copies into `architecture/`: decisions, the sample draft, the comment, the
- *  checklist (one assumption a decision cites) and the reference notes (the starters). */
-const DEMO_FOLDERS = [DECISIONS_DIR, "drafts", "comments", "checklist", "reference"];
+ *  checklist (one assumption a decision cites), the reference notes (the starters) and the attached files (the store of
+ *  `core/attachments.ts`, `ATTACHMENTS_DIR`: an image on the comment, a runbook on an element; Wave 16a). */
+const DEMO_FOLDERS = [DECISIONS_DIR, "drafts", "comments", "checklist", "reference", "attachments"];
 
 export function initProject(root: string, opts: { demo?: boolean; name?: string | null } = {}): string {
   const demo = opts.demo ?? false;
@@ -264,7 +265,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   atomicWrite(path.join(arch, SIDECAR_FILE), scText);
   if (demo) {
     // Decisions, the sample draft(s) (a planned change to read, compare and apply), the placed comment thread (REC-01),
-    // the checklist and the reference notes: see scripts/make-demo.ts.
+    // the checklist, the reference notes and the attached files: see scripts/make-demo.ts.
     for (const d of DEMO_FOLDERS) {
       const from = path.join(DEMO_DIR, d);
       if (fs.existsSync(from)) fs.cpSync(from, path.join(arch, d), { recursive: true });

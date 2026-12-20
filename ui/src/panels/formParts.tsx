@@ -49,9 +49,15 @@ export function TextField({
   placeholder,
   testId,
   autoFocus = false,
+  tools,
+  onPasteFiles,
 }: {
   label: string;
   value: string;
+  /** Shown below the field, with a function that puts text at the cursor and focuses the field again (the attach button of a note). */
+  tools?(insert: (text: string) => void): React.ReactNode;
+  /** Files pasted into the field (images): return true when they are taken, and the paste is then not made as text. */
+  onPasteFiles?(e: React.ClipboardEvent, insert: (text: string) => void): boolean;
   /** May return the save's promise (as `mutate` does): when it resolves to false the save was refused and the field shows the model's value again. */
   onCommit(v: string): unknown;
   multiline?: boolean;
@@ -74,6 +80,21 @@ export function TextField({
       ref.current?.select();
     }
   }, [autoFocus]);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const insert = (text: string) => {
+    const el = ref.current;
+    const cur = draftRef.current;
+    const at = el ? el.selectionStart : cur.length;
+    const end = el ? el.selectionEnd : cur.length;
+    const next = `${cur.slice(0, at)}${text}${cur.slice(end)}`;
+    draftRef.current = next;
+    setDraft(next);
+    window.setTimeout(() => {
+      el?.focus();
+      el?.setSelectionRange(at + text.length, at + text.length);
+    });
+  };
   const commit = () => {
     if (draft === value) return;
     const sent = draft;
@@ -101,6 +122,7 @@ export function TextField({
     onBlur: () => {
       if (!handled.current) commit();
     },
+    onPaste: onPasteFiles ? (e: React.ClipboardEvent) => onPasteFiles(e, insert) && e.preventDefault() : undefined,
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -112,11 +134,18 @@ export function TextField({
       }
     },
   };
-  return (
+  const field = (
     <label className="field">
       {label && <span>{label}</span>}
       {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
     </label>
+  );
+  if (!tools) return field;
+  return (
+    <>
+      {field}
+      {tools(insert)}
+    </>
   );
 }
 

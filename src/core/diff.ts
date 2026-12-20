@@ -2,7 +2,8 @@
  * What changed between two versions of a model: elements, relationships, flows, decisions, sticky notes and settings,
  * each added / changed / removed, with the fields that differ. Objects are matched by ID (IDs do
  * not change on rename or move). An element moved to another parent is "changed", with a "parent"
- * field (old and new parent by name).
+ * field (old and new parent by name). The files attached to a diagram (`dp.attachments` on its view, Wave 16a) are a
+ * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported.
  *
  * Fields are compared on the summaries the UI shows (`elementSummary`, `relationshipSummary`),
  * so a change is reported in the same terms the property panel uses. Positions, sizes, line
@@ -13,7 +14,7 @@ import { expandPaths, scanImports, type CodeInput } from "./codeMap.js";
 import { sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
-import { buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, flatten, isLayoutUnit, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
@@ -57,6 +58,7 @@ const ELEMENT_FIELDS: [string, string][] = [
   ["archType", "Symbol"],
   ["tags", "Tags"],
   ["links", "Links"],
+  ["attachments", "Attachments"],
   ["notes", "Notes"],
   ["details", "Details"],
   ["tradeoffs", "Tradeoffs"],
@@ -76,6 +78,7 @@ const RELATIONSHIP_FIELDS: [string, string][] = [
   ["technologies", "Technology"],
   ["kind", "Connector kind"],
   ["notes", "Notes"],
+  ["attachments", "Attachments"],
   ["sensitive", "Sensitive information"],
   ["stages", "Stages"],
   ["example", "Example data"],
@@ -106,6 +109,7 @@ const DECISION_FIELDS: [keyof Decision, string][] = [
   ["consequences", "Consequences"],
   ["compliance", "Compliance"],
   ["links", "Links"],
+  ["attachments", "Attachments"],
   ["assumptions", "Assumptions"],
   ["proposedBy", "Proposed by"],
   ["triggers", "Revisit triggers"],
@@ -115,7 +119,10 @@ const FLOW_FIELDS: [string, string][] = [
   ["title", "Name"],
   ["description", "Description"],
   ["steps", "Steps"],
+  ["attachments", "Attachments"],
 ];
+
+const ATTACHMENTS_FIELD = "attachments";
 
 function fieldChanges(a: Record<string, unknown>, b: Record<string, unknown>, fields: [string, string][]): FieldChange[] {
   const out: FieldChange[] = [];
@@ -186,7 +193,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     const b = fb.get(key);
     if (a && b) {
       if (sameUnit(ua.get(`view:${key}`), ub.get(`view:${key}`))) continue;
-      const fields = fieldChanges(flowData(a), flowData(b), FLOW_FIELDS);
+      const fields = fieldChanges(flowData(a, before.workspace), flowData(b, after.workspace), FLOW_FIELDS);
       flows.push(objChange("flow", "flow", key, b.title, "changed", fields.length ? fields : [OTHER], key));
     } else {
       const f = (b ?? a)!;
@@ -234,6 +241,28 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       const sa = a?.t === "stk" ? a.v : null;
       const sb = b?.t === "stk" ? b.v : null;
       stickies.push(stickyChange(u.view, sa, sb, ia, ib, before.workspace, after.workspace));
+      continue;
+    }
+    if (u.t === "view" && u.mode !== "flow") {
+      // A diagram's view: only the files attached to the diagram are reported (a side without the view has none).
+      const fa = attachmentsOf(a?.t === "view" ? (a.v as { properties?: Record<string, string> }) : null);
+      const fb = attachmentsOf(b?.t === "view" ? (b.v as { properties?: Record<string, string> }) : null);
+      if (canon(fa) === canon(fb)) continue;
+      const viewKey = String(u.v.key);
+      const shownIn = b ? { idx: ib, ws: after.workspace } : { idx: ia, ws: before.workspace };
+      const r = parseKey(viewKey);
+      const home = b && r && validRef(ib, r) ? viewKey : null;
+      settings.push(
+        objChange(
+          "setting",
+          "diagram",
+          key,
+          `Diagram "${diagramName(shownIn.ws, shownIn.idx, viewKey)}"`,
+          "changed",
+          [{ field: ATTACHMENTS_FIELD, label: "Attachments", before: fa, after: fb }],
+          home,
+        ),
+      );
       continue;
     }
     if (u.t === "el" || u.t === "rel" || u.t === "view" || u.t === "vrel") continue;
@@ -327,8 +356,9 @@ function relName(idx: Index, id: string): string {
   return `${from} → ${to}${r.description ? `: ${r.description}` : ""}`;
 }
 
-function flowData(f: Flow): Record<string, unknown> {
-  return { title: f.title, description: f.description, steps: f.steps };
+/** A flow's compared fields; its attachments are on its view. */
+function flowData(f: Flow, ws: Workspace): Record<string, unknown> {
+  return { title: f.title, description: f.description, steps: f.steps, attachments: attachmentsOf(ws.views.dynamicViews.find((v) => v.key === f.key)) };
 }
 
 function settingKind(u: Unit): string {

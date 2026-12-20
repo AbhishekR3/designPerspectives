@@ -201,6 +201,7 @@ export function CanvasStickies({ diagram }: { diagram: Diagram }) {
                   submitLabel="Save"
                   placeholder="Write the sticky note (Markdown)…"
                   testId={`sticky-edit-${s.id}`}
+                  attach={ui.attach ? "insert" : false}
                   onSubmit={(text) => ui.mutate(() => api.updateSticky(diagram.key, s.id, { text }))}
                   onCancel={() => setEditing(null)}
                 />
@@ -260,6 +261,7 @@ export function CanvasStickies({ diagram }: { diagram: Diagram }) {
               submitLabel="Add sticky note"
               placeholder="Write the sticky note (Markdown)…"
               testId="new-sticky"
+              attach={ui.attach ? "insert" : false}
               onSubmit={(text) => ui.mutate(() => api.addSticky(diagram.key, { text, x: draftAt!.x, y: draftAt!.y, ...(draft.on ? { on: draft.on } : {}) }))}
               onCancel={ui.endDraft}
             />

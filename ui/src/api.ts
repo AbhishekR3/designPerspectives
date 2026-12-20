@@ -1,6 +1,11 @@
 import { notify } from "./common/notify";
 import { isExport, snapshotAnswer } from "./exportMode";
 import type {
+  AttachmentChange,
+  AttachmentsAnswer,
+  AttachmentUsage,
+  RemoveUnusedAnswer,
+  UploadAnswer,
   CatalogEntry,
   CredentialBackupAnswer,
   CredentialList,
@@ -196,6 +201,50 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
 
 const enc = encodeURIComponent;
 
+/** The headers every project request carries: the model version, the compare version and the hub project. */
+function contextHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "X-DP-Model": context.model };
+  if (context.compare) headers["X-DP-Compare"] = context.compare;
+  if (project) headers["X-DP-Project"] = project;
+  return headers;
+}
+
+/** An error answer of a call that is not JSON-in, JSON-out (an upload, a file): the same handling as `request`. */
+async function failure(res: Response, method: string): Promise<ApiError> {
+  let detail = `${res.status} ${res.statusText}`;
+  try {
+    const data = await res.json();
+    if (typeof data.detail === "string") detail = data.detail;
+  } catch {
+    /* keep status text */
+  }
+  if (res.status === 401) {
+    notify.suspend(true);
+    handlers.sessionEnded?.();
+  } else if (res.status === 403 && method !== "GET") handlers.forbidden?.();
+  return new ApiError(detail, res.status);
+}
+
+/** Store a file (Wave 16a): the bytes as the body, the name URL-encoded in a header. The server decides what is accepted. */
+async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer> {
+  if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
+  const res = await fetch("/api/attachments", {
+    method: "POST",
+    body: file,
+    headers: { ...contextHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
+  });
+  if (!res.ok) throw await failure(res, "POST");
+  return (await res.json()) as UploadAnswer;
+}
+
+/** A stored file's bytes, with the type the server worked out. Never fetched in a snapshot (the files are not in it). */
+async function attachmentBlob(hash: string): Promise<Blob> {
+  if (isExport()) throw new ApiError("Not in this snapshot", 404);
+  const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: contextHeaders() });
+  if (!res.ok) throw await failure(res, "GET");
+  return res.blob();
+}
+
 export const api = {
   me: () => request<MeResponse>("GET", "/me", undefined, { auth: true }),
   login: (name: string, password: string) => request<{ user: SessionUser }>("POST", "/login", { name, password }, { auth: true }),
@@ -270,12 +319,21 @@ export const api = {
       "GET",
       `/backtrack?${new URLSearchParams("connector" in q ? { connector: q.connector, stage: String(q.stage), days: String(days) } : { flow: q.flow, step: String(q.step), days: String(days) })}`,
     ),
+  uploadAttachment,
+  attachmentBlob,
+  attachmentUsage: () => request<AttachmentUsage>("GET", "/attachments", undefined, { main: true }),
+  removeUnusedAttachments: () => request<RemoveUnusedAnswer>("POST", "/attachments/remove-unused", {}, { main: true }),
+  setAttachments: (target: { type: "element" | "relationship" | "diagram"; id: string }, change: AttachmentChange) =>
+    request<AttachmentsAnswer>("POST", `/${target.type === "element" ? "elements" : target.type === "relationship" ? "relationships" : "diagrams"}/${enc(target.id)}/attachments`, change),
   comments: () => request<CommentList>("GET", "/comments"),
-  addComment: (body: { kind: CommentKind; target: CommentTarget; diagram: string | null; position?: Pt; anchor?: CommentAnchor; text: string; author?: string }) =>
+  addComment: (body: { kind: CommentKind; target: CommentTarget; diagram: string | null; position?: Pt; anchor?: CommentAnchor; text: string; author?: string; attachments?: AttachmentChange }) =>
     request<CommentThread>("POST", "/comments", body),
-  replyToComment: (id: string, text: string, author?: string) => request<CommentThread>("POST", `/comments/${enc(id)}/replies`, { text, ...(author ? { author } : {}) }),
-  updateComment: (id: string, patch: { status?: "open" | "resolved"; text?: string; kind?: CommentKind; position?: Pt | null; anchor?: CommentAnchor | null; author?: string }) =>
-    request<CommentThread>("PATCH", `/comments/${enc(id)}`, patch),
+  replyToComment: (id: string, text: string, author?: string, attachments?: AttachmentChange) =>
+    request<CommentThread>("POST", `/comments/${enc(id)}/replies`, { text, ...(author ? { author } : {}), ...(attachments ? { attachments } : {}) }),
+  updateComment: (
+    id: string,
+    patch: { status?: "open" | "resolved"; text?: string; kind?: CommentKind; position?: Pt | null; anchor?: CommentAnchor | null; author?: string; attachments?: AttachmentChange },
+  ) => request<CommentThread>("PATCH", `/comments/${enc(id)}`, patch),
   deleteComment: (id: string) => request("DELETE", `/comments/${enc(id)}`),
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
   checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
@@ -352,8 +410,8 @@ export const api = {
   linkCatalog: (id: string, catalogId: string) => request("POST", `/elements/${enc(id)}/catalog`, { catalogId }),
   syncCatalog: (id: string, project?: string) => request("POST", `/elements/${enc(id)}/catalog/sync`, {}, project ? { project, main: true } : {}),
   unlinkCatalog: (id: string) => request("DELETE", `/elements/${enc(id)}/catalog`),
-  createDecision: (body: DecisionInput) => request<{ id: string }>("POST", "/decisions", body),
-  updateDecision: (id: string, body: DecisionInput) => request("PUT", `/decisions/${enc(id)}`, body),
+  createDecision: (body: DecisionInput & { attachments?: AttachmentChange }) => request<{ id: string }>("POST", "/decisions", body),
+  updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }) => request("PUT", `/decisions/${enc(id)}`, body),
   setDecisionStatus: (id: string, status: DecisionStatus) => request("PATCH", `/decisions/${enc(id)}/status`, { status }),
   deleteDecision: (id: string) => request("DELETE", `/decisions/${enc(id)}`),
   createDraft: (body: { title: string; description?: string }) => request<{ id: string }>("POST", "/drafts", body),

@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { ATTACHMENT_NAME_MAX } from "../shared/types.js";
 
 /** Write via a temporary file and rename (no half-written files). `mode`: the new file's permissions
  *  (set when the temporary file is created, so the content is never readable with wider ones). */
@@ -163,6 +164,62 @@ export function isHidden(rel: string): boolean {
 export function str(v: unknown): string {
   if (v === null || v === undefined) return "";
   return String(v);
+}
+
+// ---- text rules shared by attachments and decision links ----
+
+/** Longest path of a file on the reader's computer (a decision's `local:` link, a local attachment). */
+export const LOCAL_PATH_MAX = 500;
+// eslint-disable-next-line no-control-regex
+const LOCAL_CONTROL = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Why `p` cannot be kept as the path of a file on the reader's computer, or null: at most LOCAL_PATH_MAX characters, no
+ * line break or control character, absolute (starting with "/") or starting with "~/", no space at either end. Text checks
+ * only: the path is never read, resolved or looked up. `what` names the thing in the sentence (`the link "Plan"`).
+ */
+export function localPathProblem(p: string, what: string): string | null {
+  if (p.length > LOCAL_PATH_MAX) return `The path of ${what} is longer than ${LOCAL_PATH_MAX} characters.`;
+  if (LOCAL_CONTROL.test(p)) return `The path of ${what} cannot hold a line break or control characters.`;
+  if (!p.startsWith("/") && !p.startsWith("~/")) return `${what.charAt(0).toUpperCase()}${what.slice(1)} must be an absolute path (starting with "/") or start with "~/".`;
+  if (p !== p.trim()) return `The path of ${what} cannot start or end with a space.`;
+  return null;
+}
+
+// Control characters, and the characters that change the direction of text (a right-to-left override can make a name
+// that ends in .pdf show as one that ends in .png).
+// eslint-disable-next-line no-control-regex
+const NAME_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/**
+ * Why `name` (trimmed) cannot be an attachment's file name, or null: empty, longer than ATTACHMENT_NAME_MAX characters, a
+ * control or text-direction character, or a path (a "/" or "\"). No path on disk is built from a name. The page shows it
+ * and saves a download under it only once it fits the file's type (shared/attachmentNames.ts); a stored file's name must
+ * also fit its type when it is attached (modelEdits.ts `applyAttachmentChange`).
+ */
+export function attachmentNameProblem(name: string): string | null {
+  if (!name) return "The file needs a name.";
+  if ([...name].length > ATTACHMENT_NAME_MAX) return `A file name can be at most ${ATTACHMENT_NAME_MAX} characters.`;
+  if (NAME_BAD.test(name)) return "A file name cannot hold control characters or characters that change the direction of text.";
+  if (/[/\\]/.test(name)) return 'A file name cannot hold "/" or "\\": send the name of the file only, without its folder.';
+  return null;
+}
+
+/** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
+export const ATTACHER_MAX = 80;
+// eslint-disable-next-line no-control-regex
+const ATTACHER_DROPPED = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Who attached a file, as the server writes it in every attachment entry (modelEdits.ts `applyAttachmentChange`): spaces
+ * and line breaks become one space, other control characters and the characters that change the direction of text are
+ * dropped, at most ATTACHER_MAX characters are kept, and "Anonymous" stands for a name with nothing left. So each entry the
+ * server writes reads back: an entry whose name could not be read would be dropped, and with it the last reference to its
+ * file, which "Remove unused files" would then delete.
+ */
+export function cleanAttacher(name: unknown): string {
+  const one = (typeof name === "string" ? name : "").replace(/\s+/g, " ").replace(ATTACHER_DROPPED, "").replace(/\s+/g, " ").trim();
+  return [...one].slice(0, ATTACHER_MAX).join("").trim() || "Anonymous";
 }
 
 export function deepEqual(a: unknown, b: unknown): boolean {

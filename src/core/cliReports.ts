@@ -15,8 +15,13 @@ import type { Snapshot } from "./diff.js";
 import { buildIndex, CODE_KEY, getJson, type Index } from "./modelEdits.js";
 import { isHidden } from "./util.js";
 import { unmappedCodeWarnings } from "../import/unmappedCode.js";
+import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
+import { keptHashes, projectRefs, type RefSources, type RefUse } from "./attachmentRefs.js";
+import { CommentStore, commentsPath, targetNamesIn } from "./comments.js";
+import { ReferenceStore, referencePath } from "./reference.js";
+import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
-import type { ChangeSet, ObjectChange } from "../shared/types.js";
+import type { AttachmentRef, ChangeSet, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
   errors: string[];
@@ -38,8 +43,10 @@ const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.hom
 
 /** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
  *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
- *  decisions citing assumptions the checklist does not have, and (once an import was started) for source files under a
- *  container that no component maps. With `localLinks`, infos for `local:` links whose file is not on this computer. */
+ *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
+ *  container that no component maps, and for attachments (stored files nothing uses, a store near its cap, references to
+ *  files the store does not hold). An info when no role of an accepted roles file holds `attach`. With `localLinks`,
+ *  infos for `local:` links whose file is not on this computer. */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const errors = [...main.loadErrors];
   const warnings: string[] = [];
@@ -78,8 +85,84 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     warnings.push(...unmappedCodeWarnings(main.root, main.workspace));
   }
   warnings.push(...decisionLinkWarnings(main));
+  const files = attachmentChecks(main, drafts);
+  warnings.push(...files.warnings);
+  infos.push(...files.infos);
   if (opts.localLinks) infos.push(...localLinkInfos(main));
   return { errors, warnings, infos };
+}
+
+/** Unused stored files named in full, then counted. */
+const UNUSED_SHOWN = 3;
+/** Missing files given a line each, then counted; places named per missing file. */
+const MISSING_SHOWN = 10;
+const PLACES_SHOWN = 3;
+
+const mb = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/** The attachment warnings of `dp check` (Wave 16a), and the info when no role can attach. Read only: nothing is written. */
+function attachmentChecks(main: Project, drafts: Drafts): { warnings: string[]; infos: string[] } {
+  const warnings: string[] = [];
+  const infos: string[] = [];
+  const store = new AttachmentStore(attachmentsPath(main.root), { readOnly: true });
+  const files = store.list();
+  let src: RefSources | null = null;
+  try {
+    src = {
+      project: main,
+      drafts,
+      comments: new CommentStore(commentsPath(main.root), { readOnly: true }),
+      reference: new ReferenceStore(referencePath(main.root), "project", { readOnly: true }),
+      nameOf: targetNamesIn(main.workspace),
+    };
+  } catch {
+    /* comments or reference notes that cannot be read: their own checks report them */
+  }
+  if (src && files.length) {
+    // Unused: nothing refers to it and it is past its grace (a file uploaded in the last day may be waiting for a save).
+    const gone = new Set(store.unused(keptHashes(src)));
+    const unused = files.filter((f) => gone.has(f.hash));
+    if (unused.length) {
+      const shown = unused.slice(0, UNUSED_SHOWN).map((f) => `${f.hash} (${f.type}, ${f.size} bytes)`);
+      const more = unused.length > UNUSED_SHOWN ? `, and ${unused.length - UNUSED_SHOWN} more` : "";
+      const n = unused.length === 1 ? "1 stored attachment is" : `${unused.length} stored attachments are`;
+      warnings.push(
+        `${n} not used by anything (the main model, a draft, a comment or a reference note): ${shown.join(", ")}${more}. Someone who holds \`edit\` can remove ${unused.length === 1 ? "it" : "them"} (POST /api/attachments/remove-unused removes every file nothing uses), or delete ${unused.length === 1 ? "it" : "them"} from architecture/attachments/.`,
+      );
+    }
+  }
+  const total = store.totalBytes();
+  if (nearCap(total)) {
+    warnings.push(
+      `The stored attachments take ${mb(total)}, at or above 80% of the ${mb(MAX_PROJECT_BYTES)} a project may hold. They are kept in the git repository, which makes it heavy to clone and pull: remove files nothing uses, or files no longer needed.`,
+    );
+  }
+  if (src) warnings.push(...missingWarnings(projectRefs(src), new Set(files.map((f) => f.hash))));
+  const roles = usedRoles(main.root);
+  if (roles.source === "accepted" && !roles.problem && !roles.roles.some((r) => r.permissions.includes("attach"))) {
+    infos.push("No role in this project holds `attach`, so nobody can attach files. A person with `people.manage` can add it to a role on the People and permissions page.");
+  }
+  return { warnings, infos };
+}
+
+/** One warning per stored file that is referred to but not stored, naming where it is referred to. */
+function missingWarnings(refs: RefUse[], held: ReadonlySet<string>): string[] {
+  const byHash = new Map<string, RefUse[]>();
+  for (const r of refs) if (!held.has(r.hash)) byHash.set(r.hash, [...(byHash.get(r.hash) ?? []), r]);
+  const out: string[] = [];
+  for (const [hash, uses] of byHash) {
+    if (out.length === MISSING_SHOWN - 1 && byHash.size > MISSING_SHOWN) {
+      out.push(`${byHash.size - out.length} more attached files are not in architecture/attachments/ either.`);
+      break;
+    }
+    const places = [...new Set(uses.map((u) => u.where))];
+    const name = uses.find((u) => u.name)?.name;
+    const more = places.length > PLACES_SHOWN ? ` and ${places.length - PLACES_SHOWN} more` : "";
+    out.push(
+      `The attached file ${name ? `"${name}" (${hash})` : hash} is not in architecture/attachments/ (not pulled yet, or removed by hand), but ${places.slice(0, PLACES_SHOWN).join("; ")}${more} ${places.length === 1 ? "refers" : "refer"} to it. Attach the file again, or take it off there.`,
+    );
+  }
+  return out;
 }
 
 /** Decisions' `code:` links whose file is not in the code folder, and cited assumptions that are not in the checklist. */
@@ -131,6 +214,12 @@ function fields(c: ObjectChange): string {
   return c.fields.map((f) => f.label).join(", ");
 }
 
+/** A field's value for a table cell: attachments by their names. */
+function fieldValue(f: FieldChange, v: unknown): unknown {
+  if (f.field !== "attachments" || !Array.isArray(v)) return v;
+  return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
+}
+
 /** A sticky note's changed fields; "Stuck to" with its before and after (a note freed from a deleted box: "Stuck to: Payments → the diagram"). */
 function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
@@ -179,10 +268,16 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     out.push("");
   }
   const roles = cs.settings.filter((c) => c.kind === "role");
-  const settings = cs.settings.filter((c) => c.kind !== "role");
+  const diagrams = cs.settings.filter((c) => c.kind === "diagram");
+  const settings = cs.settings.filter((c) => c.kind !== "role" && c.kind !== "diagram");
   if (roles.length) {
     out.push("### Roles", "", "Role definitions (`architecture/roles.json`): a changed file takes effect only once it is accepted.", "", "| Change | Role |", "|---|---|");
     for (const c of roles) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    out.push("");
+  }
+  if (diagrams.length) {
+    out.push("### Diagrams", "", "| Change | Diagram | What changed |", "|---|---|---|");
+    for (const c of diagrams) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fields(c))} |`);
     out.push("");
   }
   if (cs.stickies.length) {
@@ -210,7 +305,7 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (detailed.length) {
     out.push("<details><summary>Before and after</summary>", "", "| Object | Field | Before | After |", "|---|---|---|---|");
     for (const c of detailed) {
-      for (const f of c.fields) if (f.field !== "other") out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(f.before)} | ${cell(f.after)} |`);
+      for (const f of c.fields) if (f.field !== "other") out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(fieldValue(f, f.before))} | ${cell(fieldValue(f, f.after))} |`);
     }
     out.push("", "</details>", "");
   }

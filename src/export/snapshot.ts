@@ -25,6 +25,12 @@
  * path text the person stored is kept, and the local-path guard lets exactly those strings through, at that one place
  * (`exemptLocalTargets`); any other local path still refuses the export.
  *
+ * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
+ * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when; the
+ * files themselves are never exported (`--with attachments` is not available yet). A file on someone's computer
+ * (`local`) is listed by the path stored, which the guard lets through in that field only (`mapLocalAttachments`);
+ * with `--without local-paths` it keeps the file name only and `pathRemoved` is set, as for a decision's link.
+ *
  * Same input, same bytes: no clock, no process counter, no absolute path. JSON keeps the key order the server gives
  * (deterministic; some objects are ordered maps, so keys are not sorted), with every "<" and U+2028/U+2029 escaped
  * so the same text can sit inside a <script> element.
@@ -45,6 +51,7 @@ import type {
   DecisionLink,
   Diagram,
   ExportData,
+  LocalAttachment,
   ExportMeta,
   HubInfo,
   MeResponse,
@@ -73,6 +80,7 @@ const NO_PERMISSIONS: Permissions = {
   discardDraft: false,
   writeCode: false,
   comment: false,
+  attach: false,
   import: false,
   test: false,
   checklist: false,
@@ -174,6 +182,36 @@ export function extraNameOnly(d: Decision): Decision {
     return `local:${parts[parts.length - 1] ?? "(file)"} (file name only)`;
   };
   return { ...d, extra: d.extra.map((x) => ({ ...x, body: x.body.replace(LOCAL_TEXT, cut) })) };
+}
+
+/** A file on someone's computer, attached, with its file name only (`--without local-paths`): never a path, and marked so the page says so. */
+export function localAttachmentNameOnly(a: LocalAttachment): LocalAttachment {
+  const parts = a.local.split(/[/\\]/).filter((p) => p && p !== "~");
+  return { ...a, local: parts[parts.length - 1] ?? "(file)", pathRemoved: true };
+}
+
+const isLocalAttachment = (x: unknown): x is LocalAttachment => typeof x === "object" && x !== null && typeof (x as { local?: unknown }).local === "string" && !("hash" in x);
+
+/**
+ * `value` with `f` applied to each file on someone's computer in every `attachments` list inside it (an element's, a
+ * relationship's, a diagram's, a decision's, a thread's or a reply's). A new object only where something changed, with
+ * the keys in their order: the same answer gives the same bytes.
+ */
+export function mapLocalAttachments<T>(value: T, f: (a: LocalAttachment) => LocalAttachment): T {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const out = v.map(walk);
+      return out.some((x, i) => x !== v[i]) ? out : v;
+    }
+    if (typeof v !== "object" || v === null) return v;
+    let out: Record<string, unknown> | null = null;
+    for (const [k, x] of Object.entries(v)) {
+      const y = k === "attachments" && Array.isArray(x) ? (x.some(isLocalAttachment) ? x.map((a) => (isLocalAttachment(a) ? f(a) : a)) : x) : walk(x);
+      if (y !== x) (out ??= { ...(v as Record<string, unknown>) })[k] = y;
+    }
+    return out ?? v;
+  };
+  return walk(value) as T;
 }
 
 /** The decisions with each `local:` link's target blanked: what the local-path guard reads in place of the stored targets. */
@@ -313,22 +351,34 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
     }
   }
 
+  // Files attached from someone's computer: the file name only with --without local-paths (the path text otherwise).
+  if (opts.localPaths === "name") {
+    for (const [k, v] of Object.entries(answers)) answers[k] = mapLocalAttachments(v, localAttachmentNameOnly);
+    for (const [k, v] of lazyAnswers) lazyAnswers.set(k, mapLocalAttachments(v, localAttachmentNameOnly));
+  }
+
   const files = new Map<string, string>();
   const lazy: Record<string, string> = {};
+  const lazyText = (apiPath: string, value: unknown) => `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(value)};\n`;
   for (const apiPath of [...lazyAnswers.keys()].sort()) {
     const file = lazyFile(apiPath);
     if (files.has(file)) throw new Error(`Two answers share the data file ${file}.`); // a SHA-256 prefix clash: not expected
     lazy[apiPath] = file;
-    files.set(file, `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(lazyAnswers.get(apiPath))};\n`);
+    files.set(file, lazyText(apiPath, lazyAnswers.get(apiPath)));
   }
   const data: ExportData = { format: 1, meta, answers, lazy };
   files.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(data)};\n`);
 
-  // The guard reads every file as it is written, except that in data/index.js the `/decisions` answer has its `local:`
-  // link targets blanked: the path text a person stored in such a link is shown (Wave 21), and only there. The same text
-  // anywhere else (a decision's context, a link's title or note, a comment) is still checked.
+  // The guard reads every file as it is written, except for two fields that hold path text a person stored, shown
+  // there and only there: the targets of the `local:` links in data/index.js's `/decisions` answer (Wave 21), and the
+  // `local` path of each attached file on someone's computer, in every file (Wave 16a). The same text anywhere else
+  // (a decision's context, a link's title or note, a comment, a file's name) is still checked.
+  const blank = <T>(v: T): T => mapLocalAttachments(v, (a) => ({ ...a, local: "" }));
   const checked = new Map(files);
-  const guardData: ExportData = { ...data, answers: { ...answers, "/decisions": exemptLocalTargets(answers["/decisions"] as Decision[]) } };
+  for (const apiPath of Object.keys(lazy)) checked.set(lazy[apiPath]!, lazyText(apiPath, blank(lazyAnswers.get(apiPath))));
+  const guardAnswers: Record<string, unknown> = Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, blank(v)]));
+  guardAnswers["/decisions"] = exemptLocalTargets(guardAnswers["/decisions"] as Decision[]);
+  const guardData: ExportData = { ...data, answers: guardAnswers };
   checked.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(guardData)};\n`);
   guardPaths(checked, [{ label: "the temporary folder", path: dir }, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));

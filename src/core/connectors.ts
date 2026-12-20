@@ -48,6 +48,7 @@ export function blankNode(): Omit<DiagramNode, "id" | "kind" | "name" | "style" 
     otelService: "",
     catalogId: "",
     data: [],
+    attachments: [],
     inScope: true,
     position: null,
     drillKey: null,

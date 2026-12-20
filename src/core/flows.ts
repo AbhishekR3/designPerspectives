@@ -17,7 +17,7 @@
 
 import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
 import { inlineJson, isObj, str, type Obj } from "./util.js";
-import { buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, slugify, unique, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, slugify, unique, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { allViews, type RelationshipView, type View, type Workspace } from "./workspace.js";
@@ -268,6 +268,7 @@ export function flowDiagram(ws: Workspace, key: string, sidecar?: Sidecar | null
   });
   const flow = listFlows(ws).find((f) => f.key === key)!;
   const stickies = stickiesOf(view);
+  const attachments = attachmentsOf(view);
   const title = view.title || key;
   return decorate(
     {
@@ -286,6 +287,7 @@ export function flowDiagram(ws: Workspace, key: string, sidecar?: Sidecar | null
       addable: [],
       flow,
       ...(stickies.length ? { stickies } : {}),
+      ...(attachments.length ? { attachments } : {}),
     },
     sidecar ?? null,
   );

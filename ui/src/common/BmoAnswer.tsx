@@ -8,6 +8,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { BmoCheckedCite, BmoCiteTarget, BmoCitedAnswer, BmoStatement } from "../types";
 import { chipLabel, labelText } from "./bmoChatText";
+import { useAttachmentOpener } from "./Attachments";
 import { MarkdownInline } from "./Markdown";
 
 export interface BmoAnswerProps {
@@ -26,10 +27,12 @@ export interface BmoAnswerProps {
   onOpenSticky?(diagram: string, id: string): void;
   /** Open the help card on a section of dp's own docs. */
   onOpenDoc?(id: string, heading: string): void;
+  /** Open an attached file of the project's store (the answer opens its own viewer when this is not given). */
+  onOpenAttachment?(a: { hash: string; name: string }): void;
 }
 
 /** The places a chip can lead (an answer's cite or a command's chip). */
-export type ChipHandlers = Pick<BmoAnswerProps, "onReveal" | "onOpenFile" | "onOpenDecision" | "onOpenComment" | "onOpenSticky" | "onOpenDoc">;
+export type ChipHandlers = Pick<BmoAnswerProps, "onReveal" | "onOpenFile" | "onOpenDecision" | "onOpenComment" | "onOpenSticky" | "onOpenDoc" | "onOpenAttachment">;
 
 /** What a chip does when pressed, or null when nothing can open it here. */
 export function chipAction(t: BmoCiteTarget | undefined, h: ChipHandlers): (() => void) | null {
@@ -40,6 +43,7 @@ export function chipAction(t: BmoCiteTarget | undefined, h: ChipHandlers): (() =
   if (t.to === "comment") return h.onOpenComment ? () => h.onOpenComment!(t.id) : null;
   if (t.to === "sticky") return h.onOpenSticky ? () => h.onOpenSticky!(t.diagram, t.id) : null;
   if (t.to === "doc") return h.onOpenDoc ? () => h.onOpenDoc!(t.id, t.heading) : null;
+  if (t.to === "attachment") return t.hash && h.onOpenAttachment ? () => h.onOpenAttachment!({ hash: t.hash!, name: t.name }) : null;
   return null;
 }
 
@@ -51,6 +55,7 @@ export function chipTitle(t: BmoCiteTarget | undefined): string | undefined {
   if (t.to === "comment") return "Show the comment thread";
   if (t.to === "sticky") return "Show the sticky note on its diagram";
   if (t.to === "doc") return `Open the help: ${t.heading}`;
+  if (t.to === "attachment") return `Attached file ${t.name}`;
   return undefined;
 }
 
@@ -59,7 +64,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** A statement's inline Markdown; links off, so a URL in an answer is never a link (COD-10). */
 const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} />;
 
-export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }: BmoAnswerProps) {
+export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment }: BmoAnswerProps) {
+  const opener = useAttachmentOpener();
+  const openAttachment = onOpenAttachment ?? ((a: { hash: string; name: string }) => void opener.open(a));
   const [open, setOpen] = useState(false);
   const listId = useId();
   const held = answer.heldBack;
@@ -74,10 +81,10 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
         </span>
       );
     }
-    const go = chipAction(t, { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc });
+    const go = chipAction(t, { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment: openAttachment });
     if (!go)
       return (
-        <span key={key} className="bmo-cite plain">
+        <span key={key} className="bmo-cite plain" title={chipTitle(t)}>
           {label}
         </span>
       );
@@ -100,6 +107,7 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
 
   return (
     <div className="bmo-answer" data-testid="bmo-cited-answer">
+      {opener.dialog}
       <p className="bmo-answer-label muted small" data-testid="bmo-answer-label">
         {labelText(answer, { provider, model })}
       </p>

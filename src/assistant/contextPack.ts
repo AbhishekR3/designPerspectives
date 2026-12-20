@@ -45,7 +45,21 @@ export interface VisibilityRule {
 
 export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
 
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "help" | "plain";
+/**
+ * What an item is (the cite index reads each kind its own way). `attachments`: the list of attached files, one numbered line
+ * each (`listed` says which file each line is); `attachment`: the contents of one attached text file (Wave 16a).
+ */
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "plain";
+
+/** One file of the attached-files list: line `n` of the list ("n. ...") is `listed[n - 1]`. */
+export interface ListedAttachment {
+  /** Unique in the list: a stored file's sha256, or `local:<n>` for a file on the person's computer (its path is never sent). */
+  key: string;
+  /** The name it is listed under (a file on the person's computer: its file name). */
+  name: string;
+  /** A stored file's sha256. */
+  hash?: string;
+}
 
 /** One item of a block, placed whole or left out whole. */
 export interface PackItem {
@@ -60,7 +74,7 @@ export interface PackItem {
   path?: string;
   /** doc, help: the section heading. */
   heading?: string;
-  /** help: the help section's ID (`README.md#install`); decision: the number ("0003"); fact: the fact ID; note: the object's ID; sticky: the sticky's ID; comment: the thread's ID. */
+  /** help: the help section's ID (`README.md#install`); decision: the number ("0003"); fact: the fact ID; note: the object's ID; sticky: the sticky's ID; comment: the thread's ID; attachment: the file's sha256. */
   id?: string;
   /** sticky: the key of the diagram that holds it. */
   diagram?: string;
@@ -74,8 +88,10 @@ export interface PackItem {
    * item of the block without it fitted, and the manifest says why it went.
    */
   lowRank?: string;
-  /** decision: its title. */
+  /** decision: its title; attachment: the file's name. */
   title?: string;
+  /** attachments: the file each numbered line lists. */
+  listed?: readonly ListedAttachment[];
   /** model: the object IDs the item is about (the visibility rule's ID check). */
   ids?: readonly string[];
   /** file, doc: what the preview lists. */
@@ -173,8 +189,10 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   decisions: { scopes: ["element", "relationship"], pack: "always" },
   comments: { scopes: ["element", "relationship", "flow", "diagram"], pack: "always" },
   "sticky notes": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
-  attachments: { scopes: ["element", "relationship"], pack: { leftOut: NOT_YET } },
+  // Wave 16a: listed with who and when; a text file's contents redacted, images, PDFs and Office files listed only (packAttachments.ts).
+  attachments: { scopes: ["element", "relationship"], pack: "always" },
   "dp.archType": { scopes: ["element"], pack: "always" },
+  "dp.attachments": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   "dp.catalog": { scopes: ["element"], pack: "always" },
   "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
@@ -209,10 +227,11 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
 export const CORE_FIELDS = ["name", "description", "technology", "tags", "url", "parent", "relationships", "decisions", "comments", "sticky notes", "attachments"] as const;
 
 /**
- * Kinds of data no pack carries yet, named once in every text pack's manifest. Notes, sticky notes and comments are
- * carried since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`.
+ * Kinds of data no pack carries yet, named once in every text pack's manifest (none now). Notes, sticky notes and comments are
+ * carried since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`; attached files since
+ * Wave 16a (`packAttachments.ts`). A kind of data added later that packs do not carry yet is named here.
  */
-export const NOT_CARRIED_YET = ["attachments"] as const;
+export const NOT_CARRIED_YET: readonly string[] = [];
 
 /**
  * What a pack leaves out about one element or relationship: the fields it holds that the lens hides or that are left
@@ -535,6 +554,7 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
     notes: new Map(),
     stickies: new Map(),
     comments: new Map(),
+    attachments: new Map(),
     files: [],
     decisions: new Map(),
     facts: new Map(),
@@ -589,6 +609,24 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
     } else if (item.kind === "comment" && item.id) {
       idx.comments!.set(item.id, red);
       addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
+    } else if (item.kind === "attachments" && item.listed) {
+      // Each numbered line of the list, as sent; a name redaction changed is not a name a cite can use (the sha256 still is).
+      for (const line of red.split("\n")) {
+        const n = /^(\d+)\. /.exec(line);
+        const f = n ? item.listed[Number(n[1]) - 1] : undefined;
+        if (!f) continue;
+        const name = line.includes(JSON.stringify(f.name)) ? f.name : null;
+        const at = idx.attachments!.get(f.key);
+        idx.attachments!.set(f.key, { ...at, name: at?.name ?? name, ...(f.hash ? { hash: f.hash } : {}), line });
+      }
+    } else if (item.kind === "attachment" && item.id) {
+      // A text file's contents, numbered with its own lines, as sent; the numbers in them count as material (like an excerpt).
+      const { first, lines } = excerptLines(red);
+      const head = red.split("\n", 1)[0] ?? "";
+      const at = idx.attachments!.get(item.id);
+      const name = at?.name ?? (item.title !== undefined && head.includes(JSON.stringify(item.title)) ? item.title : null);
+      idx.attachments!.set(item.id, { name, hash: item.id, line: at?.line ?? "", content: { first, lines } });
+      for (const l of lines) addNumbers(idx.numbers, l);
     }
   }
   if (m) {

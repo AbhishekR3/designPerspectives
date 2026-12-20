@@ -47,12 +47,12 @@ describe("cite kinds of a text answer", () => {
     expect(result.answer.shown.every((s) => s.cites.every((c) => c.ok))).toBe(true);
   });
 
-  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 8 kinds of BmoCiteKind", () => {
+  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 9 kinds of BmoCiteKind", () => {
     const kind = (CITED_TEXT_SCHEMA as any).properties.statements.items.properties.cites.items.properties.kind as { enum: string[] };
     expect(kind.enum).toEqual([...CITE_KINDS]);
-    const all: BmoCiteKind[] = ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment"];
+    const all: BmoCiteKind[] = ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment"];
     expect([...CITE_KINDS].sort()).toEqual([...all].sort());
-    expect(CITE_KINDS).toHaveLength(8);
+    expect(CITE_KINDS).toHaveLength(9);
   });
 
   it("an unknown kind is refused with the list of kinds, which names sticky and comment", async () => {

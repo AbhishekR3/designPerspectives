@@ -6,6 +6,9 @@
  * file a decision as proposed, and change or withdraw a proposed decision that person filed. Anything else is refused, and
  * so is a propose-only change that would touch anything but that one decision file (checked on the copy `edit` works on,
  * so a refusal changes nothing).
+ *
+ * POST and PUT take `attachments` as an AttachmentChange (`{add?, remove?}`, Wave 16a): the decision's `## Attachments`
+ * section. Attaching a stored file also needs `attach`; who attaches and when are set by the server (`ctx.attachOptions`).
  */
 
 import type { Context, Hono } from "hono";
@@ -13,6 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { wrongIds } from "../../core/checklist.js";
 import * as decisions from "../../core/decisions.js";
 import { gitUserName } from "../../core/git.js";
+import { addsStoredFile, attachmentChange } from "../../core/modelEdits.js";
 import type { Sidecar } from "../../core/designPerspectivesFile.js";
 import type { Workspace } from "../../core/workspace.js";
 import type { Decision } from "../../shared/types.js";
@@ -64,6 +68,12 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
   const proposerOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
   /** The signed-in person's name when the request may only propose (auth.ts sets it), else undefined. */
   const proposeOnly = (c: Context): string | undefined => c.get("dpProposeOnly") || undefined;
+  /** Who attaches and when, when the request changes the attachments (checked here: `attach` for a stored file). */
+  const attachOf = (c: Context, b: Record<string, unknown>) => {
+    if (b.attachments === undefined) return undefined;
+    if (addsStoredFile(attachmentChange(b.attachments))) ctx.needAttach(c);
+    return ctx.attachOptions(c);
+  };
 
   const one = (id: string) => {
     const d = sel().src.decisions.find((x) => x.id === id);
@@ -101,7 +111,8 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     if (me && b.status !== undefined && b.status !== "proposed") throw new HttpError(403, ONLY_PROPOSED);
     const status = b.status ?? "proposed";
     const proposedBy = status === "proposed" ? (me ?? proposerOf(c)) : undefined;
-    const create = (decs: Decision[]) => decisions.createDecision(decs, b, { taken, proposedBy });
+    const attach = attachOf(c, b);
+    const create = (decs: Decision[]) => decisions.createDecision(decs, b, { taken, proposedBy, attach });
     const id = edit((ws, sc, decs) =>
       me
         ? onlyOneDecision(
@@ -121,14 +132,15 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     const id = c.req.param("id");
     const me = proposeOnly(c);
     if (me && b.status !== undefined && b.status !== "proposed") throw new HttpError(403, ONLY_PROPOSED);
+    const attach = attachOf(c, b);
     edit((ws, sc, decs) => {
-      if (!me) return decisions.updateDecision(decs, id, b);
+      if (!me) return decisions.updateDecision(decs, id, b, attach);
       needOwnProposal(decs, id, me);
       onlyOneDecision(
         ws,
         sc,
         decs,
-        () => decisions.updateDecision(decs, id, b),
+        () => decisions.updateDecision(decs, id, b, attach),
         () => id,
       );
       needOwnProposal(decs, id, me); // still proposed, still theirs

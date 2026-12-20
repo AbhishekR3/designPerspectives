@@ -21,6 +21,18 @@ export interface CiteFile {
   doc?: { heading: string };
 }
 
+/** One attached file of the attached-files block (Wave 16a), as sent. */
+export interface CiteAttachment {
+  /** The name it is listed under; null when redaction changed it in what was sent (a cite can still use the sha256). */
+  name: string | null;
+  /** A stored file's sha256 (none for a file on the person's computer). */
+  hash?: string;
+  /** Its line of the list, as sent ("" when only its contents were placed). */
+  line: string;
+  /** A text file whose contents were sent: `lines[0]` is line `first` of the file. */
+  content?: { first: number; lines: string[] };
+}
+
 /** A name, id, path or decision number from the material that a statement may refer to. */
 export interface Matchable {
   /** The text matched in a statement. */
@@ -41,6 +53,11 @@ export interface CiteIndex {
   stickies?: Map<string, { text: string; diagram: string }>;
   /** Comment thread id → the thread as sent (absent: none sent). A cite to a thread that is not here is refused. */
   comments?: Map<string, string>;
+  /**
+   * Attached files (Wave 16a): a stored file by its sha256, a file on the person's computer by `local:<n>` (its path is never
+   * sent). Absent: none sent.
+   */
+  attachments?: Map<string, CiteAttachment>;
   /** The help task only: help section ID (`README.md#install`) → its heading and the text sent. A `doc` cite resolves here, not to a file. */
   help?: Map<string, { heading: string; text: string }>;
   /** Code excerpts and doc sections sent (a path may have several). */
@@ -198,6 +215,79 @@ const stickyId = (ref: string): string => squashSpace(ref).replace(/^sticky:\s*/
 /** A comment thread's ID as a cite writes it ("c-1", "comment: c-1", "thread c-1"). */
 const commentId = (ref: string): string => squashSpace(ref).replace(/^(?:comment:|thread)\s*/i, "");
 
+const AMBIGUOUS_ATTACHMENT = "more than one attached file that was sent has that name: cite it by its sha256";
+
+/**
+ * What an attachment cite names, as BMO may write it: the name (in quotes or not), "attachment: <name>", the sha256 (or
+ * "sha256 <hash>"), or the title of its contents (`### Attached file "x.md" (sha256 …; 20 lines)`). The ref as written comes
+ * first, then without a note in brackets at its end.
+ */
+function attachmentRefs(ref: string): string[] {
+  const r = squashSpace(ref)
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^(?:attachment|attached file|attached-files)\s*:?\s*/i, "");
+  const unquoted = (s: string) => s.replace(/^"(.*)"$/s, "$1").replace(/^'(.*)'$/s, "$1");
+  const out = [unquoted(r)];
+  const plain = r.replace(/\s*\([^()]*\)$/, "");
+  if (plain !== r) out.push(unquoted(plain));
+  return [...new Set(out.filter(Boolean))];
+}
+
+const HEX_REF = /^(?:sha256[:\s]*)?([0-9a-f]{8,64})$/i;
+
+/**
+ * The attached file a cite names among those sent: by its sha256 (or its first 8 or more hex digits, when only one sent file
+ * starts with them), else by its name (letter case ignored, when only one sent file has it); "ambiguous" when more than one
+ * matches, null when none does.
+ */
+function findAttachment(ref: string, files: ReadonlyMap<string, CiteAttachment>): { key: string; file: CiteAttachment } | "ambiguous" | null {
+  for (const r of attachmentRefs(ref)) {
+    const hex = HEX_REF.exec(r)?.[1]?.toLowerCase();
+    if (hex) {
+      const hits = [...files].filter(([, a]) => a.hash?.startsWith(hex));
+      if (hits.length === 1) return { key: hits[0]![0], file: hits[0]![1] };
+      if (hits.length > 1) return "ambiguous";
+    }
+    const name = r.toLowerCase();
+    const named = [...files].filter(([, a]) => a.name !== null && squashSpace(a.name).toLowerCase() === name);
+    if (named.length === 1) return { key: named[0]![0], file: named[0]![1] };
+    if (named.length > 1) return "ambiguous";
+  }
+  return null;
+}
+
+/** The name an attachment chip shows: the name as listed, or "(name hidden)" when redaction changed it in what was sent. */
+const HIDDEN_NAME = "(name hidden)";
+
+/** An attachment cite: the file must have been listed or its contents sent; lines only within the contents sent; a quote in
+ *  the cited lines, the contents or the file's line of the list. */
+function checkAttachment(c: BmoCite, files: ReadonlyMap<string, CiteAttachment> | undefined): BmoCheckedCite {
+  const found = files ? findAttachment(typeof c.ref === "string" ? c.ref : "", files) : null;
+  if (found === "ambiguous") return bad(c, AMBIGUOUS_ATTACHMENT);
+  if (!found) return bad(c, NOT_SENT);
+  const a = found.file;
+  const target = (lines?: [number, number]): BmoCiteTarget => ({
+    to: "attachment",
+    name: a.name ?? HIDDEN_NAME,
+    ...(a.hash ? { hash: a.hash } : {}),
+    ...(lines ? { from: lines[0], to_: lines[1] } : {}),
+  });
+  const quote = quoteOf(c);
+  if (c.lines !== undefined) {
+    const range = parseLines(c.lines);
+    if (!range) return bad(c, `"${c.lines}" is not a line or a range of lines`);
+    const f = a.content;
+    if (!f || !f.lines.length || range[0] < f.first || range[1] > f.first + f.lines.length - 1)
+      return bad(c, range[0] === range[1] ? `line ${range[0]} was not sent` : `lines ${range[0]}-${range[1]} were not sent`);
+    if (quote === undefined) return good(c, target(range));
+    return findIn(f.lines.slice(range[0] - f.first, range[1] - f.first + 1), range[0], quote) !== null ? good(c, target(range)) : bad(c, QUOTE_MISSING);
+  }
+  if (quote === undefined) return good(c, target());
+  const at = a.content ? findIn(a.content.lines, a.content.first, quote) : null;
+  if (at !== null) return good(c, target([at, at]));
+  return inText(a.line, quote) ? good(c, target()) : bad(c, QUOTE_MISSING);
+}
+
 /**
  * Check one cite against the material that was sent. A cite holds only when what it points at was in a block
  * of this prompt and its quote (if any) is inside that item: a quote is never looked for anywhere else, so text
@@ -250,6 +340,8 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
       if (quote !== undefined && !inText(text, quote)) return bad(c, QUOTE_MISSING);
       return good(c, { to: "comment", id });
     }
+    case "attachment":
+      return checkAttachment(c, idx.attachments);
     case "doc":
       if (idx.help) return checkHelp(c, idx.help);
       return checkFile(c, idx);
@@ -262,7 +354,8 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
 
 /**
  * What a checked cite points at, as the refs the evaluation cases use (`eval.ts`): `model:ID` (a note cite also gives
- * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`. An accepted cite gives the
+ * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
+ * `attachment:SHA256` and `attachment:NAME` (a stored file gives both; a file on the person's computer its name). An accepted cite gives the
  * target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
  */
 export function citeKeys(c: BmoCheckedCite): string[] {
@@ -274,6 +367,7 @@ export function citeKeys(c: BmoCheckedCite): string[] {
   if (t?.to === "decision") return [`decision:${t.id}`];
   if (t?.to === "sticky") return [`sticky:${t.id}`];
   if (t?.to === "comment") return [`comment:${t.id}`];
+  if (t?.to === "attachment") return [...(t.hash ? [`attachment:${t.hash}`] : []), `attachment:${t.name}`];
   switch (c.kind) {
     case "model": {
       const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
@@ -304,6 +398,12 @@ export function citeKeys(c: BmoCheckedCite): string[] {
     case "comment": {
       const id = commentId(ref);
       return id ? [`comment:${id}`] : [];
+    }
+    case "attachment": {
+      const r = attachmentRefs(ref)[0];
+      if (!r) return [];
+      const hex = HEX_REF.exec(r)?.[1];
+      return [`attachment:${hex && hex.length === 64 ? hex.toLowerCase() : r}`];
     }
     default:
       return [];
@@ -386,6 +486,10 @@ function patternsOf(idx: CiteIndex): Pattern[] {
   }
   for (const [id, d] of [...idx.decisions].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (squashSpace(d.title).split(" ").length >= 3) add(d.title, `decision:${id}`, false);
+  }
+  // An attached file's name, when it has a dot (like a file's basename: "runbook.md", not "Plan").
+  for (const [key, a] of [...(idx.attachments ?? [])].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
+    if (a.name !== null && a.name.includes(".")) add(a.name, `attachment:${key}`, true);
   }
   patternCache.set(idx, out);
   return out;
@@ -498,7 +602,7 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
 /** "N of M statements cited" (N counts fully cited statements only). */
 export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
 
-/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`. */
+/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`, `[attachment: runbook.md:3-5]`. */
 export function citeMark(c: BmoCheckedCite): string {
   const t = c.target;
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
@@ -506,5 +610,6 @@ export function citeMark(c: BmoCheckedCite): string {
   if (t?.to === "decision") return `[decision ${t.id}]`;
   if (t?.to === "sticky") return `[sticky: ${t.id}]`;
   if (t?.to === "comment") return `[comment: ${t.id}]`;
+  if (t?.to === "attachment") return `[attachment: ${t.name}${t.from !== undefined ? `:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}` : ""}]`;
   return `[${c.kind}: ${squashSpace(c.ref)}]`;
 }

@@ -1,11 +1,13 @@
 /** BMO in the browser (COD-02), with a fake backend plugged into the server by the fixture: no model, no network. */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
+import { PNG } from "../unit/attachmentFiles.js";
+import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, uploadAs, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const json = (v: unknown) => JSON.stringify(v);
@@ -536,8 +538,9 @@ test.describe("cited answers (Wave 1)", () => {
 
   test("the preview names the template as id@version", async ({ page }) => {
     await openOrchestratorExplain(page);
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@4");
-    await expect(page.getByTestId("bmo-left-out")).toContainText("Left out:");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@5");
+    // Nothing of this box is left out: attachments are carried since Wave 16a (they were "not carried yet"), so the list is not shown.
+    await expect(page.getByTestId("bmo-left-out")).toHaveCount(0);
   });
 
   test("the label, the statuses and the general mark", async ({ page }) => {
@@ -680,7 +683,7 @@ test.describe("cited answers: a decision chip", () => {
     await node(page, "payments-service").click();
     await openRightPanel(page);
     await page.getByTestId("explain-element").click();
-    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@4");
+    await expect(page.getByTestId("bmo-template")).toContainText("explain-object@5");
     await sendAndWait(page);
     const chip = page.getByTestId("bmo-statement").locator('[data-cite-to="decision"]');
     await expect(chip).toHaveText("[decision 0002]");
@@ -688,5 +691,45 @@ test.describe("cited answers: a decision chip", () => {
     await expect(page.getByTestId("decisions-page")).toBeVisible();
     await expect(page).toHaveURL(/p=decisions(\/|%2F)0002/);
     await expect(page.getByTestId("decisions-page")).toContainText("Publish payment events on Kafka");
+  });
+});
+
+/** A stored picture BMO's answer names in Markdown (Wave 16a): the PNG with a marker after it, a file of its own. */
+const BOARD = Buffer.concat([PNG, Buffer.from("bmo-answer-board")]);
+const BOARD_HASH = crypto.createHash("sha256").update(BOARD).digest("hex");
+
+test.describe("an answer that names a stored file in Markdown", () => {
+  test.use({
+    bmoFake: {
+      answers: {
+        explain: citedAnswer([
+          {
+            text: `The Payments Service has a board photo ![the board](attachment:${BOARD_HASH}) and [the runbook](attachment:${BOARD_HASH}).`,
+            cites: [{ kind: "model", ref: "payments-service" }],
+          },
+        ]),
+      },
+    },
+  });
+
+  test("shows the image as its alt text and the file link as its text: no picture, no button, no request for the file", async ({ page, server }) => {
+    const up = await uploadAs(server, null, "board.png", BOARD);
+    expect(up.json.hash).toBe(BOARD_HASH);
+    const asked: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes(`/api/attachments/${BOARD_HASH}`)) asked.push(r.url());
+    });
+    await openDiagram(page, KEY);
+    await node(page, "payments-service").click();
+    await openRightPanel(page);
+    await page.getByTestId("explain-element").click();
+    await sendAndWait(page);
+    const answer = page.getByTestId("bmo-cited-answer");
+    await expect(answer.getByTestId("bmo-statement").first()).toContainText("has a board photo the board and the runbook.");
+    await expect(answer.locator("img")).toHaveCount(0);
+    await expect(answer.getByTestId(`attachment-${BOARD_HASH}`)).toHaveCount(0);
+    // Past the effects of the first paint: a picture shown from the store would have been asked for by now.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 200))));
+    expect(asked).toEqual([]);
   });
 });

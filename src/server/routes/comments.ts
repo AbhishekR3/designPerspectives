@@ -1,9 +1,19 @@
-/** Comment routes: comments, ideas and questions on elements, relationships and diagrams (REC-01). */
+/**
+ * Comment routes: comments, ideas and questions on elements, relationships and diagrams (REC-01).
+ *
+ * POST /api/comments, POST /api/comments/:id/replies and PATCH /api/comments/:id take `attachments` as an AttachmentChange
+ * (`{add?, remove?}`, Wave 16a): on a new comment or reply only `add` does anything; PATCH changes the thread's own files,
+ * which, like its wording, only its author or a holder of `comment.moderate` may do. Attaching a stored file also needs
+ * `attach`; who attaches is the comment's author as the request names it (the signed-in person, else the name typed, else git's
+ * user name), cleaned as every name on an attachment is (util.ts `cleanAttacher`: the author keeps the name as typed), and
+ * when is set by the server (`ctx.attachOptions`).
+ */
 
 import type { Context, Hono } from "hono";
 import { cleanAuthor, targetsIn } from "../../core/comments.js";
-import { ModelError } from "../../core/modelEdits.js";
+import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { gitUserName } from "../../core/git.js";
+import { cleanAttacher } from "../../core/util.js";
 import type { CommentList, CommentTarget, CommentThread } from "../../shared/types.js";
 import { decide, type Who } from "../auth.js";
 import { HttpError, objBody, optStr, type Ctx } from "../routeContext.js";
@@ -52,6 +62,16 @@ export function registerComments(app: Hono, ctx: Ctx): void {
   /** The route rule has checked `comment`; this checks authorship or `comment.moderate`. */
   const needOwner = (c: Context, author: string, what: string) => needCommentOwner(who(c), author, what);
 
+  /** A request's `attachments` (an AttachmentChange), checked; `attach` too when it adds a stored file. Who attached a file to
+   *  a comment is the comment's author as this request names it (`authorOf`: with sign-in off, the name typed), cleaned by
+   *  `cleanAttacher`: a typed name may hold a character the read check of an entry refuses, which would drop the entry. */
+  const filesOf = (c: Context, v: unknown, author: string) => {
+    if (v === undefined) return { change: undefined, opts: undefined };
+    const change = attachmentChange(v);
+    if (addsStoredFile(change)) ctx.needAttach(c);
+    return { change, opts: { ...ctx.attachOptions(c), by: cleanAttacher(author) } };
+  };
+
   /** The threads with `missing` set for the version shown (is what each one is about in it?), and with it `missingIn`:
    *  "draft" when the main model or an open draft has it, "deleted" when none does. The other versions are read only
    *  when some thread is missing. */
@@ -72,26 +92,37 @@ export function registerComments(app: Hono, ctx: Ctx): void {
 
   app.post("/api/comments", async (c) => {
     const b = await objBody(c);
-    const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, anchor: b.anchor, text: b.text, author: authorOf(c, optStr(b, "author")) });
+    const author = authorOf(c, optStr(b, "author"));
+    const files = filesOf(c, b.attachments, author);
+    const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, anchor: b.anchor, text: b.text, author, attachments: files.change }, files.opts);
     return c.json(one(thread));
   });
 
   app.post("/api/comments/:id/replies", async (c) => {
     const b = await objBody(c);
-    return c.json(one(comments.reply(c.req.param("id"), { text: b.text, author: authorOf(c, optStr(b, "author")) })));
+    const author = authorOf(c, optStr(b, "author"));
+    const files = filesOf(c, b.attachments, author);
+    return c.json(one(comments.reply(c.req.param("id"), { text: b.text, author, attachments: files.change }, files.opts)));
   });
 
-  /** Resolve or reopen, or place or anchor a diagram note (anyone who can comment), or change the wording or kind (its author, or a holder of `comment.moderate`). */
+  /** Resolve or reopen, or place or anchor a diagram note (anyone who can comment), or change the wording, kind or attached
+   *  files (its author, or a holder of `comment.moderate`). */
   app.patch("/api/comments/:id", async (c) => {
     const b = await objBody(c);
-    const wording = b.text !== undefined || b.kind !== undefined;
-    if (b.status === undefined && !wording && b.position === undefined && b.anchor === undefined) throw new ModelError("Nothing to change: send status, text, kind, position or anchor.");
+    const files = filesOf(c, b.attachments, authorOf(c, optStr(b, "author")));
+    const wording = b.text !== undefined || b.kind !== undefined || files.change !== undefined;
+    if (b.status === undefined && !wording && b.position === undefined && b.anchor === undefined) throw new ModelError("Nothing to change: send status, text, kind, attachments, position or anchor.");
     if (b.status !== undefined && b.status !== "open" && b.status !== "resolved") throw new ModelError('The status must be "open" or "resolved".');
     const by = b.status !== undefined ? authorOf(c, optStr(b, "author")) : undefined;
     // Moving or anchoring a note is not an edit of its wording: anyone who may comment may place it.
-    const t = comments.update(c.req.param("id"), { text: b.text, kind: b.kind, position: b.position, anchor: b.anchor, status: b.status, by }, (t) => {
-      if (wording) needOwner(c, t.author, "change this comment");
-    });
+    const t = comments.update(
+      c.req.param("id"),
+      { text: b.text, kind: b.kind, position: b.position, anchor: b.anchor, status: b.status, by, attachments: files.change },
+      (t) => {
+        if (wording) needOwner(c, t.author, "change this comment");
+      },
+      files.opts,
+    );
     return c.json(one(t));
   });
 

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../../src/assistant/backend.js";
 import { checkCite } from "../../src/assistant/citations.js";
-import { buildPack, CORE_FIELDS, modelItem, NO_HIDDEN, PACK_FIELDS, plainItem, type ContextPack, type PackItem } from "../../src/assistant/contextPack.js";
+import { buildPack, CORE_FIELDS, modelItem, NO_HIDDEN, NOT_CARRIED_YET, PACK_FIELDS, plainItem, type ContextPack, type PackItem } from "../../src/assistant/contextPack.js";
 import { TEMPLATES } from "../../src/assistant/prompts.js";
 import { ASK_CODE_TOKENS, planAsk, planTask, type BmoEnv, type Planned, type Selectors } from "../../src/assistant/runTask.js";
 import { preview } from "../../src/assistant/tasks.js";
@@ -129,8 +129,9 @@ describe("the manifest", () => {
     expect(manifest).not.toContain("decision 0001 —");
     expect(manifest).not.toContain("Nothing was left out.");
     const all = buildPack({ template: TEMPLATES.challenge, totalTokens: 400_000, blocks: [{ name: "subject", items: [plainItem("subject", "the subject", "Diagram: x")] }] });
-    // Attachments are named as not carried yet in every text pack (comments and sticky notes are carried since Wave 2b).
-    expect(blockOf(all, "manifest")).toMatch(/- attachments — not carried yet/);
+    // A text pack that leaves nothing out says so (attachments are carried since Wave 16a, comments and sticky notes since Wave 2b).
+    expect(blockOf(all, "manifest")).toContain("Nothing was left out.");
+    expect(blockOf(all, "manifest")).not.toContain("not carried yet");
   });
 });
 
@@ -192,9 +193,10 @@ describe("budget shares", () => {
 
   it("the shares of the registry are what the design says", () => {
     // Wave 2b: notes, sticky notes and comments get their own shares (REC-03), and ask the roles; the others gave way.
-    expect(TEMPLATES["explain-object"].shares).toEqual({ decisions: 0.1, notes: 0.1, stickies: 0.05, comments: 0.1, facts: 0.05, code: 0.35, docs: 0.15 });
-    expect(TEMPLATES["explain-relationship"].shares).toEqual({ ends: 0.15, decisions: 0.1, notes: 0.1, stickies: 0.05, comments: 0.1, code: 0.3, docs: 0.1 });
-    expect(TEMPLATES["explain-diagram"].shares).toEqual({ decisions: 0.15, notes: 0.15, stickies: 0.1, comments: 0.15, docs: 0.15 });
+    // Wave 16a: attached files get theirs (COD-11): from what was not shared out, and in ask from code.
+    expect(TEMPLATES["explain-object"].shares).toEqual({ decisions: 0.1, notes: 0.1, stickies: 0.05, comments: 0.1, "attached-files": 0.05, facts: 0.05, code: 0.35, docs: 0.15 });
+    expect(TEMPLATES["explain-relationship"].shares).toEqual({ ends: 0.15, decisions: 0.1, notes: 0.1, stickies: 0.05, comments: 0.1, "attached-files": 0.05, code: 0.3, docs: 0.1 });
+    expect(TEMPLATES["explain-diagram"].shares).toEqual({ decisions: 0.15, notes: 0.15, stickies: 0.1, comments: 0.15, "attached-files": 0.1, docs: 0.15 });
     expect(TEMPLATES.ask.shares).toEqual({
       "earlier-conversation": 0.1,
       objects: 0.2,
@@ -202,12 +204,13 @@ describe("budget shares", () => {
       notes: 0.05,
       stickies: 0.03,
       comments: 0.05,
+      "attached-files": 0.05,
       facts: 0.02,
-      code: 0.25,
+      code: 0.2,
       docs: 0.1,
       roles: 0.05,
     });
-    expect(TEMPLATES.challenge.shares).toEqual({ decisions: 0.15, notes: 0.1, stickies: 0.05, comments: 0.1, docs: 0.1 });
+    expect(TEMPLATES.challenge.shares).toEqual({ decisions: 0.15, notes: 0.1, stickies: 0.05, comments: 0.1, "attached-files": 0.1, docs: 0.1 });
     // No template's shares add up to more than the whole budget.
     for (const t of Object.values(TEMPLATES))
       expect(
@@ -350,13 +353,13 @@ describe("the ask code cap", () => {
     expect(code.budget).toBe(700);
     expect(code.items).toBe(2);
     expect(pack.manifest.leftOut.find((l) => l.what === "the file f3.ts")!.reason).toBe("budget: did not fit in the code budget of 700 tokens");
-    // A cap above the share changes nothing: the share (0.25 of 1,000) is the budget.
+    // A cap above the share changes nothing: the share (0.2 of 1,000) is the budget.
     const small = plainItem("file:s", "the file s.ts", "### s.ts\nshort");
     const wide = buildPack({ template: TEMPLATES.ask, totalTokens: 1000, codeCapTokens: 900, blocks: [{ name: "code", items: [small] }] });
-    expect(wide.manifest.included.find((b) => b.block === "code")!.budget).toBe(250);
+    expect(wide.manifest.included.find((b) => b.block === "code")!.budget).toBe(200);
     // No cap given: only the share.
     const none = buildPack({ template: TEMPLATES.ask, totalTokens: 1000, blocks: [{ name: "code", items: [small] }] });
-    expect(none.manifest.included.find((b) => b.block === "code")!.budget).toBe(250);
+    expect(none.manifest.included.find((b) => b.block === "code")!.budget).toBe(200);
   });
 
   it("a planned ask caps its code at ASK_CODE_TOKENS", () => {
@@ -563,7 +566,8 @@ describe("screen parity: every field a panel shows is in the pack or named", () 
   }
 
   it("for every element and relationship of the demo, each field with a value is in the pack text or named in the manifest", () => {
-    const e = env();
+    // With the demo's attached files (Wave 16a): dp.attachments of the Payments Service is checked too.
+    const e = env(demoDir({ withSampleAttachments: true }));
     const m = buildIndex(e.project.workspace);
     const problems: string[] = [];
     const check = (id: string, obj: { url?: string | null }, sel: Selectors) => {
@@ -716,11 +720,10 @@ describe("fields left out on purpose", () => {
     }
   });
 
-  it("attachments are named as not carried yet in every text pack; comments and sticky notes are not (carried since Wave 2b)", () => {
+  it("nothing is named as not carried yet: attachments are carried since Wave 16a, comments and sticky notes since Wave 2b", () => {
+    expect(NOT_CARRIED_YET).toEqual([]);
     const pack = packOf(planTask(env(), EXPLAIN_OBJECT("api-application", "architect")));
-    const manifest = blockOf(pack, "manifest");
-    expect(manifest).toContain("- attachments — not carried yet");
-    for (const w of ["comments", "sticky notes"]) expect(manifest).not.toContain(`- ${w} — not carried yet`);
+    expect(blockOf(pack, "manifest")).not.toContain("not carried yet");
   });
 });
 

@@ -1,0 +1,24 @@
+# Payments Service runbook
+
+Owner: the payments team. Made up for the demo, like everything in this model.
+
+## When payments are slow
+
+1. Look at the queue depth of the Payment Orchestrator on the payments dashboard.
+2. If the Payment Network answers slowly, hold new payments instead of failing them.
+3. Customers hear about a held payment from the Notification Service.
+
+## Restarting
+
+- Restart one instance at a time: the service keeps no state between requests.
+- After a restart, check that payment events reach Payment Events again.
+
+## The sandbox account
+
+The sandbox key below is made up and works nowhere:
+
+token: sk-demo-not-a-real-key-0000000000
+
+## Escalation
+
+Page the payments lead after 15 minutes of failed payments.

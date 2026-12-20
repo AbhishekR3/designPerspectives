@@ -2,3 +2,5 @@ static/** -diff linguist-generated=true
 static-export/** -diff linguist-generated=true
 # Compatibility fixtures are bytes written by an older dp: never convert them.
 tests/fixtures/compat/** -text
+# Attached files are named by the sha256 of their bytes (Wave 16): a line-ending conversion would change them.
+demo/attachments/** -text

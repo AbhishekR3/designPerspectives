@@ -12,7 +12,8 @@ import { confirmDialog } from "../common/dialogs";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
-import { DecisionEditor } from "./DecisionEditor";
+import { DecisionEditor, type DecisionBody } from "./DecisionEditor";
+import { AttachmentStrip } from "../common/Attachments";
 import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/shared/decisionAlerts";
 import {
   DECISION_KIND_INFO,
@@ -129,7 +130,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   const counts = Object.fromEntries(DECISION_STATUSES.map((s) => [s, summaries.filter((d) => d.status === s).length])) as Record<DecisionStatus, number>;
   const needsLookCount = summaries.filter((d) => needsLook(d, state.today)).length;
 
-  const save = async (id: string, body: Partial<Decision>) => {
+  const save = async (id: string, body: DecisionBody) => {
     const ok = await mutate(() => api.updateDecision(id, body));
     if (ok) setEditing(false);
     return ok;
@@ -713,6 +714,12 @@ function DecisionRecord({
       )}
       {d.assumptions.length > 0 && <AssumptionsSection d={d} items={items} />}
       {d.links.length > 0 && <LinksSection links={d.links} onOpenFile={onOpenFile} />}
+      {(d.attachments?.length ?? 0) > 0 && (
+        <>
+          <h3>Attachments</h3>
+          <AttachmentStrip items={d.attachments} />
+        </>
+      )}
       {d.triggers.length > 0 && (
         <>
           <h3>Revisit when</h3>

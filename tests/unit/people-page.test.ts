@@ -458,7 +458,7 @@ describe("a person's access in words", () => {
       lines: ["Sam: Engineer to Viewer in Payments.", "Sam loses `decision.propose`, `draft.create`, `draft.edit`, `draft.discard`, `code`, `import`, `testing`, `checklist`."],
     });
     expect(accessChange("Sam", "engineer", NO_ACCESS, roles, "Payments")!.line).toBe("Sam: no access in Payments (was Engineer).");
-    expect(accessChange("Sam", NO_ACCESS, "viewer", roles, "Payments")!.lines).toEqual(["Sam: Viewer in Payments (had no access).", "Sam gains `open`, `comment`, `bmo.run`."]);
+    expect(accessChange("Sam", NO_ACCESS, "viewer", roles, "Payments")!.lines).toEqual(["Sam: Viewer in Payments (had no access).", "Sam gains `open`, `comment`, `attach`, `bmo.run`."]);
     expect(accessChange("Sam", "old", "viewer", roles)!.line).toBe('Sam: "old" (not a role here) to Viewer.');
     expect(accessChange("Sam", "viewer", "engineer", roles, "everywhere")!.line).toBe("Sam: Viewer to Engineer everywhere.");
     expect(accessChange("Sam", "viewer", "viewer", roles, "Payments")).toBeNull();
@@ -490,7 +490,7 @@ describe('"What can Sam do here?"', () => {
     expect(w.noAccess).toBeNull();
     expect(w.groups.map((g) => [g.group, g.permissions.map((p) => p.name)])).toEqual([
       ["See", ["open"]],
-      ["Comment", ["comment"]],
+      ["Comment", ["comment", "attach"]],
       ["BMO", ["bmo.run"]],
     ]);
     expect(w.groups[0]!.permissions[0]!.text).toBe("Open the project and read everything in it.");

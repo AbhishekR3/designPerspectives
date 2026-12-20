@@ -22,7 +22,7 @@ import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
-import type { AppState, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, ReferenceListResponse } from "../shared/types.js";
+import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, ReferenceListResponse } from "../shared/types.js";
 import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
@@ -63,6 +63,9 @@ export interface ExportReport {
     commentReplies: number;
     /** The reference notes (the library); 0 with `--without library`. */
     referenceNotes: number;
+    /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path);
+     *  only their names, sizes and paths are in the export, never the files (Wave 16a). */
+    attachments: number;
     /** Null when the checklist is not in the export (no `--with checklist`). */
     checklistItems: number | null;
   };
@@ -259,6 +262,33 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
 
 // ---------------------------------------------------------------- counts and lists
 
+/** The order the answers are read in for the attached files: the model, its diagrams, the decisions, the comments, the rest. */
+const ANSWER_RANK = (k: string): number => (k === "/state" ? 0 : k.startsWith("/diagrams/") ? 1 : k === "/decisions" ? 2 : k === "/comments" ? 3 : 4);
+
+/**
+ * Every attached file the answers list (an `attachments` list anywhere in them: elements, relationships, diagrams and
+ * flows, decisions, comment threads and replies), each once: a stored file by its sha256, a file on someone's computer by
+ * its path. The model's files first, then the diagrams', the decisions' and the comments' (ANSWER_RANK), each as listed.
+ */
+export function attachmentsIn(answers: ReadonlyMap<string, unknown>): AttachmentRef[] {
+  const seen = new Map<string, AttachmentRef>();
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (isObj(v))
+      for (const [k, x] of Object.entries(v)) {
+        if (k !== "attachments" || !Array.isArray(x)) walk(x);
+        else
+          for (const a of x) {
+            if (!isObj(a) || typeof a.name !== "string") continue;
+            const key = typeof a.hash === "string" ? a.hash : typeof a.local === "string" ? `local:${a.local}` : null;
+            if (key && !seen.has(key)) seen.set(key, a as unknown as AttachmentRef);
+          }
+      }
+  };
+  for (const key of [...answers.keys()].sort((a, b) => ANSWER_RANK(a) - ANSWER_RANK(b) || byText(a, b))) walk(answers.get(key));
+  return [...seen.values()];
+}
+
 const KIND_LABEL: Record<string, [string, string]> = {
   person: ["person", "people"],
   softwareSystem: ["software system", "software systems"],
@@ -281,9 +311,9 @@ function list(heading: string, items: string[], note: string): MayNotLeave {
 }
 
 const WITHOUT_WORDS: Record<WithoutName, string> = {
-  notes: "notes on elements and relationships",
+  notes: "notes on elements and relationships (the files attached to them stay listed: they are not notes)",
   decisions: "decision records",
-  comments: "comments and their authors",
+  comments: "comments, their authors and the files attached to them",
   costs: "cost lines",
   links: "links",
   owners: "owners",
@@ -296,7 +326,7 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
 };
 
 const WITH_WORDS: Record<WithName, string> = {
-  attachments: "attached files (add with --with attachments: not available yet)",
+  attachments: "the attached files themselves: the export lists them by name and size only (add the files with --with attachments: not available yet, it comes in a later version)",
   code: "code files from the code folder (add with --with code: not available yet)",
   checklist: "the checklist (add with --with checklist)",
   "import-review": "the import review data (add with --with import-review: not available yet)",
@@ -355,11 +385,19 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
-  const localPaths = decisions.flatMap((d) => [
-    ...(d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`),
-    // Written as text in a section dp does not parse (kept as text; not cut when the file name only is chosen, so it is listed as it is)
-    ...localPathsInExtra(d).map((t) => `Decision ${d.id}: ${shown(t.slice(6))}`),
-  ]);
+  const attached = attachmentsIn(answers);
+  const localPaths = [
+    ...decisions.flatMap((d) => [
+      ...(d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`),
+      // Written as text in a section dp does not parse (kept as text; not cut when the file name only is chosen, so it is listed as it is)
+      ...localPathsInExtra(d).map((t) => `Decision ${d.id}: ${shown(t.slice(6))}`),
+    ]),
+    ...attached.flatMap((a) => ("local" in a && !a.pathRemoved ? [`Attached file ${shown(a.name)}: ${shown(a.local)}`] : [])),
+  ];
+  // Names and sizes; a file on someone's computer by its path (or its file name only, with --without local-paths).
+  const attachedRows = attached.map((a) =>
+    "hash" in a ? `${shown(a.name)} (${size(a.size)})` : `${shown(a.name)}: on someone's computer, ${a.pathRemoved ? `file name ${shown(a.local)} only` : shown(a.local)}`,
+  );
   const mayNotLeave = [
     list(
       "Comment authors",
@@ -373,6 +411,7 @@ export function buildReport(input: ReportInput): ExportReport {
     list("Links", links, "Leave them out with --without links."),
     list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
     list("Local paths", localPaths, "A path can hold a user name. Keep only the file names with --without local-paths."),
+    list("Attached files", attachedRows, "Listed by name and size: the files themselves are not in the export. Keep only the file names of paths on someone's computer with --without local-paths."),
   ];
 
   // Who it is for. A project with a hiding rule is refused before this (exportHtml.ts), so there is none here.
@@ -409,6 +448,7 @@ export function buildReport(input: ReportInput): ExportReport {
       commentThreads: comments.length,
       commentReplies: comments.reduce((a, t) => a + (t.replies?.length ?? 0), 0),
       referenceNotes: reference?.entries.length ?? 0,
+      attachments: attached.length,
       checklistItems: input.choices.with.has("checklist") ? (checklist?.items.length ?? 0) : null,
     },
     mayNotLeave,
@@ -449,6 +489,7 @@ export function formatReport(r: ExportReport): string {
   line(`  Notes: ${c.notes}`);
   line(`  Comment threads: ${c.commentThreads} (${plural(c.commentReplies, "reply", "replies")})`);
   line(`  Reference notes: ${c.referenceNotes}`);
+  line(`  Attached files: ${c.attachments}${c.attachments ? " (listed by name; the files themselves are not in the export)" : ""}`);
   if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
   line();
   line("Commonly should not leave the team");

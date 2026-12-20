@@ -30,7 +30,21 @@ import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
-import { CITE_KINDS, CITED_TEXT_SCHEMA, DECISION_FIELDS, DECISION_SCHEMA, intakeText, PROMPT_VERSION, TEMPLATES, templateRef, userText, type Template, type Variant } from "./prompts.js";
+import { ATTACHED_FILES_HEAD } from "./packAttachments.js";
+import {
+  CITE_KINDS,
+  CITED_TEXT_SCHEMA,
+  DECISION_FIELDS,
+  DECISION_SCHEMA,
+  intakeText,
+  PROMPT_VERSION,
+  TEMPLATES,
+  templateRef,
+  userText,
+  type BlockName,
+  type Template,
+  type Variant,
+} from "./prompts.js";
 import { buildWithRedaction, redactValue, secretIn, type RedactionScope } from "./redact.js";
 
 export type { Sent };
@@ -153,6 +167,8 @@ export interface PackExtras {
   stickies?: PackItem[];
   /** Comment threads (`packComments.ts`): each its own data block, named by its label. */
   comments?: PackItem[];
+  /** The attached-files block (`packAttachments.ts`): the list of the files attached to what the pack holds, then the contents of its text files. */
+  attachedFiles?: PackItem[];
   /** ask: the project's roles (one item). */
   roles?: PackItem[];
   facts?: PackItem[];
@@ -266,19 +282,19 @@ const packBudget = (system: string, ctx: TaskContext): number | null => (ctx.max
 function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: { extras?: PackExtras; handoffFiles?: Record<string, string> } = {}): BuiltPrompt {
   const x = opts.extras ?? {};
   const all = [...blocks];
-  const extra = (name: "decisions" | "notes" | "stickies" | "comments" | "roles" | "facts" | "code" | "docs", head: string, joiner: string) => {
-    const items = x[name];
+  const extra = (name: BlockName, items: PackItem[] | undefined, head: string, joiner: string) => {
     // A block the template does not have is not placed (draft-summary takes only decisions).
     if (items?.length && template.blocks.includes(name)) all.push({ name, items, head, joiner, ...(name === "comments" ? { separate: true } : {}) });
   };
-  extra("decisions", "Decision records (cite one by its number):", "\n");
-  extra("notes", 'Notes on objects, written by people who edit the model (cite one with kind "note" and the object\'s ID):', "\n");
-  extra("stickies", 'Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):', "\n");
-  extra("comments", "", "\n");
-  extra("roles", "The project's roles and permissions, as dp acts on them:", "\n");
-  extra("facts", 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
-  extra("code", "File excerpts; values that looked secret are shown as •••", "\n\n");
-  extra("docs", "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");
+  extra("decisions", x.decisions, "Decision records (cite one by its number):", "\n");
+  extra("notes", x.notes, 'Notes on objects, written by people who edit the model (cite one with kind "note" and the object\'s ID):', "\n");
+  extra("stickies", x.stickies, 'Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):', "\n");
+  extra("comments", x.comments, "", "\n");
+  extra("attached-files", x.attachedFiles, ATTACHED_FILES_HEAD, "\n");
+  extra("roles", x.roles, "The project's roles and permissions, as dp acts on them:", "\n");
+  extra("facts", x.facts, 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
+  extra("code", x.code, "File excerpts; values that looked secret are shown as •••", "\n\n");
+  extra("docs", x.docs, "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");
   const pack = buildPack({
     template,
     blocks: all,

@@ -168,6 +168,18 @@ export async function callAs(server: Server, name: string, method: string, p: st
   return { status: r.status, json: await r.json() };
 }
 
+/** A raw file upload as the page sends it (POST /api/attachments: the bytes, `application/octet-stream`, `X-DP-Upload: 1`, the URL-encoded name),
+ *  from the test itself: signed in as `name` (null: sign-in is off). Returns { status, json }. */
+export async function uploadAs(server: Server, name: string | null, fileName: string, bytes: Uint8Array | string): Promise<{ status: number; json: any }> {
+  const headers: Record<string, string> = { "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": encodeURIComponent(fileName) };
+  if (name) {
+    const login = await fetch(server.url + "api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, password: testPassword(name) }) });
+    headers.Cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  }
+  const r = await fetch(server.url + "api/attachments", { method: "POST", headers, body: typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes) });
+  return { status: r.status, json: await r.json() };
+}
+
 export async function api(server: Server, p: string): Promise<any> {
   const r = await fetch(server.url + "api" + p);
   return r.json();

@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, expect } from "vitest";
 import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { deleteSticky } from "../../src/core/stickies.js";
-import { atomicWrite } from "../../src/core/util.js";
+import { atomicWrite, stableJson } from "../../src/core/util.js";
 import { initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import type { Role } from "../../src/shared/types.js";
@@ -31,24 +31,41 @@ const DEMO_STICKIES: [string, string][] = [
   ["landscape", "st-demo-landscape"],
 ];
 
+/** The element the demo's runbook is attached to (scripts/make-demo.ts; the sketch is attached to the comment thread). */
+const DEMO_ATTACHED = "payments-service";
+
 /**
  * A copy of the demo project. The shipped sample draft is left out (tests make their own drafts); `withSampleDraft`
  * keeps it. The shipped sticky notes and comment thread are left out too (tests count their own); `withSampleNotes` keeps them (so does `withSampleDraft`: the draft was made from a model that has them).
  * The shipped checklist item and reference notes are left out (then decision 0006 cites an assumption that is not there); `withSampleRecords` keeps them.
+ * The shipped attached files (Wave 16a: the runbook on the Payments Service, the sketch on the comment thread) are left
+ * out, with the references to them; `withSampleAttachments` keeps them (so does `withSampleDraft`, made from a model that has them).
  */
-export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean } = {}): string {
+export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean; withSampleAttachments?: boolean } = {}): string {
   const d = tmpDir();
   initProject(d, { demo: true });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
   // The demo's checklist item and reference notes: most tests start from an empty checklist and reference folder.
   if (!opts.withSampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(d, "architecture", sub), { recursive: true, force: true });
+  const file = path.join(d, "architecture", "workspace.json");
+  const ws = readWorkspace(file);
+  if (!opts.withSampleAttachments && !opts.withSampleDraft) {
+    fs.rmSync(path.join(d, "architecture", "attachments"), { recursive: true, force: true });
+    const el = ws.model.softwareSystems.flatMap((s) => s.containers ?? []).find((c) => c.id === DEMO_ATTACHED);
+    if (el?.properties) delete el.properties["dp.attachments"];
+    const comments = path.join(d, "architecture", "comments");
+    for (const name of fs.existsSync(comments) ? fs.readdirSync(comments) : []) {
+      const data = JSON.parse(fs.readFileSync(path.join(comments, name), "utf-8")) as { attachments?: unknown };
+      if (data.attachments === undefined) continue;
+      delete data.attachments;
+      atomicWrite(path.join(comments, name), stableJson(data));
+    }
+  }
   if (!opts.withSampleNotes && !opts.withSampleDraft) {
     fs.rmSync(path.join(d, "architecture", "comments"), { recursive: true, force: true });
-    const file = path.join(d, "architecture", "workspace.json");
-    const ws = readWorkspace(file);
     for (const [key, id] of DEMO_STICKIES) deleteSticky(ws, key, id);
-    atomicWrite(file, dumpWorkspace(ws));
   }
+  atomicWrite(file, dumpWorkspace(ws));
   return d;
 }
 
@@ -100,6 +117,20 @@ export class Client {
       headers["Content-Type"] = "application/json";
     }
     const r = await this.app.request(url + qs, init);
+    const text = await r.text();
+    return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
+  }
+
+  /** POST /api/attachments as the page sends a file: the raw bytes with Content-Type application/octet-stream, X-DP-Upload: 1
+   *  and the URL-encoded name in X-DP-Name. `headers` (any letter case) adds or replaces headers; null leaves one out. */
+  async upload(bytes: Uint8Array | string, name: string, headers: Record<string, string | null> = {}): Promise<Res> {
+    const h: Record<string, string> = { "content-type": "application/octet-stream", "x-dp-upload": "1", "x-dp-name": encodeURIComponent(name) };
+    for (const [k, v] of Object.entries(this.headers)) h[k.toLowerCase()] = v;
+    for (const [k, v] of Object.entries(headers)) {
+      if (v === null) delete h[k.toLowerCase()];
+      else h[k.toLowerCase()] = v;
+    }
+    const r = await this.app.request("/api/attachments", { method: "POST", headers: h, body: typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes) });
     const text = await r.text();
     return { status: r.status, headers: r.headers, text, json: () => JSON.parse(text) };
   }

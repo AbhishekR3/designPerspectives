@@ -1,6 +1,8 @@
-/** Sticky notes on the canvas (REC-03, Wave 2a): add, stick to a box, follow it, edit, delete, the keyboard list, viewers, and Markdown links. */
+/** Sticky notes on the canvas (REC-03, Wave 2a): add, stick to a box, follow it, edit, delete, the keyboard list, viewers, Markdown links, and a file put in while the person types on (Wave 16a). */
 
+import crypto from "node:crypto";
 import type { Page } from "@playwright/test";
+import { PNG } from "../unit/attachmentFiles.js";
 import { callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -207,4 +209,76 @@ test("a sticky dropped inside a boundary but on no box stays free: the boundary 
   expect(moved.on).toBeUndefined();
   await expect(card).toHaveAttribute("data-on", "");
   await expect(page.getByTestId("toast-error")).toHaveCount(0);
+});
+
+test.describe("a file put in a sticky note while the person types on (Wave 16a)", () => {
+  const sha = (b: Uint8Array | string) => crypto.createHash("sha256").update(b).digest("hex");
+
+  /** Open the new sticky composer with `start` typed, and hold every upload until `release` is called. */
+  async function composerWithHeldUpload(page: Page, start: string) {
+    await openDiagram(page, KEY);
+    await emptyRightClick(page);
+    await page.getByTestId("ctx-add-sticky").click();
+    const composer = page.getByTestId("canvas-sticky-composer");
+    const text = composer.getByTestId("new-sticky-text");
+    await text.fill(start);
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    const state = { uploads: 0 };
+    await page.route("**/api/attachments", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      state.uploads++;
+      await held;
+      await route.continue();
+    });
+    return { composer, text, release: () => release(), uploading: () => waitUntil(async () => state.uploads === 1) };
+  }
+
+  /** Put the cursor at the end of the field and type there, as a person who goes on writing. */
+  const typeAtEnd = async (page: Page, text: ReturnType<Page["getByTestId"]>, words: string) => {
+    await text.evaluate((el: HTMLTextAreaElement) => {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+    await page.keyboard.type(words);
+  };
+
+  test("a pasted image: what is typed while it uploads stays, and the image goes where it was pasted", async ({ page, server }) => {
+    const { composer, text, release, uploading } = await composerWithHeldUpload(page, "Before the photo.");
+    await text.evaluate((el: HTMLTextAreaElement, b64: string) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], "photo.png", { type: "image/png" }));
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, PNG.toString("base64"));
+    await uploading();
+    await typeAtEnd(page, text, " Typed while it uploads.");
+    await expect(text).toHaveValue("Before the photo. Typed while it uploads.");
+    release();
+    const want = new RegExp(`^Before the photo\\.!\\[pasted-image-[0-9-]+\\.png\\]\\(attachment:${sha(PNG)}\\) Typed while it uploads\\.$`);
+    await expect(text).toHaveValue(want);
+    // The cursor stayed where the person was typing: more words go on at the end.
+    await page.keyboard.type(" More.");
+    await expect(text).toHaveValue(new RegExp(`${want.source.slice(0, -1)} More\\.$`));
+    await composer.getByTestId("new-sticky-submit").click();
+    const saved = await waitUntil(async () => (await stickiesOf(server)).find((s) => s.text.includes("More.")) ?? null);
+    expect(saved.text).toMatch(new RegExp(`${want.source.slice(0, -1)} More\\.$`));
+  });
+
+  test("a file picked with the attach button: what is typed while it uploads stays, and the file goes where the cursor was", async ({ page, server }) => {
+    const { composer, text, release, uploading } = await composerWithHeldUpload(page, "Before the file.");
+    const runbook = "Restart the service.\n";
+    const chooser = page.waitForEvent("filechooser");
+    await composer.getByTestId("attach-button").click();
+    await (await chooser).setFiles({ name: "runbook.txt", mimeType: "text/plain", buffer: Buffer.from(runbook) });
+    await uploading();
+    await typeAtEnd(page, text, " Typed while it uploads.");
+    release();
+    const want = `Before the file.[runbook.txt](attachment:${sha(runbook)}) Typed while it uploads.`;
+    await expect(text).toHaveValue(want);
+    await composer.getByTestId("new-sticky-submit").click();
+    const saved = await waitUntil(async () => (await stickiesOf(server)).find((s) => s.text.includes("runbook.txt")) ?? null);
+    expect(saved.text).toBe(want);
+  });
 });
