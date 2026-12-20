@@ -453,6 +453,26 @@
           "name": "path"
         }
       ],
+      "name": "dp export csv",
+      "options": [
+        {
+          "default": "main",
+          "flags": "--model <version>",
+          "value": "required"
+        },
+        {
+          "flags": "--out <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
       "name": "dp export html",
       "options": [
         {
@@ -747,6 +767,10 @@
           "value": "none"
         },
         {
+          "flags": "--log-requests",
+          "value": "none"
+        },
+        {
           "flags": "--no-open",
           "value": "none"
         },
@@ -972,6 +996,11 @@
     "context": {
       "ok": 0,
       "unknownTarget": 1
+    },
+    "export csv": {
+      "noModel": 2,
+      "ok": 0,
+      "refused": 1
     },
     "export html": {
       "noModel": 2,
