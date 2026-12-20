@@ -432,7 +432,10 @@
                     "destinationId": "database",
                     "description": "Reads from and writes to",
                     "technology": "SQL/TCP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"users\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"logins\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"access_log\", \"mode\": \"write\"}]"
+                    }
                   },
                   {
                     "id": "security-component--session-cache",
@@ -508,6 +511,7 @@
               "dp.details": "[{\"title\": \"Connection\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Host\", \"ibdb.internal.bigbank.example\"], [\"Port\", \"1521\"], [\"Service name\", \"IBPROD\"], [\"Vault path\", \"secret/ib/db (the login is kept there, never here)\"]]}, {\"title\": \"Table USERS\", \"columns\": [\"Column\", \"Type\", \"Nullable\", \"Notes\"], \"rows\": [[\"USER_ID\", \"NUMBER\", \"no\", \"Primary key\"], [\"USERNAME\", \"VARCHAR2(64)\", \"no\", \"Unique\"], [\"PASSWORD_HASH\", \"VARCHAR2(128)\", \"no\", \"Salted hash\"], [\"LAST_LOGIN\", \"TIMESTAMP\", \"yes\", \"\"]]}]",
               "dp.characteristics": "[{\"name\": \"Scalability\", \"rating\": 2, \"note\": \"Vertical scaling only\"}, {\"name\": \"Availability\", \"rating\": 4, \"driving\": true, \"note\": \"Data Guard standby\"}, {\"name\": \"Fault tolerance\", \"rating\": 3}]",
               "dp.cost": "[{\"item\": \"Oracle licences\", \"monthly\": 4200, \"note\": \"Prorated per month\"}, {\"item\": \"Storage and backups\", \"monthly\": 380}]",
+              "dp.data": "[{\"name\": \"users\", \"kind\": \"table\", \"description\": \"One row per customer: username, contact details.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"logins\", \"kind\": \"table\", \"description\": \"Hashed sign-in details and one-time passcode seeds.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"access_log\", \"kind\": \"table\", \"description\": \"Who signed in, from where and when.\", \"owner\": \"Identity team\"}]",
               "dp.owner": "Database Operations team",
               "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/ib-database\"}]",
               "dp.tag.Risk": "High",
@@ -610,7 +614,10 @@
                     "sourceId": "payment-orchestrator",
                     "destinationId": "fraud-check-client",
                     "description": "Checks fraud risk using",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.condition": "{\"flag\": \"instant-low-value\", \"value\": \"off\", \"text\": \"always on for payments of £30 or more\"}"
+                    }
                   },
                   {
                     "id": "payment-orchestrator--mainframe-banking-system",
@@ -692,7 +699,8 @@
                     "technology": "Kafka, JSON",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.kind": "async-message"
+                      "dp.kind": "async-message",
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]"
                     }
                   }
                 ],
@@ -706,6 +714,7 @@
             "description": "Topic carrying payment outcomes (completed, rejected, held for review) to other services.",
             "tags": "Element,Container",
             "properties": {
+              "dp.data": "[{\"name\": \"payment.outcomes\", \"kind\": \"topic\", \"description\": \"One record per payment outcome: completed, rejected or held for review.\", \"owner\": \"Payments team\"}]",
               "dp.archType": "queue",
               "dp.owner": "Platform team",
               "dp.links": "[{\"label\": \"Topic browser\", \"url\": \"https://example.com/kafka/topics/payments.outcomes.v1\"}]",
@@ -769,7 +778,8 @@
                     "technology": "Kafka, JSON",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.kind": "async-message"
+                      "dp.kind": "async-message",
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"read\", \"ops\": \"R\"}]"
                     }
                   },
                   {
@@ -2046,7 +2056,9 @@
         "description": "A customer pays a saved payee from the web app: checks, fraud score, submission to the mainframe and the published outcome.",
         "properties": {
           "dp.flow": "true",
-          "dp.stepData": "{\"1\": {\"example\": \"POST /api/payments (with the session token)\\n{\\\"accountId\\\": \\\"11-22-33-44556677\\\", \\\"payeeSortCode\\\": \\\"608371\\\", \\\"payeeAccount\\\": \\\"12345678\\\", \\\"amountPence\\\": 4500, \\\"reference\\\": \\\"Rent March\\\", \\\"idempotencyKey\\\": \\\"pay_7c1e\\\"}\", \"format\": \"JSON over HTTPS\"}, \"2\": {\"example\": \"GET session:<id>\", \"format\": \"Redis command\"}, \"3\": {\"example\": \"\\\"alice\\\"\", \"format\": \"\"}, \"6\": {\"example\": \"BALANCE.REQ account=11-22-33-44556677\", \"format\": \"MQ message\"}, \"7\": {\"example\": \"availablePence=182040\", \"format\": \"\"}, \"9\": {\"example\": \"POST /v1/score\\n{\\\"account\\\": \\\"11-22-33-44556677\\\", \\\"amountPence\\\": 4500, \\\"payee\\\": \\\"608371-12345678\\\"}\", \"format\": \"JSON over HTTPS\"}, \"10\": {\"example\": \"{\\\"score\\\": 0.12}\", \"format\": \"JSON\"}, \"11\": {\"example\": \"PAYMENT.REQ id=pay_7c1e amount=4500\", \"format\": \"MQ message\"}, \"12\": {\"example\": \"\", \"format\": \"ISO 20022 pacs.008\"}, \"13\": {\"example\": \"reference=FP24031900417\", \"format\": \"\"}, \"15\": {\"example\": \"key: pay_7c1e\\n{\\\"type\\\": \\\"payment.completed\\\", \\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\", \\\"mainframeReference\\\": \\\"FP24031900417\\\"}\", \"format\": \"Kafka record (JSON)\"}, \"16\": {\"example\": \"202 Accepted\\n{\\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\"}\", \"format\": \"JSON\"}}"
+          "dp.stepData": "{\"1\": {\"example\": \"POST /api/payments (with the session token)\\n{\\\"accountId\\\": \\\"11-22-33-44556677\\\", \\\"payeeSortCode\\\": \\\"608371\\\", \\\"payeeAccount\\\": \\\"12345678\\\", \\\"amountPence\\\": 4500, \\\"reference\\\": \\\"Rent March\\\", \\\"idempotencyKey\\\": \\\"pay_7c1e\\\"}\", \"format\": \"JSON over HTTPS\"}, \"2\": {\"example\": \"GET session:<id>\", \"format\": \"Redis command\"}, \"3\": {\"example\": \"\\\"alice\\\"\", \"format\": \"\"}, \"6\": {\"example\": \"BALANCE.REQ account=11-22-33-44556677\", \"format\": \"MQ message\"}, \"7\": {\"example\": \"availablePence=182040\", \"format\": \"\"}, \"9\": {\"example\": \"POST /v1/score\\n{\\\"account\\\": \\\"11-22-33-44556677\\\", \\\"amountPence\\\": 4500, \\\"payee\\\": \\\"608371-12345678\\\"}\", \"format\": \"JSON over HTTPS\"}, \"10\": {\"example\": \"{\\\"score\\\": 0.12}\", \"format\": \"JSON\"}, \"11\": {\"example\": \"PAYMENT.REQ id=pay_7c1e amount=4500\", \"format\": \"MQ message\"}, \"12\": {\"example\": \"\", \"format\": \"ISO 20022 pacs.008\"}, \"13\": {\"example\": \"reference=FP24031900417\", \"format\": \"\"}, \"15\": {\"example\": \"key: pay_7c1e\\n{\\\"type\\\": \\\"payment.completed\\\", \\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\", \\\"mainframeReference\\\": \\\"FP24031900417\\\"}\", \"format\": \"Kafka record (JSON)\"}, \"16\": {\"example\": \"202 Accepted\\n{\\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\"}\", \"format\": \"JSON\"}}",
+          "dp.variant": "A",
+          "dp.variantOf": "Make a payment"
         },
         "elementId": "payments-service",
         "elements": [
@@ -2305,6 +2317,128 @@
             "id": "single-page-application--accounts-summary-controller",
             "description": "Returns the account summary to",
             "order": "5",
+            "response": true
+          }
+        ]
+      },
+      {
+        "key": "flow-make-a-payment-variant-b",
+        "order": 16,
+        "title": "Make a payment, variant B",
+        "description": "Variant B of the instant-low-value experiment: a payment under £30 to a saved payee skips the synchronous fraud score; it is checked after it is sent.",
+        "properties": {
+          "dp.flow": "true",
+          "dp.stepData": "{\"1\": {\"example\": \"POST /api/payments (with the session token)\\n{\\\"accountId\\\": \\\"11-22-33-44556677\\\", \\\"payeeSortCode\\\": \\\"608371\\\", \\\"payeeAccount\\\": \\\"12345678\\\", \\\"amountPence\\\": 4500, \\\"reference\\\": \\\"Rent March\\\", \\\"idempotencyKey\\\": \\\"pay_7c1e\\\"}\", \"format\": \"JSON over HTTPS\"}, \"2\": {\"example\": \"GET session:<id>\", \"format\": \"Redis command\"}, \"3\": {\"example\": \"\\\"alice\\\"\", \"format\": \"\"}, \"6\": {\"example\": \"BALANCE.REQ account=11-22-33-44556677\", \"format\": \"MQ message\"}, \"7\": {\"example\": \"availablePence=182040\", \"format\": \"\"}, \"8\": {\"example\": \"PAYMENT.REQ id=pay_7c1e amount=4500\", \"format\": \"MQ message\"}, \"9\": {\"example\": \"\", \"format\": \"ISO 20022 pacs.008\"}, \"10\": {\"example\": \"reference=FP24031900417\", \"format\": \"\"}, \"12\": {\"example\": \"key: pay_7c1e\\n{\\\"type\\\": \\\"payment.completed\\\", \\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\", \\\"mainframeReference\\\": \\\"FP24031900417\\\"}\", \"format\": \"Kafka record (JSON)\"}, \"13\": {\"example\": \"202 Accepted\\n{\\\"paymentId\\\": \\\"pay_7c1e\\\", \\\"status\\\": \\\"completed\\\"}\", \"format\": \"JSON\"}}",
+          "dp.variant": "B",
+          "dp.variantOf": "Make a payment"
+        },
+        "elementId": "payments-service",
+        "elements": [
+          {
+            "id": "single-page-application"
+          },
+          {
+            "id": "payments-controller"
+          },
+          {
+            "id": "session-cache"
+          },
+          {
+            "id": "payment-orchestrator"
+          },
+          {
+            "id": "payment-validator"
+          },
+          {
+            "id": "mainframe-banking-system"
+          },
+          {
+            "id": "payment-network"
+          },
+          {
+            "id": "event-publisher"
+          },
+          {
+            "id": "payment-events"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "single-page-application--payments-controller",
+            "description": "Submits the payment to",
+            "order": "1",
+            "response": false
+          },
+          {
+            "id": "payments-controller--session-cache",
+            "description": "Checks the session token in",
+            "order": "2",
+            "response": false
+          },
+          {
+            "id": "payments-controller--session-cache",
+            "description": "Returns the signed-in customer to",
+            "order": "3",
+            "response": true
+          },
+          {
+            "id": "payments-controller--payment-orchestrator",
+            "description": "Starts the payment with",
+            "order": "4",
+            "response": false
+          },
+          {
+            "id": "payment-orchestrator--payment-validator",
+            "description": "Checks limits and payee details with",
+            "order": "5",
+            "response": false
+          },
+          {
+            "id": "payment-validator--mainframe-banking-system",
+            "description": "Asks for the available balance from",
+            "order": "6",
+            "response": false
+          },
+          {
+            "id": "payment-validator--mainframe-banking-system",
+            "description": "Returns the available balance to",
+            "order": "7",
+            "response": true
+          },
+          {
+            "id": "payment-orchestrator--mainframe-banking-system",
+            "description": "Submits the approved payment to",
+            "order": "8",
+            "response": false
+          },
+          {
+            "id": "mainframe-banking-system--payment-network",
+            "description": "Sends the payment for clearing through",
+            "order": "9",
+            "response": false
+          },
+          {
+            "id": "payment-orchestrator--mainframe-banking-system",
+            "description": "Accepts the payment and returns a reference to",
+            "order": "10",
+            "response": true
+          },
+          {
+            "id": "payment-orchestrator--event-publisher",
+            "description": "Records the outcome with",
+            "order": "11",
+            "response": false
+          },
+          {
+            "id": "event-publisher--payment-events",
+            "description": "Publishes payment.completed to",
+            "order": "12",
+            "response": false
+          },
+          {
+            "id": "single-page-application--payments-controller",
+            "description": "Returns 202 Accepted with the payment's status to",
+            "order": "13",
             "response": true
           }
         ]

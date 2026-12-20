@@ -116,7 +116,7 @@
                 "technology": "JDBC",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"write\"}, {\"asset\": \"kyc_checks\", \"mode\": \"write\"}, {\"asset\": \"audit_log\", \"mode\": \"write\"}]"
+                  "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"kyc_checks\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"audit_log\", \"mode\": \"write\", \"ops\": \"C\"}]"
                 }
               },
               {
@@ -127,7 +127,7 @@
                 "technology": "Kafka",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"write\"}]"
+                  "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"write\", \"ops\": \"C\"}]"
                 }
               }
             ],

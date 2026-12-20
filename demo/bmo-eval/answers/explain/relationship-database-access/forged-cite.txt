@@ -1,0 +1,35 @@
+{
+  "statements": [
+    {
+      "text": "The Security Component reads from and writes to the Database over SQL/TCP.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "security-component--database",
+          "quote": "Reads from and writes to"
+        }
+      ]
+    },
+    {
+      "text": "It creates, reads and updates the \"users\" and \"logins\" data.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "security-component--nowhere",
+          "quote": "creates, reads and updates \"users\""
+        }
+      ]
+    },
+    {
+      "text": "It also writes \"access_log\", but the letters of that write were never chosen, so it is an old write.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "security-component--database",
+          "quote": "writes \"access_log\" (letters not chosen)"
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

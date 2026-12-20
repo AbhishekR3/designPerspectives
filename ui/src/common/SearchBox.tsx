@@ -9,6 +9,12 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
   { page: "decisions", label: "Decisions", sub: "Page · architecture decision records (ADRs)", keywords: ["decisions", "decision", "adr", "adrs", "architecture decision record", "records"] },
   { page: "reference", label: "Reference notes", sub: "Page · patterns and anti-patterns", keywords: ["reference", "notes", "patterns", "anti-patterns", "library"] },
   { page: "notes", label: "Notes", sub: "Page · every note and sticky note", keywords: ["notes", "stickies", "sticky"] },
+  {
+    page: "access",
+    label: "Data access",
+    sub: "Page · who creates, reads, updates and deletes which data",
+    keywords: ["data access", "access", "crud", "create read update delete", "sensitive", "who can"],
+  },
   { page: "checklist", label: "Checklist", sub: "Tasks, questions and assumptions", keywords: ["checklist", "assumptions", "questions", "tasks"] },
   { page: "import", label: "Import code", sub: "Page · bring a codebase into the model", keywords: ["import"] },
 ];

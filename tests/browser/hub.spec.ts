@@ -99,10 +99,20 @@ test("data access on a line, and credentials that never show their value", async
   await page.getByTestId(`edge-${edgeId}`).click({ force: true });
   const sec = page.getByTestId("sec-data-access");
   await expect(sec).toContainText("Data of Customer DB");
-  await expect(page.getByTestId("access-customers")).toHaveValue("write");
-  await page.getByTestId("access-accounts").selectOption("read");
-  await expect(page.getByTestId("access-accounts")).toHaveValue("read");
-  expect((await get("/state")).relationships.find((r: { id: string }) => r.id === rel.id).dataAccess).toContainEqual({ asset: "accounts", mode: "read" });
+  // Letters (C, R, U, D): customers has the letters it was given, accounts has none until one is ticked.
+  for (const [l, on] of [
+    ["C", true],
+    ["R", true],
+    ["U", true],
+    ["D", false],
+  ] as const) {
+    if (on) await expect(page.getByTestId(`access-customers-${l}`)).toBeChecked();
+    else await expect(page.getByTestId(`access-customers-${l}`)).not.toBeChecked();
+  }
+  await expect(page.getByTestId("access-accounts-R")).not.toBeChecked();
+  await page.getByTestId("access-accounts-R").click();
+  await expect(page.getByTestId("access-accounts-R")).toBeChecked();
+  expect((await get("/state")).relationships.find((r: { id: string }) => r.id === rel.id).dataAccess).toContainEqual({ asset: "accounts", mode: "read", ops: "R" });
 
   await page.goto(`${hub.url}#/settings/credentials`);
   await page.getByTestId("credential-new").click();

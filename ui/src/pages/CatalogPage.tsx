@@ -9,6 +9,7 @@ import { api } from "../api";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { KIND_LABEL, type AssetUse, type HubInfo, type SharedUsage } from "../types";
+import { accessLetters, accessWords } from "../../../src/shared/dataAccess";
 import { projectLink } from "../hooks/useNavigation";
 
 type Filter = "all" | "several" | "writers" | "sensitive";
@@ -42,7 +43,10 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
   const who = (a: AssetUse["access"][number]) => (
     <a key={`${a.project}/${a.relationshipId}`} href={projectLink(pr(a.project), { reveal: a.elementId })} className="who">
       {isHub && <span className="muted">{name.get(a.project) ?? a.project} · </span>}
-      {a.elementName}
+      {a.elementName}{" "}
+      <span className="access-letters-text" title={accessWords(a.ops, a.legacy)}>
+        {accessLetters(a.ops, a.legacy)}
+      </span>
     </a>
   );
 
@@ -255,7 +259,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                         {a.owner && ` · owner ${name.get(a.owner) ?? a.owner}`}
                       </div>
                     </td>
-                    <td>{a.access.filter((x) => x.mode === "read").map(who)}</td>
+                    <td>{a.access.filter((x) => x.ops.includes("R")).map(who)}</td>
                     <td>{a.access.filter((x) => x.mode === "write").map(who)}</td>
                   </tr>
                 ))}

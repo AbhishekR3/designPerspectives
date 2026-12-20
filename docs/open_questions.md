@@ -11,7 +11,14 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
-None at the moment.
+### OQ-COD-2: should the secret rules leave data names alone?
+
+- **What was found (fact):** the secret rules of COD-03 (`secretIn` and `redactText` in `src/assistant/redact.ts`) read a data item named like a secret field as a secret. `dp export html` refuses a model with a table named `credentials` (`findSecrets` in `src/export/exportReport.ts`). The masking turns `[{"name": "credentials", "kind": "table"}]` into `[{"name": "credentials", "•••": "table"}]`, and `credentials: CU` into `credentials: •••`. The same name in words (`creates and updates "credentials"`) is not flagged. A line's condition can trigger it too: a flag such as `token-refresh-v2 = on` is masked as `token-refresh-v2 = •••`. The export can be told to keep a flagged field with `--allow-secret-looking <field>`. Found in Wave 4, where the demo's table was renamed `logins` because of it; the rules are older than Wave 4.
+- **Affects:** COD-03 (what is masked), PRO-18 (the export's secret check), BMO packs that hold data lists, the data names of HUB-06 and MOD-17.
+- **Options:**
+  1. Keep the rules: a person renames the data item or the flag, or exports with `--allow-secret-looking`.
+  2. The secret check and the masking skip the `name` values of `dp.data` and the `asset` values of `dp.data.access`: they are names a person gave, like element names.
+  3. Read a secret field's name followed by `,` or `}` in JSON as a name in a list, not as a key with a value. **Recommended** [Proposal]: it fixes the misread JSON for every field, not only data; text like `credentials: CU` is still flagged, because it reads as a key with a value.
 
 ## Checks that wait
 
@@ -20,4 +27,5 @@ Not questions: things to run once what they need is available. When a check has 
 | Check                                                                                                                                                                                                                                                          | Waits for                                | Where the result goes                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
 | The folder-skip list for code import (COD-02): run the C3 candidate task on a real repository with BMO and ask whether the list hides real components or keeps technical folders; say whether BMO was available. Steps: manual test plan section 32, item U26. | BMO with a working LLM (`dp bmo status`) | U26's Result column in the manual test plan; a change to the list edits COD-02 |
+| The export spec in Firefox (PRO-18, MOD-17): `DP_E2E_ALL_BROWSERS=1 npx playwright test -c config/playwright.config.ts tests/browser/export.spec.ts`, which includes Wave 4's Data access page and CSV download in an exported page. It ran in Chromium and WebKit; Playwright's Firefox does not start on this Mac. | A machine where Playwright's Firefox starts (Linux) | The Wave 4 review's "How it was checked" |
 | Opening a file on this computer on Linux (SEC-03): with `dp serve` on a Linux desktop, open a referenced PDF, a spreadsheet and an image, then try a PDF with the execute bit and a path with `$` in it, and press **Open in your editor** on a `.ts` file. Steps: MT-DRAFT-371 and MT-DRAFT-381. | A Linux machine with a desktop | The rows' Result column in the manual test plan; a change to the rules edits SEC-03 |

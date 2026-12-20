@@ -12,6 +12,7 @@ import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
 import { checkProject, diffMarkdown } from "./core/cliReports.js";
+import { joinLines } from "./core/util.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
@@ -1289,14 +1290,14 @@ function bmoCommands(p: Command): void {
             for (const st of a.shown) {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
-              process.stdout.write(`- ${st.text.replace(/\s*\n\s*/g, " ")}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}\n`);
+              process.stdout.write(`- ${joinLines(st.text)}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}\n`);
             }
             if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => `- ${u}`).join("\n")}\n`);
             if (a.heldBack.length) {
               err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
               for (const st of a.heldBack) {
                 const why = st.cites.find((c) => !c.ok)?.problem;
-                err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text.replace(/\s*\n\s*/g, " ")}${why ? ` (${why})` : ""}`);
+                err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${joinLines(st.text)}${why ? ` (${why})` : ""}`);
               }
             }
           } else if (result.output === "import-file") {

@@ -4,14 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkProject } from "../../src/core/cliReports.js";
+import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { checkRules } from "../../src/core/checklistRules.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { createElement } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
+import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { CHECKLIST_RULES } from "../../src/shared/types.js";
 import { client } from "./helpers.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
@@ -36,6 +37,7 @@ const BASE_BUDGET = {
   largeOpen: 250, // measured 21 ms (model L); floor
   largeCheck: 250, // measured 5 ms (model L); floor
   scan: 1_600, // measured 523 ms (5,000 files)
+  access: 250, // measured about 82 ms (reach matrix and dp check warnings, 400 seeded lines on model M); 3x is 246 ms, the 250 ms floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -118,6 +120,33 @@ describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", ()
   it("runs dp check", { timeout: TIMEOUT }, async () => {
     const r = await timed("M check", BUDGET.check, () => checkProject(project));
     expect(r.errors).toEqual([]);
+  });
+
+  it("computes who can reach which data and the data access checks, with letters seeded on 400 lines", { timeout: TIMEOUT }, async () => {
+    // Seed letters on a copy: the first 400 lines (by ID) each name a data item of their destination; the letters vary.
+    const ws = structuredClone(project.workspace);
+    const idx = buildIndex(ws);
+    const lines = [...idx.relationships.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 400);
+    const data = new Map<string, { name: string; kind: string; sensitive: boolean }[]>();
+    const LETTERS = ["CUD", "R", "CU", "D", "CRUD"];
+    lines.forEach((r, i) => {
+      const name = `data-${i}`;
+      data.set(r.destinationId, [...(data.get(r.destinationId) ?? []), { name, kind: "table", sensitive: i % 3 === 0 }]);
+      const ops = LETTERS[i % LETTERS.length]!;
+      setProp(r, ACCESS_KEY, JSON.stringify([{ asset: name, mode: /[CUD]/.test(ops) ? "write" : "read", ops }]));
+    });
+    for (const [id, list] of data) setProp(idx.el(id), DATA_KEY, JSON.stringify(list));
+    const seeded = buildIndex(ws);
+    const out = await timed("M data access", BUDGET.access, () => {
+      const elements = [...seeded.elements.keys()].map((id) => elementSummary(seeded, id));
+      const m = accessMatrix(elements, [...seeded.relationships.values()].map(relationshipSummary), null);
+      return { m, warnings: dataAccessWarnings(seeded) };
+    });
+    expect(out.m.columns.length).toBeGreaterThanOrEqual(400);
+    expect(out.m.entries).toHaveLength(400);
+    expect(out.m.cells.size).toBeGreaterThan(10);
+    // Some sensitive data can be deleted by a person (sources are reached from people through the generated lines).
+    expect(out.warnings.some((w) => w.startsWith("Sensitive data"))).toBe(true);
   });
 
   it("runs the checklist model rules", { timeout: TIMEOUT }, async () => {

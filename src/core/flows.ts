@@ -13,18 +13,28 @@
  *   - never both an element and its own parent.
  * designPerspectives infers the scope from the steps and reports a warning when a flow cannot
  * meet these rules; the flow still works here but may not open in Structurizr.
+ *
+ * Variant flows (Wave 4): a dynamic view has no "else", so each variant of a path (an A/B test, a flag on or off) is its
+ * own flow. A flow that is a variant carries a label (`dp.variant`: "A", "B", "control") and the name of its group
+ * (`dp.variantOf`, shown as the heading; a name, not a flow key, so the group outlives the flow it started from). Both are
+ * set or neither; a label is used once in a group, case ignored; groups match by the exact name. `makeVariant` copies a
+ * flow as a new variant of its group. Renumbering (`syncFlow`) touches only the steps and dp.stepData, so both are kept.
  */
 
 import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
-import { inlineJson, isObj, str, type Obj } from "./util.js";
-import { attachmentsOf, buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, slugify, unique, type Index } from "./modelEdits.js";
+import { inlineJson, isObj, lineBreaksAsSpaces, str, type Obj } from "./util.js";
+import { attachmentsOf, buildIndex, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, unique, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { allViews, type RelationshipView, type View, type Workspace } from "./workspace.js";
-import type { Diagram, Flow } from "../shared/types.js";
+import { edgeConditions } from "../shared/conditions.js";
+import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX, type Diagram, type Flow } from "../shared/types.js";
 
 export const FLOW_PROPERTY = "dp.flow";
 export const STEP_DATA_PROPERTY = "dp.stepData"; // JSON {"<order>": {"example": str, "format": str}} on the flow's view
+/** A variant flow's label and its group's name (Wave 4): see the header. */
+export const VARIANT_PROPERTY = "dp.variant";
+export const VARIANT_OF_PROPERTY = "dp.variantOf";
 
 type StepData = Record<string, { example?: string; format?: string }>;
 
@@ -121,9 +131,10 @@ export function listFlows(ws: Workspace): Flow[] {
   return ws.views.dynamicViews.map((v) => {
     const [, warnings] = inferScope(idx, endpoints(idx, v));
     const data = stepData(v);
+    const variant = readVariant(v);
     return {
       key: v.key,
-      title: v.title || v.description || v.key,
+      title: flowTitle(v),
       description: v.description || "",
       scope: v.elementId ?? null,
       warnings,
@@ -135,8 +146,153 @@ export function listFlows(ws: Workspace): Flow[] {
         example: data[rv.order ?? ""]?.example ?? "",
         format: data[rv.order ?? ""]?.format ?? "",
       })),
+      ...(variant ? { variant: variant.label, variantOf: variant.group } : {}),
     };
   });
+}
+
+/** The name a flow is shown by. */
+const flowTitle = (v: View): string => v.title || v.description || v.key;
+
+// ---- variants (dp.variant, dp.variantOf)
+
+/** A key of dp's own properties: the namespace, not one key (DP_PROPERTY_KEYS lists those). */
+const DP_KEY = /^dp\./;
+
+/** A stored label or group as dp reads it: trimmed, line breaks as spaces ("" when not set), in time linear in its length. */
+const readPart = (raw: string | undefined): string => lineBreaksAsSpaces(raw ?? "");
+
+/** A flow's label and group, or null unless both are set (validate.ts reports a flow with one of them). */
+function readVariant(v: View): { label: string; group: string } | null {
+  const label = readPart(v.properties?.[VARIANT_PROPERTY]);
+  const group = readPart(v.properties?.[VARIANT_OF_PROPERTY]);
+  return label && group ? { label, group } : null;
+}
+
+/**
+ * A label or group from a request: trimmed text on one line, within its limit ("" clears it). The limit is checked first,
+ * on the text as sent, so nothing else is done to a longer one.
+ */
+function cleanVariantPart(value: unknown, what: "label" | "group"): string {
+  if (value !== undefined && value !== null && typeof value !== "string") throw new ModelError(`A variant ${what} must be text.`);
+  const max = what === "label" ? VARIANT_LABEL_MAX : VARIANT_GROUP_MAX;
+  const sent = str(value);
+  if (sent.length > max) throw new ModelError(`A variant ${what} is at most ${max} characters.`);
+  const t = sent.trim();
+  if (/[\r\n]/.test(t)) throw new ModelError(`A variant ${what} is one line.`);
+  return t;
+}
+
+/** The label (as stored) of another flow of `group` that uses `label`, case ignored; null when none does. */
+function labelTaken(ws: Workspace, group: string, label: string, except: string): string | null {
+  const want = label.toLowerCase();
+  for (const v of ws.views.dynamicViews) {
+    if (v.key === except) continue;
+    const other = readVariant(v);
+    if (other && other.group === group && other.label.toLowerCase() === want) return other.label;
+  }
+  return null;
+}
+
+function checkLabelFree(ws: Workspace, group: string, label: string, except: string): void {
+  const taken = labelTaken(ws, group, label, except);
+  if (taken !== null) throw new ModelError(`The group "${group}" already has a variant "${taken}".`);
+}
+
+/**
+ * Make a variant of a flow: a copy of it, labelled `label`, in the flow's group, as one edit (one undo step). Returns the
+ * new flow's key. A flow with no group yet starts one: it becomes variant `sourceLabel` ("A" when not given) of the group
+ * `group` (its own name when not given), and the two labels must differ. A flow that has a group keeps its label and group;
+ * a `group` or `sourceLabel` that says otherwise is refused. Each label is used once in a group, case ignored.
+ *
+ * The new flow is named "<group>, variant <label>" (its key by `createFlow`'s rule) and copies the steps (descriptions,
+ * order, replies), the step data, the description, the positions of its boxes and the line layout of the flow
+ * (`sc.layouts`). It does not copy sticky notes, attached files, notes or comments: of the flow's `dp.*` properties only
+ * the flow marker (`dp.flow`, when the flow has it) and the step data are copied, then the new label and group are set.
+ * Properties that are not dp's and the view's other fields are copied; Structurizr's view order is not.
+ */
+export function makeVariant(ws: Workspace, sc: Sidecar, key: string, opts: { label: unknown; group?: unknown; sourceLabel?: unknown }): string {
+  const view = flowView(ws, key);
+  const label = cleanVariantPart(opts.label, "label");
+  if (!label) throw new ModelError("A variant needs a label.");
+  const given = (v: unknown, what: "label" | "group") => (v === undefined || v === null ? "" : cleanVariantPart(v, what));
+  const askedGroup = given(opts.group, "group");
+  const askedSource = given(opts.sourceLabel, "label");
+  const was = readVariant(view);
+  let group: string;
+  if (was) {
+    group = was.group;
+    if (askedGroup && askedGroup !== group) throw new ModelError(`This flow is already in the variant group "${group}": a new variant joins that group.`);
+    if (askedSource && askedSource.toLowerCase() !== was.label.toLowerCase()) throw new ModelError(`This flow is already variant "${was.label}" of "${group}": change its label on the flow itself.`);
+  } else {
+    // The flow's name as the group: its length is checked on the name as stored, before it is cleaned (cleaning only shortens it).
+    const name = flowTitle(view);
+    if (!askedGroup && name.length > VARIANT_GROUP_MAX) throw new ModelError(`The flow's name is longer than ${VARIANT_GROUP_MAX} characters: give the variant group a shorter name.`);
+    group = askedGroup || readPart(name);
+    const sourceLabel = askedSource || "A";
+    if (sourceLabel.toLowerCase() === label.toLowerCase()) throw new ModelError(`The group "${group}" already has a variant "${sourceLabel}".`);
+    checkLabelFree(ws, group, sourceLabel, key);
+    setProp(view, VARIANT_PROPERTY, sourceLabel);
+    setProp(view, VARIANT_OF_PROPERTY, group);
+  }
+  checkLabelFree(ws, group, label, "");
+
+  const title = `${group}, variant ${label}`;
+  const newKey = unique(`flow-${slugify(title)}`, new Set(allViews(ws).map((v) => v.key)));
+  // Properties that are not dp's are copied; of dp's own (any dp.* key, a newer dp's too) only the flow marker and the step data.
+  const properties: Record<string, string> = {};
+  for (const [k, v] of Object.entries(view.properties ?? {})) if (!DP_KEY.test(k) || k === FLOW_PROPERTY || k === STEP_DATA_PROPERTY) properties[k] = v;
+  const { order: _order, ...rest } = structuredClone(view);
+  ws.views.dynamicViews.push({
+    ...rest,
+    key: newKey,
+    title,
+    description: view.description || null,
+    properties: { ...properties, [VARIANT_PROPERTY]: label, [VARIANT_OF_PROPERTY]: group },
+  });
+  const layout = sc.layouts[key];
+  if (layout) sc.layouts[newKey] = structuredClone(layout);
+  else delete sc.layouts[newKey];
+  return newKey;
+}
+
+/**
+ * What is wrong with the variant labels and groups of the flows (validate.ts): a label or a group with a line break or over
+ * its limit, one of the two without the other, a label used by more than one flow of a group (case ignored; the flows are
+ * named by key). An edit never writes these; a hand-edited file may hold them, and a merge may bring a label twice.
+ */
+export function variantProblems(ws: Workspace): string[] {
+  const out: string[] = [];
+  const byLabel = new Map<string, { label: string; group: string; keys: string[] }>();
+  for (const v of ws.views.dynamicViews) {
+    const at = `The flow with key "${v.key}"`;
+    const parts: [string | undefined, string, number][] = [
+      [v.properties?.[VARIANT_PROPERTY], `variant label (${VARIANT_PROPERTY})`, VARIANT_LABEL_MAX],
+      [v.properties?.[VARIANT_OF_PROPERTY], `variant group (${VARIANT_OF_PROPERTY})`, VARIANT_GROUP_MAX],
+    ];
+    for (const [raw, what, max] of parts) {
+      const t = (raw ?? "").trim();
+      if (/[\r\n]/.test(t)) out.push(`${at}: its ${what} has a line break; it is one line.`);
+      if (t.length > max) out.push(`${at}: its ${what} is ${t.length} characters; the limit is ${max}.`);
+    }
+    const label = readPart(v.properties?.[VARIANT_PROPERTY]);
+    const group = readPart(v.properties?.[VARIANT_OF_PROPERTY]);
+    if (label && !group) out.push(`${at} has a variant label but no variant group (${VARIANT_OF_PROPERTY}): set both or neither.`);
+    else if (group && !label) out.push(`${at} has a variant group but no variant label (${VARIANT_PROPERTY}): set both or neither.`);
+    else if (label && group) {
+      const k = `${group}\u0000${label.toLowerCase()}`;
+      const seen = byLabel.get(k);
+      if (seen) seen.keys.push(v.key);
+      else byLabel.set(k, { label, group, keys: [v.key] });
+    }
+  }
+  for (const { label, group, keys } of byLabel.values()) {
+    if (keys.length < 2) continue;
+    const names = keys.map((k) => `"${k}"`);
+    const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    out.push(`The flows with keys ${list} are each variant "${label}" of the group "${group}": a label is used once in a group.`);
+  }
+  return out;
 }
 
 export function createFlow(ws: Workspace, title: string, description = ""): string {
@@ -164,6 +320,15 @@ export function updateFlow(ws: Workspace, key: string, patch: Obj): void {
     view.title = title;
   }
   if ("description" in patch) view.description = str(patch.description) || null;
+  if ("variant" in patch || "variantOf" in patch) {
+    // The label and the group: each trimmed, one line, within its limit; both set or both cleared ("" or null clears one).
+    const label = "variant" in patch ? cleanVariantPart(patch.variant, "label") : readPart(view.properties?.[VARIANT_PROPERTY]);
+    const group = "variantOf" in patch ? cleanVariantPart(patch.variantOf, "group") : readPart(view.properties?.[VARIANT_OF_PROPERTY]);
+    if (Boolean(label) !== Boolean(group)) throw new ModelError("A variant needs both a label and a group.");
+    if (label) checkLabelFree(ws, group, label, key);
+    if ("variant" in patch || !label) setProp(view, VARIANT_PROPERTY, label || null);
+    if ("variantOf" in patch || !group) setProp(view, VARIANT_OF_PROPERTY, group || null);
+  }
   if ("steps" in patch) {
     const list = Array.isArray(patch.steps) ? patch.steps : [];
     const out: RelationshipView[] = [];
@@ -262,6 +427,7 @@ export function flowDiagram(ws: Workspace, key: string, sidecar?: Sidecar | null
         detailKey: null,
         drillTargets: [],
         steps: [],
+        conditions: edgeConditions([summ.condition]),
       });
     }
     edges.get(r.id)!.steps!.push(i + 1);

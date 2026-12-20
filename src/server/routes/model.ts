@@ -243,7 +243,7 @@ export function registerCatalog(app: Hono, ctx: Ctx): void {
   });
 }
 
-/** Flow routes: create, update and delete flows. */
+/** Flow routes: create, update and delete flows, and make a variant of one. */
 export function registerFlows(app: Hono, ctx: Ctx): void {
   const { edit, ok } = ctx;
 
@@ -257,6 +257,17 @@ export function registerFlows(app: Hono, ctx: Ctx): void {
     const patch = await objBody(c);
     edit((ws) => flows.updateFlow(ws, c.req.param("key"), patch));
     return ok(c);
+  });
+
+  // A variant of a flow (Wave 4): a copy labelled `label` in the flow's group, as one edit (one undo step). A flow with no
+  // group yet becomes variant `sourceLabel` ("A") of the group `group` (its own name). Answer: the new flow's key.
+  app.post("/api/flows/:key/variants", async (c) => {
+    const b = await objBody(c);
+    for (const k of Object.keys(b)) if (!["label", "group", "sourceLabel"].includes(k)) throw new HttpError(422, `"${k}" is not a field of a new variant: use label, group and sourceLabel.`);
+    const label = needStr(b, "label");
+    const group = optStr(b, "group");
+    const sourceLabel = optStr(b, "sourceLabel");
+    return c.json({ key: edit((ws, sc) => flows.makeVariant(ws, sc, c.req.param("key"), { label, group, sourceLabel })) });
   });
 
   app.delete("/api/flows/:key", (c) => {

@@ -1,4 +1,6 @@
 import { ReactFlowProvider } from "@xyflow/react";
+import { compareWithLabel } from "../../src/shared/variants";
+import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, mayMove, move, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
@@ -62,6 +64,7 @@ import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestin
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
+import { AccessPage } from "./pages/AccessPage";
 import { ReferencePage } from "./pages/ReferencePage";
 import { useCatalog } from "./hooks/useCatalog";
 import type { HubInfo } from "./types";
@@ -120,7 +123,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const lensState = useLensState();
-  const { overlay, setOverlay, filters, setFilters } = lensState;
+  const { overlay, setOverlay, filters, setFilters, lineFilter, setLineFilter } = lensState;
   const { key, setKey, keyRef, open: openKey, pickChange: pickChangeNow } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
@@ -153,7 +156,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
    */
   const open = useCallback(
     (k: string) =>
-      void move({ key: k, page: null, selection: null }, () => {
+      move({ key: k, page: null, selection: null }, () => {
         setPage(null, k === keyRef.current ? { replace: true } : { withNextEntry: true });
         openKey(k);
       }),
@@ -163,6 +166,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const closePage = () => void move({ page: null }, () => setPage(null));
   const decisionsOpen = page === "decisions" || !!page?.startsWith("decisions/");
   const notesOpen = page === "notes";
+  const accessOpen = page === "access";
   /** The reference notes page: in a static export only when the snapshot holds the notes (not with `--without library`). */
   const referenceShown = !isExport() || inSnapshot("/reference");
   const referenceOpen = page === "reference" && referenceShown;
@@ -282,8 +286,26 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (renameId && diagram && !diagram.nodes.some((n) => n.id === renameId)) clearRename();
   }, [renameId, diagram, clearRename]);
 
-  useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying });
+  /** Moving between the variants of a flow keeps the step (see `useHashSync`), and "Compare with" names the variant compared. */
+  const keepFlowStep = useRef<{ key: string; step: number | null } | null>(null);
+  const [compareChoice, setCompareChoice] = useState<{ group: string; label: string } | null>(null);
+  useHashSync({ key, keyRef, setKey, versionRef, loadDiagram, switchVersion, setSelection, setMenu, setFlowStep, setPlaying, keepStep: keepFlowStep });
   const flow = useFlowAutoplay(diagram, player);
+  // The compared label belongs to the group it was chosen in: a flow of another group starts with nothing compared.
+  const compareVariant = compareChoice && flow?.variantOf === compareChoice.group ? compareChoice.label : "";
+  const setCompareVariant = useCallback((label: string) => setCompareChoice({ group: flow?.variantOf ?? "", label }), [flow?.variantOf]);
+  // The line filter starts again for each diagram; the words of each condition are the title of its chip.
+  useEffect(() => setLineFilter("all"), [key, setLineFilter]);
+  const conditionTexts = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const r of state?.relationships ?? []) if (r.condition) out[r.id] = conditionText(r.condition);
+    return out;
+  }, [state?.relationships]);
+  // Compare with: the variant chosen in the flow card, and the step numbers (from 1) that only this flow has.
+  const variantMarks = useMemo(() => (flow && state && compareVariant ? compareWithLabel(state.flows, flow, compareVariant) : null), [flow, state, compareVariant]);
+  const onlyHereSteps = useMemo(() => (variantMarks ? variantMarks.onlyA.map((i) => i + 1) : null), [variantMarks]);
+  const filterFlags = useMemo(() => (diagram ? lineFilterFlags(diagram.edges) : []), [diagram]);
+  const hasConditions = !!diagram && diagram.edges.some((e) => e.conditions?.chips.length);
   const revealOnDiagram = useReveal(state, diagram, setKey, setSelection);
   /** Where showing an element goes: its diagram, no page over it, the element selected. */
   const revealPlace = useCallback(
@@ -428,18 +450,25 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen });
+      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen || accessOpen });
+    });
+  /** Open the data access page (the selection goes). */
+  const openAccess = () =>
+    void move({ page: "access", selection: null }, () => {
+      setSelection(null);
+      setPage("access", { replace: decisionsOpen || notesOpen || page === "import" || referenceOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" });
+      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" || accessOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
     else if (p === "notes") openNotes();
+    else if (p === "access") openAccess();
     else if (p === "reference") openReference();
     else if (p === "import") openImport();
     else if (p === "checklist") openChecklist();
@@ -453,7 +482,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen });
     });
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
@@ -552,11 +581,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         ? "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
-          : page === "notes"
-            ? "Notes"
-            : page === "reference"
-              ? "Reference notes"
-              : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+          : page === "access"
+            ? "Data access"
+            : page === "notes"
+              ? "Notes"
+              : page === "reference"
+                ? "Reference notes"
+                : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
   }, [state, key, page]);
 
@@ -1201,6 +1232,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
                     readOnly={state.readOnly || testingOn}
                     version={versionKey(version.model, version.compare)}
+                    lineFilter={lineFilter}
+                    onShowAllLines={() => setLineFilter("all")}
+                    conditionTexts={conditionTexts}
+                    onlyHereSteps={onlyHereSteps}
                   >
                     <CanvasStickies diagram={diagram} />
                     <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
@@ -1252,6 +1287,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         data-testid="notes-btn"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
+                      </button>
+                      <button
+                        className={`ghost diagrams-btn decisions-btn${accessOpen ? " on" : ""}`}
+                        onClick={() => (accessOpen ? closePage() : openAccess())}
+                        title="Data access: who creates, reads, updates and deletes which data"
+                        aria-label="Data access"
+                        aria-pressed={accessOpen}
+                        data-testid="access-btn"
+                      >
+                        <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
                       </button>
                       {referenceShown && (
                         <button
@@ -1347,13 +1392,22 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                       setPlaying={setPlaying}
                       onOpen={open}
                       onNewFlow={newFlow}
+                      onSwitchVariant={(to, step) => {
+                        keepFlowStep.current = { key: to, step };
+                        // A refused move (unsaved changes, answered "stay") leaves nothing to keep.
+                        void open(to).then((went) => {
+                          if (!went) keepFlowStep.current = null;
+                        });
+                      }}
+                      compareVariant={compareVariant}
+                      setCompareVariant={setCompareVariant}
                       testing={flowTesting}
                     />
                   </div>
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} />}
+              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}
@@ -1418,6 +1472,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
 
               {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
               {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
+              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
               {decisionsOpen && (
                 <DecisionsPage
@@ -1582,6 +1637,21 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         </>
                       )}
                     </dl>
+                    {hasConditions && (
+                      <label className="field inline">
+                        <span>Show lines</span>
+                        <select value={lineFilter} onChange={(e) => setLineFilter(e.target.value as LineFilter)} data-testid="line-filter">
+                          <option value="all">All lines</option>
+                          <option value="plain">Lines without a condition</option>
+                          <option value="with">Lines with a condition</option>
+                          {filterFlags.map((f) => (
+                            <option key={f} value={`flag:${f}`}>
+                              Only flag "{f}"
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {canEditHere && (
                       <label className="field inline">
                         <span>Line shape</span>

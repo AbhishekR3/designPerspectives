@@ -37,9 +37,9 @@ function model(name: string, description: string) {
     decs,
     E: (kind: string, n: string, parentId: string | null = null, d: string | null = null, t: string | null = null, extra: Partial<ops.NewElement> = {}) =>
       ops.createElement(ws, { kind, name: n, parentId, description: d, technology: tech(t), ...extra }),
-    R: (from: string, to: string, d: string, t: string | null = null, dataAccess: [string, "read" | "write"][] = []) => {
+    R: (from: string, to: string, d: string, t: string | null = null, dataAccess: [string, string][] = []) => {
       const id = ops.createRelationship(ws, { sourceId: from, destinationId: to, description: d, technology: tech(t) });
-      if (dataAccess.length) ops.updateRelationship(ws, id, { dataAccess: dataAccess.map(([asset, mode]) => ({ asset, mode })) });
+      if (dataAccess.length) ops.updateRelationship(ws, id, { dataAccess: dataAccess.map(([asset, how]) => (how === "write" ? { asset, mode: "write" as const } : { asset, ops: how })) });
       return id;
     },
     U: (id: string, patch: Record<string, unknown>) => ops.updateElement(ws, sc, id, patch),
@@ -103,11 +103,11 @@ export function buildOnboarding(catalog: Workspace): Built {
   m.R(web, kyc, "Submits applications to", "JSON/HTTPS");
   m.R(web, idp, "Creates the customer's login in", "OIDC");
   m.R(kyc, db, "Creates customers in", "JDBC", [
-    ["customers", "write"],
-    ["kyc_checks", "write"],
-    ["audit_log", "write"],
+    ["customers", "CRU"],
+    ["kyc_checks", "CRU"],
+    ["audit_log", "C"],
   ]);
-  m.R(kyc, events, "Publishes new customers to", "Kafka", [["customer-changed", "write"]]);
+  m.R(kyc, events, "Publishes new customers to", "Kafka", [["customer-changed", "C"]]);
   m.D({
     title: "Keep identity check results in our own table on the shared Customer DB",
     kind: "conditional",
@@ -146,14 +146,14 @@ export function buildPayments(catalog: Workspace): Built {
   m.R(customer, api, "Makes payments using", "HTTPS");
   m.R(api, idp, "Checks access tokens with", "OIDC");
   m.R(api, db, "Reads customers and records payments in", "JDBC", [
-    ["customers", "read"],
-    ["payment_intents", "write"],
+    ["customers", "R"],
+    ["payment_intents", "CRU"],
   ]);
   m.R(ledger, db, "Posts ledger entries to", "JDBC", [
-    ["accounts", "write"],
+    ["accounts", "CRU"],
     ["audit_log", "write"],
   ]);
-  m.R(ledger, events, "Follows customer changes on", "Kafka", [["customer-changed", "read"]]);
+  m.R(ledger, events, "Follows customer changes on", "Kafka", [["customer-changed", "R"]]);
   // This copy has drifted from the catalog (edited by hand): the hub copies the catalog's description back in.
   ops.buildIndex(m.ws).el(idp).description = "Okta: sign-in for the payments app.";
   m.D({

@@ -214,6 +214,11 @@ picture of its landscape, what needs a look (model problems, drafts behind main,
 with a trigger met, shared tables written by several projects, copies that drifted from the
 catalog), what is being watched, and the latest decisions.
 
+The **Data** page (`#/catalog`) lists each shared table with the elements that read it (R) and the
+elements that write it (C, U or D), and shows the letters next to each name. "Written by several"
+counts every project with a create, update or delete on the table, including an old write whose
+letters were never chosen.
+
 A **hub** serves several projects from one folder:
 
 ```json
@@ -360,6 +365,18 @@ connector and code diagrams).
 - Technology as tags (suggestions from the model), **symbols** per architecture type (database, queue,
   pipeline, web, mobile, cache, storage, cloud, document, service), **notes**, **tradeoffs**, **usage**
   (who, how often), and **sensitive** labels (public to restricted) on objects.
+- **Data access letters**: a line can say what it does with each data item it touches: **C** creates,
+  **R** reads, **U** updates, **D** deletes. Set them in the line's Data section.
+- **Data access page** (the **Data access** button in the toolbar, `p=access`): a grid of the people of
+  your model, or of the containers, against the data. Each cell shows the letters on the row's own
+  lines and, greyed, the letters it **can reach** through the containers it uses. A cell's detail shows
+  the path behind each letter and **Show on diagram**. Filters: **Sensitive data only** and **Held by**.
+  **CSV** downloads what the filters show; arrow keys move between cells.
+  - The people are the roles of the model, not dp's own sign-in roles (those are on the People and
+    permissions page). "Can reach" says what a path allows, not what a role may do, and it stops at a
+    software system: draw the line to a container to see further.
+  - An old `write` that has no letters shows as "legacy write, not yet narrowed" until you choose its
+    letters.
 - Export a diagram as SVG or PNG (Download menu).
 
 ### Editing on the canvas
@@ -408,6 +425,39 @@ connector and code diagrams).
   it and the sample leaving each stage, with the fields each stage adds, removes or changes marked.
 - **Flows**: ordered steps over relationships, with a step-through player (Introduction, Step n of N,
   Conclusion; Restart, Back, Next). Each step can carry example data.
+- **Conditions on lines**: a line can carry a condition: a flag and a value (such as `checkout-v2` = `on`),
+  or a text (such as "10% of users"). It shows as a chip under the line's label. The diagram panel's
+  **Show lines** select shows all lines, only lines without a condition, only lines with a condition, or
+  only the lines of one flag; a note on the canvas says how many lines the filter hides. The filter is
+  not saved. dp does not evaluate a condition: it is a note for people.
+- **Variant flows**: one flow can be a variant of another, with a label (A, B or control) and a group
+  name. The flows menu lists a group's variants under the group's name. The flow player shows the
+  variants as tabs and keeps the step number when you switch; **Compare with** marks the steps that only
+  one variant has. **Make a variant** copies a flow into a new variant, with its steps, example data and
+  positions.
+
+### Modelling A/B tests and feature flags
+
+C4 shows structure, not which path a request takes at run time. dp models a conditional path in these
+places:
+
+- **A flag or experiment service** is a box. If you run it, it is a container; if a third party runs it,
+  it is an external software system. Each service that reads flags has a line to it.
+- **A condition on a line** says when the line is used: a line from the router to the checkout
+  service, with the flag `checkout-v2` = `on`, or the text "10% of users".
+- **Each variant is its own flow**, for example "Checkout, variant A" and "Checkout, variant B", in one
+  group, so the player shows them as tabs and **Compare with** marks the steps that differ. A flow is
+  a sequence: there is no "else" branch inside one flow.
+- **A variant deployed as its own service** is its own container, and the line to it carries the
+  condition. A variant that is an `if` inside one component is not shown as a box; show it in a flow step
+  or a note.
+- **Measuring the experiment** (exposure and conversion events) is an ordinary data flow to an analytics
+  store.
+- **Canary and blue/green releases** split traffic between two copies of one container in one
+  environment, so they belong on a deployment diagram. dp has no deployment diagrams yet. [Proposal]
+  Model them there when deployment diagrams are built, after 1.0.0.
+
+The decision behind these rules is MOD-17 in [docs/decisions.md](docs/decisions.md).
 
 ### Lenses and overlays
 

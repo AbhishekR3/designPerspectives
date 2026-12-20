@@ -49,6 +49,7 @@ export function TextField({
   placeholder,
   testId,
   autoFocus = false,
+  maxLength,
   tools,
   onPasteFiles,
 }: {
@@ -64,6 +65,8 @@ export function TextField({
   rows?: number;
   placeholder?: string;
   testId?: string;
+  /** The longest text the field takes, in characters. */
+  maxLength?: number;
   /** Focus and select the field. A number focuses again each time it changes (F2 pressed a second time). */
   autoFocus?: boolean | number;
 }) {
@@ -117,6 +120,7 @@ export function TextField({
     ref,
     value: draft,
     placeholder,
+    maxLength,
     "data-testid": testId,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
     onBlur: () => {

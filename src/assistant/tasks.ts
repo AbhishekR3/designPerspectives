@@ -22,7 +22,7 @@ import { buildIndex } from "../core/modelEdits.js";
 import { intakeData, type Intake } from "../import/intake.js";
 import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
-import { stableJson } from "../core/util.js";
+import { joinLines, stableJson } from "../core/util.js";
 
 import type { BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportFile, ImportObjectType } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
@@ -427,7 +427,7 @@ function citedErrors(v: unknown): FieldError[] {
 }
 
 /** The shown statements as Markdown, one bullet each (what Copy takes). */
-export const answerMarkdown = (a: BmoCitedAnswer): string => a.shown.map((s) => `- ${s.text.replace(/\s*\n\s*/g, " ").trim()}`).join("\n");
+export const answerMarkdown = (a: BmoCitedAnswer): string => a.shown.map((s) => `- ${joinLines(s.text).trim()}`).join("\n");
 
 /**
  * A text answer (the citation contract): the JSON is taken from the answer (a fence or leading prose is tolerated),

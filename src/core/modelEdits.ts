@@ -38,14 +38,19 @@
  *   dp.example       sample of the data on the relationship      relationships (text, max EXAMPLE_MAX chars)
  *   dp.format        what that data is (JSON, CSV row, ...)       relationships
  *   dp.endpoints     JSON [{"method","path"}]                  relationships; HTTP calls it carries
+ *   dp.condition     JSON {"flag","value","text"}                 relationships; when the line is used: a feature flag and its
+ *                    value, a flag, or words ("10% of users"). Only the parts set, in that order, each one line: flag and value
+ *                    at most 60, text at most 200 characters; a value needs a flag (`cleanCondition`, `conditionOf`; the words
+ *                    shown and the chip on a line: src/shared/conditions.ts)
  *   dp.run.url       address it runs at (http/https, no path)     elements; where an intercept point of the testing mode
  *                    forwards to. Read from the older dp.ui.url when absent; a write removes the older key
  *   dp.otel.service  service.name in trace files                  elements; when it differs from the ID and name
  *   dp.catalog       ID of the shared catalog element this copies   elements (hub, HUB-06); its name, description
  *                    and technology come from the catalog and are refused here
  *   dp.data          JSON [{"name","kind","description","owner","sensitive"}]  elements; tables, topics, buckets
- *   dp.data.access   JSON [{"asset","mode"}]                       relationships; data of the element at either
- *                    end that the relationship reads or writes (mode "read" | "write")
+ *   dp.data.access   JSON [{"asset","mode","ops"}]                 relationships; data of the element at either end that the
+ *                    relationship uses: "ops" letters in the order C R U D; "mode" "write" if any of C, U, D, else "read" (an older
+ *                    dp reads only "mode"). A row with no "ops" is an old one, kept as it is ("write" reads as C, U, D): `accessOf`, `cleanAccess`
  *   dp.ui.url        the older key for dp.run.url                 elements; read only, removed on the next write
  *   dp.attachments   JSON [{"hash","name","type","size","by","at"} | {"local","name","by","at"}]   elements, relationships;
  *                    files attached to it, in the order attached: a stored file (architecture/attachments/<hash>.<ext>,
@@ -57,6 +62,10 @@
  *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
  *   dp.flow          "true" on the dynamic views that are flows   views (flows.ts FLOW_PROPERTY)
  *   dp.stepData      JSON {"<order>": {"example","format"}}       views; a flow's step samples (flows.ts STEP_DATA_PROPERTY)
+ *   dp.variant       a variant label ("A", "B", "control")       views; a flow that is one variant of a group: one line, at
+ *                    most 40 characters, used once in its group (case ignored). Set with dp.variantOf or not at all
+ *   dp.variantOf     the name of the flow's variant group         views; shown as the group's heading (a name, not a flow key),
+ *                    one line, at most 80 characters (flows.ts `updateFlow`, `makeVariant`, `variantProblems`)
  *   dp.stickies      JSON [{"id","text","x","y","on"}]            views; sticky notes on a diagram or flow (stickyData.ts),
  *                    positions in CANVAS units (not Structurizr units); with "on" (an element or relationship
  *                    shown there) x, y is the offset from that object. Edited by stickies.ts; freed, never
@@ -73,7 +82,7 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, localPathProblem, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, round2, str, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -81,16 +90,21 @@ import {
   ATTACHMENT_HASH_RE,
   ATTACHMENT_TYPES,
   ATTACHMENTS_PER_OBJECT,
+  DATA_ACCESS_LETTERS,
+  DATA_ACCESS_MAX,
   DATA_KINDS,
+  DATA_NAME_MAX,
   type AttachmentChange,
   type AttachmentRef,
   type AttachmentType,
+  type Condition,
   type DataAccess,
   type DataAsset,
   type DataKind,
 } from "../shared/types.js";
 import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
+import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -121,6 +135,8 @@ export const OTEL_SERVICE_KEY = "dp.otel.service";
 export const CATALOG_KEY = "dp.catalog";
 export const DATA_KEY = "dp.data";
 export const ACCESS_KEY = "dp.data.access";
+/** When a relationship is used (Wave 4): see `cleanCondition` and `conditionOf`. */
+export const CONDITION_KEY = "dp.condition";
 /**
  * Every `dp.*` property key dp reads or writes, sorted; "dp.tag.*" stands for the keys that start with TAG_PREFIX.
  * The same list as the header comment of this file; part of the public surface (scripts/surface.ts).
@@ -133,6 +149,7 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.code.from",
   "dp.code.paths",
   "dp.code.to",
+  "dp.condition",
   "dp.cost",
   "dp.data",
   "dp.data.access",
@@ -156,6 +173,8 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.tradeoffs",
   "dp.ui.url",
   "dp.usage",
+  "dp.variant",
+  "dp.variantOf",
 ];
 const HTTP_METHODS = new Set(["*", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
@@ -209,11 +228,12 @@ export function runUrlOf(el: HasProps | undefined | null): string {
   return props[RUN_URL_KEY] ?? props[UI_URL_KEY] ?? "";
 }
 
-/** A sample payload: blank lines at the ends dropped, refused when longer than EXAMPLE_MAX. */
+/** A sample payload: blank lines at the ends dropped, refused when longer than EXAMPLE_MAX. The same result as the older two `replace` calls, in linear time. */
 export function cleanExample(value: unknown, what: string): string {
-  const text = str(value)
-    .replace(/^\s*\n|\n\s*$/g, "")
-    .replace(/\s+$/, "");
+  const raw = str(value);
+  const lead = /^\s*/.exec(raw)?.[0] ?? "";
+  const cut = lead.lastIndexOf("\n");
+  const text = (cut >= 0 ? raw.slice(cut + 1) : raw).trimEnd();
   if (text.length > EXAMPLE_MAX) throw new ModelError(`The example data for ${what} is ${text.length} characters; the limit is ${EXAMPLE_MAX}. Keep one short, representative sample.`);
   return text;
 }
@@ -1044,7 +1064,8 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     example: props[EXAMPLE_KEY] ?? "",
     format: props[FORMAT_KEY] ?? "",
     endpoints: getJson<Endpoint>(r, ENDPOINTS_KEY),
-    dataAccess: getJson<DataAccess>(r, ACCESS_KEY),
+    dataAccess: accessOf(r),
+    condition: conditionOf(r),
     attachments: attachmentsOf(r),
   };
 }
@@ -1555,7 +1576,127 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
   if ("example" in patch) setProp(r, EXAMPLE_KEY, cleanExample(patch.example, "this relationship") || null);
   if ("format" in patch) setProp(r, FORMAT_KEY, str(patch.format).trim() || null);
   if ("endpoints" in patch) setJson(r, ENDPOINTS_KEY, cleanEndpoints(patch.endpoints));
-  if ("dataAccess" in patch) setJson(r, ACCESS_KEY, cleanAccess(patch.dataAccess));
+  if ("dataAccess" in patch) {
+    const stored = storedAccess(r.properties?.[ACCESS_KEY]);
+    if ("problem" in stored) throw new ModelError(`The data access stored on this relationship cannot be read: ${stored.problem}. Fix ${ACCESS_KEY} in workspace.json first.`);
+    const next = cleanAccess(patch.dataAccess, stored.rows);
+    if (next) setJson(r, ACCESS_KEY, next); // null: nothing changed, so the stored value keeps its bytes
+  }
+  if ("condition" in patch) setCondition(r, cleanCondition(patch.condition));
+}
+
+// --------------------------------------------------------------------------- conditions on relationships (dp.condition, Wave 4)
+
+/** The parts of a condition, in the order written, and the longest each may be. */
+const CONDITION_PARTS = ["flag", "value", "text"] as const;
+const CONDITION_MAX: Record<(typeof CONDITION_PARTS)[number], number> = { flag: CONDITION_FLAG_MAX, value: CONDITION_VALUE_MAX, text: CONDITION_TEXT_MAX };
+const LINE_BREAK = /[\r\n]/;
+
+/** A stored `dp.condition` value as it is (null when there is none), or why it cannot be read. */
+function storedCondition(raw: string | null | undefined): { value: Obj | null } | { problem: string } {
+  if (raw === undefined || raw === null || raw === "") return { value: null };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { problem: "the value is not JSON" };
+  }
+  return isObj(data) ? { value: data } : { problem: "the value is not a JSON object" };
+}
+
+/**
+ * A condition from a request (`updateRelationship`'s `condition`): `{flag?, value?, text?}`, cleaned. Null, "" or every part
+ * empty gives null, which removes it. Each part is text, trimmed, on one line: flag and value at most CONDITION_FLAG_MAX and
+ * CONDITION_VALUE_MAX characters, text at most CONDITION_TEXT_MAX; a value needs a flag. Other keys of the request are ignored.
+ */
+export function cleanCondition(value: unknown): Condition | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (!isObj(value)) throw new ModelError("A condition is a flag, a flag and a value, or words: {flag, value, text}.");
+  const out: Condition = {};
+  for (const part of CONDITION_PARTS) {
+    const v = value[part];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") throw new ModelError(`A condition ${part} must be text.`);
+    const t = v.trim();
+    if (!t) continue;
+    if (LINE_BREAK.test(t)) throw new ModelError("A condition is one line.");
+    if (t.length > CONDITION_MAX[part]) throw new ModelError(`A condition ${part} is at most ${CONDITION_MAX[part]} characters.`);
+    out[part] = t;
+  }
+  if (out.value && !out.flag) throw new ModelError("A condition value needs a flag.");
+  return out.flag || out.text ? out : null;
+}
+
+/**
+ * Write a cleaned condition on a relationship (null removes it), as `{"flag", "value", "text"}` with only the parts set, then
+ * the keys of the stored object dp does not know (a newer dp's), as they were. Nothing is written when the stored object
+ * already says the same, so its bytes stay as they are.
+ */
+function setCondition(r: Relationship, next: Condition | null): void {
+  if (!next) {
+    setProp(r, CONDITION_KEY, null);
+    return;
+  }
+  const stored = storedCondition(r.properties?.[CONDITION_KEY]);
+  const was = "value" in stored ? stored.value : null;
+  const row: Obj = { ...next };
+  if (was) for (const [k, v] of Object.entries(was)) if (!(CONDITION_PARTS as readonly string[]).includes(k)) row[k] = v;
+  if (was && sameJson(was, row)) return;
+  setProp(r, CONDITION_KEY, inlineJson(row));
+}
+
+/** Whether two JSON objects hold the same keys and values, whatever their key order. */
+function sameJson(a: Obj, b: Obj): boolean {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+/**
+ * The condition on a relationship as the API sends it, or null: none stored, or a value that is not a JSON object. Read
+ * leniently (validate.ts reports what is wrong): each part that is text is trimmed and its line breaks become spaces (in
+ * time linear in its length), a part over its limit is kept whole, a value with no flag is left out, and nothing left gives null.
+ */
+export function conditionOf(r: HasProps | null | undefined): Condition | null {
+  const stored = storedCondition(r?.properties?.[CONDITION_KEY]);
+  const c = "value" in stored ? stored.value : null;
+  if (!c) return null;
+  const out: Condition = {};
+  for (const part of CONDITION_PARTS) {
+    const v = c[part];
+    if (typeof v !== "string") continue;
+    const t = lineBreaksAsSpaces(v);
+    if (t) out[part] = t;
+  }
+  if (out.value && !out.flag) delete out.value;
+  return out.flag || out.text ? out : null;
+}
+
+/**
+ * What is wrong with a stored `dp.condition` value, each in words that follow the relationship's name (validate.ts): a value
+ * that is not a JSON object, a part that is not text, a line break, a part over its limit, a value with no flag. An edit never
+ * writes these; a hand-edited file may hold them.
+ */
+export function conditionProblems(raw: string | null | undefined): string[] {
+  const stored = storedCondition(raw);
+  if ("problem" in stored) return [`its condition (${CONDITION_KEY}) cannot be read: ${stored.problem}.`];
+  const c = stored.value;
+  if (!c) return [];
+  const out: string[] = [];
+  for (const part of CONDITION_PARTS) {
+    const v = c[part];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") {
+      out.push(`its condition's ${part} is not text.`);
+      continue;
+    }
+    const t = v.trim();
+    if (LINE_BREAK.test(t)) out.push(`its condition's ${part} has a line break; a condition is one line.`);
+    if (t.length > CONDITION_MAX[part]) out.push(`its condition's ${part} is ${t.length} characters; the limit is ${CONDITION_MAX[part]}.`);
+  }
+  const has = (part: string) => typeof c[part] === "string" && (c[part] as string).trim() !== "";
+  if (has("value") && !has("flag")) out.push(`its condition has a value but no flag; add the flag, or put the words in "text".`);
+  return out;
 }
 
 // --------------------------------------------------------------------------- data assets and the shared catalog (HUB-06)
@@ -1571,7 +1712,7 @@ export function cleanData(items: unknown): DataAsset[] {
     seen.add(name.toLowerCase());
     const kind = (str(x.kind) || "table") as DataKind;
     if (!(DATA_KINDS as readonly string[]).includes(kind)) throw new ModelError(`Unknown kind of data "${kind}".`);
-    const row: DataAsset = { name: name.slice(0, 200), kind };
+    const row: DataAsset = { name: name.slice(0, DATA_NAME_MAX), kind };
     const description = s(x.description);
     if (description) row.description = description;
     const owner = s(x.owner);
@@ -1582,17 +1723,234 @@ export function cleanData(items: unknown): DataAsset[] {
   return out;
 }
 
-/** What a relationship reads or writes: one entry per asset ("write" if both were given). */
-export function cleanAccess(items: unknown): DataAccess[] {
-  const out = new Map<string, DataAccess>();
+// ---- data access letters (dp.data.access): C, R, U, D, with the old read / write kept as it is
+
+/** The keys of a stored data access row that dp writes; any other key is kept as it was. */
+const ACCESS_FIELDS = ["asset", "mode", "ops"];
+
+/** The mode an older dp reads for these letters: "write" when any of C, U, D is there. */
+const modeFor = (ops: string): "read" | "write" => (/[CUD]/.test(ops) ? "write" : "read");
+const joinLetters = (a: string, b: string): string => [...DATA_ACCESS_LETTERS].filter((l) => a.includes(l) || b.includes(l)).join("");
+const noMode = (mode: unknown): boolean => mode === undefined || mode === null || mode === "";
+
+/** The letters of `text` in the order C R U D (case ignored, repeats dropped), or the first character that is not one of them. */
+function readLetters(text: string): { letters: string; bad: string | null } {
+  const have = new Set<string>();
+  for (const ch of text) {
+    const up = ch.toUpperCase();
+    if (up.length !== 1 || !DATA_ACCESS_LETTERS.includes(up)) return { letters: "", bad: ch };
+    have.add(up);
+  }
+  return { letters: [...DATA_ACCESS_LETTERS].filter((l) => have.has(l)).join(""), bad: null };
+}
+
+/** The rows of a stored `dp.data.access` value as they are ([] when there is none), or why the value cannot be read. */
+function storedAccess(raw: string | null | undefined): { rows: unknown[] } | { problem: string } {
+  if (raw === undefined || raw === null || raw === "") return { rows: [] };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { problem: "the value is not JSON" };
+  }
+  return Array.isArray(data) ? { rows: data } : { problem: "the value is not a list" };
+}
+
+/** How `accessOf` reads one stored row, or null when it cannot: no asset, or no letters and a mode other than read or write. */
+function readAccessRow(x: unknown): DataAccess | null {
+  if (!isObj(x) || typeof x.asset !== "string" || !x.asset.trim()) return null;
+  const asset = x.asset.trim();
+  const ops = typeof x.ops === "string" ? readLetters(x.ops) : null;
+  if (ops && ops.bad === null && ops.letters) return { asset, mode: modeFor(ops.letters), ops: ops.letters };
+  // No letters, or letters outside C, R, U, D (never read as "no letters"): the mode an older dp wrote.
+  if (noMode(x.mode) || x.mode === "read") return { asset, mode: "read", ops: "R" };
+  if (x.mode === "write") return { asset, mode: "write", ops: "CUD", legacy: true };
+  return null;
+}
+
+/**
+ * The data access of a relationship as the API sends it: one entry per asset, in the order stored, `mode` always derived
+ * from the letters. A row reads as its "ops" when every letter is C, R, U or D (case ignored; a stored "mode" that
+ * disagrees is ignored here, and validate.ts reports it); otherwise as its "mode": "read" or none is R, "write" is C, U and
+ * D marked `legacy` (an old write whose letters were never chosen). A row with no asset, or with no letters and another
+ * mode, is left out (validate.ts says how to fix it). Two rows for one asset read as one: letters joined, `legacy` if either is.
+ * The one read of `dp.data.access`: the relationship summary, the shared catalog usage and BMO use it.
+ */
+export function accessOf(r: HasProps | null | undefined): DataAccess[] {
+  const stored = storedAccess(r?.properties?.[ACCESS_KEY]);
+  return [...accessByAsset(("rows" in stored ? stored.rows : []).map(readAccessRow)).values()].map((x) => x.view);
+}
+
+/** One asset of a stored value: how `accessOf` reads it (its rows joined) and the indexes of its stored rows, in order. */
+interface StoredAsset {
+  view: DataAccess;
+  at: number[];
+}
+
+/**
+ * The readable rows of a stored value (`read`: each row as `readAccessRow` reads it) per asset, in the order first stored.
+ * Two rows for one asset read as one: letters joined, `legacy` if either is. `accessOf` and `cleanAccess` share it, so an
+ * edit compares a request with exactly what the view showed.
+ */
+function accessByAsset(read: readonly (DataAccess | null)[]): Map<string, StoredAsset> {
+  const out = new Map<string, StoredAsset>();
+  read.forEach((a, i) => {
+    if (!a) return;
+    const had = out.get(a.asset);
+    if (!had) {
+      out.set(a.asset, { view: a, at: [i] });
+      return;
+    }
+    const ops = joinLetters(had.view.ops, a.ops);
+    had.view = had.view.legacy || a.legacy ? { asset: a.asset, mode: modeFor(ops), ops, legacy: true } : { asset: a.asset, mode: modeFor(ops), ops };
+    had.at.push(i);
+  });
+  return out;
+}
+
+/** A data name in a message: whole within DATA_NAME_MAX, else its first 60 characters and "…". */
+const shownName = (asset: string): string => (asset.length > DATA_NAME_MAX ? `${asset.slice(0, 60)}…` : asset);
+
+/**
+ * What is wrong with a stored `dp.data.access` value, each in words that follow the relationship's name (validate.ts): a
+ * value that is not a JSON list, more than DATA_ACCESS_MAX entries (as `accessOf` reads them), a row with no asset, a data
+ * name over DATA_NAME_MAX characters, a letter other than C, R, U, D, letters and a mode that disagree (an older dp reads
+ * only the mode), a mode other than read or write. An edit never writes these; a hand-edited file may hold them, and they
+ * are read all the same.
+ */
+export function accessProblems(raw: string | null | undefined): string[] {
+  const stored = storedAccess(raw);
+  if ("problem" in stored) return [`its data access (${ACCESS_KEY}) cannot be read: ${stored.problem}.`];
+  const out: string[] = [];
+  // The count ends the message as validate.ts counts problems (" There are N of them."): an edit that removes entries one
+  // by one adds no error, and one that adds an entry is refused.
+  const entries = accessByAsset(stored.rows.map(readAccessRow)).size;
+  if (entries > DATA_ACCESS_MAX) out.push(`its data access has more entries than the limit of ${DATA_ACCESS_MAX}. There are ${entries} of them.`);
+  for (const x of stored.rows) {
+    if (!isObj(x) || typeof x.asset !== "string" || !x.asset.trim()) {
+      out.push(`a data access entry has no "asset".`);
+      continue;
+    }
+    const asset = x.asset.trim();
+    const to = `data access to "${shownName(asset)}"`;
+    if (asset.length > DATA_NAME_MAX) out.push(`${to} names data of ${asset.length} characters; the limit is ${DATA_NAME_MAX}.`);
+    let letters = "";
+    if (typeof x.ops === "string") {
+      const r = readLetters(x.ops);
+      if (r.bad !== null) out.push(`${to} uses ${JSON.stringify(r.bad)}; the letters are C, R, U and D.`);
+      else letters = r.letters;
+    } else if (x.ops !== undefined && x.ops !== null) {
+      out.push(`${to} has "ops" ${JSON.stringify(x.ops)}, which is not text; the letters are C, R, U and D, written together, such as "CU".`);
+    }
+    if (letters) {
+      const want = modeFor(letters);
+      if (x.mode !== want && !(want === "read" && noMode(x.mode))) {
+        const has = noMode(x.mode) ? `no "mode"` : `the mode ${JSON.stringify(x.mode)}`;
+        const reads = x.mode === "write" ? "reads as a write" : x.mode === "read" || noMode(x.mode) ? "reads as read-only" : "cannot read";
+        out.push(`${to} has the letters ${letters} but ${has}, which an older dp ${reads}. Set "mode" to "${want}".`);
+      }
+    } else if (!noMode(x.mode) && x.mode !== "read" && x.mode !== "write") {
+      out.push(`${to} has the mode ${JSON.stringify(x.mode)}; use "read" or "write", or letters in "ops".`);
+    }
+  }
+  return out;
+}
+
+/** A request row's choice: the letters chosen, or (the old form) a mode. */
+type AccessChoice = { ops: string } | { mode: "read" | "write" };
+
+/**
+ * The `dp.data.access` rows to write for a request, or null when it changes nothing: the property is then not written, so
+ * its bytes stay as they are. `items` is the whole list; `stored` the relationship's rows as stored (unreadable rows included).
+ * - A request row is `{asset, ops}` (letters chosen; a `mode` sent with it is ignored) or `{asset, mode}` (the old form,
+ *   sent by older clients and for an untouched old write). Letters are upper-cased, repeats dropped, put in the order
+ *   C R U D; any other letter is a ModelError; no letters remove the entry. An asset named twice joins its letters (two
+ *   old-form rows: "write" if either is).
+ * - An asset whose meaning did not change keeps its stored rows as they were, unknown keys included. The request row is
+ *   compared with what the view showed, the asset's stored rows joined as `accessOf` reads them: `{asset, ops}` is unchanged
+ *   for the same letters when that is not an old write (so "CUD" confirms an old write), `{asset, mode}` for the same mode
+ *   (its letters, if any, kept). So an asset stored in two rows (a hand edit, a merge) keeps both rows while it means the same.
+ * - A changed or new asset is written as one row: `{"asset", "mode", "ops"}` (mode derived) for an `{asset, ops}` request and
+ *   `{"asset", "mode"}` for an `{asset, mode}` one, then the keys dp does not know from its stored rows (the first row's
+ *   value when two rows hold one key).
+ * - Where rows go: when the request keeps the view's order (the stored assets it names in the order first stored, then new
+ *   ones, as dp's page sends it), each row stays where it is stored, a changed asset's one row at its first; new assets
+ *   follow. Any other order is a change, written in the request's order with the kept rows of an asset together.
+ * - Stored rows that `accessOf` cannot read are never written over: they are kept, in their order, after the others.
+ * - Limits: a data name is at most DATA_NAME_MAX characters, and a relationship holds at most DATA_ACCESS_MAX entries. An
+ *   edit is refused only for what it adds (a new name over the limit, more entries than the limit and than were stored),
+ *   so a stored value over a limit (a hand edit) can still be edited, and validate.ts reports it.
+ * - Nothing changed (every asset the same, none left out or added, the order kept): null.
+ */
+export function cleanAccess(items: unknown, stored: unknown[] = []): unknown[] | null {
+  const read = stored.map(readAccessRow);
+  const asStored = accessByAsset(read);
+  const want = new Map<string, AccessChoice>();
   for (const x of asRows(items)) {
     const asset = s(x.asset);
     if (!asset) continue;
-    const mode = str(x.mode) || "read";
-    if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${asset}" must be "read" or "write".`);
-    if (out.get(asset)?.mode !== "write") out.set(asset, { asset, mode });
+    if (asset.length > DATA_NAME_MAX && !asStored.has(asset)) throw new ModelError(`Data access to "${shownName(asset)}": a data name is at most ${DATA_NAME_MAX} characters.`);
+    const had = want.get(asset);
+    if (x.ops !== undefined && x.ops !== null) {
+      if (typeof x.ops !== "string") throw new ModelError(`Data access to "${shownName(asset)}": the letters must be text, such as "CU".`);
+      const { letters, bad } = readLetters(x.ops);
+      if (bad !== null) throw new ModelError(`Data access to "${shownName(asset)}": ${JSON.stringify(bad)} is not one of C, R, U, D.`);
+      const before = !had ? "" : "ops" in had ? had.ops : had.mode === "write" ? "CUD" : "R";
+      want.set(asset, { ops: joinLetters(before, letters) });
+    } else {
+      const mode = str(x.mode) || "read";
+      if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${shownName(asset)}" must be "read" or "write".`);
+      if (!had || ("mode" in had && mode === "write")) want.set(asset, { mode });
+      else if ("ops" in had) want.set(asset, { ops: joinLetters(had.ops, mode === "write" ? "CUD" : "R") });
+    }
   }
-  return [...out.values()];
+
+  const chosen = new Map([...want].filter(([, w]) => !("ops" in w) || w.ops)); // no letters: the entry goes
+  if (chosen.size > DATA_ACCESS_MAX && chosen.size > asStored.size)
+    throw new ModelError(`A relationship can hold at most ${DATA_ACCESS_MAX} data access entries; this change would give it ${chosen.size}.`);
+  /** Whether the request says what the asset's stored rows, joined, read as (the view the person saw). */
+  const same = (asset: string, w: AccessChoice): boolean => {
+    const v = asStored.get(asset)?.view;
+    return !!v && ("ops" in w ? w.ops === v.ops && !v.legacy : w.mode === v.mode);
+  };
+  /** A changed or new asset as one row: the chosen form, then the keys dp does not know from its stored rows, each once. */
+  const rowFor = (asset: string, w: AccessChoice): Obj => {
+    const extra = new Map<string, unknown>();
+    for (const i of asStored.get(asset)?.at ?? []) {
+      const was = stored[i];
+      if (isObj(was)) for (const [k, v] of Object.entries(was)) if (!ACCESS_FIELDS.includes(k) && !extra.has(k)) extra.set(k, v);
+    }
+    // fromEntries and a spread define each key (a "__proto__" key stays a key, never the prototype).
+    return { ...("ops" in w ? { asset, mode: modeFor(w.ops), ops: w.ops } : { asset, mode: w.mode }), ...Object.fromEntries(extra) };
+  };
+
+  const order = [...chosen.keys()];
+  const stays = [...asStored.keys()].filter((asset) => chosen.has(asset)); // in the order first stored
+  const fresh = order.filter((asset) => !asStored.has(asset));
+  // The request keeps the order the view shows: the stored assets it names in the order first stored, new ones after them.
+  const inPlace = [...stays, ...fresh].every((asset, j) => asset === order[j]);
+  const out: unknown[] = [];
+  if (inPlace) {
+    // Each stored row where it is: kept while its asset means the same; a changed asset's first row becomes its new row and
+    // its other rows go; the rows of an asset the request leaves out go. New assets after them.
+    read.forEach((a, i) => {
+      const w = a ? chosen.get(a.asset) : undefined;
+      if (!a || !w) return;
+      if (same(a.asset, w)) out.push(stored[i]);
+      else if (asStored.get(a.asset)?.at[0] === i) out.push(rowFor(a.asset, w));
+    });
+    for (const asset of fresh) out.push(rowFor(asset, chosen.get(asset)!));
+  } else {
+    for (const [asset, w] of chosen) {
+      const h = asStored.get(asset);
+      if (h && same(asset, w)) out.push(...h.at.map((i) => stored[i]));
+      else out.push(rowFor(asset, w));
+    }
+  }
+  // A new asset is never `same`; an asset left out, or another order, is a change too.
+  const changed = !inPlace || stays.length < asStored.size || [...chosen].some(([asset, w]) => !same(asset, w));
+  if (!changed) return null;
+  return [...out, ...stored.filter((_, i) => !read[i])];
 }
 
 /** The fields a linked copy takes from its catalog element. */

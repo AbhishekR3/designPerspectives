@@ -95,7 +95,7 @@ describe("hub", () => {
     // The demo's payments copy of the identity provider had drifted: the hub brought it up to date.
     expect(kinds).not.toContain("catalog-drift");
     expect(home.catalogUpdates).toMatchObject([{ catalogId: "identity-provider", fields: ["description"], projects: [{ project: "payments", elementId: "identity-provider" }] }]);
-    expect(home.attention.find((a: any) => a.kind === "multi-writer").text).toMatch(/audit_log.*onboarding, payments/);
+    expect(home.attention.find((a: any) => a.kind === "multi-writer").text).toMatch(/audit_log.*changed by 2 projects: onboarding \(C\), payments \(an old write\)/);
     expect(home.decisions.map((d: any) => d.project).sort()).toEqual(["catalog", "onboarding", "payments"]);
   });
 

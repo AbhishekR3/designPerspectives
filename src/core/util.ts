@@ -166,6 +166,22 @@ export function str(v: unknown): string {
   return String(v);
 }
 
+/** Each run of white space that holds a line feed becomes one space; other runs stay. The same result as replacing the pattern "white space, line feed, white space" (each part any length), in linear time. */
+export function joinLines(text: string): string {
+  return text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run));
+}
+
+/**
+ * `text` on one line, as dp reads a stored one-line value: each run of white space that holds a line break (CR or LF)
+ * becomes one space, every other run stays as it is, and the ends are trimmed. Linear in the length of the text: `\s+`
+ * matches each run once. The pattern `\s*[\r\n]+\s*` gives the same result but backtracks quadratically over a long run
+ * of white space with no line break (a stored value of 100,000 spaces took about 40 seconds per read).
+ */
+export function lineBreaksAsSpaces(text: string): string {
+  if (!/[\r\n]/.test(text)) return text.trim();
+  return text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run)).trim();
+}
+
 // ---- text rules shared by attachments and decision links ----
 
 /** Longest path of a file on the reader's computer (a decision's `local:` link, a local attachment). */

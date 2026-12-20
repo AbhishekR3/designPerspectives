@@ -46,6 +46,34 @@
   border-color: transparent;
   font-weight: 600;
 }
+/* the variants of a flow: one tab each, then "Compare with" */
+.variant-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.variant-tabs button {
+  padding: 2px 10px;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.variant-tabs button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.variant-compare {
+  align-items: center;
+}
+.variant-diff ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.flowbox .menu-heading {
+  padding: 4px 10px 0;
+  font-weight: 600;
+}
 .flow-card-nav {
   display: grid;
   grid-template-columns: auto 1fr 1fr;

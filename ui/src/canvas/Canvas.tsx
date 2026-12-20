@@ -41,6 +41,8 @@ import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import { CHANGE_COLORS } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { estimateLabelSize } from "./labelSize";
+import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions";
+import { plural } from "../common/plural";
 import { edgeBadgeTexts } from "../testing/TestingBadges";
 import type { TestingDecor } from "../testing/testingDecor";
 import { crowdedPairs, movePoints, selectionInput, spreadLayout, spreadSelected } from "./makeRoom";
@@ -125,6 +127,13 @@ interface Props {
   readOnly: boolean;
   /** The model version shown (main, a draft, a git ref) and what it is compared with: when it changes, every line is planned again. */
   version: string;
+  /** The line filter ("Show lines"): lines it does not keep are not drawn, and a notice says how many. Not saved. */
+  lineFilter: LineFilter;
+  onShowAllLines(): void;
+  /** Flow steps (numbers from 1) that the variant compared with does not have: their lines are marked. Null: no comparison. */
+  onlyHereSteps: number[] | null;
+  /** The condition of each relationship in full words (`conditionText`), by relationship ID: the title of a chip. */
+  conditionTexts: Record<string, string>;
   /** Extra layers drawn inside the canvas (the comment notes, which pan and zoom with the diagram). */
   children?: ReactNode;
 }
@@ -184,6 +193,10 @@ export function Canvas({
   onComments,
   readOnly,
   version,
+  lineFilter,
+  onShowAllLines,
+  onlyHereSteps,
+  conditionTexts,
   children,
 }: Props) {
   const rf = useReactFlow();
@@ -479,6 +492,14 @@ export function Canvas({
   const lineCache = useRef<{ deps: unknown[]; version: string; prev: LinePrevious; edges: Map<string, Edge> } | null>(null);
   /** Set by the layout actions a person asks for (Auto-layout, Make room, Spread out): the next planning covers every line. */
   const replanAll = useRef(false);
+  const planFilter = useRef(lineFilter);
+
+  /** How many lines the line filter leaves out (lines between boxes that are shown). */
+  const hiddenByFilter = useMemo(() => {
+    if (lineFilter === "all") return 0;
+    const ids = new Set(nodes.map((n) => n.id));
+    return diagramEdges.filter((e) => ids.has(e.source) && ids.has(e.target) && !lineFilterKeeps(lineFilter, e.conditions)).length;
+  }, [nodes, diagramEdges, lineFilter]);
 
   const edges: Edge[] = useMemo(() => {
     const groups = new Map<string, string[]>();
@@ -489,7 +510,12 @@ export function Canvas({
     const pastSteps = new Set(flow && flowStep !== null ? flow.steps.slice(0, flowStep).map((s) => s.relationshipId) : []);
     const shown = new Set(nodes.map((n) => n.id));
     const unfocused = new Set(diagram.nodes.filter((n) => decorate(n).outOfFocus).map((n) => n.id));
-    const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target));
+    // A change of the line filter plans every line again: the lines that stay take the room the hidden ones leave.
+    if (planFilter.current !== lineFilter) {
+      planFilter.current = lineFilter;
+      replanAll.current = true;
+    }
+    const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target) && lineFilterKeeps(lineFilter, e.conditions));
     // Right-angle lines are planned together so lines that meet one side of a box get separate slots. The boxes are
     // the same rectangles React Flow measures for the nodes (position and the size set on them above).
     const boxes: Record<string, Box> = {};
@@ -520,14 +546,14 @@ export function Canvas({
     const labelSizeOf = (e: (typeof visible)[number]) => {
       const c = commentsOf(e);
       const badges = [
+        ...(testing?.edges[e.id] ? edgeBadgeTexts(testing.edges[e.id]) : []),
         e.kind && e.kind.replace(/-/g, " "),
         e.stageCount > 0 && `${e.stageCount} stages`,
         e.sensitivityLevel && `Sensitive: ${e.sensitivityLevel}`,
         e.hasNotes && "Notes",
         c && c.open > 0 && `${c.open}`,
-        ...(testing?.edges[e.id] ? edgeBadgeTexts(testing.edges[e.id]) : []),
       ].filter((b): b is string => !!b);
-      return estimateLabelSize({ text: labelOf(e), technologies: e.technologies, badges, fontSize: e.style.fontSize ? e.style.fontSize - 2 : undefined });
+      return estimateLabelSize({ text: labelOf(e), technologies: e.technologies, badges, chip: conditionChipText(e.conditions), fontSize: e.style.fontSize ? e.style.fontSize - 2 : undefined });
     };
     const byId = new Map(visible.map((e) => [e.id, e]));
     const offsetOf = (e: (typeof visible)[number]) => {
@@ -559,6 +585,9 @@ export function Canvas({
       commentCounts,
       dragEpoch,
       testing,
+      lineFilter,
+      conditionTexts,
+      onlyHereSteps,
     ];
     const cached = lineCache.current?.version === version ? lineCache.current : null;
     const sizeOfLabel = (id: string) => labelSizeOf(byId.get(id)!);
@@ -638,6 +667,9 @@ export function Canvas({
         sensitivityLevel: e.sensitivityLevel,
         hasNotes: e.hasNotes,
         stageCount: e.stageCount,
+        variantOnly: !!onlyHereSteps && !!e.steps?.some((n) => onlyHereSteps.includes(n)),
+        chip: conditionChipText(e.conditions),
+        chipTitle: e.conditions.chips.length ? [...new Set(e.relationshipIds.map((id) => conditionTexts[id]).filter(Boolean))].join("; ") : undefined,
         comments: commentsOf(e),
         hasDetail: !!e.detailKey || e.drillTargets.length === 1,
         editable: editable && !flow && !e.ghost,
@@ -684,6 +716,9 @@ export function Canvas({
     dragEpoch,
     version,
     testing,
+    lineFilter,
+    conditionTexts,
+    onlyHereSteps,
   ]);
 
   const onNodesChange = useCallback(
@@ -985,6 +1020,14 @@ export function Canvas({
         <Controls showInteractive={false} position="bottom-right" onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))} />
         {children}
       </ReactFlow>
+      {hiddenByFilter > 0 && (
+        <div className="line-filter-notice float" role="status" data-testid="line-filter-notice">
+          <span>{plural(hiddenByFilter, "line")} hidden by the line filter</span>
+          <button className="ghost tiny" onClick={onShowAllLines} data-testid="line-filter-show-all">
+            Show all
+          </button>
+        </div>
+      )}
     </div>
   );
 }

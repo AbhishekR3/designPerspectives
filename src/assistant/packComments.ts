@@ -101,7 +101,7 @@ export interface CommentPack {
 export const MAX_PICKED_THREADS = 20;
 
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
-const asWritten = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+const asWritten = (s: string): string => s.replace(/\r\n?/g, "\n").trimEnd();
 
 /** One thread as the block text: dp's own lines around the person's words. */
 function threadText(t: CommentThread, scope: CommentScope, mark: (author: string) => string): string {

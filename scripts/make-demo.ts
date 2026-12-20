@@ -470,9 +470,30 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   ops.updateRelationship(ws, facadeMain, { endpoints: ["GET /accounts/:id/balance"] });
   ops.updateRelationship(ws, fraudScore, { endpoints: ["POST /score"] });
   const orchMain = R(orchestrator, mainframe, "Submits approved payments to", "MQ");
+  // Data and who may do what to it (Wave 4): the letters are on the lines; one old-form write stays on a non-sensitive table so the tour can show the marker.
+  // The letters sit on lines the diagrams already have (a new line would change how the container diagram's lines are laid out).
+  U(db, {
+    data: [
+      { name: "users", kind: "table", description: "One row per customer: username, contact details.", owner: "Identity team", sensitive: true },
+      { name: "logins", kind: "table", description: "Hashed sign-in details and one-time passcode seeds.", owner: "Identity team", sensitive: true },
+      { name: "access_log", kind: "table", description: "Who signed in, from where and when.", owner: "Identity team" },
+    ],
+  });
+  ops.updateRelationship(ws, secDb, {
+    dataAccess: [
+      { asset: "users", ops: "CRU" },
+      { asset: "logins", ops: "CRU" },
+      { asset: "access_log", mode: "write" },
+    ],
+  });
+  ops.updateRelationship(ws, orchFraud, { condition: { flag: "instant-low-value", value: "off", text: "always on for payments of \u00a330 or more" } });
   const orchPub = R(orchestrator, publisher, "Records the outcome with");
   const pubEvents = R(publisher, paymentEvents, "Publishes payment outcomes to", "Kafka, JSON", "async-message");
   const listenEvents = R(listener, paymentEvents, "Consumes payment outcomes from", "Kafka, JSON", "async-message");
+  // The topic holds the data, so the letters are the publisher's and the listener's: publishing creates a record, consuming reads it.
+  U(paymentEvents, { data: [{ name: "payment.outcomes", kind: "topic", description: "One record per payment outcome: completed, rejected or held for review.", owner: "Payments team" }] });
+  ops.updateRelationship(ws, pubEvents, { dataAccess: [{ asset: "payment.outcomes", ops: "C" }] });
+  ops.updateRelationship(ws, listenEvents, { dataAccess: [{ asset: "payment.outcomes", ops: "R" }] });
   const listenRoute = R(listener, router, "Passes each event to");
   const routeTpl = R(router, templates, "Renders messages with");
   R(router, email, "Sends e-mail using", "SMTP");
@@ -1046,6 +1067,13 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
 
   // The runbook the sticky note above points to, attached to the Payments Service (Wave 16a): the real edit, with a fixed who and when.
   if (files) attachTo(ws, { type: "element", id: DEMO_RUNBOOK.on }, { add: [{ hash: files.runbook.hash, name: files.runbook.name }] }, files.opts(DEMO_RUNBOOK));
+
+  // The variant pair: variant B of "Make a payment" skips the synchronous fraud score.
+  const keyB = flows.makeVariant(ws, sc, key3, { label: "B" });
+  flows.updateFlow(ws, keyB, {
+    description: "Variant B of the instant-low-value experiment: a payment under \u00a330 to a saved payee skips the synchronous fraud score; it is checked after it is sent.",
+    steps: (flows.listFlows(ws).find((f) => f.key === key3)?.steps ?? []).filter((st) => st.relationshipId !== orchFraud && st.relationshipId !== fraudScore),
+  });
 
   syncViews(ws);
   flows.syncFlows(ws);

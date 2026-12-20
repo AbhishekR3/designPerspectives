@@ -25,6 +25,7 @@ import { blankNode } from "./connectors.js";
 import { drillKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
 import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, type CodeSource } from "./codeFiles.js";
 import { CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, getProps, ModelError, normpath, relationshipSummary, type Index } from "./modelEdits.js";
+import { edgeConditions } from "../shared/conditions.js";
 
 export { MAX_BYTES, safePath };
 
@@ -284,6 +285,7 @@ const edgeBase = () => ({
   relationshipIds: [] as string[],
   detailKey: null,
   drillTargets: [],
+  conditions: edgeConditions([]), // an import between two files stands for no relationship
 });
 
 /** The file of `files` that `wanted` names: the file itself, or the first file under it when it is a folder. */
@@ -375,6 +377,7 @@ function neighbourParts(idx: Index, scope: string, files: string[], src: CodeSou
       relationshipIds: [r.id],
       detailKey: keyFor("connector", r.id),
       codeEnd,
+      conditions: edgeConditions([summ.condition]),
     });
   }
   // A line with no file ends at the element's own box (a boundary around the files cannot take a line).

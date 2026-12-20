@@ -64,7 +64,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, isHidden, isObj, localPathProblem, type Obj } from "./util.js";
+import { atomicWrite, isHidden, isObj, joinLines, localPathProblem, type Obj } from "./util.js";
 import { applyAttachmentChange, attachmentChange, attachmentEntry, ModelError, publicRef, refKey, slugify, type AttachOptions } from "./modelEdits.js";
 import { cleanRel } from "./codeFiles.js";
 import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
@@ -642,7 +642,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function text(v: unknown, what: string, oneLine = false): string {
   if (typeof v !== "string") throw new ModelError(`${what} must be text.`);
   if (v.length > MAX_TEXT) throw new ModelError(`${what} is too long.`);
-  const s = oneLine ? v.replace(/\s*\n\s*/g, " ").trim() : v.replace(/\r\n?/g, "\n").trim();
+  const s = oneLine ? joinLines(v).trim() : v.replace(/\r\n?/g, "\n").trim();
   // A "## " line inside a section would start a new section when the file is read back.
   return oneLine ? s : s.replace(/^(#{1,2}) /gm, "### ");
 }

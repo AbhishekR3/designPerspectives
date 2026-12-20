@@ -130,10 +130,47 @@ export interface DataAsset {
   sensitive?: boolean;
 }
 
-/** What a relationship does with an asset of the element at its other end (`dp.data.access`). */
+/** The longest data name, in characters: `cleanData` keeps this much of a name, and a data access entry may name no longer one. */
+export const DATA_NAME_MAX = 200;
+
+/** The letters of data access, in their fixed order: create, read, update, delete. */
+export const DATA_ACCESS_LETTERS = "CRUD";
+/** The most data access entries (data items with letters) one relationship holds (`cleanAccess`; `accessProblems` reports a stored value with more). */
+export const DATA_ACCESS_MAX = 200;
+
+/**
+ * What a relationship does with an asset of the element at its other end (`dp.data.access`), as the API sends it
+ * (modelEdits.ts `accessOf`). One entry per asset.
+ */
 export interface DataAccess {
   asset: string;
+  /** Always derived from `ops`: "write" when any of C, U, D is there, else "read" (what an older dp reads). */
   mode: "read" | "write";
+  /** The letters, in the order C R U D; never empty. */
+  ops: string;
+  /** An old "write" whose letters were never chosen: it reads as C, U and D. */
+  legacy?: true;
+}
+
+/**
+ * When a relationship is used (`dp.condition`, Wave 4): a feature flag and its value (`checkout-v2` = `on`), a flag alone,
+ * words (`10% of users`), or a flag with words. Only the parts that are set are present, each trimmed and on one line; a
+ * value comes with a flag. The limits and the words dp shows for one are in src/shared/conditions.ts.
+ */
+export interface Condition {
+  flag?: string;
+  value?: string;
+  text?: string;
+}
+
+/** The conditions of the relationships one diagram line stands for (`DiagramEdge.conditions`). */
+export interface EdgeConditions {
+  /** Each condition's chip (`conditionChip`), each once, in the order of the line's sorted `relationshipIds`. */
+  chips: string[];
+  /** The flags they name, each once, in the same order. */
+  flags: string[];
+  /** Some relationship behind the line has no condition (always true for a line that stands for none). */
+  plain: boolean;
 }
 
 export interface ElementSummary {
@@ -222,6 +259,8 @@ export interface DiagramEdge {
   steps?: number[];
   /** Code diagram, a relationship to a neighbour: whether the file at the code end was set on the relationship, guessed from imports, or is not known (the line ends at the element's own box). */
   codeEnd?: "set" | "guessed" | "unknown";
+  /** The conditions of the relationships behind the line (`dp.condition`): a derived line has the union of them. */
+  conditions: EdgeConditions;
   style: Style;
   layout: EdgeLayout;
   change?: ChangeKind;
@@ -244,6 +283,10 @@ export interface FlowStep {
   format?: string;
 }
 
+/** The longest variant label of a flow (`dp.variant`) and variant group name (`dp.variantOf`), in characters. */
+export const VARIANT_LABEL_MAX = 40;
+export const VARIANT_GROUP_MAX = 80;
+
 export interface Flow {
   key: string;
   title: string;
@@ -251,6 +294,13 @@ export interface Flow {
   scope: string | null;
   warnings: string[];
   steps: FlowStep[];
+  /**
+   * A flow that is one variant of a group (Wave 4): its label (`dp.variant`: "A", "B", "control") and the group's name
+   * (`dp.variantOf`, shown as the heading; a name, not a flow key). Both are present or neither; a label is used once in a
+   * group, case ignored. Groups match by the exact name.
+   */
+  variant?: string;
+  variantOf?: string;
 }
 
 /**
@@ -330,6 +380,8 @@ export interface Relationship {
   endpoints: Endpoint[];
   /** Data of the element at either end that this relationship reads or writes. */
   dataAccess: DataAccess[];
+  /** When the relationship is used (`dp.condition`), or null when it always is (or the stored value cannot be read). */
+  condition: Condition | null;
   /** Files attached to it (`dp.attachments`), in the order attached. */
   attachments: AttachmentRef[];
 }
@@ -1590,8 +1642,9 @@ export interface AssetUse {
   shared: boolean;
   /** The element that holds it: a catalog element, or a project's own element. */
   holder: { name: string; catalogId: string | null; project: string | null; elementId: string | null };
-  access: { project: string; elementId: string; elementName: string; mode: "read" | "write"; relationshipId: string }[];
-  /** Distinct projects that use it / write it. */
+  /** Each line's access, as `DataAccess` reads it: `ops` the letters, `mode` derived from them, `legacy` an old write. */
+  access: { project: string; elementId: string; elementName: string; mode: "read" | "write"; ops: string; legacy?: true; relationshipId: string }[];
+  /** Distinct projects that use it / write it (a write: any of C, U, D, an old write included). */
   projects: number;
   writers: number;
   flags: ("used-by-several" | "several-writers")[];

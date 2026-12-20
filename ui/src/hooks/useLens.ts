@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { NodeDecor } from "../canvas/Canvas";
 import { decodeSpec, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type OverlaySpec } from "../colourOverlays";
+import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
 import { lensKey, LENS_KEY, storage } from "../preferences";
 import type { AppState, Diagram, DiagramLevel, DiagramNode, Lens, Level } from "../types";
@@ -28,7 +29,9 @@ export function useLensState() {
   const [lensId, setLensId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<OverlaySpec | null>(null);
   const [filters, setFilters] = useState<Filter[]>([]);
-  return { lensId, setLensId, overlay, setOverlay, filters, setFilters };
+  // The line filter ("Show lines") is not saved anywhere; App sets it back to "all" when the diagram changes.
+  const [lineFilter, setLineFilter] = useState<LineFilter>("all");
+  return { lensId, setLensId, overlay, setOverlay, filters, setFilters, lineFilter, setLineFilter };
 }
 
 /** The lens in use, the overlay that applies to it, how each box is decorated, and choosing a lens. */

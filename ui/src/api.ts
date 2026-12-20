@@ -360,6 +360,7 @@ export const api = {
   updateLens: (id: string, body: object) => request("PUT", `/lenses/${enc(id)}`, body),
   deleteLens: (id: string) => request("DELETE", `/lenses/${enc(id)}`),
   createFlow: (body: object) => request<{ key: string }>("POST", "/flows", body),
+  makeVariant: (key: string, body: { label: string; group?: string; sourceLabel?: string }) => request<{ key: string }>("POST", `/flows/${enc(key)}/variants`, body),
   updateFlow: (key: string, body: object) => request("PUT", `/flows/${enc(key)}`, body),
   deleteFlow: (key: string) => request("DELETE", `/flows/${enc(key)}`),
   changes: () => request<ChangeSet>("GET", "/changes"),

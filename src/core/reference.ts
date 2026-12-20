@@ -258,7 +258,7 @@ function cleanText(v: unknown, what: string): string {
   return v
     .replace(/\r\n?/g, "\n")
     .replace(/^(\s*\n)+/, "")
-    .replace(/\s+$/, "");
+    .trimEnd();
 }
 
 function cleanList(v: unknown, what: string): string[] {
