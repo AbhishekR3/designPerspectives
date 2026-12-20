@@ -7,11 +7,11 @@
  */
 
 import { accessWords } from "../shared/dataAccess.js";
-import { conditionText } from "../shared/conditions.js";
+import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import type { ChangeSet, Diagram, ObjectChange } from "../shared/types.js";
+import type { ChangeSet, Condition, Diagram, ObjectChange } from "../shared/types.js";
 
 const KIND_LABEL: Record<Kind, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
 const DEPTH_KINDS: Record<string, Kind[]> = {
@@ -34,6 +34,18 @@ export const oneLine = (s: string | null | undefined, max = 400): string => {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 const q = (s: string): string => JSON.stringify(s);
+
+/**
+ * A relationship's condition as BMO's text writes it: in quotes like every other free text, `"checkout-v2 = on; 10% of
+ * users"`, each part on one line and cut to its limit with "…" (flag and value 60, text 200 characters: an edit never
+ * stores more, a file edited by hand may), so the whole is bounded. "" for no condition.
+ */
+export function conditionPhrase(c: Condition | null | undefined): string {
+  if (!c) return "";
+  const part = (v: string | undefined, max: number): string | undefined => (v ? oneLine(v, max) : v);
+  const text = conditionText({ flag: part(c.flag, CONDITION_FLAG_MAX), value: part(c.value, CONDITION_VALUE_MAX), text: part(c.text, CONDITION_TEXT_MAX) });
+  return text ? q(text) : "";
+}
 
 /** The model (or a part of it) as text: elements nested by parent, then relationships, then tag groups. */
 export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope = {}): string {
@@ -69,7 +81,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     m++;
     const tech = splitTech(r.technology);
     const paths = getJson<string>(r, CODE_KEY);
-    const cond = conditionText(conditionOf(r));
+    const cond = conditionPhrase(conditionOf(r));
     out.push(
       `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}`,
     );
@@ -185,7 +197,7 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (r) {
       const p = getProps(r);
       const paths = getJson<string>(r, CODE_KEY);
-      const cond = conditionText(conditionOf(r));
+      const cond = conditionPhrase(conditionOf(r));
       if (cond) out.push(`  condition: ${cond}`);
       const acc = accessOf(r);
       if (acc.length) out.push(`  data it accesses: ${acc.map(accessPhrase).join("; ")}`);
