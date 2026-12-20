@@ -38,6 +38,10 @@
  *   dp.example       sample of the data on the relationship      relationships (text, max EXAMPLE_MAX chars)
  *   dp.format        what that data is (JSON, CSV row, ...)       relationships
  *   dp.endpoints     JSON [{"method","path"}]                  relationships; HTTP calls it carries
+ *   dp.condition     JSON {"flag","value","text"}                 relationships; when the line is used: a feature flag and its
+ *                    value, a flag, or words ("10% of users"). Only the parts set, in that order, each one line: flag and value
+ *                    at most 60, text at most 200 characters; a value needs a flag (`cleanCondition`, `conditionOf`; the words
+ *                    shown and the chip on a line: src/shared/conditions.ts)
  *   dp.run.url       address it runs at (http/https, no path)     elements; where an intercept point of the testing mode
  *                    forwards to. Read from the older dp.ui.url when absent; a write removes the older key
  *   dp.otel.service  service.name in trace files                  elements; when it differs from the ID and name
@@ -58,6 +62,10 @@
  *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
  *   dp.flow          "true" on the dynamic views that are flows   views (flows.ts FLOW_PROPERTY)
  *   dp.stepData      JSON {"<order>": {"example","format"}}       views; a flow's step samples (flows.ts STEP_DATA_PROPERTY)
+ *   dp.variant       a variant label ("A", "B", "control")       views; a flow that is one variant of a group: one line, at
+ *                    most 40 characters, used once in its group (case ignored). Set with dp.variantOf or not at all
+ *   dp.variantOf     the name of the flow's variant group         views; shown as the group's heading (a name, not a flow key),
+ *                    one line, at most 80 characters (flows.ts `updateFlow`, `makeVariant`, `variantProblems`)
  *   dp.stickies      JSON [{"id","text","x","y","on"}]            views; sticky notes on a diagram or flow (stickyData.ts),
  *                    positions in CANVAS units (not Structurizr units); with "on" (an element or relationship
  *                    shown there) x, y is the offset from that object. Edited by stickies.ts; freed, never
@@ -87,12 +95,14 @@ import {
   type AttachmentChange,
   type AttachmentRef,
   type AttachmentType,
+  type Condition,
   type DataAccess,
   type DataAsset,
   type DataKind,
 } from "../shared/types.js";
 import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
+import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -123,6 +133,8 @@ export const OTEL_SERVICE_KEY = "dp.otel.service";
 export const CATALOG_KEY = "dp.catalog";
 export const DATA_KEY = "dp.data";
 export const ACCESS_KEY = "dp.data.access";
+/** When a relationship is used (Wave 4): see `cleanCondition` and `conditionOf`. */
+export const CONDITION_KEY = "dp.condition";
 /**
  * Every `dp.*` property key dp reads or writes, sorted; "dp.tag.*" stands for the keys that start with TAG_PREFIX.
  * The same list as the header comment of this file; part of the public surface (scripts/surface.ts).
@@ -135,6 +147,7 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.code.from",
   "dp.code.paths",
   "dp.code.to",
+  "dp.condition",
   "dp.cost",
   "dp.data",
   "dp.data.access",
@@ -158,6 +171,8 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.tradeoffs",
   "dp.ui.url",
   "dp.usage",
+  "dp.variant",
+  "dp.variantOf",
 ];
 const HTTP_METHODS = new Set(["*", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
@@ -1047,6 +1062,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     format: props[FORMAT_KEY] ?? "",
     endpoints: getJson<Endpoint>(r, ENDPOINTS_KEY),
     dataAccess: accessOf(r),
+    condition: conditionOf(r),
     attachments: attachmentsOf(r),
   };
 }
@@ -1563,6 +1579,121 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
     const next = cleanAccess(patch.dataAccess, stored.rows);
     if (next) setJson(r, ACCESS_KEY, next); // null: nothing changed, so the stored value keeps its bytes
   }
+  if ("condition" in patch) setCondition(r, cleanCondition(patch.condition));
+}
+
+// --------------------------------------------------------------------------- conditions on relationships (dp.condition, Wave 4)
+
+/** The parts of a condition, in the order written, and the longest each may be. */
+const CONDITION_PARTS = ["flag", "value", "text"] as const;
+const CONDITION_MAX: Record<(typeof CONDITION_PARTS)[number], number> = { flag: CONDITION_FLAG_MAX, value: CONDITION_VALUE_MAX, text: CONDITION_TEXT_MAX };
+const LINE_BREAK = /[\r\n]/;
+
+/** A stored `dp.condition` value as it is (null when there is none), or why it cannot be read. */
+function storedCondition(raw: string | null | undefined): { value: Obj | null } | { problem: string } {
+  if (raw === undefined || raw === null || raw === "") return { value: null };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { problem: "the value is not JSON" };
+  }
+  return isObj(data) ? { value: data } : { problem: "the value is not a JSON object" };
+}
+
+/**
+ * A condition from a request (`updateRelationship`'s `condition`): `{flag?, value?, text?}`, cleaned. Null, "" or every part
+ * empty gives null, which removes it. Each part is text, trimmed, on one line: flag and value at most CONDITION_FLAG_MAX and
+ * CONDITION_VALUE_MAX characters, text at most CONDITION_TEXT_MAX; a value needs a flag. Other keys of the request are ignored.
+ */
+export function cleanCondition(value: unknown): Condition | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (!isObj(value)) throw new ModelError("A condition is a flag, a flag and a value, or words: {flag, value, text}.");
+  const out: Condition = {};
+  for (const part of CONDITION_PARTS) {
+    const v = value[part];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") throw new ModelError(`A condition ${part} must be text.`);
+    const t = v.trim();
+    if (!t) continue;
+    if (LINE_BREAK.test(t)) throw new ModelError("A condition is one line.");
+    if (t.length > CONDITION_MAX[part]) throw new ModelError(`A condition ${part} is at most ${CONDITION_MAX[part]} characters.`);
+    out[part] = t;
+  }
+  if (out.value && !out.flag) throw new ModelError("A condition value needs a flag.");
+  return out.flag || out.text ? out : null;
+}
+
+/**
+ * Write a cleaned condition on a relationship (null removes it), as `{"flag", "value", "text"}` with only the parts set, then
+ * the keys of the stored object dp does not know (a newer dp's), as they were. Nothing is written when the stored object
+ * already says the same, so its bytes stay as they are.
+ */
+function setCondition(r: Relationship, next: Condition | null): void {
+  if (!next) {
+    setProp(r, CONDITION_KEY, null);
+    return;
+  }
+  const stored = storedCondition(r.properties?.[CONDITION_KEY]);
+  const was = "value" in stored ? stored.value : null;
+  const row: Obj = { ...next };
+  if (was) for (const [k, v] of Object.entries(was)) if (!(CONDITION_PARTS as readonly string[]).includes(k)) row[k] = v;
+  if (was && sameJson(was, row)) return;
+  setProp(r, CONDITION_KEY, inlineJson(row));
+}
+
+/** Whether two JSON objects hold the same keys and values, whatever their key order. */
+function sameJson(a: Obj, b: Obj): boolean {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+/**
+ * The condition on a relationship as the API sends it, or null: none stored, or a value that is not a JSON object. Read
+ * leniently (validate.ts reports what is wrong): each part that is text is trimmed and its line breaks become spaces, a part
+ * over its limit is kept whole, a value with no flag is left out, and nothing left gives null.
+ */
+export function conditionOf(r: HasProps | null | undefined): Condition | null {
+  const stored = storedCondition(r?.properties?.[CONDITION_KEY]);
+  const c = "value" in stored ? stored.value : null;
+  if (!c) return null;
+  const out: Condition = {};
+  for (const part of CONDITION_PARTS) {
+    const v = c[part];
+    if (typeof v !== "string") continue;
+    const t = v.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    if (t) out[part] = t;
+  }
+  if (out.value && !out.flag) delete out.value;
+  return out.flag || out.text ? out : null;
+}
+
+/**
+ * What is wrong with a stored `dp.condition` value, each in words that follow the relationship's name (validate.ts): a value
+ * that is not a JSON object, a part that is not text, a line break, a part over its limit, a value with no flag. An edit never
+ * writes these; a hand-edited file may hold them.
+ */
+export function conditionProblems(raw: string | null | undefined): string[] {
+  const stored = storedCondition(raw);
+  if ("problem" in stored) return [`its condition (${CONDITION_KEY}) cannot be read: ${stored.problem}.`];
+  const c = stored.value;
+  if (!c) return [];
+  const out: string[] = [];
+  for (const part of CONDITION_PARTS) {
+    const v = c[part];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") {
+      out.push(`its condition's ${part} is not text.`);
+      continue;
+    }
+    const t = v.trim();
+    if (LINE_BREAK.test(t)) out.push(`its condition's ${part} has a line break; a condition is one line.`);
+    if (t.length > CONDITION_MAX[part]) out.push(`its condition's ${part} is ${t.length} characters; the limit is ${CONDITION_MAX[part]}.`);
+  }
+  const has = (part: string) => typeof c[part] === "string" && (c[part] as string).trim() !== "";
+  if (has("value") && !has("flag")) out.push(`its condition has a value but no flag; add the flag, or put the words in "text".`);
+  return out;
 }
 
 // --------------------------------------------------------------------------- data assets and the shared catalog (HUB-06)

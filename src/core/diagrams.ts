@@ -25,10 +25,11 @@
 import { codeDiagram, type CodeInput } from "./codeMap.js";
 import { connectorDiagram } from "./connectors.js";
 import { roundHalfEven } from "./util.js";
-import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, CODE_KEY, conditionOf, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
 import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
 import { allViews, VIEW_LISTS, type View, type ViewList, type Workspace } from "./workspace.js";
+import { edgeConditions } from "../shared/conditions.js";
 import type { Crumb, Diagram, DiagramEdge, DiagramInfo, DiagramNode, DrillTarget, Pt, Sticky, Style } from "../shared/types.js";
 
 export const SCALE = 2;
@@ -176,6 +177,7 @@ export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
         relationshipIds: [rel.id],
         detailKey: null,
         drillTargets: [],
+        conditions: edgeConditions([summ.condition]),
       });
     } else {
       const k = `${a}\u0000${b}`;
@@ -191,6 +193,7 @@ export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
     const descs = [...new Set(ids.map((i) => idx.relationships.get(i)!.description || ""))].filter((d) => d).sort();
     const techs: string[] = [];
     for (const i of ids) for (const t of relationshipSummary(idx.relationships.get(i)!).technologies) if (!techs.includes(t)) techs.push(t);
+    const sortedIds = [...ids].sort();
     edges.push({
       id: `derived:${a}->${b}`,
       source: a,
@@ -203,9 +206,11 @@ export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
       hasNotes: false,
       stageCount: 0,
       derived: true,
-      relationshipIds: [...ids].sort(),
+      relationshipIds: sortedIds,
       detailKey: null,
       drillTargets: [],
+      // The union over the relationships behind the line, in the order of their sorted IDs.
+      conditions: edgeConditions(sortedIds.map((i) => conditionOf(idx.relationships.get(i)))),
     });
   }
   return [nodes, edges];

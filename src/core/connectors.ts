@@ -12,6 +12,7 @@
 
 import { drillKey, homeKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
 import { ARCH_KEY, CODE_KEY, elementSummary, getJson, getProps, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
+import { edgeConditions } from "../shared/conditions.js";
 import type { DiagramNode } from "../shared/types.js";
 
 export function stageNodeId(relId: string, stageId: string): string {
@@ -109,6 +110,9 @@ export function connectorDiagram(idx: Index, ref: DiagramRef): RawDiagram {
       relationshipIds: [rel.id],
       detailKey: null,
       drillTargets: [],
+      // The relationship's condition is on the one segment of a connector with no stages; with stages it belongs to the
+      // whole relationship, not to one segment, so the segments carry none (the panel shows it).
+      conditions: edgeConditions(direct ? [summ.condition] : []),
     });
   }
   const hasCode = getJson(rel, CODE_KEY).length > 0;

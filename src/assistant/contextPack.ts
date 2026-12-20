@@ -198,6 +198,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
   "dp.code.paths": { scopes: ["element", "relationship"], pack: { section: "code" } },
   "dp.code.to": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.condition": { scopes: ["relationship"], pack: "always" },
   "dp.cost": { scopes: ["element"], pack: { section: "cost" } },
   "dp.data": { scopes: ["element"], pack: "always" },
   "dp.data.access": { scopes: ["relationship"], pack: "always" },
@@ -221,6 +222,8 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.tradeoffs": { scopes: ["element"], pack: { section: "tradeoffs" } },
   "dp.ui.url": { scopes: ["element"], pack: { leftOut: "left out on purpose: the address a service runs at" } },
   "dp.usage": { scopes: ["element"], pack: { section: "usage" } },
+  "dp.variant": { scopes: ["flow"], pack: "always" },
+  "dp.variantOf": { scopes: ["flow"], pack: "always" },
 };
 
 /** The core fields of PACK_FIELDS (the rest are `dp.*` keys). */

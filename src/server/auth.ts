@@ -165,6 +165,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/flows": "edit",
   "PUT /api/flows/:key": "edit",
   "DELETE /api/flows/:key": "edit",
+  "POST /api/flows/:key/variants": "edit",
   // routes/model.ts (catalog): linked copies of shared catalog elements (HUB-06)
   "POST /api/elements/from-catalog": "edit",
   "POST /api/elements/:id/catalog": "edit",

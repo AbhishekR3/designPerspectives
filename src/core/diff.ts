@@ -76,6 +76,7 @@ const RELATIONSHIP_FIELDS: [string, string][] = [
   ["sourceId", "From"],
   ["destinationId", "To"],
   ["technologies", "Technology"],
+  ["condition", "Condition"],
   ["kind", "Connector kind"],
   ["notes", "Notes"],
   ["attachments", "Attachments"],
@@ -117,6 +118,8 @@ const DECISION_FIELDS: [keyof Decision, string][] = [
 
 const FLOW_FIELDS: [string, string][] = [
   ["title", "Name"],
+  ["variant", "Variant"],
+  ["variantOf", "Variant group"],
   ["description", "Description"],
   ["steps", "Steps"],
   ["attachments", "Attachments"],
@@ -356,9 +359,16 @@ function relName(idx: Index, id: string): string {
   return `${from} → ${to}${r.description ? `: ${r.description}` : ""}`;
 }
 
-/** A flow's compared fields; its attachments are on its view. */
+/** A flow's compared fields; its attachments are on its view. A flow that is not a variant has neither variant field. */
 function flowData(f: Flow, ws: Workspace): Record<string, unknown> {
-  return { title: f.title, description: f.description, steps: f.steps, attachments: attachmentsOf(ws.views.dynamicViews.find((v) => v.key === f.key)) };
+  return {
+    title: f.title,
+    variant: f.variant ?? null,
+    variantOf: f.variantOf ?? null,
+    description: f.description,
+    steps: f.steps,
+    attachments: attachmentsOf(ws.views.dynamicViews.find((v) => v.key === f.key)),
+  };
 }
 
 function settingKind(u: Unit): string {

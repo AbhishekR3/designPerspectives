@@ -7,7 +7,23 @@
  */
 
 import { decisionErrors } from "./decisions.js";
-import { ACCESS_KEY, accessProblems, attachmentProblems, ATTACHMENTS_KEY, buildIndex, CHARS_KEY, getJson, getProps, ModelError, TAG_PREFIX, toRating, type Index } from "./modelEdits.js";
+import {
+  ACCESS_KEY,
+  accessProblems,
+  attachmentProblems,
+  ATTACHMENTS_KEY,
+  buildIndex,
+  CHARS_KEY,
+  CONDITION_KEY,
+  conditionProblems,
+  getJson,
+  getProps,
+  ModelError,
+  TAG_PREFIX,
+  toRating,
+  type Index,
+} from "./modelEdits.js";
+import { variantProblems } from "./flows.js";
 import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
@@ -135,6 +151,10 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
   // Data access (dp.data.access on relationships): a list of rows with an asset, letters from C, R, U, D and a mode that agrees
   // with them, since an older dp reads only the mode (an edit refuses anything else, a hand-edited file may hold it).
   for (const r of idx.relationships.values()) for (const p of accessProblems(r.properties?.[ACCESS_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);
+  // Conditions (dp.condition on relationships) and variant flows (dp.variant, dp.variantOf on flows): the same shapes and
+  // limits an edit keeps to, each label once per group; a hand-edited file or a merge may bring something else.
+  for (const r of idx.relationships.values()) for (const p of conditionProblems(r.properties?.[CONDITION_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);
+  out.push(...variantProblems(ws));
 
   // Sidecar
   const groups = new Map<string, Set<string>>();
