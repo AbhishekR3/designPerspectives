@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { NEVER_GROUPS, neverReason, words } from "../../../src/shared/openLists";
+import { NEVER_GROUPS, neverReason, OPEN_TYPE_RE, words } from "../../../src/shared/openLists";
 import { api } from "../api";
 import { notify, run } from "../common/notify";
 import type { OpenTypes } from "../types";
@@ -33,12 +33,15 @@ export function OpenTypesSection() {
   }, []);
   if (!info || !info.canOpen) return null;
   const dirty = JSON.stringify(added) !== JSON.stringify(info.added);
+  // A list dp did not save on this computer (a clone, a copy, a file edited by hand) or one it cannot use is saved as it is
+  // shown: that is what makes it count here, so Save is offered without a change.
+  const canSaveNow = dirty || !info.accepted || info.problem !== null;
   const add = () => {
     const e = clean(typed);
     if (!e) return;
     const why = neverReason(e);
     if (why) return setError(why);
-    if (!/^[a-z0-9][a-z0-9_-]*$/.test(e)) return setError("A file type is letters and digits, like drawio.");
+    if (!OPEN_TYPE_RE.test(e)) return setError("A file type is 1 to 16 lower-case letters and digits, without the dot, like drawio.");
     if (info.builtIn.includes(e) || added.includes(e)) return setError(`.${e} opens already.`);
     setError(null);
     setAdded([...added, e].sort());
@@ -95,7 +98,7 @@ export function OpenTypesSection() {
           <button type="button" onClick={add} data-testid="open-types-add">
             Add
           </button>
-          <button type="button" className="primary" onClick={() => void save()} disabled={!dirty} data-testid="open-types-save">
+          <button type="button" className="primary" onClick={() => void save()} disabled={!canSaveNow} data-testid="open-types-save">
             Save
           </button>
         </div>

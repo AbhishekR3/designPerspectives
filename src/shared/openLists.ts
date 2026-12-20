@@ -81,6 +81,9 @@ export const SOURCE_TEXT: readonly string[] = words(`ts tsx mts cts java go rs c
 /** The text files BMO reads from this computer when the person picks one for one run (Wave 16b, item 10). */
 export const PICK_TEXT: readonly string[] = ["txt", "md", "csv", "json"];
 
+/** What an added open type must be (the Roles tab checks it as the server does): 1 to 16 lower-case letters and digits, no dot. */
+export const OPEN_TYPE_RE = /^[a-z0-9]{1,16}$/;
+
 /** The extension of the last part of a path: after its last dot, lower case ("" for "Makefile", ".env" or "x."). */
 export function extOf(p: string): string {
   const base = p.split(/[\\/]/).pop() ?? "";

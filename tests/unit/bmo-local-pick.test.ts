@@ -85,7 +85,7 @@ describe("a picked file", () => {
     const without = await ok(s.here.post("/api/bmo/preview", EXPLAIN()));
     const body = EXPLAIN({ localFile: s.notes });
     const pv = await ok(s.here.post("/api/bmo/preview", body));
-    expect(pv.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1 });
+    expect(pv.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1, sent: true });
     expect(pv.hash).not.toBe(without.hash);
     const files = block(pv.user, "attached-files");
     expect(files).toContain(`1. "on-call.md" (a file on the person's computer, ${Buffer.byteLength(NOTES)} bytes, read for this question because the person picked it).`);
@@ -228,7 +228,7 @@ describe("the plan underneath", () => {
     expect(plain.pickableLocalFiles).toEqual([{ path: s.notes, name: "on-call.md" }]);
     const picked = planTask(env(s.dir, readLocal), { task: "explain", element: "payments-service", lens: "architect", localFile: s.notes });
     expect(reads).toEqual([s.notes]);
-    expect(picked.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1 });
+    expect(picked.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1, key: "attachment:local:on-call.md" });
     // Without readLocal (a hub, another address), nothing is offered and a pick is refused.
     expect(planTask(env(s.dir), { task: "explain", element: "payments-service", lens: "architect" })).not.toHaveProperty("pickableLocalFiles");
     expect(() => planTask(env(s.dir), { task: "explain", element: "payments-service", lens: "architect", localFile: s.notes })).toThrow(PICK_NOT_HERE);

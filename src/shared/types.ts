@@ -2428,6 +2428,10 @@ export interface BmoLocalFileRead {
   name: string;
   bytes: number;
   redactions: number;
+  /** True when its text is in the prompt; false when it was read but left out, and `notSent` says why. */
+  sent: boolean;
+  /** Why its text is not in the prompt (only when `sent` is false). */
+  notSent?: string;
 }
 
 /** The limits of an `ask` request (the server refuses more; the chat sends the latest turns that fit). */

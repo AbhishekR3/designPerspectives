@@ -147,6 +147,9 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     input.current?.focus();
   }, [seed?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The input is drawn once BMO's status is read: a caret set before that (an object's "[Name]" put in as the chat opens)
+  // is placed when the input appears, not at the first key.
+  const inputShown = !!status;
   useLayoutEffect(() => {
     const el = input.current;
     if (el && pendingCaret.current !== null) {
@@ -154,7 +157,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setCaret(pendingCaret.current);
       pendingCaret.current = null;
     }
-  }, [text]);
+  }, [text, inputShown]);
 
   useEffect(() => () => abort.current?.abort(), []);
   // In braces: scrollIntoView returns a promise in newer browsers, and an effect may return only a cleanup function.
@@ -204,6 +207,15 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     rePreview.current = true;
     setLocalPick(p);
   };
+  // A refused preview with a picked file (too large, gone, not text...): drop the pick and build the preview again.
+  const dropLocalPick = () => {
+    setPhase({ name: "idle" });
+    chooseLocal(null);
+  };
+  // A pick belongs to the scope it was offered in: another diagram starts without it.
+  useEffect(() => {
+    setLocalPick(null);
+  }, [diagram?.key]);
   const chooseAsIs = (c: BmoSendAsIs | undefined) => {
     rePreview.current = true;
     setAsIs(c);
@@ -436,6 +448,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               Clear the choice and preview again
             </button>
           )}
+          {phase.name === "refused" && localPick && (
+            <button onClick={dropLocalPick} data-testid="bmo-local-clear">
+              Do not use the picked file, and preview again
+            </button>
+          )}
         </div>
       )}
 
@@ -463,6 +480,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             <p className="error-text small" role="alert" data-testid="bmo-chat-error">
               {phase.detail}
             </p>
+          )}
+          {phase.name === "error" && phase.key === key && localPick && (
+            <button className="small" onClick={dropLocalPick} data-testid="bmo-local-clear">
+              Do not use the picked file, and preview again
+            </button>
           )}
           {(chips.length > 0 || warnings.length > 0) && (
             <div className="bmo-chat-chips" data-testid="bmo-chat-chips">

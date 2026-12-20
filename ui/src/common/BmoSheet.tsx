@@ -130,6 +130,11 @@ export function BmoSheet({
               Clear the choice and preview again
             </button>
           )}
+          {localPick && (
+            <button onClick={() => setLocalPick(null)} data-testid="bmo-local-clear">
+              Do not use the picked file, and preview again
+            </button>
+          )}
         </>
       )}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (

@@ -82,8 +82,20 @@ export interface AttachedFiles {
   leftOut: LeftOut[];
   /** The scope's text files on the person's computer that the person may pick for one question (`localFile`), by stored path. */
   pickable: { path: string; name: string }[];
-  /** The file the person picked, as read for this pack. */
-  picked?: { path: string; name: string; bytes: number; redactions: number };
+  /** The file the person picked, as read for this pack. `key`: its content item's key (the pack's `placed` says whether it went
+   *  into the prompt; null when it could not be checked for secrets, so it has no content item). */
+  picked?: PickedFile;
+}
+
+/** The file on the person's computer a pack read because the person picked it (Wave 16b): its stored path, the name it is
+ *  listed under, its size, the values masked in it, and the key of its content item (null: it could not be checked for
+ *  secrets, so its text is not in the pack). */
+export interface PickedFile {
+  path: string;
+  name: string;
+  bytes: number;
+  redactions: number;
+  key: string | null;
 }
 
 /** A file on the person's computer the person picked for this one question (the `localFile` selector, Wave 16b). */
@@ -122,11 +134,32 @@ export function readPickedFile(stored: string, home?: string): { text: string; b
     if (denied) throw new ModelError(`BMO never reads this file: ${denied}.`);
   }
   if (stat.size > PICK_MAX_BYTES) throw new ModelError(PICK_TOO_LARGE);
+  // Read through one handle opened without following a link, and only if it is the very file checked above (same device
+  // and inode): a file or folder swapped for a link after the checks is never read.
   let bytes: Buffer;
+  let fd: number;
   try {
-    bytes = fs.readFileSync(real);
+    fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   } catch {
     throw new ModelError("dp could not read the file.");
+  }
+  try {
+    const now = fs.fstatSync(fd);
+    if (!now.isFile() || now.dev !== stat.dev || now.ino !== stat.ino) throw new ModelError("The file changed while dp checked it, so BMO does not read it. Try again.");
+    if (now.size > PICK_MAX_BYTES) throw new ModelError(PICK_TOO_LARGE);
+    const buf = Buffer.alloc(PICK_MAX_BYTES + 1);
+    let got = 0;
+    while (got < buf.length) {
+      const n = fs.readSync(fd, buf, got, buf.length - got, got);
+      if (n === 0) break;
+      got += n;
+    }
+    bytes = buf.subarray(0, got);
+  } catch (e) {
+    if (e instanceof ModelError) throw e;
+    throw new ModelError("dp could not read the file.");
+  } finally {
+    fs.closeSync(fd);
   }
   if (bytes.length > PICK_MAX_BYTES) throw new ModelError(PICK_TOO_LARGE);
   if (bytes.includes(0)) throw new ModelError(PICK_NOT_UTF8);
@@ -312,25 +345,29 @@ function cutLines(text: string, max: number): { lines: string[]; total: number }
  */
 export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: AttachmentReader | null, pick?: PickRequest): AttachedFiles {
   const all = gather(ws, scope);
-  const pickable = all.flatMap((f) =>
+  // Only the listed files can be picked: a file past the list would be read and then not sent.
+  const files = all.slice(0, MAX_LISTED);
+  const pickable = files.flatMap((f) =>
     f.local !== undefined && PICK_TEXT.includes(extOf(f.local)) ? [{ path: f.local, name: f.ref && "local" in f.ref ? squash(f.ref.name) || localFileName(f.local) : localFileName(f.local) }] : [],
   );
-  // The pick is checked before anything is read: one of the scope's files on the person's computer, and reading allowed here.
+  // The pick is checked before anything is read: one of the scope's listed files on the person's computer, and reading allowed here.
   let picked: { text: string; bytes: number } | null = null;
   if (pick) {
-    if (!all.some((f) => f.local === pick.path)) throw new ModelError(PICK_NOT_ATTACHED);
+    if (!files.some((f) => f.local === pick.path)) throw new ModelError(PICK_NOT_ATTACHED);
     if (!pick.read) throw new ModelError(PICK_NOT_HERE);
     picked = pick.read(pick.path);
   }
   if (!all.length) return { items: [], leftOut: [], pickable };
   const block = "attached-files" as const;
   const leftOut: LeftOut[] = [];
-  const files = all.slice(0, MAX_LISTED);
   if (all.length > files.length) leftOut.push({ what: `${plural(all.length - files.length, "more attached file")}`, reason: `budget: only the first ${MAX_LISTED} attached files are listed`, block });
 
   const lines: string[] = [];
   const listed: ListedAttachment[] = [];
   const contents: PackItem[] = [];
+  // The picked file's text goes right after the list, before the stored text files: the person asked for it by name, so it
+  // is the last thing the block's budget drops (items are placed whole, in order).
+  let pickedItem: PackItem | null = null;
   let notSent = 0;
   let onComputer = 0;
   let textFiles = 0;
@@ -351,7 +388,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       const key = `attachment:local:${name}`;
       const contentsOf = `the contents of the file ${q(name)} on the person's computer`;
       const r = redactAttachmentText(key, plainText(picked.text));
-      pickedInfo = { path: f.local, name, bytes: picked.bytes, redactions: r.failed ? 0 : r.count };
+      pickedInfo = { path: f.local, name, bytes: picked.bytes, redactions: r.failed ? 0 : r.count, key: r.failed ? null : key };
       const what = `a file on the person's computer, ${fmt(picked.bytes)} bytes, read for this question because the person picked it`;
       if (r.failed) {
         leftOut.push({ what: contentsOf, reason: "left out on purpose: it could not be checked for secrets", block });
@@ -363,7 +400,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       const hidden = r.count ? `; ${plural(r.count, "value")} hidden` : "";
       const title = `### File ${q(name)} on the person's computer (read for this question; ${cut ? `first ${kept.length} of ${total} lines` : plural(total, "line")}${hidden})`;
       const body = kept.map((l, j) => `${j + 1}: ${l}`).join("\n");
-      contents.push({ key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: `local:${n}`, title: name, ids: f.ids });
+      pickedItem = { key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: `local:${n}`, title: name, ids: f.ids };
       if (cut) leftOut.push({ what: `the file ${q(name)} on the person's computer, lines ${kept.length + 1}-${total}`, reason: `budget: cut after line ${kept.length}`, block, cut: true });
       lines.push(`${n}. ${q(name)} (${what}).${by} Where: ${placesText}. Contents: sent, after the list.`);
       return;
@@ -435,5 +472,5 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       block,
     });
   const list: PackItem = { key: "attached-files", what: "the list of attached files", text: lines.join("\n") + "\n", kind: "attachments", listed };
-  return { items: [list, ...contents], leftOut, pickable, ...(pickedInfo ? { picked: pickedInfo } : {}) };
+  return { items: [list, ...(pickedItem ? [pickedItem] : []), ...contents], leftOut, pickable, ...(pickedInfo ? { picked: pickedInfo } : {}) };
 }

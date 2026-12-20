@@ -37,9 +37,14 @@ export function BmoLocalFilePick({ files, picked, read, onPick }: { files: reado
           </li>
         ))}
       </ul>
-      {read && (
+      {read && read.sent && (
         <p className="small" data-testid="bmo-local-file">
           Goes with the prompt: <strong>{read.name}</strong>, {size(read.bytes)}, {plural(read.redactions, "value")} hidden.
+        </p>
+      )}
+      {read && !read.sent && (
+        <p className="warn-note small" data-testid="bmo-local-file">
+          <strong>{read.name}</strong> was read but does not go with the prompt: {read.notSent ?? "it was left out"}.
         </p>
       )}
     </div>

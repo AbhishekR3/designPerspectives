@@ -19,7 +19,7 @@ import path from "node:path";
 import { checkSize, codeRel, inProtectedFolder, PROTECTED_MESSAGE, safePath } from "../../core/codeFiles.js";
 import { str } from "../../core/util.js";
 import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
-import { A_FOLDER, NO_FILE, NOT_PLAIN, sourceOpenProblem } from "../../core/openTypes.js";
+import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
 import type { CodeFile } from "../../shared/types.js";
 import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
@@ -193,6 +193,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const opener = ctx.opener!;
     const problem = sourceOpenProblem(rel, real, stat, opener.platform) ?? (await opener.inspect(real));
     if (problem) throw new ModelError(problem);
+    if (!stillSameFile(target, real, stat)) throw new ModelError(CHANGED_WHILE_CHECKED);
     await startOpener(opener, real, true);
     return ok(c);
   });

@@ -62,7 +62,7 @@ import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, objectExcerpts } from "./codeExcerpts.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
-import { attachedFiles, type AttachmentReader } from "./packAttachments.js";
+import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
@@ -327,15 +327,16 @@ export interface Planned {
   pickableThreads?: BmoPickableThread[];
   /** explain, ask, challenge (Wave 16b): the scope's text files on the person's computer a person may pick, where reading one is allowed. */
   pickableLocalFiles?: BmoPickableLocalFile[];
-  /** The file on the person's computer this plan's pack holds (the `localFile` selector), as read for it. */
-  localFile?: BmoLocalFileRead;
+  /** The file on the person's computer this plan's pack read (the `localFile` selector); the preview says whether its text
+   *  made it into the prompt (`localFileShown`). */
+  localFile?: PickedFile;
 }
 
 /** The pick of a file on the person's computer (Wave 16b): what the person asked for, and what the pack made of it. */
 interface LocalState {
   want?: string;
   pickable?: BmoPickableLocalFile[];
-  read?: BmoLocalFileRead;
+  read?: PickedFile;
 }
 
 /** A plan's fields for the pick: the files a person may pick (only where reading one is allowed) and the one read. */
@@ -1117,6 +1118,14 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
 }
 
 /** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
+/** What the preview says of the picked file: whether its text is in the prompt (its item was placed), and why not. */
+function localFileShown(f: PickedFile, placed: readonly string[]): BmoLocalFileRead {
+  const shown = { path: f.path, name: f.name, bytes: f.bytes, redactions: f.redactions };
+  if (f.key !== null && placed.includes(f.key)) return { ...shown, sent: true };
+  const why = f.key === null ? "dp could not check it for secrets" : "it does not fit in this prompt's share for attached files";
+  return { ...shown, sent: false, notSent: why };
+}
+
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
@@ -1142,7 +1151,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     ...(plan.pickableLocalFiles ? { pickableLocalFiles: plan.pickableLocalFiles } : {}),
-    ...(plan.localFile ? { localFile: plan.localFile } : {}),
+    ...(plan.localFile ? { localFile: localFileShown(plan.localFile, p.pack.placed) } : {}),
     masked: m.masked,
     sentAsIs: m.sentAsIs,
     notMasked: m.notMasked,

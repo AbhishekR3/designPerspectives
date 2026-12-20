@@ -558,6 +558,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
       <div className="field" data-testid="decision-attachments">
         <span>Attachments</span>
         <AttachmentStrip
+          noOpen
           items={f.attachments}
           onRemove={(a) =>
             set(

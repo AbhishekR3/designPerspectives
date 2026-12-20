@@ -42,7 +42,7 @@ import type { OpenTypes } from "../shared/types.js";
 
 // ------------------------------------------------------------------ the lists
 
-import { OPEN_BUILT_IN, NEVER_GROUPS, NEVER_OPEN, SOURCE_TEXT, PICK_TEXT, extOf, neverReason } from "../shared/openLists.js";
+import { OPEN_BUILT_IN, NEVER_GROUPS, NEVER_OPEN, OPEN_TYPE_RE, SOURCE_TEXT, PICK_TEXT, extOf, neverReason } from "../shared/openLists.js";
 
 export { OPEN_BUILT_IN, NEVER_GROUPS, NEVER_OPEN, SOURCE_TEXT, PICK_TEXT, extOf, neverReason };
 
@@ -88,6 +88,20 @@ export function realLocalFile(stored: string, home?: string): { real: string; st
   if (stat.isDirectory()) throw new ModelError(extOf(real) === "app" || extOf(abs) === "app" ? AN_APP : A_FOLDER);
   if (!stat.isFile()) throw new ModelError(NOT_PLAIN);
   return { real, stat };
+}
+
+export const CHANGED_WHILE_CHECKED = "The file changed while dp checked it, so dp did not open it. Try again.";
+
+/** True if `abs` still leads to the very file that was checked (the same real path, device and inode, still a plain file):
+ *  asked just before the opener starts, so a file swapped for another while dp checked it is not opened. */
+export function stillSameFile(abs: string, real: string, stat: fs.Stats): boolean {
+  try {
+    const r = fs.realpathSync.native(abs);
+    const s = fs.statSync(r);
+    return r === real && s.isFile() && s.dev === stat.dev && s.ino === stat.ino;
+  } catch {
+    return false;
+  }
 }
 
 /** Why a file must not be passed to the opener whatever its type, or null: an execute bit on Linux (where the opener
@@ -232,7 +246,6 @@ export const OPEN_TYPES_REL = `.dp/${OPEN_TYPES_FILE}`;
 export const OPEN_TYPES_ACCEPTED_FILE = "open-types-accepted.json";
 /** Most added types a project keeps. */
 export const MAX_ADDED_TYPES = 50;
-const EXT_RE = /^[a-z0-9]{1,16}$/;
 /** Largest open-types file dp reads (it writes far less). */
 const MAX_FILE_BYTES = 64 * 1024;
 
@@ -244,7 +257,7 @@ const sha256 = (data: string | Buffer): string => crypto.createHash("sha256").up
 
 /** Why `ext` cannot be added (a sentence), or null. `ext` is as given: it must already be lower case. */
 function addedProblem(ext: string): string | null {
-  if (!EXT_RE.test(ext)) return `"${ext}" is not a file extension: use 1 to 16 lower-case letters and digits, without the dot.`;
+  if (!OPEN_TYPE_RE.test(ext)) return `"${ext}" is not a file extension: use 1 to 16 lower-case letters and digits, without the dot.`;
   return neverReason(ext);
 }
 

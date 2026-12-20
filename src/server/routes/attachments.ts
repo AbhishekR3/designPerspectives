@@ -63,7 +63,7 @@ import { gitUserName } from "../../core/git.js";
 import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { ATTACHMENT_TYPE_INFO, cleanAttachmentName, isAttachmentHash, MAX_PROJECT_BYTES, nearCap, typeOfFileName, UPLOADS_PER_MINUTE } from "../../core/attachments.js";
 import { attachTo, localPathsInThreads, localPathsInVersion, versionRefs, type AttachTarget } from "../../core/attachmentRefs.js";
-import { acceptedAddedTypes, openProblem, openTypesState, parseAddedTypes, realLocalFile, saveOpenTypes } from "../../core/openTypes.js";
+import { acceptedAddedTypes, CHANGED_WHILE_CHECKED, localTarget, openProblem, openTypesState, parseAddedTypes, realLocalFile, saveOpenTypes, stillSameFile } from "../../core/openTypes.js";
 import type { AttachmentsAnswer, AttachmentUsage, OpenTypes, RemoveUnusedAnswer, UploadAnswer } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { canOpenHere, openRefusal, startOpener } from "../openLocal.js";
@@ -168,6 +168,7 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     const opener = ctx.opener!;
     const problem = openProblem(stored, real, stat, { added: acceptedAddedTypes(ctx.project.root), platform: opener.platform }) ?? (await opener.inspect(real));
     if (problem) throw new ModelError(problem);
+    if (!stillSameFile(localTarget(stored), real, stat)) throw new ModelError(CHANGED_WHILE_CHECKED);
     await startOpener(opener, real);
     return ctx.ok(c);
   });
