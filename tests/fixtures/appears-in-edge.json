@@ -1,0 +1,72 @@
+{
+  "name": "Edge cases",
+  "model": {
+    "people": [
+      { "id": "p", "name": "Customer", "tags": "Element,Person", "relationships": [
+        { "id": "p--s1", "sourceId": "p", "destinationId": "s1", "description": "Uses" },
+        { "id": "p--c1a", "sourceId": "p", "destinationId": "c1a", "description": "Visits" },
+        { "id": "p--p2", "sourceId": "p", "destinationId": "p2", "description": "Asks" }
+      ] },
+      { "id": "p2", "name": "Admin", "tags": "Element,Person", "relationships": [] }
+    ],
+    "softwareSystems": [
+      { "id": "s1", "name": "Core", "tags": "Element,Software System", "relationships": [
+          { "id": "s1--s2", "sourceId": "s1", "destinationId": "s2", "description": "Sends to" },
+          { "id": "s1--k1", "sourceId": "s1", "destinationId": "k1", "description": "Contains-ish" }
+        ],
+        "containers": [
+          { "id": "c1a", "name": "Web", "tags": "Element,Container", "relationships": [
+              { "id": "c1a--c1b", "sourceId": "c1a", "destinationId": "c1b", "description": "Calls" }
+            ],
+            "components": [
+              { "id": "k1", "name": "Controller", "tags": "Element,Component", "relationships": [
+                { "id": "k1--x", "sourceId": "k1", "destinationId": "x", "description": "Reads" },
+                { "id": "k1--k2", "sourceId": "k1", "destinationId": "k2", "description": "Uses" },
+                { "id": "k1--k3", "sourceId": "k1", "destinationId": "k3", "description": "Calls" },
+                { "id": "k1--c1a", "sourceId": "k1", "destinationId": "c1a", "description": "Up" }
+              ] },
+              { "id": "k2", "name": "Service", "tags": "Element,Component", "relationships": [
+                { "id": "k2--k2", "sourceId": "k2", "destinationId": "k2", "description": "Self" }
+              ] },
+              { "id": "k2b", "name": "Worker", "tags": "Element,Component", "relationships": [
+                { "id": "k2b--k3", "sourceId": "k2b", "destinationId": "k3", "description": "Pushes",
+                  "properties": { "dp.stages": "[{\"id\": \"queue\", \"name\": \"Queue\", \"elementId\": \"k2\"}, {\"id\": \"load\", \"name\": \"Load\"}]" } }
+              ] }
+            ] },
+          { "id": "c1b", "name": "API", "tags": "Element,Container", "relationships": [],
+            "components": [
+              { "id": "k3", "name": "Facade", "tags": "Element,Component", "relationships": [
+                { "id": "k3--k2", "sourceId": "k3", "destinationId": "k2", "description": "Answers" }
+              ] }
+            ] },
+          { "id": "c1c", "name": "Empty", "tags": "Element,Container", "relationships": [], "components": [] }
+        ] },
+      { "id": "s2", "name": "Partner", "tags": "Element,Software System", "relationships": [],
+        "containers": [
+          { "id": "c2a", "name": "Gateway", "tags": "Element,Container", "relationships": [],
+            "components": [
+              { "id": "k4", "name": "Client", "tags": "Element,Component", "relationships": [
+                { "id": "k4--s1", "sourceId": "k4", "destinationId": "s1", "description": "Calls back" }
+              ] }
+            ] }
+        ] },
+      { "id": "x", "name": "Bank", "location": "External", "tags": "Element,Software System", "relationships": [
+        { "id": "x--p", "sourceId": "x", "destinationId": "p", "description": "Mails" }
+      ] },
+      { "id": "s3", "name": "Lonely", "tags": "Element,Software System", "relationships": [] }
+    ]
+  },
+  "views": {
+    "componentViews": [ { "key": "components-c1c", "containerId": "c1c", "elements": [], "relationships": [] } ],
+    "dynamicViews": [
+      { "key": "flow-buy", "title": "Buy", "properties": { "dp.flow": "true" }, "elements": [], "relationships": [
+        { "id": "p--c1a", "order": "1" }, { "id": "k1--k2", "order": "2" }, { "id": "k1--k3", "order": "3" },
+        { "id": "k1--k2", "order": "4", "response": true }, { "id": "gone--rel", "order": "5" }, { "id": "k1--c1a", "order": "6" }
+      ] },
+      { "key": "context-s3", "title": "Shadowed", "properties": { "dp.flow": "true" }, "elements": [], "relationships": [ { "id": "s1--s2", "order": "1" } ] },
+      { "key": "flow-dup", "title": "Dup first", "properties": { "dp.flow": "true" }, "elements": [], "relationships": [ { "id": "p--s1", "order": "1" } ] },
+      { "key": "flow-dup", "title": "Dup second", "properties": { "dp.flow": "true" }, "elements": [], "relationships": [ { "id": "s1--s2", "order": "1" } ] },
+      { "key": "SignIn", "description": "Sign in flow", "elements": [], "relationships": [ { "id": "x--p", "order": "1" }, { "id": "k2--k2", "order": "2" } ] }
+    ]
+  }
+}
