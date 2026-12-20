@@ -1,4 +1,4 @@
-/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision (a file removed in the editor while another uploads stays removed), the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, the demo's runbook in the element panel, a person with only open, comment and attach, and the keyboard. */
+/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision (a file removed in the editor while another uploads stays removed), the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, a download saved under a name that fits the type the server sends whatever name the model holds, the demo's runbook in the element panel, a person with only open, comment and attach, and the keyboard. */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -35,6 +35,23 @@ async function attachToElement(server: Parameters<typeof uploadAs>[0], id: strin
   });
   expect(r.status).toBe(200);
   return up.json.hash;
+}
+
+/** The model element `id` in a workspace file's JSON (a box of the model has a name; a view's entry of it does not). */
+function elementIn(o: unknown, id: string): { properties?: Record<string, string> } {
+  const find = (v: unknown): Record<string, unknown> | undefined => {
+    if (!v || typeof v !== "object") return undefined;
+    const r = v as Record<string, unknown>;
+    if (r.id === id && typeof r.name === "string") return r;
+    for (const x of Object.values(r)) {
+      const f = find(x);
+      if (f) return f;
+    }
+    return undefined;
+  };
+  const found = find(o);
+  if (!found) throw new Error(`no element ${id}`);
+  return found as { properties?: Record<string, string> };
 }
 
 test.describe("attached files", () => {
@@ -176,6 +193,42 @@ test.describe("attached files", () => {
     await page.getByTestId("section-attachments").getByTestId(`attachment-${hash}`).click();
     expect((await download).suggestedFilename()).toBe("plan.docx");
     await expect(page.getByTestId("attachment-dialog")).toHaveCount(0);
+  });
+
+  test("a name that does not fit the file (a model file edited by hand) is saved with the file's own extension added", async ({ page, server }) => {
+    const steps = await uploadAs(server, null, "steps.txt", "@echo off\necho hello\n");
+    const readme = await uploadAs(server, null, "readme.txt", "Read me first.\n");
+    const plan = await uploadAs(server, null, "plan.docx", docx());
+    for (const u of [steps, readme, plan]) expect(u.status, JSON.stringify(u.json)).toBe(200);
+    // The server refuses such names (attachments-names.test.ts); a file edited by hand can still hold them.
+    const entry = (u: { json: { hash: string; size: number } }, name: string, type: string) => ({ hash: u.json.hash, name, type, size: u.json.size, by: "Someone", at: "2026-12-01T10:00:00.000Z" });
+    const file = path.join(server.root, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf-8"));
+    const el = elementIn(ws, API);
+    el.properties = { ...el.properties, "dp.attachments": JSON.stringify([entry(steps, "fix-build.bat", "text"), entry(plan, "Q3 plan.jar", "docx"), entry(readme, "readme.docx", "docx")]) };
+    fs.writeFileSync(file, JSON.stringify(ws, null, 2));
+    await openDiagram(page, KEY);
+    await node(page, API).click();
+    const section = page.getByTestId("section-attachments");
+    const dialog = page.getByTestId("attachment-dialog");
+    // A text file named as a script reads as text, and is saved as text.
+    await section.getByTestId(`attachment-${steps.json.hash}`).click();
+    await expect(page.getByTestId("attachment-text")).toContainText("@echo off");
+    let download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download" }).click();
+    expect((await download).suggestedFilename()).toBe("fix-build.bat.txt");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    // An Office file named as a program is saved as what it is.
+    download = page.waitForEvent("download");
+    await section.getByTestId(`attachment-${plan.json.hash}`).click();
+    expect((await download).suggestedFilename()).toBe("Q3 plan.jar.docx");
+    // A wrong type in the model changes nothing: the type the server sends decides how a file opens and its saved name.
+    await section.getByTestId(`attachment-${readme.json.hash}`).click();
+    await expect(page.getByTestId("attachment-text")).toContainText("Read me first.");
+    download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download" }).click();
+    expect((await download).suggestedFilename()).toBe("readme.docx.txt");
   });
 
   test("the demo's runbook is in the Payments Service's Attachments section, and reads as text", async ({ page }) => {

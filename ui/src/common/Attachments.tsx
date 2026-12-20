@@ -22,6 +22,7 @@ import {
   type LocalAttachment,
   type StoredAttachment,
 } from "../types";
+import { attachmentTypeOfMime, savedAttachmentName } from "../../../src/shared/attachmentNames";
 import { acquireAttachment, holdForTab } from "./attachmentBlobs";
 import { CopyButton } from "./CopyButton";
 import { confirmDialog } from "./dialogs";
@@ -148,21 +149,25 @@ export function AttachButton({
 // ---------------------------------------------------------------- opening a file
 
 type Kind = "image" | "pdf" | "text" | "download";
-const kindOfMime = (mime: string): Kind => (mime.startsWith("image/") ? "image" : mime === "application/pdf" ? "pdf" : mime.startsWith("text/") ? "text" : "download");
 const TEXT_SHOWN = 500_000;
 
 interface Viewing {
   name: string;
+  /** The file's type (as `open` decides it): a download is saved under a name that fits it. */
+  type?: AttachmentType;
   kind: "image" | "text";
   url: string;
   text?: string;
   release(): void;
 }
 
-function download(url: string, name: string) {
+/** Save a stored file of `type` from its blob URL, under `name` made to fit the type (shared/attachmentNames.ts
+ *  `savedAttachmentName`): a name from a file edited by hand, a note's link text or an image's alt text never saves a
+ *  text file as a script or a shortcut. */
+function download(url: string, name: string, type: AttachmentType | undefined) {
   const a = document.createElement("a");
   a.href = url;
-  a.download = name;
+  a.download = savedAttachmentName(name, type);
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
@@ -171,8 +176,9 @@ function download(url: string, name: string) {
 
 /**
  * Open a stored file: an image or a text file in a dialog, a PDF in a new tab (a download when the browser blocks the tab),
- * an Office file as a download. `type` is the stored type when known; for a file named in a note only the hash is known,
- * and the type the server sent decides. Render `dialog` once where the opener lives.
+ * an Office file as a download. The type the server sent decides how the file opens and the name a download is saved
+ * under; `type` (the reference's, model data) counts only when the server sent none, and a file of no known type is a
+ * download. Render `dialog` once where the opener lives.
  */
 export function useAttachmentOpener(): { open(a: { hash: string; name: string; type?: AttachmentType }): Promise<void>; dialog: ReactNode } {
   const [viewing, setViewing] = useState<Viewing | null>(null);
@@ -191,8 +197,9 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
       notify.error(`${a.name}: ${errorMessage(e)}`);
       return;
     }
-    const kind: Kind = a.type ? ATTACHMENT_TYPE_INFO[a.type].opens : kindOfMime(got.blob.type);
-    if (kind === "image") setViewing({ name: a.name, kind, url: got.url, release: got.release });
+    const type = attachmentTypeOfMime(got.blob.type) ?? a.type;
+    const kind: Kind = type ? ATTACHMENT_TYPE_INFO[type].opens : "download";
+    if (kind === "image") setViewing({ name: a.name, type, kind, url: got.url, release: got.release });
     else if (kind === "text") {
       let text = "";
       try {
@@ -202,6 +209,7 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
       }
       setViewing({
         name: a.name,
+        type,
         kind,
         url: got.url,
         text: text.length > TEXT_SHOWN ? `${text.slice(0, TEXT_SHOWN)}\n… (the file goes on; download it to read the rest)` : text,
@@ -210,10 +218,10 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
     } else if (kind === "pdf") {
       const w = window.open(got.url, "_blank");
       if (w) w.opener = null;
-      else download(got.url, a.name.toLowerCase().endsWith(".pdf") ? a.name : `${a.name}.pdf`);
+      else download(got.url, a.name, type);
       holdForTab(got.release);
     } else {
-      download(got.url, a.name);
+      download(got.url, a.name, type);
       holdForTab(got.release);
     }
   }, []);
@@ -235,7 +243,7 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
         </div>
       )}
       <div className="modal-actions">
-        <button type="button" onClick={() => download(viewing.url, viewing.name)}>
+        <button type="button" onClick={() => download(viewing.url, viewing.name, viewing.type)}>
           <Icon name="download" size={12} /> Download
         </button>
       </div>

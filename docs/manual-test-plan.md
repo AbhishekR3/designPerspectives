@@ -208,6 +208,7 @@ Counts come from `tests/TESTS.csv` (1134 tests). "Unit/API/CLI" is everything ex
 | MT-DRAFT-367 | In the demo, open BMO on the Payments Service (it has `payments-runbook.md` attached) and preview an explanation of that object. | The runbook's text is in the attached-files block of the preview. The token line in it shows as masked, and the preview lists it as a masked value. | tests/unit/bmo-attachments-pack.test.ts |  |
 | MT-DRAFT-368 | Run `npm run dp -- export html --out DIR` on the demo, then again with `--yes`, and with `--with attachments --yes`. | The page lists the attachments by name and path; no attachment file is in `DIR`. The `--with attachments` run is refused as not available yet. | tests/unit/export-attachments.test.ts |  |
 | MT-DRAFT-369 | With sign-in on, make a role file in which a role has `comment` but not `attach`. Accept it, sign in as that role, and try to attach a file to a comment. | The attach is refused with the reason "You need `attach` here". Nothing is stored. | none found |  |
+| MT-DRAFT-370 | Attach a `.txt` file to a box. In `architecture/workspace.json`, change the name in its `dp.attachments` entry to `fix.bat`. Reload, open the file and press **Download**. Then try to attach the same file through the API under the name `fix.bat`. | The file is saved as `fix.bat.txt`. The API refuses the name: it is text, so its name must end in .txt, .md, .csv or .json. | tests/unit/attachments-names.test.ts, tests/browser/attachments.spec.ts |  |
 
 ## 9 Shared catalog and hub
 

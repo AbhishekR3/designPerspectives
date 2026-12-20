@@ -89,6 +89,7 @@ import {
   type DataKind,
 } from "../shared/types.js";
 import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
+import { nameTypeProblem } from "../shared/attachmentNames.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -921,8 +922,10 @@ const lastPart = (p: string): string => p.split("/").filter(Boolean).pop() ?? p;
 /**
  * A list of entries with `change` applied: first the entries `remove` names (by hash or local path) are taken off, then
  * the files of `add` are attached, each with the server's `by` (cleaned by util.ts `cleanAttacher`, whoever the caller is)
- * and `at`, and a stored file with the type and size the store gives (one the store does not hold is refused). A file
- * already attached is not attached twice: the entry there is kept. Refused when the list would grow past `limits.max`.
+ * and `at`, and a stored file with the type and size the store gives (one the store does not hold is refused) under a name
+ * that ends in one of that type's extensions, as at the upload (shared/attachmentNames.ts: a text file is never named as a
+ * script or a shortcut). A file already attached is not attached twice: the entry there is kept. Refused when the list
+ * would grow past `limits.max`.
  */
 export function applyAttachmentChange(list: readonly AttachmentRef[], change: AttachmentChange, opts: AttachOptions, limits: AttachLimits = OBJECT_ATTACH_LIMITS): AttachmentRef[] {
   const by = cleanAttacher(opts.by);
@@ -939,6 +942,8 @@ export function applyAttachmentChange(list: readonly AttachmentRef[], change: At
       if (have.has(a.hash)) continue;
       const found = opts.lookup(a.hash);
       if (!found) throw new ModelError("That file is not stored in this project: upload it first.");
+      const misfit = nameTypeProblem(name, found.type);
+      if (misfit) throw new ModelError(misfit);
       e = { hash: a.hash, name, type: found.type, size: found.size, by, at: opts.at };
     } else {
       const local = a.local.trim();

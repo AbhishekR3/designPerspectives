@@ -218,6 +218,10 @@ Built on `feat/w16a-attachments` (not merged yet). This part says what exists an
   - with links off (BMO's answers), Markdown images and file links show as plain text and fetch nothing;
   - a sticky note's text typed during an upload is kept;
   - a comment's `attachments` value that dp cannot read is kept as written, a change to it is refused, and its hashes are kept from removal.
+- **Security review** (2026-12-19): no finding reached the reporting threshold.
+  - Stop condition 1, the upload's cross-site rule: holds. The Host, Sec-Fetch-Site and Origin checks run on the upload as on every POST; its two required headers force a preflight, which dp never answers with CORS headers; and the path the exemption matches is the path the router uses, in a hub as well.
+  - Stop condition 2, PDFs inline: safe. dp ships a PDF opened in a new tab from a blob URL (a download where the browser blocks the tab). The direct response carries the sandbox policy and `nosniff`, and the blob's type is always the one the server sent.
+  - One item below the threshold (Low) was fixed: a stored file could be attached under a name that does not fit its type (a text file as `fix-build.bat`), and the page saved downloads under that name. Now a name given on attach must end in one of the type's extensions, as at the upload, and the page saves every download under a name that fits the type the server sends (`src/shared/attachmentNames.ts`).
 - **BMO** (`src/assistant/packAttachments.ts`): the `attached-files` block (the name `attachments` was taken: it means the code files a prompt sends). A new cite kind `attachment`; PROMPT_VERSION 2.2.0, text templates @5; the ask template's code share went from 0.25 to 0.2 to make room for the block.
 - **Export**: names and paths only; `--with attachments` stays refused (owner, 2026-12-19: moved to Wave 21b).
 - **Demo**: a sketch on the demo comment thread and `payments-runbook.md` on the Payments Service; `.gitattributes` marks `demo/attachments/**` as `-text`.

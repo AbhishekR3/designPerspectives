@@ -51,6 +51,7 @@ import {
   type AttachmentType,
   type AttachmentUsage,
 } from "../shared/types.js";
+import { nameExtension } from "../shared/attachmentNames.js";
 import { ModelError } from "./modelEdits.js";
 import { attachmentNameProblem } from "./util.js";
 
@@ -177,11 +178,8 @@ export function cleanAttachmentName(v: unknown): string {
   return name;
 }
 
-/** The extension of a file name, in lower case ("" when it has none). */
-export function extensionOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
-}
+/** The extension of a file name, in lower case ("" when it has none): shared/attachmentNames.ts, which the page uses too. */
+export const extensionOf = nameExtension;
 
 /** The type a file name's extension stands for; AttachmentError (with the reason) when that extension is refused or not on the
  *  list. The bytes must agree with it (`attachmentType`). */

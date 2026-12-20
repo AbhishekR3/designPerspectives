@@ -193,7 +193,9 @@ const NAME_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u20
 
 /**
  * Why `name` (trimmed) cannot be an attachment's file name, or null: empty, longer than ATTACHMENT_NAME_MAX characters, a
- * control or text-direction character, or a path (a "/" or "\"). A name is only ever shown: no path on disk is built from it.
+ * control or text-direction character, or a path (a "/" or "\"). No path on disk is built from a name. The page shows it
+ * and saves a download under it only once it fits the file's type (shared/attachmentNames.ts); a stored file's name must
+ * also fit its type when it is attached (modelEdits.ts `applyAttachmentChange`).
  */
 export function attachmentNameProblem(name: string): string | null {
   if (!name) return "The file needs a name.";
