@@ -1,5 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { compareWithLabel } from "../../src/shared/variants";
+import { usedByIndex } from "../../src/shared/usedBy";
+import { appearsInIndex } from "../../src/shared/appearsIn";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
@@ -150,13 +152,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     },
     [setSelection],
   );
+  /** Appears in: the box or line to select once the diagram it opens is loaded, keyed by that diagram. */
+  const pendingSelect = useRef<{ key: string; select: { type: "node" | "edge"; id: string } } | null>(null);
+  /** Counts the openings that wait for a selection, so the effect that makes it runs again even when nothing else changed. */
+  const [pendingTick, setPendingTick] = useState(0);
   /**
    * Open a diagram; a page over the diagram closes. On another diagram the page goes with the entry the new diagram
    * writes, so Back returns to the page; asking for the one already open closes the page in place.
    */
   const open = useCallback(
-    (k: string) =>
-      move({ key: k, page: null, selection: null }, () => {
+    (k: string, select?: { type: "node" | "edge"; id: string }) =>
+      move({ key: k, page: null, selection: select ? selectionKey(select) : null }, () => {
+        // A selection to make once that diagram has loaded (the effect below); none: the selection clears, as it always did.
+        pendingSelect.current = select ? { key: k, select } : null;
+        if (select) setPendingTick((t) => t + 1);
         setPage(null, k === keyRef.current ? { replace: true } : { withNextEntry: true });
         openKey(k);
       }),
@@ -182,6 +191,23 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     filters,
     setFilters,
   });
+  // Appears in: select the box or line once the diagram that was opened for it has loaded. If it is not there (the model changed
+  // meanwhile), the diagram is just open.
+  useEffect(() => {
+    const p = pendingSelect.current;
+    if (!p) return;
+    if (key !== p.key) {
+      pendingSelect.current = null; // the person went somewhere else first
+      return;
+    }
+    if (!diagram || diagram.key !== p.key) return; // still loading: this runs again when it is in
+    pendingSelect.current = null;
+    const there = p.select.type === "node" ? diagram.nodes.some((n) => n.id === p.select.id) : diagram.edges.some((e) => e.id === p.select.id);
+    if (there) setSelection(p.select);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable
+  }, [key, diagram, pendingTick]);
+  const usedBy = useMemo(() => (state ? usedByIndex(state.elements, state.relationships) : null), [state]);
+  const appearsIn = useMemo(() => (state ? appearsInIndex(state) : null), [state]);
   // A diagram that is not in the model any more stays out of reach until the person moves on (nothing is sent for its key).
   const diagramGone = !!gone && gone === key;
   const [showAllLevels, setShowAllLevels] = useState(false);
@@ -821,6 +847,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onDeleteElement: (id: string) => nodeActions?.remove(id),
     onDeleteRelationship: deleteRelationship,
     onOpen: open,
+    appearsIn: (id: string) => appearsIn?.(id) ?? [],
+    usedBy: (id: string) => usedBy?.get(id) ?? [],
     onReveal: reveal,
     onOpenFile: openFilePlain,
     onBacktrack: exportView ? undefined : setBacktrackQ,
@@ -1206,6 +1234,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     colourful={colourful}
                     relKinds={relKinds}
                     lens={lens}
+                    usedBy={usedBy}
                     decorate={decorate}
                     actions={testingOn ? null : nodeActions}
                     archTypes={state.enums.archTypes}
@@ -1667,6 +1696,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           <option value="curved">Curved</option>
                           <option value="smooth">Smooth S-curve</option>
                         </select>
+                      </label>
+                    )}
+                    {canEditHere && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={diagram.lineTechnology}
+                          // Shown is the default: the setting is stored only when it is off.
+                          onChange={(e) => void mutate(() => api.layout(diagram.key, { lineTechnology: e.target.checked ? null : false }))}
+                          data-testid="diagram-line-technology"
+                        />
+                        Technology on lines
                       </label>
                     )}
                     {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (

@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { bandRange } from "../colourOverlays";
-import { LEVELS, LEVEL_LABEL, SECTIONS, SECTION_LABEL, type CharacteristicDef, type CostSettings, type Lens, type Level, type Section, type TagGroup } from "../types";
+import { LEVELS, LEVEL_LABEL, SECTIONS, SECTION_LABEL, TAG_DESCRIPTION_MAX, type CharacteristicDef, type CostSettings, type Lens, type Level, type Section, type TagGroup } from "../types";
 import { confirmDialog } from "../common/dialogs";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 
@@ -13,14 +13,26 @@ type Mutate = (fn: () => Promise<unknown>) => Promise<boolean>;
 
 export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | null; onClose(): void; mutate: Mutate }) {
   const [name, setName] = useState(group?.name ?? "");
+  const [description, setDescription] = useState(group?.description ?? "");
+  const [tooLong, setTooLong] = useState(false);
+  const descId = useId();
+  // The server folds line breaks into spaces, trims, then counts `.length`: so does the count here.
+  const descText = description.replace(/[\r\n]+/g, " ").trim();
+  const over = descText.length > TAG_DESCRIPTION_MAX;
   const [values, setValues] = useState(group ? group.values.map((v) => ({ ...v, previousName: v.name })) : [{ name: "", color: PALETTE[0], previousName: null as string | null }]);
   const set = (i: number, patch: object) => setValues(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const [busy, guard] = useBusy();
-  const confirmLeave = useUnsavedGuard(useChanged([name, values]), { scope: "dialog", onDiscard: onClose });
+  const confirmLeave = useUnsavedGuard(useChanged([name, description, values]), { scope: "dialog", onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
-      const body = { name, values: values.filter((v) => v.name.trim()) };
+      // Over the limit nothing is sent: the field stays as typed and the sentence shows under it.
+      if (over) {
+        setTooLong(true);
+        return;
+      }
+      // "" removes the description (the server leaves it as it is when the key is absent).
+      const body = { name, description: descText, values: values.filter((v) => v.name.trim()) };
       const ok = await mutate(() => (group ? api.updateTagGroup(group.name, body) : api.createTagGroup(body)));
       if (ok) onClose();
     });
@@ -30,6 +42,28 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
         <span>Group name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Risk" data-testid="tg-name" autoFocus />
       </label>
+      <label className="field">
+        <span>Description</span>
+        <input
+          value={description}
+          onChange={(e) => {
+            setDescription(e.target.value);
+            setTooLong(false);
+          }}
+          placeholder="What the group is for, in one line"
+          aria-invalid={tooLong && over ? true : undefined}
+          aria-describedby={`${descId}-count${tooLong && over ? ` ${descId}-error` : ""}`}
+          data-testid="taggroup-description"
+        />
+      </label>
+      <div className={`muted small${over ? " field-error" : ""}`} id={`${descId}-count`} aria-live="polite" data-testid="taggroup-description-count">
+        {descText.length} / {TAG_DESCRIPTION_MAX}
+      </div>
+      {tooLong && over && (
+        <div className="field-error" id={`${descId}-error`} role="alert" data-testid="taggroup-description-error">
+          A tag group's description is at most {TAG_DESCRIPTION_MAX} characters (yours is {descText.length}).
+        </div>
+      )}
       <h4>Values</h4>
       <p className="muted small">Each value has a colour; diagrams also print the value as text, so colour is never the only signal.</p>
       {values.map((v, i) => (

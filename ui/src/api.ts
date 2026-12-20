@@ -262,6 +262,8 @@ export const api = {
     patch: {
       /** The diagram's default line shape; null goes back to rounded right angles. */
       lineShape?: NonNullable<EdgeLayout["routing"]> | null;
+      /** Technology on the diagram's lines: false hides it, null goes back to shown (the key is removed). */
+      lineTechnology?: false | null;
       sizes?: Record<string, { w: number; h: number } | null>;
       edges?: Record<string, EdgeLayout | null>;
       positions?: Record<string, Pt | null>;

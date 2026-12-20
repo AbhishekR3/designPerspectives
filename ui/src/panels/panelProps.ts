@@ -1,3 +1,4 @@
+import type { AppearsIn } from "../../../src/shared/appearsIn";
 import type { BacktrackQuery } from "../api";
 import type { AppState, CatalogEntry, Diagram, Lens } from "../types";
 
@@ -16,7 +17,12 @@ export interface Common {
   /** Delete an element or a relationship: asked first, as the Delete key does. */
   onDeleteElement(id: string): void;
   onDeleteRelationship(id: string): void;
-  onOpen(key: string): void;
+  /** Open a diagram; with `select`, the box or line is selected there once it has loaded (a box or line that is not there is ignored). */
+  onOpen(key: string, select?: { type: "node" | "edge"; id: string }): void;
+  /** The diagrams an element or a relationship appears in, in display order (the lists are shared: read them, do not change them). */
+  appearsIn(id: string): readonly AppearsIn[];
+  /** The IDs of the elements that use this element (MOD-02): sorted, empty for none. */
+  usedBy(id: string): readonly string[];
   onReveal(elementId: string): void;
   onOpenFile(path: string): void;
   /** Backtrack from a connector stage (0 = the data entering it) or a flow step. */
