@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api } from "../api";
+import { ReferenceLocalButton } from "../common/LocalFiles";
 import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
 import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
@@ -554,33 +555,39 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
         </div>
       </div>
 
-      {(state.can.attach || (f.attachments?.length ?? 0) > 0) && (
-        <div className="field" data-testid="decision-attachments">
-          <span>Attachments</span>
-          <AttachmentStrip
-            items={f.attachments}
-            onRemove={(a) =>
-              set(
-                "attachments",
-                (f.attachments ?? []).filter((x) => attachmentKey(x) !== attachmentKey(a)),
-              )
+      <div className="field" data-testid="decision-attachments">
+        <span>Attachments</span>
+        <AttachmentStrip
+          items={f.attachments}
+          onRemove={(a) =>
+            set(
+              "attachments",
+              (f.attachments ?? []).filter((x) => attachmentKey(x) !== attachmentKey(a)),
+            )
+          }
+        />
+        <div className="row">
+          {state.can.attach && (
+            <AttachButton
+              onUploaded={(files: Uploaded[]) =>
+                // Added to the list as it is when the upload ends: a file removed while it uploaded stays removed.
+                setF((x) => {
+                  const now = x.attachments ?? [];
+                  return { ...x, attachments: [...now, ...files.filter((u) => !now.some((a) => attachmentKey(a) === u.hash)).map(uploadedAsRef)] };
+                })
+              }
+            />
+          )}
+          <ReferenceLocalButton
+            onAdd={(l) =>
+              setF((x) => {
+                const now = x.attachments ?? [];
+                return now.some((a) => attachmentKey(a) === l.local) ? x : { ...x, attachments: [...now, uploadedAsRef({ hash: "", type: "text", size: 0, ...l })] };
+              })
             }
           />
-          {state.can.attach && (
-            <div className="row">
-              <AttachButton
-                onUploaded={(files: Uploaded[]) =>
-                  // Added to the list as it is when the upload ends: a file removed while it uploaded stays removed.
-                  setF((x) => {
-                    const now = x.attachments ?? [];
-                    return { ...x, attachments: [...now, ...files.filter((u) => !now.some((a) => attachmentKey(a) === u.hash)).map(uploadedAsRef)] };
-                  })
-                }
-              />
-            </div>
-          )}
         </div>
-      )}
+      </div>
 
       <label className="field">
         <span>Consequences</span>

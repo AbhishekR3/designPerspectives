@@ -4,6 +4,7 @@ import type {
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
+  OpenTypes,
   AttachmentUsage,
   RemoveUnusedAnswer,
   UploadAnswer,
@@ -152,7 +153,12 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; signal?: AbortSignal; headers?: Record<string, string> } = {},
+): Promise<T> {
   if (isExport()) return exportRequest<T>(method, path, opts);
   // `main`: a call about a project's main model (testing, the catalog page), whatever version is shown.
   // `hubLevel`: a call about the server, not a model: it carries no version headers, whatever version is shown.
@@ -164,6 +170,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
   const pr = opts.project === undefined ? project : opts.project;
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  Object.assign(headers, opts.headers);
   const res = await fetch(`/api${path}`, {
     method,
     headers,
@@ -315,6 +322,12 @@ export const api = {
     ),
   uploadAttachment,
   attachmentBlob,
+  /** Open a file a local reference names, in its app on this computer (the path exactly as stored). */
+  openLocal: (path: string) => request<{ ok: true }>("POST", "/open-local", { path }, { headers: { "X-DP-Open": "1" } }),
+  /** Open a code file (path relative to the code root) in this computer's text editor. */
+  openCodeLocal: (path: string) => request<{ ok: true }>("POST", "/code/open-local", { path }, { headers: { "X-DP-Open": "1" } }),
+  openTypes: () => request<OpenTypes>("GET", "/attachments/open-types", undefined, { main: true }),
+  saveOpenTypes: (added: string[]) => request<OpenTypes>("PUT", "/attachments/open-types", { added }, { main: true }),
   attachmentUsage: () => request<AttachmentUsage>("GET", "/attachments", undefined, { main: true }),
   removeUnusedAttachments: () => request<RemoveUnusedAnswer>("POST", "/attachments/remove-unused", {}, { main: true }),
   setAttachments: (target: { type: "element" | "relationship" | "diagram"; id: string }, change: AttachmentChange) =>

@@ -12,8 +12,9 @@ import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { dialogOpen, isTyping } from "../panels/formParts";
-import { AttachButton, attachmentMarkdown, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
+import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
+import { ReferenceLocalButton } from "./LocalFiles";
 import { useStickyUi } from "../canvas/stickyState";
 import { notify, run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
@@ -100,7 +101,7 @@ export const CommentsContext = createContext<CommentsApi | null>(null);
 export const useCommentsApi = (): CommentsApi | null => useContext(CommentsContext);
 
 /** The `attachments` part of a request for files just uploaded; nothing when there are none. */
-const addOf = (files?: Uploaded[]): { attachments?: AttachmentChange } => (files?.length ? { attachments: { add: files.map((f) => ({ hash: f.hash, name: f.name })) } } : {});
+const addOf = (files?: Uploaded[]): { attachments?: AttachmentChange } => (files?.length ? { attachments: { add: files.map(addEntry) } } : {});
 
 const EMPTY: CommentThread[] = [];
 const NONE: UnreadableFile[] = [];
@@ -260,6 +261,7 @@ export function Composer({
   guard = false,
   testId,
   attach = false,
+  local = false,
 }: {
   placeholder?: string;
   submitLabel: string;
@@ -278,6 +280,8 @@ export function Composer({
    *  image or link (a sticky note) instead of being kept as an attachment of the comment: where it was pasted, or where the
    *  cursor was when the attach button was pressed, in the text as it is once uploaded (what was typed meanwhile stays). */
   attach?: boolean | "insert";
+  /** Offer "Reference a file on this computer": the path is kept with the comment (needs only the right to comment). */
+  local?: boolean;
 }) {
   const [text, setText] = useState(initial);
   const [files, setFiles] = useState<Uploaded[]>([]);
@@ -436,11 +440,17 @@ export function Composer({
           data-testid={`${testId}-name`}
         />
       )}
-      {attach === true && files.length > 0 && (
-        <AttachmentStrip items={files.map(uploadedAsRef)} onRemove={(a) => setFiles((f) => f.filter((x) => x.hash !== ("hash" in a ? a.hash : "")))} testId="attachment-strip" />
+      {(attach === true || local) && files.length > 0 && (
+        <AttachmentStrip
+          items={files.map(uploadedAsRef)}
+          onRemove={(a) => setFiles((f) => f.filter((x) => (x.local ? x.local !== ("local" in a ? a.local : "") : x.hash !== ("hash" in a ? a.hash : ""))))}
+          testId="attachment-strip"
+          noOpen
+        />
       )}
       <div className="composer-actions">
         {attach && <AttachButton onUploaded={(done) => insertFiles(done, spot.current)} />}
+        {local && <ReferenceLocalButton onAdd={(l) => void setFiles((f) => [...f, localAsUploaded(l)])} />}
         <button className="primary small" disabled={!text.trim() || busy} onClick={() => void submit()} data-testid={`${testId}-submit`} title="Ctrl/Cmd+Enter">
           {submitLabel}
         </button>
@@ -497,6 +507,7 @@ function ThreadView({
           autoFocus
           testId={`edit-${t.id}`}
           attach={c.canAttach}
+          local
           onSubmit={(text, kind, files) => c.edit(t.id, { text, kind, ...addOf(files) })}
           onCancel={() => setEditing(false)}
         />
@@ -545,6 +556,7 @@ function ThreadView({
           askName={askName}
           testId={`reply-box-${t.id}`}
           attach={c.canAttach}
+          local
           onSubmit={(text, _kind, files) => c.reply(t.id, text, c.me ? "" : name, files)}
           onCancel={() => setReplying(false)}
         />
@@ -685,6 +697,7 @@ export function Discussion({ target, diagramKey, title = "Discussion" }: { targe
             askName={c.me ? undefined : { value: name, onChange: setName }}
             testId="new-comment"
             attach={c.canAttach}
+            local
             onSubmit={(text, kind, files) => c.add(kind, target, diagramKey, text, c.me ? "" : name, undefined, undefined, files)}
             onCancel={() => setComposing(false)}
           />

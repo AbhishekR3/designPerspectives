@@ -25,6 +25,8 @@ const recordFile = () => path.join(config, "dp", "open-types-accepted.json");
 const listFile = (dir: string) => path.join(dir, ".dp", "open-types.json");
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 const sha256 = (b: Buffer | string) => crypto.createHash("sha256").update(b).digest("hex");
+/** The answer without what depends on the request (canOpen, canSave). */
+const list = ({ canOpen: _o, canSave: _s, ...rest }: any) => rest;
 const DEFAULT = { builtIn: [...OPEN_BUILT_IN], never: [...NEVER_OPEN], added: [], accepted: true, problem: null };
 
 /** A demo project with a stand-in opener; `here` asks from this computer, `base` from nowhere. */
@@ -45,9 +47,9 @@ const detail = async (r: Promise<{ status: number; json(): any; text: string }>,
 describe("GET /api/attachments/open-types", () => {
   it("answers the built-in and never lists, no added types, from anywhere (reading it opens nothing)", async () => {
     const s = setup();
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toEqual(DEFAULT);
-    expect(await ok(s.base.from("10.0.0.5").get("/api/attachments/open-types"))).toEqual(DEFAULT);
-    expect(await ok(client(s.dir).get("/api/attachments/open-types"))).toEqual(DEFAULT);
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual(DEFAULT);
+    expect(list(await ok(s.base.from("10.0.0.5").get("/api/attachments/open-types")))).toEqual(DEFAULT);
+    expect(list(await ok(client(s.dir).get("/api/attachments/open-types")))).toEqual(DEFAULT);
   });
 });
 
@@ -55,9 +57,9 @@ describe("PUT /api/attachments/open-types", () => {
   it("saves the whole list (trimmed, no dot, lower case, built-in types and repeats dropped, sorted) and records it here", async () => {
     const s = setup();
     expect(fs.existsSync(path.join(s.dir, ".dp"))).toBe(false);
-    const saved = await ok(s.save([" .DrawIO ", "pdf", "VSDX", "drawio", "bpmn"]));
+    const saved = list(await ok(s.save([" .DrawIO ", "pdf", "VSDX", "drawio", "bpmn"])));
     expect(saved).toEqual({ ...DEFAULT, added: ["bpmn", "drawio", "vsdx"], accepted: true, problem: null });
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toEqual(saved);
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual(saved);
     // The list: as dp writes it, 0600 in a .dp folder made 0700.
     const text = fs.readFileSync(listFile(s.dir), "utf-8");
     expect(text).toBe(openTypesText(["bpmn", "drawio", "vsdx"]));
@@ -71,7 +73,7 @@ describe("PUT /api/attachments/open-types", () => {
     expect(mode(recordFile())).toBe(0o600);
     expect(mode(path.dirname(recordFile()))).toBe(0o700);
     // An empty list keeps the file (and its record) with nothing added.
-    expect(await ok(s.save([]))).toEqual(DEFAULT);
+    expect(list(await ok(s.save([])))).toEqual(DEFAULT);
     expect(fs.readFileSync(listFile(s.dir), "utf-8")).toBe(openTypesText([]));
   });
 
@@ -89,7 +91,7 @@ describe("PUT /api/attachments/open-types", () => {
     expect(await ok(s.save(many.slice(1)))).toMatchObject({ accepted: true });
     expect(await detail(s.here.put("/api/attachments/open-types", { added: [], builtIn: ["exe"] }), 422)).toBe('"builtIn" is not part of the open types: send "added", the whole list of added types.');
     // Nothing refused was written.
-    expect((await ok(s.base.get("/api/attachments/open-types"))).added).toHaveLength(MAX_ADDED_TYPES);
+    expect(list(await ok(s.base.get("/api/attachments/open-types"))).added).toHaveLength(MAX_ADDED_TYPES);
   });
 
   it("is refused where a file cannot open: another address, a request made in process, no opener, a hub, a read-only server", async () => {
@@ -110,7 +112,7 @@ describe("PUT /api/attachments/open-types", () => {
     const { app } = createHubApp(hubDir, { opener: stubOpener() });
     const hub = new Client("", {}, app, { "X-DP-Project": DEMO_PROJECT_ID }).from("127.0.0.1");
     expect(await detail(hub.put("/api/attachments/open-types", { added: ["drawio"] }), 403)).toBe(OPEN_TYPES_NOT_HERE);
-    expect(await ok(hub.get("/api/attachments/open-types"))).toEqual(DEFAULT);
+    expect(list(await ok(hub.get("/api/attachments/open-types")))).toEqual(DEFAULT);
     for (const d of [s.dir, ro.dir, path.join(hubDir, DEMO_PROJECT_ID)]) expect(fs.existsSync(listFile(d))).toBe(false);
     expect(fs.existsSync(recordFile())).toBe(false);
   });
@@ -119,7 +121,10 @@ describe("PUT /api/attachments/open-types", () => {
     const dir = demoDir();
     const c = client(dir, { opener: stubOpener(), users: true }).from("127.0.0.1");
     for (const name of ["engineer", "viewer"]) expect((await (await c.as(name)).put("/api/attachments/open-types", { added: ["drawio"] })).status).toBe(403);
-    expect(await ok((await c.as("engineer")).get("/api/attachments/open-types"))).toEqual(DEFAULT);
+    expect(list(await ok((await c.as("engineer")).get("/api/attachments/open-types")))).toEqual(DEFAULT);
+    // The answer says whether this request may open files here and change the list.
+    expect(await ok((await c.as("engineer")).get("/api/attachments/open-types"))).toMatchObject({ canOpen: true, canSave: false });
+    expect(await ok((await c.as("architect")).get("/api/attachments/open-types"))).toMatchObject({ canOpen: true, canSave: true });
     expect((await ok((await c.as("architect")).put("/api/attachments/open-types", { added: ["drawio"] }))).added).toEqual(["drawio"]);
   });
 });
@@ -129,12 +134,12 @@ describe("what counts on this computer", () => {
     const s = setup();
     fs.mkdirSync(path.join(s.dir, ".dp"), { recursive: true });
     fs.writeFileSync(listFile(s.dir), openTypesText(["drawio"]));
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toEqual({ ...DEFAULT, added: ["drawio"], accepted: false, problem: NOT_SET_HERE });
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual({ ...DEFAULT, added: ["drawio"], accepted: false, problem: NOT_SET_HERE });
     expect(NOT_SET_HERE).toBe("The added open types in .dp/open-types.json were not set on this computer, so dp ignores them. Save the list here to use them.");
     await ok(s.save(["drawio"]));
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toMatchObject({ added: ["drawio"], accepted: true, problem: null });
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toMatchObject({ added: ["drawio"], accepted: true, problem: null });
     fs.writeFileSync(listFile(s.dir), openTypesText(["drawio", "vsdx"]));
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toMatchObject({ added: ["drawio", "vsdx"], accepted: false, problem: NOT_SET_HERE });
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toMatchObject({ added: ["drawio", "vsdx"], accepted: false, problem: NOT_SET_HERE });
   });
 
   it("a list copied into another project folder does not count there; each folder keeps its own record", async () => {
@@ -155,7 +160,7 @@ describe("what counts on this computer", () => {
     await ok(s.save(["drawio"]));
     const before = fs.readFileSync(listFile(s.dir), "utf-8");
     fs.chmodSync(recordFile(), 0o644);
-    const state = await ok(s.base.get("/api/attachments/open-types"));
+    const state = list(await ok(s.base.get("/api/attachments/open-types")));
     expect(state).toMatchObject({ added: ["drawio"], accepted: false });
     expect(state.problem).toBe(`dp ignores the added open types: ${recordFile()} can be read or written by other accounts; dp will not use it. Run \`chmod 600 ${recordFile()}\`.`);
     expect(await detail(s.save(["vsdx"]), 422)).toMatch(/can be read or written by other accounts/);
@@ -166,13 +171,13 @@ describe("what counts on this computer", () => {
     const real = recordFile() + ".real";
     fs.renameSync(recordFile(), real);
     fs.symlinkSync(real, recordFile());
-    expect((await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is a symbolic link; dp only uses a plain file it made\.$/);
+    expect(list(await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is a symbolic link; dp only uses a plain file it made\.$/);
     expect(await detail(s.save(["vsdx"]), 422)).toMatch(/is a symbolic link/);
     expect(fs.lstatSync(recordFile()).isSymbolicLink()).toBe(true);
 
     fs.rmSync(recordFile());
     fs.writeFileSync(recordFile(), '{"version": 2}', { mode: 0o600 });
-    expect((await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is damaged; remove it and save the added open types again\.$/);
+    expect(list(await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is damaged; remove it and save the added open types again\.$/);
     expect(await detail(s.save(["vsdx"]), 422)).toMatch(/is damaged/);
     expect(fs.readFileSync(recordFile(), "utf-8")).toBe('{"version": 2}');
     expect(fs.readFileSync(listFile(s.dir), "utf-8")).toBe(before);
@@ -185,7 +190,7 @@ describe("what counts on this computer", () => {
     fs.mkdirSync(path.join(s.dir, ".dp"), { recursive: true });
     fs.symlinkSync(target, listFile(s.dir));
     const unusable = (why: string) => ({ ...DEFAULT, added: [], accepted: false, problem: `.dp/open-types.json cannot be used (${why}), so dp ignores it. Save the list here to replace it.` });
-    expect(await ok(s.base.get("/api/attachments/open-types"))).toEqual(unusable("it is not a plain file: a link or a folder"));
+    expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual(unusable("it is not a plain file: a link or a folder"));
     expect(await detail(s.save(["vsdx"]), 422)).toBe(".dp/open-types.json is a link or a folder; dp does not write through it.");
     expect(fs.readFileSync(target, "utf-8")).toBe(openTypesText(["drawio"]));
     fs.rmSync(listFile(s.dir));
@@ -198,7 +203,7 @@ describe("what counts on this computer", () => {
       ['{"added": ["Draw.IO"]}', '"Draw.IO" is not a file extension: use 1 to 16 lower-case letters and digits, without the dot'],
     ] as const) {
       fs.writeFileSync(listFile(s.dir), text);
-      expect(await ok(s.base.get("/api/attachments/open-types")), text).toEqual(unusable(why));
+      expect(list(await ok(s.base.get("/api/attachments/open-types"))), text).toEqual(unusable(why));
     }
     // A save replaces a file that cannot be used.
     expect(await ok(s.save(["vsdx"]))).toMatchObject({ added: ["vsdx"], accepted: true, problem: null });

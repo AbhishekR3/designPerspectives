@@ -11,7 +11,9 @@ import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
-import { errorMessage, notify } from "../common/notify";
+import { errorMessage, notify, run } from "../common/notify";
+import { isExport } from "../exportMode";
+import { useLocalFiles } from "../common/LocalFiles";
 import { DecisionEditor, type DecisionBody } from "./DecisionEditor";
 import { AttachmentStrip } from "../common/Attachments";
 import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/shared/decisionAlerts";
@@ -418,6 +420,7 @@ function Prose({ text }: { text: string }) {
 const linkTarget = (l: DecisionLink) => (l.kind === "code" && l.lines ? `${l.target}${l.lines.from === l.lines.to ? `:${l.lines.from}` : `:${l.lines.from}-${l.lines.to}`}` : l.target);
 
 function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile(path: string, lines?: { from: number; to: number }): void }) {
+  const { canOpen } = useLocalFiles();
   return (
     <>
       <h3>Links</h3>
@@ -442,6 +445,17 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
                 <>
                   {" "}
                   <code className="small dec-link-path">{l.target}</code> <CopyButton text={l.target} label="Copy path" className="tiny" testId={`decision-link-copy-${i}`} />
+                  {canOpen && !isExport() && (
+                    <button
+                      type="button"
+                      className="tiny"
+                      onClick={() => void run(() => api.openLocal(l.target))}
+                      aria-label={`Open ${l.title || l.target} in its app`}
+                      data-testid={`decision-link-open-${i}`}
+                    >
+                      Open
+                    </button>
+                  )}
                 </>
               )}
               {l.kind === "local" && l.pathRemoved && (

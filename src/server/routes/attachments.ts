@@ -140,14 +140,18 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
 
   // ------------------------------------------------------------ opening a file on this computer (Wave 16b)
 
-  app.get("/api/attachments/open-types", (c) => c.json(openTypesState(ctx.project.root) satisfies OpenTypes));
+  app.get("/api/attachments/open-types", (c) => {
+    const canOpen = canOpenHere(ctx.opener, c);
+    const canSave = canOpen && decide("people.manage", ctx.who(c), ctx.sel().ref) === null;
+    return c.json({ ...openTypesState(ctx.project.root), canOpen, canSave } satisfies OpenTypes);
+  });
 
   app.put("/api/attachments/open-types", async (c) => {
     if (!canOpenHere(ctx.opener, c)) throw new HttpError(403, OPEN_TYPES_NOT_HERE);
     const b = await objBody(c);
     const extra = Object.keys(b).find((k) => k !== "added");
     if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of the open types: send "added", the whole list of added types.`);
-    return c.json(saveOpenTypes(ctx.project.root, parseAddedTypes(b.added)) satisfies OpenTypes);
+    return c.json({ ...saveOpenTypes(ctx.project.root, parseAddedTypes(b.added)), canOpen: true, canSave: true } satisfies OpenTypes);
   });
 
   app.post("/api/open-local", async (c) => {

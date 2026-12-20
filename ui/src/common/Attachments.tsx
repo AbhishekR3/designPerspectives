@@ -27,6 +27,7 @@ import { acquireAttachment, holdForTab } from "./attachmentBlobs";
 import { CopyButton } from "./CopyButton";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
+import { ReferenceLocalButton, useLocalFiles } from "./LocalFiles";
 import { notify, run, errorMessage } from "./notify";
 import { plural } from "./plural";
 
@@ -39,6 +40,8 @@ export interface Uploaded {
   name: string;
   type: AttachmentType;
   size: number;
+  /** A reference to a file on this computer, not an upload (`hash` is empty): only its path is kept. */
+  local?: string;
 }
 
 export function formatSize(bytes: number): string {
@@ -54,7 +57,13 @@ export function attachmentMarkdown(u: Pick<Uploaded, "hash" | "name" | "type">):
 }
 
 /** The pending files of a composer or editor as entries a strip can show. */
-export const uploadedAsRef = (u: Uploaded): StoredAttachment => ({ ...u, by: "", at: "" });
+export const uploadedAsRef = (u: Uploaded): AttachmentRef => (u.local ? { local: u.local, name: u.name, by: "", at: "" } : { hash: u.hash, name: u.name, type: u.type, size: u.size, by: "", at: "" });
+
+/** A pending reference to a file on this computer, as a composer keeps it beside its uploads. */
+export const localAsUploaded = (l: { local: string; name: string }): Uploaded => ({ hash: "", name: l.name, type: "text", size: 0, local: l.local });
+
+/** The `add` entry of a pending file: an upload by hash, a local reference by path. */
+export const addEntry = (u: Uploaded): { hash: string; name: string } | { local: string; name: string } => (u.local ? { local: u.local, name: u.name } : { hash: u.hash, name: u.name });
 
 // ---------------------------------------------------------------- uploading
 
@@ -297,12 +306,18 @@ function FileChip({ a, onOpen, note }: { a: StoredAttachment; onOpen(): void; no
   );
 }
 
-function LocalChip({ a }: { a: LocalAttachment }) {
+function LocalChip({ a, noOpen }: { a: LocalAttachment; noOpen?: boolean }) {
+  const { canOpen } = useLocalFiles();
   return (
     <span className="att-chip att-local" data-testid={`attachment-${a.local}`}>
       <Icon name="file" size={12} />
       <span className="att-name">{a.name}</span>
-      <span className="muted small att-path">{a.local}</span>
+      {a.name !== a.local && <span className="muted small att-path">{a.local}</span>}
+      {canOpen && !noOpen && !isExport() && (
+        <button type="button" className="small" onClick={() => void run(() => api.openLocal(a.local))} aria-label={`Open ${a.name} in its app`} data-testid="attachment-open">
+          Open
+        </button>
+      )}
       {!isExport() && <CopyButton text={a.local} label="Copy path" className="small" testId="attachment-copy-path" />}
     </span>
   );
@@ -313,10 +328,13 @@ export function AttachmentStrip({
   items,
   onRemove,
   testId = "attachment-strip",
+  noOpen,
 }: {
   items: readonly AttachmentRef[] | undefined;
   onRemove?(a: AttachmentRef): void | Promise<unknown>;
   testId?: string;
+  /** Not saved yet: the server opens only a path some saved reference holds. */
+  noOpen?: boolean;
 }) {
   const { open, dialog } = useAttachmentOpener();
   if (!items?.length) return null;
@@ -332,7 +350,7 @@ export function AttachmentStrip({
                 <FileChip a={a} onOpen={() => void open(a)} note={isExport() ? SNAPSHOT : undefined} />
               )
             ) : (
-              <LocalChip a={a} />
+              <LocalChip a={a} noOpen={noOpen} />
             )}
             {onRemove && (
               <button type="button" className="icon att-remove" onClick={() => void onRemove(a)} aria-label={`Remove ${a.name}`} title="Remove" data-testid={`attachment-remove-${attachmentKey(a)}`}>
@@ -466,12 +484,17 @@ export function AttachmentsSection({
 }) {
   const change = (c: AttachmentChange) => mutate(() => api.setAttachments(target, c));
   const count = items?.length ?? 0;
-  if (!count && !(canEdit && canAttach)) return null;
+  if (!count && !canEdit) return null;
   return (
     <Section title="Attachments" count={count} testId="section-attachments">
       <AttachmentStrip items={items} onRemove={canEdit ? (a) => change({ remove: [attachmentKey(a)] }) : undefined} />
       {count === 0 && <p className="muted small">Nothing attached.</p>}
-      {canEdit && canAttach && <AttachButton onUploaded={(files) => change({ add: files.map((f) => ({ hash: f.hash, name: f.name })) })} />}
+      {canEdit && (
+        <div className="att-actions">
+          {canAttach && <AttachButton onUploaded={(files) => change({ add: files.map((f) => ({ hash: f.hash, name: f.name })) })} />}
+          <ReferenceLocalButton onAdd={(l) => change({ add: [l] })} />
+        </div>
+      )}
     </Section>
   );
 }

@@ -13,6 +13,7 @@ import { Modal } from "../panels/formParts";
 import { PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
 import { peopleLink } from "./PeoplePage";
 import { Words } from "./PeopleTab";
+import { OpenTypesSection } from "./OpenTypes";
 
 const sameRoles = (a: readonly RoleDef[], b: readonly RoleDef[]) => JSON.stringify(a) === JSON.stringify(b);
 const copyRole = (r: RoleDef): RoleDef => ({ ...r, permissions: [...r.permissions], cannotSee: [...r.cannotSee] });
@@ -171,6 +172,7 @@ function RolesEditor({
           No role here holds <code>attach</code>, so nobody can attach files. Add it to a role below.
         </p>
       )}
+      <OpenTypesSection />
       <div className="row roles-actions">
         <span className="muted grow">
           {info.source === "presets" ? "These are the preset roles: nothing has been saved for this project yet." : "The roles this project uses."} A change takes effect on the person's next request.

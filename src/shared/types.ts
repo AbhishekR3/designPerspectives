@@ -940,6 +940,10 @@ export interface OpenTypes {
   accepted: boolean;
   /** Why the added types do not count, or why their file cannot be used; null when all is well. */
   problem: string | null;
+  /** True when this request may open files on this computer (dp runs here, from this browser: one project, not a hub). */
+  canOpen: boolean;
+  /** True when this request may also change the added types (`canOpen` and the right to manage people). */
+  canSave: boolean;
 }
 
 /** PUT /api/attachments/open-types (`people.manage`): the whole list of added types. Each is trimmed, a leading "." dropped
