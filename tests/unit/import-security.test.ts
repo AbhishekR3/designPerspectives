@@ -469,8 +469,11 @@ describe("code edits do not rewrite review state", () => {
     const d = c.at(`draft:${id}`);
     const before = fs.readFileSync(path.join(dir, "architecture", "workspace.json"), "utf-8");
     for (const p of REVIEW_PATHS) {
+      // Main changes no code file at all (Wave 16b); in the draft, a planned edit of the file is refused by its folder.
       const direct = await c.put("/api/code/file", { path: p, content: "{}", mtime: null });
-      expect(direct.status, p).toBe(422);
+      expect(direct.status, p).toBe(403);
+      const inDraft = await d.put("/api/code/file", { path: p, content: "{}", mtime: null });
+      expect(inDraft.status, p).toBe(422);
       const planned = await d.post("/api/code/file", { path: p.replace(/\.json$/, "-new.json"), content: "{}" });
       expect(planned.status, p).toBe(422);
       expect(planned.json().detail).toMatch(/architecture|\.dp|hidden/i);

@@ -24,6 +24,7 @@ import type { AppState, Decision, DraftInfo, Lens, Permission, Permissions, Sess
 import { PERMISSION_INFO } from "../shared/permissions.js";
 import { Auth, decide, defaultLensFor, heldPermissions, permissions, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { TestSession } from "./testSession.js";
+import { canOpenHere, type Opener } from "./openLocal.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
@@ -86,7 +87,6 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     createDraft: !readOnly,
     applyDraft: !readOnly,
     discardDraft: !readOnly && (sel?.ref ?? "main").startsWith("draft:"),
-    writeCode: legacyEdit && (sel?.ref ?? "main") === "main",
     comment: !readOnly,
     attach: !readOnly,
     import: !readOnly,
@@ -94,6 +94,8 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     checklist: !readOnly,
     reference: !readOnly,
     propose: !readOnly && (sel?.ref ?? "main") === "main",
+    // Opening a file on this computer is decided per request (the request's address): without one, never.
+    openLocal: false,
   };
   const draftList = drafts?.list() ?? [];
   const ws = src.workspace;
@@ -249,6 +251,12 @@ export interface AppOptions {
   /** How BMO's command backend starts its program (tests: a spawn they watch, shorter limits). Never the command itself:
    *  that is only ever the settings' `command.argv`. */
   bmoCommand?: CommandOptions;
+  /**
+   * Internal (Wave 16b, SEC-03): how a file on this computer is opened in its default app (openLocal.ts). `dp serve` passes
+   * the system's opener only for a single project bound to a loopback address without --allow-host; a hub passes null, and
+   * so does every other way of building the app (absent). Tests pass one that records the call. Not a CLI option.
+   */
+  opener?: Opener | null;
 }
 
 /** Everything the route modules work with, built once per app by `createContext`. */
@@ -313,6 +321,8 @@ export interface Ctx {
   bmoBackend: Backend | null;
   /** How the command backend starts its program (AppOptions.bmoCommand; default: node's spawn and the settings' limits). */
   bmoCommand: CommandOptions;
+  /** How a file on this computer is opened (AppOptions.opener), or null: opening is not possible on this server. */
+  opener: Opener | null;
 }
 
 /** Seal values an older dp left plain. A key that cannot be used is logged (its message, never a key) and the server goes on. */
@@ -399,6 +409,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     await selection.run({ src: s, ref, title, cmp, cmpRef: against, cmpTitle, code, cmpCode, planned }, next);
   };
 
+  const opener = opts.opener ?? null;
   const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
   const access = (c: Context): Access => {
     const w = who(c);
@@ -413,7 +424,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     return {
       me: w.user,
       loginRequired: w.loginRequired,
-      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null),
+      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, canOpenHere(opener, c)),
       permissions: heldPermissions(w),
       defaultLens: defaultLensFor(w),
       canDiscard: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).discardDraft,
@@ -468,5 +479,6 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     projectId: opts.projectId ?? null,
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
+    opener,
   };
 }

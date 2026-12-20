@@ -3,6 +3,7 @@ import { isExport, snapshotAnswer } from "./exportMode";
 import type {
   AttachmentChange,
   AttachmentsAnswer,
+  CodeFile,
   AttachmentUsage,
   RemoveUnusedAnswer,
   UploadAnswer,
@@ -89,15 +90,8 @@ import type {
   Watch,
 } from "./types";
 
-export interface CodeFile {
-  path: string;
-  content: string;
-  mtime: number;
-  /** In a draft: the planned edit of this file, if any. */
-  planned: "added" | "changed" | "deleted" | null;
-  /** A git version: the file cannot be saved. */
-  readOnly: boolean;
-}
+/** The code file shape is shared with the server (src/shared/types.ts). */
+export type { CodeFile } from "./types";
 
 /** Where backtracking starts: a connector stage (0 = the data entering it) or a flow step (from 1). */
 export type BacktrackQuery = { connector: string; stage: number } | { flow: string; step: number };

@@ -17,6 +17,10 @@
  *
  * `versionRefs` lists the references of one version with the comments and reference notes, each with where it is, in words
  * (GET /api/attachments `missing`, `dp check`).
+ *
+ * Files on the reader's own computer (Wave 16b) are referred to by their path, as stored: a `{local}` attachment of an
+ * element, a relationship, a view, a decision, a comment thread or a reply, and a decision's `local:` link.
+ * `localPathsInVersion` and `localPathsInThreads` list them: POST /api/open-local opens only a path one of them holds.
  */
 
 import fs from "node:fs";
@@ -191,6 +195,42 @@ export function refsInUnreadable(root: string, files: readonly UnreadableFile[])
     refs.loose(text, `The file ${f.file} (it cannot be read)`);
   }
   return refs.out;
+}
+
+/**
+ * The paths of the files on the reader's computer that one version refers to, exactly as stored (Wave 16b): the `{local}`
+ * attachments of its elements, relationships and views (diagrams and flows) and of its decisions, and its decisions'
+ * `local:` links. A model whose IDs cannot be indexed (duplicate IDs) gives its views' and decisions' paths only.
+ */
+export function localPathsInVersion(ws: Workspace, decisions: readonly Decision[]): Set<string> {
+  const out = new Set<string>();
+  const add = (refs: readonly AttachmentRef[]) => {
+    for (const a of refs) if ("local" in a) out.add(a.local);
+  };
+  try {
+    const idx = buildIndex(ws);
+    for (const el of idx.elements.values()) add(cleanAttachmentRefs(el.properties?.[ATTACHMENTS_KEY]));
+    for (const r of idx.relationships.values()) add(cleanAttachmentRefs(r.properties?.[ATTACHMENTS_KEY]));
+  } catch {
+    /* duplicate IDs: an error of its own (dp check); the objects' paths are not offered */
+  }
+  for (const v of allViews(ws)) add(cleanAttachmentRefs(v.properties?.[ATTACHMENTS_KEY]));
+  for (const d of decisions) {
+    if (d.error !== undefined) continue;
+    add(d.attachments ?? []);
+    for (const l of d.links) if (l.kind === "local") out.add(l.target);
+  }
+  return out;
+}
+
+/** The paths of the files on the reader's computer that comment threads and their replies refer to, as stored (Wave 16b). */
+export function localPathsInThreads(threads: readonly CommentThread[]): Set<string> {
+  const out = new Set<string>();
+  for (const t of threads) {
+    for (const a of t.attachments ?? []) if ("local" in a) out.add(a.local);
+    for (const r of t.replies) for (const a of r.attachments ?? []) if ("local" in a) out.add(a.local);
+  }
+  return out;
 }
 
 /** What the references of a project are read from. */

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_BYTES, PRIVATE_ROOT_MESSAGE, safePath } from "../../src/core/codeFiles.js";
 import { Project, staticDir } from "../../src/core/project.js";
 import { checkProject } from "../../src/core/cliReports.js";
+import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
 import { client, demoDir, ok, type Client } from "./helpers.js";
 
 const HIDDEN = "Hidden files and folders (names starting with a dot) cannot be opened here.";
@@ -99,16 +100,23 @@ describe("hidden code paths", () => {
   }
   const PATHS = [".git/config", ".env", "a/.hidden/x.py", "./a/../.env"];
 
-  it("cannot be read or written in the main model", async () => {
+  it("cannot be read in the main model or planned in a draft (main changes no code file at all, Wave 16b)", async () => {
     const { dir, c } = setup();
+    const { id } = await ok(c.post("/api/drafts", { title: "Hidden" }));
+    const d = c.at(`draft:${id}`);
     for (const p of PATHS) {
       const g = await c.get("/api/code/file", { path: p });
       expect(g.status, p).toBe(422);
       expect(g.json().detail).toBe(HIDDEN);
-      const w = await c.put("/api/code/file", { path: p, content: "pwned" });
-      expect(w.status, p).toBe(422);
-      expect(w.json().detail).toBe(HIDDEN);
+      const m = await c.put("/api/code/file", { path: p, content: "pwned" });
+      expect(m.status, p).toBe(403);
+      expect(m.json().detail).toBe(CODE_ON_MAIN);
+      for (const w of [await d.put("/api/code/file", { path: p, content: "pwned" }), await d.post("/api/code/file", { path: p, content: "pwned" }), await d.get("/api/code/file", { path: p })]) {
+        expect(w.status, p).toBe(422);
+        expect(w.json().detail).toBe(HIDDEN);
+      }
     }
+    await ok(c.post(`/api/drafts/${id}/apply`, { code: true }));
     expect(fs.readFileSync(path.join(dir, ".env"), "utf-8")).toBe("SECRET=1\n");
     expect(fs.readFileSync(path.join(dir, ".git", "config"), "utf-8")).toBe("[core]\n");
     expect((await c.get("/api/code/tree", { path: ".git" })).status).toBe(422);
@@ -133,7 +141,12 @@ describe("hidden code paths", () => {
       const r = await c.get("/api/code/file", { path: file });
       expect(r.status, root).toBe(422);
       expect(r.json().detail).toBe(PRIVATE_ROOT_MESSAGE);
-      expect((await c.put("/api/code/file", { path: file, content: "[core]\n\tfsmonitor = touch /tmp/pwned\n" })).status).toBe(422);
+      expect((await c.put("/api/code/file", { path: file, content: "[core]\n\tfsmonitor = touch /tmp/pwned\n" })).status).toBe(403);
+      // Planned in a draft and applied: refused all the same.
+      const { id } = await ok(c.post("/api/drafts", { title: `In ${root}` }));
+      const d = c.at(`draft:${id}`);
+      const w = await d.put("/api/code/file", { path: file, content: "[core]\n\tfsmonitor = touch /tmp/pwned\n" });
+      expect(w.status, `${root}: ${w.text}`).toBe(422);
       expect((await c.get("/api/code/tree")).status).toBe(422);
     }
     expect(fs.readFileSync(path.join(dir, ".git", "config"), "utf-8")).toBe("[core]\n");
@@ -222,13 +235,14 @@ describe("code file size", () => {
     const rel = "sample_code/api/accounts.py";
     const before = fs.readFileSync(path.join(dir, rel), "utf-8");
     const big = "x".repeat(MAX_BYTES + 1);
-    const r = await c.put("/api/code/file", { path: rel, content: big });
-    expect(r.status).toBe(422);
-    expect(r.json().detail).toMatch(/too large/);
+    // Main changes no code file (Wave 16b); a draft refuses a file too large to open again.
+    expect((await c.put("/api/code/file", { path: rel, content: big })).status).toBe(403);
     expect(fs.readFileSync(path.join(dir, rel), "utf-8")).toBe(before);
     const { id } = await ok(c.post("/api/drafts", { title: "Big" }));
     const d = c.at(`draft:${id}`);
-    expect((await d.put("/api/code/file", { path: rel, content: big })).status).toBe(422);
+    const r = await d.put("/api/code/file", { path: rel, content: big });
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toMatch(/too large/);
     expect((await d.post("/api/code/file", { path: "sample_code/big.py", content: big })).status).toBe(422);
     await ok(d.put("/api/code/file", { path: rel, content: "x".repeat(MAX_BYTES) }));
   });

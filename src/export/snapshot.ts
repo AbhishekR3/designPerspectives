@@ -78,7 +78,6 @@ const NO_PERMISSIONS: Permissions = {
   createDraft: false,
   applyDraft: false,
   discardDraft: false,
-  writeCode: false,
   comment: false,
   attach: false,
   import: false,
@@ -86,6 +85,8 @@ const NO_PERMISSIONS: Permissions = {
   checklist: false,
   reference: false,
   propose: false,
+  // A static export opens no file on the reader's computer: its page offers Copy path only (Wave 16b).
+  openLocal: false,
 };
 
 /**

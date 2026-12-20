@@ -497,8 +497,6 @@ export interface Permissions {
   applyDraft: boolean;
   /** Discard the open draft (false when no draft is open). */
   discardDraft: boolean;
-  /** Save, create or delete real code files (main model only). */
-  writeCode: boolean;
   /** Add comments, ideas and questions, reply, and resolve them (`comment`; not on a --read-only server). */
   comment: boolean;
   /** Upload images and files to the project's attachment store and attach them (`attach`; not on a --read-only server; Wave 16).
@@ -516,6 +514,12 @@ export interface Permissions {
   /** File a proposed decision here without a draft, and change or withdraw one's own (`decision.propose`; main only, not on a
    *  --read-only server). A person with `editThis` may do all of that and more. */
   propose: boolean;
+  /**
+   * Open a file on this computer in its default app, and an original code file in the text editor (Wave 16b, SEC-03): dp
+   * runs on the reader's own machine (a single project served on a loopback address, never a hub) and this request came
+   * from it. When false the page offers Copy path only. Also on a --read-only server: opening changes nothing here.
+   */
+  openLocal: boolean;
 }
 
 // ------------------------------------------------------------------ decision records (REC-04)
@@ -577,7 +581,8 @@ export interface DecisionSection {
 
 export const DECISION_LINK_KINDS = ["web", "code", "local"] as const;
 /** web: an http or https page; code: a file in the repository (inside the code root, never hidden);
- *  local: a file on the reader's own computer (an absolute or `~/` path: text only, dp never reads it). */
+ *  local: a file on the reader's own computer (an absolute or `~/` path, kept as text; dp opens it in its default app only
+ *  when a person asks and dp runs on that computer, POST /api/open-local, Wave 16b). */
 export type DecisionLinkKind = (typeof DECISION_LINK_KINDS)[number];
 
 /** One line of a decision's `## Links` section: `- [title](target) — note`. In the file the target is the
@@ -826,7 +831,9 @@ export interface StoredAttachment {
   at: string;
 }
 
-/** A reference to a file on the reader's own computer (Wave 16b): its path only; dp never reads, copies or uploads it. */
+/** A reference to a file on the reader's own computer (Wave 16b): its path only; dp never copies or uploads it. Where dp runs
+ *  on that computer, a person may open it in its default app (POST /api/open-local) or have BMO read a text file once for
+ *  one question (the `localFile` selector); nothing else reads it. */
 export interface LocalAttachment {
   /** An absolute path, or one starting with `~/`. In a static export made with `--without local-paths`: the file name alone. */
   local: string;
@@ -916,6 +923,61 @@ export interface AttachmentUsage {
 /** POST /api/attachments/remove-unused: the hashes of the files removed. */
 export interface RemoveUnusedAnswer {
   removed: string[];
+}
+
+/**
+ * GET and PUT /api/attachments/open-types (Wave 16b, SEC-03): which types a file on this computer opens as here. Lower-case
+ * extensions without the dot. A type on `never` is never opened, whatever a list says, and cannot be added.
+ */
+export interface OpenTypes {
+  /** Built in: documents and images. */
+  builtIn: string[];
+  /** Never opened (programs, scripts, shortcuts, web pages and markup, macro-enabled Office files, archives, certificates). */
+  never: string[];
+  /** The types the project's `.dp/open-types.json` adds (sorted), whether or not they count here. */
+  added: string[];
+  /** True when the added types count on this computer: there are none, or dp saved this list here itself. */
+  accepted: boolean;
+  /** Why the added types do not count, or why their file cannot be used; null when all is well. */
+  problem: string | null;
+}
+
+/** PUT /api/attachments/open-types (`people.manage`): the whole list of added types. Each is trimmed, a leading "." dropped
+ *  and lower case; a built-in type or a repeat is dropped; a type on the never list is refused. At most 50. */
+export interface OpenTypesInput {
+  added: string[];
+}
+
+/**
+ * POST /api/open-local (`open`, header `X-DP-Open: 1`): open a file a local reference names in its default app. `path` is
+ * the path exactly as a reference stores it (a `{local}` attachment of an object, a view, a comment, a reply or a decision,
+ * or a decision's `local:` link) in the version the request shows. POST /api/code/open-local takes the same body with
+ * `path` relative to the code root, and opens the code folder's file in the text editor. Both answer `{ok: true}`.
+ */
+export interface OpenLocalInput {
+  path: string;
+}
+
+/**
+ * GET /api/code/file: a code file as the version shown has it. On main the code folder's file, never saved from here (Wave
+ * 16b, item 13: code edits are planned in a draft and written when the draft is applied); in a draft the planned edit when
+ * there is one, else the code folder's file; at a git ref the file in that commit.
+ */
+export interface CodeFile {
+  path: string;
+  content: string;
+  /** The version a save sends back: the file's modification time in seconds (0 at a git ref). */
+  mtime: number;
+  /** In a draft: the planned edit of this file, if any. */
+  planned: "added" | "changed" | "deleted" | null;
+  /** True when the file cannot be saved from here: always on main and at a git ref; in a draft for someone who cannot change it. */
+  readOnly: boolean;
+  /**
+   * In a draft, for a file with a planned edit (Wave 16b): the code folder's file as it is now, to compare with the plan;
+   * null when it is not there (a planned new file) or cannot be read as text. Absent for a file with no planned edit, on main
+   * and at a git ref.
+   */
+  original?: { content: string; mtime: number } | null;
 }
 
 // ------------------------------------------------------------------ the checklist (REC-05)
@@ -2270,6 +2332,15 @@ export interface BmoPreview {
    */
   pickableThreads?: BmoPickableThread[];
   /**
+   * Wave 16b (item 10): the files on the person's computer that local references on the scope name and that BMO may read for
+   * this run when the person picks one (the `localFile` selector): text files only (.txt, .md, .csv, .json), and only when
+   * dp runs on this computer and the request comes from it (with sign-in on, for a holder of `bmo.settings`). Absent when
+   * there is none or picking is not possible here.
+   */
+  pickableLocalFiles?: BmoPickableLocalFile[];
+  /** Wave 16b: the file on the person's computer this prompt holds because the person picked it (`localFile`), as read now. */
+  localFile?: BmoLocalFileRead;
+  /**
    * Wave 25a (COD-03): each value still masked in this prompt, by where it is and the rule's kind, never the value (sorted).
    * One of them, or all, may be sent as it is with the `sendAsIs` selector, which the hash covers.
    */
@@ -2336,6 +2407,23 @@ export interface BmoPickableThread {
   status: "open" | "resolved";
   /** The first 80 characters of the thread's text (line breaks as spaces). */
   text: string;
+}
+
+/** A file on the person's computer BMO may read for one run (Wave 16b): `path` as the reference stores it (what the
+ *  `localFile` selector takes), `name` the reference's name. */
+export interface BmoPickableLocalFile {
+  path: string;
+  name: string;
+}
+
+/** The file on the person's computer a prompt holds (Wave 16b): its stored path, the name the prompt lists it under (the
+ *  last part of its path, never its folders), its size in bytes and the values masked in it. Read again for every preview
+ *  and run: nothing remembers the pick. */
+export interface BmoLocalFileRead {
+  path: string;
+  name: string;
+  bytes: number;
+  redactions: number;
 }
 
 /** The limits of an `ask` request (the server refuses more; the chat sends the latest turns that fit). */

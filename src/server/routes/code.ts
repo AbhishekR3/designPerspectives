@@ -1,12 +1,31 @@
-/** Code routes: the code tree and files, and planned code edits in drafts. */
+/**
+ * Code routes: the code tree and files, planned code edits in drafts, and opening a code folder's file in the text editor.
+ *
+ * Code files are never changed on main (Wave 16b, item 13): a code edit is planned in a draft and written to the code folder
+ * when the draft is applied (drafts.ts). On main, GET /api/code/file answers `readOnly: true` and PUT is refused (403,
+ * CODE_ON_MAIN). In a draft, a file with a planned edit also carries `original`: the code folder's file as it is now.
+ *
+ *   POST /api/code/open-local   open   {path} relative to the code root, header X-DP-Open: 1: opens the code folder's file in
+ *                                      the text editor of the computer that runs dp (macOS `open -t`; Linux `xdg-open`), only
+ *                                      where opening a file is possible (openLocal.ts), whatever version is shown. The file must
+ *                                      be inside the code root with links followed, a plain file, with no hidden part in the
+ *                                      path given or the real one, and a source or data file (openTypes.ts SOURCE_TEXT).
+ */
 
+import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, codeRel, inProtectedFolder, PROTECTED_MESSAGE } from "../../core/codeFiles.js";
+import { checkSize, codeRel, inProtectedFolder, PROTECTED_MESSAGE, safePath } from "../../core/codeFiles.js";
 import { str } from "../../core/util.js";
 import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
+import { A_FOLDER, NO_FILE, NOT_PLAIN, sourceOpenProblem } from "../../core/openTypes.js";
+import type { CodeFile } from "../../shared/types.js";
+import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
+
+/** The refusal of a change to a code file on main (Wave 16b). */
+export const CODE_ON_MAIN = "dp no longer changes code files on main: open a draft and plan the change there; it is written when the draft is applied.";
 
 export function registerCode(app: Hono, ctx: Ctx): void {
   const { project, drafts, disk, ok, sel, draftId, writable } = ctx;
@@ -51,6 +70,16 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     return c.json({ files });
   });
 
+  /** The code folder's file as it is now, or null (not there, or not readable as text here). */
+  const originalOf = (rel: string): CodeFile["original"] => {
+    try {
+      const f = codemod.readCodeFile(project.codeRoot, rel);
+      return { content: f.content, mtime: f.mtime };
+    } catch {
+      return null;
+    }
+  };
+
   app.get("/api/code/file", (c) => {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
@@ -59,18 +88,20 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       const rel = relOf(p);
       const content = v.code.read(rel);
       if (content === null) throw new ModelError("No such file in this version.");
-      return c.json({ path: rel, content, mtime: 0, planned: null, readOnly: true });
+      return c.json({ path: rel, content, mtime: 0, planned: null, readOnly: true } satisfies CodeFile);
     }
     if (v.draft) {
       const rel = relOf(p);
       const plan = drafts.codePlan(v.draft);
       const planned = plan.files().get(rel);
+      const readOnly = !ctx.access(c).can.editThis;
       if (planned && planned.change !== "deleted")
-        return c.json({ path: rel, content: plan.content(rel) ?? "", mtime: plan.mtime(rel) ?? 0, planned: planned.change, readOnly: !ctx.access(c).can.editThis });
+        return c.json({ path: rel, content: plan.content(rel) ?? "", mtime: plan.mtime(rel) ?? 0, planned: planned.change, readOnly, original: originalOf(rel) } satisfies CodeFile);
       const onDisk = codemod.readCodeFile(project.codeRoot, rel);
-      return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly: !ctx.access(c).can.editThis });
+      return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly, ...(planned ? { original: { content: onDisk.content, mtime: onDisk.mtime } } : {}) } satisfies CodeFile);
     }
-    return c.json({ ...codemod.readCodeFile(project.codeRoot, p), planned: null, readOnly: !ctx.access(c).can.writeCode });
+    // Main: the code folder's file, never saved from here (CODE_ON_MAIN).
+    return c.json({ ...codemod.readCodeFile(project.codeRoot, p), planned: null, readOnly: true } satisfies CodeFile);
   });
 
   app.put("/api/code/file", async (c) => {
@@ -78,10 +109,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const mtime = b.mtime === null || b.mtime === undefined ? null : num(b.mtime, "mtime");
     const v = view();
     if (v.git) throw new HttpError(403, "This version of the model is read-only.");
-    if (!v.draft) {
-      writeRel(b.path);
-      return c.json(codemod.writeCodeFile(project.codeRoot, str(b.path), str(b.content), mtime));
-    }
+    if (!v.draft) throw new HttpError(403, CODE_ON_MAIN);
     const rel = writeRel(b.path);
     const plan = drafts.codePlan(v.draft);
     const planned = plan.files().get(rel);
@@ -139,6 +167,33 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const id = draftOnly("Reverting files");
     drafts.codePlan(id).revert(relOf(b.path));
+    return ok(c);
+  });
+
+  /** Open a code folder's file in the text editor of this computer (Wave 16b, item 14; see the file's header). */
+  app.post("/api/code/open-local", async (c) => {
+    const why = openRefusal(ctx.opener, c);
+    if (why) throw new HttpError(403, why);
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "path");
+    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of an open request: send "path" only.`);
+    if (typeof b.path !== "string" || !b.path) throw new HttpError(422, '"path" is required: the file\'s path in the code folder.');
+    const rel = relOf(b.path); // inside the code root, no hidden part
+    const target = safePath(project.codeRoot, rel); // inside the code root with links followed, no hidden part there either
+    let real: string;
+    let stat: fs.Stats;
+    try {
+      real = fs.realpathSync.native(target);
+      stat = fs.statSync(real);
+    } catch {
+      throw new ModelError(NO_FILE);
+    }
+    if (stat.isDirectory()) throw new ModelError(A_FOLDER);
+    if (!stat.isFile()) throw new ModelError(NOT_PLAIN);
+    const opener = ctx.opener!;
+    const problem = sourceOpenProblem(rel, real, stat, opener.platform) ?? (await opener.inspect(real));
+    if (problem) throw new ModelError(problem);
+    await startOpener(opener, real, true);
     return ok(c);
   });
 }

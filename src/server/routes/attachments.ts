@@ -4,6 +4,10 @@
  *
  *   POST   /api/attachments                    attach         the file's bytes as the body -> UploadAnswer
  *   GET    /api/attachments                    open           AttachmentUsage
+ *   GET    /api/attachments/open-types         open           OpenTypes: what a file on this computer opens as here
+ *   PUT    /api/attachments/open-types         people.manage  {added} (OpenTypesInput) -> OpenTypes; only where opening is
+ *                                                             possible (openLocal.ts); never on a read-only server
+ *   POST   /api/open-local                     open           {path} (OpenLocalInput), header X-DP-Open: 1 -> {ok}
  *   GET    /api/attachments/:hash              open           the stored file
  *   DELETE /api/attachments/:hash              edit, on main  refused while something refers to the file -> {ok}
  *   POST   /api/attachments/remove-unused      edit, on main  removes every unused stored file -> RemoveUnusedAnswer
@@ -40,19 +44,37 @@
  * unused file is one nothing refers to that is older than UNUSED_GRACE_MS (attachments.ts): a file just uploaded for a
  * comment, a note or a decision not saved yet is not unused. DELETE removes the one file a person picked, whatever its age.
  * A route added later under /api/attachments/<word> (GET or DELETE) must be registered before `/:hash`.
+ *
+ * Opening a file on this computer (Wave 16b, SEC-03). POST /api/open-local opens, in its default app, a file a local
+ * reference names: the path exactly as an attachment of an element, a relationship, a view, a decision, a comment or a
+ * reply stores it, or a decision's `local:` link, in the version the request shows ("That path is not referenced here."
+ * otherwise). Before anything starts: the request must be allowed to open at all (openLocal.ts `openRefusal`, 403); the
+ * path is resolved (`~/` is the home folder, every link followed) to a plain file (a folder, an .app bundle or a missing
+ * file is refused with the reason); neither the stored nor the real name may end in a type dp never opens, the real one
+ * must be built in or an accepted added type, and what the file holds must not be a program or a script (openTypes.ts
+ * `openProblem`); on macOS the file may carry no app of its own and be no alias (openLocal.ts `macInspect`). Then the
+ * system's opener is started with the real path as its one argument, and the answer is {ok: true}.
+ * The added types are kept in `.dp/open-types.json` and count only while this machine's record of what dp saved there
+ * matches (openTypes.ts); saving them, like opening, is possible only where dp runs on this computer, from a browser there.
  */
 
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { ATTACHMENT_TYPE_INFO, cleanAttachmentName, isAttachmentHash, MAX_PROJECT_BYTES, nearCap, typeOfFileName, UPLOADS_PER_MINUTE } from "../../core/attachments.js";
-import { attachTo, versionRefs, type AttachTarget } from "../../core/attachmentRefs.js";
-import type { AttachmentsAnswer, AttachmentUsage, RemoveUnusedAnswer, UploadAnswer } from "../../shared/types.js";
+import { attachTo, localPathsInThreads, localPathsInVersion, versionRefs, type AttachTarget } from "../../core/attachmentRefs.js";
+import { acceptedAddedTypes, openProblem, openTypesState, parseAddedTypes, realLocalFile, saveOpenTypes } from "../../core/openTypes.js";
+import type { AttachmentsAnswer, AttachmentUsage, OpenTypes, RemoveUnusedAnswer, UploadAnswer } from "../../shared/types.js";
 import { decide } from "../auth.js";
+import { canOpenHere, openRefusal, startOpener } from "../openLocal.js";
 import { ownCsp, SANDBOX_CSP, uploadRefusal } from "../requestProtection.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
 const NO_SUCH = "There is no such attachment in this project.";
+/** The refusal of a path no reference in the version shown holds. */
+export const NOT_REFERENCED = "That path is not referenced here.";
+/** The refusal of a change to the added open types where opening is not possible. */
+export const OPEN_TYPES_NOT_HERE = "The types that open are set on the computer that runs dp, from a browser there (one project, not a hub).";
 
 /** The file name of an upload: the `X-DP-Name` header, URL-decoded, as `cleanAttachmentName` takes it. */
 function uploadName(raw: string | undefined): string {
@@ -114,6 +136,36 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     const unused = attachments.unused(ctx.referencedHashes());
     const missing = [...new Set(versionRefs(ctx.sel().src, ctx.refSources()).map((r) => r.hash))].filter((h) => !held.has(h));
     return c.json({ ...usage, unused, missing } satisfies AttachmentUsage);
+  });
+
+  // ------------------------------------------------------------ opening a file on this computer (Wave 16b)
+
+  app.get("/api/attachments/open-types", (c) => c.json(openTypesState(ctx.project.root) satisfies OpenTypes));
+
+  app.put("/api/attachments/open-types", async (c) => {
+    if (!canOpenHere(ctx.opener, c)) throw new HttpError(403, OPEN_TYPES_NOT_HERE);
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "added");
+    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of the open types: send "added", the whole list of added types.`);
+    return c.json(saveOpenTypes(ctx.project.root, parseAddedTypes(b.added)) satisfies OpenTypes);
+  });
+
+  app.post("/api/open-local", async (c) => {
+    const why = openRefusal(ctx.opener, c);
+    if (why) throw new HttpError(403, why);
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "path");
+    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of an open request: send "path" only.`);
+    if (typeof b.path !== "string" || !b.path) throw new HttpError(422, '"path" is required: the path of the file exactly as it is attached or linked.');
+    const stored = b.path;
+    const src = ctx.sel().src;
+    if (!localPathsInVersion(src.workspace, src.decisions).has(stored) && !localPathsInThreads(ctx.comments.list()).has(stored)) throw new ModelError(NOT_REFERENCED);
+    const { real, stat } = realLocalFile(stored);
+    const opener = ctx.opener!;
+    const problem = openProblem(stored, real, stat, { added: acceptedAddedTypes(ctx.project.root), platform: opener.platform }) ?? (await opener.inspect(real));
+    if (problem) throw new ModelError(problem);
+    await startOpener(opener, real);
+    return ctx.ok(c);
   });
 
   app.get("/api/attachments/:hash", (c) => {

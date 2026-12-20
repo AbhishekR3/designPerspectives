@@ -8,6 +8,7 @@ import { addUser, hashPassword, parseUsers, readUsers, removeUser, setPassword, 
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
+import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
 import { decide, LOCK_MS, readableAsCode, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, SESSION_IDLE_MS, SIGN_IN, USERS_UNAVAILABLE, WRONG_LOGIN, type Who } from "../../src/server/auth.js";
 import { client, demoDir, ok, ROLE_USERS, TEST_HASH, testPassword, tmpDir, writeTestUsers, type Client } from "./helpers.js";
 
@@ -92,7 +93,7 @@ describe("sign-in", () => {
     const c = client();
     expect(await ok(c.get("/api/me"))).toEqual({ loginRequired: false, user: null });
     const st = await ok(c.get("/api/state"));
-    expect(st).toMatchObject({ me: null, loginRequired: false, readOnly: false, can: { editThis: true, createDraft: true, applyDraft: true, discardDraft: false, writeCode: true, comment: true } });
+    expect(st).toMatchObject({ me: null, loginRequired: false, readOnly: false, can: { editThis: true, createDraft: true, applyDraft: true, discardDraft: false, comment: true, openLocal: false } });
     expect(st.defaultLens).toBe("engineer");
     expect((await c.post("/api/login", { name: "a", password: "b" })).status).toBe(400);
     const { id } = await ok(c.post("/api/drafts", { title: "D", author: "Someone" }));
@@ -102,7 +103,6 @@ describe("sign-in", () => {
       createDraft: true,
       applyDraft: true,
       discardDraft: true,
-      writeCode: false,
       comment: true,
       attach: true,
       import: true,
@@ -110,6 +110,7 @@ describe("sign-in", () => {
       checklist: true,
       reference: true,
       propose: false,
+      openLocal: false,
     });
     expect(ds.drafts).toMatchObject([{ id, author: "Someone", canDiscard: true }]);
   });
@@ -591,14 +592,17 @@ describe("roles", () => {
     await ok(s.as.architect.delete(`/api/drafts/${another}`));
   });
 
-  it("real code files: architect only (on main)", async () => {
+  it("real code files: never changed on main, whatever the role (Wave 16b); a draft plans the change", async () => {
     const s = await setup();
+    const before = fs.readFileSync(path.join(s.dir, "sample_code/api/accounts.py"), "utf-8");
     for (const r of ROLES) {
       const opened = await ok(s.as[r].get("/api/code/file", { path: "sample_code/api/accounts.py" }));
-      expect(opened.readOnly, r).toBe(r !== "architect");
+      expect(opened.readOnly, r).toBe(true);
       const res = await s.as[r].put("/api/code/file", { path: "sample_code/api/accounts.py", content: `# ${r}\n`, mtime: opened.mtime });
-      expect(res.status, `${r}: ${res.text}`).toBe(ARCH[r]);
+      expect(res.status, `${r}: ${res.text}`).toBe(403);
     }
+    expect((await s.as.architect.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# x\n" })).json().detail).toBe(CODE_ON_MAIN);
+    // Without `edit`, refused by role first, with the way to a draft.
     expect((await s.as.engineer.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# x\n" })).json().detail).toMatch(
       /^You need `edit` here: the Engineer role does not hold it\. Open a draft to plan code edits\./,
     );
@@ -606,7 +610,16 @@ describe("roles", () => {
     expect((await s.as.engineer.post("/api/code/file", { path: "sample_code/n.py", content: "" })).status).toBe(403);
     expect((await s.as.architect.post("/api/code/file", { path: "sample_code/n.py", content: "" })).status).toBe(422);
     expect((await s.as.viewer.delete("/api/code/file?path=sample_code/api/accounts.py")).status).toBe(403);
-    expect(fs.readFileSync(path.join(s.dir, "sample_code/api/accounts.py"), "utf-8")).toBe("# architect\n");
+    expect(fs.readFileSync(path.join(s.dir, "sample_code/api/accounts.py"), "utf-8")).toBe(before);
+    // In a draft of their own, an architect plans the edit; the file is written when the draft is applied.
+    const id = await s.draft("architect");
+    const d = s.as.architect.at(`draft:${id}`);
+    const opened = await ok(d.get("/api/code/file", { path: "sample_code/api/accounts.py" }));
+    expect(opened.readOnly).toBe(false);
+    await ok(d.put("/api/code/file", { path: "sample_code/api/accounts.py", content: "# planned\n", mtime: opened.mtime }));
+    expect(fs.readFileSync(path.join(s.dir, "sample_code/api/accounts.py"), "utf-8")).toBe(before);
+    await ok(s.as.architect.post(`/api/drafts/${id}/apply`, { code: true }));
+    expect(fs.readFileSync(path.join(s.dir, "sample_code/api/accounts.py"), "utf-8")).toBe("# planned\n");
   });
 
   it(".dp/users.json cannot be read, listed or written through the code routes, even by an architect", async () => {
@@ -614,15 +627,12 @@ describe("roles", () => {
     const a = s.as.architect;
     const p = ".dp/users.json";
     const before = fs.readFileSync(usersPath(s.dir), "utf-8");
-    for (const res of [
-      await a.get("/api/code/file", { path: p }),
-      await a.get("/api/code/file", { path: "sample_code/../.dp/users.json" }),
-      await a.put("/api/code/file", { path: p, content: '{"users": []}' }),
-      await a.get("/api/code/tree", { path: ".dp" }),
-    ]) {
+    for (const res of [await a.get("/api/code/file", { path: p }), await a.get("/api/code/file", { path: "sample_code/../.dp/users.json" }), await a.get("/api/code/tree", { path: ".dp" })]) {
       expect(res.status, res.text).toBe(422);
       expect(res.json().detail).toMatch(/Hidden files and folders/);
     }
+    // Main changes no code file at all (Wave 16b): refused before the path is looked at.
+    expect((await a.put("/api/code/file", { path: p, content: '{"users": []}' })).json().detail).toBe(CODE_ON_MAIN);
     const id = await s.draft();
     const d = a.at(`draft:${id}`);
     expect((await d.post("/api/code/file", { path: p, content: "{}" })).status).toBe(422);
@@ -651,7 +661,6 @@ describe("roles", () => {
         createDraft: true,
         applyDraft: true,
         discardDraft: false,
-        writeCode: true,
         comment: true,
         attach: true,
         import: true,
@@ -659,13 +668,13 @@ describe("roles", () => {
         checklist: true,
         reference: true,
         propose: true,
+        openLocal: false,
       },
       engineer: {
         editThis: false,
         createDraft: true,
         applyDraft: false,
         discardDraft: false,
-        writeCode: false,
         comment: true,
         attach: true,
         import: true,
@@ -673,13 +682,13 @@ describe("roles", () => {
         checklist: true,
         reference: false,
         propose: true,
+        openLocal: false,
       },
       viewer: {
         editThis: false,
         createDraft: false,
         applyDraft: false,
         discardDraft: false,
-        writeCode: false,
         comment: true,
         attach: true,
         import: false,
@@ -687,6 +696,7 @@ describe("roles", () => {
         checklist: false,
         reference: false,
         propose: false,
+        openLocal: false,
       },
     };
     for (const r of ROLES) {
@@ -712,7 +722,6 @@ describe("roles", () => {
           createDraft: r !== "viewer",
           applyDraft: r === "architect",
           discardDraft: discard,
-          writeCode: false,
           comment: true,
           attach: true,
           import: r !== "viewer",
@@ -720,6 +729,7 @@ describe("roles", () => {
           checklist: r !== "viewer",
           reference: r === "architect",
           propose: false, // a draft has its own rights
+          openLocal: false,
         });
         expect(ds.readOnly).toBe(!discard);
       }
@@ -737,7 +747,6 @@ describe("roles", () => {
         createDraft: false,
         applyDraft: false,
         discardDraft: false,
-        writeCode: false,
         comment: false,
         attach: false,
         import: false,
@@ -745,6 +754,7 @@ describe("roles", () => {
         checklist: false,
         reference: false,
         propose: false,
+        openLocal: false,
       });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });
       expect(res.status).toBe(403);
@@ -763,7 +773,6 @@ describe("roles", () => {
       createDraft: false,
       applyDraft: false,
       discardDraft: false,
-      writeCode: false,
       comment: false,
       attach: false,
       import: false,
@@ -771,6 +780,7 @@ describe("roles", () => {
       checklist: false,
       reference: false,
       propose: false,
+      openLocal: false,
     });
     expect((await c.post("/api/drafts", { title: "No" })).json().detail).toBe(READ_ONLY_SERVER);
   });

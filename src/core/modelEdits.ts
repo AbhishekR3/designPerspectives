@@ -49,7 +49,8 @@
  *   dp.ui.url        the older key for dp.run.url                 elements; read only, removed on the next write
  *   dp.attachments   JSON [{"hash","name","type","size","by","at"} | {"local","name","by","at"}]   elements, relationships;
  *                    files attached to it, in the order attached: a stored file (architecture/attachments/<hash>.<ext>,
- *                    attachments.ts) or a file on the reader's computer (its path only, never read). Changed only by
+ *                    attachments.ts) or a file on the reader's computer (its path only: opened on request, or read
+ *                    once for BMO when picked, only where dp runs on that computer, Wave 16b). Changed only by
  *                    `setAttachments` (never by updateElement / updateRelationship); the server sets type, size, by, at
  *
  * and on views:

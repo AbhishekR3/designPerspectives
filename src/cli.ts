@@ -36,6 +36,7 @@ import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOn
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
+import { systemOpener } from "./server/openLocal.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
@@ -300,6 +301,9 @@ export function program(): Command {
             usersFile: o.users ?? null,
             tracesDir: o.traces ?? null,
             targetAllowHosts: o.allowTargetHost.map((h) => h.trim().toLowerCase()),
+            // Opening a file on this computer (Wave 16b, SEC-03): a single project on a loopback address, with no other
+            // name allowed (--allow-host may put a proxy in front); never a hub (createHubApp passes none to its projects).
+            opener: !o.hub && loopback !== null && o.allowHost.length === 0 ? systemOpener() : null,
           };
           if (o.hub && (o.codeRoot || o.traces)) console.error("In a hub, each project's code and traces folders are its own folder: --code-root and --traces are ignored.");
           if (o.hub) {
