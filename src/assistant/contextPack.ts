@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import type { CodeSource } from "../core/codeFiles.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
-import type { BmoPackInfo, Decision, DecisionLink, Section } from "../shared/types.js";
+import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
@@ -625,7 +625,9 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
       const head = red.split("\n", 1)[0] ?? "";
       const at = idx.attachments!.get(item.id);
       const name = at?.name ?? (item.title !== undefined && head.includes(JSON.stringify(item.title)) ? item.title : null);
-      idx.attachments!.set(item.id, { name, hash: item.id, line: at?.line ?? "", content: { first, lines } });
+      // A stored file's ID is its sha256; a file on the person's computer that the person picked (Wave 16b) is `local:<n>`.
+      const hash = ATTACHMENT_HASH_RE.test(item.id) ? item.id : at?.hash;
+      idx.attachments!.set(item.id, { name, ...(hash ? { hash } : {}), line: at?.line ?? "", content: { first, lines } });
       for (const l of lines) addNumbers(idx.numbers, l);
     }
   }

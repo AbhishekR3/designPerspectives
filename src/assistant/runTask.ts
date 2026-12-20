@@ -28,6 +28,7 @@ import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
+import { LOCAL_PATH_MAX } from "../core/util.js";
 import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
@@ -41,6 +42,8 @@ import { readEvidence } from "../import/scan.js";
 import {
   BMO_ASK_LIMITS,
   type BmoAskInfo,
+  type BmoLocalFileRead,
+  type BmoPickableLocalFile,
   type BmoPickableThread,
   type BmoPreview,
   type BmoRunResult,
@@ -119,6 +122,12 @@ export interface Selectors {
    */
   threads?: string[];
   /**
+   * Wave 16b (item 10), explain, ask, challenge: a file on the person's computer to read for this one run, by its path exactly
+   * as a local attachment of the scope stores it (one of the preview's `pickableLocalFiles`). Allowed only where the server
+   * lets BMO read a file on this computer (BmoEnv `readLocal`); its text goes in the attached-files block, so the hash covers it.
+   */
+  localFile?: string;
+  /**
    * Wave 25a (COD-03): send masked values as they are in this run: "all", or items of the preview's `masked` list (file, line
    * and key name; never a value). Each must be one of this prompt's masked items, else the preview is refused; the hash covers
    * the choice. Never applies to a code path under `.dp/`, a hidden path or a deny-listed name (they are never opened).
@@ -126,7 +135,7 @@ export interface Selectors {
   sendAsIs?: BmoSendAsIs;
 }
 
-const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads", "sendAsIs"] as const;
+const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads", "localFile", "sendAsIs"] as const;
 /** The most items one run may send as they are (more: send "all"). */
 export const MAX_SEND_AS_IS = 200;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -190,6 +199,12 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
       if (!threads.includes(t)) threads.push(t);
     }
     out.threads = threads;
+  }
+  if (b.localFile !== undefined) {
+    if (task !== "explain" && task !== "ask" && task !== "challenge") throw new ModelError('"localFile" is only for the tasks "explain", "ask" and "challenge".');
+    if (typeof b.localFile !== "string" || !b.localFile || b.localFile.length > LOCAL_PATH_MAX)
+      throw new ModelError(`"localFile" must be the path of a file on your computer as it is attached (text up to ${LOCAL_PATH_MAX} characters).`);
+    out.localFile = b.localFile;
   }
   if (b.sendAsIs !== undefined) out.sendAsIs = parseSendAsIs(b.sendAsIs);
   return out;
@@ -282,6 +297,12 @@ export interface BmoEnv {
   authors?: AuthorLookup;
   /** The project's attachment store, for the attached-files block (Wave 16a; default: `architecture/attachments/`, read only). One store for every version shown. */
   attachments?: AttachmentReader;
+  /**
+   * Wave 16b: reads a file on this computer that the person picked (`localFile`), as packAttachments.ts `readPickedFile`
+   * does. The server passes it only when dp runs on this computer and the request came from it (routes/bmo.ts); absent, a
+   * pick is refused.
+   */
+  readLocal?: (stored: string) => { text: string; bytes: number };
 }
 
 export interface Planned {
@@ -304,7 +325,24 @@ export interface Planned {
   conversation?: string;
   /** explain, ask, challenge: the threads about the scope the pack did not take, which a person may pick (REC-03). */
   pickableThreads?: BmoPickableThread[];
+  /** explain, ask, challenge (Wave 16b): the scope's text files on the person's computer a person may pick, where reading one is allowed. */
+  pickableLocalFiles?: BmoPickableLocalFile[];
+  /** The file on the person's computer this plan's pack holds (the `localFile` selector), as read for it. */
+  localFile?: BmoLocalFileRead;
 }
+
+/** The pick of a file on the person's computer (Wave 16b): what the person asked for, and what the pack made of it. */
+interface LocalState {
+  want?: string;
+  pickable?: BmoPickableLocalFile[];
+  read?: BmoLocalFileRead;
+}
+
+/** A plan's fields for the pick: the files a person may pick (only where reading one is allowed) and the one read. */
+const localFields = (env: BmoEnv, l: LocalState): Pick<Planned, "pickableLocalFiles" | "localFile"> => ({
+  ...(env.readLocal && l.pickable?.length ? { pickableLocalFiles: l.pickable } : {}),
+  ...(l.read ? { localFile: l.read } : {}),
+});
 
 /** How a plan is built: the settings' budget (it caps the code and sets the size over which a run is refused) and the variant. */
 export interface PlanOptions {
@@ -618,7 +656,7 @@ function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[]
  * diagram or flow, and the decisions, notes, sticky notes and comment threads placed in them), merged into the extras
  * with what is left out of them. `objects`: the elements and relationships the pack carries.
  */
-function withAttached(env: BmoEnv, x: PackExtras, objects: readonly string[], diagram?: string): PackExtras {
+function withAttached(env: BmoEnv, x: PackExtras, objects: readonly string[], diagram?: string, local?: LocalState): PackExtras {
   const src = env.view.src;
   const byId = new Map(src.decisions.filter((d) => !d.error).map((d) => [d.id, d]));
   const decisions = (x.decisions ?? []).flatMap((it) => (it.id && byId.has(it.id) ? [byId.get(it.id)!] : []));
@@ -633,7 +671,12 @@ function withAttached(env: BmoEnv, x: PackExtras, objects: readonly string[], di
       store = null;
     }
   }
-  const a = attachedFiles(src.workspace, { objects, ...(diagram ? { diagram } : {}), notes: ids(x.notes), stickies: ids(x.stickies), decisions, threads }, store);
+  const pick = local?.want !== undefined ? { path: local.want, ...(env.readLocal ? { read: env.readLocal } : {}) } : undefined;
+  const a = attachedFiles(src.workspace, { objects, ...(diagram ? { diagram } : {}), notes: ids(x.notes), stickies: ids(x.stickies), decisions, threads }, store, pick);
+  if (local) {
+    local.pickable = a.pickable;
+    if (a.picked) local.read = a.picked;
+  }
   if (!a.items.length && !a.leftOut.length) return x;
   return { ...x, ...(a.items.length ? { attachedFiles: a.items } : {}), leftOut: [...(x.leftOut ?? []), ...a.leftOut] };
 }
@@ -708,6 +751,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       let inputs: ExplainInput;
       let diagram: Planned["scope"]["diagram"] = null;
       let pickable: BmoPickableThread[];
+      const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
       if (sel.diagram) {
         const d = diagramFor(env, sel.diagram);
         diagram = { key: d.key, title: d.title };
@@ -727,7 +771,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           of: "diagram",
           subject: diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace),
           lens: { name: lens.name, sections },
-          extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key),
+          extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key, local),
         };
       } else if (sel.element) {
         const idx = buildIndex(src.workspace);
@@ -741,7 +785,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           subject: objectText(src.workspace, src.sidecar, sel.element, sections),
           lens: { name: lens.name, sections },
           ids: [sel.element],
-          extras: withAttached(env, { ...x, ...people.extras }, [sel.element]),
+          extras: withAttached(env, { ...x, ...people.extras }, [sel.element], undefined, local),
         };
       } else {
         const id = sel.relationship!;
@@ -765,10 +809,10 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)),
           lens: { name: lens.name, sections },
           ids: [id],
-          extras: withAttached(env, { ...x, ...people.extras }, [id, ...ends]),
+          extras: withAttached(env, { ...x, ...people.extras }, [id, ...ends], undefined, local),
         };
       }
-      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable });
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
@@ -787,12 +831,13 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       });
       const scope = diagramPeople(d);
       const people = peopleExtras(env, scope, sel.threads);
+      const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
       const inputs: ChallengeInput = {
         subject: diagramText(d, { sections: SECTIONS }, src.workspace),
         lints: challengeLints(env, d),
-        extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key),
+        extras: withAttached(env, withExtra({ ...x, ...people.extras }, flowLeftOut(d)), scope.noteIds, d.key, local),
       };
-      return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null }, pickableThreads: people.pickable });
+      return done({ task, inputs, context: viewContext(), effect, scope: { diagram: { key: d.key, title: d.title }, lens: null }, pickableThreads: people.pickable, ...localFields(env, local) });
     }
     case "decision-from-draft":
     case "draft-summary": {
@@ -810,7 +855,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       const question = (sel.text ?? "").trim();
       if (!question) throw new ModelError('Type a question ("text").');
       if (question.length > BMO_ASK_LIMITS.questionChars) throw new ModelError(`The question has ${question.length} characters; at most ${BMO_ASK_LIMITS.questionChars}. Shorten it or ask in parts.`);
-      for (const k of ["level", "container", "diagram", "element", "relationship", "lens", "refs", "history", "docs", "threads"] as const) {
+      for (const k of ["level", "container", "diagram", "element", "relationship", "lens", "refs", "history", "docs", "threads", "localFile"] as const) {
         if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "help": send only the question ("text").`);
       }
       const hits = searchHelp(opts.helpCorpus ?? loadCorpus(), question, HELP_SECTIONS);
@@ -979,8 +1024,10 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
       : { noteIds: [], stickyOn: [], threadIds: [], roles: true };
   const people = peopleExtras(env, peopleScope, sel.threads);
   Object.assign(extras, people.extras);
-  // The files attached to the objects referred to (with none, to the diagram and its objects), and to what the extras hold.
-  Object.assign(extras, withAttached(env, extras, refs.length ? refs : peopleScope.noteIds, refs.length ? undefined : d?.key));
+  // The files attached to the objects referred to (with none, to the diagram and its objects), and to what the extras hold;
+  // with the file on the person's computer they picked, when they did (Wave 16b).
+  const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
+  Object.assign(extras, withAttached(env, extras, refs.length ? refs : peopleScope.noteIds, refs.length ? undefined : d?.key, local));
   const given = sel.history ?? [];
   const inputs: AskInput = {
     question,
@@ -1005,6 +1052,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     scope: { diagram: d ? { key: d.key, title: d.title } : null, lens: { id: lens.id, name: lens.name } },
     ...(sel.conversation ? { conversation: sel.conversation } : {}),
     pickableThreads: people.pickable,
+    ...localFields(env, local),
   };
 }
 
@@ -1093,6 +1141,8 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     estCost: dest.command ? null : estimateCost(s, p.estTokens),
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
+    ...(plan.pickableLocalFiles ? { pickableLocalFiles: plan.pickableLocalFiles } : {}),
+    ...(plan.localFile ? { localFile: plan.localFile } : {}),
     masked: m.masked,
     sentAsIs: m.sentAsIs,
     notMasked: m.notMasked,

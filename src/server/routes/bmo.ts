@@ -50,6 +50,10 @@
  * - BMO's handoff (Wave 25a) needs `bmo.run` and "Use an LLM" on, not the direct route; the import tasks keep the Import
  *   page's handoff (`/api/import/handoff`), so they are refused here. Writing the folder is refused on a read-only server,
  *   as the import handoff is; reading an answer back is not (it writes only the run log, like /run).
+ * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge): read for that one
+ *   run only where dp runs on this computer and the request came from it (openLocal.ts), and with sign-in on only for a
+ *   holder of the hub permission `bmo.settings` (the file is read with the rights of the account that runs dp); 403
+ *   otherwise. It must be one of the scope's text files on the person's computer (packAttachments.ts `readPickedFile`).
  * The backend is never a request's choice: `AppOptions.bmoBackend` (tests), else the direct backend the settings name; the
  * handoff routes always use the handoff (never the plugged-in backend).
  * The settings live with the credentials (the hub's `.dp/` in a hub), not in the project or its sidecar.
@@ -103,7 +107,9 @@ import { ModelError } from "../../core/modelEdits.js";
 import type { BmoNotSecretList, BmoPreview, BmoRouteTest, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
-import { decide, READ_ONLY_SERVER, type Who } from "../auth.js";
+import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
+import { decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
+import { canOpenHere } from "../openLocal.js";
 import { whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
@@ -378,11 +384,32 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   // ---------------------------------------------------------------- preview and run
 
-  const env = (): BmoEnv => {
+  /**
+   * Why BMO may not read a file on this computer for this request (Wave 16b, the `localFile` selector), or null: dp must run
+   * on this computer and the request come from it, as for opening a file (openLocal.ts); with sign-in on, the person must
+   * also hold the hub permission `bmo.settings`, since the file is read with the rights of the account that runs dp.
+   */
+  const localReadRefusal = (c: Context): string | null => {
+    if (!canOpenHere(ctx.opener, c)) return PICK_NOT_HERE;
+    const w = who(c);
+    if (w.loginRequired && !heldHub(w).includes("bmo.settings")) return PICK_SIGN_IN;
+    return null;
+  };
+
+  const env = (c: Context): BmoEnv => {
     const s = sel();
     // Comments come from the project's store; who holds `edit` is asked of the server's sign-in (in a hub the users
     // file is the hub's, so the project's own folder cannot answer it).
-    return { project, drafts, disk, view: { src: s.src, ref: s.ref, code: s.code }, comments: ctx.comments.list(), authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root) };
+    return {
+      project,
+      drafts,
+      disk,
+      view: { src: s.src, ref: s.ref, code: s.code },
+      comments: ctx.comments.list(),
+      authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root),
+      // A file on this computer is read for one run only where that is allowed (and only the one the person picked).
+      ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
+    };
   };
 
   /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. */
@@ -409,6 +436,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
+    if (selectors.localFile !== undefined) {
+      const why = localReadRefusal(c);
+      if (why) throw new HttpError(403, why);
+    }
     const command = !handoff && commandRoute(s);
     if (command) {
       if (ctx.readOnly) throw new HttpError(403, COMMAND_READ_ONLY);
@@ -423,7 +454,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     needRights(c, selectors);
     // The budget caps the digest; a prompt over runTokenLimit(budget) is refused as too large (settings.ts).
     // The command backend gets the handoff variant: the program may write result.json in the folder it runs in.
-    const plan = planTask(env(), selectors, { passBudgetTokens: s.passBudgetTokens, ...(handoff || command ? { variant: "handoff" as const } : {}) });
+    const plan = planTask(env(c), selectors, { passBudgetTokens: s.passBudgetTokens, ...(handoff || command ? { variant: "handoff" as const } : {}) });
     return { selectors, s, plan };
   };
 
@@ -538,7 +569,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const dest = destinationOf(s, backend);
       const w = who(c);
       const result = await runBmo(
-        { env: env(), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
+        { env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
         plan,
         // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
         planHashOf(plan, built.hash, dest),
@@ -557,7 +588,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     try {
       const w = who(c);
       const result = await runBmo(
-        { env: env(), settings: s, backend: backendFor(s, plan), dest: destinationOf(s, ctx.bmoBackend), dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
+        { env: env(c), settings: s, backend: backendFor(s, plan), dest: destinationOf(s, ctx.bmoBackend), dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
         plan,
         hash,
       );

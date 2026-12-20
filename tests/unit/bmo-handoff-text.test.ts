@@ -100,9 +100,9 @@ describe("a text task by handoff", () => {
     const before = tree(path.join(dir, "architecture"));
     const { pv, offer } = await handoff(c, EXPLAIN);
     expect(pv.destination).toEqual({ provider: "handoff", model: null, host: null });
-    expect(pv.template).toBe("explain-diagram@5");
+    expect(pv.template).toBe("explain-diagram@6");
     expect(pv.system).toContain("architecture/import/handoff/bmo/");
-    expect(offer).toMatchObject({ task: "explain", output: "text", folder: "architecture/import/handoff/bmo", instruction: LINE, template: "explain-diagram@5" });
+    expect(offer).toMatchObject({ task: "explain", output: "text", folder: "architecture/import/handoff/bmo", instruction: LINE, template: "explain-diagram@6" });
     // The files hold exactly the prompt that was previewed.
     expect(offer.hash).toBe(promptHash(pv.system, pv.user));
     expect(fs.readFileSync(path.join(bmoDir(dir), "prompt.md"), "utf-8")).toBe(offer.prompt);
@@ -198,7 +198,7 @@ describe("a text task by handoff", () => {
     const c = client(dir);
     const body = { task: "help", text: "How do I make a draft?" };
     const { offer } = await handoff(c, body);
-    expect(offer.template).toBe("help@3");
+    expect(offer.template).toBe("help@4");
     writeResult(dir, citedAnswer([{ text: "General advice." }]));
     expect((await ok(c.post("/api/bmo/handoff/result", body))).output).toBe("text");
   });

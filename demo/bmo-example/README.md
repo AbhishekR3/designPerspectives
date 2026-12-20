@@ -2,7 +2,7 @@
 
 This folder lets you see what BMO does without connecting an LLM or holding a key. It holds one example: the prompt dp writes when you ask BMO to **Explain** the **Session Cache** of this demo, and one reply to it, written by hand.
 
-- `prompt.md`: the prompt, exactly as dp writes it (template `explain-object@5`, the Architect lens, no choices changed). Its hash is `6c8f6c67a8f2395a50446070d349286c390828d1`.
+- `prompt.md`: the prompt, exactly as dp writes it (template `explain-object@6`, the Architect lens, no choices changed). Its hash is `319ec52bd057585259317dbf9f545fbd7d669bfc`.
 - `reply.json`: an answer to that prompt, in the format the prompt asks for: statements, each with the cites that support it, and the questions BMO asks back.
 
 ## Use it
