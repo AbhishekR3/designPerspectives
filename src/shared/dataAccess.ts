@@ -1,8 +1,8 @@
 /**
  * Data access by person and by container (Wave 4, the data half of HUB-06): whose the letters C, R, U and D on each line
  * are, what a person or a container "can reach" by following lines, the matrix the Data access page (`p=access`) draws,
- * the letters in words, and the matrix as a long-form CSV table. `dp check` reads the same matrix for its data access
- * warnings (src/core/cliReports.ts).
+ * the letters in words, and the matrix as a long-form CSV table. `dp check` reads the same rules for its data access
+ * warnings through `accessCheck` (src/core/cliReports.ts), which does not build the whole matrix.
  *
  * Pure: no Node and no DOM imports, so the page, the static export and `dp check` compute the same thing from the same
  * data. The inputs are the shapes of /api/state (`elements`; `relationships`, each line's `dataAccess` as modelEdits.ts
@@ -257,11 +257,35 @@ interface Side {
   examples: (AccessExample | undefined)[];
 }
 
-/**
- * The matrix of people and containers by data. Adjacency, descendants and holders are computed once per call; each row is
- * one bounded walk. See the module header for the rules.
- */
-export function accessMatrix(elements: readonly AccessElement[], relationships: readonly AccessRelationship[], catalog: readonly AccessCatalogEntry[] | null): AccessMatrix {
+/** What every reading of the matrix works out first, once per call: the elements, what they list, the columns, the lines and their access entries. */
+interface Prepared {
+  /** Elements by index (the first of a repeated ID; /api/state has none). */
+  els: AccessElement[];
+  at: Map<string, number>;
+  names: Map<string, string>;
+  externalOf: (e: AccessElement | undefined) => boolean;
+  /** Every column by key, in the order made: the listed data first, then data as lines name it. */
+  columns: Map<string, AccessColumn>;
+  /** A listed column's place in its holder's list. */
+  rank: Map<string, number>;
+  /** Lines in ID order, their ends as element indexes (-1 for an end not in the model), the lines leaving each element. */
+  rels: AccessRelationship[];
+  relSrc: Int32Array;
+  relDst: Int32Array;
+  out: number[][];
+  /** The access entries in relationship ID order, then as stored, with each one's line, letters and legacy letters. */
+  entries: AccessEntry[];
+  entryLine: number[];
+  entryBits: number[];
+  entryLegacyBits: number[];
+  /** Per element, the entries whose letters are its (it is the acting end), in entry order. */
+  acting: number[][];
+  descendants: (i: number) => number[];
+  isPerson: boolean[];
+  enters: boolean[];
+}
+
+function prepare(elements: readonly AccessElement[], relationships: readonly AccessRelationship[], catalog: readonly AccessCatalogEntry[] | null): Prepared {
   // Elements by index (the first of a repeated ID; /api/state has none).
   const els: AccessElement[] = [];
   const at = new Map<string, number>();
@@ -390,25 +414,74 @@ export function accessMatrix(elements: readonly AccessElement[], relationships: 
   };
   const isPerson = els.map((e) => e.kind === "person");
   const enters = els.map((e) => e.kind === "container" || e.kind === "component");
+  return { els, at, names, externalOf, columns, rank, rels, relSrc, relDst, out, entries, entryLine, entryBits, entryLegacyBits, acting, descendants, isPerson, enters };
+}
 
-  // Rows.
-  const rows: AccessRow[] = [];
-  const rowIndex: number[] = [];
-  els.forEach((e, i) => {
-    if (e.kind !== "person" && e.kind !== "container") return;
-    const p = e.kind === "container" && e.parentId ? e.parentId : null;
-    rows.push({ id: e.id, name: e.name, kind: e.kind, external: externalOf(e), systemId: p, systemName: p ? (names.get(p) ?? p) : null });
-    rowIndex.push(i);
-  });
+/** The columns in the matrix's order (see the module header). */
+function sortedColumns(p: Prepared): AccessColumn[] {
+  return [...p.columns.values()].sort(
+    (a, b) =>
+      GROUP_ORDER[a.group] - GROUP_ORDER[b.group] ||
+      byName(a.holderName, b.holderName) ||
+      byId(a.holderId, b.holderId) ||
+      (a.group === "listed" ? (p.rank.get(a.key) ?? 0) - (p.rank.get(b.key) ?? 0) : byName(a.asset, b.asset) || byId(a.asset, b.asset)),
+  );
+}
 
-  // One walk per row, on arrays shared by every row (only what a walk touched is reset).
-  const dist = new Int32Array(n).fill(-1);
-  const via = new Int32Array(n).fill(-1);
+/** The work a walk may still do, counted in steps: one per element visited, line looked at and entry read. */
+interface StepBudget {
+  left: number;
+}
+
+/**
+ * The "can reach" walks of one call, on arrays shared by every walk (only what a walk touched is reset). `walk(r)` walks
+ * from element `r` and its start set; after it, `queue` holds the start set (the first `startCount`), then what the walk
+ * reached in the order it reached it, and `example` gives the path to an element it reached.
+ */
+function walker(p: Prepared) {
+  const { els, relSrc, relDst, out, rels, descendants, isPerson, enters } = p;
+  const el = (i: number): AccessElement => els[i]!;
+  const dist = new Int32Array(els.length).fill(-1);
+  const via = new Int32Array(els.length).fill(-1);
   const touched: number[] = [];
-  const cells = new Map<string, Map<string, AccessCell>>();
-  const blank = (): Side => ({ all: 0, explicit: 0, examples: [] });
-  /** The current walk's path from the row to the acting end `u` (along the walk's tree), then the line `line` that carries the letters. */
-  const reachExample = (u: number, line: number): { path: string[]; through: string[] } => {
+  const state = { queue: [] as number[], startCount: 0 };
+  /**
+   * Walk from `r`, spending `budget` (no limit without one). Returns false, part way, when the budget runs out: the
+   * queue is then incomplete.
+   */
+  const walk = (r: number, budget?: StepBudget): boolean => {
+    for (const t of touched) {
+      dist[t] = -1;
+      via[t] = -1;
+    }
+    touched.length = 0;
+    const queue: number[] = [];
+    state.queue = queue;
+    const visit = (i: number, d: number, line: number) => {
+      dist[i] = d;
+      via[i] = line;
+      touched.push(i);
+      queue.push(i);
+    };
+    visit(r, 0, -1);
+    if (enters[r]) for (const c of descendants(r)) if (dist[c] === -1) visit(c, 0, -1);
+    state.startCount = queue.length;
+    for (let q = 0; q < queue.length; q++) {
+      const u = queue[q]!;
+      const du = dist[u]!;
+      if (budget && (budget.left -= 1 + (du < REACH_MAX_LINES - 1 ? out[u]!.length : 0)) < 0) return false;
+      if (du >= REACH_MAX_LINES - 1) continue;
+      for (const li of out[u]!) {
+        const v = relDst[li]!;
+        if (dist[v] !== -1 || isPerson[v]) continue;
+        visit(v, du + 1, li);
+        if (enters[v]) for (const c of descendants(v)) if (dist[c] === -1) visit(c, du + 1, li);
+      }
+    }
+    return true;
+  };
+  /** The last walk's path from its row to the acting end `u` (along the walk's tree), then the line `line` that carries the letters. */
+  const example = (u: number, line: number): { path: string[]; through: string[] } => {
     const lines: number[] = [];
     for (let x = u; dist[x]! > 0; x = relSrc[via[x]!]!) lines.push(via[x]!);
     lines.reverse();
@@ -425,35 +498,34 @@ export function accessMatrix(elements: readonly AccessElement[], relationships: 
     if (through[through.length - 1] !== el(u).id) through.push(el(u).id);
     return { path: lines.map((l) => rels[l]!.id), through };
   };
-  rows.forEach((row, ri) => {
-    for (const t of touched) {
-      dist[t] = -1;
-      via[t] = -1;
-    }
-    touched.length = 0;
-    const r = rowIndex[ri]!;
-    const queue: number[] = [];
-    const visit = (i: number, d: number, line: number) => {
-      dist[i] = d;
-      via[i] = line;
-      touched.push(i);
-      queue.push(i);
-    };
-    visit(r, 0, -1);
-    if (enters[r]) for (const c of descendants(r)) if (dist[c] === -1) visit(c, 0, -1);
-    const startCount = queue.length;
-    for (let q = 0; q < queue.length; q++) {
-      const u = queue[q]!;
-      const du = dist[u]!;
-      if (du >= REACH_MAX_LINES - 1) continue;
-      for (const li of out[u]!) {
-        const v = relDst[li]!;
-        if (dist[v] !== -1 || isPerson[v]) continue;
-        visit(v, du + 1, li);
-        if (enters[v]) for (const c of descendants(v)) if (dist[c] === -1) visit(c, du + 1, li);
-      }
-    }
+  return { walk, example, state };
+}
 
+/**
+ * The matrix of people and containers by data. Adjacency, descendants and holders are computed once per call; each row is
+ * one bounded walk. See the module header for the rules.
+ */
+export function accessMatrix(elements: readonly AccessElement[], relationships: readonly AccessRelationship[], catalog: readonly AccessCatalogEntry[] | null): AccessMatrix {
+  const p = prepare(elements, relationships, catalog);
+  const { els, names, rels, entries, entryLine, entryBits, entryLegacyBits, acting } = p;
+
+  // Rows.
+  const rows: AccessRow[] = [];
+  const rowIndex: number[] = [];
+  els.forEach((e, i) => {
+    if (e.kind !== "person" && e.kind !== "container") return;
+    const parent = e.kind === "container" && e.parentId ? e.parentId : null;
+    rows.push({ id: e.id, name: e.name, kind: e.kind, external: p.externalOf(e), systemId: parent, systemName: parent ? (names.get(parent) ?? parent) : null });
+    rowIndex.push(i);
+  });
+
+  // One walk per row.
+  const w = walker(p);
+  const cells = new Map<string, Map<string, AccessCell>>();
+  const blank = (): Side => ({ all: 0, explicit: 0, examples: [] });
+  rows.forEach((row, ri) => {
+    w.walk(rowIndex[ri]!);
+    const { queue, startCount } = w.state;
     const built = new Map<string, { own: Side; reach: Side }>();
     const take = (e: number, side: "own" | "reach", example: () => { path: string[]; through: string[] }) => {
       const entry = entries[e]!;
@@ -481,7 +553,7 @@ export function accessMatrix(elements: readonly AccessElement[], relationships: 
     // Reach: the entries of each element the walk reached, in the order it reached them.
     for (let q = startCount; q < queue.length; q++) {
       const u = queue[q]!;
-      for (const e of acting[u]!) take(e, "reach", () => reachExample(u, entryLine[e]!));
+      for (const e of acting[u]!) take(e, "reach", () => w.example(u, entryLine[e]!));
     }
 
     if (!built.size) return;
@@ -504,14 +576,7 @@ export function accessMatrix(elements: readonly AccessElement[], relationships: 
     if (a.kind === "person") return byName(a.name, b.name) || byId(a.id, b.id);
     return Number(a.external) - Number(b.external) || byName(a.systemName ?? "", b.systemName ?? "") || byId(a.systemId ?? "", b.systemId ?? "") || byName(a.name, b.name) || byId(a.id, b.id);
   });
-  const cols = [...columns.values()].sort(
-    (a, b) =>
-      GROUP_ORDER[a.group] - GROUP_ORDER[b.group] ||
-      byName(a.holderName, b.holderName) ||
-      byId(a.holderId, b.holderId) ||
-      (a.group === "listed" ? (rank.get(a.key) ?? 0) - (rank.get(b.key) ?? 0) : byName(a.asset, b.asset) || byId(a.asset, b.asset)),
-  );
-  return { rows, columns: cols, cells, entries, names };
+  return { rows, columns: sortedColumns(p), cells, entries, names };
 }
 
 function examplesOf(s: Side): AccessExamples {
@@ -521,6 +586,166 @@ function examplesOf(s: Side): AccessExamples {
     if (x) out[l] = x;
   });
   return out;
+}
+
+// ------------------------------------------------------------------ what dp check reads
+
+/** The most people `accessCheck` names for one data item; the others are counted. */
+export const ACCESS_CHECK_NAMED = 5;
+/**
+ * The most steps the people's walks of `accessCheck` take together: one per element a walk visits, per line it looks at
+ * and per deleting entry it reads. For example, people who each reach one gateway, n services and the n databases the
+ * services delete from take 5n + 3 steps each: 1,000 such people over 1,000 services take 5,003,000 steps and are
+ * checked; 1,500 over 1,500 would take 11,254,500, and the check is skipped.
+ */
+export const ACCESS_CHECK_STEPS = 10_000_000;
+
+/** One person who can delete a data item, and how. */
+export interface AccessDeleter {
+  id: string;
+  name: string;
+  /** The surest way: their own line with chosen letters, then a path with chosen letters, then an old write (own line first). */
+  example: AccessExample;
+  /** `example` is the person's own line; otherwise a path they can reach. */
+  own: boolean;
+  /** Only old writes, whose letters were never chosen, give the person D on it (`AccessCell.legacy` holds D). */
+  legacy: boolean;
+}
+
+/** A sensitive data item that people can delete. */
+export interface AccessDeletes {
+  columnKey: string;
+  /** How many people can delete it, on their own line or through what they can reach. */
+  count: number;
+  /** The first of them in the matrix's row order (people by name), at most `named` (ACCESS_CHECK_NAMED). */
+  people: AccessDeleter[];
+}
+
+export interface AccessCheck {
+  /** The matrix's columns, entries and names, in its order. */
+  columns: AccessColumn[];
+  entries: AccessEntry[];
+  names: Map<string, string>;
+  /** Each listed sensitive data item that some person can delete (D, own or reach), in column order; empty when skipped. */
+  deletes: AccessDeletes[];
+  /** Set when the people's walks would pass `maxSteps`: who can delete what was then not worked out. */
+  skipped: { people: number; elements: number; lines: number; maxSteps: number } | null;
+}
+
+/**
+ * What the data access checks of `dp check` read (src/core/cliReports.ts), without the whole matrix, whose size grows with
+ * people times data: the columns and the entries, and for each sensitive data item that an entry deletes, the people who
+ * can delete it, exactly as the matrix's cells say (own and reach letters, the surest example, the legacy letters). Only
+ * people's walks are taken, and only the entries that delete sensitive listed data are read. Each data item names at
+ * most `named` people (the rest are counted), so the result grows with the model, not with people times data. The walks
+ * spend at most `maxSteps`; past that `skipped` says so and `deletes` is empty, so a model too large for the check gives
+ * one line instead of running out of time or memory.
+ */
+export function accessCheck(
+  elements: readonly AccessElement[],
+  relationships: readonly AccessRelationship[],
+  catalog: readonly AccessCatalogEntry[] | null,
+  opts: { named?: number; maxSteps?: number } = {},
+): AccessCheck {
+  const named = opts.named ?? ACCESS_CHECK_NAMED;
+  const maxSteps = opts.maxSteps ?? ACCESS_CHECK_STEPS;
+  const p = prepare(elements, relationships, catalog);
+  const { els, rels, entries, entryLine, entryBits, entryLegacyBits } = p;
+  const columns = sortedColumns(p);
+  const D = 1 << LETTERS.indexOf("D");
+
+  // The data the check is about (listed, sensitive, deleted by an entry) and, per acting element, the entries that delete it.
+  const columnOf = new Map<string, number>();
+  const keys: string[] = [];
+  const entryColumn = new Int32Array(entries.length).fill(-1);
+  const deleting: number[][] = els.map(() => []);
+  entries.forEach((e, k) => {
+    if (!(entryBits[k]! & D) || !p.columns.get(e.columnKey)?.sensitive) return;
+    const ai = p.at.get(e.actingId);
+    if (ai === undefined) return;
+    let c = columnOf.get(e.columnKey);
+    if (c === undefined) {
+      c = keys.length;
+      columnOf.set(e.columnKey, c);
+      keys.push(e.columnKey);
+    }
+    entryColumn[k] = c;
+    deleting[ai]!.push(k);
+  });
+  // People in the matrix's row order: by name, IDs breaking ties.
+  const people = els
+    .map((_, i) => i)
+    .filter((i) => p.isPerson[i])
+    .sort((a, b) => byName(els[a]!.name, els[b]!.name) || byId(els[a]!.id, els[b]!.id));
+  const result = (deletes: AccessDeletes[], skipped: AccessCheck["skipped"]): AccessCheck => ({ columns, entries, names: p.names, deletes, skipped });
+  if (!keys.length || !people.length) return result([], null);
+
+  // Per data item: how many people, and the first `named`. Per walk: the first own and the first reach entry that delete
+  // it, one that is not legacy before one that is (the matrix's examples), and the element the reach entry acts from.
+  const count = new Int32Array(keys.length);
+  const found: AccessDeleter[][] = keys.map(() => []);
+  const seenBy = new Int32Array(keys.length).fill(-1);
+  const ownBest = new Int32Array(keys.length);
+  const reachBest = new Int32Array(keys.length);
+  const reachFrom = new Int32Array(keys.length);
+  const isLegacy = (k: number): boolean => (entryLegacyBits[k]! & D) !== 0;
+  const better = (had: number, k: number): boolean => had < 0 || (isLegacy(had) && !isLegacy(k));
+  const w = walker(p);
+  const budget: StepBudget = { left: maxSteps };
+  for (let pi = 0; pi < people.length; pi++) {
+    const r = people[pi]!;
+    if (!w.walk(r, budget)) return result([], { people: people.length, elements: els.length, lines: rels.length, maxSteps });
+    const { queue, startCount } = w.state;
+    const cols: number[] = [];
+    const consider = (k: number, from: number) => {
+      const c = entryColumn[k]!;
+      if (seenBy[c] !== pi) {
+        seenBy[c] = pi;
+        ownBest[c] = -1;
+        reachBest[c] = -1;
+        cols.push(c);
+      }
+      if (from < 0) {
+        if (better(ownBest[c]!, k)) ownBest[c] = k;
+      } else if (better(reachBest[c]!, k)) {
+        reachBest[c] = k;
+        reachFrom[c] = from;
+      }
+    };
+    // Own: the start set's entries in entry order; reach: each element the walk reached, in the order it reached them.
+    const own = queue.slice(0, startCount).flatMap((u) => deleting[u]!);
+    own.sort((a, b) => a - b);
+    for (const k of own) consider(k, -1);
+    for (let q = startCount; q < queue.length; q++) {
+      const u = queue[q]!;
+      for (const k of deleting[u]!) consider(k, u);
+      if ((budget.left -= deleting[u]!.length) < 0) return result([], { people: people.length, elements: els.length, lines: rels.length, maxSteps });
+    }
+    for (const c of cols) {
+      count[c]!++;
+      if (found[c]!.length >= named) continue;
+      const o = ownBest[c]!;
+      const re = reachBest[c]!;
+      const ownChosen = o >= 0 && !isLegacy(o);
+      const reachChosen = re >= 0 && !isLegacy(re);
+      const useOwn = ownChosen || (!reachChosen && o >= 0);
+      const k = useOwn ? o : re;
+      const base = useOwn ? { path: [rels[entryLine[k]!]!.id], through: [] } : w.example(reachFrom[c]!, entryLine[k]!);
+      found[c]!.push({
+        id: els[r]!.id,
+        name: els[r]!.name,
+        example: { path: base.path, through: base.through, actingId: entries[k]!.actingId, legacy: isLegacy(k) },
+        own: useOwn,
+        legacy: !ownChosen && !reachChosen,
+      });
+    }
+  }
+  const deletes: AccessDeletes[] = [];
+  for (const col of columns) {
+    const c = columnOf.get(col.key);
+    if (c !== undefined && count[c]! > 0) deletes.push({ columnKey: col.key, count: count[c]!, people: found[c]! });
+  }
+  return result(deletes, null);
 }
 
 // ------------------------------------------------------------------ the page's filters

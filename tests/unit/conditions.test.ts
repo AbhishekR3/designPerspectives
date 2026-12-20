@@ -1,4 +1,4 @@
-/** Conditions on relationships (Wave 4, dp.condition): cleaning and limits, bytes kept when nothing changed, the chip and the words, chips on direct and derived lines and the filter semantics as data, the change-list label and dp diff, a three-way merge, and dp check errors for bad stored values. */
+/** Conditions on relationships (Wave 4, dp.condition): cleaning and limits, bytes kept when nothing changed, the chip and the words, chips on direct and derived lines (each once, in linear time for 40,000 relationships behind one line) and the filter semantics as data, the change-list label and dp diff, a three-way merge, and dp check errors for bad stored values. */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import { conditionChip, conditionText, CONDITION_CHIP_MAX, edgeConditions } from
 import type { DiagramEdge } from "../../src/shared/types.js";
 import { client, ok } from "./helpers.js";
 import { rawOf, setRaw, shop } from "./accessFixture.js";
+import { scaleFactor } from "./largeModel.js";
 
 const KEY = "dp.condition";
 const patch = (c: ReturnType<typeof client>, id: string, condition: unknown) => c.patch(`/api/relationships/${id}`, { condition });
@@ -154,6 +155,26 @@ describe("conditions on diagram lines", () => {
     expect(edgeConditions([])).toEqual({ chips: [], flags: [], plain: true });
     expect(edgeConditions([{ flag: "x".repeat(40) }]).chips[0]).toHaveLength(28);
     expect(edgeConditions([{ flag: "x".repeat(40) }]).flags[0]).toBe("x".repeat(40));
+  });
+
+  it("edgeConditions keeps each chip and flag once, in first-seen order", () => {
+    expect(edgeConditions([{ flag: "b" }, { flag: "a", value: "on" }, null, { flag: "b" }, { text: "words" }, { flag: "a", value: "off" }])).toEqual({
+      chips: ["b", "a = on", "words", "a = off"],
+      flags: ["b", "a"],
+      plain: true,
+    });
+  });
+
+  it("edgeConditions on 40,000 relationships behind one derived line takes a few milliseconds (security review)", () => {
+    // Measured 5 ms; the lists it searched before took 5,873 ms on the same input.
+    const list = Array.from({ length: 40_000 }, (_, i) => ({ flag: `flag-${i}`, value: "on" }));
+    const t0 = performance.now();
+    const out = edgeConditions(list);
+    const ms = performance.now() - t0;
+    expect(ms, `${ms.toFixed(0)} ms`).toBeLessThan(300 * scaleFactor);
+    expect(out.chips).toHaveLength(40_000);
+    expect(out.flags).toHaveLength(40_000);
+    expect([out.chips[0], out.chips.at(-1), out.flags.at(-1), out.plain]).toEqual(["flag-0 = on", "flag-39999 = on", "flag-39999", false]);
   });
 
   it("the line filters of the page are plain data: without conditions, with any, only flag X", async () => {

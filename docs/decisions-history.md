@@ -1072,6 +1072,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07 and MOD-17 are at
 | ---------- | ------ |
 | 2026-12-20 | Decided and built (Wave 4; the owner's answers Q4.1 to Q4.6): C, R, U and D letters on data access, an old `write` read as C, U and D and an old `read` as R; the C4 people as the roles, with the Data access page showing own and "can reach" letters; three `dp check` warnings; the long-form matrix CSV with its formula rule; one optional condition per line (flag, value, text) with a chip and a Show lines filter; variant flows grouped by a name, with tabs and Compare with. |
 | 2026-12-20 | Changed (Wave 4, security review): the CSV formula rule also puts an apostrophe before a formula character after leading spaces, and after a semicolon, a tab or a line break inside a cell, where a spreadsheet that splits on semicolons or tabs starts a cell. |
+| 2026-12-20 | Changed (Wave 4, security review): the `dp check` warning about sensitive data people can delete names the first five people, then "and N more", and its walks from the people stop at 10,000,000 steps, past which the check is skipped with one info line; a line holds at most 200 data access entries and an entry names data of at most 200 characters, refused at an edit that adds past them and reported when stored. |
 
 ## Answered questions and where they went
 

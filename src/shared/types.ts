@@ -130,8 +130,13 @@ export interface DataAsset {
   sensitive?: boolean;
 }
 
+/** The longest data name, in characters: `cleanData` keeps this much of a name, and a data access entry may name no longer one. */
+export const DATA_NAME_MAX = 200;
+
 /** The letters of data access, in their fixed order: create, read, update, delete. */
 export const DATA_ACCESS_LETTERS = "CRUD";
+/** The most data access entries (data items with letters) one relationship holds (`cleanAccess`; `accessProblems` reports a stored value with more). */
+export const DATA_ACCESS_MAX = 200;
 
 /**
  * What a relationship does with an asset of the element at its other end (`dp.data.access`), as the API sends it

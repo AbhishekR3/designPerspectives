@@ -1,9 +1,10 @@
-/** The C, R, U, D letters of dp.data.access (Wave 4): an untouched 0.8.0 model keeps its bytes, old reads and writes read as R and CUD, letters are cleaned and refused as the plan says, sibling rows keep their stored form, an asset stored in two rows keeps both while it means the same, and bad stored values are dp check errors that block no other edit. */
+/** The C, R, U, D letters of dp.data.access (Wave 4): an untouched 0.8.0 model keeps its bytes, old reads and writes read as R and CUD, letters are cleaned and refused as the plan says, sibling rows keep their stored form, an asset stored in two rows keeps both while it means the same, bad stored values are dp check errors that block no other edit, and the limits (200 entries on a relationship, 200 characters a data name) refuse an edit that adds past them while a stored value past them is reported and still read. */
 import { describe, expect, it } from "vitest";
 import { checkProject } from "../../src/core/cliReports.js";
 import { cleanAccess } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { inlineJson } from "../../src/core/util.js";
+import { DATA_ACCESS_MAX, DATA_NAME_MAX } from "../../src/shared/types.js";
 import { client, ok } from "./helpers.js";
 import { accessRaw, readFile, setRaw, shop } from "./accessFixture.js";
 
@@ -442,5 +443,69 @@ describe("bad letters in a file", () => {
     const s = shop();
     setRaw(s.dir, s.rel.apiDb, KEY, `[{"asset": "orders", "mode": "read", "ops": "CU"}]`);
     expect(await accessOfRel(client(s.dir), s.rel.apiDb)).toEqual([{ asset: "orders", mode: "write", ops: "CU" }]);
+  });
+});
+
+describe("the limits of data access (security review)", () => {
+  /** n entries a000, a001, … in the letters form. */
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ asset: `a${String(i).padStart(3, "0")}`, ops: "R" }));
+  const LONG = "x".repeat(DATA_NAME_MAX + 1);
+  const patchAccess = (c: ReturnType<typeof client>, id: string, dataAccess: unknown[]) => c.patch(`/api/relationships/${id}`, { dataAccess });
+
+  it("refuses more than 200 entries on one relationship with 422 and the exact words, and takes 200", async () => {
+    const s = shop();
+    const c = client(s.dir);
+    expect(DATA_ACCESS_MAX).toBe(200);
+    const r = await patchAccess(c, s.rel.apiDb, many(201));
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toBe("A relationship can hold at most 200 data access entries; this change would give it 201.");
+    expect(accessRaw(s.dir, s.rel.apiDb)).toBeUndefined();
+    await ok(patchAccess(c, s.rel.apiDb, many(200)));
+    expect(await accessOfRel(c, s.rel.apiDb)).toHaveLength(200);
+    // The same asset named twice is one entry, and an entry with no letters is none.
+    await ok(patchAccess(c, s.rel.apiDb, [...many(200), { asset: "a000", ops: "U" }, { asset: "extra", ops: "" }]));
+    expect(await accessOfRel(c, s.rel.apiDb)).toHaveLength(200);
+    expect((await patchAccess(c, s.rel.apiDb, [...many(200), { asset: "extra", ops: "R" }])).status).toBe(422);
+  });
+
+  it("refuses a data name over 200 characters with 422 and a shortened name, and takes 200, the length an element's data name is cut to", async () => {
+    const s = shop();
+    const c = client(s.dir);
+    expect(DATA_NAME_MAX).toBe(200);
+    const r = await patchAccess(c, s.rel.apiDb, [{ asset: LONG, ops: "R" }]);
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toBe(`Data access to "${"x".repeat(60)}…": a data name is at most 200 characters.`);
+    expect(accessRaw(s.dir, s.rel.apiDb)).toBeUndefined();
+    await ok(c.patch("/api/elements/db", { data: [{ name: "y".repeat(250), kind: "table" }] }));
+    expect((await ok(c.get("/api/state"))).elements.find((e: any) => e.id === "db").data.map((d: any) => d.name)).toEqual(["y".repeat(200)]);
+    await ok(patchAccess(c, s.rel.apiDb, [{ asset: "y".repeat(200), ops: "R" }]));
+    expect(await accessOfRel(c, s.rel.apiDb)).toEqual([{ asset: "y".repeat(200), mode: "read", ops: "R" }]);
+    expect(errorsOf(s.dir)).toEqual([]);
+  });
+
+  it("a stored value past the limits (a hand edit) is a dp check error and is read all the same; an edit that adds nothing is taken, one that adds an entry is refused", async () => {
+    const s = shop();
+    const stored = [...many(250).map((x) => ({ ...x, mode: "read" })), { asset: LONG, mode: "read", ops: "R" }];
+    setRaw(s.dir, s.rel.apiDb, KEY, JSON.stringify(stored));
+    const COUNT = (n: number) => `Relationship "Api → Database": its data access has more entries than the limit of 200. There are ${n} of them.`;
+    const NAME = `Relationship "Api → Database": data access to "${"x".repeat(60)}…" names data of 201 characters; the limit is 200.`;
+    expect(errorsOf(s.dir)).toEqual([COUNT(251), NAME]);
+    const c = client(s.dir);
+    expect(await accessOfRel(c, s.rel.apiDb)).toHaveLength(251);
+    // Other edits, the same relationship's included.
+    await ok(c.patch(`/api/relationships/${s.rel.webApi}`, { description: "Calls often" }));
+    await ok(c.patch(`/api/relationships/${s.rel.apiDb}`, { description: "Reads and writes rows" }));
+    // New letters on a stored entry, the long name sent back as it is: no entry added.
+    const back = (await accessOfRel(c, s.rel.apiDb)).map((x: { asset: string; ops: string }) => ({ asset: x.asset, ops: x.asset === "a000" ? "RU" : x.ops }));
+    await ok(patchAccess(c, s.rel.apiDb, back));
+    expect((await accessOfRel(c, s.rel.apiDb))[0]).toEqual({ asset: "a000", mode: "write", ops: "RU" });
+    const more = await patchAccess(c, s.rel.apiDb, [...back, { asset: "extra", ops: "R" }]);
+    expect(more.status).toBe(422);
+    expect(more.json().detail).toBe("A relationship can hold at most 200 data access entries; this change would give it 252.");
+    // Removing entries one at a time is taken, and the error counts down; without the long name its error goes.
+    await ok(patchAccess(c, s.rel.apiDb, back.slice(0, -1)));
+    expect(errorsOf(s.dir)).toEqual([COUNT(250)]);
+    await ok(patchAccess(c, s.rel.apiDb, back.slice(0, 249)));
+    expect(errorsOf(s.dir)).toEqual([COUNT(249)]);
   });
 });

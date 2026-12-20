@@ -91,7 +91,9 @@ import {
   ATTACHMENT_TYPES,
   ATTACHMENTS_PER_OBJECT,
   DATA_ACCESS_LETTERS,
+  DATA_ACCESS_MAX,
   DATA_KINDS,
+  DATA_NAME_MAX,
   type AttachmentChange,
   type AttachmentRef,
   type AttachmentType,
@@ -1709,7 +1711,7 @@ export function cleanData(items: unknown): DataAsset[] {
     seen.add(name.toLowerCase());
     const kind = (str(x.kind) || "table") as DataKind;
     if (!(DATA_KINDS as readonly string[]).includes(kind)) throw new ModelError(`Unknown kind of data "${kind}".`);
-    const row: DataAsset = { name: name.slice(0, 200), kind };
+    const row: DataAsset = { name: name.slice(0, DATA_NAME_MAX), kind };
     const description = s(x.description);
     if (description) row.description = description;
     const owner = s(x.owner);
@@ -1805,21 +1807,32 @@ function accessByAsset(read: readonly (DataAccess | null)[]): Map<string, Stored
   return out;
 }
 
+/** A data name in a message: whole within DATA_NAME_MAX, else its first 60 characters and "…". */
+const shownName = (asset: string): string => (asset.length > DATA_NAME_MAX ? `${asset.slice(0, 60)}…` : asset);
+
 /**
  * What is wrong with a stored `dp.data.access` value, each in words that follow the relationship's name (validate.ts): a
- * value that is not a JSON list, a row with no asset, a letter other than C, R, U, D, letters and a mode that disagree
- * (an older dp reads only the mode), a mode other than read or write. An edit never writes these; a hand-edited file may hold them.
+ * value that is not a JSON list, more than DATA_ACCESS_MAX entries (as `accessOf` reads them), a row with no asset, a data
+ * name over DATA_NAME_MAX characters, a letter other than C, R, U, D, letters and a mode that disagree (an older dp reads
+ * only the mode), a mode other than read or write. An edit never writes these; a hand-edited file may hold them, and they
+ * are read all the same.
  */
 export function accessProblems(raw: string | null | undefined): string[] {
   const stored = storedAccess(raw);
   if ("problem" in stored) return [`its data access (${ACCESS_KEY}) cannot be read: ${stored.problem}.`];
   const out: string[] = [];
+  // The count ends the message as validate.ts counts problems (" There are N of them."): an edit that removes entries one
+  // by one adds no error, and one that adds an entry is refused.
+  const entries = accessByAsset(stored.rows.map(readAccessRow)).size;
+  if (entries > DATA_ACCESS_MAX) out.push(`its data access has more entries than the limit of ${DATA_ACCESS_MAX}. There are ${entries} of them.`);
   for (const x of stored.rows) {
     if (!isObj(x) || typeof x.asset !== "string" || !x.asset.trim()) {
       out.push(`a data access entry has no "asset".`);
       continue;
     }
-    const to = `data access to "${x.asset.trim()}"`;
+    const asset = x.asset.trim();
+    const to = `data access to "${shownName(asset)}"`;
+    if (asset.length > DATA_NAME_MAX) out.push(`${to} names data of ${asset.length} characters; the limit is ${DATA_NAME_MAX}.`);
     let letters = "";
     if (typeof x.ops === "string") {
       const r = readLetters(x.ops);
@@ -1863,31 +1876,37 @@ type AccessChoice = { ops: string } | { mode: "read" | "write" };
  *   ones, as dp's page sends it), each row stays where it is stored, a changed asset's one row at its first; new assets
  *   follow. Any other order is a change, written in the request's order with the kept rows of an asset together.
  * - Stored rows that `accessOf` cannot read are never written over: they are kept, in their order, after the others.
+ * - Limits: a data name is at most DATA_NAME_MAX characters, and a relationship holds at most DATA_ACCESS_MAX entries. An
+ *   edit is refused only for what it adds (a new name over the limit, more entries than the limit and than were stored),
+ *   so a stored value over a limit (a hand edit) can still be edited, and validate.ts reports it.
  * - Nothing changed (every asset the same, none left out or added, the order kept): null.
  */
 export function cleanAccess(items: unknown, stored: unknown[] = []): unknown[] | null {
+  const read = stored.map(readAccessRow);
+  const asStored = accessByAsset(read);
   const want = new Map<string, AccessChoice>();
   for (const x of asRows(items)) {
     const asset = s(x.asset);
     if (!asset) continue;
+    if (asset.length > DATA_NAME_MAX && !asStored.has(asset)) throw new ModelError(`Data access to "${shownName(asset)}": a data name is at most ${DATA_NAME_MAX} characters.`);
     const had = want.get(asset);
     if (x.ops !== undefined && x.ops !== null) {
-      if (typeof x.ops !== "string") throw new ModelError(`Data access to "${asset}": the letters must be text, such as "CU".`);
+      if (typeof x.ops !== "string") throw new ModelError(`Data access to "${shownName(asset)}": the letters must be text, such as "CU".`);
       const { letters, bad } = readLetters(x.ops);
-      if (bad !== null) throw new ModelError(`Data access to "${asset}": ${JSON.stringify(bad)} is not one of C, R, U, D.`);
+      if (bad !== null) throw new ModelError(`Data access to "${shownName(asset)}": ${JSON.stringify(bad)} is not one of C, R, U, D.`);
       const before = !had ? "" : "ops" in had ? had.ops : had.mode === "write" ? "CUD" : "R";
       want.set(asset, { ops: joinLetters(before, letters) });
     } else {
       const mode = str(x.mode) || "read";
-      if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${asset}" must be "read" or "write".`);
+      if (mode !== "read" && mode !== "write") throw new ModelError(`Data access to "${shownName(asset)}" must be "read" or "write".`);
       if (!had || ("mode" in had && mode === "write")) want.set(asset, { mode });
       else if ("ops" in had) want.set(asset, { ops: joinLetters(had.ops, mode === "write" ? "CUD" : "R") });
     }
   }
 
-  const read = stored.map(readAccessRow);
-  const asStored = accessByAsset(read);
   const chosen = new Map([...want].filter(([, w]) => !("ops" in w) || w.ops)); // no letters: the entry goes
+  if (chosen.size > DATA_ACCESS_MAX && chosen.size > asStored.size)
+    throw new ModelError(`A relationship can hold at most ${DATA_ACCESS_MAX} data access entries; this change would give it ${chosen.size}.`);
   /** Whether the request says what the asset's stored rows, joined, read as (the view the person saw). */
   const same = (asset: string, w: AccessChoice): boolean => {
     const v = asStored.get(asset)?.view;

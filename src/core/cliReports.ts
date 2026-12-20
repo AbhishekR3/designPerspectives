@@ -22,7 +22,7 @@ import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
-import { accessCell, accessListText, accessMatrix, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import { accessCheck, accessListText, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import type { AttachmentRef, ChangeSet, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
@@ -46,9 +46,10 @@ const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.hom
 /** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
  *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
  *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
- *  container that no component maps, for the main model's data access (`dataAccessWarnings`), and for attachments (stored
+ *  container that no component maps, for the main model's data access (`dataAccessChecks`), and for attachments (stored
  *  files nothing uses, a store near its cap, references to files the store does not hold). An info when no role of an
- *  accepted roles file holds `attach`. With `localLinks`, infos for `local:` links whose file is not on this computer. */
+ *  accepted roles file holds `attach`, and when the model is too large for the check of sensitive data people can delete.
+ *  With `localLinks`, infos for `local:` links whose file is not on this computer. */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const errors = [...main.loadErrors];
   const warnings: string[] = [];
@@ -82,7 +83,9 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     const i = idx;
     warnings.push(...decisionWarnings(main.decisions, (id) => i.elements.has(id) || i.relationships.has(id)));
     warnings.push(...unmappedCodeWarnings(main.root, main.workspace));
-    warnings.push(...dataAccessWarnings(idx));
+    const access = dataAccessChecks(idx);
+    warnings.push(...access.warnings);
+    infos.push(...access.infos);
   }
   warnings.push(...decisionLinkWarnings(main));
   const files = attachmentChecks(main, drafts);
@@ -103,42 +106,53 @@ const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asset">, b: Pick<AccessColumn, "holderName" | "holderId" | "asset">): number =>
   byName(a.holderName, b.holderName) || byId(a.holderId, b.holderId) || byName(a.asset, b.asset) || byId(a.asset, b.asset);
 
+/** The data access warnings of `dp check` (`dataAccessChecks`), without its info line. */
+export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {}): string[] {
+  return dataAccessChecks(idx, opts).warnings;
+}
+
 /**
- * The data access warnings of `dp check` (Wave 4), on the main model only, from the matrix the Data access page shows
- * (src/shared/dataAccess.ts) without the hub's catalog, which `dp check` cannot see. In this order, each by holder name, then
- * data name:
+ * The data access checks of `dp check` (Wave 4), on the main model only, as the Data access page's matrix has it
+ * (src/shared/dataAccess.ts `accessCheck`, which reads the same rules without building the whole matrix) and without the
+ * hub's catalog, which `dp check` cannot see. Warnings in this order, each by holder name, then data name:
  * 1. sensitive data that people can delete, on their own line or through what they can reach: one warning per data item,
- *    naming the people in name order, and the path for one who reaches it;
+ *    naming the first ACCESS_CHECK_NAMED (5) people in name order, each with their own line or the path, then how many more;
  * 2. data that lines read, update or delete but none creates; not when an entry for it is an old write (its letters were
  *    never chosen), nor when its holder is external or a linked catalog copy (its creators may be outside this model);
  * 3. data a line names that neither end lists (then by the line's name); not when an end is a linked catalog copy (its
  *    shared data is in the hub's catalog).
+ * The first check walks the lines from every person, within a budget of steps (ACCESS_CHECK_STEPS, or `maxSteps`): on a
+ * model too large for it, it is skipped and an info line says so, with the counts. The other two read only the entries.
  * Nothing is built when no line names any data, so a large model without data access stays fast.
  */
-export function dataAccessWarnings(idx: Index): string[] {
+export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): { warnings: string[]; infos: string[] } {
   const lines = [...idx.relationships.values()];
-  if (!lines.some((r) => r.properties?.[ACCESS_KEY] !== undefined && accessOf(r).length)) return [];
+  if (!lines.some((r) => r.properties?.[ACCESS_KEY] !== undefined && accessOf(r).length)) return { warnings: [], infos: [] };
   const elements = [...idx.elements.keys()].map((id) => elementSummary(idx, id));
-  const m = accessMatrix(elements, lines.map(relationshipSummary), null);
+  const m = accessCheck(elements, lines.map(relationshipSummary), null, { maxSteps: opts.maxSteps });
   const nameOf = (id: string): string => m.names.get(id) ?? id;
   const columns = [...m.columns].sort(byHolderAndData);
   const out: string[] = [];
+  const infos: string[] = [];
 
+  const deletes = new Map(m.deletes.map((d) => [d.columnKey, d] as const));
   for (const c of columns) {
-    if (!c.sensitive) continue;
-    const who: string[] = [];
-    for (const r of m.rows) {
-      if (r.kind !== "person") continue;
-      const cell = accessCell(m, r.id, c.key);
-      const own = cell?.ownExamples.D;
-      const reach = cell?.reachExamples.D;
-      if (!cell || !(own ?? reach)) continue;
-      // The surest way first: letters someone chose (the person's own line, then a path), then an old write.
-      const how = own && !own.legacy ? own : reach && !reach.legacy ? reach : (own ?? reach)!;
-      const where = how === own ? "on their own line" : `can reach, through ${how.through.map(nameOf).join(" → ")}`;
-      who.push(`${r.name} (${where}${cell.legacy.includes("D") ? ", an old write: choose its letters" : ""})`);
-    }
-    if (who.length) out.push(`Sensitive data "${c.asset}" in ${c.holderName} can be deleted by ${who.length === 1 ? "1 person" : `${who.length} people`}: ${who.join("; ")}.`);
+    const d = deletes.get(c.key);
+    if (!d) continue;
+    // The surest way first: letters someone chose (the person's own line, then a path), then an old write.
+    const who = d.people.map((x) => {
+      const where = x.own ? "on their own line" : `can reach, through ${x.example.through.map(nameOf).join(" → ")}`;
+      return `${x.name} (${where}${x.legacy ? ", an old write: choose its letters" : ""})`;
+    });
+    const more = d.count > who.length ? `; and ${d.count - who.length} more` : "";
+    out.push(`Sensitive data "${c.asset}" in ${c.holderName} can be deleted by ${d.count === 1 ? "1 person" : `${d.count} people`}: ${who.join("; ")}${more}.`);
+  }
+  if (m.skipped) {
+    const n = (x: number): string => x.toLocaleString("en-US");
+    const s = m.skipped;
+    infos.push(
+      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). The Data access page shows who can reach which data.`,
+    );
   }
 
   const used = new Map<string, AccessEntry[]>();
@@ -165,7 +179,7 @@ export function dataAccessWarnings(idx: Index): string[] {
     })
     .sort((a, b) => byHolderAndData(a, b) || byName(a.line, b.line) || byId(a.relationshipId, b.relationshipId));
   for (const x of unlisted) out.push(`Relationship "${x.line}" names the data "${x.asset}", which neither end lists.`);
-  return out;
+  return { warnings: out, infos };
 }
 
 /** Unused stored files named in full, then counted. */

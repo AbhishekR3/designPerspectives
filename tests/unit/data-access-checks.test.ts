@@ -1,11 +1,14 @@
-/** The data access warnings of dp check (Wave 4): sensitive data a person can delete (one warning per data item, naming each person and the path), data nobody creates and its skips, data neither end lists and its skip, the order of the three checks, and no such warning on the demo. */
+/** The data access warnings of dp check (Wave 4): sensitive data a person can delete (one warning per data item, naming the first five people with the path, then how many more; skipped with one info line when the walks from the people pass their step budget, so a 2,000-person model finishes in time), data nobody creates and its skips, data neither end lists and its skip, the order of the three checks, and no such warning on the demo. */
 import { describe, expect, it } from "vitest";
-import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
+import path from "node:path";
+import { checkProject, dataAccessChecks, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { ACCESS_KEY, buildIndex, CATALOG_KEY, createElement, createRelationship, DATA_KEY, setProp } from "../../src/core/modelEdits.js";
-import { Project } from "../../src/core/project.js";
-import { readWorkspace, type Workspace } from "../../src/core/workspace.js";
-import { demoDir } from "./helpers.js";
+import { initProject, Project } from "../../src/core/project.js";
+import { atomicWrite } from "../../src/core/util.js";
+import { dumpWorkspace, readWorkspace, tagsFor, toWorkspace, type Element, type Workspace } from "../../src/core/workspace.js";
+import { demoDir, tmpDir } from "./helpers.js";
 import { setRaw, shop, wsFile, type Shop } from "./accessFixture.js";
+import { scaleFactor } from "./largeModel.js";
 
 type Row = { asset: string; mode?: string; ops?: string };
 const acc = (...rows: Row[]): string => JSON.stringify(rows);
@@ -76,12 +79,117 @@ describe("sensitive data a person can delete", () => {
     expect(out.map((w) => w.slice(0, w.indexOf(" can be")))).toEqual(['Sensitive data "logs" in Archive', 'Sensitive data "orders" in Database']);
   });
 
+  it("names the first five people in name order, then how many more", () => {
+    const s = shop();
+    const more = (names: string[]) =>
+      warnings(s, (ws, set) => {
+        for (const name of names) createRelationship(ws, { sourceId: createElement(ws, { kind: "person", name }), destinationId: "api", description: "Uses" });
+        set(s.rel.apiDb, acc(W("orders", "CD")));
+      });
+    expect(more(["Gus", "Carol", "Fay", "Dan", "Eve"])).toEqual([
+      'Sensitive data "orders" in Database can be deleted by 7 people: Alice (can reach, through Web → Api); Bob (can reach, through Api); Carol (can reach, through Api); Dan (can reach, through Api); Eve (can reach, through Api); and 2 more.',
+    ]);
+    // Five are all named, with nothing counted.
+    expect(more(["Eve", "Carol", "Dan"])).toEqual([
+      'Sensitive data "orders" in Database can be deleted by 5 people: Alice (can reach, through Web → Api); Bob (can reach, through Api); Carol (can reach, through Api); Dan (can reach, through Api); Eve (can reach, through Api).',
+    ]);
+  });
+
   it("is in dp check as a warning, not an error", () => {
     const s = shop();
     setRaw(s.dir, s.rel.apiDb, ACCESS_KEY, acc(W("orders", "CD")));
     const r = checkProject(new Project(s.dir));
     expect(r.errors).toEqual([]);
     expect(r.warnings.filter((w) => w.startsWith("Sensitive data"))).toHaveLength(1);
+  });
+});
+
+describe("a model too large for the check (security review)", () => {
+  /**
+   * Measured on arm64, Apple M6 (the reference machine of tests/unit/scale.test.ts), 2026-12-20: dp check takes 115 to
+   * 139 ms on the 2,000-person model below and 63 to 67 ms on the 1,000-person one. The whole matrix it used to build took
+   * 6,026 ms and 4.4 GB of memory on 2,000 people, and 1,357 ms and 1.5 GB on 1,000, with warnings that named every person.
+   */
+  const BUDGET_MS = 1_000 * scaleFactor;
+  const SKIPPED = (people: string, elements: string, lines: string, steps: string) =>
+    `The check for sensitive data that people can delete was skipped: the model is too large for it (${people} people, ${elements} elements and ${lines} lines; following the lines from the people takes more than ${steps} steps). The Data access page shows who can reach which data.`;
+
+  /**
+   * A project of m people who each use one gateway, which calls n services, each of which creates, reads, updates and
+   * deletes the sensitive table "t" of its own database: every person can delete every table, so the whole matrix has m
+   * times n cells. Each person's walk takes 5n + 3 steps (ACCESS_CHECK_STEPS), so 1,000 over 1,000 is checked and 2,000
+   * over 2,000 is not.
+   */
+  function gatewayProject(m: number, n: number): Project {
+    const dir = tmpDir();
+    initProject(dir, { name: "Gateway" });
+    const pad = (i: number) => String(i).padStart(4, "0");
+    const line = (sourceId: string, destinationId: string, description: string, properties?: Record<string, string>) => ({
+      id: `${sourceId}--${destinationId}`,
+      sourceId,
+      destinationId,
+      description,
+      tags: "Relationship",
+      ...(properties ? { properties } : {}),
+    });
+    const people: Element[] = Array.from({ length: m }, (_, i) => ({ id: `p${pad(i)}`, name: `Person ${pad(i)}`, tags: tagsFor("person"), relationships: [line(`p${pad(i)}`, "gw", "Uses")] }));
+    const containers: Element[] = [{ id: "gw", name: "Gateway", tags: tagsFor("container"), relationships: Array.from({ length: n }, (_, i) => line("gw", `svc${pad(i)}`, "Calls")) }];
+    for (let i = 0; i < n; i++) {
+      containers.push({
+        id: `svc${pad(i)}`,
+        name: `Service ${pad(i)}`,
+        tags: tagsFor("container"),
+        relationships: [line(`svc${pad(i)}`, `db${pad(i)}`, "Stores", { [ACCESS_KEY]: acc(W("t", "CRUD")) })],
+      });
+      containers.push({
+        id: `db${pad(i)}`,
+        name: `DB ${pad(i)}`,
+        tags: tagsFor("container"),
+        relationships: [],
+        properties: { [DATA_KEY]: JSON.stringify([{ name: "t", kind: "table", sensitive: true }]) },
+      });
+    }
+    const ws = toWorkspace({ name: "Gateway", model: { people, softwareSystems: [{ id: "sys", name: "Sys", tags: tagsFor("softwareSystem"), relationships: [], containers }] }, views: {} });
+    atomicWrite(path.join(dir, "architecture", "workspace.json"), dumpWorkspace(ws));
+    return new Project(dir);
+  }
+
+  function timedCheck(p: Project) {
+    const t0 = performance.now();
+    const r = checkProject(p);
+    const ms = performance.now() - t0;
+    expect(ms, `dp check took ${ms.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
+    return r;
+  }
+
+  it("2,000 people over 2,000 services: dp check finishes within its budget and says in one info line that the check was skipped", () => {
+    const r = timedCheck(gatewayProject(2000, 2000));
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.filter((w) => w.startsWith("Sensitive data"))).toEqual([]);
+    expect(r.infos.filter((i) => i.includes("people can delete"))).toEqual([SKIPPED("2,000", "6,002", "6,000", "10,000,000")]);
+  });
+
+  it("1,000 people over 1,000 services: each warning names five people and counts the rest, so the text grows with the model", () => {
+    const r = timedCheck(gatewayProject(1000, 1000));
+    const sensitive = r.warnings.filter((w) => w.startsWith("Sensitive data"));
+    expect(sensitive).toHaveLength(1000);
+    const via = (i: number) => `Person ${String(i).padStart(4, "0")} (can reach, through Gateway → Service 0000)`;
+    expect(sensitive[0]).toBe(`Sensitive data "t" in DB 0000 can be deleted by 1000 people: ${[0, 1, 2, 3, 4].map(via).join("; ")}; and 995 more.`);
+    // 359 characters a warning, 359,000 in all; naming every person made 54.8 MB.
+    expect(sensitive.join("").length).toBeLessThan(500_000);
+    expect(r.infos.filter((i) => i.includes("people can delete"))).toEqual([]);
+  });
+
+  it("the budget counts the walks' steps: past it the check is skipped, with the counts, and the other two checks still run", () => {
+    const s = shop();
+    const ws = readWorkspace(wsFile(s.dir));
+    setProp(buildIndex(ws).rel(s.rel.apiDb), ACCESS_KEY, acc(W("orders", "UD"), W("ghost", "R")));
+    const others = ['Nobody creates "orders" of Database: lines read, update or delete it, but none creates it.', 'Relationship "Api → Database" names the data "ghost", which neither end lists.'];
+    expect(dataAccessChecks(buildIndex(ws), { maxSteps: 5 })).toEqual({ warnings: others, infos: [SKIPPED("2", "6", "6", "5")] });
+    // The default budget checks the same model.
+    const checked = dataAccessChecks(buildIndex(ws));
+    expect(checked.infos).toEqual([]);
+    expect(checked.warnings).toEqual(['Sensitive data "orders" in Database can be deleted by 2 people: Alice (can reach, through Web → Api); Bob (can reach, through Api).', ...others]);
   });
 });
 

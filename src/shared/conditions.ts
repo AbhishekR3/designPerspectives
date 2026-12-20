@@ -54,11 +54,12 @@ export function conditionChip(c: Condition | null | undefined): string {
 /**
  * What a diagram line carries for the conditions of its relationships, given in the order of its sorted relationshipIds
  * (null for one with no condition): the chips and the flags, each once in that order, and whether some relationship has
- * no condition. A line that stands for no relationship (an import between two files) is plain.
+ * no condition. A line that stands for no relationship (an import between two files) is plain. Linear in the number of
+ * relationships (a derived line can stand for thousands): each chip and flag is kept once through a set, in first-seen order.
  */
 export function edgeConditions(conditions: readonly (Condition | null | undefined)[]): EdgeConditions {
-  const chips: string[] = [];
-  const flags: string[] = [];
+  const chips = new Set<string>();
+  const flags = new Set<string>();
   let plain = conditions.length === 0;
   for (const c of conditions) {
     const chip = conditionChip(c);
@@ -66,11 +67,11 @@ export function edgeConditions(conditions: readonly (Condition | null | undefine
       plain = true;
       continue;
     }
-    if (!chips.includes(chip)) chips.push(chip);
+    chips.add(chip);
     const flag = c?.flag?.trim() ?? "";
-    if (flag && !flags.includes(flag)) flags.push(flag);
+    if (flag) flags.add(flag);
   }
-  return { chips, flags, plain };
+  return { chips: [...chips], flags: [...flags], plain };
 }
 
 /**
