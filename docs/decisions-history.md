@@ -309,7 +309,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-023 to MOD-02 (commit 3038bbe).                                                                                       |
 | 2026-12-14 | Kept and rewritten: one parent per element stays.                                                                                         |
 | 2026-12-15 | Kept: one parent per element; a "used by" badge and list on shared elements; wording "shared resource (a library or a service)".          |
-| 2026-12-20 | Built (Wave 27; the owner's answer Q27.2): the "Used by N" badge shows when three or more software elements use a shared resource (people are not counted, nor a line between an element and its own ancestor), under the lens's Usage section, with the users listed at the top of Incoming in the panel. Two users marked 14 of the 56 demo elements, which is noise. |
+| 2026-12-20 | Built (Wave 27; the owner's answer Q27.2): the "Used by N" badge shows when three or more software elements use a shared resource (people are not counted, nor a line between an element and its own ancestor), under the lens's Usage section, with the users listed at the top of Incoming in the panel. The rule before, two or more incoming lines of any kind, marked 18 of the 56 demo elements; two or more software users would mark 14. |
 
 ## MOD-03 - Groups can nest
 
