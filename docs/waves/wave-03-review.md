@@ -291,14 +291,14 @@ _The owner's words as written. Every question here is answered and applied. When
 **Applied.** Both options, plus a third way to attach.
 
 - **Links:** built in Wave 3, as planned.
-- **Files:** built in [Wave 16](wave-16-attachments.md), as planned (up to 10 MB, people with the `attach` permission, stored in the project).
+- **Files:** built in [Wave 16](wave-16-review.md), as planned (up to 10 MB, people with the `attach` permission, stored in the project).
 - **New: a reference to a file on your own computer,** so a large file need not be copied into the project.
   - It is a `local:` link kind that holds a path (`~/specs/design.pdf` or an absolute path).
   - dp stores the path text only. It never reads, copies or uploads the file. BMO reads it only when the person picks that one file for one run.
   - It shows the file name and a Copy path button.
   - `dp check` gives an info line if the file does not exist on the machine running the check.
   - Wave 3 builds the link kind for decisions. Wave 16 adds "Reference a file on this computer" beside "Upload" wherever you can attach.
-- **Opening it (follow-up):** you asked that a click open the file in the system's default app, such as a PDF in Acrobat or a spreadsheet in Excel. Yes, in [Wave 16](wave-16-attachments.md) (SEC-03), with limits.
+- **Opening it (follow-up):** you asked that a click open the file in the system's default app, such as a PDF in Acrobat or a spreadsheet in Excel. Yes, in [Wave 16](wave-16-review.md) (SEC-03), with limits.
   - A web page cannot open `file:` links [Training], so dp's server asks the operating system to open it, the way the CLI already opens the browser (`src/cli.ts:57-60`).
   - **The danger:** a decision from a cloned repository could point at a program or script, and "open" would start it. So:
     - only a list of document and image types opens (a person with `people.manage` can add types per project). A built-in never list (programs, scripts, shortcuts, `.app` bundles, `.html`, `.svg` and macro-enabled Office files) cannot be overridden;

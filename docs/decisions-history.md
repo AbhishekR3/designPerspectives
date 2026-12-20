@@ -534,6 +534,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-032 to DRF-02 (commit 3038bbe).                                                                                                                                                                                                                |
 | 2026-12-14 | Kept: the title and text now say when it applies (a draft with planned code edits and the apply option ticked) and why code goes first; "the option is unticked when the draft has a branch" and "planned code edits have no undo history of their own" folded in. |
 | 2026-12-15 | Kept: code first, then the model; the entry says why.                                                                                                                                                                                                              |
+| 2026-12-19 | Built (Wave 16b): no route writes a code file on main (the `writeCode` flag is gone and the `code` permission means planning edits in a draft); the code viewer is labelled (original, planned change, planned deletion, earlier version from git); a draft file with a planned edit has Planned change, Original and Compare tabs; "Open in your editor" opens the code folder's source or data file in the computer's text editor. |
 
 ## DRF-03 - Drafts record an author and show how far main has moved
 
@@ -600,7 +601,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: hidden code paths refused when entered (from PRO-15); the 1 MB cap explained.                                                                                                                                                                                                |
 | 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
 
-## SEC-03 - A referenced local file opens in the system's default app, with limits [planned, not built]
+## SEC-03 - A referenced local file opens in the system's default app, with limits
 
 | Date       | Change                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -610,6 +611,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: one click opens (no path dialog); BMO reads the file only when asked; the Windows-path note and the confirmation note removed.                                                                                                                                                                                                                                           |
 | 2026-12-15 | Changed: one click opens; a link whose label differs from its path shows the path beside it; document types are a built-in list plus types added per project, and a never list (programs, scripts, shortcuts) cannot be overridden; on Windows only "Copy path" until the opener is tested there; BMO reads a local file only when the person picks that one file for one run. |
 | 2026-12-15 | Changed: the file opener uses `open` on macOS and `xdg-open` on Linux; the "Copy path only on Windows" rule is gone because Windows is not supported.                                                                                                                                                                                                                          |
+| 2026-12-19 | Built (Wave 16b): Open beside Copy path where `dp serve` serves one project on this computer, on macOS and Linux, for a request from this computer; the never list (seven groups) and the built-in list; content, link, execute-bit and macOS "Open with" and alias checks; added types per project in `.dp/open-types.json`, counted only while a record outside every project matches; the limits are written in the entry. Not changed: "Copy path only" everywhere else. |
 
 ## SEC-04 - Optional sign-in with three roles; edit rights enforced on the server
 
@@ -804,6 +806,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-11-21 | Renumbered from DEC-064 to COD-03 (commit 3038bbe).                                                                                                                              |
 | 2026-12-14 | Kept and shortened; roles as permissions (`import`, `import.final`); run-confirmation details and hub BMO settings moved to COD-08.                                              |
 | 2026-12-15 | Changed: a person may send a masked item as it is, per item or per run (the choice is in the hash), plus a per-project "not a secret" list; the code folder counts as inside dp. |
+| 2026-12-19 | Built (Wave 16b): the one-file pick. BMO reads one text file (.txt, .md, .csv, .json, at most 256 KB) that a local attachment names, for one run, only where dp runs on this computer and, with sign-in on, for a holder of `bmo.settings`; the text is masked and covered by the preview hash and read again for the run. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -886,6 +889,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | 2026-12-14 | Kept: decisions, comments, roles and permissions are searchable; a rule for files outside dp added; the attachment exception kept.                                |
 | 2026-12-15 | Changed: each data block names its author and role, and the entry says the text is not vetted; attachments: text files are read (masked), other files are listed. |
 | 2026-12-18 | Built in part (Wave 1): the context pack builder, the manifest, the screen-parity test and docs under the code root. An author and role per block moves to Wave 2, because model fields have no author of their own. |
+| 2026-12-19 | Changed (Wave 16b): a file on the person's computer is still only listed by name in the pack; it is read when the person picks that one text file for one run (COD-03). |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1053,6 +1057,13 @@ The new entries COD-12, COD-13, MOD-16, CAN-12 and SEC-08 are at the end of the 
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 19 with the hiding rules; the Permissions page of Wave 26 uses it too): one small symbol with three states, Anyone, Only some and Only you, shown beside things whose visibility a person might wonder about. |
 | 2026-12-17 | The People and permissions page of Wave 26 shows the symbol from Wave 19 on; it is not built with the page. |
+
+## REC-07 - Images and files attached to the model live in a store beside it
+
+| Date       | Change                                                                                                                                                                                                                                                                                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-19 | Decided and built (Wave 16a): attachments on elements, relationships, diagrams, decisions, notes, sticky notes and comments; a store named by SHA-256 in `architecture/attachments/`, the type worked out from the bytes, 10 MB per file and 500 MB per project, a raw upload route with its own cross-site rule, and the permission `attach`. |
+| 2026-12-19 | Changed (Wave 16b): a reference to a file on this computer (a `{local}` attachment) can be added with a Reference button on elements, relationships, diagrams, comments and decisions, needing only the right to change the thing; it opens where dp runs on this computer (SEC-03), and BMO can read one picked text file (COD-03). Notes and sticky notes take no local references. |
 
 ## Answered questions and where they went
 

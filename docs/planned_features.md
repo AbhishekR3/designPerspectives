@@ -41,6 +41,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | REC - Collaboration and records         | Comments                           | A12, A13                       |
 | REC - Collaboration and records         | Decisions                          | A25                            |
 | REC - Collaboration and records         | Working together                   | A6 (A17 merged)                |
+| REC - Collaboration and records         | Attachments                        | A34, A36                       |
 | HUB - Hub, home and catalog             | Projects                           | A3, A14                        |
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
 | COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31               |
@@ -48,7 +49,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | COD - Code import, code reading and BMO | Import                             | A20                            |
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
 | RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32                       |
-| DRF - Drafts, compare and history       | none yet                           |                                |
+| DRF - Drafts, compare and history       | Code files                         | A35                            |
 
 ---
 
@@ -596,10 +597,60 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: dp runs on Windows as well as macOS and Linux.
 - Feature Value to this tool: People on Windows can use dp without a Linux subsystem.
-- Current Implementation: dp supports macOS and Linux only (STK-01). The Windows branches were removed (the browser opener in `src/cli.ts`, the shell flag in `scripts/ci-local.ts`, the Windows guards in `tests/unit/auth.test.ts`). The file opener of Wave 16 uses `open` and `xdg-open` only. The key file sits under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/` (SEC-07).
+- Current Implementation: dp supports macOS and Linux only (STK-01). The Windows branches were removed (the browser opener in `src/cli.ts`, the shell flag in `scripts/ci-local.ts`, the Windows guards in `tests/unit/auth.test.ts`). The file opener of Wave 16b uses `open` and `xdg-open` only. The key file sits under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/` (SEC-07).
 - Proposal: [interpretation] Add Windows paths and line endings, a browser opener, a key folder under the user's application data, the file opener (with its never list tested), and a Windows runner in CI. Validate with one run of `dp serve --demo` and the manual test plan on a Windows machine.
 - Technical Notes:
   - Size: M to L.
   - Links: STK-01, SEC-03, SEC-07.
   - Open: a Windows machine or CI runner is needed.
 - Non-Technical Notes: Until then, Windows users run dp in a Linux environment on their machine.
+
+---
+
+# A34 - Larger and more kinds of attached files
+
+## A34 - 01
+
+- Status: Proposed, after 1.0.0
+- Feature Information: attachments go beyond today's types and size: files over 10 MB, video and audio, and a permission per file (who may open or remove one file) instead of one `attach` permission for the project.
+- Feature Value to this tool: A recorded walkthrough or a large diagram export can sit next to the thing it explains, and a sensitive file can be limited to some roles.
+- Current Implementation: the store holds images, PDF, docx, xlsx, pptx and text files, up to 10 MB each and 500 MB per project, checked by their bytes (`src/core/attachments.ts`, REC-07). Video and audio are refused. `attach` is one project permission (SEC-04); files have no permission of their own.
+- Proposal: [interpretation] Allow a larger file only as a reference on this computer (SEC-03) or in a store outside git; add video and audio types only with a check dp can make of their bytes; add a per-file visibility rule next to the hiding rules of Wave 19. Validate with the attachment tests plus a file over the cap.
+- Technical Notes:
+  - Size: L.
+  - Links: REC-07, SEC-03, SEC-04, Wave 19.
+  - Open: whether large files belong in git at all; whether a media file can be checked for anything that matters.
+- Non-Technical Notes: Until then, a file over 10 MB is referenced as a file on this computer, and a sensitive file is kept out of the project.
+
+---
+
+# A35 - Very large code files and highlighted compare
+
+## A35 - 01
+
+- Status: Proposed, after 1.0.0
+- Feature Information: a read-only head-and-tail view for code files over 1 MB, and highlighting of the differences in the code Compare view of a draft.
+- Feature Value to this tool: A person can look at a large generated or legacy file in dp, and can see what a planned code edit changes without reading two panes line by line.
+- Current Implementation: a code file over 1 MB does not open in dp, and the code level reads only its first 1 MB (`MAX_BYTES`, `src/core/codeFiles.ts`, SEC-02). The Compare tab of a draft shows the planned change and the code folder's file side by side with no highlighting (`ui/src/panels/CodePickers.tsx`, DRF-02).
+- Proposal: [interpretation] Show the first and last part of a large file read-only, with the size named; mark changed lines in Compare with a line diff computed in shared code. Validate with a large generated file and a draft that changes a few lines.
+- Technical Notes:
+  - Size: S to M.
+  - Links: DRF-02, SEC-02, COD-04.
+  - Open: how many lines to show at each end.
+- Non-Technical Notes: Until then, edit or read a very large file outside dp.
+
+---
+
+# A36 - Local references in notes and sticky notes
+
+## A36 - 01
+
+- Status: Proposed, after 1.0.0
+- Feature Information: a note or a sticky note can reference a file on this computer and open it, as an element, a decision or a comment can.
+- Feature Value to this tool: A note that explains a spreadsheet or a spec can point at it without copying it into the project.
+- Current Implementation: elements, relationships, diagrams, comments and decisions take `{local}` references with a Reference button and an Open button where dp runs on this computer (REC-07, SEC-03). Notes and sticky notes are Markdown only and take no local reference (`src/shared/markdown.ts`).
+- Proposal: [interpretation] Allow a reference list on a note or sticky note the way `dp.attachments` works on an element; never turn a path written in Markdown text into an open link. Validate with the open tests on a note.
+- Technical Notes:
+  - Size: S.
+  - Links: REC-07, REC-03, SEC-03.
+- Non-Technical Notes: Until then, reference the file on the object the note is about.
