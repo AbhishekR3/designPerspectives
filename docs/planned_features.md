@@ -46,7 +46,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
 | COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31               |
 | COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30                  |
-| COD - Code import, code reading and BMO | Import                             | A20                            |
+| COD - Code import, code reading and BMO | Import                             | A20, A37                       |
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
 | RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32, A40                  |
 | DRF - Drafts, compare and history       | Code files                         | A35                            |
@@ -654,6 +654,30 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: S.
   - Links: REC-07, REC-03, SEC-03.
 - Non-Technical Notes: Until then, reference the file on the object the note is about.
+
+---
+
+# A37 - Microservice architecture planning and repo integration
+
+## A37 - 01
+
+- Status: Proposed, after 1.0.0
+- Feature Information: Import several repositories that are already downloaded, as the parts of one microservice system. Each repo serves one part of the application and becomes a container (or a group of containers) in one model. The code import finds the calls between repos and proposes them as relationships. The same model can then be used to plan a microservice architecture: split, merge or add services in a draft and see which repos each change touches.
+- Feature Value to this tool: Most real systems are many repos, not one. Today the person must put every repo under one folder and review one flat scan. A repo-aware import gives one C2 container per repo and the calls between them, which is the picture an architect needs.
+- Current Implementation: Partly, by accident; nothing is repo-aware.
+  - Works: one code root is scanned as one tree (`scanRepo`, `src/import/scan.ts`), so a parent folder holding several repos is scanned; each fact carries its path (for example `orders/package.json`); `dp.code.paths` holds root-relative paths (`src/core/modelEdits.ts`, `CODE_KEY`), so a container can point at `orders/`; a relationship can already hold `dp.endpoints`, `dp.code.from` and `dp.code.to`.
+  - Missing: a list of repos with a name each; a repo-to-container mapping and one C2 candidate per repo; cross-repo relationship candidates (an env host, compose service name, port or route in repo A that matches repo B); per-repo git refs (`GitCode` reads one repo, `src/core/codeFiles.ts`), so `dp diff --code`, the coding plan's progress check and drift are single-repo; per-repo scan limits and per-repo "unmapped code" warnings (`src/import/unmappedCode.ts`); a place on the Import page and in the settings to add repos. `--code-root` is one folder in every command that reads code (`serve`, `check`, `diff`, `scan`, `import`, `plan`, `context`, `find`, `bmo run`, `export html`).
+  - Left out on purpose: "Scanning more than one repository at a time" is out of scope in `docs/waves/wave-15-guided-import-interview.md`. A hub of one project per repo gives separate models, not one combined model.
+- Proposal: [interpretation] Three steps, each useful alone.
+  1. A `repos` list (name and folder under the code root). The common parent stays the code root, so `CodeSource` and every stored path stay as they are. The scan tags each fact with its repo and proposes one C2 candidate per repo. Validate on the demo plus a three-repo fixture (`tests/unit/importFixture.ts` style).
+  2. Cross-repo relationship candidates from env hosts, compose names, ports and route lists, listed as low-confidence items in the import review. Validate by the share of known calls found in a fixture with the calls written down.
+  3. Per-repo git refs, drift and unmapped-code warnings. Planning (split or merge a service in a draft, and which repos change) uses drafts and the coding plan (`src/core/codingPlan.ts`) once the repo is a known part of an element.
+- Technical Notes:
+  - Size: M (step 1), M (step 2), L (step 3 and planning).
+  - Trade-off: requiring one common parent folder is cheap and keeps path safety unchanged; repos in unrelated folders need a multi-root `CodeSource` and a rework of the path-confinement rules (symlinks and `..`). Symlinks inside one folder are refused today (`codeFiles.ts`), so using them would need a deliberate allowance.
+  - A new `dp.*` key or sidecar field for repos needs an additive format and a public-surface update (`npm run surface:update`); compat fixtures stay untouched.
+  - Links: COD-02, COD-03, A20, A28.
+- Non-Technical Notes: Open: do the repos share a parent folder, or live anywhere on disk? Does a repo map to one container or to several? The scan stays offline and needs no LLM; BMO may help label candidates. Documents to change when built: `docs/import-design.md`, the README import section, `docs/waves/README.md`.
 
 ---
 
