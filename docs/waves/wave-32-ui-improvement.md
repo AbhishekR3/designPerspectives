@@ -15,12 +15,46 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
 
 **32a:** the screen-size limits of the app live in one place, a developer can try other values by eye in a running app, and the chrome around the diagram adapts to the window with relative or clamped sizes. Diagram positions stay absolute (they are the architect's drawing and scale with zoom). **32b:** one polish pass over the finished product before the accessibility audit: spacing, empty states, wording, and the places a person marks while walking through it.
 
-## What exists today [Fact; re-anchor first]
+## What exists today [Fact; re-anchored on 2026-12-20 at dcafaa8]
 
-- The limits are TypeScript constants: `MIN_CANVAS = 420`, `TINY = 760`, `COMPACT = 1100` (`ui/src/hooks/usePanels.ts:7-11`), panel width bounds 180 to 560 and 240 to 720 (same file); `PALETTE_OPEN_FROM = 720` (`ui/src/App.tsx:102`); the canvas-size classes `data-cw` at 560, 800 and 1100 (`App.tsx:183`).
-- CSS repeats some of them as `@media` rules: `max-width` 1100, 900, 759 and `max-height` 720 in `ui/src/styles/layout.css:818-864`, and 900 or 720 in `home.css`, `dialogs.css` and `pages.css`. CAN-05 says the measured attribute must be kept in step with the CSS by hand.
+- **The limits are TypeScript constants** in `ui/src/hooks/usePanels.ts:7-16`:
+  - `MIN_CANVAS = 420`, `TINY = 760`, `COMPACT = 1100` and `RAIL = 36`;
+  - the panel width bounds: 180 to 560 on the left, 240 to 720 on the right;
+  - the default widths, 250 and 320, and `RESIZER = 5`.
+
+  They are exported, but no other file imports them.
+- **In `App.tsx`:** `PALETTE_OPEN_FROM = 720` (`ui/src/App.tsx:120`, a canvas width). The canvas-size classes `data-cw` switch at 560, 800 and 1100 (`App.tsx:322`), and the attribute is set at `App.tsx:1242`.
+- **CSS repeats some of them as `@media` rules:**
+  - `ui/src/styles/layout.css:838` (`max-width: 1100px`), `:852` (900px), `:867` (`max-height: 720px`) and `:884` (759px);
+  - `dialogs.css:499` (`max-height: 720px`) and `:663` (900px);
+  - `pages.css:389` (900px) and `home.css:462` (900px).
+
+  CAN-05 says the measured attribute must be kept in step with the CSS by hand. There are no `@container` rules. The two `prefers-reduced-motion` rules in `base.css` are not size rules.
+- The `data-cw` rules are at `layout.css:517-533` and `pages.css:405`.
 - Colours and the z-index scale are tokens in `ui/src/styles/tokens.css`.
 - Diagram geometry (clearance, gaps, lanes) is in diagram units that scale with zoom (CAN-06); that is a different thing and stays.
+- **The static export build** has the same entry, `src/main.tsx`. It is built as one IIFE script with `inlineDynamicImports` (`ui/vite.export.config.ts:25-38`), and its page allows only `style-src 'self'` (`src/export/exportHtml.ts:49`).
+- `import.meta.env` is used nowhere, and `ui/tsconfig.json` has `"types": []`.
+- `tests/browser/layout.spec.ts` already exists (Stage P5, 24 tests, window sizes 1024, 1280 and 1440). 32a adds to it.
+
+### Found while planning 32a [Fact unless marked]
+
+- **Six declarations in three of `layout.css`'s media blocks never take effect.** Stylesheets load in the order tokens, base, layout, overlays, canvas, panels, dialogs, testing, pages, home (`ui/src/main.tsx:4-13`). Later files set the same properties with equal specificity, so they win:
+  - `.palette` width 152px at ≤1100 and 140px at ≤900: `canvas.css:454` (168px) wins;
+  - `.palette-item` padding at ≤900 wide and ≤720 tall: `canvas.css:488` wins;
+  - `.help-card` width at ≤900: `dialogs.css:15` (min(400px, …)) wins;
+  - `.flow-name` max-width at ≤1100: `overlays.css:17` wins.
+
+  The rest of those blocks does apply: the user chip, the dock tabs, the sidebar padding, the `:root` size variables, the hidden palette hint and the help card's font size.
+- **Specificity matters in other places too.** `.canvas-wrap[data-cw="xs"] .topbar-right` (0,3,0) beats the ≤759 rule `.topbar-right` (0,1,0) today. An attribute selector without `:where()` would reverse that.
+- **At exactly 1100 px, JS and CSS disagree.** The CSS rule applies at ≤1100, while `vw >= COMPACT` opens the right panel at 1100.
+- **The Decisions page** covers only the canvas column, but its 900 px rule reads the window.
+- **Printing:** the narrow rules followed the paper width when printing; after 32a they follow the screen. dp has no print feature.
+- **Left as they are:**
+  - the `.app` fallback grid (`layout.css:4`), which repeats the default widths and the resizer, and which the inline style from `usePanels.ts:113` always overrides;
+  - most other chrome, already clamped with `min()` or `calc()`: dialogs, menus, toasts, the help card, the flow card, the BMO chat and the dock;
+  - the fixed sizes `.palette` 168, `.user-menu` 260, the hub rail 230 and the `.home` maximum of 1280, which work from 760 to 1920 px;
+  - placement constants, which are not screen-size limits: `coveredEdges` MAX_SHARE and GAP, and the margins of the context menu, tooltip, overlay dock and checklist menu.
 
 ## Design [Proposal]
 
@@ -33,12 +67,62 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
 5. **Trying values:** at 1024, 1280, 1440 and 1920 px wide and at browser zoom 125%. The wave ships today's numbers; values a person chooses after trying them by eye land as a small change to `layoutLimits.ts` (listed in the review file).
 6. **A style rule** in CONTRIBUTING: chrome sizes are relative or clamped; diagram units stay absolute.
 
+#### 32a as decided in planning (2026-12-20)
+
+The six points above, made concrete. The design was checked by a planning agent against the installed Vite 7.3.8 and Rollup 4.68.3.
+
+- **`ui/src/layoutLimits.ts`** is pure: no imports, and no `window` or `document`. Unit tests import it as `../../ui/src/layoutLimits.js`.
+
+  | Key                                            | Value              | Meaning                                                                                                             |
+  | ---------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+  | `canvasMin`                                    | 420                | The canvas column never gets narrower; the side panels give way first                                               |
+  | `tinyWindow`                                   | 760                | A narrower window shows no side panels. `data-tiny` is `(max-width: 759px)`                                         |
+  | `compactWindow`                                | 1100               | In a narrower window the right panel starts collapsed (read at load). `data-compact` is `(max-width: 1100px)`       |
+  | `narrowWindow`                                 | 900                | `data-narrow` is `(max-width: 900px)`: the hub, Decisions and backtrack layouts become one column                   |
+  | `shortWindow`                                  | 720                | `data-short` is `(max-height: 720px)`: tighter controls and dialog padding                                          |
+  | `paletteOpenFrom`                              | 720                | The Add palette starts open on a canvas at least this wide                                                          |
+  | `canvasSmFrom`, `canvasMdFrom`, `canvasLgFrom` | 560, 800, 1100     | Canvas classes: `xs` below 560, `sm` below 800, `md` below 1100, otherwise `lg`                                     |
+  | `rail`, `resizer`                              | 36, 5              | The collapsed right panel; each drag handle                                                                         |
+  | `leftMin` and `leftMax`                        | 180, 560           | How far the sidebar can be dragged                                                                                  |
+  | `rightMin` and `rightMax`                      | 240, 720           | How far the right panel can be dragged                                                                              |
+  | `leftDefaultMin`, `Share`, `Max`               | 250, 0.1953, 250   | The default sidebar width, `clamp(min, share × window, max)`                                                        |
+  | `rightDefaultMin`, `Share`, `Max`              | 320, 0.25, 320     | The default right panel width, the same way                                                                         |
+
+- **Helpers in the same file:**
+  - `windowRules(limits)` gives each attribute with its media query, as the exact strings above.
+  - `canvasClass(w, limits)` gives the canvas class for a width.
+  - `defaultPanelWidth(side, vw, limits)` gives a panel's default width.
+  - `panelLayout(...)` is today's arithmetic from `usePanels.ts:44-60` and `:113`, moved without change.
+  - `layoutCssVars(limits)` gives the CSS variables.
+  - `LIMIT_INFO` holds each limit's meaning, unit and slider range.
+- **The store** `ui/src/hooks/useLayoutLimits.ts` (`useSyncExternalStore`) is where `usePanels.ts` and `App.tsx` read the limits from. Only the tuner changes them.
+- **The window rules** are set by `installWindowClasses()` in `ui/src/common/windowClasses.ts`, called from `main.tsx` before the first render, so the hub pages and the export get them as well.
+  - It uses `matchMedia` with query strings identical to today's CSS, and `toggleAttribute` on `<html>`. Because of the export's style policy it never uses a `style` attribute or a `<style>` element.
+  - Each `@media` block is replaced in place: an ordinary rule becomes `:where(:root[data-narrow]) .sidebar {…}`, and the variables block becomes exactly `:root:where([data-short]) {…}`.
+  - Each selector of a list gets its own prefix. There is no `:is()` and no CSS nesting.
+  - Specificity and order stay the same, so the rules that never applied still do not.
+- **Relative panels, shipped neutral:** the default width rule is `clamp(min, share × window, max)`, with min equal to max, so today's 250 and 320 stay.
+  - At 1280 px the shares give the same widths, so widening the range in the tuner shows a difference at once.
+  - A dragged width stays in px, within the drag bounds, as today.
+  - Reset clears the stored width, so the rule applies again.
+- **CSS variables:** only the ones CSS reads, `--layout-left-default`, `--layout-right-default` and `--layout-resizer`, for the `.app` fallback grid.
+- **The tuner** `ui/src/dev/LayoutTuner.tsx` is mounted by one line at the top level of `main.tsx`: `if (import.meta.env.DEV) void import("./dev/LayoutTuner").then((m) => m.mountLayoutTuner());`. Both builds drop that branch and the file. Nothing else imports `dev/`.
+  - It has its own React root and inline styles only.
+  - It is a non-modal dialog (never `aria-modal`), and keys stop at its root.
+  - Each limit has a labelled slider and number. The tuner also has Reset all, "Forget panel choices" and "Copy values" (the TypeScript and the `tokens.css` lines).
+  - Its values are kept in `localStorage` under `dp.dev.layoutLimits`.
+- **The markers the bundle test looks for:** `dp-layout-tuner`, `dp.dev.layoutLimits` and "Layout limits (development only)".
+
 ### 32b. Polish pass
 
 1. **A walk-through** of every screen in the demo hub (home, catalog, diagram, panels, drafts, Decisions, Notes, Review, Metrics, Import, System Testing, People and permissions, BMO sheet, Credentials, History). A person marks what reads badly; the wave agent lists each mark in the review file and fixes it.
 2. **Consistency:** spacing on the token scale, one empty-state pattern (`common/EmptyState.tsx`), the same words for the same action everywhere, refusals that name the missing permission (Wave 26).
 3. **The level-aware warnings** of MOD-16 (built in Wave 8) shown inline in the add and edit forms, never blocking a save.
-4. **Leftovers:** any of C-6, C-7 and C-8 not done before the waves.
+4. **Leftovers:**
+   - any of C-6, C-7 and C-8 not done before the waves;
+   - from 32a (owner, 2026-12-20): the six window-size declarations that never take effect (the palette width and item padding, the help card width, the flow name width; see "Found while planning 32a"), to be made to work or removed;
+   - the 1100 px mismatch between the CSS rule and the right panel's start;
+   - the Decisions page's 900 px rule, which reads the window rather than the column it covers (a container query fits).
 5. **No new features.** A change that needs a decision goes to [../open_questions.md](../open_questions.md) instead.
 
 ## Determinism
@@ -48,6 +132,25 @@ Not applicable (layout and wording). Nothing here uses BMO.
 ## Questions, options and answers
 
 None open. Settled in CAN-05: limits in one `layoutLimits` file with CSS variables and a developer-only tuning panel; chrome relative or clamped, diagram units absolute.
+
+Asked while planning 32a (2026-12-20):
+
+1. The question, word for word:
+
+   > Wave 32a must look exactly the same with today's values. Planning found six CSS declarations in three window-size rules (ui/src/styles/layout.css) that never take effect today, because stylesheets loaded later override them:
+   >
+   > - the Add palette narrowing to 152 px (window ≤1100) and 140 px (≤900);
+   > - its item padding at ≤900 px wide and ≤720 px tall;
+   > - the help card at 360 px (≤900);
+   > - the flow name at 160 px (≤1100).
+   >
+   > What should 32a do with them?
+
+   - Options:
+     - **Keep, list for 32b (Recommended):** 32a converts them as they are, still without effect and marked with a comment. Nothing on screen changes, and 32b's polish pass decides whether they should work.
+     - **Make them work in 32a:** On smaller windows the palette narrows and the help card and flow name shrink, as the rules intended. The look changes at ≤1100 and ≤900 px, which the wave's rule otherwise forbids.
+     - **Delete them in 32a:** The six declarations are removed. Nothing on screen changes, and what they meant to do is recorded only in the wave file for 32b.
+   - **Answer: Keep, list for 32b.**
 
 ## Stop and ask if
 
