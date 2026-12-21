@@ -86,6 +86,8 @@ describe("a picked file", () => {
     const body = EXPLAIN({ localFile: s.notes });
     const pv = await ok(s.here.post("/api/bmo/preview", body));
     expect(pv.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1, sent: true });
+    // Its masked value counts for the prompt too.
+    expect(pv.redactions).toBe(without.redactions + 1);
     expect(pv.hash).not.toBe(without.hash);
     const files = block(pv.user, "attached-files");
     expect(files).toContain(`1. "on-call.md" (a file on the person's computer, ${Buffer.byteLength(NOTES)} bytes, read for this question because the person picked it).`);
