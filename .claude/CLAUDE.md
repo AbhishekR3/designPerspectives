@@ -22,23 +22,23 @@ npm run dp -- serve --read-only | --code-root SRC | --log-requests  # --log-requ
 npm run dp -- serve --allow-target-host HOST  # System Testing: let intercept points forward to HOST (repeatable; default this machine only)
 npm run dp -- check [--json]                # exit 1 on model problems (also drafts; warnings for missing code paths); one information line of comment counts; --json prints errors, warnings, infos and comments
 npm run dp -- diff --base main              # Markdown summary of model changes since a git ref
-npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3]]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis)
+npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3] [--container ID]] [--json]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis)
 npm run dp -- import FILE [PATH] [--check]  # check a JSON import file, then make it a draft (dp import --schema prints the schema)
 npm run dp -- bmo status|set|run TASK [PATH]  # BMO settings and runs; `run` sends nothing without --yes-send
 npm run dp -- bmo eval [PATH] [--task T] [--case C] [--canned | --preview | --yes-send HASH]  # BMO evaluation on demo/bmo-eval/ cases; --canned makes no network call; reports in .dp/bmo/eval/
-npm run dp -- find WORDS... [PATH] [--json]  # search the model, notes, comments, decisions, roles and the help docs; no LLM; exit 1 when nothing matches
+npm run dp -- find WORDS... [--path PATH] [--json]  # search the model, notes, comments, decisions, roles and the help docs; no LLM; exit 1 when nothing matches
 npm run dp -- help [WORDS...] [--json]     # search dp's own docs and command help; no project needed; an exact command name prints that command's help
 npm run dp -- context TARGET [PATH] [--for explain|review|code] [--code] [--json]  # the context pack of an object or diagram as text, no system text; read-only; exit 1 unknown or ambiguous, 2 no model
 npm run dp -- roles list|accept [PATH]      # a project's roles and the accept step: a changed architecture/roles.json grants nothing until accepted
 npm run dp -- export csv [PATH] [--model main|ref:REF] [--out FILE]  # the elements as CSV (one column per tag group); no --out = standard output
 npm run dp -- export html [PATH] --out DIR [--model main|ref:REF] [--with L] [--without L] [--as ROLE] [--yes]  # static snapshot; no --yes = report only, writes nothing
-npm run dp -- users init|add|role|hub|list  # sign-in accounts, roles per project, hub permissions (dp users hub NAME --set LIST)
+npm run dp -- users init|add|passwd|remove|role|hub|list  # sign-in accounts, roles per project, hub permissions (dp users hub NAME --set LIST)
 
 # UI (cd ui)
 npm ci
 npm run dev        # Vite on :5173, proxies /api to dp serve on :8765 (run dp serve alongside)
 npm run typecheck
-npm run build      # typecheck + vite build -> ../static/
+npm run build      # typecheck + vite build -> ../static/ and ../static-export/
 
 # Browser tests (need the built UI; skip themselves if static/ is missing)
 npx playwright install chromium             # or set DP_E2E_CHROME to a Chrome binary; `npx playwright install chromium webkit firefox` also runs the export spec in all three (CI sets DP_E2E_ALL_BROWSERS=1)
@@ -125,6 +125,51 @@ Tool settings live in `config/` (the root keeps only `README.md`, `LICENSE`, `pa
 - `local/` (git-ignored) is for the owner's own files: reference books, notes, `ideas.md`, and `decisions.md` (decisions about features outside 1.0.0; committed files never cite it).
 - The build plan is `docs/waves/README.md`: step 0 (the 0.6.0 release change and the code batch C-1 to C-11) comes before the first wave, then Waves 1 to 34 in the release groups listed there. Step 0 and Waves 23, 28a (part a), 26, 24, 21a (part a), 1, 30, 2, 25, 3, 16, 4, 27, 32a (part a) and 34 are built (Wave 1: fixed templates, context packs and checked citations in BMO answers; Wave 26: the permission engine, role files, the people and roles routes, `dp roles`, and the People and permissions page; Wave 4: the data access letters, the Data access page, conditions on lines and variant flows; Wave 27: technology on lines, the inherited owner, tag group descriptions, appears in, used by, the elements CSV, Ctrl+S, recent versions, the request log, catalog links, the sample cap and the 1 MB message; Wave 32a: the layout limits in one file, the window-size attributes and the development tuning panel; Wave 34: notices, "Since you looked" in the bell, the "N new" pill and comment counts in `dp check` and `dp diff`).
 - The demo's model follows an Apache-2.0 example: keep `demo/LICENSE-APACHE-2.0` and the credits in `demo/README.md`.
+
+## Subagents and skills
+
+**Default: do the work yourself. Use a subagent or a skill only when the task needs what it gives; if it does not, do not use it.** A small edit, a one-file fix or a question you can answer by reading a few files needs neither. Never start one just to look thorough.
+
+Project subagents live in `.claude/agents/` (one Markdown file each: `name`, `description`, `tools`, `model`, then the prompt). Each is tuned to this repo's rules above.
+
+| Agent | Tools | Model | Use it when | Do not use it for |
+|---|---|---|---|---|
+| `code-reviewer` | read, Bash | opus | A diff is written and you want a one-pass review against the rules in this file before committing | A final PR review (use the `code-review` skill) |
+| `security-auditor` | read only | opus | A change touches a route or permission (`server/auth.ts`), file access (`codeFiles.ts`, `openTypes.ts`, attachments, removal), credentials, BMO sending, the command backend, System Testing forwarding or the export | Style, tests, performance |
+| `architect-reviewer` | read only | opus | Before building: a new module, route, file format, `dp.*` key, permission or wave design; or when it is unclear where code belongs. Checks `docs/decisions.md` and the layering | Reviewing finished code line by line |
+| `typescript-pro` | edit | sonnet | `src/`, `tests/` or `scripts/` type work: typecheck errors, the `src/shared/types.ts` contract, strictness, generics | React components and styles (`ui-specialist`) |
+| `ui-specialist` | edit | sonnet | A UI feature or fix in `ui/src/`: canvas, panels, pages, hooks, styles, rebuilding `static/` | Server or core logic |
+| `accessibility-tester` | edit | sonnet | A UI change adds or alters a control, dialog, menu, panel or page; before a release | Visual design choices |
+| `performance-engineer` | edit | sonnet | Something is slow, a scale budget (`tests/unit/scale.test.ts`) fails, or a change may scale badly | Guessing at speed-ups without a measurement |
+| `test-automator` | edit | sonnet | A change needs tests, or a test is failing, flaky or stale: Vitest and Playwright, `TESTS.csv`, the surface check | Deciding what the behaviour should be |
+| `debugger` | edit | sonnet | The cause of a failure is not known yet: reproduce, find the root cause, smallest fix | A design change dressed as a bug fix |
+| `docs-drift-editor` | edit | sonnet | After a wave or before a release: docs, decisions, wave reviews and this file no longer match the code | Writing `docs/CHANGELOG.md` (the release change writes it) |
+
+The built-in `Explore` agent is for wide read-only searches that would flood your context ("which routes have no `ROUTE_RULES` entry"); `Plan` is for a design before a build.
+
+**Subagent or skill?** A subagent runs in its own context and sends back one report. A skill loads a procedure into the current conversation, which keeps everything you know.
+
+- Use a **subagent** when the work is large or noisy and only the result matters (wide search, a full test run, a long review); when checks are independent and can run at the same time; when you want a fresh read with no stake in the code just written; or when a hard tool limit helps (the read-only agents cannot edit).
+- Use a **skill** when the steps are a known procedure you follow with full context, the work is short or interactive, or you need to keep deciding along the way. Skills for this repo: `code-review` (the final review of a diff, branch or PR; it starts its own reviewers and takes `--comment` and `--fix`), `security-review` (the security pass on the pending branch changes), `simplify` (reuse and clean-up of changed code, no bug hunting), `run` (start the app to see a change working), `claude-api` (any change to `src/assistant/providerBackend.ts` or other Claude API use), `update-config` (settings and hooks), `loop` and `schedule` (recurring runs).
+- Do not run an agent and a skill for the same purpose on the same diff. Mid-wave, use `code-reviewer` or `security-auditor`; before the PR, use `code-review` and `security-review` once.
+
+**Order of work in a wave** (skip any step the wave does not need):
+
+1. Design: `architect-reviewer` on the wave file, only if it adds a module, route, file format, `dp.*` key or permission. Use `Explore` first if you must find where things live.
+2. Build: you, or `typescript-pro` (core, server, CLI) and `ui-specialist` (UI). Different files can be built in parallel; the same files cannot.
+3. Tests: `test-automator` after the behaviour is settled. Failures with an unknown cause go to `debugger` first, then back to `test-automator`.
+4. Checks that read only run in parallel on the finished diff: `code-reviewer`, plus `security-auditor` if step 1's list applies, plus `accessibility-tester` for UI changes, plus `performance-engineer` if the wave touches layout, scans or large models.
+5. Docs: `docs-drift-editor`.
+6. Wrap-up: `simplify` if the diff grew messy, then `code-review` and `security-review` once, then the usual push and PR.
+7. Close the wave on the same branch, before the merge (`docs/waves/README.md`, "Closing a wave"): the review file `docs/waves/wave-NN-review.md` replaces the wave file (`git rm`), the links are fixed and the row is set to Built. This step is never skipped: never merge a wave, or the last part of one, while its wave file is still there.
+
+**Rules for running them**
+
+- Run agents in parallel only when they are independent: read-only checks, or edits to different files. Run them one after another when the second needs the first's result (cause, then test) or when both would change the same files or a shared output (`static/`, `tests/TESTS.csv`, `tests/fixtures/surface.json`).
+- A subagent sees none of this conversation. Give it the files, the goal, what is already known or ruled out, and what to return. Read its report yourself before acting on it; a report describes intent, not proof.
+- Subagent models: the agent files set the model (opus for reviews and audits, sonnet for the rest). For an unnamed or general-purpose agent, choose the larger model when in doubt, and never Fable. There is no cap on how many to run, only the independence rule above.
+- Every agent follows the shared-checkout rules in Working rules: no commits, no `git stash` or `git reset --hard`, no edits to another session's uncommitted files.
+- Agents report findings and changes; they do not decide product questions. A conflict with `docs/decisions.md` goes to the owner.
 
 ## Working rules
 
