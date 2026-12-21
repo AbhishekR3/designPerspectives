@@ -41,7 +41,7 @@ The owner's answers ([the questions section below](#questions-options-and-answer
 
 - `src/core/codeFiles.ts` reads code from the code root on disk, a draft's planned code edits, or a git commit. Paths are confined to the code root and symlinks are resolved.
 - Dot paths: dp never writes under a dot folder. Reads of dot paths come only from an allow-list: by default `.github/`, `.gitlab-ci.yml`, `.env.example`, `.env.sample`, `.dockerignore` and `.editorconfig`, plus entries a person with `people.manage` adds per project (SEC-02). All read text is still masked. `.env` is never read, and its values never become dp credentials. The allow-list is built in this wave. The intake can close more (`mustNotOpen`, `scope.include`, `scope.exclude`, `src/import/intake.ts`), and COD-03 says who may loosen it.
-- Code files: 1 MB is the size limit for reads and writes. A larger file gets a message naming the size and saying "edit it outside dp" (built in [Wave 27](wave-27-small-batch.md); a read-only head-and-tail view comes later).
+- Code files: 1 MB is the size limit for reads and writes. A larger file gets a message naming the size and saying "edit it outside dp" (built in [Wave 27](wave-27-review.md); a read-only head-and-tail view comes later).
 - `redactText` (`src/assistant/redact.ts`) masks secret-looking values.
 - The code viewer is `FilePanel` in `ui/src/panels/MultiSelectAndFilePanels.tsx`. The file pickers are in `ui/src/panels/CodePickers.tsx`.
 
