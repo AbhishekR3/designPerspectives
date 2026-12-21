@@ -1,4 +1,4 @@
-/** The rest of the slow white-space (Wave 27, step 2c): each rewritten site gives the older pattern's output on random strings and stays fast on a 100,000-character run: the note and step trims, BMO's trailing line feeds, the cite line ranges and commas, the help and Markdown headings, list items and code spans, the Python and JavaScript import readers, the slash trim and the function finder's line limit. */
+/** The rest of the slow white-space (Wave 27, step 2c): each rewritten site gives the older pattern's output on random strings and stays fast on a 100,000-character run: the note and step trims, BMO's trailing line feeds, the cite line ranges and commas, the help and Markdown headings, list items and code spans, the Python and JavaScript import readers, the slash trim, and the function finder's patterns and line limit. */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -572,5 +572,92 @@ describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
       findFunctions("a.ts", s),
       findFunctions("a.py", s),
     ]);
+  });
+
+  // The JavaScript patterns before the security review's rewrite (`function\s*\*?\s*`, `:\s*[^=]+`, `:\s*[^{;]+`), and the
+  // finder as it was, to compare with: the rewrite must find exactly what they found.
+  const OLD_JS: [RegExp, "function" | "method" | "class"][] = [
+    [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
+    [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
+    [/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, "class"],
+    [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{;]+)?\{\s*$/, "method"],
+  ];
+  const OLD_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "else", "do", "try", "with"]);
+  const oldFind = (text: string) => {
+    const lines = text.split("\n");
+    const found: { name: string; kind: string; line: number; end: number }[] = [];
+    lines.forEach((l, i) => {
+      if (l.length > FUNCTION_LINE_MAX) return;
+      for (const [re, kind] of OLD_JS) {
+        const m = re.exec(l);
+        if (!m || OLD_KEYWORDS.has(m[1]!)) continue;
+        found.push({ name: m[1]!, kind, line: i + 1, end: lines.length });
+        break;
+      }
+    });
+    for (let i = 0; i < found.length - 1; i++) found[i]!.end = Math.max(found[i]!.line, found[i + 1]!.line - 1);
+    return found;
+  };
+  const headTokens = [
+    "function",
+    "function*",
+    "*",
+    " ",
+    "  ",
+    "\t",
+    " ",
+    "\n",
+    "foo",
+    "f",
+    "if",
+    "(",
+    ")",
+    "<",
+    ">",
+    ":",
+    "=",
+    "=>",
+    "{",
+    "}",
+    ";",
+    "const ",
+    "let ",
+    "async ",
+    "export ",
+    "default ",
+    "public ",
+    "static ",
+    "get ",
+    "class ",
+    "x",
+    "1",
+  ];
+
+  it("the JavaScript patterns find what the earlier patterns found, on random text", () => {
+    for (const s of randomStrings(headTokens, 80_000, 12, 37)) expect(findFunctions("a.ts", s), show(s)).toEqual(oldFind(s));
+    for (const s of [
+      "function foo() {",
+      "function* gen() {",
+      "function *gen() {",
+      "function * gen<T>(a: T) {",
+      "export default async function   foo  (",
+      "const f = (a: number): string => a",
+      "const f = (a) :   string   => a",
+      "let g = async (x) => x",
+      "const h: Handler = async function () {",
+      "  public static async run(a: string): Promise<void> {",
+      "  get name():   string {",
+      "  if (x) {",
+      "  foo(a) : T ;",
+    ])
+      expect(findFunctions("a.ts", s), show(s)).toEqual(oldFind(s));
+  });
+
+  it("a file of 1 MB of 2,000-character lines built to be slow is quick", () => {
+    // Each line puts a run of spaces where an earlier pattern read it in many ways: about a second for this file before.
+    const line = (head: string) => head + " ".repeat(FUNCTION_LINE_MAX - head.length - 1) + "!";
+    const file = Array.from({ length: 170 }, () => [line("function"), line("const x = (a):"), line("  foo():")].join("\n")).join("\n");
+    expect(file.length).toBeGreaterThan(1_000_000);
+    fast([file], (s) => findFunctions("a.ts", s), 250);
   });
 });

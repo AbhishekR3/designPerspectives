@@ -627,20 +627,24 @@ export interface FoundFunction {
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "else", "do", "try", "with"]);
 
+// No two white-space parts of a pattern may sit next to each other where both can match the same run of spaces
+// (`\s*\*?\s*`, or `\s*` before a class that also takes spaces, like `[^=]+`): such a pair takes time quadratic in the
+// run. Each pattern below is written so a run of spaces is read in one way only; they find exactly what the earlier
+// forms found (`function\s*\*?\s*`, `:\s*[^=]+`, `:\s*[^{;]+`), because a space is already in `[^=]` and `[^{;]`.
 const JS: [RegExp, FoundFunction["kind"]][] = [
-  [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
-  [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
+  [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*(?:\*\s*)?([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
+  [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
   [/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, "class"],
-  [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{;]+)?\{\s*$/, "method"],
+  [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::[^{;]+)?\{\s*$/, "method"],
 ];
 const PY: [RegExp, FoundFunction["kind"]][] = [
   [/^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/, "function"],
   [/^(\s*)class\s+([A-Za-z_]\w*)/, "class"],
 ];
 /**
- * The longest line the patterns above read. Some of them take time quadratic in a run of spaces inside a line, so a longer
- * line (minified or generated code, not a definition a person reads) is skipped. This is the one deliberate change in what
- * the code level finds; Wave 5 replaces this table.
+ * The longest line the patterns above read. They take time linear in a line's length; a longer line (minified or generated
+ * code, not a definition a person reads) is still skipped, so the work per file stays small. This is the one deliberate
+ * change in what the code level finds; Wave 5 replaces this table.
  */
 export const FUNCTION_LINE_MAX = 2000;
 

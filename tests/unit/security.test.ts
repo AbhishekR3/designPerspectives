@@ -9,7 +9,7 @@ import { MAX_BYTES, PRIVATE_ROOT_MESSAGE, safePath } from "../../src/core/codeFi
 import { Project, staticDir } from "../../src/core/project.js";
 import { checkProject } from "../../src/core/cliReports.js";
 import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
-import { client, demoDir, ok, type Client } from "./helpers.js";
+import { client, demoDir, ok, tmpDir, type Client } from "./helpers.js";
 
 const HIDDEN = "Hidden files and folders (names starting with a dot) cannot be opened here.";
 
@@ -225,6 +225,50 @@ describe("hidden code paths", () => {
     const report = checkProject(new Project(dir));
     expect(report.warnings).toContain('"Accounts Summary Controller" points to ".git", a hidden path (a name starting with a dot); hidden files are never read, so it maps nothing.');
     expect(report.warnings.join(" ")).not.toMatch(/"\.git", which does not exist/);
+  });
+});
+
+describe("a draft's planned code", () => {
+  it("a link inside the draft's code/ folder, to a file or a folder outside it, is never read, written, removed or applied", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const outside = tmpDir();
+    fs.writeFileSync(path.join(outside, "secret.txt"), "TOP SECRET\n");
+    fs.writeFileSync(path.join(outside, "x.ts"), "OUTSIDE X\n");
+    const { id } = await ok(c.post("/api/drafts", { title: "Links" }));
+    const draftDir = path.join(dir, "architecture", "drafts", id);
+    // A plan as it could arrive in a commit: a file that is a link out, and a folder that is a link out.
+    fs.mkdirSync(path.join(draftDir, "code", "sample_code"), { recursive: true });
+    try {
+      fs.symlinkSync(path.join(outside, "secret.txt"), path.join(draftDir, "code", "sample_code", "leak.ts"));
+      fs.symlinkSync(outside, path.join(draftDir, "code", "linked"));
+    } catch {
+      return; // no symlinks on this system
+    }
+    fs.writeFileSync(path.join(draftDir, "code.json"), JSON.stringify({ files: { "sample_code/leak.ts": { change: "added", base: null }, "linked/x.ts": { change: "added", base: null } } }));
+    const d = c.at(`draft:${id}`);
+    for (const p of ["sample_code/leak.ts", "linked/x.ts"]) {
+      const r = await d.get("/api/code/file", { path: p });
+      expect(r.text, p).not.toMatch(/TOP SECRET|OUTSIDE X/);
+    }
+    const plan = await c.get(`/api/drafts/${id}/plan`);
+    expect(plan.text).not.toMatch(/TOP SECRET|OUTSIDE X/);
+    // Writing, removing or reverting through the folder link is refused and leaves the folder outside as it was.
+    for (const r of [
+      await d.post("/api/code/file", { path: "linked/new.ts", content: "pwned" }),
+      await d.delete(`/api/code/file?path=${encodeURIComponent("linked/x.ts")}`),
+      await d.post("/api/code/revert", { path: "linked/x.ts" }),
+    ]) {
+      expect(r.status, r.text).toBe(422);
+      expect(r.json().detail).toBe("That path is outside the code folder.");
+    }
+    expect(fs.readdirSync(outside).sort()).toEqual(["secret.txt", "x.ts"]);
+    expect(fs.readFileSync(path.join(outside, "x.ts"), "utf-8")).toBe("OUTSIDE X\n");
+    // Applying the plan never copies what a link points to into the code folder.
+    await c.post(`/api/drafts/${id}/apply`, { code: true });
+    const applied = path.join(dir, "sample_code", "leak.ts");
+    if (fs.existsSync(applied)) expect(fs.readFileSync(applied, "utf-8")).not.toContain("TOP SECRET");
+    expect(fs.readFileSync(path.join(outside, "secret.txt"), "utf-8")).toBe("TOP SECRET\n");
   });
 });
 

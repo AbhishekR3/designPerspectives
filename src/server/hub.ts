@@ -879,9 +879,12 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     if (id !== CATALOG_ID && auth.canSee(c.get("dpWho")?.user?.name, id, entry.root)) hub.syncCatalog([id]);
     // `duplex` is required with a stream body (and missing from the DOM types).
     const init = { method: req.method, headers: req.headers, body, ...(upload && body ? { duplex: "half" } : {}) } as RequestInit;
+    // Made before the mark: a request that cannot be passed on (`new Request` refuses TRACE, CONNECT and TRACK) never
+    // reaches the project's app, so the hub's own line must still be written.
+    const forwarded = new Request(req.url, init);
     // The project's app writes this request's line (with its project ID); the hub's request log writes none (requestLog.ts).
     markForwarded(c);
-    const res = await target.fetch(new Request(req.url, init), c.env);
+    const res = await target.fetch(forwarded, c.env);
     if (id === CATALOG_ID && !SAFE.has(req.method)) hub.syncCatalog();
     // The project's app chose this answer's policy (an attachment's sandbox, or the app's own): the hub's secureHeaders
     // would set the app's over it, so it is put back (requestProtection.ts).

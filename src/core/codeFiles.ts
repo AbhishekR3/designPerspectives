@@ -242,16 +242,27 @@ export class CodePlan {
     atomicWrite(this.manifest, stableJson({ files: Object.fromEntries(sorted.map(([k, v]) => [k, { change: v.change, base: v.base }])) }));
   }
 
-  /** Where the planned content of `rel` is kept; refuses paths that leave the plan or are hidden. */
+  /**
+   * Where the planned content of `rel` is kept; refuses paths that leave the plan or are hidden. Links are resolved, as
+   * `safePath` resolves them for the code folder: a link inside the draft's `code/` folder (committed with the draft, or
+   * made by hand), or `code/` itself as a link, that leads out of that folder or to a hidden name is refused, so no read,
+   * size, write or removal of a planned file reaches a file outside the plan.
+   */
   private contentPath(rel: string): string {
     const p = codeRel(rel);
     if (!p) throw new ModelError(OUTSIDE_MESSAGE);
-    return path.join(this.dir, ...p.split("/"));
+    const target = path.join(this.dir, ...p.split("/"));
+    const root = path.join(realLoose(path.dirname(this.dir)), path.basename(this.dir));
+    const real = realLoose(target);
+    if (!inside(root, real)) throw new ModelError(OUTSIDE_MESSAGE);
+    if (isHidden(path.relative(root, real))) throw new ModelError(HIDDEN_MESSAGE);
+    return target;
   }
 
   content(rel: string): string | null {
     try {
-      return fs.readFileSync(this.contentPath(rel), "utf-8");
+      const p = this.contentPath(rel);
+      return statKind(p) === "file" ? fs.readFileSync(p, "utf-8") : null; // a plain file only, as DiskCode reads
     } catch {
       return null;
     }

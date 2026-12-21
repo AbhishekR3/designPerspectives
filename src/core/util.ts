@@ -1,20 +1,31 @@
 /** Small helpers shared across the model modules: atomic file writes and JSON / value utilities. */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ATTACHMENT_NAME_MAX } from "../shared/types.js";
 
 /** Write via a temporary file and rename (no half-written files). `mode`: the new file's permissions
- *  (set when the temporary file is created, so the content is never readable with wider ones). */
+ *  (set when the temporary file is created, so the content is never readable with wider ones).
+ *  The temporary file has a name no one can guess and is created only if nothing is there (O_EXCL), so a link planted
+ *  at that name in a folder others can write to (such as /tmp, with `dp export csv --out`) is never written through. */
 export function atomicWrite(file: string, text: string, mode?: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+  let created = false;
   try {
-    fs.writeFileSync(tmp, text, mode === undefined ? "utf-8" : { encoding: "utf-8", mode });
-    if (mode !== undefined) fs.chmodSync(tmp, mode);
+    const fd = fs.openSync(tmp, "wx", mode ?? 0o666);
+    created = true;
+    try {
+      if (mode !== undefined) fs.fchmodSync(fd, mode);
+      fs.writeFileSync(fd, text, "utf-8");
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    // Only what this call created is removed: a file found at the name is not this call's.
+    if (created) fs.rmSync(tmp, { force: true });
     throw e;
   }
 }

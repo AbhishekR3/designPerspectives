@@ -1,5 +1,9 @@
 /** The request log (Wave 27, HUB-04): one JSON line per request with fixed keys and a route pattern, never a value from the path, query string, header, cookie or body; the person and the project; refused requests; a hub's single line; and the project and person in error lines. */
+import { serve } from "@hono/node-server";
+import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { logError, logLine, runWithLogContext, setLogPerson } from "../../src/core/logContext.js";
@@ -283,6 +287,35 @@ describe("in a hub", () => {
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ person: "viewer", route: "/api/state", status: 403 });
     await hub.close();
+  });
+
+  it("a request the hub cannot pass on (TRACE, over a real socket) still gets its one line", async () => {
+    // A Request with the method TRACE cannot be made in process (the fetch standard refuses it), so this one comes over
+    // HTTP, as from a client of `dp serve --hub`.
+    const { c, lines, hub } = loggedHub();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const server = serve({ fetch: c.app.fetch, port: 0, hostname: "127.0.0.1" });
+    await once(server, "listening");
+    const port = (server.address() as AddressInfo).port;
+    try {
+      for (const method of ["TRACE", "GET"]) {
+        const before = lines().length;
+        const status = await new Promise<number>((resolve, reject) => {
+          const req = http.request({ host: "127.0.0.1", port, method, path: "/api/state", headers: { host: `localhost:${port}`, "X-DP-Project": "payments" } }, (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode ?? 0));
+          });
+          req.on("error", reject);
+          req.end();
+        });
+        const added = lines().slice(before);
+        expect(added, method).toHaveLength(1);
+        expect(added[0]).toMatchObject({ method, status });
+      }
+    } finally {
+      await new Promise((r) => server.close(r));
+      await hub.close();
+    }
   });
 
   it("a project the hub does not have is a line too, and a page is page", async () => {
