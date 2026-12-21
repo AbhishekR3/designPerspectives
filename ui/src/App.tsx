@@ -72,6 +72,8 @@ import { ReferencePage } from "./pages/ReferencePage";
 import { useCatalog } from "./hooks/useCatalog";
 import type { HubInfo } from "./types";
 import { usePanels } from "./hooks/usePanels";
+import { useLayoutLimits } from "./hooks/useLayoutLimits";
+import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
@@ -115,9 +117,6 @@ interface BmoOpen {
 
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
-
-/** The Add palette starts collapsed on a canvas narrower than this (until the person opens it). */
-const PALETTE_OPEN_FROM = 720;
 
 export default function App({ onSignOut, hub, project = null, initialReveal = null }: { onSignOut(): void; hub?: HubInfo; project?: string | null; initialReveal?: string | null }) {
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
@@ -305,9 +304,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The canvas area: its width decides how the controls on it lay out (data-cw) and whether the Add palette starts open.
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
   const wrapSize = useElementSize(wrapEl);
+  const limits = useLayoutLimits();
   useInsetVars(wrapEl);
   const [palettePref, setPalettePref] = useState(() => storage.get(PALETTE_KEY));
-  const paletteOpen = palettePref === null ? !wrapSize || wrapSize.w >= PALETTE_OPEN_FROM : palettePref === "1";
+  const paletteOpen = palettePref === null ? !wrapSize || wrapSize.w >= limits.paletteOpenFrom : palettePref === "1";
   const togglePalette = () => {
     const next = paletteOpen ? "0" : "1";
     storage.set(PALETTE_KEY, next);
@@ -319,7 +319,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setColourfulState(v);
   };
   const relKinds = useMemo(() => relationshipKinds(state?.relationships ?? []), [state?.relationships]);
-  const cw = !wrapSize ? "md" : wrapSize.w < 560 ? "xs" : wrapSize.w < 800 ? "sm" : wrapSize.w < 1100 ? "md" : "lg";
+  const cw = !wrapSize ? "md" : canvasClass(wrapSize.w, limits);
 
   // A box waiting to be renamed that is not on this diagram must not pop open later on another one.
   useEffect(() => {

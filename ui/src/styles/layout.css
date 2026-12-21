@@ -1,7 +1,7 @@
 /* App grid, sidebars, floating bars (HUD), breadcrumb, draft strip. */
 .app {
   display: grid;
-  grid-template-columns: 250px 5px minmax(0, 1fr) 5px 320px;
+  grid-template-columns: var(--layout-left-default) var(--layout-resizer) minmax(0, 1fr) var(--layout-resizer) var(--layout-right-default);
   height: 100vh;
   background: var(--bg);
 }
@@ -833,62 +833,62 @@ button.link.tree-link .tree-mark {
   font-size: 12px;
 }
 
-/* Breakpoints. The width of the canvas column itself (which also depends on the side panels) is handled by
-   data-cw on .canvas-wrap; these are for the window. */
-@media (max-width: 1100px) {
-  .palette {
-    width: 152px;
-  }
-  .dock-tabs .float-btn {
-    padding: 5px 8px;
-  }
-  .user-chip {
-    max-width: 140px;
-  }
-  .flow-name {
-    max-width: 160px;
-  }
+/* Breakpoints. The window-size rules are attributes on <html>, set by installWindowClasses() from ui/src/layoutLimits.ts
+   (data-compact: width up to 1100, data-narrow: up to 900, data-tiny: up to 759, data-short: height up to 720). They are
+   wrapped in :where() so their specificity is the same as the media rules they replaced. data-cw on .canvas-wrap is the
+   width of the canvas column itself (which also depends on the side panels). */
+:where(:root[data-compact]) .palette {
+  /* Never applies today: canvas.css .palette (a later file, same specificity) wins. Kept for Wave 32b. */
+  width: 152px;
 }
-@media (max-width: 900px) {
-  .palette {
-    width: 140px;
-  }
-  .palette-item {
-    padding: 4px 6px;
-  }
-  .help-card {
-    width: min(360px, calc(100% - 2 * var(--gutter)));
-  }
-  .sidebar {
-    padding: var(--space-4) var(--space-3);
-  }
+:where(:root[data-compact]) .dock-tabs .float-btn {
+  padding: 5px 8px;
+}
+:where(:root[data-compact]) .user-chip {
+  max-width: 140px;
+}
+:where(:root[data-compact]) .flow-name {
+  /* Never applies today: overlays.css .flow-name (a later file, same specificity) wins. Kept for Wave 32b. */
+  max-width: 160px;
+}
+:where(:root[data-narrow]) .palette {
+  /* Never applies today: canvas.css .palette (a later file, same specificity) wins. Kept for Wave 32b. */
+  width: 140px;
+}
+:where(:root[data-narrow]) .palette-item {
+  /* Never applies today: canvas.css .palette-item (a later file, same specificity) wins. Kept for Wave 32b. */
+  padding: 4px 6px;
+}
+:where(:root[data-narrow]) .help-card {
+  /* Never applies today: dialogs.css .help-card (a later file, same specificity) wins. Kept for Wave 32b. */
+  width: min(360px, calc(100% - 2 * var(--gutter)));
+}
+:where(:root[data-narrow]) .sidebar {
+  padding: var(--space-4) var(--space-3);
 }
 /* A short window: tighter controls, so the palette and the dock leave room for the diagram. */
-@media (max-height: 720px) {
-  :root {
-    --control-h: 26px;
-    --bar-h: 36px;
-    --gutter: 8px;
-  }
-  .palette-item {
-    padding: 3px 8px;
-  }
-  .palette-hint {
-    display: none;
-  }
-  .help-card {
-    font-size: 12px;
-  }
+:root:where([data-short]) {
+  --control-h: 26px;
+  --bar-h: 36px;
+  --gutter: 8px;
+}
+:where(:root[data-short]) .palette-item {
+  /* Never applies today: canvas.css .palette-item (a later file, same specificity) wins. Kept for Wave 32b. */
+  padding: 3px 8px;
+}
+:where(:root[data-short]) .palette-hint {
+  display: none;
+}
+:where(:root[data-short]) .help-card {
+  font-size: 12px;
 }
 /* Out of scope below this width, but it must not break: the canvas, with the side panels collapsed. */
-@media (max-width: 759px) {
-  .sidebar,
-  .resizer {
-    display: none;
-  }
-  .topbar-right {
-    max-width: 70%;
-  }
+:where(:root[data-tiny]) .sidebar,
+:where(:root[data-tiny]) .resizer {
+  display: none;
+}
+:where(:root[data-tiny]) .topbar-right {
+  max-width: 70%;
 }
 
 /* The Comments button in the tools bar, with the number of open threads. */

@@ -386,15 +386,13 @@
   color: var(--danger);
 }
 
-@media (max-width: 900px) {
-  .dec-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
-  }
-  .dec-list {
-    border-right: none;
-    border-bottom: 1px solid var(--line);
-  }
+:where(:root[data-narrow]) .dec-layout {
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+}
+:where(:root[data-narrow]) .dec-list {
+  border-right: none;
+  border-bottom: 1px solid var(--line);
 }
 
 /* The Decisions button in the navigation bar, with the number of decisions that need a look. */
