@@ -214,9 +214,9 @@ Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part 
   - the page `dp serve` serves has no tuner.
 - **Existing tests.** The layout, hub, export and drafts tests passed unchanged. The full browser suite after the first step had 518 passed and 1 skipped. One more test, `line-editing.spec.ts:48`, timed out under load and passed alone; it is the flaky test known from Wave 27.
 - **Builds.** A rebuild after the tuner, the tests and the proxy change left `static/` and `static-export/` byte for byte the same. `npm run surface:check` shows no change.
-- **Full CI.** `CI=1 npm run ci` passed in 530 s on 59ea076, which has the review fixes and their tests:
-  - 2,955 unit and API tests;
-  - 534 browser tests passed and 1 was skipped: `bmo-connect.spec.ts:215`, which skips itself when the home line is not shown yet, as in Waves 16 and 27;
+- **Full CI.** `CI=1 npm run ci` passed in 535 s on 310861e, after the PR review fixes and their tests:
+  - 2,956 unit and API tests;
+  - 536 browser tests passed and 1 was skipped: `bmo-connect.spec.ts:215`, which skips itself when the home line is not shown yet, as in Waves 16 and 27;
   - the UI build left `static/` and `static-export/` unchanged;
   - the demo, the package contents and the install check passed.
 - **Code review:** with today's values, nothing that changes behaviour or the look. It raised:
