@@ -540,14 +540,18 @@ export function program(): Command {
       const comments = "commentsByProject" in found ? found.commentsByProject : found.comments;
       if (o.json) {
         process.stdout.write(JSON.stringify({ errors, warnings, infos, comments }, null, 2) + "\n");
-        if (errors.length || (o.strict && warnings.length)) process.exit(CHECK_EXIT.problems);
+        // The exit code, not process.exit: standard output to a pipe drains first, so a long result is never cut short.
+        if (errors.length || (o.strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
         return;
       }
       for (const e of errors) console.log(`- ${e}`);
       for (const w of warnings) console.log(`! ${w}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
       for (const i of infos) console.log(`i ${i}`);
-      if (errors.length || (o.strict && warnings.length)) process.exit(CHECK_EXIT.problems);
+      if (errors.length || (o.strict && warnings.length)) {
+        process.exitCode = CHECK_EXIT.problems;
+        return;
+      }
       console.log(warnings.length ? `OK (${warnings.length} warning${warnings.length === 1 ? "" : "s"})` : "OK");
     });
 
@@ -591,13 +595,17 @@ export function program(): Command {
         throw e;
       }
       const cs = diffModels(before, after, o.base, o.code === false ? undefined : { before: beforeCode, after: afterCode });
-      // Comment threads at the base, and at the head (the files on disk or --head); files dp cannot read are skipped.
-      const comments = commentDiffCounts(gitModels.commentsAt(o.base), o.head ? gitModels.commentsAt(o.head) : new CommentStore(commentsPath(project.root), { readOnly: true }).list());
+      // Comment threads at the base, and at the head (the files on disk or --head); files dp cannot read are skipped. Null
+      // when git could not read the comment folder at either ref: not counted, rather than every thread counted as new.
+      const atBase = gitModels.commentsAt(o.base);
+      const atHead = o.head ? gitModels.commentsAt(o.head) : new CommentStore(commentsPath(project.root), { readOnly: true }).list();
+      const comments = atBase && atHead ? commentDiffCounts(atBase, atHead) : null;
       const text = o.format === "json" ? JSON.stringify({ ...cs, comments }, null, 2) + "\n" : diffMarkdown(cs, before, after, baseLabel, headLabel, comments);
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(text);
       const s = cs.summary;
-      if (o.exitCode && s.added + s.changed + s.removed + s.code > 0) process.exit(1);
+      // The exit code, not process.exit: standard output to a pipe drains first.
+      if (o.exitCode && s.added + s.changed + s.removed + s.code > 0) process.exitCode = 1;
     });
 
   p.command("plan")

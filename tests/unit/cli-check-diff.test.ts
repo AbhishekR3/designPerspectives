@@ -234,6 +234,24 @@ describe("dp check: comments", () => {
     expect(none.stdout).toBe("");
   });
 
+  it("a result longer than a pipe holds reaches it whole before dp exits 1, as JSON and as text", () => {
+    // 2,000 errors, over 128 KB: exiting at once after the write (process.exit) cut the output at the pipe's 64 KB.
+    const dir = demoDir();
+    const f = path.join(dir, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(f, "utf-8"));
+    for (let i = 0; i < 2000; i++)
+      ws.model.people.push({ id: `dup-a-${i}`, name: `Duplicate person number ${i}`, type: "Person" }, { id: `dup-b-${i}`, name: `Duplicate person number ${i}`, type: "Person" });
+    fs.writeFileSync(f, JSON.stringify(ws));
+    const json = dp("check", dir, "--json");
+    expect(json.status).toBe(1);
+    expect(json.stdout.length).toBeGreaterThan(128 * 1024);
+    expect(JSON.parse(json.stdout).errors).toHaveLength(2000);
+    const text = dp("check", dir);
+    expect(text.status).toBe(1);
+    expect(text.stdout.length).toBeGreaterThan(128 * 1024);
+    expect(text.stdout.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(2000);
+  });
+
   it("--hub prefixes every line with the project, and --json maps the counts by project", async () => {
     const hub = tmpDir();
     copyDemoHub(hub);
@@ -455,6 +473,24 @@ describe.skipIf(!hasGit)("dp diff: comments", () => {
     const r = dp("diff", dir, "--base", "main");
     expect(r.status, r.stderr).toBe(0);
     expect(line(r.stdout)).toMatch(/^Comments: 1 new thread since /);
+  });
+
+  it("a comment folder git cannot read at the base: the line says so, and no thread counts as new", async () => {
+    const { dir, c } = await repo(async (c) => {
+      await say(c, "Before");
+    });
+    await say(c, "After");
+    // The folder's tree object is gone from the repository (a damaged clone): the model at the base still reads, its
+    // comments do not (--no-code: the code files at the base are read from the whole tree, which needs that object too).
+    const oid = execFileSync("git", ["rev-parse", "main:architecture/comments"], { cwd: dir, encoding: "utf-8" }).trim();
+    fs.rmSync(path.join(dir, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
+    const md = dp("diff", dir, "--base", "main", "--no-code");
+    expect(md.status, md.stderr).toBe(0);
+    expect(line(md.stdout)).toBe("Comments: not counted (git could not read the comment files).");
+    const json = dp("diff", dir, "--base", "main", "--no-code", "--format", "json");
+    expect(json.status, json.stderr).toBe(0);
+    expect(JSON.parse(json.stdout).comments).toBeNull();
+    expect(dp("diff", dir, "--base", "main", "--no-code", "--exit-code").status).toBe(0);
   });
 
   it("a base with no comment files at all: every thread on disk is new", async () => {

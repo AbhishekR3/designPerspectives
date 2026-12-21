@@ -183,8 +183,9 @@ export function commentDiffCounts(before: CommentThread[], after: CommentThread[
   return { newThreads, newReplies };
 }
 
-/** The Markdown line of `dp diff` for comments, or null when nothing is new. */
-function commentDiffLine(c: CommentDiffCounts, baseLabel: string): string | null {
+/** The Markdown line of `dp diff` for comments, or null when nothing is new. `c` null: git could not read the comments. */
+function commentDiffLine(c: CommentDiffCounts | null, baseLabel: string): string | null {
+  if (c === null) return "Comments: not counted (git could not read the comment files).";
   const parts = [c.newThreads > 0 ? plural(c.newThreads, "new thread", "new threads") : "", c.newReplies > 0 ? plural(c.newReplies, "new reply", "new replies") : ""].filter(Boolean);
   return parts.length ? `Comments: ${parts.join(", ")} since ${baseLabel}.` : null;
 }
@@ -438,13 +439,16 @@ function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
 }
 
-/** The change set as Markdown, for a pull request comment. */
-export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts): string {
+/**
+ * The change set as Markdown, for a pull request comment. `comments`: what `dp diff` counted of the comment threads (a line
+ * after the summary when something is new), null when git could not read them (a line that says so); left out: no line.
+ */
+export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null): string {
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
   const s = cs.summary;
   const out: string[] = ["## Architecture changes", "", `Compared ${baseLabel} with ${headLabel}.`, ""];
-  const commentLine = comments ? commentDiffLine(comments, baseLabel) : null;
+  const commentLine = comments === undefined ? null : commentDiffLine(comments, baseLabel);
   if (s.added + s.changed + s.removed === 0 && !cs.code.length) {
     out.push(s.layout ? `No model changes (${s.layout} layout change${s.layout === 1 ? "" : "s"} only).` : "No architecture changes.");
     if (commentLine) out.push("", commentLine);

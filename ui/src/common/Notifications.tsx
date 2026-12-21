@@ -35,8 +35,11 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
   // Open: where the list goes. It is fixed to the window (placed from the button), so the bar it sits in does not clip it.
   const [place, setPlace] = useState<React.CSSProperties | null>(null);
   const open = place !== null;
+  // What last had focus in the panel: a list that takes it away moves focus to the heading (below). Not kept between openings.
+  const lastFocus = useRef<HTMLElement | null>(null);
   const close = () => {
     if (place !== null) notices?.onPanelClose();
+    lastFocus.current = null;
     setPlace(null);
   };
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -53,12 +56,16 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
     const root = panelRef.current;
     if (!root) {
       focusNext.current = null;
+      lastFocus.current = null;
       return;
     }
     const want = focusNext.current;
     if (want === null) {
-      // The list changed under the person (a new list arrived): if the focused row went, focus must not fall to the body.
-      if (document.activeElement === document.body) root.querySelector<HTMLElement>("[data-notices-head]")?.focus();
+      // The list changed under the person (a new list arrived, a row dismissed in another tab): only when the element they
+      // had focused in the panel went with it does focus go to the heading rather than fall to the body. Focus that was
+      // never in the panel stays where it is (Safari does not focus a clicked button, so the body has it after opening).
+      const had = lastFocus.current;
+      if (had && !had.isConnected && document.activeElement === document.body) root.querySelector<HTMLElement>("[data-notices-head]")?.focus();
       return;
     }
     focusNext.current = null;
@@ -108,7 +115,15 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
         ) : null}
       </button>
       {open && (
-        <div className="pop-menu wide bell-panel" style={place} role="dialog" aria-label="Notifications" data-testid="notifications-panel" ref={panelRef}>
+        <div
+          className="pop-menu wide bell-panel"
+          style={place}
+          role="dialog"
+          aria-label="Notifications"
+          data-testid="notifications-panel"
+          ref={panelRef}
+          onFocus={(e) => (lastFocus.current = e.target)}
+        >
           {notices && (
             <>
               <div className="bell-head">

@@ -264,6 +264,24 @@ test.describe("with the demo's threads", () => {
     await expect(panel(page).locator("[data-notices-head]")).toBeFocused();
   });
 
+  test("a list that changes while focus was never in the panel leaves focus where it is (Safari leaves it on the page after a click on the bell)", async ({ page, server }) => {
+    await expect(count(page)).toHaveText("4");
+    const other = await page.context().newPage();
+    await other.goto(server.url);
+    await other.getByTestId("breadcrumb").waitFor();
+    await openBell(page);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const onPage = () => page.evaluate(() => document.activeElement === document.body);
+    expect(await onPage()).toBe(true);
+    await openBell(other);
+    await other.getByTestId(`notice-dismiss-${T3}`).click();
+    await expect(row(page, T3)).toHaveCount(0);
+    // Two frames: React has run its effects for the new list by then.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await onPage()).toBe(true);
+    await expect(panel(page)).toBeVisible();
+  });
+
   test("a failing notices request is quiet: no error, no section, and the bell still works", async ({ page }) => {
     await page.route("**/api/notices**", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) }));
     await page.reload();

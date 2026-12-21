@@ -24,7 +24,7 @@
  * code back as they were. Undoing the apply restores main only (as for any apply, DRF-01).
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { prune, syncViews } from "./diagrams.js";
@@ -739,11 +739,9 @@ class FolderBackup {
     }
     for (const [f, content] of this.files) {
       try {
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        // Into a new file renamed over the old one: a link that is there now is replaced, never written through.
-        const tmp = path.join(path.dirname(f), `.${path.basename(f)}.${process.pid}.${randomBytes(6).toString("hex")}.restore`);
-        fs.writeFileSync(tmp, content, { flag: "wx" });
-        fs.renameSync(tmp, f);
+        // Into a new file renamed over the old one, byte for byte: a link that is there now is replaced, never written
+        // through, and a temporary file that could not be renamed is removed (atomicWrite).
+        atomicWrite(f, content);
       } catch (e) {
         logError(`Could not restore ${f}:`, e);
       }

@@ -33,9 +33,10 @@ export interface NoticeQuery {
 /**
  * Read `since` and `me`. `since` must be a real UTC time written as the server writes times: 422 otherwise, also for a date
  * that does not exist (2026-02-30), which `Date.parse` would move to another day. `me` is cleaned as a comment's author name
- * is (`cleanAuthor`: 422 over AUTHOR_MAX characters); one that is empty after trimming counts as not sent.
+ * is (`cleanAuthor`: 422 over AUTHOR_MAX characters); one that is empty after trimming counts as not sent. `signedIn`: the
+ * person's name is the signed-in one, so `me` is not read at all (not even checked).
  */
-export function noticeQuery(c: Context): NoticeQuery {
+export function noticeQuery(c: Context, signedIn: boolean): NoticeQuery {
   const s = c.req.query("since");
   let since: number | null = null;
   if (s !== undefined) {
@@ -44,7 +45,7 @@ export function noticeQuery(c: Context): NoticeQuery {
     if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 19) !== s.slice(0, 19)) throw new HttpError(422, SINCE_EXPECTED);
     since = ms;
   }
-  const m = c.req.query("me");
+  const m = signedIn ? undefined : c.req.query("me");
   return { since, me: m === undefined || !m.trim() ? null : cleanAuthor(m) };
 }
 
@@ -70,8 +71,8 @@ export function signedOutNames(me: string | null, gitName: string | null): strin
 
 export function registerNotices(app: Hono, ctx: Ctx): void {
   app.get("/api/notices", (c) => {
-    const q = noticeQuery(c);
     const user = ctx.who(c).user;
+    const q = noticeQuery(c, !!user);
     const now = ctx.now();
     // Main, whatever version the request selects (a draft's decisions and checklist never count).
     ctx.project.reloadIfChanged();

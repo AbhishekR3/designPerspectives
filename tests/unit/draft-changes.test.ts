@@ -273,6 +273,13 @@ describe("an import draft (the core)", () => {
     // The rebase wrote the draft and its record before it failed; the rollback put draft.json back.
     expect(fs.readFileSync(draftJson(s.dir, s.id), "utf-8")).toBe(before);
     expect(changed(s.dir, s.id)).toBeUndefined();
+    // And left none of its temporary files beside what it put back.
+    const folder = path.dirname(draftJson(s.dir, s.id));
+    for (const d of [folder, path.join(folder, "base")])
+      expect(
+        fs.readdirSync(d).filter((n) => n.startsWith(".")),
+        d,
+      ).toEqual([]);
     vi.restoreAllMocks();
     expect(s.drafts.apply(s.id)).toMatchObject({ kept: true });
     expect(changed(s.dir, s.id)).toEqual({ by: "Ben", at: iso(T0) });

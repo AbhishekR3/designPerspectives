@@ -252,8 +252,8 @@ describe("GET /api/notices, sign-in on", () => {
     // The same answer, but for the server's clock (two requests can be a millisecond apart).
     const withoutNow = ({ now: _now, ...rest }: { now: string }) => rest;
     expect(withoutNow(await notices(arch, { me: "x" }))).toEqual(withoutNow(await notices(arch)));
-    // A `me` that is too long is still refused: the query is read first.
-    expect((await arch.get("/api/notices", { me: "x".repeat(81) })).status).toBe(422);
+    // `me` is not read at all with sign-in on: one over 80 characters is not refused, and changes nothing.
+    expect(withoutNow(await ok(arch.get("/api/notices", { me: "x".repeat(81) })))).toEqual(withoutNow(await notices(arch)));
   });
 
   it("the owner of the target gets a notice for a comment by someone else, the shown (inherited) owner too", async () => {
@@ -496,6 +496,8 @@ describe("a hub with sign-in", () => {
     expect(await mine(arch)).toHaveLength(1);
     expect(await mine(arch, "engineer")).toHaveLength(1);
     expect(await mine(eng, "architect")).toEqual([]);
+    // Not read at all: one over 80 characters is not refused either.
+    expect(await mine(arch, "x".repeat(81))).toHaveLength(1);
   });
 });
 

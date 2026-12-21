@@ -222,8 +222,8 @@ export function registerHub(app: Hono, hub: HubCtx): void {
    * only: no catalog sync. A project that cannot be loaded is left out (its card says why).
    */
   app.get("/api/home/notices", (c) => {
-    const q = noticeQuery(c);
     const user = whoOf(hub, c).user;
+    const q = noticeQuery(c, !!user);
     const now = hub.now();
     const projects: HomeNotices["projects"] = [];
     for (const e of visibleEntries(hub, c)) {

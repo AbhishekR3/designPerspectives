@@ -186,12 +186,17 @@ function batchBlobs(repo: Repo, sha: string, names: string[]): (Buffer | null)[]
  * names starting with "." are left out. Empty when the folder is not in that commit. One `ls-tree`, one `cat-file --batch`.
  */
 export function recordFilesAt(repo: Repo, sha: string, relDir: string): { name: string; data: Buffer }[] {
+  return folderFilesAt(repo, sha, relDir) ?? [];
+}
+
+/** `recordFilesAt`, or null when git could not list the folder or read its files (a missing object, a time-out). */
+function folderFilesAt(repo: Repo, sha: string, relDir: string): { name: string; data: Buffer }[] | null {
   const dir = relDir ? `${repo.prefix}${relDir.replace(/\/+$/, "")}/` : repo.prefix;
   let entries: string[];
   try {
     entries = git(repo.cwd, ["ls-tree", "-z", "--full-tree", checkRef(sha), "--", dir || "."]).split("\0");
   } catch {
-    return [];
+    return null;
   }
   // "<mode> <type> <oid>\t<path>"
   const names: string[] = [];
@@ -206,6 +211,7 @@ export function recordFilesAt(repo: Repo, sha: string, relDir: string): { name: 
   }
   names.sort();
   const blobs = blobsAt(repo, sha, names);
+  if (names.length && !blobs.length) return null; // cat-file failed: none could be read
   const out: { name: string; data: Buffer }[] = [];
   names.forEach((n, i) => {
     const b = blobs[i];
@@ -303,19 +309,24 @@ export class GitModels {
     return s;
   }
 
-  /** The comment threads in the model folder at a ref (thread files, or an earlier dp's `comments.json` when there are none). Files dp cannot read are left out. */
-  commentsAt(ref: string): CommentThread[] {
+  /**
+   * The comment threads in the model folder at a ref (thread files, or an earlier dp's `comments.json` when there are none).
+   * Files dp cannot read are left out; null when git could not read the folder at all (a missing object, a time-out).
+   */
+  commentsAt(ref: string): CommentThread[] | null {
     const repo = this.need();
     const sha = resolveRef(repo, ref);
     return commentsAtSha(repo, sha);
   }
 }
 
-/** The comment threads in the model folder of a commit; files dp cannot read are left out. */
-export function commentsAtSha(repo: Repo, sha: string): CommentThread[] {
+/** The comment threads in the model folder of a commit; files dp cannot read are left out; null when git could not read the folder. */
+export function commentsAtSha(repo: Repo, sha: string): CommentThread[] | null {
+  const files = folderFilesAt(repo, sha, COMMENTS_DIR);
+  if (files === null) return null;
   // The old single file is asked for by its path alone (not every file at the top of the model folder).
   const legacy = readAt(repo, checkRef(sha), `${COMMENTS_DIR}.json`);
-  return threadsFromFiles(recordFilesAt(repo, sha, COMMENTS_DIR), legacy === null ? null : Buffer.from(legacy, "utf-8")).threads;
+  return threadsFromFiles(files, legacy === null ? null : Buffer.from(legacy, "utf-8")).threads;
 }
 
 /** The code folder as it is at a ref (the code folder may be in another repository than the model). */
