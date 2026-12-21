@@ -13,7 +13,7 @@ A wave is one branch of work that one agent runs from start to finish, handing p
 1. **Questions.** A question that needs a person's decision goes to [../open_questions.md](../open_questions.md) with an `OQ-` id; the wave file cites the id and states the recommendation that holds until it is answered. A wave's own section "Questions, options and answers" keeps the options and answers that shaped it.
 2. **Apply an answer.** Rewrite the wave's Design section from it, update this file where the order or a rule changes, and edit the [../decisions.md](../decisions.md) entries the answer changes (current state only). Commit `docs/` by path on a branch from `main`.
 3. **Run.** Open a new Claude Code session in the repository and paste the wave's start prompt (the last section of each wave file). Run the waves in the order below. Review and merge a wave's branch before starting the next one that depends on it.
-4. **Close.** When a wave is built and its checks pass, the wave agent writes `wave-NN-review.md` and deletes the wave file, as "Closing a wave" says. The row in the table stays and links to the review file.
+4. **Close.** When a wave is built and its checks pass, the wave agent writes `wave-NN-review.md` and deletes the wave file, as "Closing a wave" says, without being asked. It does this on the wave's branch before the merge, so the merge that brings the wave to `main` also brings its review file and removes its wave file. The row in the table stays and links to the review file.
 
 Decision ids: entries keep their ids until the one-time renumbering in the 1.0.0 checklist. A new entry takes the next free number of its topic; check `decisions.md` when the wave starts, because parallel sessions add entries.
 
@@ -218,7 +218,7 @@ Then, on the wave's branch, in this order:
 2. **Update the other docs the wave changes**, as the "Docs" rules above say. In this README, set the wave's row to "Built" with a link to the review file. In `docs/manual-test-plan.md`, move the wave's features out of the "not built yet" section and add their rows. Update `docs/determinism.md` and `docs/planned_features.md`.
 3. **Delete the wave file** with `git rm docs/waves/wave-NN-<slug>.md`. Never delete anything else here.
 4. **Fix every link to the deleted file.** Run `grep -rn "wave-NN-<slug>" --exclude-dir=node_modules --exclude-dir=.git .` and change each match: a link to the wave's design becomes a link to the review file, or to the decision entry that now records the decision. Other wave files that name this wave in "Depends on" keep the wave number and link to the review file. Then check that no markdown link in `docs/` is broken.
-5. **Commit by path** (the review file, the deletion, the link fixes and the doc changes), never with `git add -A` or `.`. Do not push, merge or tag.
+5. **Commit by path** (the review file, the deletion, the link fixes and the doc changes), never with `git add -A` or `.`. Do not push, merge or tag. Whoever merges the wave's branch first checks that its review file is there and its wave file is gone: a wave, or the last part of one, is never merged before it is closed.
 
 What is never done: the wave agent does not write the CHANGELOG or change the version (the release change does), does not delete a wave that is only partly built, and does not rewrite the answers when copying them.
 
