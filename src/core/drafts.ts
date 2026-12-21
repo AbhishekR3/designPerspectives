@@ -24,6 +24,7 @@
  * code back as they were. Undoing the apply restores main only (as for any apply, DRF-01).
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { prune, syncViews } from "./diagrams.js";
@@ -90,13 +91,46 @@ export class ApplyConflict extends Error {
   }
 }
 
-/** The keys of a draft.json, or null when it is missing or cannot be read. */
-function readMeta(file: string): Record<string, unknown> | null {
+/**
+ * A plain file's bytes, never read through a link: null when it is missing, a link, or not a plain file. The type is
+ * looked at before the file is opened, so a FIFO never blocks, and the open refuses a link put there in between.
+ */
+function readPlainFile(file: string): Buffer | null {
   try {
-    const m: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+    if (!fs.lstatSync(file).isFile()) return null;
+  } catch {
+    return null;
+  }
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+/** The keys of a draft.json, or null when it is missing or cannot be read (a link or anything but a plain file is never read). */
+function readMeta(file: string): Record<string, unknown> | null {
+  const data = readPlainFile(file);
+  if (!data) return null;
+  try {
+    const m: unknown = JSON.parse(data.toString("utf-8"));
     return isObj(m) ? m : null;
   } catch {
     return null;
+  }
+}
+
+/** Whether anything is at `file`, a link included (even one that points nowhere). */
+function present(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -166,13 +200,8 @@ export class Drafts {
 
   info(id: string): DraftInfo {
     const f = this.folder(id);
-    let meta: Record<string, unknown> = {};
-    try {
-      const m = JSON.parse(fs.readFileSync(path.join(f, DRAFT_FILE), "utf-8"));
-      if (isObj(m)) meta = m;
-    } catch {
-      /* no or broken draft.json: fall back to the folder name */
-    }
+    // No or broken draft.json (or a link): fall back to the folder name.
+    const meta: Record<string, unknown> = readMeta(path.join(f, DRAFT_FILE)) ?? {};
     const s = (v: unknown) => (typeof v === "string" ? v : "");
     const changed = parseChanged(meta.changed);
     return {
@@ -271,6 +300,12 @@ export class Drafts {
     if (title !== cur.title && this.list().some((d) => d.title === title)) throw new ModelError(`A draft named "${title}" already exists.`);
     const pick = (v: string | undefined, old: string) => (v === undefined ? old : v.trim());
     const file = path.join(this.folder(id), DRAFT_FILE);
+    const old = readMeta(file);
+    // Never written over when it is there but cannot be read (git conflict markers, not JSON, a link): that would lose it.
+    if (!old && present(file))
+      throw new ModelError(
+        `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dp does not write over them. Fix or remove that file, then try again.`,
+      );
     // Rebuilt from what is in the file, so `changed` and any key dp does not know are kept.
     const known = new Set(["title", "description", "created", "author", "branch", "link"]);
     const meta: Record<string, unknown> = { title, description: pick(patch.description, cur.description), created: cur.created };
@@ -279,7 +314,7 @@ export class Drafts {
     const link = pick(patch.link, cur.link);
     if (branch) meta.branch = branch;
     if (link) meta.link = link;
-    for (const [k, v] of Object.entries(readMeta(file) ?? {})) if (!known.has(k)) meta[k] = v;
+    for (const [k, v] of Object.entries(old ?? {})) if (!known.has(k)) meta[k] = v;
     atomicWrite(file, stableJson(meta));
     this.noteChange(id);
   }
@@ -632,10 +667,13 @@ class FolderBackup {
   private dirs: string[];
 
   constructor(folder: string) {
-    // draft.json too: a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
-    const top = [...[WORKSPACE_FILE, SIDECAR_FILE].flatMap((f) => [path.join(folder, f), path.join(folder, BASE_DIR, f)]), path.join(folder, DRAFT_FILE)];
+    const top = [WORKSPACE_FILE, SIDECAR_FILE].flatMap((f) => [path.join(folder, f), path.join(folder, BASE_DIR, f)]);
     this.dirs = [path.join(folder, DECISIONS_DIR), path.join(folder, BASE_DIR, DECISIONS_DIR)];
     for (const f of top) if (fs.existsSync(f)) this.files.set(f, fs.readFileSync(f));
+    // draft.json too, as a plain file only (never through a link): a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
+    const meta = path.join(folder, DRAFT_FILE);
+    const data = readPlainFile(meta);
+    if (data) this.files.set(meta, data);
     for (const d of this.dirs) {
       if (!fs.existsSync(d)) continue;
       for (const n of fs.readdirSync(d)) {
@@ -657,7 +695,10 @@ class FolderBackup {
     for (const [f, content] of this.files) {
       try {
         fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, content);
+        // Into a new file renamed over the old one: a link that is there now is replaced, never written through.
+        const tmp = path.join(path.dirname(f), `.${path.basename(f)}.${process.pid}.${randomBytes(6).toString("hex")}.restore`);
+        fs.writeFileSync(tmp, content, { flag: "wx" });
+        fs.renameSync(tmp, f);
       } catch (e) {
         logError(`Could not restore ${f}:`, e);
       }

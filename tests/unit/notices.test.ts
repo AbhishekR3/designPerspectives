@@ -744,3 +744,30 @@ describe("noticeScope", () => {
     expect(noticeScope(gone)).toBe(noticeScope(gone));
   });
 });
+
+describe("an old single comments.json, not split yet", () => {
+  it("gives every thread the old file's time, read once (not a look per thread)", () => {
+    const dir = path.join(tmpDir(), "architecture");
+    fs.mkdirSync(dir, { recursive: true });
+    const thread = (n: number) => ({
+      id: `c-00000000${String(n).padStart(2, "0")}`,
+      kind: "comment",
+      target: { type: "element", id: "atm" },
+      author: "Ana",
+      at: new Date(T0 + n * 1000).toISOString(),
+      text: `Thread ${n}`,
+      status: "open",
+      replies: [],
+    });
+    const legacy = path.join(dir, "comments.json");
+    fs.writeFileSync(legacy, JSON.stringify({ threads: Array.from({ length: 40 }, (_, i) => thread(i + 1)) }));
+    const when = new Date(T0 + 3_600_000);
+    fs.utimesSync(legacy, when, when);
+    const store = new CommentStore(path.join(dir, "comments"), { readOnly: true });
+    const list = store.listWithTimes();
+    expect(list).toHaveLength(40);
+    expect(new Set(list.map((x) => x.modifiedAt))).toEqual(new Set([when.getTime()]));
+    expect(store.modifiedAt("c-0000000001")).toBe(when.getTime());
+    expect(store.modifiedAt("c-0000000099")).toBeNull();
+  });
+});

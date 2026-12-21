@@ -162,6 +162,33 @@ describe("a change by someone else is recorded (the core)", () => {
     expect(fs.existsSync(draftJson(s.dir, s.id))).toBe(false);
   });
 
+  it("a draft.json that is a link is never read through, written over or written through, and a rename refuses", () => {
+    const s = core();
+    s.person.name = "Ben";
+    const secret = path.join(s.dir, ".dp", "secret.json");
+    fs.mkdirSync(path.dirname(secret), { recursive: true });
+    fs.writeFileSync(secret, JSON.stringify({ title: "Not a draft", hash: "s3cret" }));
+    fs.rmSync(draftJson(s.dir, s.id));
+    fs.symlinkSync(secret, draftJson(s.dir, s.id));
+    s.edit();
+    expect(fs.lstatSync(draftJson(s.dir, s.id)).isSymbolicLink()).toBe(true); // not replaced by a copy of what it points to
+    expect(JSON.parse(fs.readFileSync(secret, "utf-8"))).toEqual({ title: "Not a draft", hash: "s3cret" }); // nor written through
+    expect(s.drafts.info(s.id).title).toBe(s.id); // the link is not read: the folder name is shown
+    expect(() => s.drafts.update(s.id, { title: "Renamed" })).toThrow(/cannot be read/);
+    expect(fs.lstatSync(draftJson(s.dir, s.id)).isSymbolicLink()).toBe(true);
+  });
+
+  it("a rename never writes over a draft.json dp cannot read, and works when there is none", () => {
+    const s = core();
+    const text = '<<<<<<< HEAD\n{"title":"Plan"}\n=======\n{"title":"Other"}\n>>>>>>> branch\n';
+    fs.writeFileSync(draftJson(s.dir, s.id), text);
+    expect(() => s.drafts.update(s.id, { title: "Renamed" })).toThrow(/cannot be read, so dp does not write over them/);
+    expect(fs.readFileSync(draftJson(s.dir, s.id), "utf-8")).toBe(text);
+    fs.rmSync(draftJson(s.dir, s.id));
+    s.drafts.update(s.id, { title: "Renamed" });
+    expect(meta(s.dir, s.id).title).toBe("Renamed");
+  });
+
   it("the edit still goes through when the record cannot be written", () => {
     const s = core();
     s.person.name = "Ben";

@@ -313,8 +313,9 @@ export class GitModels {
 
 /** The comment threads in the model folder of a commit; files dp cannot read are left out. */
 export function commentsAtSha(repo: Repo, sha: string): CommentThread[] {
-  const legacy = recordFilesAt(repo, sha, "").find((f) => f.name === `${COMMENTS_DIR}.json`);
-  return threadsFromFiles(recordFilesAt(repo, sha, COMMENTS_DIR), legacy?.data ?? null).threads;
+  // The old single file is asked for by its path alone (not every file at the top of the model folder).
+  const legacy = readAt(repo, checkRef(sha), `${COMMENTS_DIR}.json`);
+  return threadsFromFiles(recordFilesAt(repo, sha, COMMENTS_DIR), legacy === null ? null : Buffer.from(legacy, "utf-8")).threads;
 }
 
 /** The code folder as it is at a ref (the code folder may be in another repository than the model). */

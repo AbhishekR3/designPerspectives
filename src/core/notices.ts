@@ -327,10 +327,14 @@ export function computeNotices(input: NoticeInput): { notices: Notice[]; total: 
   const states: Notice[] = [];
   for (const source of NOTICE_SOURCES) {
     const found = source.collect(input);
-    const kept = found.filter((n) => n.at === null || input.since === null || Date.parse(n.at) > input.since);
-    const own = kept.filter((n) => n.at === null).sort((a, b) => byText(a.subject, b.subject));
-    states.push(...own);
-    events.push(...kept.filter((n) => n.at !== null));
+    const own: Notice[] = [];
+    // Loops, not push(...list): a source may give more notices than a call can take arguments.
+    for (const n of found) {
+      if (n.at === null) own.push(n);
+      else if (input.since === null || Date.parse(n.at) > input.since) events.push(n);
+    }
+    own.sort((a, b) => byText(a.subject, b.subject));
+    for (const n of own) states.push(n);
   }
   events.sort((a, b) => byText(b.at ?? "", a.at ?? "") || byText(a.subject, b.subject));
   return { notices: [...events.slice(0, NOTICE_EVENT_CAP), ...states], total: events.length };

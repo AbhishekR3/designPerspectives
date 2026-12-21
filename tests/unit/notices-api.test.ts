@@ -249,7 +249,9 @@ describe("GET /api/notices, sign-in on", () => {
     // Typing someone else's name changes nothing for the architect, nor typing the engineer's own for the engineer.
     expect(comments(await notices(arch, { me: "engineer" })).map((n: any) => n.subject)).toEqual([`comment:${t.id}`]);
     expect(comments(await notices(eng, { me: "architect" }))).toEqual([]);
-    expect(await notices(arch, { me: "x" })).toEqual(await notices(arch));
+    // The same answer, but for the server's clock (two requests can be a millisecond apart).
+    const withoutNow = ({ now: _now, ...rest }: { now: string }) => rest;
+    expect(withoutNow(await notices(arch, { me: "x" }))).toEqual(withoutNow(await notices(arch)));
     // A `me` that is too long is still refused: the query is read first.
     expect((await arch.get("/api/notices", { me: "x".repeat(81) })).status).toBe(422);
   });

@@ -151,7 +151,7 @@ export function readRecordData<T>(o: ReadRules<T> & Pick<RecordFilesOptions<T>, 
     if (recordFiles > 0) problems.unshift({ file: legacyShown, reason: ignoredLegacyReason(o.dir, o.unit) });
     else {
       const l = parseLegacyText(o, legacy.toString("utf-8"));
-      if (l.records) records.push(...l.records);
+      if (l.records) for (const r of l.records) records.push(r);
       else problems.unshift({ file: legacyShown, reason: l.reason });
     }
   }
@@ -188,7 +188,7 @@ export class RecordFiles<T> {
   private recordFiles = 0;
   private legacy: Legacy<T> = { kind: "none" };
   /** The old file's last parse, by its stamp (re-read only when it changes). */
-  private legacyCache: { stamp: string; mtimeMs: number; records: T[] | null; reason: string } | null = null;
+  private legacyCache: { stamp: string; mtimeMs: number; records: T[] | null; reason: string; ids?: Set<string> } | null = null;
 
   constructor(private readonly o: RecordFilesOptions<T>) {
     this.shown = `${path.basename(path.dirname(o.dir))}/${path.basename(o.dir)}`;
@@ -339,7 +339,12 @@ export class RecordFiles<T> {
     if (!this.isId(id)) return null;
     const e = this.entries.get(`${id}.json`);
     if (e) return e.record ? e.mtimeMs : null;
-    if (this.legacy.kind === "pending" && this.legacyCache && this.legacy.records.some((r) => this.o.idOf(r) === id)) return this.legacyCache.mtimeMs;
+    if (this.legacy.kind === "pending" && this.legacyCache) {
+      // The IDs of the old file's records, made once per read of it (a look per record would be quadratic).
+      const c = this.legacyCache;
+      c.ids ??= new Set(this.legacy.records.map((r) => this.o.idOf(r)));
+      if (c.ids.has(id)) return c.mtimeMs;
+    }
     return null;
   }
 

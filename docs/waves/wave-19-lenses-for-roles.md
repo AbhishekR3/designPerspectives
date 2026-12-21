@@ -95,6 +95,10 @@ People who have the repository can still read every file in it. The hiding appli
 - **Routes.** No new route. Every existing read route calls the filter; the registry test lists each route with how it is filtered.
 - **Permissions.** Reading needs `open`. The rule comes from the person's role in the project (Wave 26). No new permission.
 - **Hub and read-only.** Per-project rules. Read-only mode (`open` and `bmo.run` only) keeps the filter. The hub's home page counts only what the person can see in each project.
+- **Notices (Wave 34).** `projectNotices` (`src/core/notices.ts`) takes a `hidden` set that is empty until this wave. `GET /api/notices` and `GET /api/home/notices` must pass the person's set, per project on the home route. Three gaps found by the Wave 34 security review must close with it:
+  - a target that exists only in a draft is named from that draft's model with no hidden check: check it against the draft's own index and hidden set;
+  - a decision is skipped only when an ID in `affects` is itself hidden: resolve relationship IDs to their two ends, or better, reuse this wave's decision filter, so notices and `/api/state` agree;
+  - `hidden` must already hold every descendant of a hidden element, and a thread about a flow is never treated as hidden today.
 - **Model data.** The hiding rule lives in the project's role definitions (Wave 26), not in the model or the lens. The lenses are built-ins: no stored data.
 - **Static export.** `--as ROLE` runs the same filter, required when any hiding rule exists (Wave 21).
 - **Security model.** A new section of `docs/CONTRIBUTING.md`: what hiding covers, that people with the repository read every file, and that the filter is the one place to change.
