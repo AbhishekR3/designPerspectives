@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w13-contracts`, from `main` after Waves 4 and 6 are merged                                                                                                                                                                                                                                                                                          |
 | **Size**        | M–L                                                                                                                                                                                                                                                                                                                                                       |
 | **Release**     | 0.13.0 (with Waves 14b, 22, 20)                                                                                                                                                                                                                                                                                                                           |
-| **Depends on**  | Wave 4 (data access letters), Wave 6 (Findings, acknowledgements). [Wave 19](wave-19-lenses-for-roles.md) (the new lenses and hiding by role, 0.12.0) is built first, so step 4 adds a "contracts" section to the lenses (see step 4). Contract changes are sent through [Wave 34](wave-34-notifications.md)'s notifications (0.9.0) as well as the badge |
+| **Depends on**  | Wave 4 (data access letters), Wave 6 (Findings, acknowledgements). [Wave 19](wave-19-lenses-for-roles.md) (the new lenses and hiding by role, 0.12.0) is built first, so step 4 adds a "contracts" section to the lenses (see step 4). Contract changes are sent through [Wave 34](wave-34-review.md)'s notifications (0.9.0, built): a source added to `NOTICE_SOURCES` in `src/core/notices.ts`, as well as the badge |
 | **Owner items** | 19 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                          |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -91,7 +91,7 @@ Consumers are told on the diagram, on the home page, in the bell and notificatio
    - **Live calls.** While System Testing runs (basic testing of calls between services, on by default from [Wave 29](wave-29-system-testing-basic.md)), a body whose top-level shape differs from the sample gives an information Finding. It runs whenever System Testing is running and is the one optional part of this wave; nothing else depends on it. A masked "make a sample from this call" button is a small addition if it fits.
 5. **Marking as checked** (★Q13.3). "Mark as checked" sets `dp.contract.seen` on the consumer's relationship. It is a model edit: `draft.edit` in a draft, `edit` on main.
 6. **Telling people** (Q13.4).
-   - A "needs a look" item of kind `contract-change` on the home page, a count in the bell's "Now", and a notification to the people the change concerns ([Wave 34](wave-34-notifications.md)).
+   - A "needs a look" item of kind `contract-change` on the home page, a count in the bell's "Now", and a notification to the people the change concerns, as a source added to `NOTICE_SOURCES` in `src/core/notices.ts` ([Wave 34](wave-34-review.md)).
    - A badge on the consumer's box and line.
    - `dp contracts [--fail-on breaking|any]` for CI, with a CI example.
    - No email, chat or webhooks.
@@ -112,7 +112,7 @@ The owner answered Part A and left Part B blank, so every Q below uses its recom
 - **Q13.2 to Q13.5:** hold as recommended, below, except that linked work is not offered (it is not part of 1.0.0).
 - **Q13.2:** a service's output is its endpoint responses, the messages it publishes and the data it writes; impact is found through endpoints and data, not line direction. The "data it writes" part depends on the data access built in HUB-06; Wave 4's CRUD letters are not needed.
 - **Q13.3:** the consumer's line stores the fingerprint it has checked (`dp.contract.seen`); marking it is an ordinary edit.
-- **Q13.4:** a computed "needs a look" item, a badge, notifications (Wave 34), `dp contracts --fail-on breaking`; no email or webhooks.
+- **Q13.4:** a computed "needs a look" item, a badge, notifications (a source in `NOTICE_SOURCES`, Wave 34), `dp contracts --fail-on breaking`; no email or webhooks.
 - **Q13.5:** dp computes removed fields, type changes, new required request fields and removed endpoints; anything else is "changed, impact unknown".
 - **Vision:** this wave is feature F.
 

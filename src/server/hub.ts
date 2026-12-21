@@ -40,7 +40,7 @@ import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../cor
 import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
-import type { CatalogUpdate, Decision, ExistingModelAnswer, NewProjectAnswer, ProjectRemovalAnswer, ProjectRemovalPreview } from "../shared/types.js";
+import type { CatalogUpdate, CommentCounts, Decision, ExistingModelAnswer, NewProjectAnswer, ProjectRemovalAnswer, ProjectRemovalPreview } from "../shared/types.js";
 import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
 import { DECISIONS_DIR } from "../core/decisions.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
@@ -742,6 +742,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     entries: () => hub.entries(),
     sync: (projects) => hub.syncCatalog(projects),
     updates: () => hub.updates,
+    now: opts.now ?? Date.now,
     get catalogId() {
       return hub.catalogId;
     },
@@ -914,12 +915,18 @@ export function copyDemoHub(dir: string): void {
   writeHubFile(dir, { ...copied, projects: copied.projects.map((p) => (fresh.has(p.id) ? { ...p, madeByDp: true as const } : p)) });
 }
 
+/** The result of `dp check --hub`; with `comments` asked for, the comment counts of each project that could be loaded (the catalog included), in the hub file's order. */
+export interface HubCheckResult extends CheckResult {
+  commentsByProject?: Record<string, CommentCounts>;
+}
+
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
-export function checkHubFolder(dir: string, opts: CheckOptions = {}): CheckResult {
+export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckResult {
   const file = readHubFile(dir);
   const errors: string[] = [];
   const warnings: string[] = [];
   const infos: string[] = [];
+  const commentsByProject: Record<string, CommentCounts> = {};
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
@@ -927,9 +934,10 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): CheckResul
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));
+      if (r.comments) commentsByProject[id] = r.comments;
     } catch (e) {
       errors.push(`[${id}] The model cannot be loaded: ${(e as Error).message}`);
     }
   }
-  return { errors, warnings, infos };
+  return opts.comments ? { errors, warnings, infos, commentsByProject } : { errors, warnings, infos };
 }

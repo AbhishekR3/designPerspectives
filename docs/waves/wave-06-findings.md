@@ -61,7 +61,7 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
    - **`ui/src/common/Findings.tsx`**: the shared list (grouped by severity then target, an element chip that reveals the object, the evidence, Acknowledge with a reason). Wave 8 reuses it.
    - **A Findings page** (`p=findings`).
    - A **"findings" overlay**: boxes coloured by their highest unacknowledged severity.
-   - A "needs a look" item kind `finding` on the home page, and a count in the bell's "Now". (The rule that the home list and the top-bar badge agree on proposed decisions is already in place from the pre-wave batch.)
+   - A "needs a look" item kind `finding` on the home page, and a count in the bell's "Now". As Wave 34 planned, new findings can also reach "Since you looked" as a source added to `NOTICE_SOURCES` in `src/core/notices.ts` (built in Wave 34). (The rule that the home list and the top-bar badge agree on proposed decisions is already in place from the pre-wave batch.)
    - **Hidden objects.** A finding about an object hidden from the person by their role is hidden too, in the page, the overlay, the home list, `dp check` and BMO.
 6. **Two more finding kinds, computed from the model** (the first two rows of the ideas on logs and metrics as bottleneck input; the telemetry rows are not built).
    - **Broken connection.** A relationship or flow step whose end or address is missing or unresolvable (no target element, an empty `dp.run.url` where one is required, a flow step on a deleted relationship). Class computed, outcome found.

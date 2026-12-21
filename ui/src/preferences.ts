@@ -1,5 +1,6 @@
 /** Browser preferences kept in localStorage (lens, sidebar and panel widths, sidebar and panel open, Add palette open). */
 import { exportMeta } from "./exportMode";
+import type { NoticeChange, NoticeKey } from "./types";
 /** The lens used to be remembered once per browser; it is now remembered per project (`lensKey`), and this key is only read as a fallback. */
 export const LENS_KEY = "dp.lens";
 /**
@@ -58,6 +59,145 @@ export function recentLabel(r: RecentVersion, draftName: (id: string) => string 
   if (draft !== null) return r.c === "main" ? `Draft ${draft} compared with main` : compared ? `Draft ${draft} compared with ${compared}` : `Draft: ${draft}`;
   const ref = r.m.slice(4);
   return r.c === "main" ? `Git: ${ref} compared with main` : compared ? `Git: ${ref} compared with ${compared}` : `Git: ${ref} (read-only)`;
+}
+
+// ---------------------------------------------------------------- notices: what this browser has seen (Wave 34)
+
+/** The key of the "seen" record of the project with `scope` (the server's hash of its folder); per signed-in name like `lensKey`. */
+export const noticeSeenKey = (scope: string, user: string | null): string => `dp.notices:${scope}${user ? `:user:${user.toLowerCase()}` : ""}`;
+
+/**
+ * What this browser has seen of one project's notices. `opened`: when the panel was last opened (the server's time);
+ * `cleared`: events up to then were cleared; `seen`: the `sig` last seen per subject; `dismissed`: the `sig` at the time of a dismiss.
+ */
+export type NoticeSeen = { v: 1; opened: string | null; cleared: string | null; seen: Record<string, string>; dismissed: Record<string, string> };
+
+export const NOTICE_MAP_MAX = 500;
+
+const isoOrNull = (x: unknown): string | null => (typeof x === "string" && x.length < 64 && !Number.isNaN(Date.parse(x)) ? x : null);
+const cleanMap = (x: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (!x || typeof x !== "object" || Array.isArray(x)) return out;
+  for (const [k, v] of Object.entries(x)) if (typeof v === "string") out[k] = v;
+  return capMap(out);
+};
+/** At most NOTICE_MAP_MAX entries: the earliest set (first in order) go. */
+function capMap(m: Record<string, string>): Record<string, string> {
+  const keys = Object.keys(m);
+  if (keys.length <= NOTICE_MAP_MAX) return m;
+  const out: Record<string, string> = {};
+  for (const k of keys.slice(keys.length - NOTICE_MAP_MAX)) out[k] = m[k]!;
+  return out;
+}
+
+/** The record from its stored text: bad shapes give null, bad parts are cleaned. Never throws. */
+export function readNoticeSeen(raw: string | null): NoticeSeen | null {
+  if (!raw) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  if (d.v !== 1) return null;
+  return { v: 1, opened: isoOrNull(d.opened), cleared: isoOrNull(d.cleared), seen: cleanMap(d.seen), dismissed: cleanMap(d.dismissed) };
+}
+export const loadNoticeSeen = (key: string): NoticeSeen | null => readNoticeSeen(storage.get(key));
+export const saveNoticeSeen = (key: string, rec: NoticeSeen): void => storage.set(key, JSON.stringify(rec));
+
+/** Whether `sig` is a newer state than `prev`, in the way the notice's `change` says. A value that does not parse counts as changed when different. */
+export function isNewerSig(change: NoticeChange, sig: string, prev: string): boolean {
+  if (change === "count") {
+    const a = Number(sig);
+    const b = Number(prev);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return a > b;
+  } else if (change === "time") {
+    const a = Date.parse(sig);
+    const b = Date.parse(prev);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return a > b;
+  }
+  return sig !== prev;
+}
+
+/** New: not seen yet, or changed since it was. */
+export function isNoticeNew(n: NoticeKey, rec: NoticeSeen | null): boolean {
+  if (!rec) return true;
+  const prev = rec.seen[n.subject];
+  if (prev !== undefined) return isNewerSig(n.change, n.sig, prev);
+  if (n.at === null) return true;
+  return rec.opened === null || Date.parse(n.at) > Date.parse(rec.opened);
+}
+
+/** Listed: not cleared and not dismissed (a dismiss holds until the notice changes). */
+export function isNoticeListed(n: NoticeKey, rec: NoticeSeen | null): boolean {
+  if (!rec) return true;
+  if (n.at !== null && rec.cleared !== null && Date.parse(n.at) <= Date.parse(rec.cleared)) return false;
+  const d = rec.dismissed[n.subject];
+  return d === undefined ? true : isNewerSig(n.change, n.sig, d);
+}
+
+export const countNewNotices = (notices: NoticeKey[], rec: NoticeSeen | null): number => notices.filter((n) => isNoticeNew(n, rec) && isNoticeListed(n, rec)).length;
+
+/** The entries of `base` with `set` put at the end (so they are the latest set), capped. */
+function putLast(base: Record<string, string>, set: Record<string, string>): Record<string, string> {
+  const out = { ...base };
+  for (const k of Object.keys(set)) {
+    delete out[k];
+    out[k] = set[k]!;
+  }
+  return capMap(out);
+}
+const empty = (): NoticeSeen => ({ v: 1, opened: null, cleared: null, seen: {}, dismissed: {} });
+const laterOf = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : Date.parse(b) > Date.parse(a) ? b : a);
+
+/**
+ * Whether a list is older than the record: another tab looked at a newer list since (its `opened` is later), or the list's
+ * time is not a time. An older list never takes back what the record holds; it only adds what the record lacks.
+ */
+const isOlder = (base: NoticeSeen, now: string): boolean => Number.isNaN(Date.parse(now)) || (base.opened !== null && Date.parse(now) < Date.parse(base.opened));
+
+/** `map` with the list's sigs: a newer list sets every subject it has (the server's state is the truth, also a lower count); an older one only the subjects `map` lacks. */
+function withSigs(map: Record<string, string>, notices: NoticeKey[], older: boolean): Record<string, string> {
+  const set: Record<string, string> = {};
+  for (const n of notices) if (!older || map[n.subject] === undefined) set[n.subject] = n.sig;
+  return putLast(map, set);
+}
+
+/**
+ * The panel was opened with this list: everything in it is seen, and `opened` is the server's time of the list (never the
+ * newest `at`: one comment dated ahead by a wrong clock would then hide the new threads that come after it). A list older
+ * than the record (another tab opened the panel on a newer one) keeps the record's time and sigs.
+ */
+export function markNoticesOpened(rec: NoticeSeen | null, list: { now: string; notices: NoticeKey[] }): NoticeSeen {
+  const base = rec ?? empty();
+  const older = isOlder(base, list.now);
+  return { ...base, opened: older ? base.opened : new Date(Date.parse(list.now)).toISOString(), seen: withSigs(base.seen, list.notices, older) };
+}
+
+/** Whether `a` is a later state than `b` that both parse as (a higher count, a later time). A text never is. */
+function laterState(change: NoticeChange, a: string, b: string): boolean {
+  if (change === "count" && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b))) return Number(a) > Number(b);
+  if (change === "time" && !Number.isNaN(Date.parse(a)) && !Number.isNaN(Date.parse(b))) return Date.parse(a) > Date.parse(b);
+  return false;
+}
+
+/** Dismiss the notice as it is shown. Another tab may have dismissed a later state of it: a dismiss never takes that back. */
+export function dismissNotice(rec: NoticeSeen | null, n: NoticeKey): NoticeSeen {
+  const base = rec ?? empty();
+  const prev = base.dismissed[n.subject];
+  if (prev !== undefined && laterState(n.change, prev, n.sig)) return base;
+  return { ...base, dismissed: putLast(base.dismissed, { [n.subject]: n.sig }) };
+}
+
+/** Clear: mark opened, events up to the list's time leave the list, and every current notice is dismissed (an older list: only what the record lacks). */
+export function clearNotices(rec: NoticeSeen | null, list: { now: string; notices: NoticeKey[] }): NoticeSeen {
+  const base = rec ?? empty();
+  const older = isOlder(base, list.now);
+  const o = markNoticesOpened(base, list);
+  const cleared = Number.isNaN(Date.parse(list.now)) ? base.cleared : laterOf(base.cleared, new Date(Date.parse(list.now)).toISOString());
+  return { ...o, cleared, dismissed: withSigs(o.dismissed, list.notices, older) };
 }
 
 export const LEFT_KEY = "dp.leftWidth";

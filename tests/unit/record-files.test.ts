@@ -193,6 +193,19 @@ describe.each(KINDS)("the single $name.json of an earlier dp", (k) => {
   });
 });
 
+describe("an old comments.json with many threads", () => {
+  it("a read-only store lists 150,000 of them, more than one call takes as arguments", () => {
+    // Its records were once spread into one push, which throws past about 120,000 (security review of Wave 34, finding B).
+    const k = KINDS[0]!;
+    const dir = tmpDir();
+    const legacy = legacyOf(dir, k);
+    fs.mkdirSync(path.dirname(legacy));
+    const n = 150_000;
+    fs.writeFileSync(legacy, JSON.stringify({ [k.key]: Array.from({ length: n }, (_, i) => k.record(`${k.prefix}-${i.toString(16).padStart(10, "0")}`, "x")) }));
+    expect(k.store(k.folder(dir), { readOnly: true }).list()).toHaveLength(n);
+  });
+});
+
 describe.each(KINDS)("a $name record file dp cannot read", (k) => {
   const id = `${k.prefix}-00000000aa`;
   const cases: [string, () => string, string][] = [

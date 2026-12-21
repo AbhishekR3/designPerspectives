@@ -19,7 +19,7 @@ import type { Workspace } from "./workspace.js";
 import { unmappedCodeWarnings } from "../import/unmappedCode.js";
 import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
 import { keptHashes, projectRefs, type RefSources, type RefUse } from "./attachmentRefs.js";
-import { CommentStore, commentsPath, targetNamesIn } from "./comments.js";
+import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
@@ -27,13 +27,15 @@ import { conditionText } from "../shared/conditions.js";
 import { accessCheck, accessListText, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
-import type { AttachmentRef, ChangeSet, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
+import type { AttachmentRef, ChangeSet, CommentCounts, CommentDiffCounts, CommentThread, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
   errors: string[];
   warnings: string[];
   /** Notes that never fail `dp check` (not even with `--strict`): things only this computer can tell. */
   infos: string[];
+  /** Comment counts (information only); set only when `CheckOptions.comments` asked for them. */
+  comments?: CommentCounts;
 }
 
 export interface CheckOptions {
@@ -42,6 +44,8 @@ export interface CheckOptions {
    * the CLI asks for it: a server never looks at paths outside the project for a request.
    */
   localLinks?: boolean;
+  /** Count the comment threads (`CheckResult.comments`, and an info line when there are any or some could not be read). Only `dp check` asks. */
+  comments?: boolean;
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
@@ -94,11 +98,96 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     warnings.push(...longSampleWarnings(idx, main.workspace));
   }
   warnings.push(...decisionLinkWarnings(main));
-  const files = attachmentChecks(main, drafts);
+  let comments: CommentStore | null = null;
+  try {
+    comments = new CommentStore(commentsPath(main.root), { readOnly: true });
+  } catch {
+    /* comments that cannot be read: their own checks report them */
+  }
+  const files = attachmentChecks(main, drafts, comments);
   warnings.push(...files.warnings);
   infos.push(...files.infos);
   if (opts.localLinks) infos.push(...localLinkInfos(main));
-  return { errors, warnings, infos };
+  if (!opts.comments) return { errors, warnings, infos };
+  const counts = commentCounts(main, drafts, comments);
+  const line = commentsLine(counts);
+  if (line) infos.push(line);
+  return { errors, warnings, infos, comments: counts };
+}
+
+/** The comment counts of `dp check`: threads by status, those about objects the main model does not have (and which of them a draft has), and thread files that could not be read. */
+function commentCounts(main: Project, drafts: Drafts, store: CommentStore | null): CommentCounts {
+  const counts: CommentCounts = { open: 0, resolved: 0, notInMain: 0, inDraftOnly: 0, unreadable: 0 };
+  if (!store) return counts;
+  counts.unreadable = store.problems().length;
+  const threads = store.list();
+  let inMain: (t: CommentThread["target"]) => boolean = () => true;
+  try {
+    inMain = targetsIn(main.workspace);
+  } catch {
+    /* duplicate IDs in the main model: already an error; every thread is then counted as present */
+  }
+  const draftHas = new Map<string, (t: CommentThread["target"]) => boolean>();
+  let draftIds: string[] | null = null;
+  const inSomeDraft = (t: CommentThread["target"]): boolean => {
+    draftIds ??= drafts.ids();
+    for (const id of draftIds) {
+      let has = draftHas.get(id);
+      if (!has) {
+        try {
+          has = targetsIn(drafts.get(id).workspace);
+        } catch {
+          has = () => false; // a draft that cannot be read is already reported
+        }
+        draftHas.set(id, has);
+      }
+      if (has(t)) return true;
+    }
+    return false;
+  };
+  for (const t of threads) {
+    if (t.status === "resolved") counts.resolved++;
+    else counts.open++;
+    if (!inMain(t.target)) {
+      counts.notInMain++;
+      if (inSomeDraft(t.target)) counts.inDraftOnly++;
+    }
+  }
+  return counts;
+}
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The info line of `dp check` for comments, or null when there are no threads and no unreadable files. */
+export function commentsLine(c: CommentCounts): string | null {
+  if (c.open + c.resolved + c.unreadable === 0) return null;
+  let line = `Comments: ${plural(c.open, "open thread", "open threads")}, ${c.resolved} resolved`;
+  if (c.notInMain > 0) {
+    line += `; ${c.notInMain === 1 ? "1 about an object" : `${c.notInMain} about objects`} not in the main model`;
+    if (c.inDraftOnly > 0) line += ` (${c.inDraftOnly} still in a draft)`;
+  }
+  if (c.unreadable > 0) line += `; ${plural(c.unreadable, "comment file", "comment files")} could not be read`;
+  return `${line}.`;
+}
+
+/** What `dp diff` counts between the threads of two versions: new threads, and new replies (every reply of a new thread counts). */
+export function commentDiffCounts(before: CommentThread[], after: CommentThread[]): CommentDiffCounts {
+  const was = new Map(before.map((t) => [t.id, new Set(t.replies.map((r) => r.id))]));
+  let newThreads = 0;
+  let newReplies = 0;
+  for (const t of after) {
+    const old = was.get(t.id);
+    if (!old) newThreads++;
+    for (const r of t.replies) if (!old?.has(r.id)) newReplies++;
+  }
+  return { newThreads, newReplies };
+}
+
+/** The Markdown line of `dp diff` for comments, or null when nothing is new. `c` null: git could not read the comments. */
+function commentDiffLine(c: CommentDiffCounts | null, baseLabel: string): string | null {
+  if (c === null) return "Comments: not counted (git could not read the comment files).";
+  const parts = [c.newThreads > 0 ? plural(c.newThreads, "new thread", "new threads") : "", c.newReplies > 0 ? plural(c.newReplies, "new reply", "new replies") : ""].filter(Boolean);
+  return parts.length ? `Comments: ${parts.join(", ")} since ${baseLabel}.` : null;
 }
 
 /** A relationship as `dp check` names it: "Source → Destination" (an ID for an end that is not in the model). */
@@ -223,17 +312,18 @@ const PLACES_SHOWN = 3;
 const mb = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 /** The attachment warnings of `dp check` (Wave 16a), and the info when no role can attach. Read only: nothing is written. */
-function attachmentChecks(main: Project, drafts: Drafts): { warnings: string[]; infos: string[] } {
+function attachmentChecks(main: Project, drafts: Drafts, comments: CommentStore | null): { warnings: string[]; infos: string[] } {
   const warnings: string[] = [];
   const infos: string[] = [];
   const store = new AttachmentStore(attachmentsPath(main.root), { readOnly: true });
   const files = store.list();
   let src: RefSources | null = null;
   try {
+    if (!comments) throw new Error("comments cannot be read");
     src = {
       project: main,
       drafts,
-      comments: new CommentStore(commentsPath(main.root), { readOnly: true }),
+      comments,
       reference: new ReferenceStore(referencePath(main.root), "project", { readOnly: true }),
       nameOf: targetNamesIn(main.workspace),
     };
@@ -349,20 +439,26 @@ function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
 }
 
-/** The change set as Markdown, for a pull request comment. */
-export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string): string {
+/**
+ * The change set as Markdown, for a pull request comment. `comments`: what `dp diff` counted of the comment threads (a line
+ * after the summary when something is new), null when git could not read them (a line that says so); left out: no line.
+ */
+export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null): string {
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
   const s = cs.summary;
   const out: string[] = ["## Architecture changes", "", `Compared ${baseLabel} with ${headLabel}.`, ""];
+  const commentLine = comments === undefined ? null : commentDiffLine(comments, baseLabel);
   if (s.added + s.changed + s.removed === 0 && !cs.code.length) {
     out.push(s.layout ? `No model changes (${s.layout} layout change${s.layout === 1 ? "" : "s"} only).` : "No architecture changes.");
+    if (commentLine) out.push("", commentLine);
     return out.join("\n") + "\n";
   }
   out.push(
     `**${s.added} added · ${s.changed} changed · ${s.removed} removed**${s.code ? ` · ${s.code} code file${s.code === 1 ? "" : "s"}` : ""}${s.layout ? ` (and ${s.layout} layout changes)` : ""}`,
     "",
   );
+  if (commentLine) out.push(commentLine, "");
 
   const where = (id: string, removed: boolean) => {
     const idx = removed ? ia : ib;

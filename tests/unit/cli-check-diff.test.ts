@@ -3,6 +3,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { commentDiffCounts, commentsLine } from "../../src/core/cliReports.js";
+import { copyDemoHub } from "../../src/server/hub.js";
+import type { CommentThread } from "../../src/shared/types.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
@@ -127,3 +130,398 @@ describe.skipIf(!hasGit)("dp diff", () => {
     expect(dp("diff", dir, "--base", "no-such-ref").status).toBe(2);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------- comments (Wave 34)
+
+const target = { type: "element", id: "api-application" };
+const commentsDir = (dir: string) => path.join(dir, "architecture", "comments");
+const say = (c: ReturnType<typeof client>, text: string, over: object = {}) => ok(c.post("/api/comments", { kind: "comment", target, text, author: "Ana", ...over }));
+/** A thread file dp cannot read. */
+const unreadable = (dir: string, name = "c-0123456789.json") => {
+  fs.mkdirSync(commentsDir(dir), { recursive: true });
+  fs.writeFileSync(path.join(commentsDir(dir), name), "{ this is not json");
+};
+
+describe("dp check: comments", () => {
+  it("prints one information line, after the other notes, and the exit code stays 0, with --strict too", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    const c = client(dir);
+    const a = await say(c, "One");
+    await say(c, "Two");
+    await ok(c.patch(`/api/comments/${a.id}`, { status: "resolved" }));
+    const r = dp("check", dir, "--strict");
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "i Comments: 1 open thread, 1 resolved.", "OK"]);
+  });
+
+  it("with no threads and no unreadable file there is no line (the pinned output of dp check is unchanged)", () => {
+    const r = dp("check", demoDir({ withSampleRecords: true }));
+    expect(r.stdout).not.toContain("Comments");
+    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK"]);
+  });
+
+  it("counts the threads about objects the main model does not have, and which a draft still has", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    await say(c, "Fine");
+    await say(c, "Gone", { target: { type: "element", id: "long-gone" } });
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    await ok(c.at(`draft:${id}`).post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Ledger" }));
+    await say(c.at(`draft:${id}`), "Only in the draft", { target: { type: "element", id: "ledger" } });
+    const r = dp("check", dir);
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toContain("i Comments: 3 open threads, 0 resolved; 2 about objects not in the main model (1 still in a draft).\n");
+    // One object, in the singular.
+    const dir2 = demoDir();
+    await say(client(dir2), "Gone", { target: { type: "element", id: "long-gone" } });
+    expect(dp("check", dir2).stdout).toContain("i Comments: 1 open thread, 0 resolved; 1 about an object not in the main model.\n");
+  });
+
+  it("an unreadable thread file is named in the line and never a warning: --strict exits as before", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    const c = client(dir);
+    await say(c, "One");
+    unreadable(dir);
+    const r = dp("check", dir, "--strict");
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).toContain("i Comments: 1 open thread, 0 resolved; 1 comment file could not be read.\n");
+    expect(r.stdout).not.toMatch(/^[!-] .*comment/im);
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK");
+    // Only an unreadable file still gives the line.
+    const only = demoDir({ withSampleRecords: true });
+    unreadable(only);
+    unreadable(only, "c-0123456788.json");
+    expect(dp("check", only).stdout).toContain("i Comments: 0 open threads, 0 resolved; 2 comment files could not be read.\n");
+  });
+
+  it("--json prints errors, warnings, infos and comments, in that order, and nothing else", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    const c = client(dir);
+    await say(c, "One");
+    await say(c, "Gone", { target: { type: "element", id: "long-gone" } });
+    unreadable(dir);
+    const r = dp("check", dir, "--json");
+    expect(r.status, r.stderr).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments"]);
+    expect(out.errors).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    expect(out.comments).toEqual({ open: 2, resolved: 0, notInMain: 1, inDraftOnly: 0, unreadable: 1 });
+    expect(out.infos.at(-1)).toBe("Comments: 2 open threads, 0 resolved; 1 about an object not in the main model; 1 comment file could not be read.");
+    expect(r.stdout.trim().startsWith("{")).toBe(true);
+    expect(r.stdout).not.toMatch(/^OK/m);
+    // Counts of zero when there are no threads (no line, but the key is there).
+    expect(JSON.parse(dp("check", demoDir(), "--json").stdout).comments).toEqual({ open: 0, resolved: 0, notInMain: 0, inDraftOnly: 0, unreadable: 0 });
+  });
+
+  it("--json keeps the exit codes: 1 for problems, 1 for warnings with --strict, 0 for warnings alone, 2 with no model", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    await ok(client(dir).patch("/api/elements/atm", { codePaths: ["nowhere/atm.py"] }));
+    const warn = dp("check", dir, "--json");
+    expect(warn.status).toBe(0);
+    expect(JSON.parse(warn.stdout).warnings).toHaveLength(1);
+    expect(dp("check", dir, "--json", "--strict").status).toBe(1);
+    const bad = demoDir();
+    const f = path.join(bad, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(f, "utf-8"));
+    ws.model.softwareSystems[1].name = ws.model.softwareSystems[0].name;
+    fs.writeFileSync(f, JSON.stringify(ws));
+    const broken = dp("check", bad, "--json");
+    expect(broken.status).toBe(1);
+    expect(JSON.parse(broken.stdout).errors.length).toBeGreaterThan(0);
+    const none = dp("check", tmpDir(), "--json");
+    expect(none.status).toBe(2);
+    expect(none.stdout).toBe("");
+  });
+
+  it("a result longer than a pipe holds reaches it whole before dp exits 1, as JSON and as text", () => {
+    // 2,000 errors, over 128 KB: exiting at once after the write (process.exit) cut the output at the pipe's 64 KB.
+    const dir = demoDir();
+    const f = path.join(dir, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(f, "utf-8"));
+    for (let i = 0; i < 2000; i++)
+      ws.model.people.push({ id: `dup-a-${i}`, name: `Duplicate person number ${i}`, type: "Person" }, { id: `dup-b-${i}`, name: `Duplicate person number ${i}`, type: "Person" });
+    fs.writeFileSync(f, JSON.stringify(ws));
+    const json = dp("check", dir, "--json");
+    expect(json.status).toBe(1);
+    expect(json.stdout.length).toBeGreaterThan(128 * 1024);
+    expect(JSON.parse(json.stdout).errors).toHaveLength(2000);
+    const text = dp("check", dir);
+    expect(text.status).toBe(1);
+    expect(text.stdout.length).toBeGreaterThan(128 * 1024);
+    expect(text.stdout.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(2000);
+  });
+
+  it("--hub prefixes every line with the project, and --json maps the counts by project", async () => {
+    const hub = tmpDir();
+    copyDemoHub(hub);
+    const payments = path.join(hub, "payments");
+    await say(client(payments), "In payments", { target: { type: "diagram", id: "landscape" } });
+    unreadable(path.join(hub, "onboarding"));
+    const text = dp("check", hub, "--hub");
+    expect(text.status, text.stdout).toBe(0);
+    const lines = text.stdout
+      .trim()
+      .split("\n")
+      .filter((l) => /^[-!i] /.test(l));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) expect(l, l).toMatch(/^[-!i] \[[a-z0-9-]+\] /);
+    expect(text.stdout).toContain("i [payments] Comments: 1 open thread, 0 resolved.\n");
+    expect(text.stdout).toContain("i [onboarding] Comments: 0 open threads, 0 resolved; 1 comment file could not be read.\n");
+    expect(text.stdout).not.toContain("[catalog] Comments");
+    const json = dp("check", hub, "--hub", "--json");
+    expect(json.status, json.stderr).toBe(0);
+    const out = JSON.parse(json.stdout);
+    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments"]);
+    expect(Object.keys(out.comments).sort()).toEqual(["catalog", "onboarding", "payments"]);
+    expect(out.comments.payments).toEqual({ open: 1, resolved: 0, notInMain: 0, inDraftOnly: 0, unreadable: 0 });
+    expect(out.comments.onboarding).toMatchObject({ open: 0, unreadable: 1 });
+    for (const line of [...out.errors, ...out.warnings, ...out.infos]) expect(line).toMatch(/^\[[a-z0-9-]+\] /);
+    // The hub's comment line is information: --strict stays 0.
+    expect(dp("check", hub, "--hub", "--strict").status).toBe(0);
+  });
+});
+
+describe("commentsLine", () => {
+  const counts = (o: Partial<Record<"open" | "resolved" | "notInMain" | "inDraftOnly" | "unreadable", number>> = {}) => ({ open: 0, resolved: 0, notInMain: 0, inDraftOnly: 0, unreadable: 0, ...o });
+  it("is null when there is nothing to say, even when objects are missing", () => {
+    expect(commentsLine(counts())).toBeNull();
+    expect(commentsLine(counts({ notInMain: 2, inDraftOnly: 1 }))).toBeNull();
+  });
+  it("says open and resolved, with the singular for one open thread", () => {
+    expect(commentsLine(counts({ open: 1 }))).toBe("Comments: 1 open thread, 0 resolved.");
+    expect(commentsLine(counts({ open: 12, resolved: 4 }))).toBe("Comments: 12 open threads, 4 resolved.");
+    expect(commentsLine(counts({ resolved: 1 }))).toBe("Comments: 0 open threads, 1 resolved.");
+  });
+  it("adds the objects not in the main model, and how many a draft still has", () => {
+    expect(commentsLine(counts({ open: 12, resolved: 4, notInMain: 3, inDraftOnly: 1 }))).toBe("Comments: 12 open threads, 4 resolved; 3 about objects not in the main model (1 still in a draft).");
+    expect(commentsLine(counts({ open: 1, notInMain: 1 }))).toBe("Comments: 1 open thread, 0 resolved; 1 about an object not in the main model.");
+  });
+  it("adds the files that could not be read", () => {
+    expect(commentsLine(counts({ open: 12, resolved: 4, notInMain: 3, inDraftOnly: 1, unreadable: 1 }))).toBe(
+      "Comments: 12 open threads, 4 resolved; 3 about objects not in the main model (1 still in a draft); 1 comment file could not be read.",
+    );
+    expect(commentsLine(counts({ unreadable: 2 }))).toBe("Comments: 0 open threads, 0 resolved; 2 comment files could not be read.");
+  });
+});
+
+const thread = (id: string, replies: string[] = []): CommentThread => ({
+  id,
+  kind: "comment",
+  target: { type: "element", id: "atm" },
+  diagram: null,
+  author: "Ana",
+  at: "2026-12-01T10:00:00.000Z",
+  text: id,
+  status: "open",
+  replies: replies.map((r) => ({ id: r, author: "Ben", at: "2026-12-01T11:00:00.000Z", text: r })),
+});
+
+describe("commentDiffCounts", () => {
+  it("counts the threads and the replies the newer version has and the older one does not", () => {
+    expect(commentDiffCounts([], [])).toEqual({ newThreads: 0, newReplies: 0 });
+    expect(commentDiffCounts([thread("c-1", ["r-1"])], [thread("c-1", ["r-1"])])).toEqual({ newThreads: 0, newReplies: 0 });
+    expect(commentDiffCounts([thread("c-1", ["r-1"])], [thread("c-1", ["r-1", "r-2", "r-3"]), thread("c-2")])).toEqual({ newThreads: 1, newReplies: 2 });
+  });
+  it("every reply of a new thread is new", () => {
+    expect(commentDiffCounts([], [thread("c-1", ["r-1", "r-2"])])).toEqual({ newThreads: 1, newReplies: 2 });
+  });
+  it("a thread or reply removed counts for nothing, and a reply is told by its ID, so a replaced one is new", () => {
+    expect(commentDiffCounts([thread("c-1", ["r-1"]), thread("c-2")], [thread("c-1")])).toEqual({ newThreads: 0, newReplies: 0 });
+    expect(commentDiffCounts([thread("c-1", ["r-1"])], [thread("c-1", ["r-9"])])).toEqual({ newThreads: 0, newReplies: 1 });
+  });
+});
+
+describe.skipIf(!hasGit)("dp diff: comments", () => {
+  /** A project folder under git with its first commit: the demo, and optionally some threads written first. */
+  async function repo(setup?: (c: ReturnType<typeof client>, dir: string) => Promise<void> | void): Promise<{ dir: string; c: ReturnType<typeof client> }> {
+    const dir = demoDir();
+    const c = client(dir);
+    await setup?.(c, dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "first");
+    return { dir, c };
+  }
+  const line = (stdout: string) => stdout.split("\n").find((l) => l.startsWith("Comments:"));
+
+  it("with changes: a line right after the summary line; new threads and new replies are counted apart", async () => {
+    const { dir, c } = await repo(async (c) => void (await say(c, "Before")));
+    const before = (await ok(c.get("/api/comments"))).threads[0];
+    await say(c, "New one");
+    await ok(c.post(`/api/comments/${before.id}/replies`, { text: "A", author: "Ben" }));
+    await ok(c.post(`/api/comments/${before.id}/replies`, { text: "B", author: "Ben" }));
+    await ok(c.patch("/api/elements/atm", { description: "Changed" }));
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.status, r.stderr).toBe(0);
+    const lines = r.stdout.split("\n");
+    const summary = lines.findIndex((l) => l.startsWith("**"));
+    expect(summary).toBeGreaterThan(0);
+    expect(lines[summary + 1]).toBe("");
+    expect(lines[summary + 2]).toMatch(/^Comments: 1 new thread, 2 new replies since `main` \([0-9a-f]{7}\)\.$/);
+    expect(lines[summary + 3]).toBe("");
+  });
+
+  it("with no model changes: a line after 'No architecture changes.'", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/No architecture changes\.\n\nComments: 1 new thread since `main` \([0-9a-f]{7}\)\.\n$/);
+  });
+
+  it("with layout changes only: a line after the layout note", async () => {
+    const { dir, c } = await repo();
+    await ok(c.put("/api/diagrams/landscape/positions", { positions: { atm: { x: 7, y: 9 } } }));
+    await say(c, "New one");
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.stdout).toMatch(/No model changes \(\d+ layout changes? only\)\.\n\nComments: 1 new thread since /);
+  });
+
+  it("the singular for one new reply, and no line at all when nothing is new", async () => {
+    const { dir, c } = await repo(async (c) => void (await say(c, "Before")));
+    expect(line(dp("diff", dir, "--base", "main").stdout)).toBeUndefined();
+    expect(dp("diff", dir, "--base", "main").stdout).toBe("## Architecture changes\n\nCompared `main` (" + git_sha(dir) + ") with the files on disk.\n\nNo architecture changes.\n");
+    const t = (await ok(c.get("/api/comments"))).threads[0];
+    await ok(c.post(`/api/comments/${t.id}/replies`, { text: "A", author: "Ben" }));
+    expect(line(dp("diff", dir, "--base", "main").stdout)).toMatch(/^Comments: 1 new reply since /);
+    // A change with no new comment has no line either.
+    await ok(c.patch("/api/elements/atm", { description: "Changed" }));
+    await ok(c.delete(`/api/comments/${t.id}/replies/${(await ok(c.get("/api/comments"))).threads[0].replies[0].id}`));
+    expect(line(dp("diff", dir, "--base", "main").stdout)).toBeUndefined();
+  });
+
+  it("a thread deleted or a reply removed since the base counts for nothing", async () => {
+    const { dir, c } = await repo(async (c) => void (await say(c, "Before")));
+    const t = (await ok(c.get("/api/comments"))).threads[0];
+    await ok(c.delete(`/api/comments/${t.id}`));
+    expect(line(dp("diff", dir, "--base", "main").stdout)).toBeUndefined();
+  });
+
+  it("--format json has comments as the last key", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    await ok(c.patch("/api/elements/atm", { description: "Changed" }));
+    const r = dp("diff", dir, "--base", "main", "--format", "json");
+    expect(r.status, r.stderr).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(Object.keys(out).at(-1)).toBe("comments");
+    expect(out.comments).toEqual({ newThreads: 1, newReplies: 0 });
+    expect(out.summary).toMatchObject({ changed: 1 });
+    // Always there, also at zero.
+    expect(JSON.parse(dp("diff", (await repo()).dir, "--base", "main", "--format", "json").stdout).comments).toEqual({ newThreads: 0, newReplies: 0 });
+  });
+
+  it("--exit-code ignores comments: 0 when only comments changed, 1 when the model changed too", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    const only = dp("diff", dir, "--base", "main", "--exit-code");
+    expect(only.status).toBe(0);
+    expect(line(only.stdout)).toBeDefined();
+    await ok(c.patch("/api/elements/atm", { description: "Changed" }));
+    expect(dp("diff", dir, "--base", "main", "--exit-code").status).toBe(1);
+  });
+
+  it("--head compares the thread files of two commits", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    await say(c, "New two");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "second");
+    await say(c, "Only on disk"); // not in HEAD
+    const r = dp("diff", dir, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.status, r.stderr).toBe(0);
+    expect(line(r.stdout)).toMatch(/^Comments: 2 new threads since `HEAD~1` \([0-9a-f]{7}\)\.$/);
+    expect(JSON.parse(dp("diff", dir, "--base", "HEAD~1", "--head", "HEAD", "--format", "json").stdout).comments).toEqual({ newThreads: 2, newReplies: 0 });
+    // Against the files on disk the third one counts too.
+    expect(line(dp("diff", dir, "--base", "HEAD~1").stdout)).toMatch(/^Comments: 3 new threads since /);
+  });
+
+  it("reads the single comments.json of an earlier dp at the base", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const t = await say(c, "From an earlier dp");
+    await ok(c.post(`/api/comments/${t.id}/replies`, { text: "Old reply", author: "Ben" }));
+    const stored = JSON.parse(fs.readFileSync(path.join(commentsDir(dir), `${t.id}.json`), "utf-8"));
+    // The base commit has the old single file and no thread folder.
+    fs.rmSync(commentsDir(dir), { recursive: true });
+    fs.writeFileSync(path.join(dir, "architecture", "comments.json"), JSON.stringify({ threads: [stored] }, null, 2));
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "first");
+    // Now: the same thread as a file, with one more reply, and a new thread.
+    fs.rmSync(path.join(dir, "architecture", "comments.json"));
+    fs.mkdirSync(commentsDir(dir), { recursive: true });
+    fs.writeFileSync(
+      path.join(commentsDir(dir), `${t.id}.json`),
+      JSON.stringify({ ...stored, replies: [...stored.replies, { id: "r-0123456789", author: "Cy", at: "2026-12-02T10:00:00.000Z", text: "New reply" }] }, null, 2),
+    );
+    await say(client(dir), "Brand new");
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.status, r.stderr).toBe(0);
+    expect(line(r.stdout)).toMatch(/^Comments: 1 new thread, 1 new reply since /);
+  });
+
+  it("files dp cannot read are skipped on either side", async () => {
+    const { dir, c } = await repo(async (c, d) => {
+      await say(c, "Before");
+      unreadable(d, "c-0123456789.json");
+    });
+    await say(c, "New one");
+    unreadable(dir, "c-0123456788.json");
+    fs.writeFileSync(path.join(commentsDir(dir), "notes.txt"), "not a thread file");
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.status, r.stderr).toBe(0);
+    expect(line(r.stdout)).toMatch(/^Comments: 1 new thread since /);
+  });
+
+  it("a comment folder git cannot read at the base: the line says so, and no thread counts as new", async () => {
+    const { dir, c } = await repo(async (c) => {
+      await say(c, "Before");
+    });
+    await say(c, "After");
+    // The folder's tree object is gone from the repository (a damaged clone): the model at the base still reads, its
+    // comments do not (--no-code: the code files at the base are read from the whole tree, which needs that object too).
+    const oid = execFileSync("git", ["rev-parse", "main:architecture/comments"], { cwd: dir, encoding: "utf-8" }).trim();
+    fs.rmSync(path.join(dir, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
+    const md = dp("diff", dir, "--base", "main", "--no-code");
+    expect(md.status, md.stderr).toBe(0);
+    expect(line(md.stdout)).toBe("Comments: not counted (git could not read the comment files).");
+    const json = dp("diff", dir, "--base", "main", "--no-code", "--format", "json");
+    expect(json.status, json.stderr).toBe(0);
+    expect(JSON.parse(json.stdout).comments).toBeNull();
+    expect(dp("diff", dir, "--base", "main", "--no-code", "--exit-code").status).toBe(0);
+  });
+
+  it("a base with no comment files at all: every thread on disk is new", async () => {
+    const { dir, c } = await repo();
+    await say(c, "A");
+    const b = await say(c, "B");
+    await ok(c.post(`/api/comments/${b.id}/replies`, { text: "R", author: "Ben" }));
+    expect(line(dp("diff", dir, "--base", "main").stdout)).toMatch(/^Comments: 2 new threads, 1 new reply since /);
+  });
+
+  it("the same run twice gives the same bytes", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    await ok(c.patch("/api/elements/atm", { description: "Changed" }));
+    for (const format of ["md", "json"]) {
+      const a = dp("diff", dir, "--base", "main", "--format", format);
+      const b = dp("diff", dir, "--base", "main", "--format", format);
+      expect(a.status).toBe(0);
+      expect(b.stdout).toBe(a.stdout);
+    }
+  });
+
+  it("--out writes the line too", async () => {
+    const { dir, c } = await repo();
+    await say(c, "New one");
+    const out = path.join(tmpDir(), "diff.md");
+    expect(dp("diff", dir, "--base", "main", "--out", out).status).toBe(0);
+    expect(fs.readFileSync(out, "utf-8")).toContain("Comments: 1 new thread since `main`");
+  });
+});
+
+function git_sha(dir: string): string {
+  return execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { cwd: dir, encoding: "utf-8" }).trim();
+}

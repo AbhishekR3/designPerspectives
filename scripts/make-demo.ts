@@ -1095,7 +1095,8 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
  *   validation without the period check;
  * - 21 days ago: validation rejects records outside the period;
  * - 6 days ago: the fees and interest stage (code and model);
- * - 2 days ago: currency conversion rounds each amount to cents (the cause of the demo issue).
+ * - 2 days ago: currency conversion rounds each amount to cents (the cause of the demo issue);
+ * - 1 day ago: two comment threads with replies (a question on the e-mail notices, a resolved idea for the mainframe link).
  */
 function history(ws: Workspace): DemoHistory {
   const code = (f: string) => fs.readFileSync(path.join(DEMO_DIR, "sample_code", "statements", f), "utf-8");
@@ -1131,11 +1132,25 @@ function history(ws: Workspace): DemoHistory {
         author: "Priya Shah",
         email: "priya.shah@example.com",
         message: "Statement job: first version of the month-end pipeline",
-        files: { [wsFile]: dumpWorkspace(v1), [st("convert_currency.ts")]: convertV1, [st("validate.ts")]: validateV1, [st("apply_fees.ts")]: null },
+        files: {
+          [wsFile]: dumpWorkspace(v1),
+          [st("convert_currency.ts")]: convertV1,
+          [st("validate.ts")]: validateV1,
+          [st("apply_fees.ts")]: null,
+          [`${ARCH_DIR}/comments/${DEMO_THREAD_EMAIL.id}.json`]: null,
+          [`${ARCH_DIR}/comments/${DEMO_THREAD_MAINFRAME.id}.json`]: null,
+        },
       },
       { daysAgo: 21, author: "Tom Becker", email: "tom.becker@example.com", message: "Validate: reject records dated outside the statement period", files: { [st("validate.ts")]: true } },
       { daysAgo: 6, author: "Ana Lima", email: "ana.lima@example.com", message: "Add the fees and interest stage to the statement job", files: { [st("apply_fees.ts")]: true, [wsFile]: true } },
       { daysAgo: 2, author: "Tom Becker", email: "tom.becker@example.com", message: "Convert currency: round each converted amount to cents", files: { [st("convert_currency.ts")]: true } },
+      {
+        daysAgo: 1,
+        author: "Ana Lima",
+        email: "ana.lima@example.com",
+        message: "Comments: a question on the e-mail notices and an idea for the mainframe link",
+        files: { [`${ARCH_DIR}/comments/${DEMO_THREAD_EMAIL.id}.json`]: true, [`${ARCH_DIR}/comments/${DEMO_THREAD_MAINFRAME.id}.json`]: true },
+      },
     ],
   };
 }
@@ -1481,6 +1496,68 @@ async function demoFiles(): Promise<DemoFiles> {
 
 /** The demo's one placed comment (REC-01, REC-02), made with the real store at a fixed time and given a fixed ID, with the sketch attached. */
 const DEMO_THREAD = { id: "c-0de0000001", at: Date.parse("2026-11-10T09:30:00Z") };
+/** Two more threads (Wave 34), about an element and a relationship, with fixed thread and reply IDs: so the bell and the comment counts have something to show. */
+const DEMO_THREAD_EMAIL = {
+  id: "c-0de0000002",
+  at: "2026-12-03T10:15:00Z",
+  replies: [
+    { id: "r-0de0000001", at: "2026-12-03T14:40:00Z" },
+    { id: "r-0de0000002", at: "2026-12-04T08:05:00Z" },
+  ],
+};
+const DEMO_THREAD_MAINFRAME = { id: "c-0de0000003", at: "2026-12-07T09:00:00Z", replies: [{ id: "r-0de0000003", at: "2026-12-07T11:20:00Z" }], resolvedAt: "2026-12-08T09:30:00Z" };
+function demoDiscussion(tmp: string): Map<string, string> {
+  let now = 0;
+  const dir = path.join(tmp, "discussion");
+  const store = new CommentStore(dir, { now: () => now });
+  const read = (id: string, fixed: string): Record<string, unknown> => ({ ...JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), "utf-8")), id: fixed });
+  const out = new Map<string, string>();
+  // The store makes random IDs; a fixed ID is put in the file, and the later calls use the made ID.
+  now = Date.parse(DEMO_THREAD_EMAIL.at);
+  const a = store.add({ kind: "question", target: { type: "element", id: "e-mail-system" }, text: "Do customers get an e-mail for every payment, or only for held ones?", author: "Priya Shah" });
+  now = Date.parse(DEMO_THREAD_EMAIL.replies[0]!.at);
+  store.reply(a.id, { text: "Only held and failed payments. Normal ones show in the app.", author: "Tom Becker" });
+  now = Date.parse(DEMO_THREAD_EMAIL.replies[1]!.at);
+  store.reply(a.id, { text: "Then the notice text should say who to call. I will check it with support.", author: "Ana Lima" });
+  now = Date.parse(DEMO_THREAD_MAINFRAME.at);
+  const b = store.add({
+    kind: "idea",
+    target: { type: "relationship", id: "atm--mainframe-banking-system" },
+    text: "The ATMs could read balances from a cache, so a mainframe outage does not stop them.",
+    author: "Ana Lima",
+  });
+  now = Date.parse(DEMO_THREAD_MAINFRAME.replies[0]!.at);
+  store.reply(b.id, { text: "Good idea, but a stale balance is risky for withdrawals. Parked for now.", author: "Priya Shah" });
+  now = Date.parse(DEMO_THREAD_MAINFRAME.resolvedAt);
+  store.setStatus(b.id, "resolved", "Priya Shah");
+  const fixIds = (t: Record<string, unknown>, ids: string[]) => {
+    const replies = Array.isArray(t.replies) ? t.replies : [];
+    replies.forEach((r, i) => {
+      if (typeof r === "object" && r !== null && ids[i]) (r as { id: string }).id = ids[i];
+    });
+    return t;
+  };
+  out.set(
+    `${DEMO_THREAD_EMAIL.id}.json`,
+    stableJson(
+      fixIds(
+        read(a.id, DEMO_THREAD_EMAIL.id),
+        DEMO_THREAD_EMAIL.replies.map((r) => r.id),
+      ),
+    ),
+  );
+  out.set(
+    `${DEMO_THREAD_MAINFRAME.id}.json`,
+    stableJson(
+      fixIds(
+        read(b.id, DEMO_THREAD_MAINFRAME.id),
+        DEMO_THREAD_MAINFRAME.replies.map((r) => r.id),
+      ),
+    ),
+  );
+  return out;
+}
+
 function demoComments(files: DemoFiles): Map<string, string> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-demo-comments-"));
   try {
@@ -1501,7 +1578,9 @@ function demoComments(files: DemoFiles): Map<string, string> {
     );
     const file = path.join(tmp, "comments", `${t.id}.json`);
     const data = { ...JSON.parse(fs.readFileSync(file, "utf-8")), id: DEMO_THREAD.id };
-    return new Map([[`${DEMO_THREAD.id}.json`, stableJson(data)]]);
+    const out = new Map([[`${DEMO_THREAD.id}.json`, stableJson(data)]]);
+    for (const [name, text] of demoDiscussion(tmp)) out.set(name, text);
+    return out;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -521,6 +521,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-080 to CAN-11 (commit 3038bbe).                        |
 | 2026-12-14 | Kept: the reload warning is decided, not built.                            |
 | 2026-12-15 | Changed: every form with a Save button shares one unsaved-work guard.      |
+| 2026-12-21 | Changed (Wave 34): a "Since you looked" part above "Now"; opening the bell clears its count and rows stay until dismissed or cleared; the browser keeps the "seen" record, the server nothing; "nothing is stored" no longer holds. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -548,6 +549,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-15 | Decided as DEC-040: Drafts record an author and show how far main has moved. Status then: accepted, built in Stage P3. |
 | 2026-11-21 | Renumbered from DEC-040 to DRF-03 (commit 3038bbe).                                                                    |
 | 2026-12-14 | Kept: the own-drafts rule (from PRO-15) folded in, in permission words.                                                |
+| 2026-12-21 | Changed (Wave 34): `draft.json` records the last change by someone other than the author (`changed: {by, at}`), written only with sign-in on. |
 
 ## DRF-04 - The model version is chosen per request
 
@@ -680,6 +682,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-12-14 | Kept: access as the comment permission; 6,000-character cap (not built); 10 MB cap folded in (PRO-15); mentions and idea-to-draft moved to planned_features.md.                                                                                                              |
 | 2026-12-15 | Changed: one file per thread, and dp refuses to write over an unreadable comments file; own threads and replies can be deleted, others' with a moderation permission; the apply dialog offers to delete threads about removed objects; counts and notifications are Wave 34. |
 | 2026-12-15 | Changed: comments are visible to everyone who can open the project; a role rule never hides one, and a thread about a hidden element shows "a hidden element" with no name.                                                                                                  |
+| 2026-12-21 | Built (Wave 34): notices of new comments and replies, with "seen" kept in the browser and nothing kept by the server; with sign-in off every thread counts except the person's own comments; comment counts in `dp check` and `dp diff` as information lines, never errors; `dp check --json` added. |
 
 ## REC-02 - Notes placed on a diagram
 
@@ -745,6 +748,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-15 | Decided as DEC-053: A home page above the diagrams. |
 | 2026-11-21 | Renumbered from DEC-053 to HUB-03 (commit 3038bbe). |
 | 2026-12-14 | Kept: the one "needs a look" rule stated.           |
+| 2026-12-21 | Changed (Wave 34): a project card shows an "N new" pill when the project has notices new to this browser. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 

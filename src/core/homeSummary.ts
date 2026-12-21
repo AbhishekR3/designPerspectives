@@ -13,6 +13,7 @@ import { logFor } from "./git.js";
 import { listFlows } from "./flows.js";
 import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject } from "./cliReports.js";
+import { noticeScope } from "./notices.js";
 import type { Project } from "./project.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
 import type { AttentionItem, DecisionSummary, HomeSummary, ProjectCard, Thumb, WatchItem } from "../shared/types.js";
@@ -22,6 +23,8 @@ export interface HomeProject {
   id: string;
   name: string;
   catalog: boolean;
+  /** The project folder: the home page keys each card's notices by a hash of it (`noticeScope`). */
+  root: string;
   load(): { project: Project; drafts: Drafts };
 }
 
@@ -141,6 +144,7 @@ export function projectCard(p: HomeProject): CardResult {
     problems: { errors: check.errors.length, warnings: check.warnings.length },
     lastCommit: null,
     thumb: thumbnail(project),
+    noticeScope: noticeScope(p.root),
   };
   const decisions = summaries(project);
   // Problems and drafts behind main are listed under "Needs attention".
@@ -162,6 +166,7 @@ function errorCard(p: HomeProject, error: string): ProjectCard {
     problems: { errors: 1, warnings: 0 },
     lastCommit: null,
     thumb: null,
+    noticeScope: noticeScope(p.root),
   };
 }
 

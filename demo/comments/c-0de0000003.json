@@ -1,0 +1,22 @@
+{
+  "id": "c-0de0000003",
+  "kind": "idea",
+  "target": {
+    "type": "relationship",
+    "id": "atm--mainframe-banking-system"
+  },
+  "author": "Ana Lima",
+  "at": "2026-12-07T09:00:00.000Z",
+  "text": "The ATMs could read balances from a cache, so a mainframe outage does not stop them.",
+  "status": "resolved",
+  "resolvedBy": "Priya Shah",
+  "resolvedAt": "2026-12-08T09:30:00.000Z",
+  "replies": [
+    {
+      "id": "r-0de0000003",
+      "author": "Priya Shah",
+      "at": "2026-12-07T11:20:00.000Z",
+      "text": "Good idea, but a stale balance is risky for withdrawals. Parked for now."
+    }
+  ]
+}

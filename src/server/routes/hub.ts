@@ -14,12 +14,25 @@ import { catalogEntries, sharedUsage } from "../../core/catalog.js";
 import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { history, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
+import { projectNotices } from "../../core/notices.js";
 import type { Project } from "../../core/project.js";
-import type { CredentialBackupAnswer, CredentialRestoreAnswer, CredentialTestAnswer, CatalogUpdate, HistoryList, HomeSummary, HubInfo, AttentionItem, SharedUsage } from "../../shared/types.js";
+import type {
+  CredentialBackupAnswer,
+  CredentialRestoreAnswer,
+  CredentialTestAnswer,
+  CatalogUpdate,
+  HistoryList,
+  HomeNotices,
+  HomeSummary,
+  HubInfo,
+  AttentionItem,
+  SharedUsage,
+} from "../../shared/types.js";
 import { decide, heldHub, signedOutWho, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
+import { noticeQuery, signedOutNames } from "./notices.js";
 
 /** One project of the hub; `ctx()` builds it on first use and throws when its model cannot be loaded. */
 export interface HubEntry {
@@ -47,6 +60,8 @@ export interface HubCtx {
   sync?(projects: readonly string[]): void;
   /** Hub: catalog changes copied into projects, newest first. */
   updates?(): CatalogUpdate[];
+  /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
+  now(): number;
 }
 
 /** The projects the request's user may see (SEC-05): those they may open (not "none", a role the project defines, with `open`). */
@@ -183,6 +198,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
       id: e.id,
       name: e.name,
       catalog: e.catalog,
+      root: e.root,
       load: () => {
         const x = e.ctx();
         return { project: x.project, drafts: x.drafts };
@@ -196,6 +212,40 @@ export function registerHub(app: Hono, hub: HubCtx): void {
       .filter((u) => u.projects.length)
       .slice(0, 10);
     return c.json(homeSummary(hub.name(), hub.mode, projects, { ...usageAttention(usageOf(hub, c)), catalogUpdates }));
+  });
+
+  /**
+   * The person's notices in each project they may open (`visibleEntries`, the catalog included when it is listed there), for
+   * the home page's "N new" (Wave 34): the keys that tell a new notice from a seen one (subject, kind, at, sig, change), never
+   * its text or its target. A subject names a thread, draft or decision by its ID, and a decision's sig holds its flag texts:
+   * sent only for projects the person may open. The same query and names as GET /api/notices (routes/notices.ts). Reads
+   * only: no catalog sync. A project that cannot be loaded is left out (its card says why).
+   */
+  app.get("/api/home/notices", (c) => {
+    const user = whoOf(hub, c).user;
+    const q = noticeQuery(c, !!user);
+    const now = hub.now();
+    const projects: HomeNotices["projects"] = [];
+    for (const e of visibleEntries(hub, c)) {
+      try {
+        const x = e.ctx();
+        x.project.reloadIfChanged();
+        const r = projectNotices({
+          project: x.project,
+          drafts: x.drafts,
+          comments: x.comments,
+          checklist: x.checklist.list(),
+          me: user ? [user.name] : signedOutNames(q.me, x.gitName()),
+          signedIn: !!user,
+          since: q.since,
+          now,
+        });
+        projects.push({ id: e.id, scope: x.noticeScope, notices: r.notices.map(({ subject, kind, at, sig, change }) => ({ subject, kind, at, sig, change })), total: r.total });
+      } catch {
+        /* cannot be loaded */
+      }
+    }
+    return c.json({ now: new Date(now).toISOString(), projects } satisfies HomeNotices);
   });
 
   /** The shared catalog's elements (empty without a catalog), for "add from the catalog" and "link". */

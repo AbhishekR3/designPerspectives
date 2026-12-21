@@ -193,10 +193,11 @@ test("a change made elsewhere shows when the window gets focus, and nothing relo
   const requests: string[] = [];
   page.on("request", (r) => r.url().includes("/api/") && requests.push(`${r.method()} ${new URL(r.url()).pathname}`));
 
-  // Nothing changed: one state request, no diagram reload.
+  // Nothing changed: one state request, no diagram reload. The comments, the checklist and the bell's notices are read on
+  // every focus as well: they are not part of the model, so a git pull can change them while the model stays the same.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.waitForTimeout(600);
-  expect(requests.filter((r) => r !== "GET /api/comments" && r !== "GET /api/checklist")).toEqual(["GET /api/state"]);
+  expect(requests.filter((r) => !["GET /api/comments", "GET /api/checklist", "GET /api/notices"].includes(r))).toEqual(["GET /api/state"]);
 
   // Changed through another client: not shown until the window gets focus.
   await send(server, "PATCH", "/elements/atm", { name: "Cash Machine" });

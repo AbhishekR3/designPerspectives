@@ -17,9 +17,11 @@ import type {
   DecisionInput,
   DecisionStatus,
   HistoryList,
+  HomeNotices,
   HomeSummary,
   HubInfo,
   NewProjectAnswer,
+  NoticeList,
   ProjectRemovalAnswer,
   ProjectRemovalPreview,
   OneTimePasswordAnswer,
@@ -139,6 +141,15 @@ export function onSessionEnded(fn: (() => void) | null): void {
 }
 export function onForbidden(fn: (() => void) | null): void {
   handlers.forbidden = fn;
+}
+
+/** The query of the notices routes (Wave 34): only the set parameters. */
+function noticeQuery(since: string | null, me: string | null): string {
+  const q = new URLSearchParams();
+  if (since) q.set("since", since);
+  if (me) q.set("me", me);
+  const t = q.toString();
+  return t ? `?${t}` : "";
 }
 
 /** A static export answers reads from its snapshot and refuses everything else, without a request. */
@@ -385,6 +396,9 @@ export const api = {
   addHubReferenceStarters: () => request<ReferenceListResponse>("POST", "/hub/reference/starters", {}, { project: null, hubLevel: true }),
   hub: () => request<HubInfo>("GET", "/hub", undefined, { project: null, hubLevel: true }),
   home: () => request<HomeSummary>("GET", "/home", undefined, { project: null, hubLevel: true }),
+  // Wave 34: the person's notices. `main: true`: a draft on screen never makes it a 404. Only the set parameters are sent.
+  notices: (since: string | null, me: string | null) => request<NoticeList>("GET", `/notices${noticeQuery(since, me)}`, undefined, { main: true }),
+  homeNotices: (since: string | null, me: string | null) => request<HomeNotices>("GET", `/home/notices${noticeQuery(since, me)}`, undefined, { project: null, hubLevel: true }),
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),

@@ -125,7 +125,7 @@ describe("with the demo, through the API", () => {
 
   it("backtracking from a stage does not see a changed system owner as a change to its component", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, Date.parse("2026-11-15T12:00:00Z"))).toBe(4);
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, Date.parse("2026-11-15T12:00:00Z"))).toBe(5);
     const c = client(dir);
     const url = "/api/backtrack?connector=mainframe-banking-system--statement-store&stage=8&days=365";
     const first = await ok(c.get(url));

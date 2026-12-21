@@ -5,6 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
+import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
+import { CommentStore, commentsPath } from "../../src/core/comments.js";
+import { Drafts } from "../../src/core/drafts.js";
+import { projectNotices } from "../../src/core/notices.js";
 import { checkRules } from "../../src/core/checklistRules.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
@@ -14,7 +18,10 @@ import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { CHECKLIST_RULES } from "../../src/shared/types.js";
-import { client } from "./helpers.js";
+import { stableJson } from "../../src/core/util.js";
+import { createApp } from "../../src/server/app.js";
+import { createHubApp } from "../../src/server/hub.js";
+import { Client, client } from "./helpers.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
 /**
@@ -38,6 +45,10 @@ const BASE_BUDGET = {
   largeCheck: 250, // measured 5 ms (model L); floor
   scan: 1_600, // measured 523 ms (5,000 files)
   access: 250, // measured about 82 ms (reach matrix and dp check warnings, 400 seeded lines on model M); 3x is 246 ms, the 250 ms floor
+  // Wave 34, measured on the same machine, 2026-12-21, four runs: 5,000 comment threads (one in five with two replies) on model M.
+  notices: 250, // measured 29 to 34 ms in the core (projectNotices); 3x is under 100 ms, the 250 ms floor
+  noticesRoute: 250, // measured 35 to 43 ms through GET /api/notices (it reads every thread file once); the 250 ms floor
+  homeNotices: 2_700, // measured 662 to 919 ms for the first GET /api/home/notices on a hub of 20 small projects with 100 threads each (every project loads); 3x of 906 ms
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -173,6 +184,74 @@ describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", ()
     const res = await timed("M edit via route", BUDGET.editRoute, () => c.post("/api/elements", { kind: "component", parentId: "s01-c02", name: "Added by the route" }));
     expect(res.status).toBe(200);
     expect((await c.post("/api/undo")).status).toBe(200);
+  });
+});
+
+/** `count` thread files in `<root>/architecture/comments/`, written as dp writes them (stable JSON), one in five with two replies. */
+function writeThreads(root: string, count: number, elementIds: string[]): void {
+  const dir = commentsPath(root);
+  fs.mkdirSync(dir, { recursive: true });
+  const names = ["Ana Lima", "Tom Becker", "Priya Shah", "Ben Ortiz", "Cy Wong", "Dee Park", "Eli Roy", "Fay Chen"];
+  const hex = (kind: string, i: number, k = 0) => `${kind}-${(i * 4 + k).toString(16).padStart(10, "0")}`;
+  const at = (i: number, k = 0) => new Date(Date.parse("2026-11-01T00:00:00.000Z") + i * 60_000 + k * 1000).toISOString();
+  for (let i = 0; i < count; i++) {
+    const replies = i % 5 === 0 ? [1, 2].map((k) => ({ id: hex("r", i, k), author: names[(i + k) % names.length]!, at: at(i, k), text: `Reply ${k} to thread ${i}` })) : [];
+    const thread = {
+      id: hex("c", i),
+      kind: "comment",
+      target: { type: "element", id: elementIds[i % elementIds.length]! },
+      author: names[i % names.length]!,
+      at: at(i),
+      text: `Thread ${i}: what about the shape of this part of the system?`,
+      status: "open",
+      replies,
+    };
+    fs.writeFileSync(path.join(dir, `${hex("c", i)}.json`), stableJson(thread));
+  }
+}
+
+describe("notices: 5,000 comment threads on model M, and a hub of 20 projects (Wave 34)", () => {
+  it("compute the notices of a project with 5,000 threads, in the core and through the route", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    const project = new Project(root);
+    const ids = [...buildIndex(project.workspace).elements.keys()];
+    writeThreads(root, 5000, ids);
+    const store = new CommentStore(commentsPath(root), { readOnly: true });
+    const drafts = new Drafts(project);
+    const checklist = new ChecklistStore(checklistPath(root), { readOnly: true });
+    const r = await timed("M notices (5,000 threads)", BUDGET.notices, () =>
+      projectNotices({ project, drafts, comments: store, checklist: checklist.list(), me: ["Me"], signedIn: false, since: null, now: Date.parse("2026-12-20T12:00:00.000Z") }),
+    );
+    expect(r.total).toBe(5000);
+    expect(r.notices.filter((n) => n.at !== null)).toHaveLength(100);
+    // The route, with a fresh app (it reads every thread file once).
+    const c = new Client("", {}, createApp(root));
+    const res = await timed("M notices via route (5,000 threads)", BUDGET.noticesRoute, () => c.get("/api/notices"));
+    expect(res.status, res.text).toBe(200);
+    expect(res.json().total).toBe(5000);
+  });
+
+  it("answers GET /api/home/notices for a hub of 20 projects", { timeout: TIMEOUT }, async () => {
+    const hub = tmp();
+    const small = { people: 2, systems: 2, containersPerSystem: 3, componentsPerContainer: 4, relationships: 40 };
+    const projects = Array.from({ length: 20 }, (_, i) => ({ id: `p${String(i).padStart(2, "0")}`, path: `p${String(i).padStart(2, "0")}`, name: `Project ${i}` }));
+    for (const p of projects) {
+      writeLargeProject(path.join(hub, p.path), small);
+      writeThreads(path.join(hub, p.path), 100, [...buildIndex(new Project(path.join(hub, p.path)).workspace).elements.keys()]);
+    }
+    fs.writeFileSync(path.join(hub, "hub.json"), JSON.stringify({ version: 1, name: "Scale hub", projects }, null, 2) + "\n");
+    const { app, hub: h } = createHubApp(hub);
+    try {
+      const c = new Client("", {}, app);
+      const res = await timed("hub of 20 projects, GET /api/home/notices", BUDGET.homeNotices, () => c.get("/api/home/notices"));
+      expect(res.status, res.text).toBe(200);
+      const body = res.json();
+      expect(body.projects).toHaveLength(20);
+      for (const p of body.projects) expect(p.total).toBe(100);
+    } finally {
+      await h.close();
+    }
   });
 });
 

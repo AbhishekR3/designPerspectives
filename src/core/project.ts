@@ -113,6 +113,8 @@ export class Project implements ModelSource {
   loadErrors: string[] = [];
   undoStack: Snapshot[] = [];
   redoStack: Snapshot[] = [];
+  /** Called at the end of every `write()` a person makes (an edit that is an undo step, an undo, a redo, a rebase). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
+  onWrite?: () => void;
   revision = "";
   private stamp: Stamp = "";
 
@@ -182,7 +184,9 @@ export class Project implements ModelSource {
       this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));
       this.redoStack = [];
     }
-    this.write(ws, sc, decs);
+    // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
+    // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
+    this.write(ws, sc, decs, record);
     return result;
   }
 
@@ -208,8 +212,8 @@ export class Project implements ModelSource {
     return true;
   }
 
-  /** Write the model; decision files are written only where they changed. `decs` defaults to the current ones. */
-  write(ws: Workspace, sc: Sidecar, decs: Decision[] = this.decisions): void {
+  /** Write the model; decision files are written only where they changed. `decs` defaults to the current ones. `noted`: tell `onWrite`. */
+  write(ws: Workspace, sc: Sidecar, decs: Decision[] = this.decisions, noted = true): void {
     atomicWrite(this.wsPath, dumpWorkspace(ws));
     atomicWrite(this.scPath, stableJson(sidecarData(sc)));
     writeDecisions(this.dir, this.decisions, decs);
@@ -219,6 +223,7 @@ export class Project implements ModelSource {
     this.loadErrors = errors(ws, sc, decs);
     this.stamp = this.fileStamp();
     this.revision = nextRevision();
+    if (noted) this.onWrite?.();
   }
 }
 
