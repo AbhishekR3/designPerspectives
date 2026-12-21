@@ -61,13 +61,14 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 | 21b | [Static HTML export, part b](wave-21-static-export.md)                                 | The export as a single file for an e-mail attachment, CI examples, `--with attachments`                                                                                                                                                                                                                                                                                                                                                          | —                                                | 21a                                     | S–M               | 0.14.0                       | Planned                         |
 | 29  | [System Testing, basic, on by default](wave-29-system-testing-basic.md)                | Testing of calls between services finished for 1.0.0: never "debug", who paused or changed a call, about 1,000 calls in memory, an optional metadata-only log, paused-call cap 50, presence 30 s, "Send this call to BMO"; basic trace files stay; the demo tour chapter                                                                                                                                                    | none (inside the vision's line as basic testing) | 26, 1 (27, 33 better first)             | S–M               | 0.14.0                       | Planned                         |
 | 32b | [UI improvement, part b](wave-32-ui-improvement.md)                                    | One polish pass over the finished product: spacing, empty states, wording, the places a person marks in a walk-through                                                                                                                                                                                                                                                                                                      | all UI                                           | every UI wave                           | M                 | 0.15.0                       | Planned                         |
+| 35  | [Benchmarks](wave-35-benchmarks.md)                                                    | Hand-drawn reference models for open source repos; `dp bench` comparing the scan and BMO's import with them; review effort, BMO quality on real repos, speed at scale; a byte-stable report and the README numbers. The measures are not settled: the wave starts with a discussion with the owner (OQ-PRO-1)                                                                                                               | H, L                                             | 30, 28a, 5, 15 (22, 20 better first)    | M                 | 0.15.0                       | Planned; starts with a discussion |
 | 28b | [Quality for 1.0.0, part b](wave-28-quality-for-1-0.md)                                | An accessibility audit of every screen and of the export, a keyboard-only walk, the fixes, the known limits stated, the written promise of what 1.0.0 keeps stable                                                                                                                                                                                                                                                          | all                                              | 32b and every other wave                | S–M               | 0.15.0                       | Planned; runs last              |
 
 "Feature" is the letter of the twelve features in [../product-vision.md](../product-vision.md).
 
 **After 1.0.0, not in a wave:** linked work with other tools (removed from the product before the waves, item C-9), architecture drift, risk storming and other architecture beyond software, anti-patterns from telemetry, detailed trace analysis (more formats, a live collector, durations and critical path, backtracking from a trace, trace data as BMO evidence; basic trace files are in 1.0.0), deployment diagrams, hosted accounts and online collaboration. Each is a planned feature in [../planned_features.md](../planned_features.md) or an entry in the ideas list (`local/ideas.md`, git-ignored).
 
-**Size.** 32 wave files; with their parts, about 38 runs. **Safety valve:** if time runs out before 1.0.0, Waves 20, 22 and 14b are the first to move after it (in that order of preference); nothing else depends on them for 1.0.0.
+**Size.** 33 wave files; with their parts, about 39 runs. **Safety valve:** if time runs out before 1.0.0, Waves 20, 22 and 14b are the first to move after it (in that order of preference); nothing else depends on them for 1.0.0.
 
 ## Run order
 
@@ -81,8 +82,8 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 - **0.12.0:** 9, 11, 18, 17 (17a, then 17b, then 17c), 19 (18 before 17).
 - **0.13.0:** 14b, 13, 22, 20 (14b before 22, 22 before 20).
 - **0.14.0:** 21b, 29.
-- **0.15.0:** 32b, 28b (28b last).
-- **1.0.0:** the [release checklist](../release-1.0.0-checklist.md): the decisions renumbered 1 to N once, with an old-to-new table in the audit history; the decisions PDF attached to the release, not committed; `docs/architecture.md` re-read against the code; the comparison with similar tools; a real run per provider; Structurizr's own tools run once on dp's files (manual test plan section 30) and the README worded by the result.
+- **0.15.0:** 32b, 35, 28b (28b last).
+- **1.0.0:** the [release checklist](../release-1.0.0-checklist.md): the decisions renumbered 1 to N once, with an old-to-new table in the audit history; the decisions PDF attached to the release, not committed; `docs/architecture.md` re-read against the code; the comparison with similar tools; a real run per provider; Structurizr's own tools run once on dp's files (manual test plan section 30) and the README worded by the result; the benchmark numbers from Wave 35 in the README, each with its N, method and date.
 
 ## Dependency graph
 
@@ -120,6 +121,9 @@ graph LR
   W26 --> W29
   W32a --> W32b --> W28b
   W21b & W29 --> W28b
+  W30 & W28a & W5 & W15 --> W35
+  W20 & W22 -.better first.-> W35
+  W35 --> W28b
 ```
 
 Solid arrows are hard dependencies; dashed arrows are "better after" or "used by". Waves 4 and 32a depend on nothing in this list and can move within the order rules above; Wave 7 needs only Wave 5's scan facts for its brownfield view.
@@ -140,7 +144,7 @@ Releases follow SemVer as `X.Y.Z` (PRO-11). Before 1.0.0 every release is `0.X.Y
 | 0.12.0  | Waves 9, 11, 18, 17, 19                  | The characteristics table, BMO reviews, drafts that keep up, project history with push, lenses that hide data                                                                             |
 | 0.13.0  | Waves 14b, 13, 22, 20                    | The word index, contracts, digests, the back-and-forth about an existing system                                                                                                           |
 | 0.14.0  | Waves 21b, 29                            | The single-file export, System Testing finished for 1.0.0                                                                                                                                 |
-| 0.15.0  | Waves 32b, 28b                           | The polish pass, the accessibility audit, the stable-surface promise: the 1.0.0 candidate                                                                                                 |
+| 0.15.0  | Waves 32b, 35, 28b                       | The polish pass, the benchmarks, the accessibility audit, the stable-surface promise: the 1.0.0 candidate                                                                                 |
 | 1.0.0   | the release checklist                    | The twelve features                                                                                                                                                                       |
 
 - A wave agent does not bump the version and does not write to `docs/CHANGELOG.md`. The release is its own small change after the last wave of its group: version in `package.json`, README, and a new `## [x.y.z] - Month - DD - YYYY` section written from the review files' notes. The procedure is [Making a release](../CONTRIBUTING.md#making-a-release).
@@ -355,5 +359,6 @@ The list of things to think about later:
 | Data drift                                            | With data architecture, planned feature A19                                                                                                          |
 | Product vision                                        | [../product-vision.md](../product-vision.md)                                                                                                         |
 | Anti-patterns from telemetry                          | Planned feature A16                                                                                                                                  |
+| How well the import and BMO do, and how fast dp is    | Wave 35 (benchmarks; the measures are settled with the owner at its start)                                                                          |
 | Where to put people (language mix)                    | Wave 5 (files per language per component)                                                                                                            |
 | Top-down or bottom-up start of a new project          | Wave 15 ("How do you want to start?"); a copy of a project in Wave 24; a first-run wizard is planned feature A14                                     |

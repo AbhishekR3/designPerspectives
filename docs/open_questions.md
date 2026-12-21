@@ -20,6 +20,12 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   2. The secret check and the masking skip the `name` values of `dp.data` and the `asset` values of `dp.data.access`: they are names a person gave, like element names.
   3. Read a secret field's name followed by `,` or `}` in JSON as a name in a list, not as a key with a value. **Recommended** [Proposal]: it fixes the misread JSON for every field, not only data; text like `credentials: CU` is still flagged, because it reads as a key with a value.
 
+### OQ-PRO-1: the purpose, measures, ground truth and repos of the benchmarks
+
+- **Affects:** [Wave 35](waves/wave-35-benchmarks.md) (all of it), the README and the 1.0.0 release notes (where the numbers appear), [release-1.0.0-checklist.md](release-1.0.0-checklist.md) (the Benchmarks item).
+- **Question:** what the benchmark numbers are for; which measures to keep from the wave's "Benchmarks to consider" list (B1 to B7); how the hand-drawn reference models are made and checked; which open source repos; the matching rule; which LLM and cost limit; what is published and how it is worded; what result would count as a failure that leads to work. The wave file lists the eight topics.
+- **Recommendation:** answer it in a discussion with the owner at the start of Wave 35, before any code, as the wave file requires. Until then the wave's goal and results table are a first sketch and nothing is built from them.
+
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.
