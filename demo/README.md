@@ -323,6 +323,16 @@ No LLM is needed for any of these.
 8. Commit the demo folder to git as in stop 12, open an older version under Drafts → Git, then go back to main. Open the version picker: the version you opened is listed first, under **Recent**.
 9. In the demo hub (`dp init --hub --demo HUB`, then `dp serve --hub HUB`), open the **Payments** project and select the linked copy **Identity Provider**. Press **Open in catalog**: the Catalog page opens on that entry, and its usage chips name the copy.
 
+### 25. Since you looked
+
+The demo has three comment threads. One is the question on the containers diagram (stop 20). The other two are new: a question on **E-mail System** with two replies, and an idea on the ATM's line to **Mainframe Banking System** that is already resolved.
+
+1. Open the bell in the top bar. The **Since you looked** section lists what is new to you: the three threads, and any decision that needs a look. Each thread's row says who wrote and when. Rows marked **New** came since you last opened the bell; opening it marks them seen, and the count on the bell goes.
+2. Press a thread's row: the thread opens on its object. The row stays in the list until you take it off. Press **×** beside a row to dismiss it, or **Clear** to take every row off. A thread comes back only when someone writes in it again.
+3. Go to the home page. A project card shows an **N new** pill while that project has something you have not seen. Open the project's bell and the pill goes.
+4. In a terminal, in the demo folder, run `dp check`. Besides the model checks it prints a line like `Comments: 2 open threads, 1 resolved.` It is information only and never fails the check.
+5. Use the folder `dp serve --demo` made: it already has the demo's git history. Run `dp diff --base HEAD~1`. The last line is `Comments: 2 new threads, 3 new replies since HEAD~1 (…).` The model itself did not change in that commit; only the comments did.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

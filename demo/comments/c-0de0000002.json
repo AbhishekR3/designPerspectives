@@ -1,0 +1,26 @@
+{
+  "id": "c-0de0000002",
+  "kind": "comment",
+  "target": {
+    "type": "element",
+    "id": "e-mail-system"
+  },
+  "author": "Priya Shah",
+  "at": "2026-12-03T10:15:00.000Z",
+  "text": "Do customers get an e-mail for every payment, or only for held ones?",
+  "status": "open",
+  "replies": [
+    {
+      "id": "r-0de0000001",
+      "author": "Tom Becker",
+      "at": "2026-12-03T14:40:00.000Z",
+      "text": "Only held and failed payments. Normal ones show in the app."
+    },
+    {
+      "id": "r-0de0000002",
+      "author": "Ana Lima",
+      "at": "2026-12-04T08:05:00.000Z",
+      "text": "Then the notice text should say who to call. I will check it with support."
+    }
+  ]
+}

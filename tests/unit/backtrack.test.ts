@@ -15,7 +15,7 @@ const NOW = Date.parse("2026-11-15T12:00:00Z");
 /** A demo project with the demo's made-up git history, dated from NOW. */
 function demoWithHistory(): string {
   const dir = demoDir();
-  expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, NOW)).toBe(4);
+  expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, NOW)).toBe(5);
   return dir;
 }
 
@@ -57,6 +57,7 @@ describe("demo history", () => {
     const dir = demoWithHistory();
     const log = execFileSync("git", ["log", "--format=%ad|%an|%s", "--date=short"], { cwd: dir, encoding: "utf-8" }).trim().split("\n");
     expect(log).toEqual([
+      "2026-11-14|Ana Lima|Comments: a question on the e-mail notices and an idea for the mainframe link",
       "2026-11-13|Tom Becker|Convert currency: round each converted amount to cents",
       "2026-11-09|Ana Lima|Add the fees and interest stage to the statement job",
       "2026-10-25|Tom Becker|Validate: reject records dated outside the statement period",
@@ -112,7 +113,7 @@ describe("GET /api/backtrack", () => {
 
   test("the window is 7 days by default: a file lists at most its 3 newest commits inside it", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(4);
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
     const file = "sample_code/statements/convert_currency.ts";
     const commitAt = (n: number, daysAgo: number) => {
       fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
@@ -141,7 +142,7 @@ describe("GET /api/backtrack", () => {
 
   test("a commit with an old committer date between two recent ones does not hide the recent ones", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(4);
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
     const file = "sample_code/statements/convert_currency.ts";
     const commitAt = (n: number, authorDaysAgo: number, committerDaysAgo: number) => {
       fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
