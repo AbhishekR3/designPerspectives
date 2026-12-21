@@ -157,8 +157,9 @@ The built-in `Explore` agent is for wide read-only searches that would flood you
 2. Build: you, or `typescript-pro` (core, server, CLI) and `ui-specialist` (UI). Different files can be built in parallel; the same files cannot.
 3. Tests: `test-automator` after the behaviour is settled. Failures with an unknown cause go to `debugger` first, then back to `test-automator`.
 4. Checks that read only run in parallel on the finished diff: `code-reviewer`, plus `security-auditor` if step 1's list applies, plus `accessibility-tester` for UI changes, plus `performance-engineer` if the wave touches layout, scans or large models.
-5. Docs: `docs-drift-editor`, then the wave's review file.
+5. Docs: `docs-drift-editor`.
 6. Wrap-up: `simplify` if the diff grew messy, then `code-review` and `security-review` once, then the usual push and PR.
+7. Close the wave on the same branch, before the merge (`docs/waves/README.md`, "Closing a wave"): the review file `docs/waves/wave-NN-review.md` replaces the wave file (`git rm`), the links are fixed and the row is set to Built. This step is never skipped: never merge a wave, or the last part of one, while its wave file is still there.
 
 **Rules for running them**
 
