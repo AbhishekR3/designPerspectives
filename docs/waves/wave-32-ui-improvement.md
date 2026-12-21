@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | **32a built** on `feat/w32a-layout-limits` (see "Part 32a as built" below); 32b planned, and runs after every other UI wave                                                                                                                                                      |
+| **Status**      | **32a built** and merged (PR #52, merge commit `2d6b10e`, December 20, 2026; see "Part 32a as built" below); 32b planned, and runs after every other UI wave                                                                                                                                                      |
 | **Branch**      | `feat/w32a-layout-limits`, then later `feat/w32b-ui-polish`, each from `main`                                                                                                                                                                                                    |
 | **Size**        | 32a S–M; 32b M                                                                                                                                                                                                                                                                   |
 | **Release**     | 32a in 0.9.0 (with Waves 3, 16, 4, 27, 34); 32b in 0.15.0 (with Waves 35 and 28b, before 28b)                                                                                                                                                                                             |
@@ -127,7 +127,7 @@ The six points above, made concrete. The design was checked by a planning agent 
 
 ## Part 32a as built
 
-Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part says what exists and where it differs.
+Built on `feat/w32a-layout-limits` and merged into `main` through GitHub PR #52 (merge commit `2d6b10e`) on December 20, 2026. The plan above stays as the plan; this part says what exists and where it differs.
 
 ### What was built
 
