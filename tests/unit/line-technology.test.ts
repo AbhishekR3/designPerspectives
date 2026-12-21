@@ -114,8 +114,14 @@ describe("a sidecar without the key keeps its bytes", () => {
     expect(fs.readFileSync(out, "utf-8")).toBe(text);
   });
 
-  it("a layout with no lineTechnology reads as shown, and the compatibility fixtures hold no such key", () => {
-    for (const f of files.filter((x) => x.includes("compat"))) expect(fs.readFileSync(f, "utf-8")).not.toContain("lineTechnology");
+  it("a layout with no lineTechnology reads as shown, and the compatibility fixtures written before 0.9.0 hold no such key", () => {
+    // 0.9.0 is the first version with the key (Wave 27): its fixtures may hold it, as its demo does for the landscape.
+    const before = files.filter((f) => {
+      const v = /compat[\\/]0\.(\d+)\.\d+[\\/]/.exec(f);
+      return !!v && Number(v[1]) < 9;
+    });
+    expect(before.length).toBeGreaterThan(0);
+    for (const f of before) expect(fs.readFileSync(f, "utf-8")).not.toContain("lineTechnology");
   });
 
   it("a stored value that is not a boolean is kept as it is by a save", () => {
