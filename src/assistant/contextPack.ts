@@ -98,6 +98,11 @@ export interface PackItem {
   sent?: Sent;
   /** Typed by the person (the question, earlier turns): placed as written, never filtered line by line. */
   typed?: boolean;
+  /**
+   * attachment: the values masked when the file was read (`redactAttachmentText`), before the item came to the pack. Its
+   * text is masked already, so the pack's own redaction finds nothing more: these count for the prompt when the item is placed.
+   */
+  premasked?: number;
 }
 
 export interface PackBlockInput {
@@ -780,7 +785,7 @@ export function buildPack(i: PackInput): ContextPack {
       .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
     const red = visible.map((it) => {
       const r = redacted(b.name, it.text, it);
-      return { item: it, red: r.text, redactions: r.count, tokens: estimateTokens(r.text + joiner) };
+      return { item: it, red: r.text, redactions: r.count + (it.premasked ?? 0), tokens: estimateTokens(r.text + joiner) };
     });
     const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()];
     const keep = new Set<number>();

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkCite, citeKeys } from "../../src/assistant/citations.js";
+import { fakeBackend } from "../../src/assistant/fakeBackend.js";
 import { buildPack, type ContextPack, type PackItem } from "../../src/assistant/contextPack.js";
 import { ATTACHED_FILES_HEAD, attachedFiles, localFileName, MAX_TEXT_BYTES, type AttachmentReader } from "../../src/assistant/packAttachments.js";
 import { TEMPLATES } from "../../src/assistant/prompts.js";
@@ -78,6 +79,16 @@ describe("the attached-files block", () => {
     expect(block).toContain("20: token: •••");
     expect(text(pack)).not.toContain(FAKE_TOKEN);
     expect(pack.manifest.included.find((b) => b.block === "attached-files")).toMatchObject({ items: 2 });
+    // The value masked when the file was read counts for the prompt (the preview's "1 value hidden in the prompt").
+    expect(pack.blocks.find((b) => b.text.startsWith('<<<DATA name="attached-files"'))!.redactions).toBe(1);
+  });
+
+  it("the preview's count of hidden values includes the value masked in an attached file", async () => {
+    // A connected route (a stand-in backend), so the preview is built; the preview calls no backend.
+    const c = client(demo(), { bmoBackend: fakeBackend({}) });
+    const pv = await ok(c.post("/api/bmo/preview", EXPLAIN({ element: "payments-service" })));
+    expect(pv.user).toContain("20: token: •••");
+    expect(pv.redactions).toBe(1);
   });
 
   it("the masked value is in the preview's list of what was masked, under the file and its line, and 'send as it is' sends it", () => {

@@ -400,7 +400,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       const hidden = r.count ? `; ${plural(r.count, "value")} hidden` : "";
       const title = `### File ${q(name)} on the person's computer (read for this question; ${cut ? `first ${kept.length} of ${total} lines` : plural(total, "line")}${hidden})`;
       const body = kept.map((l, j) => `${j + 1}: ${l}`).join("\n");
-      pickedItem = { key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: `local:${n}`, title: name, ids: f.ids };
+      pickedItem = { key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: `local:${n}`, title: name, ids: f.ids, premasked: r.count };
       if (cut) leftOut.push({ what: `the file ${q(name)} on the person's computer, lines ${kept.length + 1}-${total}`, reason: `budget: cut after line ${kept.length}`, block, cut: true });
       lines.push(`${n}. ${q(name)} (${what}).${by} Where: ${placesText}. Contents: sent, after the list.`);
       return;
@@ -453,7 +453,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       const hidden = r.count ? `; ${plural(r.count, "value")} hidden` : "";
       const title = `### Attached file ${q(name)} (sha256 ${hash}; ${cut ? `first ${kept.length} of ${total} lines` : plural(total, "line")}${hidden})`;
       const body = kept.map((l, j) => `${j + 1}: ${l}`).join("\n");
-      contents.push({ key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: hash, title: name, ids: f.ids });
+      contents.push({ key, what: contentsOf, text: `${title}\n\`\`\`\n${body}\n\`\`\`\n`, kind: "attachment", id: hash, title: name, ids: f.ids, premasked: r.count });
       if (cut) leftOut.push({ what: `the attached file ${q(name)}, lines ${kept.length + 1}-${total}`, reason: `budget: cut after line ${kept.length}`, block, cut: true });
       return "sent, after the list";
     };

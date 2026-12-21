@@ -2,6 +2,75 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.9.0] - December - 21 - 2026
+
+### Added
+- **Reference notes** (REC-06): a library of patterns and anti-patterns, one per project and one for the whole hub, with 15 starter entries.
+- Decision records can link to a web page, a repository file or a file on this computer, and have a Compliance section, cited assumptions and Markdown in their prose (REC-04).
+- A person with `decision.propose` can file a decision for review (REC-04).
+- Assumptions can be marked wrong, and decisions that cite a wrong assumption are flagged (REC-05).
+- `dp check` notes decision links to local files that are not on this computer, and `code:` links to missing files (REC-04).
+- The Decisions page has a topic filter (REC-04).
+- Ctrl/Cmd+K search finds pages, and "ADR" finds the Decisions page (REC-04).
+- Reference notes are in the static export; `--without library` leaves them out, and `--without local-paths` keeps only the file name of a decision's `local:` link (PRO-18).
+- **Attachments** (REC-07): images and files can be added to comments, replies, decisions, elements, relationships and diagrams, and notes, sticky notes, decisions and reference notes show them as `attachment:` images and links. Each file is up to 10 MB, a project holds up to 500 MB, the type is checked from the file's bytes, and adding one needs the `attach` permission.
+- **Files on this computer** (SEC-03): a reference to a file on this computer can be opened with **Open** in the default app, where `dp serve` serves one project on this computer (macOS and Linux), and its path can be copied with **Copy path** everywhere.
+- Types of file that open on this computer can be added per project on the Roles tab; they count only on the computer where they were saved (SEC-03).
+- The code viewer labels the original and the planned file, with Planned change, Original and Compare tabs and **Open in your editor** (DRF-02).
+- BMO lists attached files and reads text files after masking, and can read one picked text file on this computer for one run (COD-11, COD-03).
+- `dp check` reports stored files nothing uses, a store near its cap, missing files, and when no role holds `attach` (REC-07).
+- The static export lists attachments, a stored file by its name and a file on this computer by its path, and leaves the files out; `--without local-paths` keeps only the file name of such a path (REC-07).
+- **Data access letters** (MOD-17): data access on a line is set with C, R, U and D. An old write reads as C, U and D until its letters are chosen.
+- **The Data access page** (MOD-17): shows people and containers by data, with their own letters and the letters they can reach, filters, the path behind each letter, and a CSV download.
+- `dp check` warns about sensitive data a person can delete, data nobody creates, and data that neither end of a line lists (MOD-17).
+- **Conditions on lines** (MOD-17): a flag, a value and a text, shown as a chip, with a Show lines filter.
+- **Variant flows** (MOD-17): variants are grouped in the flows menu, the flow player has tabs that keep the step, and there are Compare with and Make a variant actions.
+- BMO and `dp diff` describe data access letters and conditions in words (MOD-17).
+- Technology on lines can be turned off per diagram with the "Technology on lines" checkbox in the diagram panel; it stays on by default (CAN-06).
+- An element with no owner of its own shows its nearest ancestor's owner, marked "Inherited from <ancestor>" (MOD-18).
+- Tag groups take a description, shown as a tooltip in the sidebar, the overlay dock and the panel's tag selects (STK-04).
+- "Appears in" in the element and relationship panels lists each diagram, flow and connector diagram that shows the object, and opens it with the object selected (MOD-08).
+- `dp export csv` and "Elements as CSV" in the Download menu give one row per element, with its parent, technology, owner and one column per tag group (PRO-24).
+- A "Used by N" badge and list on an element that three or more software elements use (MOD-02).
+- Ctrl+S and Cmd+S say everything is saved, or name the form that is not, and never open the browser's Save dialog (CAN-12).
+- Recent versions and comparisons come first in the version picker, per project and per person (DRF-04).
+- `dp serve --log-requests` writes one JSON line per request on standard error, with the route pattern and never a value from the path, query string, header, cookie or body (HUB-04).
+- "Open in catalog" on a linked copy, and the copy's name on the Catalog page's usage chips (HUB-06).
+- For contributors: a tuning panel for the layout limits under `npm run dev` (CAN-05).
+- **"Since you looked" in the bell** (CAN-11): new comments and replies by others, a draft someone else changed or that fell behind main, decisions that need a look, and open questions from BMO. Each row opens what it names and can be dismissed, and Clear empties the list. Your browser keeps what you have seen; the server keeps no record of who read what.
+- An "N new" pill on the home page's project cards, for projects with something you have not seen (HUB-03).
+- `dp check` prints an information line with the comment counts, and `dp check --json` prints the whole result as JSON with the same exit codes (REC-01).
+- `dp diff` prints how many comment threads and replies are new since the base, and `--format json` carries them as `comments` (REC-01).
+
+### Fixed
+- In the BMO chat opened from an object's menu, typing right away no longer puts the first letter before the object's name.
+- On a narrow canvas, the navigation bar's buttons wrap onto a second row instead of running under the search, lens and bell bar (CAN-05).
+- The BMO settings say that who may run BMO is set on the Roles tab of People and permissions, which they called "coming soon".
+- Security: BMO's reading of notes, sticky notes, comment threads, the Markdown headings of its docs block, and the cleaning of a sample payload on a relationship or a stage, a reference note and a decision field now take linear time. Before, one such value with a long run of white space could hold the server for seconds to hours.
+- System Testing's "save as example" no longer cuts a long body without a word: it says the sample is too long and saves nothing (RUN-01).
+- A code file over 1 MB at a git version is refused with its size instead of being shown cut off (SEC-02).
+- Security: more long runs of white space no longer hold the server: notes, flow-step samples, BMO's cite parser and trailing line feeds, Markdown and help headings, the import readers and the code level's function finder are read in linear time.
+- Security: a link inside a draft's planned code no longer leads to a file outside the draft.
+- For contributors: under `npm run dev`, changes (sign-in included) are no longer refused as cross-origin.
+- Security: for contributors, the dev server (`npm run dev`) no longer answers CORS requests from pages on other localhost ports.
+- `dp check`, and `dp diff --exit-code`, print all of a long result to a pipe before they exit with 1. On macOS the output stopped at 64 KB.
+- A project whose old single `comments.json` or `checklist.json` holds more than about 120,000 records lists them. Before, listing them failed.
+
+### Changed
+- `#` lines in decision front matter are kept (REC-04).
+- Decision numbers are allocated across open drafts, and renumbering is shown on apply (REC-04).
+- BMO packs drop the query strings of web links.
+- dp no longer changes code files on main: code edits are planned in a draft and written when it is applied (DRF-02).
+- A hub passes request bodies on as bytes.
+- The hub's Data page and home page show readers and writers by their letters; "Written by several" on the home page and "Several writers" on the Data page count C, U and D, old writes included (HUB-06).
+- Samples on relationships, stages and flow steps are capped at 1,000 characters (8,000 before, and flow steps had no cap). An older, longer sample is kept, and `dp check` warns about it (RUN-01).
+- A code file over 1 MB is refused with its size in bytes when it is saved or opened (SEC-02).
+- Error lines written while answering a request name the project (in a hub) and the signed-in person (HUB-04).
+- The app's screen-size limits live in one file and the CSS follows it; nothing changes on screen (CAN-05).
+- With sign-in on, a draft records the last change by someone other than its author (`changed` in `draft.json`), so the author is told (DRF-03).
+- Escape in the bell gives focus back to the bell button, and after the log's Clear focus stays in the panel (CAN-11).
+- Files saved by 0.9.0 open in 0.8.0. 0.8.0 keeps the new sidecar keys (technology on lines turned off, tag group descriptions), but drops a line's C, R, U and D letters when it edits that line's data access, and a draft's `changed` when it saves the draft's details (STK-04, MOD-17, DRF-03).
+
 ## [0.8.0] - December - 19 - 2026
 
 ### Added

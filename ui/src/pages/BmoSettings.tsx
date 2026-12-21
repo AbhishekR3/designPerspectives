@@ -402,7 +402,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
         )}
 
         <p className="muted small" data-testid="bmo-who-runs">
-          Who may run BMO is the <code>bmo.run</code> permission of each role. Set it in People and permissions (coming soon); until then in <code>architecture/roles.json</code> and{" "}
+          Who may run BMO is the <code>bmo.run</code> permission of each role. Set it on the Roles tab of People and permissions, or in <code>architecture/roles.json</code> and{" "}
           <code>dp roles accept</code>. Tasks that make a draft also need the right to create one.
         </p>
 
