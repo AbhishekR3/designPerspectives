@@ -89,7 +89,7 @@ How the vision's line was applied.
 
 ## How this was decided
 
-The vision started as question A1; the question, the analysis and the owner's answer are below. The release numbering (`0.X.Y` releases, with no ceiling on X, until 1.0.0; PRO-11) is in [waves/README.md](waves/README.md#releases). The other cross-cutting answers (order, determinism classes, releases, agent models) are in [waves/README.md](waves/README.md#cross-cutting-questions-and-answers-moved-from-questionsmd).
+The vision started as question A1; the question, the analysis and the owner's answer are below. The release numbering (`0.X.Y` releases, with no ceiling on X, until 1.0.0; PRO-11) is in [waves/README.md](waves/README.md#releases). The other cross-cutting answers are in the waves README: the order in [Run order](waves/README.md#run-order), the determinism classes in [Determinism classes](waves/README.md#determinism-classes), the releases in [Releases](waves/README.md#releases) and the agent models in [Agents and models](waves/README.md#agents-and-models).
 
 ### A1. Should the product vision come first? (the analysis behind this file)
 
