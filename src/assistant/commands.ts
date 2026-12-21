@@ -19,6 +19,7 @@ import { notesOf } from "../core/notesList.js";
 import type { Workspace } from "../core/workspace.js";
 import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
 import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
+import { trimTrailingNewlines } from "../shared/text.js";
 import type { BmoCommandLine, BmoCommandResult, BmoFindHit, CommentThread, Decision, FindKind, ReferenceEntry } from "../shared/types.js";
 import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
 import type { HelpSection } from "./help.js";
@@ -324,7 +325,7 @@ function runShow(c: CommandContext, query: string): BmoCommandResult {
   if (!("target" in r)) return unresolved("show", query, r);
   if (!c.show) return result("show", query, false, lines(["show is not available here."]));
   const chip = chipOf(r.target);
-  const text = c.show(r.target).replace(/\n+$/, "");
+  const text = trimTrailingNewlines(c.show(r.target));
   return result("show", query, true, [{ text: `${r.target.kind} ${r.target.name} (${r.target.id})`, ...(chip ? { chip } : {}) }, ...lines(text.split("\n"))]);
 }
 

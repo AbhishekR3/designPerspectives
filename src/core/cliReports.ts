@@ -12,8 +12,10 @@ import { expandPaths } from "./codeMap.js";
 import { decisionWarnings } from "./decisions.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
-import { ACCESS_KEY, accessOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
-import { isHidden } from "./util.js";
+import { stepSamples } from "./flows.js";
+import { ACCESS_KEY, accessOf, buildIndex, CODE_KEY, elementSummary, EXAMPLE_KEY, getJson, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
+import { isHidden, isObj, str } from "./util.js";
+import type { Workspace } from "./workspace.js";
 import { unmappedCodeWarnings } from "../import/unmappedCode.js";
 import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
 import { keptHashes, projectRefs, type RefSources, type RefUse } from "./attachmentRefs.js";
@@ -23,6 +25,8 @@ import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessCheck, accessListText, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import { SAMPLE_MAX } from "../shared/samples.js";
+import { trimNewlines, trimSample } from "../shared/text.js";
 import type { AttachmentRef, ChangeSet, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
@@ -46,10 +50,11 @@ const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.hom
 /** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
  *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
  *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
- *  container that no component maps, for the main model's data access (`dataAccessChecks`), and for attachments (stored
- *  files nothing uses, a store near its cap, references to files the store does not hold). An info when no role of an
- *  accepted roles file holds `attach`, and when the model is too large for the check of sensitive data people can delete.
- *  With `localLinks`, infos for `local:` links whose file is not on this computer. */
+ *  container that no component maps, for the main model's data access (`dataAccessChecks`), for the main model's samples
+ *  over the cap (`longSampleWarnings`), and for attachments (stored files nothing uses, a store near its cap, references
+ *  to files the store does not hold). An info when no role of an accepted roles file holds `attach`, and when the model
+ *  is too large for the check of sensitive data people can delete. With `localLinks`, infos for `local:` links whose file
+ *  is not on this computer. */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const errors = [...main.loadErrors];
   const warnings: string[] = [];
@@ -86,6 +91,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     const access = dataAccessChecks(idx);
     warnings.push(...access.warnings);
     infos.push(...access.infos);
+    warnings.push(...longSampleWarnings(idx, main.workspace));
   }
   warnings.push(...decisionLinkWarnings(main));
   const files = attachmentChecks(main, drafts);
@@ -98,6 +104,32 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
 /** A relationship as `dp check` names it: "Source → Destination" (an ID for an end that is not in the model). */
 function lineName(idx: Index, r: { sourceId: string; destinationId: string }): string {
   return `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
+}
+
+/**
+ * One warning per stored sample over SAMPLE_MAX (RUN-01): a relationship's own, a stage's and a flow step's, in that order,
+ * each measured as an edit measures it (cleaned: `trimSample`, a flow step's `trimNewlines`). An edit refuses only a new or
+ * changed sample, so these were stored by an older dp or by hand; they are kept, and nothing is changed on disk. Run on the
+ * main model only, as the other model warnings are.
+ */
+export function longSampleWarnings(idx: Index, ws: Workspace): string[] {
+  const out: string[] = [];
+  const warn = (holder: string, n: number) =>
+    out.push(`${holder}: its sample is ${n.toLocaleString("en-US")} characters; dp takes ${SAMPLE_MAX.toLocaleString("en-US")} at most. Nothing was changed.`);
+  for (const r of idx.relationships.values()) {
+    const own = trimSample(r.properties?.[EXAMPLE_KEY] ?? "");
+    if (own.length > SAMPLE_MAX) warn(`Relationship "${lineName(idx, r)}"`, own.length);
+    for (const st of getJson(r, STAGES_KEY)) {
+      if (!isObj(st) || typeof st.example !== "string") continue;
+      const text = trimSample(st.example);
+      if (text.length > SAMPLE_MAX) warn(`Relationship "${lineName(idx, r)}", stage "${str(st.name) || str(st.id)}"`, text.length);
+    }
+  }
+  for (const s of stepSamples(ws)) {
+    const text = trimNewlines(s.example);
+    if (text.length > SAMPLE_MAX) warn(`Flow "${s.flow}", step ${s.step}`, text.length);
+  }
+  return out;
 }
 
 const byName = (a: string, b: string): number => a.localeCompare(b, "en");
@@ -378,8 +410,8 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     out.push("");
   }
   if (settings.length) {
-    out.push("### Settings", "", "| Change | Setting |", "|---|---|");
-    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} |`);
+    out.push("### Settings", "", "| Change | Setting | What changed |", "|---|---|---|");
+    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fields(c))} |`);
     out.push("");
   }
   if (cs.code.length) {

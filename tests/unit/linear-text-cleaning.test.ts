@@ -1,8 +1,8 @@
-/** Text cleaning in linear time: joinLines, cleanExample, reference sections, decision one-line fields and the BMO answer text give the same results as the older patterns, and a long run of white space does not hold the server. */
+/** Text cleaning in linear time: joinLines, trimSample, reference sections, decision one-line fields and the BMO answer text give the same results as the older patterns, and a long run of white space does not hold the server. */
 import { describe, expect, it } from "vitest";
 import { answerMarkdown } from "../../src/assistant/tasks.js";
-import { cleanExample } from "../../src/core/modelEdits.js";
 import { joinLines } from "../../src/core/util.js";
+import { trimSample } from "../../src/shared/text.js";
 import type { BmoCitedAnswer } from "../../src/assistant/citations.js";
 import { client, demoDir, demoWs } from "./helpers.js";
 import { scaleFactor } from "./largeModel.js";
@@ -46,8 +46,8 @@ describe("the same results as the older patterns", () => {
     for (const s of [...SMALL, ...RANDOM]) expect(joinLines(s), JSON.stringify(s)).toBe(oldJoin(s));
   });
 
-  it("cleanExample equals the older two replaces", () => {
-    for (const s of [...SMALL, ...RANDOM]) expect(cleanExample(s, "x"), JSON.stringify(s)).toBe(oldExample(s));
+  it("trimSample equals the older two replaces", () => {
+    for (const s of [...SMALL, ...RANDOM]) expect(trimSample(s), JSON.stringify(s)).toBe(oldExample(s));
   });
 
   it("trimEnd removes what the older reference pattern removed", () => {

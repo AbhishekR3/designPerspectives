@@ -1,0 +1,62 @@
+import { notify } from "./notify";
+import { unsavedMessages } from "./unsavedRegistry";
+import { isExport } from "../exportMode";
+
+/**
+ * Ctrl/Cmd+S (CAN-12). Every change is saved at once, so the key never saves a document; it saves the text field the
+ * person is in, or says why there is nothing to do. Installed once from `main.tsx`, on every page (the hub pages render
+ * outside `App`).
+ *
+ * The listener runs in the capture phase, so a component that keeps its keys to itself (the right-click menu, the in-place
+ * rename of a box) cannot let the browser's Save dialog through. An element that saves with the key itself is marked
+ * `data-own-save` and left alone: the code editor, which saves to the draft (its handler calls `preventDefault`).
+ */
+
+/** What Ctrl/Cmd+S does: the rules in order (see the Wave 27 file, item 7). Pure. */
+export function saveShortcutAction(s: { fieldUnsaved: boolean; dirtyMessages: string[]; isExport: boolean }): { kind: "save-field" } | { kind: "info" | "success"; message: string } {
+  if (s.fieldUnsaved) return { kind: "save-field" };
+  if (s.dirtyMessages.length > 0) {
+    const more = s.dirtyMessages.length - 1;
+    return { kind: "info", message: `${s.dirtyMessages[0]} Use its Save button.${more > 0 ? ` (and ${more} more)` : ""}` };
+  }
+  if (s.isExport) return { kind: "info", message: "Nothing to save: this is a read-only snapshot." };
+  return { kind: "success", message: "Everything is saved; nothing to do" };
+}
+
+/** Input types that take no typed text: leaving them saves nothing. */
+const NOT_TEXT = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);
+
+/**
+ * The text entry the focus is in (an input that takes text, a text area or an editable element), when it is not inside a
+ * modal dialog: a dialog's form has its own Save button. Fields that save when they are left are text entries like these:
+ * a TextField, a row of a list editor, the in-place rename.
+ */
+function focusedEntry(): HTMLElement | null {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el.closest('[aria-modal="true"]')) return null;
+  if (el instanceof HTMLInputElement) return NOT_TEXT.has(el.type) ? null : el;
+  return el instanceof HTMLTextAreaElement || el.isContentEditable ? el : null;
+}
+
+export function installSaveShortcut(): void {
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      if (e.target instanceof Element && e.target.closest("[data-own-save]")) return;
+      e.preventDefault();
+      const entry = focusedEntry();
+      // A TextField marks unsaved text with data-unsaved: its own check and the server's answer say what became of it.
+      const action = saveShortcutAction({ fieldUnsaved: entry?.dataset.unsaved === "true", dirtyMessages: unsavedMessages(), isExport: isExport() });
+      // Leaving and entering the field saves a field that saves when it is left, as Tab saves it; other fields ignore it.
+      if (entry) {
+        entry.blur();
+        if (entry.isConnected) entry.focus();
+      }
+      if (action.kind === "save-field") return;
+      if (action.kind === "info") notify.info(action.message);
+      else notify.success(action.message);
+    },
+    true,
+  );
+}

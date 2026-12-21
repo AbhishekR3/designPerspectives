@@ -31,6 +31,7 @@
 import { baseOf, checkServiceUrl, isLinkLocal, isLoopback } from "../core/hosts.js";
 import fs from "node:fs";
 import path from "node:path";
+import { logError } from "../core/logContext.js";
 import { ModelError } from "../core/modelEdits.js";
 import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
@@ -640,7 +641,7 @@ export function migrateAllowedRoles(root: string, projects: readonly { id: strin
         if (removePermission(p.root, left, "bmo.run")) changed.push(p.id ?? path.resolve(p.root));
       } catch (e) {
         failed = true;
-        console.error(
+        logError(
           `designPerspectives: could not move BMO's allowedRoles into the roles of ${p.id ?? p.root} (BMO keeps refusing there the roles it leaves out; the next start tries again): ${(e as Error).message}`,
         );
         continue;

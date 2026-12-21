@@ -107,6 +107,8 @@ import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { HandoffOffer } from "./shared/types.js";
 import { EXPORT_EXIT, exportHtml, writeExport } from "./export/exportHtml.js";
+import { exportCsv } from "./core/exportCsv.js";
+import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
 import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
@@ -245,6 +247,10 @@ export function program(): Command {
     .option("--users <file>", "Users file for sign-in (default: <path>/.dp/users.json; sign-in is off without it).")
     .option("--hub", "<path> is a hub of projects (hub.json); creates one if missing (--demo: the demo hub). Each project's code folder is its own folder.")
     .option("--insecure", "With --host on another interface: start even without sign-in or --read-only (anyone who can reach the server can change everything).")
+    .option(
+      "--log-requests",
+      "Write one line per request to standard error, as JSON: time, person, project, method, route, status, ms. Never a value from the path, a query string, a header, a cookie or a body.",
+    )
     .action(
       (
         dir: string,
@@ -261,6 +267,7 @@ export function program(): Command {
           users?: string;
           hub?: boolean;
           insecure?: boolean;
+          logRequests?: boolean;
         },
       ) => {
         const usersFile = path.resolve(o.users ?? usersPath(dir));
@@ -305,6 +312,7 @@ export function program(): Command {
             // Opening a file on this computer (Wave 16b, SEC-03): a single project on a loopback address, with no other
             // name allowed (--allow-host may put a proxy in front); never a hub (createHubApp passes none to its projects).
             opener: !o.hub && loopback !== null && o.allowHost.length === 0 ? systemOpener() : null,
+            requestLog: o.logRequests ? stderrRequestLog : undefined,
           };
           if (o.hub && (o.codeRoot || o.traces)) console.error("In a hub, each project's code and traces folders are its own folder: --code-root and --traces are ignored.");
           if (o.hub) {
@@ -859,6 +867,28 @@ function exportCommands(p: Command): void {
         process.exit(EXPORT_EXIT.refused);
       }
       console.log(`Wrote ${files.size} files to ${outDir} (hash ${report.hash.slice(0, 12)}).`);
+    });
+  exp
+    .command("csv")
+    .description(
+      `Write the elements of the model (ID, name, type, parent, technology, owner, one column per tag group) as CSV, to standard output or to a file. A project with hiding rules is refused. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a hiding rule, a draft, the out file), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
+    )
+    .argument("[path]", "Project folder containing architecture/ (in a hub: one project's folder).", ".")
+    .option("--model <version>", "main (the model on disk) or ref:<git ref> (a commit, e.g. ref:HEAD). A draft is never exported.", "main")
+    .option(
+      "--out <file>",
+      "Write the CSV to this file (with a byte order mark, for a spreadsheet; an existing file is replaced) instead of standard output. Not a folder, and not inside architecture/ or .dp/.",
+    )
+    .action((dir: string, o: { model: string; out?: string }) => {
+      let result;
+      try {
+        result = exportCsv({ root: dir, version: o.model, out: o.out ?? null });
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(e instanceof NotFound || e instanceof GitError ? EXPORT_EXIT.noModel : EXPORT_EXIT.refused);
+      }
+      if (result.outFile) console.log(`Wrote ${result.rows} elements to ${result.outFile}.`);
+      else process.stdout.write(result.text);
     });
 }
 

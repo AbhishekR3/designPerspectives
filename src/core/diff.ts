@@ -135,6 +135,9 @@ function fieldChanges(a: Record<string, unknown>, b: Record<string, unknown>, fi
   return out;
 }
 
+/** The value names of a stored tag group, for the Values field. */
+const tagValueNames = (values: unknown): string[] => (Array.isArray(values) ? values.map((v) => String((v as { name?: unknown } | null)?.name ?? "")) : []);
+
 const OTHER: FieldChange = { field: "other", label: "Other data", before: null, after: null };
 
 /** Compare `before` (e.g. a draft's base) with `after` (the draft). */
@@ -238,6 +241,19 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
         if (ch.cannotSee) fields.push({ field: "cannotSee", label: "Cannot see", before: ra.cannotSee, after: rb.cannotSee });
       }
       settings.push(objChange("setting", "role", key, roleChangeText(ch), !a ? "added" : !b ? "removed" : "changed", fields, null));
+      continue;
+    }
+    if (u.t === "tg") {
+      // A tag group: its description and its values as fields; another key that differs is "Other data".
+      const ga = a?.t === "tg" ? a.v : null;
+      const gb = b?.t === "tg" ? b.v : null;
+      const fields: FieldChange[] = [];
+      if (ga && gb) {
+        if (canon(ga.description) !== canon(gb.description)) fields.push({ field: "description", label: "Description", before: ga.description ?? null, after: gb.description ?? null });
+        if (canon(ga.values) !== canon(gb.values)) fields.push({ field: "values", label: "Values", before: tagValueNames(ga.values), after: tagValueNames(gb.values) });
+        if (!fields.length) fields.push(OTHER);
+      }
+      settings.push(objChange("setting", settingKind(u), key, unitLabel(u), !a ? "added" : !b ? "removed" : "changed", fields, null));
       continue;
     }
     if (u.t === "stk") {

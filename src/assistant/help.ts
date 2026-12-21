@@ -15,6 +15,7 @@ import type { Command } from "commander";
 import { program } from "../cli.js";
 import { buildIndex, search, type WordIndex } from "../core/wordIndex.js";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS } from "../shared/helpHints.js";
+import { isLineEndCode, isSpaceCode } from "../shared/text.js";
 
 export interface HelpSection {
   id: string;
@@ -52,6 +53,34 @@ export function securityModelSlice(md: string): string {
   return lines.slice(start, end).join("\n");
 }
 
+/**
+ * A heading line as `/^(#{1,6}) +(.+?)\s*#*\s*$/` read it: the number of `#` and the heading (closing `#`s and the white space
+ * around them dropped, at least one character kept: "## ###" is the heading "#"), or null. The same results in time linear
+ * in the line; that pattern took time worse than quadratic in a run of spaces inside the heading.
+ */
+export function headingOf(line: string): { level: number; text: string } | null {
+  const n = line.length;
+  let h = 0;
+  while (h < n && line.charCodeAt(h) === 35) h++; // "#"
+  if (h < 1 || h > 6) return null;
+  let s = h;
+  while (s < n && line.charCodeAt(s) === 32) s++;
+  const spaces = s - h;
+  if (spaces < 1) return null;
+  // The shortest text that leaves `\s*#*\s*` after it: white space, then `#`s, then white space taken off the end.
+  let z = n;
+  while (z > s && isSpaceCode(line.charCodeAt(z - 1))) z--;
+  while (z > s && line.charCodeAt(z - 1) === 35) z--;
+  while (z > s && isSpaceCode(line.charCodeAt(z - 1))) z--;
+  if (z > s) {
+    for (let i = s; i < z; i++) if (isLineEndCode(line.charCodeAt(i))) return null; // `.` does not cross it
+    return { level: h, text: line.slice(s, z) };
+  }
+  // Nothing is left for the text: it is still one character, the first after the spaces, else the last of the spaces.
+  if (s < n && !isLineEndCode(line.charCodeAt(s))) return { level: h, text: line[s]! };
+  return spaces >= 2 ? { level: h, text: " " } : null;
+}
+
 /** Splits Markdown at `#`, `##` and `###` headings (outside code fences); text before the first heading is kept under the file's name. */
 function splitMarkdown(file: string, md: string, splitLevels: number, used: Set<string>): HelpSection[] {
   const out: HelpSection[] = [];
@@ -70,11 +99,11 @@ function splitMarkdown(file: string, md: string, splitLevels: number, used: Set<
   let fence = false;
   for (const line of md.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    const m = !fence ? /^(#{1,6}) +(.+?)\s*#*\s*$/.exec(line) : null;
-    if (m && m[1]!.length <= splitLevels) {
+    const m = !fence ? headingOf(line) : null;
+    if (m && m.level <= splitLevels) {
       flush();
       first = false;
-      heading = m[2]!;
+      heading = m.text;
       body = [];
     } else body.push(line);
   }

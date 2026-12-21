@@ -3,6 +3,7 @@
   "tagGroups": [
     {
       "name": "Risk",
+      "description": "How much harm a failure here would do to customers or the bank.",
       "values": [
         {
           "name": "Low",
@@ -20,6 +21,7 @@
     },
     {
       "name": "Lifecycle",
+      "description": "Where the element is in its life: planned, live, or being retired.",
       "values": [
         {
           "name": "Planned",
@@ -37,6 +39,7 @@
     },
     {
       "name": "Tier",
+      "description": "How critical it is: Tier 1 must stay up; Tier 3 can wait.",
       "values": [
         {
           "name": "Tier 1",
@@ -54,6 +57,7 @@
     },
     {
       "name": "Hosting",
+      "description": "Where it runs: in the cloud, in the bank's own data centres, or at a third party.",
       "values": [
         {
           "name": "Cloud",
@@ -163,6 +167,11 @@
     "event-stream--data-warehouse": {
       "stroke": "#9467bd",
       "strokeWidth": 3
+    }
+  },
+  "layouts": {
+    "landscape": {
+      "lineTechnology": false
     }
   }
 }

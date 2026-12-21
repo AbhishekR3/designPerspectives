@@ -84,11 +84,17 @@ export function Dock({
   const techs = techColors(diagram);
   const els = overlayable(diagram);
 
-  const subTabs: { spec: OverlaySpec; label: string; count: number; title?: string }[] =
+  const subTabs: { spec: OverlaySpec; label: string; count: number; title?: string; description?: string }[] =
     tab === "changes"
       ? [{ spec: { kind: "changes" }, label: `Against: ${state.compare?.title ?? "—"}`, count: els.filter((n) => n.change).length }]
       : tab === "tags"
-        ? groups.map((g) => ({ spec: { kind: "tag", name: g.name }, label: g.name, count: els.filter((n) => n.tags[g.name]).length }))
+        ? groups.map((g) => ({
+            spec: { kind: "tag", name: g.name },
+            label: g.name,
+            description: g.description || undefined,
+            title: g.description || undefined,
+            count: els.filter((n) => n.tags[g.name]).length,
+          }))
         : tab === "char"
           ? state.characteristics.map((c) => ({
               spec: { kind: "char", name: c.name },
@@ -178,6 +184,7 @@ export function Dock({
                 key={encodeSpec(s.spec)}
                 className={`dock-group${sameSpec(s.spec, overlay) ? " on" : ""}`}
                 onClick={() => setOverlay(sameSpec(s.spec, overlay) ? null : s.spec)}
+                aria-description={s.description}
                 title={s.title ?? (sameSpec(s.spec, overlay) ? "Turn the overlay off" : "Colour the objects by this")}
                 data-testid={`overlay-${encodeSpec(s.spec)}`}
               >

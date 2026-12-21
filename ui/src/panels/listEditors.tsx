@@ -21,6 +21,8 @@ import {
   type Usage,
 } from "../types";
 import { sameKeys, type Common } from "./panelProps";
+import { sampleProblem } from "../../../src/shared/samples";
+import { trimSample } from "../../../src/shared/text";
 
 // ------------------------------------------------------------------ small editors
 
@@ -739,17 +741,31 @@ export function ExampleFields({
   onSave,
   testId,
   label = "Example data",
+  what = "this relationship",
+  trim = trimSample,
 }: {
   example: string;
   format: string;
   onSave(patch: { example?: string; format?: string }): void;
   testId?: string;
   label?: string;
+  /** Who holds the sample, as the server names it in its refusal: "this relationship" or `stage "Parse"`. */
+  what?: string;
+  trim?(s: string): string;
 }) {
   return (
     <>
       <TextField label="Data format" value={format} placeholder="e.g. JSON event, CSV row, SQL" onCommit={(v) => onSave({ format: v })} testId={testId && `${testId}-format`} />
-      <TextField label={label} value={example} multiline rows={6} placeholder='e.g. {"user_id": 42, "event": "login"}' onCommit={(v) => onSave({ example: v })} testId={testId} />
+      <TextField
+        label={label}
+        value={example}
+        multiline
+        rows={6}
+        placeholder='e.g. {"user_id": 42, "event": "login"}'
+        onCommit={(v) => onSave({ example: v })}
+        check={(v) => sampleProblem(v, example, what, trim)}
+        testId={testId}
+      />
     </>
   );
 }

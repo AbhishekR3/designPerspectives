@@ -23,9 +23,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { blankNode } from "./connectors.js";
 import { drillKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
-import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, type CodeSource } from "./codeFiles.js";
+import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, tooLargeMessage, type CodeSource } from "./codeFiles.js";
 import { CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, getProps, ModelError, normpath, relationshipSummary, type Index } from "./modelEdits.js";
 import { edgeConditions } from "../shared/conditions.js";
+import { isLineEndCode, isSpaceCode } from "../shared/text.js";
 
 export { MAX_BYTES, safePath };
 
@@ -34,7 +35,6 @@ const posix = path.posix;
 export const SOURCE_EXT = new Set([".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".java", ".kt", ".go", ".rs", ".cs", ".sql", ".yaml", ".yml", ".json", ".md"]);
 export const SKIP_DIRS = new Set(["__pycache__", "node_modules", ".git", ".venv", "venv", "dist", "build", ".idea"]);
 export const MAX_FILES = 60;
-const JS_IMPORT = /(?:import\s[^'"]*?from\s*|import\s*|require\(\s*|export\s[^'"]*?from\s*)['"]([^'"]+)['"]/g;
 
 /** A code folder path or a code source. */
 export type CodeInput = CodeSource | string | null;
@@ -150,37 +150,113 @@ function pythonStatements(src: string): string[] {
 
 const IDENT = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$/;
 
+// The readers of an import statement below give exactly what the older patterns gave (each is named in its comment), in
+// time linear in the statement: those patterns took time quadratic (cubic, for the `from` one) in a run of white space.
+
+const spaceAt = (s: string, i: number): boolean => i < s.length && isSpaceCode(s.charCodeAt(i));
+/** `[\w.]`: a letter, a digit, "_" or ".". */
+const wordOrDot = (c: number): boolean => c === 46 || c === 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+
+/**
+ * `\s+(.+)$` from `at`: the text after one or more white space characters, if it holds no line break that `.` does not
+ * cross; when nothing follows the white space, its last character (when there are two or more and that one is not such a
+ * line break); else null.
+ */
+function textAfterSpace(s: string, at: number): string | null {
+  let i = at;
+  while (spaceAt(s, i)) i++;
+  const run = i - at;
+  if (run < 1) return null;
+  if (i < s.length) {
+    for (let j = i; j < s.length; j++) if (isLineEndCode(s.charCodeAt(j))) return null;
+    return s.slice(i);
+  }
+  return run >= 2 && !isLineEndCode(s.charCodeAt(s.length - 1)) ? s.slice(-1) : null;
+}
+
+/** `import\s+(.+)$` at `at`: the names, or null. */
+const importAt = (s: string, at: number): string | null => (s.startsWith("import", at) ? textAfterSpace(s, at + 6) : null);
+
+/**
+ * An `import a, b as c` statement's names (all after "import"), as `/^import\s+(.+)$/` read them, or null.
+ */
+const plainImport = (stmt: string): string | null => importAt(stmt, 0);
+
+/**
+ * A `from <dots><module> import <names>` statement as `/^from\s+(\.*)\s*([\w.]*)\s+import\s+(.+)$/` read it: [dots, module,
+ * names], or null. Its greedy parts try, in this order: the module and then "import"; no module, "import" right after the
+ * white space that follows the dots; no dots and no module, "import" inside the white space after "from" (two or more).
+ */
+function fromImport(stmt: string): [string, string, string] | null {
+  if (!stmt.startsWith("from")) return null;
+  let i = 4;
+  while (spaceAt(stmt, i)) i++;
+  const lead = i - 4;
+  if (lead < 1) return null;
+  const dotsAt = i;
+  while (i < stmt.length && stmt.charCodeAt(i) === 46) i++;
+  const dots = stmt.slice(dotsAt, i);
+  const afterDots = i;
+  while (spaceAt(stmt, i)) i++;
+  const gap = i - afterDots;
+  const baseAt = i;
+  while (i < stmt.length && wordOrDot(stmt.charCodeAt(i))) i++;
+  const base = stmt.slice(baseAt, i);
+  if (base) {
+    let j = i;
+    while (spaceAt(stmt, j)) j++;
+    const names = j > i ? importAt(stmt, j) : null;
+    if (names !== null) return [dots, base, names];
+  }
+  if (gap >= 1) {
+    const names = importAt(stmt, afterDots + gap);
+    if (names !== null) return [dots, "", names];
+  }
+  if (lead >= 2) {
+    const names = importAt(stmt, 4 + lead);
+    if (names !== null) return ["", "", names];
+  }
+  return null;
+}
+
+/** The name before " as " (white space, "as", white space): `s.split(/\s+as\s+/)[0]`. */
+function beforeAs(s: string): string {
+  for (let i = 0; i < s.length;) {
+    if (!spaceAt(s, i)) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (spaceAt(s, end)) end++;
+    if (s.startsWith("as", end) && spaceAt(s, end + 2)) return s.slice(0, i);
+    i = end;
+  }
+  return s;
+}
+
 /** [dotted module, relative level] for each import in a Python file. */
 export function pyModules(source: string): [string, number][] {
   const out: [string, number][] = [];
   for (const raw of pythonStatements(source)) {
     // Statements after a block opener on the same line ("if x: import y") are still imports.
     const stmt = raw.replace(/^.*:\s*(?=(?:import|from)\s)/, "");
-    let m = /^import\s+(.+)$/.exec(stmt);
-    if (m) {
-      for (const part of m[1]!.split(",")) {
-        const name = part
-          .trim()
-          .split(/\s+as\s+/)[0]!
-          .trim();
+    const plain = plainImport(stmt);
+    if (plain !== null) {
+      for (const part of plain.split(",")) {
+        const name = beforeAs(part.trim()).trim();
         if (IDENT.test(name)) out.push([name, 0]);
       }
       continue;
     }
-    m = /^from\s+(\.*)\s*([\w.]*)\s+import\s+(.+)$/.exec(stmt);
+    const m = fromImport(stmt);
     if (m) {
-      const level = m[1]!.length;
-      const base = m[2]!;
+      const level = m[0].length;
+      const base = m[1];
       if (base && !IDENT.test(base)) continue;
-      const names = m[3]!
+      const names = m[2]
         .replace(/[()]/g, " ")
         .split(",")
-        .map((p) =>
-          p
-            .trim()
-            .split(/\s+as\s+/)[0]!
-            .trim(),
-        )
+        .map((p) => beforeAs(p.trim()).trim())
         .filter((x) => x === "*" || IDENT.test(x));
       if (level && !base) for (const a of names) out.push([a, level]);
       else {
@@ -220,6 +296,61 @@ function resolvePy(rel: string, module: string, level: number, files: Set<string
   return null;
 }
 
+const isQuoteCode = (c: number): boolean => c === 39 || c === 34; // ' or "
+
+/**
+ * The specifiers of a JavaScript or TypeScript file's imports, in order: `import ... from "x"`, `import "x"`, `require("x")`
+ * and `export ... from "x"`, read from the raw text (comments and strings included). Exactly what the older pattern
+ * `/(?:import\s[^'"]*?from\s*|import\s*|require\(\s*|export\s[^'"]*?from\s*)['"]([^'"]+)['"]/g` found, in linear time: it
+ * scanned on to the next quote from every "import" and "export", quadratic in a file with many of them and few quotes.
+ */
+export function jsSpecifiers(src: string): string[] {
+  const n = src.length;
+  const next = new Int32Array(n + 1); // next[i]: the first quote at or after i (n: none)
+  next[n] = n;
+  for (let i = n - 1; i >= 0; i--) next[i] = isQuoteCode(src.charCodeAt(i)) ? i : next[i + 1]!;
+  /** A specifier whose opening quote is at `q`: its text and the index after its closing quote (`['"]([^'"]+)['"]`). */
+  const quoted = (q: number): [string, number] | null => {
+    const close = next[q + 1]!;
+    return close < n && close > q + 1 ? [src.slice(q + 1, close), close + 1] : null;
+  };
+  // Where the white space just before quote `q` starts. The quotes asked for only move on, so one is kept.
+  let spaceQ = -1;
+  let spaceFrom = 0;
+  /** `<6-letter word>\s[^'"]*?from\s*` and a specifier, the word at `i`: "from" must end the text before the first quote. */
+  const viaFrom = (i: number): [string, number] | null => {
+    if (i + 6 >= n || !isSpaceCode(src.charCodeAt(i + 6))) return null;
+    const q = next[i + 7]!;
+    if (q >= n) return null;
+    if (q !== spaceQ) {
+      spaceQ = q;
+      spaceFrom = q;
+      while (spaceFrom > 0 && isSpaceCode(src.charCodeAt(spaceFrom - 1))) spaceFrom--;
+    }
+    const f = spaceFrom - 4;
+    return f >= i + 7 && src.startsWith("from", f) ? quoted(q) : null;
+  };
+  /** `\s*` from `at` and a specifier. */
+  const viaSpace = (at: number): [string, number] | null => {
+    let q = at;
+    while (q < n && isSpaceCode(src.charCodeAt(q))) q++;
+    return q < n && isQuoteCode(src.charCodeAt(q)) ? quoted(q) : null;
+  };
+  const out: string[] = [];
+  for (let i = 0; i < n;) {
+    const c = src.charCodeAt(i);
+    let m: [string, number] | null = null;
+    if (c === 105 && src.startsWith("import", i)) m = viaFrom(i) ?? viaSpace(i + 6);
+    else if (c === 114 && src.startsWith("require(", i)) m = viaSpace(i + 8);
+    else if (c === 101 && src.startsWith("export", i)) m = viaFrom(i);
+    if (m) {
+      out.push(m[0]);
+      i = m[1];
+    } else i++;
+  }
+  return out;
+}
+
 function resolveJs(rel: string, spec: string, files: Set<string>): string | null {
   if (!spec.startsWith(".")) return null;
   const stem = normpath(posix.join(posix.dirname(rel), spec));
@@ -243,7 +374,7 @@ export function scanImports(code: CodeInput, files: string[]): [string, string][
     const source = src.read(rel) ?? "";
     let targets: (string | null)[];
     if (ext === ".py") targets = pyModules(source).map(([m, lvl]) => resolvePy(rel, m, lvl, fileset));
-    else targets = [...source.matchAll(JS_IMPORT)].map((m) => resolveJs(rel, m[1]!, fileset));
+    else targets = jsSpecifiers(source).map((spec) => resolveJs(rel, spec, fileset));
     for (const t of targets) if (t && t !== rel) edges.set(`${rel}\u0000${t}`, [rel, t]);
   }
   return [...edges.values()];
@@ -291,7 +422,9 @@ const edgeBase = () => ({
 /** The file of `files` that `wanted` names: the file itself, or the first file under it when it is a folder. */
 function fileFor(files: string[], wanted: string | undefined): string | null {
   if (!wanted) return null;
-  const w = wanted.replace(/\/+$/, "");
+  let end = wanted.length;
+  while (end > 0 && wanted[end - 1] === "/") end--; // the slashes at the end, as `/\/+$/` took them, in linear time
+  const w = wanted.slice(0, end);
   return files.find((f) => f === w) ?? files.find((f) => f.startsWith(`${w}/`)) ?? null;
 }
 
@@ -445,7 +578,8 @@ const mtimeOf = (p: string) => fs.statSync(p).mtimeMs / 1000;
 export function readCodeFile(codeRoot: string | null, rel: string): { path: string; content: string; mtime: number } {
   const target = safePath(codeRoot, rel);
   if (!isFileOn(target)) throw new ModelError("No such file.");
-  if (fs.statSync(target).size > MAX_BYTES) throw new ModelError("File is too large to open here (over 1 MB).");
+  const size = fs.statSync(target).size;
+  if (size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
   const data = fs.readFileSync(target);
   if (data.includes(0)) throw new ModelError("This looks like a binary file.");
   return { path: rel, content: data.toString("utf-8"), mtime: mtimeOf(target) };
@@ -493,16 +627,26 @@ export interface FoundFunction {
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "else", "do", "try", "with"]);
 
+// No two white-space parts of a pattern may sit next to each other where both can match the same run of spaces
+// (`\s*\*?\s*`, or `\s*` before a class that also takes spaces, like `[^=]+`): such a pair takes time quadratic in the
+// run. Each pattern below is written so a run of spaces is read in one way only; they find exactly what the earlier
+// forms found (`function\s*\*?\s*`, `:\s*[^=]+`, `:\s*[^{;]+`), because a space is already in `[^=]` and `[^{;]`.
 const JS: [RegExp, FoundFunction["kind"]][] = [
-  [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
-  [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
+  [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*(?:\*\s*)?([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
+  [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
   [/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, "class"],
-  [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{;]+)?\{\s*$/, "method"],
+  [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::[^{;]+)?\{\s*$/, "method"],
 ];
 const PY: [RegExp, FoundFunction["kind"]][] = [
   [/^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/, "function"],
   [/^(\s*)class\s+([A-Za-z_]\w*)/, "class"],
 ];
+/**
+ * The longest line the patterns above read. They take time linear in a line's length; a longer line (minified or generated
+ * code, not a definition a person reads) is still skipped, so the work per file stays small. This is the one deliberate
+ * change in what the code level finds; Wave 5 replaces this table.
+ */
+export const FUNCTION_LINE_MAX = 2000;
 
 export function findFunctions(file: string, text: string): FoundFunction[] {
   const lines = text.split("\n");
@@ -511,6 +655,7 @@ export function findFunctions(file: string, text: string): FoundFunction[] {
   if (!py && !js) return [];
   const found: FoundFunction[] = [];
   lines.forEach((l, i) => {
+    if (l.length > FUNCTION_LINE_MAX) return;
     for (const [re, kind] of py ? PY : JS) {
       const m = re.exec(l);
       if (!m) continue;

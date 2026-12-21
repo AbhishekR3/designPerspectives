@@ -8,10 +8,12 @@ import { GitError } from "../core/git.js";
 import * as diagrams from "../core/diagrams.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
+import { logError } from "../core/logContext.js";
 import { createContext, HttpError, type AppOptions, type Ctx } from "./routeContext.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { authorize } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
+import { logPerson, requestLog, routeOf, type RequestLogWriter } from "./requestLog.js";
 import { registerAttachments } from "./routes/attachments.js";
 import { registerCode } from "./routes/code.js";
 import { registerChecklist } from "./routes/checklist.js";
@@ -35,7 +37,13 @@ export { codePair, HttpError, state, type Access, type AppOptions, type Selectio
 export { ROUTE_RULES } from "./auth.js";
 export { LOOPBACK_HOSTS, MAX_BODY_BYTES } from "./requestProtection.js";
 
-export function createApp(root: string, opts: AppOptions = {}): Hono {
+/** A server's options: AppOptions, and the request log. */
+export interface ServerOptions extends AppOptions {
+  /** Set: one JSON line per request the app answers goes to it (requestLog.ts; `dp serve --log-requests`). A hub passes it to each project's app. */
+  requestLog?: RequestLogWriter;
+}
+
+export function createApp(root: string, opts: ServerOptions = {}): Hono {
   return buildApp(root, opts).app;
 }
 
@@ -50,8 +58,9 @@ export function onError(app: Hono): void {
     if (err instanceof HttpError) return c.json({ detail: err.message }, err.status as 400);
     if (err instanceof diagrams.UnknownDiagram) return c.json({ detail: `No diagram ${err.message}` }, 404);
     if (err instanceof HTTPException) return c.json({ detail: err.message || "Bad request." }, err.status);
-    // Unexpected: the details (paths, stack) go to the server log, not to the browser.
-    console.error(err);
+    // Unexpected: the details (paths, stack) go to the server log, not to the browser. The line names the route's pattern
+    // (never the path asked for) and, in a request, the project and the person (core/logContext.ts).
+    logError(`${c.req.method} ${routeOf(c)} failed with an unexpected error:`, err);
     return c.json({ detail: "Internal error. See the server log." }, 500);
   });
 }
@@ -61,18 +70,23 @@ export function onError(app: Hono): void {
  * hub-level routes and the UI itself (hub.ts). Otherwise the app serves one project, and answers the
  * hub-level routes as a hub of one.
  */
-export function buildApp(root: string, opts: AppOptions & { hub?: boolean } = {}): { app: Hono; ctx: Ctx } {
+export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } = {}): { app: Hono; ctx: Ctx } {
   const ctx = createContext(root, opts);
   // BMO's `allowedRoles` of before Wave 26 becomes `bmo.run` in this project's roles, once (a hub does this for its projects).
   if (!opts.hub && !ctx.readOnly) migrateAllowedRoles(ctx.credentials.root, [{ id: null, root: ctx.project.root }]);
   const app = new Hono();
   onError(app);
 
+  // First: every request runs in its log context (this project, and the person after sign-in), and with the option its
+  // line is written once the answer is final, refusals included. In a hub, this app writes the requests the hub passes on.
+  app.use("*", requestLog({ project: opts.projectId ?? null, write: opts.requestLog }));
   installProtection(app, { allowedHosts: opts.allowedHosts });
 
   // Sign-in first (401 before anything about the model is looked at), then the person's role in this project (no access:
   // 403), then the model version, then the permission check, which needs the version: one place decides every change (auth.ts).
+  // The person's name goes into the request's log context as soon as the sign-in is known.
   app.use("/api/*", ctx.auth.authenticate);
+  app.use("/api/*", logPerson);
   app.use("/api/*", ctx.auth.projectAccess(opts.projectId ?? null, ctx.project.root));
   app.use("/api/*", ctx.selectVersion);
   app.use("/api/*", authorize(ctx));

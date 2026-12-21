@@ -68,7 +68,7 @@ export interface DiagramRef {
 /** A diagram as computed on the server, before styles and sizes are attached. */
 export type RawNode = Omit<DiagramNode, "style" | "size"> & Partial<Pick<DiagramNode, "style" | "size">>;
 export type RawEdge = Omit<DiagramEdge, "style" | "layout"> & Partial<Pick<DiagramEdge, "style" | "layout">>;
-export type RawDiagram = Omit<Diagram, "nodes" | "edges" | "breadcrumb" | "c4" | "addable" | "lineShape"> &
+export type RawDiagram = Omit<Diagram, "nodes" | "edges" | "breadcrumb" | "c4" | "addable" | "lineShape" | "lineTechnology"> &
   Partial<Pick<Diagram, "breadcrumb" | "c4" | "addable">> & { nodes: RawNode[]; edges: RawEdge[] };
 
 export function parseKey(key: string): DiagramRef | null {
@@ -435,7 +435,7 @@ export function decorate(d: RawDiagram, sidecar: Sidecar | null): Diagram {
     const lay = layout?.edges[e.id];
     e.layout = lay ? edgeLayoutData(lay) : {};
   }
-  return { ...d, lineShape: isLineShape(layout?.lineShape) ? layout.lineShape : null } as Diagram;
+  return { ...d, lineShape: isLineShape(layout?.lineShape) ? layout.lineShape : null, lineTechnology: layout?.lineTechnology !== false } as Diagram;
 }
 
 // --------------------------------------------------------------------------- diagram list

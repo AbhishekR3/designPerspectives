@@ -14,6 +14,7 @@ import { diagramEditable, relationshipToDelete } from "../contextMenus";
  * - Ctrl/Cmd+K opens the search box; ? toggles the help card; plain L toggles the checklist card;
  * - Shift+F10 and the ContextMenu key open the right-click menu for the selected box or line, or for the canvas.
  * - system testing mode only: F8 continues the paused call, F10 continues and pauses the next one, F9 sets or takes away a breakpoint on the selected line or box.
+ * - Ctrl/Cmd+S is not here: it is installed by `common/saveShortcut.ts` from `main.tsx`, on every page.
  * None of them act while a dialog is open or while typing (`isTyping`).
  */
 export function useShortcuts(p: {

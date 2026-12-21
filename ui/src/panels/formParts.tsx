@@ -52,6 +52,7 @@ export function TextField({
   maxLength,
   tools,
   onPasteFiles,
+  check,
 }: {
   label: string;
   value: string;
@@ -69,14 +70,26 @@ export function TextField({
   maxLength?: number;
   /** Focus and select the field. A number focuses again each time it changes (F2 pressed a second time). */
   autoFocus?: boolean | number;
+  /**
+   * A check made before a save: returns the message to show, or null when the text may be saved. When it returns a message on
+   * blur or Enter (and the text changed), `onCommit` is not called, the text stays as typed and the message shows under the
+   * field (`role="alert"`, `aria-invalid`, `aria-describedby`). It goes away when the text is changed so the check passes, or
+   * on Escape, which reverts the text. A field with no `check` saves as before.
+   */
+  check?(v: string): string | null;
 }) {
   const [draft, setDraft] = useState(value);
+  const [problem, setProblem] = useState<string | null>(null);
+  const problemId = useId();
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   // Enter and Escape take the focus away themselves; the blur that follows must not save again (or save what Escape dropped).
   const handled = useRef(false);
-  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    setDraft(value);
+    setProblem(null);
+  }, [value]);
   useEffect(() => {
     if (autoFocus) {
       ref.current?.focus();
@@ -100,6 +113,12 @@ export function TextField({
   };
   const commit = () => {
     if (draft === value) return;
+    const message = check?.(draft) ?? null;
+    if (message) {
+      setProblem(message);
+      return;
+    }
+    setProblem(null);
     const sent = draft;
     const result = onCommit(sent);
     if (result instanceof Promise)
@@ -122,7 +141,15 @@ export function TextField({
     placeholder,
     maxLength,
     "data-testid": testId,
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts): the text differs from the saved value.
+    "data-unsaved": draft !== value ? "true" : undefined,
+    "aria-invalid": problem ? true : undefined,
+    "aria-describedby": problem ? problemId : undefined,
+    onChange: (e: { target: { value: string } }) => {
+      setDraft(e.target.value);
+      // The message stays until the text passes the check.
+      if (problem && !check?.(e.target.value)) setProblem(null);
+    },
     onBlur: () => {
       if (!handled.current) commit();
     },
@@ -134,15 +161,23 @@ export function TextField({
         leave(e.target as HTMLElement);
       } else if (e.key === "Escape") {
         setDraft(value);
+        setProblem(null);
         leave(e.target as HTMLElement);
       }
     },
   };
   const field = (
-    <label className="field">
-      {label && <span>{label}</span>}
-      {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
-    </label>
+    <>
+      <label className="field">
+        {label && <span>{label}</span>}
+        {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
+      </label>
+      {problem && (
+        <div className="field-error" id={problemId} role="alert">
+          {problem}
+        </div>
+      )}
+    </>
   );
   if (!tools) return field;
   return (

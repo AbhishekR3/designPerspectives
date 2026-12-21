@@ -43,6 +43,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
 import { isHidden } from "../core/codeFiles.js";
+import { logError } from "../core/logContext.js";
 import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj, realLoose } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
@@ -640,7 +641,7 @@ export class Auth {
       if (users === null) {
         if (this.on) {
           this.broken = `${this.file} is missing.`;
-          console.error(`designPerspectives: ${this.broken} Nobody can sign in until it is back.`);
+          logError(`designPerspectives: ${this.broken} Nobody can sign in until it is back.`);
         }
         return;
       }
@@ -650,7 +651,7 @@ export class Auth {
     } catch (e) {
       this.on = true;
       this.broken = (e as Error).message;
-      console.error(`designPerspectives: ${this.broken} Nobody can sign in until it is fixed.`);
+      logError(`designPerspectives: ${this.broken} Nobody can sign in until it is fixed.`);
     }
   }
 

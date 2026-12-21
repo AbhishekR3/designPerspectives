@@ -60,6 +60,7 @@ export const HELP_HINTS: HelpHint[] = [
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },
+  { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },
 ];
 
 /** Every keyboard shortcut there is (see useShortcuts.ts). */
@@ -73,6 +74,7 @@ export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-select-several", keys: "Shift+click or {MOD}+click, Shift+drag", text: "Select several boxes" },
   { id: "hint-key-copy-paste", keys: "{MOD}+C, {MOD}+V, {MOD}+D", text: "Copy, paste, duplicate the selected box" },
   { id: "hint-key-undo-redo", keys: "{MOD}+Z, {MOD}+Shift+Z", text: "Undo, redo" },
+  { id: "hint-key-save", keys: "{MOD}+S", text: "Nothing to save: every change is saved at once" },
   { id: "hint-key-zoom", keys: "{MOD}+0, {MOD}+plus, {MOD}+minus", text: "Fit the diagram to the window, zoom in, zoom out" },
   { id: "hint-key-menu", keys: "Shift+F10, Menu key", text: "Open the right-click menu for the selection" },
   { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams" },

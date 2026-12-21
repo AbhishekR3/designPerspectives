@@ -74,7 +74,7 @@ export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
       )}
       {!state.readOnly && (
         <Section title="Edit example data" count={st.example ? 1 : 0} testId="sec-stage-example">
-          <ExampleFields example={st.example ?? ""} format={st.format ?? ""} onSave={(v) => patch(v)} testId="stage-example" label="Example data leaving this stage" />
+          <ExampleFields example={st.example ?? ""} format={st.format ?? ""} onSave={(v) => patch(v)} testId="stage-example" label="Example data leaving this stage" what={`stage "${st.name}"`} />
         </Section>
       )}
       {!state.readOnly && (

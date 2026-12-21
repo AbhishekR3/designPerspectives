@@ -55,23 +55,25 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     color: string;
     previousName: string | null;
   }
-  const tagGroupIn = (b: Obj): { name: string; values: TagValueIn[] } => {
+  /** `description` is the text sent, not yet cleaned (undefined: not sent): a change is checked against the stored one. */
+  const tagGroupIn = (b: Obj): { name: string; description: unknown; values: TagValueIn[] } => {
     const name = needStr(b, "name");
     const values = (Array.isArray(b.values) ? b.values : []).map((v) => {
       if (!isObj(v)) throw new HttpError(422, "Every tag value must be an object.");
       return { name: needStr(v, "name"), color: needStr(v, "color"), previousName: optStr(v, "previousName") };
     });
-    return { name, values };
+    return { name, description: b.description, values };
   };
   const groupValues = (values: TagValueIn[]) => values.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), color: v.color }));
 
   app.post("/api/tag-groups", async (c) => {
     const b = tagGroupIn(await objBody(c));
+    const description = b.description === undefined ? "" : ops.cleanTagGroupDescription(b.description);
     edit((_ws, sc) => {
       const name = b.name.trim();
       if (!name) throw new ModelError("A tag group needs a name.");
       if (sc.tagGroups.some((g) => g.name === name)) throw new ModelError(`A tag group named "${name}" already exists.`);
-      sc.tagGroups.push({ name, values: groupValues(b.values) });
+      sc.tagGroups.push({ name, ...(description ? { description } : {}), values: groupValues(b.values) });
     });
     return ok(c);
   });
@@ -93,6 +95,11 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       for (const v of b.values) if (v.previousName && v.name.trim() && v.previousName !== v.name.trim()) renames.set(v.previousName, v.name.trim());
       ops.rewriteTagValues(ws, newName, renames, new Set(values.map((v) => v.name)));
       group.name = newName;
+      if (b.description !== undefined) {
+        const description = ops.cleanTagGroupDescription(b.description, group.description);
+        if (description) group.description = description;
+        else delete group.description;
+      }
       group.values = values;
     });
     return ok(c);
@@ -221,7 +228,8 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
   // ------------------------------------------------------------ layout, styles, history
 
   /** Merge the default line shape / sizes / edge geometry / positions (connector and code diagrams)
-   *  into the sidecar. A null value removes that entry (`lineShape: null` goes back to rounded right angles). */
+   *  into the sidecar. A null value removes that entry (`lineShape: null` goes back to rounded right angles).
+   *  `lineTechnology: false` hides the technology on this diagram's lines; true or null shows it again (the key is removed). */
   app.put("/api/diagrams/:key/layout", async (c) => {
     const key = c.req.param("key");
     const patch = await objBody(c);
@@ -230,9 +238,13 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     if (patch.lineShape !== undefined && patch.lineShape !== null && !isLineShape(patch.lineShape)) {
       throw new HttpError(422, `Line shape must be one of: ${LINE_SHAPES.join(", ")}.`);
     }
+    const tech = patch.lineTechnology;
+    if (tech !== undefined && tech !== null && typeof tech !== "boolean") throw new HttpError(422, "lineTechnology must be true, false or null.");
     edit((ws, sc) => {
       if (!diagrams.keyIsValid(ws, buildIndex(ws), key)) throw new HttpError(404, `No diagram ${key}`);
       const lay = (sc.layouts[key] ??= emptyLayout());
+      if (tech === false) lay.lineTechnology = false;
+      else if (tech === true || tech === null) delete lay.lineTechnology;
       if (patch.lineShape === null) delete lay.lineShape;
       else if (isLineShape(patch.lineShape)) lay.lineShape = patch.lineShape;
       for (const [id, v] of Object.entries(isObj(patch.sizes) ? patch.sizes : {})) {

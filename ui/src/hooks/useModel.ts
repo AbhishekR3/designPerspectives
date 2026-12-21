@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { api, ApiError, onForbidden, setContext } from "../api";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
-import { lensKey, storage } from "../preferences";
+import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
+import { isExport } from "../exportMode";
 import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey } from "../common/unsavedRegistry";
@@ -68,6 +69,8 @@ export function useModel(p: {
   });
   const versionRef = useRef(version);
   versionRef.current = version;
+  // Versions opened before in this browser (DRF-04): added only when a switch has loaded, never from the address on the first load.
+  const [recent, setRecent] = useState<RecentVersion[]>([]);
   const [changes, setChanges] = useState<ChangeSet | null>(null);
   const [error, setError] = useErrorSlot();
   // The first load failed (shown full-screen, with Retry).
@@ -103,6 +106,7 @@ export function useModel(p: {
   /** Fix the lens, overlay and start diagram from the first state that loads. */
   const start = (s: AppState, v: Version) => {
     started.current = true;
+    if (!isExport()) setRecent(readRecent(storage.get(recentVersionsKey(s.root, s.me?.name))));
     const l = pickLens(s, savedLens(s.root, s.me?.name));
     // Fix the choice now and remember it for this project: the default (Architect for an empty
     // model) must not flip to another lens when the first container is added and the page reloads.
@@ -218,9 +222,16 @@ export function useModel(p: {
       try {
         // A null answer means another reload (an edit made meanwhile) took over: ask again, so this
         // switch still learns whether the version loads.
-        while (!(await refresh()) && my === switchSeq.current);
+        let loaded: AppState | null;
+        while (!(loaded = await refresh()) && my === switchSeq.current);
         if (my !== switchSeq.current) return;
         restorePoint.current = null;
+        if (loaded && !isExport()) {
+          const k = recentVersionsKey(loaded.root, loaded.me?.name);
+          const next = addRecent(readRecent(storage.get(k)), compare ? { m: model, c: compare } : { m: model });
+          storage.set(k, JSON.stringify(next));
+          setRecent(next);
+        }
         setError(null);
       } catch (e) {
         if (my !== switchSeq.current) return;
@@ -397,5 +408,5 @@ export function useModel(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setError is stable (a state setter or ref), so it is safe to leave out of the dependencies
   }, [refresh, switchVersion, retryRefresh]);
 
-  return { state, diagram, gone, version, versionRef, loading: pending > 0, changes, error, loadError, retryLoad: firstLoad, setError, loadDiagram, refresh, switchVersion, mutate, doHistory };
+  return { recent, state, diagram, gone, version, versionRef, loading: pending > 0, changes, error, loadError, retryLoad: firstLoad, setError, loadDiagram, refresh, switchVersion, mutate, doHistory };
 }

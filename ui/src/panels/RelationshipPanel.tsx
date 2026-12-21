@@ -5,6 +5,7 @@ import { Discussion } from "../common/comments";
 import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
 import { DataAccessSection } from "./DataSections";
+import { AppearsInSection } from "./AppearsInSection";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
 import { StylePanel } from "./StylePanel";
@@ -189,6 +190,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         </label>
       </Fields>
       <DataAccessSection rel={r} state={state} catalog={p.catalog} mutate={p.mutate} />
+      <AppearsInSection id={r.id} element={false} appearsIn={p.appearsIn} lens={p.lens} diagram={diagram} onOpen={p.onOpen} />
       <DecisionSection id={r.id} name={r.description || "this relationship"} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "relationship", id: r.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={r.id} />

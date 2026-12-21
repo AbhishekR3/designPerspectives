@@ -31,6 +31,7 @@ import { ReferenceStore, referencePath } from "../core/reference.js";
 import { CommentStore, commentsPath, targetNamesIn } from "../core/comments.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { keptHashes, type RefSources } from "../core/attachmentRefs.js";
+import { logError } from "../core/logContext.js";
 import path from "node:path";
 
 /** An HTTP error with a status code; the body is {"detail": message}. */
@@ -111,7 +112,11 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     elements: [...idx.elements.keys()].map((e) => elementSummary(idx, e)),
     relationships: [...idx.relationships.values()].map(relationshipSummary),
     diagrams: diagrams.diagramList(ws),
-    tagGroups: sc.tagGroups.map((g) => ({ name: g.name, values: g.values.map((v) => ({ name: v.name, color: v.color })) })),
+    tagGroups: sc.tagGroups.map((g) => ({
+      name: g.name,
+      ...(typeof g.description === "string" && g.description ? { description: g.description } : {}),
+      values: g.values.map((v) => ({ name: v.name, color: v.color })),
+    })),
     characteristics: sc.characteristics.map((c) => ({ name: c.name, description: c.description })),
     costSettings: { currency: sc.cost.currency, bands: sc.cost.bands.map((b) => ({ name: b.name, max: b.max ?? null, color: b.color })) },
     lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
@@ -330,7 +335,7 @@ export function sealAtStart(store: CredentialStore): void {
   try {
     store.sealPlain();
   } catch (e) {
-    console.error(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
+    logError(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
   }
 }
 

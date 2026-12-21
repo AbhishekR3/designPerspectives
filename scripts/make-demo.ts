@@ -18,7 +18,7 @@ import { syncViews } from "../src/core/diagrams.js";
 import * as flows from "../src/core/flows.js";
 import { atomicWrite, stableJson } from "../src/core/util.js";
 import * as ops from "../src/core/modelEdits.js";
-import { emptySidecar, makeLens, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
+import { emptyLayout, emptySidecar, makeLens, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
 import { errors } from "../src/core/validate.js";
 import { ARCH_DIR, DEMO_DIR, initProject, Project, WORKSPACE_FILE } from "../src/core/project.js";
 import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
@@ -230,6 +230,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   sc.tagGroups = [
     {
       name: "Risk",
+      description: "How much harm a failure here would do to customers or the bank.",
       values: [
         { name: "Low", color: "#2ca02c" },
         { name: "Medium", color: "#ff7f0e" },
@@ -238,6 +239,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     },
     {
       name: "Lifecycle",
+      description: "Where the element is in its life: planned, live, or being retired.",
       values: [
         { name: "Planned", color: "#9467bd" },
         { name: "Live", color: "#1f77b4" },
@@ -245,6 +247,8 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
       ],
     },
   ];
+  // The landscape hides the technology on its lines, to show the setting.
+  sc.layouts.landscape = { ...emptyLayout(), lineTechnology: false };
   const tags: [string, Record<string, string>][] = [
     [ibs, { Risk: "Medium", Lifecycle: "Live" }],
     [mainframe, { Risk: "High", Lifecycle: "Live" }],
@@ -920,6 +924,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   sc.tagGroups.push(
     {
       name: "Tier",
+      description: "How critical it is: Tier 1 must stay up; Tier 3 can wait.",
       values: [
         { name: "Tier 1", color: "#d62728" },
         { name: "Tier 2", color: "#ff7f0e" },
@@ -928,6 +933,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     },
     {
       name: "Hosting",
+      description: "Where it runs: in the cloud, in the bank's own data centres, or at a third party.",
       values: [
         { name: "Cloud", color: "#1f77b4" },
         { name: "On-premises", color: "#8c564b" },

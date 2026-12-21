@@ -41,7 +41,7 @@ The owner's answers ([the questions section below](#questions-options-and-answer
 
 - `src/core/codeFiles.ts` reads code from the code root on disk, a draft's planned code edits, or a git commit. Paths are confined to the code root and symlinks are resolved.
 - Dot paths: dp never writes under a dot folder. Reads of dot paths come only from an allow-list: by default `.github/`, `.gitlab-ci.yml`, `.env.example`, `.env.sample`, `.dockerignore` and `.editorconfig`, plus entries a person with `people.manage` adds per project (SEC-02). All read text is still masked. `.env` is never read, and its values never become dp credentials. The allow-list is built in this wave. The intake can close more (`mustNotOpen`, `scope.include`, `scope.exclude`, `src/import/intake.ts`), and COD-03 says who may loosen it.
-- Code files: 1 MB is the size limit for reads and writes. A larger file gets a message naming the size and saying "edit it outside dp" (a read-only head-and-tail view comes later).
+- Code files: 1 MB is the size limit for reads and writes. A larger file gets a message naming the size and saying "edit it outside dp" (built in [Wave 27](wave-27-review.md); a read-only head-and-tail view comes later).
 - `redactText` (`src/assistant/redact.ts`) masks secret-looking values.
 - The code viewer is `FilePanel` in `ui/src/panels/MultiSelectAndFilePanels.tsx`. The file pickers are in `ui/src/panels/CodePickers.tsx`.
 
@@ -336,7 +336,7 @@ Only one agent builds the UI or runs `cd ui && npm run build` at a time.
   - Fixtures are written by the test into a temporary folder as strings, in several styles.
   - Whole name, other style (`parseOrder` finds `parse_order`) and part of a name, each labelled. Definition hits are marked and first.
   - Order is stable. A binary file and a file over 1 MB are skipped. A cut search says "N of M".
-  - A hidden path, a `mustNotOpen` path and a path outside the code root (including through a symlink) never appear. A dot path off the allow-list is not read; one on it is read and masked; `.env` is never read; nothing is ever written under a dot folder. A file over 1 MB gets the "edit it outside dp" message.
+  - A hidden path, a `mustNotOpen` path and a path outside the code root (including through a symlink) never appear. A dot path off the allow-list is not read; one on it is read and masked; `.env` is never read; nothing is ever written under a dot folder. A file over 1 MB gets the "edit it outside dp" message (built in Wave 27, which runs first; this wave keeps the allow-list).
   - A secret-looking value in a hit line is masked. It works against a draft's planned edits and a git ref.
 - **Key code:** cleaning (unsafe paths, duplicates, the cap, a path outside the element's code paths); file gone, name missing and moved; old files load and save unchanged; drafts, apply and undo carry it.
 - **Hints:** each signal fires on a fixture and not on a control.

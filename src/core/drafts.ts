@@ -34,6 +34,7 @@ import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
 import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
 import { syncFlows } from "./flows.js";
+import { logError } from "./logContext.js";
 import { isObj, stableJson } from "./util.js";
 import { changedKeys, merge3, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
 import { dropPending, dropReview, foldApplied, reviewPath } from "../import/lastImport.js";
@@ -400,13 +401,13 @@ export class Drafts {
       // a partial apply keeps the entries of the held items pending.
       foldApplied(this.main.dir, this.main.workspace, id, { keepPending: !!rebased });
     } catch (e) {
-      console.error(`designPerspectives: could not update the import ledger after applying draft "${id}":`, e);
+      logError(`designPerspectives: could not update the import ledger after applying draft "${id}":`, e);
     }
     if (rebased) {
       try {
         hooks?.afterPartialApply?.(this, id);
       } catch (e) {
-        console.error(`designPerspectives: could not update the review of draft "${id}" after a partial apply:`, e);
+        logError(`designPerspectives: could not update the review of draft "${id}" after a partial apply:`, e);
       }
       return { kept: true, held: hold!.held.items, renumbered };
     }
@@ -443,7 +444,7 @@ export class Drafts {
       this.main.undoStack.splice(before.undo);
       this.main.redoStack = [];
     } catch (e) {
-      console.error("designPerspectives: could not put the main model back after a failed apply:", e);
+      logError("designPerspectives: could not put the main model back after a failed apply:", e);
     }
   }
 
@@ -607,7 +608,7 @@ class FolderBackup {
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, content);
       } catch (e) {
-        console.error(`Could not restore ${f}:`, e);
+        logError(`Could not restore ${f}:`, e);
       }
     }
   }
@@ -647,14 +648,14 @@ class CodeJournal {
           fs.chmodSync(b.file, b.mode);
         }
       } catch (e) {
-        console.error(`Could not restore ${b.file}:`, e);
+        logError(`Could not restore ${b.file}:`, e);
       }
     }
     for (const d of this.dirs.splice(0).reverse()) {
       try {
         fs.rmSync(d, { recursive: true, force: true });
       } catch (e) {
-        console.error(`Could not remove ${d}:`, e);
+        logError(`Could not remove ${d}:`, e);
       }
     }
   }

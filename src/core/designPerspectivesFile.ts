@@ -104,6 +104,8 @@ export interface DiagramLayout {
    * (written by a newer version) is kept as it is so saving does not delete it; the diagram API treats it as absent.
    */
   lineShape?: LineShape | (string & {});
+  /** False hides the technology on this diagram's lines; absent means shown. Any other stored value is kept as it is. */
+  lineTechnology?: boolean;
   sizes: Record<string, Size>;
   edges: Record<string, EdgeLayout>;
   positions: Record<string, Pt>;
@@ -282,12 +284,12 @@ export function sidecarData(sc: Sidecar): Obj {
     o.sizes = Object.fromEntries(Object.entries(lay.sizes).map(([k, v]) => [k, ordered(v as unknown as Obj, ["w", "h"])]));
     o.edges = Object.fromEntries(Object.entries(lay.edges).map(([k, v]) => [k, edgeLayoutData(v)]));
     o.positions = Object.fromEntries(Object.entries(lay.positions).map(([k, v]) => [k, ordered(v as unknown as Obj, ["x", "y"])]));
-    const d = ordered(o, ["lineShape", "sizes", "edges", "positions"], (_k, v) => isObj(v) && Object.keys(v).length === 0);
+    const d = ordered(o, ["lineShape", "lineTechnology", "sizes", "edges", "positions"], (_k, v) => isObj(v) && Object.keys(v).length === 0);
     if (Object.keys(d).length) layouts[key] = d;
   }
   const out: Obj = {
     ...sc,
-    tagGroups: sc.tagGroups.map((g) => ordered({ ...g, values: g.values.map((v) => ordered(v as unknown as Obj, ["name", "color"])) } as Obj, ["name", "values"])),
+    tagGroups: sc.tagGroups.map((g) => ordered({ ...g, values: g.values.map((v) => ordered(v as unknown as Obj, ["name", "color"])) } as Obj, ["name", "description", "values"])),
     characteristics: sc.characteristics.map((c) => ordered(c as unknown as Obj, ["name", "description"])),
     cost: costData(sc.cost),
     lenses: sc.lenses.map(lensFileData),

@@ -500,7 +500,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0, if asked
 - Feature Information: One file per hub that records who did what: sign-ins, role changes, project adds and removes, applies, pushes, credential changes. Never a secret or a body.
 - Feature Value to this tool: A team that runs a hub can answer "who changed this, and when".
-- Current Implementation: Error lines carry the project id and the user, and `dp serve --log-requests` writes one line per request to standard error (Wave 27). Git history records model changes. There is no audit file.
+- Current Implementation: Error lines name the project and the person. `dp serve --log-requests` writes one line per request to standard error (Wave 27); the line holds the route pattern, never a path value. Git history records model changes. There is no audit file.
 - Proposal: [interpretation] An append-only file next to `hub.json` with one JSON line per event; `dp audit` to read it. Validate with tests that no event holds a secret.
 - Technical Notes:
   - Size: M.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../api";
 import { AttachmentsSection } from "../common/Attachments";
 import { Discussion } from "../common/comments";
@@ -10,6 +10,9 @@ import { Fields, Section, TagInput, TextField } from "./formParts";
 import { formatMoney } from "../colourOverlays";
 import { ShapeIcon } from "../canvas/typeSymbols";
 import { StylePanel } from "./StylePanel";
+import { shownOwner } from "../../../src/shared/owner";
+import { subtreeOf, USED_BY_MIN } from "../../../src/shared/usedBy";
+import { AppearsInSection } from "./AppearsInSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
@@ -18,15 +21,10 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
   const { state, lens, mutate, diagram } = p;
   const save = (patch: object) => mutate(() => api.updateElement(element.id, patch));
   const has = (s: (typeof lens.visibleSections)[number]) => lens.visibleSections.includes(s);
-  const subtree = new Set([element.id]);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const e of state.elements)
-      if (e.parentId && subtree.has(e.parentId) && !subtree.has(e.id)) {
-        subtree.add(e.id);
-        grew = true;
-      }
-  }
+  const subtree = subtreeOf(state.elements, element.id);
+  const byId = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
+  const inherited = shownOwner(byId, element.id);
+  const users = p.usedBy(element.id);
   const incoming = state.relationships.filter((r) => subtree.has(r.destinationId) && !subtree.has(r.sourceId));
   const outgoing = state.relationships.filter((r) => subtree.has(r.sourceId) && !subtree.has(r.destinationId));
   const groups = state.tagGroups.filter((g) => !lens.hiddenTagGroups.includes(g.name));
@@ -79,7 +77,25 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
         {hasTech && has("technology") && (
           <TagInput label="Technology" value={element.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} testId="field-technology" />
         )}
-        <TextField label="Owner" value={element.owner} onCommit={(v) => save({ owner: v })} testId="field-owner" />
+        <TextField
+          label="Owner"
+          value={element.owner}
+          // With no owner of its own the field shows the inherited one as its placeholder; typing overrides it, clearing goes back to it.
+          placeholder={!element.owner.trim() && inherited.from ? inherited.owner : undefined}
+          onCommit={(v) => save({ owner: v })}
+          testId="field-owner"
+        />
+      </Fields>
+      {/* Outside the fieldset: the button stays usable in a version that cannot be changed. */}
+      {!element.owner.trim() && inherited.from && (
+        <p className="muted small inherited-owner" data-testid="owner-inherited">
+          Inherited from{" "}
+          <button className="link" onClick={() => p.onReveal(inherited.from!.id)} data-testid="owner-inherited-from">
+            {inherited.from.name}
+          </button>
+        </p>
+      )}
+      <Fields loose>
         {(element.kind === "person" || element.kind === "softwareSystem") && (
           <label className="check">
             <input type="checkbox" checked={element.location === "External"} onChange={(e) => save({ external: e.target.checked })} />
@@ -92,7 +108,13 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
             {groups.map((g) => (
               <label className="field inline" key={g.name}>
                 <span>{g.name}</span>
-                <select value={element.tags[g.name] ?? ""} data-testid={`tag-${g.name}`} onChange={(e) => save({ tags: { [g.name]: e.target.value || null } })}>
+                <select
+                  value={element.tags[g.name] ?? ""}
+                  data-testid={`tag-${g.name}`}
+                  title={g.description || undefined}
+                  aria-description={g.description || undefined}
+                  onChange={(e) => save({ tags: { [g.name]: e.target.value || null } })}
+                >
                   <option value="">—</option>
                   {g.values.map((v) => (
                     <option key={v.name} value={v.name}>
@@ -107,6 +129,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       </Fields>
       {p.catalog && <CatalogSection key={`cat-${element.catalogId}`} element={element} catalog={p.catalog} mutate={p.mutate} readOnly={state.readOnly} />}
       {element.kind !== "person" && <DataSection key={`data-${JSON.stringify(element.data)}`} element={element} catalog={p.catalog} mutate={p.mutate} />}
+      <AppearsInSection id={element.id} element appearsIn={p.appearsIn} lens={p.lens} diagram={diagram} onOpen={p.onOpen} />
       <DecisionSection id={element.id} name={element.name} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "element", id: element.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={element.id} />
@@ -205,6 +228,21 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
         </Section>
       )}
 
+      {users.length >= USED_BY_MIN && (
+        <div className="connections used-by" data-testid="used-by-list">
+          <p className="small">
+            Used by {users.length}:{" "}
+            {users.map((u, i) => (
+              <span key={u}>
+                {i > 0 && ", "}
+                <button className="link" onClick={() => p.onReveal(u)} data-testid={`used-by-user-${u}`}>
+                  {byId.get(u)?.name ?? u}
+                </button>
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
       <ConnectionList
         title="Incoming"
         direction="incoming"

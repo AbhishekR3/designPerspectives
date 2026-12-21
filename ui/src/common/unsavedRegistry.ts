@@ -43,6 +43,9 @@ export function registerGuard(e: GuardEntry): () => void {
   return () => void entries.delete(e);
 }
 
+/** The messages of every form that has unsaved changes, in registration order. */
+export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDirty()).map((e) => e.message());
+
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 
 /**

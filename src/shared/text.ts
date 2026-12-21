@@ -1,0 +1,50 @@
+/**
+ * Plain-text trims in time linear in the text: index loops, no backtracking pattern. Each gives exactly what the older
+ * pattern it replaces gave (named in its comment); a long run of white space or line feeds costs one pass. Pure: the
+ * server and the UI share them.
+ */
+
+const LF = 10;
+const WS = /\s/;
+
+/** Whether the UTF-16 code unit `c` is white space as `\s` and `String.prototype.trim` read it (line breaks included). */
+export function isSpaceCode(c: number): boolean {
+  if (c < 128) return c === 32 || (c >= 9 && c <= 13);
+  return WS.test(String.fromCharCode(c));
+}
+
+/** Whether `c` ends a line as `.` reads it: `.` matches every code unit but these four. */
+export const isLineEndCode = (c: number): boolean => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+
+/**
+ * A sample's trim (a relationship's or a stage's, RUN-01): the blank lines at the start dropped (the white space up to and
+ * including the last line feed before the first other character; the indent of the first line is kept), and the white
+ * space at the end. Exactly `raw.replace(/^\s*\n|\n\s*$/g, "").replace(/\s+$/, "")`.
+ */
+export function trimSample(raw: string): string {
+  const lead = raw.length - raw.trimStart().length;
+  let start = 0;
+  for (let i = lead - 1; i >= 0; i--) {
+    if (raw.charCodeAt(i) === LF) {
+      start = i + 1;
+      break;
+    }
+  }
+  return (start ? raw.slice(start) : raw).trimEnd();
+}
+
+/** Line feeds at both ends dropped, and nothing else: exactly `s.replace(/^\n+|\n+$/g, "")`. */
+export function trimNewlines(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s.charCodeAt(start) === LF) start++;
+  while (end > start && s.charCodeAt(end - 1) === LF) end--;
+  return start === 0 && end === s.length ? s : s.slice(start, end);
+}
+
+/** Line feeds at the end dropped, and nothing else: exactly `s.replace(/\n+$/, "")`. */
+export function trimTrailingNewlines(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === LF) end--;
+  return end === s.length ? s : s.slice(0, end);
+}

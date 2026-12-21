@@ -31,10 +31,10 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | PRO  | Project, releases and sharing     | Licence and people      | PRO-01                                 |
 |      |                                   | Research                | PRO-09                                 |
 |      |                                   | Releases                | PRO-11                                 |
-|      |                                   | Sharing                 | PRO-18                                 |
+|      |                                   | Sharing                 | PRO-18, PRO-24                         |
 | STK  | Stack, files and repo layout      | Stack and delivery      | STK-01                                 |
 |      |                                   | Model file format       | STK-04                                 |
-| MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16, MOD-17         |
+| MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16, MOD-17, MOD-18 |
 |      |                                   | Diagram content         | MOD-08, MOD-09, MOD-10                 |
 |      |                                   | Lenses                  | MOD-12, MOD-13                         |
 |      |                                   | Colour and overlays     | MOD-14, MOD-15                         |
@@ -67,18 +67,15 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | Entry          | What is not built                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PRO-18         | The static export as a single file (Wave 21b); the hiding filter and `--as ROLE` (Wave 19); `--with` for attachments, code, import review and BMO runs (refused until their waves)                                                                                                                                                                                                                               |
-| MOD-02         | The "used by" badge and list on a shared element (Wave 27)                                                                                                                                                                                                                                                                                                                                                      |
 | MOD-16         | Warnings per C4 level for empty fields in `dp check` and the checklist rules (Wave 8)                                                                                                                                                                                                                                                                                                                           |
 | MOD-13         | The Business, Security and DevOps lenses (Wave 19) |
 | MOD-14         | Ratings in steps of 0.25, with an error for any other value (before the waves); whole-star clicks with a number field for quarters (Wave 9)                                                                                                                                                                                                                                                                     |
 | CAN-04         | Box colours in the multi-selection panel, as one undo step (before the waves)                                                                                                                                                                                                                                                                                                                                   |
 | CAN-05         | The thresholds in one `layoutLimits` file and CSS variables, a tuning panel in development builds, relative or clamped sizes for the app's chrome (Wave 32a)                                                                                                                                                                                                                                                    |
 | CAN-11         | One shared guard that warns before unsaved work is lost (before the waves)                                                                                                                                                                                                                                                                                                                                      |
-| CAN-12         | The Ctrl+S notice "Everything is saved; nothing to do" (Wave 27)                                                                                                                                                                                                                                                                                                                                                |
 | DRF-01         | Rebase, a merge editor, and an undo of an apply that brings the draft back (Wave 18)                                                                                                                                                                                                                                                                                                                            |
-| DRF-04         | Recent versions and compares listed first in the version picker (Wave 27)                                                                                                                                                                                                                                                                                                                                       |
 | DRF-07         | Commit and its message (Wave 17a); a repository per project and a code folder per hub project (Wave 17b); push (Wave 17c)                                                                                                                                                                                                                                                                                       |
-| SEC-02         | The read allow-list for dot paths; a size refusal that names the size (Wave 5)                                                                                                                                                                                                                                                                                                                                  |
+| SEC-02         | The read allow-list for dot paths (Wave 5)                                                                                                                                                                                                                                                                                                                                  |
 | SEC-04         | Hiding by tag on the server (Wave 19) |
 | SEC-06         | Test connection for git credentials (Wave 17c)                                                                                                                                                                                                                                                                                                                                                                   |
 | SEC-08         | The visibility symbol (Wave 19, with the hiding rules; the People and permissions page shows it from then on)                                                                                                                                                                                                                                                                                                                           |
@@ -86,8 +83,6 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | REC-05         | The rules in `dp check` and `dp checklist` (Wave 8); the "Design review" list and Review page (Wave 31)                                                                                                                                                                                                                                                                                                         |
 | REC-07         | The files themselves in the static export, `--with attachments` (Wave 21b) |
 | HUB-01         | The "How do you want to start?" step (Wave 15)                                                                                                                                                                                                                                                                                                                                                                  |
-| HUB-04         | Project and user on error lines; `--log-requests` (Wave 27)                                                                                                                                                                                                                                                                                                                                                     |
-| HUB-06         | Links both ways between a linked copy and its catalog element (Wave 27)                                                                                                                                                                                                                                                                                                                                         |
 | COD-02         | The guided interview with a "no LLM" / "needs an LLM" badge per step, the folder skip list, the layered-folder question, cost in money; the readiness wording (no minutes, BMO size only with an LLM, no "100%"); BMO proposing component-to-file links (Wave 15)                                                                                                                                               |
 | COD-03         | The accept wording in the review (Wave 15) |
 | COD-04         | The whole file with highlights (Wave 5)                                                                                                                                                                                                                                                                                       |
@@ -97,7 +92,6 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | COD-09         | No fixed cap on code and a size-only object limit (Wave 33); the paste box and the chat app limit for the chat (Wave 25b)                                                                                                                                                                                                                                                                                                                      |
 | COD-12         | Coupling metrics, the Metrics page and the brownfield view (Wave 7)                                                                                                                                                                                                                                                                                                                                             |
 | COD-13         | Long prompts in numbered parts (Wave 33); rounds (Wave 20); digests (Wave 22)                                                                                                                                                                                                                                                                                                                                   |
-| RUN-01         | A 1,000-character sample cap, flow-step samples included, and its `dp check` warning (Wave 27)                                                                                                                                                                                                                                                                                                                  |
 | RUN-06         | The new limits, the optional metadata log, who paused or changed a call, "Send this call to BMO" ([Wave 29](waves/wave-29-system-testing-basic.md))                                                                                                                                                                                                                                                             |
 
 ---
@@ -152,6 +146,20 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - Comments, costs, owners and local paths are in by default, so read the report before publishing. The page holds one project in one version, and says so in its banner (project, commit when there is one, date when given, role when given). A whole-hub export is a planned feature ([planned_features.md](planned_features.md) A9).
 
 
+### PRO - 24 - The elements of a model can be taken as a CSV file
+
+- Decision: `dp export csv [PATH] [--model main|ref:<ref>] [--out FILE]` and "Elements as CSV" in the Download menu give one row per element. The command writes the text to standard output, or to `--out`; the button saves `elements.csv`. Both give the same text. Elements only: relationships are not in the file.
+- Why: people want the model's objects in a spreadsheet to sort, filter and share with people who do not use dp.
+- Technical Notes:
+  - Both go through `src/shared/elementsCsv.ts` and the shared writer `src/shared/csv.ts` (quoting and the formula rule, MOD-17). The command's logic is `src/core/exportCsv.ts`.
+  - The columns are ID, Name, Type, Parent ID, Parent, Technology, Owner, Owner inherited from, then one "Tag: <group>" column per tag group. Rows are in the model's order, parents before children. The Owner column holds the shown owner (MOD-18), and "Owner inherited from" holds the ancestor's ID when it is inherited. There is one column per group because the formula rule puts an apostrophe after a `;` inside a cell, which would change a tag list.
+  - A byte order mark is written only to a file (`--out`, the button), not to standard output. The output is byte-stable. A draft is never exported. Exit codes are 0, 1 and 2, as for `dp export html`.
+  - A project with any hiding rule is refused, as `dp export html` refuses, because the person's choice can be overruled until Wave 19 adds `--as`.
+  - The browser builds the file from the version shown (`/api/state`), so a later hiding filter applies to it. No route is added.
+- Non-Technical Notes:
+  - A spreadsheet shows a cell that starts with `=` as text. There is no way to read a CSV back into the model.
+
+
 # STK - Stack, files and repo layout
 
 ## Stack and delivery
@@ -174,6 +182,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: Structurizr's format is open, plain JSON and widely understood, so dp adds no new C4 format, and people must be able to trust that a model they wrote still opens.
 - Technical Notes:
   - The sidecar holds tag groups, lenses, the characteristics list, cost settings, styles and layouts. Structurizr's numeric ids are replaced by readable slugs; unknown fields are kept, and so are unknown section names in a lens's list of sections (for example `work`, from the removed linked work): they stay in the file in their order, and dp ignores them and never shows them.
+  - Two sidecar keys are additive and kept by an older dp: a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`).
   - Fixtures of files written by 0.6.0 (`tests/fixtures/compat/`) are opened, checked, saved with no change (same bytes) and edited by a test; a later release adds its own folder.
   - The Structurizr DSL is not the stored format: canvas edits would have to be written back into DSL text.
 - Non-Technical Notes:
@@ -186,11 +195,11 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 
 ### MOD - 02 - Shared resources are modelled as their own container or system
 
-- Decision: a shared resource (a library or a service) is its own container or software system, and each user has a relationship to it. An element has exactly one parent. A shared element shows a "used by" badge with the list of elements that use it, drawn by dp and not stored.
+- Decision: a shared resource (a library or a service) is its own container or software system, and each user has a relationship to it. An element has exactly one parent. A shared resource shows a "Used by N" badge on the canvas when three or more software elements use it, and the element's panel lists them. The badge is drawn by dp and not stored.
 - Why: it is standard Structurizr and keeps names unique per scope and cost roll-ups simple; the badge shows where a shared resource is used without a second parent.
 - Technical Notes:
   - A second parent kept in `dp.*` data would break the one-parent rule that `modelEdits.ts` and the diagram computation rely on.
-  - Not built: the "used by" badge and list (Wave 27).
+  - The users of an element (`usedByIndex`, `src/shared/usedBy.ts`) are the distinct sources of lines into it or anything inside it, from outside it. People are not counted, and neither is a line between an element and its own ancestor. The badge appears at three users (the owner's choice, 2026-12-20: two or more software users would mark 14 of the 56 demo elements, and two or more lines of any kind 18). It sits under the lens's Usage section, so the lens format does not change, and the element panel lists the users at the top of Incoming, each linking to the element. In the demo, three elements have it: Mainframe Banking System (6), E-mail System (3) and Monitoring Platform (3).
 - Non-Technical Notes:
   - A shared library shows as a box outside the apps that use it, not inside each of them.
 
@@ -235,6 +244,19 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - A condition is a note for people. dp does not evaluate it, and it does not decide which path runs.
   - A variant is a separate flow, so a branch inside one flow is not supported. Policy letters ("allowed") and canary or blue/green splits are not decided; see [planned_features.md](planned_features.md).
 
+### MOD - 18 - An element with no owner of its own shows its nearest ancestor's owner
+
+- Decision: an element with no owner of its own shows the owner of its nearest ancestor that has one. This shown owner is computed and never stored.
+- Why: owners are usually set on a system or a container, and their parts belong to the same team.
+- Technical Notes:
+  - `shownOwner` in `src/shared/owner.ts` (pure, shared by the page, the export and the CSV) takes the element's own trimmed owner, else the nearest ancestor's, along the parents.
+  - The panel shows it as the Owner field's placeholder, with "Inherited from <ancestor>" as a link.
+  - The stored owner (`ElementSummary.owner`, `dp.owner`) does not change. The diff, backtracking, BMO packs, the export report, multi-select and `--without owners` read the stored owner. The BMO evaluation expects "owner not recorded" for an element without one.
+  - The elements CSV (PRO-24) holds the shown owner, with the ancestor's ID in its own column.
+- Non-Technical Notes:
+  - Changing a parent's owner changes the shown owner of every part without its own. An owner typed on a part always wins.
+  - BMO is told only the stored owner.
+
 ## Diagram content
 
 ### MOD - 08 - Diagram content is computed from the model
@@ -243,6 +265,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: a rename shows everywhere and relationships are not duplicated in the file.
 - Technical Notes:
   - Positions are stored at twice the UI size, in Structurizr units.
+  - "Appears in": the element and relationship panels list the diagrams that show the object. The list is computed in the browser by `appearsInIndex` (`src/shared/appearsIn.ts`), which mirrors `diagrams.ts`, so it also works in the static export. A test checks it against `compute()` for every diagram. Flows and connector diagrams are listed and code diagrams are not. A level the lens hides is left out, with a count.
 - Non-Technical Notes:
   - An element cannot be hidden from one diagram. Structurizr's own views show only explicit relationships.
 
@@ -355,11 +378,12 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 
 ### CAN - 06 - Lines: right angles around boxes, a change by hand moves only what it touches
 
-- Decision: an "Automatic" line is drawn with rounded right angles, routed together with all other lines around boxes, with line ends spread along each side of a box. Lines sharing a gap are spread into lanes and a near-straight line is straight. Each diagram has a default line shape; a line's own shape wins, and a selected line can be shaped by hand. After a change by hand only the affected lines are planned again. Make room and Spread out widen a crowded diagram.
+- Decision: an "Automatic" line is drawn with rounded right angles, routed together with all other lines around boxes, with line ends spread along each side of a box. Lines sharing a gap are spread into lanes and a near-straight line is straight. Each diagram has a default line shape; a line's own shape wins, and a selected line can be shaped by hand. Each diagram also has a "Technology on lines" setting, on by default. After a change by hand only the affected lines are planned again. Make room and Spread out widen a crowded diagram.
 - Why: lines that turn at right angles and are separated read well; planning only what a change touches keeps the picture people know, and widening only where gaps are tight avoids the rearranging a full auto-layout does.
 - Technical Notes:
   - Pure UI modules: `routing.ts`, `lineLayout.ts` (`updateLines` plans only affected lines), `labelSize.ts`, `makeRoom.ts`. Routes are computed on every render and not saved, so model files and diffs do not change. Every line is planned together only when a diagram or another version opens, on Auto-layout, and on Make room or Spread out on the whole diagram.
   - The default shape is `layouts[<diagram>].lineShape` in the sidecar (absent means rounded right angles; an unknown value from a newer version is kept). Hand-set corners are saved as `points` on the line's layout (at most 50) and win over the planner; changing shape, "Reset line shape" and Auto-layout clear them.
+  - "Technology on lines" is `layouts[<diagram>].lineTechnology`, stored as `false` only when it is off, so a file without it does not change and an older dp keeps the key. It is a display setting, not model data. Off, a line's label has no technology, in its size and in its drawing. A lens's "Show type and technology" stays a box setting. The setting is a `laymeta` unit, so it counts as layout in the diff and never conflicts in a merge.
   - Make room adds space only where boxes are closer than the base gap plus room per line and label; Spread out also makes every gap about 20% larger. Both keep order, alignment and sizes, are one undo step, and act on the selection when two or more boxes are selected.
   - Limits: lines can still overlap in a shared gap and labels can sit on neighbouring lines; straight, curved and smooth lines are not routed around boxes; hand-shaped lines are not put into lanes. Whether a further routing stage is needed is decided from real diagrams before 1.0.0 is published; until then none is built.
 - Non-Technical Notes:
@@ -397,11 +421,17 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 
 ### CAN - 12 - Every edit is saved at once; Ctrl+S has nothing to do
 
-- Decision: every edit is written to the model files at once, so there is no Save step. Ctrl+S (Cmd+S on a Mac) shows "Everything is saved; nothing to do" and stops the browser's own Save dialog. Recording a version for others is a git commit (DRF-07), not a save.
+- Decision: every edit is written to the model files at once, so there is no Save step. Ctrl+S (Cmd+S on a Mac) works on every page and never opens the browser's own Save dialog. What it does:
+  - In a field that saves when it is left (outside a dialog), it saves that field as Tab does. A field's own refusal or the server's error says if it was not saved, and the key adds no notice of its own.
+  - In a form with a Save button that has unsaved changes, it gives that form's unsaved-changes message and adds "Use its Save button."
+  - In the static export, it says "Nothing to save: this is a read-only snapshot."
+  - Otherwise it shows "Everything is saved; nothing to do".
+
+  Recording a version for others is a git commit (DRF-07), not a save.
 - Why: people press Ctrl+S from habit, and the browser's Save Page dialog suggests a step dp does not have.
 - Technical Notes:
   - Each edit is an atomic write (`core/project.ts`); the undo history lives in the server's memory.
-  - Not built (Wave 27): the Ctrl+S notice; today Ctrl+S is not bound (`useShortcuts.ts`).
+  - The key is handled by `ui/src/common/saveShortcut.ts`, installed from `ui/src/main.tsx` because the hub pages render outside the diagram app. Its listener runs in the capture phase, before any part of the page can keep the key, so the browser's dialog never opens. The code editor keeps its own Ctrl+S, which saves the planned file to the draft (an element marked `data-own-save`).
 - Non-Technical Notes:
   - Undo history is lost when the server stops. A draft is the place for work that should not reach main yet (DRF-01).
 
@@ -451,7 +481,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - With a compare, diagrams carry `change` and `ghost` marks and `GET /api/changes` lists the changes. The UI keeps both versions in the URL (`#/d/<diagram>?m=…&c=…`). Other clients must send the header to work on a draft.
   - Rejected: a server-side "active draft" (tabs would interfere); a URL prefix per version (every route would change).
 - Non-Technical Notes:
-  - dp always opens on main. The browser remembers the versions and compares last used in each project and lists them first in the version picker. Not built (Wave 27): the remembered list.
+  - dp always opens on main. The browser remembers up to five versions and comparisons per project and person (`ui/src/preferences.ts`: `readRecent`, `addRecent`; nothing on the server). It records one only after it has loaded, never plain main, and lists them first, in a "Recent" group in the Drafts section and in the git select. Nothing is ever opened on its own: a page always opens on main, and a comparison is never remembered as the current version.
 
 ### DRF - 05 - Git versions are read with the git command line
 
@@ -521,7 +551,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Technical Notes:
   - One rule (`isHidden`, `core/util.ts`) shared by `codeFiles.ts`, the model rules and the scan: the code folder, a draft's planned code edits, git versions, the code import and BMO. A mapped path a model already has still loads, and `dp check` warns.
   - The read allow-list: `.github/`, `.gitlab-ci.yml`, `.env.example`, `.env.sample`, `.dockerignore`, `.editorconfig`, plus entries a person with `people.manage` adds per project. Text read from them is masked like any other (COD-03). Not built (Wave 5).
-  - Code files are read and written up to 1 MB each (`MAX_BYTES`, `codeFiles.ts`): a larger file does not open for editing, the code level reads only its first 1 MB, and a larger save is refused, so a saved file can always be opened again. Not built (Wave 5): a refusal that names the file's size and says to edit it outside dp.
+  - Code files are read and written up to 1 MB each (`MAX_BYTES`, `codeFiles.ts`): a larger file does not open for editing, and a larger save is refused, so a saved file can always be opened again. The refusal gives the file's size in bytes and says to edit it outside dp (`tooLargeMessage`, `CodeSource.sizeOf`). It applies when opening, when saving in a draft, and to a file from a git version, which was shown cut off before. The code level and BMO still read only the first 1 MB.
 - Non-Technical Notes:
   - Until the allow-list is built, a component cannot be mapped to `.github/workflows`. Secrets in files with ordinary names (`config/secrets.yaml`) are not covered by this rule.
 
@@ -757,7 +787,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Technical Notes:
   - `server/hub.ts` builds one app per project on first use. The hub app answers sign-in, the hub routes and the UI, and passes every other `/api/*` request to the project named in `X-DP-Project`.
   - No project folder may hold the hub or another project, or be hidden; a folder added from the browser must be inside the hub; `hub.json` is checked on load, and project ids cannot be built-in object keys. A project can name its own code folder (DRF-07). A project entry may carry `"onlyPeopleIAdd": true` (SEC-05, built in Wave 26b; written only where true, so an old `hub.json` is read and written back byte for byte). A project entry may also carry `"madeByDp": true` (HUB-05), written only where true. Fields dp does not know, at the top and on each project, are kept when dp writes the file.
-  - Logs: each error line names the project and the user; `dp serve --log-requests` writes one line per request (time, user, project, method, path, status; no bodies or secret values) to standard error. Not built (Wave 27): today error lines do not name the project, and there is no request log.
+  - Logs: an error line written while answering a request names the project (in a hub) and the person (`src/core/logContext.ts`). `dp serve --log-requests` (off by default) writes one JSON line per request to standard error: time, person, project, method, route pattern, status and milliseconds (`src/server/requestLog.ts`). The route is the pattern the server registered (for example `/api/people/:name`), never the path asked for, because paths hold people's names, credential names and element and draft IDs. A request refused before a route ran (sign-in, access, permission, size, host) names the route it asked for. No line holds a value from the path, a query string, a header, a cookie or a body. In a hub, each request gives one line: the hub marks the requests it passes on in process, never by a header a client could send. Intercept points (System Testing) are not logged.
 - Non-Technical Notes:
   - A hand-written `hub.json` may list a folder outside the hub, so that file must be trusted. Every loaded project stays in memory. Who changed the model is in git; a per-hub audit file is planned.
 
@@ -788,7 +818,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - The catalog is a normal project folder (`<hub>/catalog/`). A copy is marked `dp.catalog`; it takes only its name, description and technology from the catalog, which cannot be changed in the project; everything else on it (notes, cost, owner, tags, its own data) is the project's. "Add from the catalog", "Link", "Unlink" and "Update from catalog" are edits (`modelEdits.ts`).
   - `dp.data` on an element lists tables, topics, queues, buckets and other data; `dp.data.access` on a relationship says which letters it has (C, R, U, D; MOD-17). `core/catalog.ts` computes users, drift, readers and writers across projects through `accessOf`, so an old `write` counts as writing. "Several writers" counts every project with an entry that has C, U or D, legacy writes included.
 - Non-Technical Notes:
-  - Not built (Wave 27): "Open in catalog" in a copy's panel, and in the catalog, each element's name linking to its copies.
+  - A copy's panel has "Open in catalog", which opens `#/catalog?e=<id>`: the Catalog page focuses that entry. It is not shown in the static export, which has no catalog. On the Catalog page, each entry's usage chips link to the copies (only projects the person can open) and name the copy. The panel says what a copy takes from the catalog: the name and the description, plus the technology for a container or a component.
   - Data access counts only through modelled relationships. A linked copy has no marker on the canvas. Without a hub there is no catalog; the Data page shows one project.
 
 ### HUB - 07 - In a hub, access is set per project, and catalog copies follow the catalog
@@ -978,10 +1008,11 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Decision: a relationship and each stage of a connector can hold one short sample of its data and its format; a stage's sample is the data leaving that stage. A flow step can hold its own sample, because one relationship can carry different data in different flows. A sample is at most 1,000 characters.
 - Why: a name says what happens and a sample shows it; kept in the model, samples are versioned, diffed and reviewed with the architecture, and work offline; one short object makes the point.
 - Technical Notes:
-  - `dp.example` and `dp.format` (relationships and stages, `modelEdits.ts`: `EXAMPLE_MAX`, `cleanExample`); `dp.stepData` on a flow's view (`flows.ts`). Contracts (Wave 13) build on samples, stages and step samples.
+  - `dp.example` and `dp.format` (relationships and stages, `modelEdits.ts`: `cleanSample`, `storedSamples`; the cap `SAMPLE_MAX` and the message are in `src/shared/samples.ts`); `dp.stepData` on a flow's view (`flows.ts`). Contracts (Wave 13) build on samples, stages and step samples.
   - Clicking a line shows its samples in order; for two neighbouring JSON-object samples the top-level fields added, removed or changed are marked.
-  - Saving an observed body from System Testing that is too long says "too long" instead of cutting it; `dp check` warns on a longer sample already in a model.
-  - Not built (Wave 27): the 1,000-character cap for all three, the "too long" message and the warning; today the cap is 8,000 characters and flow-step samples have none.
+  - Only a new or changed sample is refused (422, "too long: 1,000 characters at most (yours is N)"). A stored text may come back as often as it is stored, so an older long sample never blocks another edit (every stage and flow-step sample is sent again on each edit) and cannot be copied into a new place. The sample fields keep a refused text and show the message.
+  - "Save as example" in System Testing refuses a body that is too long, with the same message, instead of cutting it.
+  - `dp check` warns, naming the object and the length, for an older sample that is longer; it changes nothing on disk.
 - Non-Technical Notes:
   - A sample is written by a person or BMO, or saved from a call seen in System Testing; it is not checked against real data. Samples are in git, so whoever writes one removes real personal data.
 

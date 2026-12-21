@@ -19,6 +19,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const focus = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("a");
+  const entry = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("e");
 
   const loaded = useRef(false);
   const load = useCallback(() => {
@@ -36,6 +37,13 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
   useEffect(() => {
     if (u && focus) document.querySelector(`[data-asset="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "center" });
   }, [u, focus]);
+  // Arriving from "Open in catalog": the shared element's row comes into view and takes the focus.
+  useEffect(() => {
+    if (!u || !entry) return;
+    const row = document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(entry)}"]`);
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+  }, [u, entry]);
 
   const isHub = hub.mode === "hub";
   const name = useMemo(() => new Map(hub.projects.map((p) => [p.id, p.name])), [hub]);
@@ -92,7 +100,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
           <p className="muted">
             {isHub
               ? "Elements several projects use, the copies each project keeps, and who reads and writes each table, topic or bucket."
-              : "The data each element holds and which relationships read or write it. In a hub, the same view spans every project."}
+              : "The data each element holds and which elements read and write it. In a hub, the same view spans every project."}
           </p>
         </div>
         <span className="grow" />
@@ -153,7 +161,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                   {u.elements.map((e) => {
                     const free = projects.filter((p) => !e.usedBy.some((x) => x.project === p.id));
                     return (
-                      <tr key={e.catalogId} data-testid={`shared-${e.catalogId}`}>
+                      <tr key={e.catalogId} data-testid={`shared-${e.catalogId}`} data-entry={e.catalogId} tabIndex={-1}>
                         <td>
                           <strong>{e.name}</strong>
                           <div className="muted small">
@@ -166,17 +174,22 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                           {e.usedBy.length === 0 ? (
                             <span className="muted">No project yet</span>
                           ) : (
-                            e.usedBy.map((x) => (
-                              <a
-                                key={x.project}
-                                className={`chip link-chip${x.drift.length ? " drift" : ""}`}
-                                href={projectLink(pr(x.project), { reveal: x.elementId })}
-                                title={x.drift.length ? `Differs: ${x.drift.join(", ")}` : undefined}
-                              >
-                                {name.get(x.project) ?? x.project}
-                                {x.drift.length > 0 && " ⚠"}
-                              </a>
-                            ))
+                            e.usedBy.map((x) => {
+                              const differs = x.name !== e.name;
+                              const title = `${x.name}${x.drift.length ? `. Differs: ${x.drift.join(", ")}` : ""}`;
+                              return (
+                                <a
+                                  key={`${x.project}:${x.elementId}`}
+                                  className={`chip link-chip${x.drift.length ? " drift" : ""}`}
+                                  href={projectLink(pr(x.project), { reveal: x.elementId })}
+                                  title={title}
+                                >
+                                  {name.get(x.project) ?? x.project}
+                                  {differs && ` · ${x.name}`}
+                                  {x.drift.length > 0 && " ⚠"}
+                                </a>
+                              );
+                            })
                           )}
                         </td>
                         <td>

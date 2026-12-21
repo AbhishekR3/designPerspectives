@@ -158,26 +158,30 @@ export function Sidebar({
       <section>
         <h3>Tag groups</h3>
         <ul className="tree">
-          {state.tagGroups.map((g) => (
-            <li key={g.name} className="tree-row">
-              {canEdit ? (
-                <>
-                  <button className="link tree-link" onClick={() => onEditTagGroup(g)} title={`${g.name} (${g.values.map((v) => v.name).join(", ")})`} data-testid={`taggroup-${g.name}`}>
-                    <span className="tree-label">
-                      {g.name} <span className="muted">({g.values.map((v) => v.name).join(", ")})</span>
-                    </span>
-                  </button>
-                  <button className="ghost icon" onClick={() => onDeleteTagGroup(g)} aria-label={`Delete ${g.name}`} title={`Delete the tag group ${g.name}`}>
-                    ×
-                  </button>
-                </>
-              ) : (
-                <span className="tree-label" title={`${g.name} (${g.values.map((v) => v.name).join(", ")})`} data-testid={`taggroup-${g.name}`}>
-                  {g.name} <span className="muted">({g.values.map((v) => v.name).join(", ")})</span>
-                </span>
-              )}
-            </li>
-          ))}
+          {state.tagGroups.map((g) => {
+            // The group's description goes under the name and values in the hover text, and to screen readers.
+            const title = `${g.name} (${g.values.map((v) => v.name).join(", ")})${g.description ? `\n${g.description}` : ""}`;
+            return (
+              <li key={g.name} className="tree-row">
+                {canEdit ? (
+                  <>
+                    <button className="link tree-link" onClick={() => onEditTagGroup(g)} title={title} aria-description={g.description || undefined} data-testid={`taggroup-${g.name}`}>
+                      <span className="tree-label">
+                        {g.name} <span className="muted">({g.values.map((v) => v.name).join(", ")})</span>
+                      </span>
+                    </button>
+                    <button className="ghost icon" onClick={() => onDeleteTagGroup(g)} aria-label={`Delete ${g.name}`} title={`Delete the tag group ${g.name}`}>
+                      ×
+                    </button>
+                  </>
+                ) : (
+                  <span className="tree-label" title={title} aria-description={g.description || undefined} data-testid={`taggroup-${g.name}`}>
+                    {g.name} <span className="muted">({g.values.map((v) => v.name).join(", ")})</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
         {canEdit && (
           <button className="add" onClick={onNewTagGroup} title="A tag group is a set of values to mark objects with, such as Team or Lifecycle" data-testid="new-tag-group">

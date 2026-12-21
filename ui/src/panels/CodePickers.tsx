@@ -412,12 +412,14 @@ export function FileEditor({
           value={content}
           readOnly={frozen}
           spellCheck={false}
+          // Ctrl/Cmd+S saves to the draft here; the shortcut of every page (common/saveShortcut.ts) leaves this element alone.
+          data-own-save="true"
           onChange={(e) => {
             setContent(e.target.value);
             setSaved(false);
           }}
           onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
               e.preventDefault();
               if (canSave) void save();
             }

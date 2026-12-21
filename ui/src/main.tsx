@@ -15,9 +15,12 @@ import { AuthGate } from "./pages/SignIn";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { Tooltip } from "./common/Tooltip";
 import { installNavigationGate } from "./common/unsavedRegistry";
+import { installSaveShortcut } from "./common/saveShortcut";
 
 // Before the app renders, so its popstate listener runs before the Router's and the hooks' (CAN-11).
 installNavigationGate();
+// Ctrl/Cmd+S on every page, including those outside App (CAN-12).
+installSaveShortcut();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

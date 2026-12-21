@@ -4,6 +4,8 @@
  * Code files are never changed on main (Wave 16b, item 13): a code edit is planned in a draft and written to the code folder
  * when the draft is applied (drafts.ts). On main, GET /api/code/file answers `readOnly: true` and PUT is refused (403,
  * CODE_ON_MAIN). In a draft, a file with a planned edit also carries `original`: the code folder's file as it is now.
+ * A file over 1 MB is refused (422, `tooLargeMessage`: its size in bytes, "Edit it outside dp."), to open in any version
+ * (the code folder, a draft's planned file, a git version) and to save (SEC-02).
  *
  *   POST /api/code/open-local   open   {path} relative to the code root, header X-DP-Open: 1: opens the code folder's file in
  *                                      the text editor of the computer that runs dp (macOS `open -t`; Linux `xdg-open`), only
@@ -16,7 +18,7 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, codeRel, inProtectedFolder, PROTECTED_MESSAGE, safePath } from "../../core/codeFiles.js";
+import { checkSize, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
 import { str } from "../../core/util.js";
 import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
 import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
@@ -84,8 +86,14 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
     const v = view();
+    // A file over MAX_BYTES is refused with its size in every version, as readCodeFile refuses the code folder's: never
+    // shown cut (SEC-02). The size is found without reading the file (`git cat-file -s`, the planned file's length).
+    const refuseLarge = (size: number | null) => {
+      if (size !== null && size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
+    };
     if (v.git) {
       const rel = relOf(p);
+      refuseLarge(v.code.sizeOf?.(rel) ?? null);
       const content = v.code.read(rel);
       if (content === null) throw new ModelError("No such file in this version.");
       return c.json({ path: rel, content, mtime: 0, planned: null, readOnly: true } satisfies CodeFile);
@@ -95,8 +103,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       const plan = drafts.codePlan(v.draft);
       const planned = plan.files().get(rel);
       const readOnly = !ctx.access(c).can.editThis;
-      if (planned && planned.change !== "deleted")
+      if (planned && planned.change !== "deleted") {
+        refuseLarge(plan.size(rel));
         return c.json({ path: rel, content: plan.content(rel) ?? "", mtime: plan.mtime(rel) ?? 0, planned: planned.change, readOnly, original: originalOf(rel) } satisfies CodeFile);
+      }
       const onDisk = codemod.readCodeFile(project.codeRoot, rel);
       return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly, ...(planned ? { original: { content: onDisk.content, mtime: onDisk.mtime } } : {}) } satisfies CodeFile);
     }

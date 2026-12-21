@@ -167,6 +167,8 @@ export type C4NodeData = {
   h: number;
   overlay: OverlayInfo | null;
   showTechnology: boolean;
+  /** How many elements use this one when it is a shared resource (MOD-02); 0: not shown. */
+  usedBy: number;
   showDescriptions: boolean;
   sections: Section[];
   flowActive: boolean; // element takes part in the current flow step
@@ -500,6 +502,16 @@ export function C4Node({ data, selected, dragging }: NodeProps<C4NodeType>) {
           {has("usage") && freq && (
             <span className="badge subtle" data-tip={`How often it is used: ${freq}`}>
               Used {freq}
+            </span>
+          )}
+          {has("usage") && data.usedBy > 0 && (
+            <span
+              className="badge subtle"
+              data-tip={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
+              aria-label={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
+              data-testid={`used-by-${el.id}`}
+            >
+              Used by {data.usedBy}
             </span>
           )}
           {has("notes") && el.notes && (

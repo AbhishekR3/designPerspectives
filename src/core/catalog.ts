@@ -105,7 +105,7 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
         else {
           const d = driftOf(idx, el.id, cat, linked);
           if (d.length) drift.push({ project: p.id, elementId: el.id, name: el.name, catalogId: linked, fields: d });
-          elements.get(linked)!.usedBy.push({ project: p.id, elementId: el.id, drift: d });
+          elements.get(linked)!.usedBy.push({ project: p.id, elementId: el.id, name: el.name, drift: d });
         }
       }
       const hk = holderKey(p.id, idx, el.id);

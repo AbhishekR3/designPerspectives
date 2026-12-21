@@ -231,6 +231,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
       check: { ...CHECK_EXIT },
       "roles accept": { ...ROLES_EXIT },
       "export html": { ...EXPORT_EXIT },
+      "export csv": { ...EXPORT_EXIT },
       "bmo eval": { ...BMO_EVAL_EXIT },
       context: { ...CONTEXT_EXIT },
       "find and help": { ...FIND_EXIT },

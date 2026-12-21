@@ -40,6 +40,7 @@ import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import { CHANGE_COLORS } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
+import { isSharedResource } from "../../../src/shared/usedBy";
 import { estimateLabelSize } from "./labelSize";
 import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions";
 import { plural } from "../common/plural";
@@ -97,6 +98,8 @@ interface Props {
   /** The kind of each relationship (see `relationshipKinds`), so a summary line can take the colour of the lines behind it. */
   relKinds: ReadonlyMap<string, string>;
   lens: Lens;
+  /** Who uses each element (`usedByIndex`, MOD-02): three or more users show the box's "Used by N" badge. */
+  usedBy: ReadonlyMap<string, readonly string[]> | null;
   decorate(n: DiagramNode): NodeDecor;
   actions: NodeActions | null;
   archTypes: { id: string; label: string }[];
@@ -170,6 +173,7 @@ export function Canvas({
   colourful,
   relKinds,
   lens,
+  usedBy,
   decorate,
   actions,
   archTypes,
@@ -416,6 +420,7 @@ export function Canvas({
         h: sz.h,
         overlay: dec.overlay,
         showTechnology: lens.showTechnology,
+        usedBy: usedBy && n.kind !== "stage" && n.kind !== "file" && isSharedResource(usedBy, n.id) ? usedBy.get(n.id)!.length : 0,
         showDescriptions: lens.showDescriptions,
         sections: lens.visibleSections,
         multi: !!multiIds,
@@ -458,6 +463,7 @@ export function Canvas({
     renameId,
     onRenameStarted,
     lens,
+    usedBy,
     activeNodes,
     step,
     selection,
@@ -493,6 +499,7 @@ export function Canvas({
   /** Set by the layout actions a person asks for (Auto-layout, Make room, Spread out): the next planning covers every line. */
   const replanAll = useRef(false);
   const planFilter = useRef(lineFilter);
+  const planTech = useRef(diagram.lineTechnology);
 
   /** How many lines the line filter leaves out (lines between boxes that are shown). */
   const hiddenByFilter = useMemo(() => {
@@ -515,6 +522,13 @@ export function Canvas({
       planFilter.current = lineFilter;
       replanAll.current = true;
     }
+    // The same when the diagram's "Technology on lines" setting changes: every label changes size.
+    if (planTech.current !== diagram.lineTechnology) {
+      planTech.current = diagram.lineTechnology;
+      replanAll.current = true;
+    }
+    // Technology on lines is a setting of the diagram (CAN-06): off, the labels have no technology, in size or in drawing.
+    const lineTech = (e: { technologies: string[] }) => (diagram.lineTechnology === false ? [] : e.technologies);
     const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target) && lineFilterKeeps(lineFilter, e.conditions));
     // Right-angle lines are planned together so lines that meet one side of a box get separate slots. The boxes are
     // the same rectangles React Flow measures for the nodes (position and the size set on them above).
@@ -553,7 +567,7 @@ export function Canvas({
         e.hasNotes && "Notes",
         c && c.open > 0 && `${c.open}`,
       ].filter((b): b is string => !!b);
-      return estimateLabelSize({ text: labelOf(e), technologies: e.technologies, badges, chip: conditionChipText(e.conditions), fontSize: e.style.fontSize ? e.style.fontSize - 2 : undefined });
+      return estimateLabelSize({ text: labelOf(e), technologies: lineTech(e), badges, chip: conditionChipText(e.conditions), fontSize: e.style.fontSize ? e.style.fontSize - 2 : undefined });
     };
     const byId = new Map(visible.map((e) => [e.id, e]));
     const offsetOf = (e: (typeof visible)[number]) => {
@@ -648,7 +662,7 @@ export function Canvas({
       const mode = e.style.arrow ?? "end";
       const data: C4EdgeData = {
         label,
-        technologies: e.technologies,
+        technologies: lineTech(e),
         kind: e.kind,
         derived: e.derived,
         offset,

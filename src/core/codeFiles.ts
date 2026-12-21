@@ -33,6 +33,11 @@ export interface CodeSource {
   /** Text of a file (at most MAX_BYTES), or null if it does not exist. */
   read(rel: string): string | null;
   /**
+   * The size of a file in bytes, found without reading its text (null: no such file). The code viewer refuses a file over
+   * MAX_BYTES with `tooLargeMessage` rather than show it cut; the code level and BMO's excerpts read its first MAX_BYTES (SEC-02).
+   */
+  sizeOf?(rel: string): number | null;
+  /**
    * Where `rel` really is, relative to the code root, after symlinks are resolved (null: not readable). Only
    * sources that can hold links have it; a rule that closes a path (must-not-open, deny-list) must hold for this
    * path too, or a link would open what the rule closes.
@@ -52,7 +57,11 @@ export function cleanRel(rel: string): string | null {
 
 export const HIDDEN_MESSAGE = "Hidden files and folders (names starting with a dot) cannot be opened here.";
 export const OUTSIDE_MESSAGE = "That path is outside the code folder.";
-export const TOO_LARGE_MESSAGE = "The file is too large to save here (over 1 MB).";
+
+/** The refusal of a code file over MAX_BYTES, to open or to save (SEC-02): its real size in bytes, and what to do instead. */
+export function tooLargeMessage(bytes: number): string {
+  return `The file is ${bytes.toLocaleString("en-US")} bytes; dp opens and saves code files of up to ${MAX_BYTES.toLocaleString("en-US")} bytes (1 MB). Edit it outside dp.`;
+}
 
 // The hidden-path rule lives in util.ts so the model rules (modelEdits.ts) share it without an import cycle.
 export { isHidden };
@@ -84,7 +93,8 @@ export function inProtectedFolder(codeRoot: string | null, rel: string, folders:
 
 /** Refuse content that could not be opened again (reads stop at MAX_BYTES). */
 export function checkSize(content: string): void {
-  if (Buffer.byteLength(content, "utf-8") > MAX_BYTES) throw new ModelError(TOO_LARGE_MESSAGE);
+  const bytes = Buffer.byteLength(content, "utf-8");
+  if (bytes > MAX_BYTES) throw new ModelError(tooLargeMessage(bytes));
 }
 
 // ------------------------------------------------------------------ disk
@@ -168,6 +178,20 @@ export class DiskCode implements CodeSource {
       return null;
     }
   }
+  sizeOf(rel: string): number | null {
+    const a = this.abs(rel);
+    return a ? fileSize(a) : null;
+  }
+}
+
+/** The size of a plain file in bytes (links followed), or null. */
+function fileSize(p: string): number | null {
+  try {
+    const s = fs.statSync(p);
+    return s.isFile() ? s.size : null;
+  } catch {
+    return null;
+  }
 }
 
 // ------------------------------------------------------------------ a draft's planned code edits
@@ -218,16 +242,27 @@ export class CodePlan {
     atomicWrite(this.manifest, stableJson({ files: Object.fromEntries(sorted.map(([k, v]) => [k, { change: v.change, base: v.base }])) }));
   }
 
-  /** Where the planned content of `rel` is kept; refuses paths that leave the plan or are hidden. */
+  /**
+   * Where the planned content of `rel` is kept; refuses paths that leave the plan or are hidden. Links are resolved, as
+   * `safePath` resolves them for the code folder: a link inside the draft's `code/` folder (committed with the draft, or
+   * made by hand), or `code/` itself as a link, that leads out of that folder or to a hidden name is refused, so no read,
+   * size, write or removal of a planned file reaches a file outside the plan.
+   */
   private contentPath(rel: string): string {
     const p = codeRel(rel);
     if (!p) throw new ModelError(OUTSIDE_MESSAGE);
-    return path.join(this.dir, ...p.split("/"));
+    const target = path.join(this.dir, ...p.split("/"));
+    const root = path.join(realLoose(path.dirname(this.dir)), path.basename(this.dir));
+    const real = realLoose(target);
+    if (!inside(root, real)) throw new ModelError(OUTSIDE_MESSAGE);
+    if (isHidden(path.relative(root, real))) throw new ModelError(HIDDEN_MESSAGE);
+    return target;
   }
 
   content(rel: string): string | null {
     try {
-      return fs.readFileSync(this.contentPath(rel), "utf-8");
+      const p = this.contentPath(rel);
+      return statKind(p) === "file" ? fs.readFileSync(p, "utf-8") : null; // a plain file only, as DiskCode reads
     } catch {
       return null;
     }
@@ -236,6 +271,15 @@ export class CodePlan {
   mtime(rel: string): number | null {
     try {
       return fs.statSync(this.contentPath(rel)).mtimeMs / 1000;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The byte length of the planned content of `rel` (null: none kept). */
+  size(rel: string): number | null {
+    try {
+      return fileSize(this.contentPath(rel));
     } catch {
       return null;
     }
@@ -322,6 +366,12 @@ export class OverlayCode implements CodeSource {
     if (!p) return this.base.read(rel);
     return p.change === "deleted" ? null : (this.plan.content(rel) ?? "").slice(0, MAX_BYTES);
   }
+  sizeOf(rel: string): number | null {
+    if (isHidden(rel)) return null;
+    const p = this.planned.get(rel);
+    if (!p) return this.base.sizeOf ? this.base.sizeOf(rel) : null;
+    return p.change === "deleted" ? null : (this.plan.size(rel) ?? 0); // no content kept reads as ""
+  }
 }
 
 // ------------------------------------------------------------------ git
@@ -336,6 +386,7 @@ export class GitCode implements CodeSource {
   private all: Set<string> | null = null;
   private dirs: Set<string> | null = null;
   private cache = new Map<string, string | null>();
+  private sizes = new Map<string, number | null>();
   constructor(
     readonly cwd: string,
     readonly prefix: string,
@@ -385,6 +436,21 @@ export class GitCode implements CodeSource {
     this.cache.set(rel, text);
     return text;
   }
+  /** The blob's size from `git cat-file -s`, so a large file is never read to be measured. */
+  sizeOf(rel: string): number | null {
+    if (this.sizes.has(rel)) return this.sizes.get(rel)!;
+    let size: number | null = null;
+    if (this.kind(rel) === "file") {
+      try {
+        const n = Number(git(this.cwd, ["cat-file", "-s", `${this.sha}:${this.prefix}${rel}`]).trim());
+        size = Number.isSafeInteger(n) && n >= 0 ? n : null;
+      } catch {
+        size = null;
+      }
+    }
+    this.sizes.set(rel, size);
+    return size;
+  }
 }
 
 /** No code available (no code folder, or the code folder is not in the repository). */
@@ -394,4 +460,5 @@ export const NO_CODE: CodeSource = {
   kind: () => null,
   list: () => [],
   read: () => null,
+  sizeOf: () => null,
 };
