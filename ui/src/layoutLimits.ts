@@ -132,10 +132,20 @@ export function canvasClass(w: number, l: LayoutLimits): CanvasClass {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** CSS clamp(min, value, max), as the --layout-* variables compute it: the minimum wins when it is above the maximum. */
+const cssClamp = (min: number, value: number, max: number) => Math.max(min, Math.min(value, max));
+
 /** A panel's default width: clamp(default min, share x window, default max), then held inside the drag bounds. */
 export function defaultPanelWidth(side: "left" | "right", vw: number, l: LayoutLimits): number {
-  if (side === "left") return clamp(clamp(l.leftDefaultMin, l.leftDefaultShare * vw, l.leftDefaultMax), l.leftMin, l.leftMax);
-  return clamp(clamp(l.rightDefaultMin, l.rightDefaultShare * vw, l.rightDefaultMax), l.rightMin, l.rightMax);
+  if (side === "left") return clamp(cssClamp(l.leftDefaultMin, l.leftDefaultShare * vw, l.leftDefaultMax), l.leftMin, l.leftMax);
+  return clamp(cssClamp(l.rightDefaultMin, l.rightDefaultShare * vw, l.rightDefaultMax), l.rightMin, l.rightMax);
+}
+
+/** A panel width read from storage: a number other than 0 is held inside the drag bounds; 0, NaN or nothing is no choice (null: the default rule applies). */
+export function storedPanelWidth(raw: string | null, side: "left" | "right", l: LayoutLimits): number | null {
+  const n = Number(raw);
+  if (!n) return null;
+  return side === "left" ? clamp(n, l.leftMin, l.leftMax) : clamp(n, l.rightMin, l.rightMax);
 }
 
 export type PanelLayoutInput = { vw: number; leftPref: boolean; rightPref: boolean; leftWant: number | null; rightWant: number | null };

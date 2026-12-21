@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getLayoutLimits, useLayoutLimits } from "./useLayoutLimits";
-import { panelLayout } from "../layoutLimits";
+import { panelLayout, storedPanelWidth } from "../layoutLimits";
 import { LEFT_KEY, LEFT_OPEN_KEY, RIGHT_KEY, RIGHT_OPEN_KEY, storage } from "../preferences";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -30,12 +30,8 @@ export function usePanels() {
     return v === null ? window.innerWidth >= getLayoutLimits().compactWindow : v !== "0";
   });
   // A stored width of 0, NaN or nothing means "no choice": the default rule applies (null).
-  const stored = (k: string, lo: number, hi: number) => {
-    const n = Number(storage.get(k));
-    return n ? clamp(n, lo, hi) : null;
-  };
-  const [leftWant, setLeftWant] = useState<number | null>(() => stored(LEFT_KEY, limits.leftMin, limits.leftMax));
-  const [rightWant, setRightWant] = useState<number | null>(() => stored(RIGHT_KEY, limits.rightMin, limits.rightMax));
+  const [leftWant, setLeftWant] = useState<number | null>(() => storedPanelWidth(storage.get(LEFT_KEY), "left", limits));
+  const [rightWant, setRightWant] = useState<number | null>(() => storedPanelWidth(storage.get(RIGHT_KEY), "right", limits));
 
   const { leftOpen, rightOpen, left, right, fitsBoth, gridTemplateColumns } = panelLayout({ vw, leftPref, rightPref, leftWant, rightWant }, limits);
 
