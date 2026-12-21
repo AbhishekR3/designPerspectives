@@ -22,23 +22,23 @@ npm run dp -- serve --read-only | --code-root SRC | --log-requests  # --log-requ
 npm run dp -- serve --allow-target-host HOST  # System Testing: let intercept points forward to HOST (repeatable; default this machine only)
 npm run dp -- check                         # exit 1 on model problems (also drafts; warnings for missing code paths)
 npm run dp -- diff --base main              # Markdown summary of model changes since a git ref
-npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3]]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis)
+npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3] [--container ID]] [--json]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis)
 npm run dp -- import FILE [PATH] [--check]  # check a JSON import file, then make it a draft (dp import --schema prints the schema)
 npm run dp -- bmo status|set|run TASK [PATH]  # BMO settings and runs; `run` sends nothing without --yes-send
 npm run dp -- bmo eval [PATH] [--task T] [--case C] [--canned | --preview | --yes-send HASH]  # BMO evaluation on demo/bmo-eval/ cases; --canned makes no network call; reports in .dp/bmo/eval/
-npm run dp -- find WORDS... [PATH] [--json]  # search the model, notes, comments, decisions, roles and the help docs; no LLM; exit 1 when nothing matches
+npm run dp -- find WORDS... [--path PATH] [--json]  # search the model, notes, comments, decisions, roles and the help docs; no LLM; exit 1 when nothing matches
 npm run dp -- help [WORDS...] [--json]     # search dp's own docs and command help; no project needed; an exact command name prints that command's help
 npm run dp -- context TARGET [PATH] [--for explain|review|code] [--code] [--json]  # the context pack of an object or diagram as text, no system text; read-only; exit 1 unknown or ambiguous, 2 no model
 npm run dp -- roles list|accept [PATH]      # a project's roles and the accept step: a changed architecture/roles.json grants nothing until accepted
 npm run dp -- export csv [PATH] [--model main|ref:REF] [--out FILE]  # the elements as CSV (one column per tag group); no --out = standard output
 npm run dp -- export html [PATH] --out DIR [--model main|ref:REF] [--with L] [--without L] [--as ROLE] [--yes]  # static snapshot; no --yes = report only, writes nothing
-npm run dp -- users init|add|role|hub|list  # sign-in accounts, roles per project, hub permissions (dp users hub NAME --set LIST)
+npm run dp -- users init|add|passwd|remove|role|hub|list  # sign-in accounts, roles per project, hub permissions (dp users hub NAME --set LIST)
 
 # UI (cd ui)
 npm ci
 npm run dev        # Vite on :5173, proxies /api to dp serve on :8765 (run dp serve alongside)
 npm run typecheck
-npm run build      # typecheck + vite build -> ../static/
+npm run build      # typecheck + vite build -> ../static/ and ../static-export/
 
 # Browser tests (need the built UI; skip themselves if static/ is missing)
 npx playwright install chromium             # or set DP_E2E_CHROME to a Chrome binary; `npx playwright install chromium webkit firefox` also runs the export spec in all three (CI sets DP_E2E_ALL_BROWSERS=1)

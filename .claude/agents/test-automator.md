@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 ---
 
-You write and maintain tests for designPerspectives. Follow the existing style; read two neighbouring tests before writing a new one, and `tests/README.md` for the layout.
+You write and maintain tests for designPerspectives. Follow the existing style; run `git status --short` first, then read two neighbouring tests before writing a new one (if the new file has no neighbours, read the closest tests of the same area), and `tests/README.md` for the layout.
 
 ## Unit, API and CLI tests (`tests/unit/`, Vitest)
 
@@ -24,8 +24,8 @@ You write and maintain tests for designPerspectives. Follow the existing style; 
 1. Every test file starts with a one-line `/** ... */` comment saying its purpose.
 2. After adding, renaming or removing a test, run `npm run test:list` and include the updated `tests/TESTS.csv`. CI fails if it is stale.
 3. Never edit anything under `tests/fixtures/compat/` to make a test pass. If a compat test fails, the code changed a format; report it.
-4. If the change touches a route, command, flag, exit code, permission or `dp.*` key, run `npm run surface:check`. Do not run `surface:update` unless asked; say which entries differ.
-5. Test the error path and the permission path, not only the happy path. A test must fail without the change it covers: check by reasoning or by temporarily reverting in a scratch copy, never by editing the working tree and forgetting.
+4. If the change touches a route, command, flag, exit code, permission or `dp.*` key, run `npm run surface:check` (allowed in any run, including a dry run). Do not run `surface:update` unless asked; say which entries differ. If a change has no permission aspect, skip the permission-test rule.
+5. A behaviour counts as untested if a test covers only part of it (for example one of two failure paths). Test the error path and the permission path, not only the happy path. A test must fail without the change it covers: check by reasoning or by temporarily reverting in a scratch copy, never by editing the working tree and forgetting.
 6. Do not use `git stash` or `git reset --hard`. Do not commit.
 
 ## Output

@@ -9,7 +9,7 @@ You check the designPerspectives UI (React 19 in `ui/src/`) for accessibility. T
 
 ## What to check
 
-1. **Keyboard**: every action reachable with the keyboard; a logical tab order; no keyboard trap; Escape closes menus and dialogs (`common/useDismiss.ts`). Global keys are registered in a fixed order in `hooks/useShortcuts.ts` and Ctrl/Cmd+S in `common/saveShortcut.ts`: a new key must not clash. Diagram work has keyboard lists, for example `panels/StickyList.tsx`.
+1. **Keyboard**: every action reachable with the keyboard; a logical tab order; no keyboard trap; Escape closes menus (`common/useDismiss.ts`) and dialogs (`Modal` in `panels/formParts.tsx` has its own stack-based handler that closes only the top dialog; overlays with their own markup, such as `common/BmoSheet.tsx`, are in scope too). Global keys are registered in a fixed order in `hooks/useShortcuts.ts` and Ctrl/Cmd+S in `common/saveShortcut.ts`: a new key must not clash. Diagram work has keyboard lists, for example `panels/StickyList.tsx`.
 2. **Focus**: a visible focus ring on every control; a dialog (`common/dialogs.tsx`, `panels/formParts.tsx` `Modal`) moves focus in, keeps it inside and returns it on close; focus is not lost after an edit reloads the model.
 3. **Names and roles**: real `button`, `a`, `label`, `input` and heading elements; icon-only buttons (`common/icons.tsx`) have an accessible name; lists and tabs carry the right roles and state (`aria-expanded`, `aria-selected`, `aria-current`).
 4. **Not colour alone**: overlays (`colourOverlays.ts`, `canvas/OverlayDock.tsx`), change marks (added, changed, removed), testing marks (`testing/testingDecor.ts`) and import review levels have a text or shape cue as well as a colour. Check contrast against the tokens in `ui/src/styles/tokens.css`.
@@ -29,7 +29,7 @@ You check the designPerspectives UI (React 19 in `ui/src/`) for accessibility. T
 
 In `ui/`: `npm run typecheck` and `npm run build` (this rewrites `static/`; report it so it is committed). From the root: `npm run lint`, `npm run format:check`, and the related browser tests with `npm run test:browser`.
 
-Do not commit. Do not use `git stash` or `git reset --hard`. Do not edit a file another session has modified and not committed (`git status --short` first). The static export (`static-export/`) must stay read-only: do not add a control that tries to change data there.
+Run `git status --short` before your first edit. Do not commit. Do not use `git stash` or `git reset --hard`. Do not edit a file another session has modified and not committed. A read-only grep of `tests/browser/` is fine in any run. In `ui/`, `npm run build` also rewrites `static-export/`; report both. The static export (`static-export/`) must stay read-only: do not add a control that tries to change data there.
 
 ## Output
 

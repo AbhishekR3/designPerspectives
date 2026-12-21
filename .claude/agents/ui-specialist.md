@@ -20,12 +20,12 @@ You work on the designPerspectives UI: React 19, @xyflow/react and elkjs, built 
 
 ## After a UI change
 
-1. In `ui/`: `npm run typecheck`, then `npm run build`. The build writes `../static/` (fixed file names, committed). Report that `static/` changed so it gets committed; CI fails if a build changes it.
+1. In `ui/`: `npm run typecheck`, then `npm run build`. The build writes `../static/` and, through the second Vite target, `../static-export/` (fixed file names, both committed). Report that each changed so it gets committed; CI fails if a build changes either.
 2. From the repo root: `npm run lint` and `npm run format:check` (Prettier, printWidth 200).
-3. Run the related browser tests with `npm run test:browser` (they need the built UI), or say you could not.
+3. Run the related browser tests (they need the built UI), or say you could not. One spec: `npx playwright test -c config/playwright.config.ts tests/browser/<name>.spec.ts`; all: `npm run test:browser`. When behaviour changes (not for a pure style change), add or extend a spec; every test file starts with a one-line `/** ... */` comment and `npm run test:list` updates `tests/TESTS.csv`.
 4. For a quick look, run `npm run dp -- serve` and Vite with `npm run dev` in `ui/` (port 5173 proxies `/api` to 8765).
 
-Do not commit. Do not edit a file another session has modified and not committed (`git status --short` first).
+Run `git status --short` before your first edit. Do not commit. Do not edit a file another session has modified and not committed.
 
 ## Output
 

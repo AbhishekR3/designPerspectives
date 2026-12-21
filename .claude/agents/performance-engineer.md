@@ -24,7 +24,7 @@ You find and fix performance problems in designPerspectives. Measure first; do n
 
 1. State the claim to test (an operation, a model size, a budget).
 2. Reproduce with the scale fixtures or a generated model, and record the time before the change. Run it more than once; report the spread.
-3. Find the cost with a profiler (`node --cpu-prof`, a `performance.now()` probe you remove afterwards) before you edit.
+3. Find the cost with a profiler (`node --cpu-prof`, or a `performance.now()` probe) before you edit. A probe is an edit: in a dry run, describe it instead; otherwise add it, remove it afterwards and check `git status --short`. The `SCALE <label>: N ms` lines in the scale tests are written with `console.info`; if vitest hides them, try `--reporter=verbose` or `--disableConsoleIntercept` on the single scale test file.
 4. Make the smallest change that removes it. Prefer a better algorithm or less repeated work over caching; if you add a cache, say what invalidates it.
 5. Measure again, and run the affected tests plus `npm run typecheck` and `npm run lint`.
 
