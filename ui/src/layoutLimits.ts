@@ -151,11 +151,14 @@ export function storedPanelWidth(raw: string | null, side: "left" | "right", l: 
 export type PanelLayoutInput = { vw: number; leftPref: boolean; rightPref: boolean; leftWant: number | null; rightWant: number | null };
 export type PanelLayoutResult = { leftOpen: boolean; rightOpen: boolean; left: number; right: number; fitsBoth: boolean; gridTemplateColumns: string };
 
-/** What is shown: the wish, limited by the window. The canvas keeps canvasMin px; the right panel gives way first, then the sidebar. */
+/**
+ * What is shown: the wish, limited by the window. The canvas keeps canvasMin px; the right panel gives way first, then the sidebar.
+ * A wish is held inside the drag bounds first: the app only makes wishes inside them, but the development tuner can move the bounds.
+ */
 export function panelLayout(input: PanelLayoutInput, l: LayoutLimits): PanelLayoutResult {
   const { vw } = input;
-  const leftWant = input.leftWant ?? defaultPanelWidth("left", vw, l);
-  const rightWant = input.rightWant ?? defaultPanelWidth("right", vw, l);
+  const leftWant = clamp(input.leftWant ?? defaultPanelWidth("left", vw, l), l.leftMin, l.leftMax);
+  const rightWant = clamp(input.rightWant ?? defaultPanelWidth("right", vw, l), l.rightMin, l.rightMax);
   const tiny = vw < l.tinyWindow;
   const room = (leftOpen: boolean, rightOpen: boolean) => vw - l.canvasMin - (leftOpen ? l.resizer : 0) - (rightOpen ? l.resizer : 0);
   const fitsBoth = room(true, true) >= l.leftMin + l.rightMin;

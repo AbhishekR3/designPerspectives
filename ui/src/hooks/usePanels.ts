@@ -66,14 +66,18 @@ export function usePanels() {
     // The canvas column keeps canvasMin px while dragging.
     const max = Math.max(lo, Math.min(hi, window.innerWidth - limits.canvasMin - 2 * limits.resizer - other));
     let last = start;
+    let moved = false;
     const move = (ev: PointerEvent) => {
+      if (!moved && ev.clientX === startX) return;
+      moved = true;
       last = clamp(start + (side === "left" ? ev.clientX - startX : startX - ev.clientX), lo, max);
       set(last);
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      storage.set(k, String(Math.round(last)));
+      // Only a drag is a choice: a click leaves the stored width (or the default) as it was, so a width the window squeezed is not stored.
+      if (moved) storage.set(k, String(Math.round(last)));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
