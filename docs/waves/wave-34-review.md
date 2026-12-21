@@ -5,7 +5,7 @@
 | **Wave**          | 34, Notifications and comment counts ("Since you looked" in the bell and an "N new" pill on the home page, comment counts in `dp check` and `dp diff`, `dp check --json`, who last changed a draft; REC-01 built; CAN-11, DRF-03 and HUB-03 edited) |
 | **Release**       | 0.9.0 (with Waves 3, 16, 4, 27, 32a); the last wave of the group                                                                                                             |
 | **Branch**        | `feat/w34-notifications`, from `main` 5c35475 (Wave 32a merged), run in its own worktree because the main checkout was on the branch of the open PR #51                      |
-| **Merge**         | Not merged yet (PR #54)                                                                                                                                                                      |
+| **Merge**         | PR #54, merge commit `609c990`, December 21, 2026 (commits `e4ddd7f`, `062fdcd`, `15e3bf6`, `ae5ad69`, `b751678`, `ec232c6`, `2516607`, `4038fa3`, `77ed4e6`, `2b790ec`, `782511e`, `16fc55e`, `b968548`) |
 | **Size**          | planned M; built L (five notice kinds, a browser record that two tabs share, the draft change record, the counts in two commands, and the review, security and accessibility fixes) |
 | **Real runs**     | No BMO run: the wave sends nothing to an LLM, and the eval's combined hash is unchanged. `dp check`, `dp check --json` and `dp diff --base HEAD~1` (Markdown, JSON, `--exit-code`) were run by hand on a fresh demo folder (below) |
 
