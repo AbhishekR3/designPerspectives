@@ -154,6 +154,13 @@ test.describe("with the demo's threads", () => {
     await expect(panel(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
+    await expect(bell(page)).toBeFocused();
+    // Escape from a row inside the panel: the row goes with the panel, and focus goes back to the bell.
+    await page.keyboard.press("Enter");
+    await row(page, T1).focus();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(bell(page)).toBeFocused();
 
     await bell(page).focus();
     await page.keyboard.press("Enter");
@@ -241,6 +248,20 @@ test.describe("with the demo's threads", () => {
     await bell(page).click();
     await expect(row(page, T1)).toBeVisible();
     await expect(row(page, T3)).toHaveCount(0);
+  });
+
+  test("a row that goes while it has focus (another tab dismissed it) leaves focus on the section's heading, not on the page", async ({ page, server }) => {
+    await expect(count(page)).toHaveText("4");
+    const other = await page.context().newPage();
+    await other.goto(server.url);
+    await other.getByTestId("breadcrumb").waitFor();
+    await openBell(page);
+    await row(page, T3).focus();
+    await expect(row(page, T3)).toBeFocused();
+    await openBell(other);
+    await other.getByTestId(`notice-dismiss-${T3}`).click();
+    await expect(row(page, T3)).toHaveCount(0);
+    await expect(panel(page).locator("[data-notices-head]")).toBeFocused();
   });
 
   test("a failing notices request is quiet: no error, no section, and the bell still works", async ({ page }) => {

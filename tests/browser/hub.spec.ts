@@ -483,7 +483,7 @@ test("home page: a card says how many notices are new, and opening that project'
   await commentIn(hub.url, "onboarding", "Is the landscape up to date?", { author: "Pat Remote" });
   await page.goto(`${hub.url}#/home`);
   const pill = page.getByTestId("project-notices-onboarding");
-  await expect(pill).toHaveText(/^[1-9]\d* new$/);
+  await expect(pill).toHaveText(/^[1-9]\d* new since you looked$/);
   await expect(pill).toHaveAttribute("title", /new since you looked$/);
   // The pill shows in the list view too.
   await page.getByTestId("view-list").click();

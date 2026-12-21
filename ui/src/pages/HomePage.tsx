@@ -390,7 +390,7 @@ function Badges({ p, newCount = 0 }: { p: ProjectCard; newCount?: number }) {
     <span className="badges">
       {newCount > 0 && (
         <span className="pill-badge" title={`${newCount} new since you looked`} data-testid={`project-notices-${p.id}`}>
-          {newCount > 9 ? "9+" : newCount} new
+          {newCount > 9 ? "9+" : newCount} new<span className="sr-only"> since you looked</span>
         </span>
       )}
       {p.problems.errors > 0 && (

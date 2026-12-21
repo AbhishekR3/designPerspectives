@@ -377,6 +377,8 @@ test.describe("the notification bell", () => {
     await expect(panel.getByTestId("notification-log")).toHaveCount(1);
     await page.getByTestId("notifications-clear").click();
     await expect(panel.getByTestId("notification-log")).toHaveCount(0);
+    // The Clear button went with the list: focus is on that section's heading, not on the page.
+    await expect(panel.locator("[data-log-head]")).toBeFocused();
   });
 
   test("what waits now is listed and opens: the decisions that need a look", async ({ page }) => {

@@ -39,20 +39,37 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
     if (place !== null) notices?.onPanelClose();
     setPlace(null);
   };
-  const ref = useDismiss<HTMLSpanElement>(open, close);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const ref = useDismiss<HTMLSpanElement>(open, (why) => {
+    close();
+    // Escape: the focused row goes with the panel, so focus goes back to the bell button. A press outside leaves focus where the person put it.
+    if (why === "escape") btnRef.current?.focus();
+  });
   // After a dismiss the row is gone: focus goes to the next row, else the Clear button, else the heading; after Clear, to the heading. Never to the body.
   const panelRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);
   const items = notices?.items ?? NO_ITEMS;
   useEffect(() => {
-    const want = focusNext.current;
-    if (want === null) return;
-    focusNext.current = null;
     const root = panelRef.current;
-    if (!root) return;
+    if (!root) {
+      focusNext.current = null;
+      return;
+    }
+    const want = focusNext.current;
+    if (want === null) {
+      // The list changed under the person (a new list arrived): if the focused row went, focus must not fall to the body.
+      if (document.activeElement === document.body) root.querySelector<HTMLElement>("[data-notices-head]")?.focus();
+      return;
+    }
+    focusNext.current = null;
     const row = Array.from(root.querySelectorAll<HTMLElement>("[data-notice-row]")).find((el) => el.dataset.noticeRow === want);
     (row ?? root.querySelector<HTMLElement>("[data-testid='notices-clear']") ?? root.querySelector<HTMLElement>("[data-notices-head]"))?.focus();
   }, [items]);
+  const clearLog = () => {
+    notify.clearLog();
+    // The Clear button goes with the list: focus goes to the heading of that section.
+    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>("[data-log-head]")?.focus());
+  };
   const dismiss = (n: Notice) => {
     const i = items.findIndex((x) => x.subject === n.subject);
     const next = items[i + 1];
@@ -65,6 +82,7 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
   return (
     <span className="export-wrap bell-wrap" ref={ref}>
       <button
+        ref={btnRef}
         className={`${className} bell-btn${open ? " on" : ""}`}
         onClick={(e) => {
           if (open) return close();
@@ -167,9 +185,11 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
             </>
           )}
           <div className="bell-head">
-            <span>Earlier in this tab</span>
+            <span tabIndex={-1} data-log-head>
+              Earlier in this tab
+            </span>
             {log.length > 0 && (
-              <button className="link small" onClick={() => notify.clearLog()} aria-label="Clear the list of earlier errors and notices" data-testid="notifications-clear">
+              <button className="link small" onClick={clearLog} aria-label="Clear the list of earlier errors and notices" data-testid="notifications-clear">
                 Clear
               </button>
             )}

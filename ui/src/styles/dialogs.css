@@ -200,7 +200,8 @@ kbd {
   line-height: 15px;
   vertical-align: 1px;
 }
-.bell-head [data-notices-head]:focus-visible {
+.bell-head [data-notices-head]:focus-visible,
+.bell-head [data-log-head]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

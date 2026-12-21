@@ -3,8 +3,9 @@ import { useEffect, useRef, type RefObject } from "react";
 /**
  * A small menu under a button: Escape and a press outside close it. Returns the ref for the element that holds the
  * button and the menu. Escape stops here, so it closes the menu and does nothing else (it would clear the selection).
+ * `close` is told which it was: after Escape a menu may give focus back to its button (the focused item goes with it).
  */
-export function useDismiss<T extends HTMLElement>(open: boolean, close: () => void): RefObject<T | null> {
+export function useDismiss<T extends HTMLElement>(open: boolean, close: (why: "escape" | "outside") => void): RefObject<T | null> {
   const ref = useRef<T>(null);
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -14,10 +15,10 @@ export function useDismiss<T extends HTMLElement>(open: boolean, close: () => vo
       if (e.key !== "Escape") return;
       e.stopPropagation();
       e.preventDefault();
-      closeRef.current();
+      closeRef.current("escape");
     };
     const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) closeRef.current();
+      if (!ref.current?.contains(e.target as Node)) closeRef.current("outside");
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onDown, true);
