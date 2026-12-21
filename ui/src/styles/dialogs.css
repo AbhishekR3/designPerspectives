@@ -496,11 +496,9 @@ kbd {
   background: rgba(255, 255, 255, 0.08);
 }
 
-@media (max-height: 720px) {
-  .modal {
-    --pad-y: 12px;
-    --pad-x: 14px;
-  }
+:where(:root[data-short]) .modal {
+  --pad-y: 12px;
+  --pad-x: 14px;
 }
 
 /* A page over the whole window with its own heading row (Backtrack.tsx). */
@@ -660,15 +658,13 @@ kbd {
 .pd-back {
   margin-left: auto;
 }
-@media (max-width: 900px) {
-  .backtrack-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(160px, 40%) minmax(0, 1fr);
-  }
-  .backtrack-steps {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
+:where(:root[data-narrow]) .backtrack-body {
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(160px, 40%) minmax(0, 1fr);
+}
+:where(:root[data-narrow]) .backtrack-steps {
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
 }
 
 /* Code file: the original and the planned change side by side (Wave 16b). */

@@ -10,6 +10,7 @@ import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/da
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { readAnswers } from "../../src/export/exportReport.js";
 import type { Diagram } from "../../src/shared/types.js";
+import { sizeTo } from "./fixtures.js";
 
 interface Site {
   /** The `file:` address of index.html. */
@@ -271,4 +272,12 @@ test.describe("an exported page", () => {
     await expect(page.getByTestId("variant-tab-B")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("make-variant")).toHaveCount(0);
   });
+});
+
+test("the window attribute data-narrow follows the width: on at 900px, off at 901px", async ({ page, site }) => {
+  await open(page, site);
+  await sizeTo(page, 900, 800);
+  expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(true);
+  await sizeTo(page, 901, 800);
+  expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(false);
 });

@@ -42,6 +42,8 @@ npm run dp -- serve --demo my-demo   # terminal 1: API on 127.0.0.1:8765
 cd ui && npm run dev                 # terminal 2: UI on :5173, proxies /api to the server
 ```
 
+Under `npm run dev` only, a "Layout limits" button at the bottom-left opens a tuning panel for the screen-size limits (window widths, panel widths, canvas classes). Open it, try values by eye with the sliders and number fields (they apply at once and are remembered in this browser), then press Copy values and paste the result into `ui/src/layoutLimits.ts` and `ui/src/styles/tokens.css`. A value chosen this way lands as a small change to those two files. Production builds do not contain the panel.
+
 ## Where the tool settings are
 
 The root holds only what tools require there (`package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`, `LICENSE`).
@@ -175,6 +177,7 @@ See PRO-11. `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org
 - New per-object data is stored as `dp.*` properties in the workspace file, not in new files.
 - API response shapes live in `src/shared/types.ts`. The UI re-exports them, so `tsc` checks both sides.
 - A new file goes in the folder for its area and is named after its main content. A file under about 50 lines with one user is folded into that user.
+- Chrome sizes are relative or clamped, and every screen-size limit (the window widths and height, the panel widths, the canvas classes) comes from `ui/src/layoutLimits.ts`; diagram units stay absolute. A window-size rule is written as `:where(:root[data-narrow]) .x {...}` (the attributes are set by `windowClasses.ts`), never as `@media (max-width: ...)`; a unit test fails on a new width or height `@media` rule.
 - Do not name or compare other tools or products in repository files, commit messages or pull requests. Describe ideas in our own terms.
 
 ## Pull requests

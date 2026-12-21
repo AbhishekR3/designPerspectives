@@ -91,6 +91,13 @@ export const storage = {
       /* storage unavailable: lens choice is not remembered */
     }
   },
+  remove(k: string) {
+    try {
+      window.localStorage.removeItem(k);
+    } catch {
+      /* storage unavailable: nothing to forget */
+    }
+  },
 };
 
 /**

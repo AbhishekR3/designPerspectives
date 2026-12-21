@@ -42,6 +42,10 @@
   --bar-h: 40px;
   --gutter: 10px; /* distance of floating bars from the canvas edge */
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  /* Panel widths for the .app grid before the inline style applies. They come from ui/src/layoutLimits.ts (layoutCssVars); a test keeps them equal. */
+  --layout-left-default: clamp(250px, 19.5vw, 250px);
+  --layout-right-default: clamp(320px, 25vw, 320px);
+  --layout-resizer: 5px;
   /* z-index scale */
   --z-person-badge: 2;
   --z-drill-mark: 2;

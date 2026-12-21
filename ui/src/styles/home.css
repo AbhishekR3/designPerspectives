@@ -459,25 +459,23 @@ a.home-link:hover {
   padding: 2px 0;
 }
 
-@media (max-width: 900px) {
-  .hub {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .hub-rail {
-    flex-direction: row;
-    flex-wrap: wrap;
-    border-right: none;
-    border-bottom: 1px solid var(--line);
-  }
-  .rail-heading,
-  .rail-projects,
-  .hub-rail .grow {
-    display: none;
-  }
-  .home-grid {
-    grid-template-columns: 1fr;
-  }
+:where(:root[data-narrow]) .hub {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+:where(:root[data-narrow]) .hub-rail {
+  flex-direction: row;
+  flex-wrap: wrap;
+  border-right: none;
+  border-bottom: 1px solid var(--line);
+}
+:where(:root[data-narrow]) .rail-heading,
+:where(:root[data-narrow]) .rail-projects,
+:where(:root[data-narrow]) .hub-rail .grow {
+  display: none;
+}
+:where(:root[data-narrow]) .home-grid {
+  grid-template-columns: 1fr;
 }
 
 /* History (DRF-06). */

@@ -10,7 +10,7 @@ import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
-import { ROLE_USERS, testPassword } from "./fixtures.js";
+import { ROLE_USERS, sizeTo, testPassword } from "./fixtures.js";
 
 const test = base.extend<{ hub: { url: string; root: string } }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixtures take their dependencies as an object pattern
@@ -455,4 +455,14 @@ test("a person without hub.admin sees no Remove button", async ({ page }, testIn
   } finally {
     await h.stop();
   }
+});
+
+test("home page: one column at 900px wide, two at 901px", async ({ page, hub }) => {
+  await page.goto(hub.url);
+  await expect(page.getByTestId("project-onboarding")).toBeVisible();
+  const columns = () => page.locator(".hub").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  await sizeTo(page, 900, 800);
+  expect(await columns()).toBe(1);
+  await sizeTo(page, 901, 800);
+  expect(await columns()).toBe(2);
 });

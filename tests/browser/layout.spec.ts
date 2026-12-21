@@ -1,7 +1,7 @@
 /** Stage P5: nothing spills, overlaps or is cut off at the usual window sizes, with long names. Geometry, not pixels. */
 import { type Locator, type Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { clickEmptyCanvas, expect, node, openDiagram, test, type Server } from "./fixtures.js";
+import { clickEmptyCanvas, expect, node, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
 
 type Box = { x: number; y: number; width: number; height: number };
 const SIZES = [
@@ -594,3 +594,135 @@ for (const size of SIZES) {
     });
   });
 }
+
+const width = async (l: Locator) => (await box(l)).width;
+
+test.describe("layout limits: the floor and the panels", () => {
+  for (const w of [1024, 1280, 1440, 1920]) {
+    test(`at ${w}px wide the canvas keeps 420px, the sidebar is 250px and the right panel 320px`, async ({ page }) => {
+      await sizeTo(page, w, 900);
+      // The panels decide at the app's first render whether the right panel starts open: load it at this size.
+      await page.reload();
+      await openDiagram(page, KEY);
+      expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
+      if (w < 1100) {
+        // Below 1100 the right panel starts collapsed to the rail.
+        expect(await width(byId(page, "panel-rail"))).toBeCloseTo(36, 0);
+        expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
+        await openRightPanel(page);
+      }
+      await expect(byId(page, "panel")).toBeVisible();
+      expect(await width(byId(page, "panel"))).toBeCloseTo(320, 0);
+      expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
+      expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
+    });
+  }
+
+  test("a right panel dragged as far as it goes stays within 720px and leaves the canvas 420px (600px at 1280 with the sidebar at 250)", async ({ page }) => {
+    await sizeTo(page, 1280, 900);
+    await openDiagram(page, KEY);
+    const handle = await box(byId(page, "resize-right"));
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(handle.x + handle.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(100, y, { steps: 10 });
+    await page.mouse.up();
+    const panel = await width(byId(page, "panel"));
+    expect(panel).toBeLessThanOrEqual(720);
+    expect(panel).toBeCloseTo(600, 0);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
+    expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
+  });
+});
+
+test.describe("layout limits: resizers", () => {
+  const stored = (page: Page, key: string) => page.evaluate((k) => window.localStorage.getItem(k), key);
+
+  test("a double-click on the right resizer gives back the default width and forgets the stored one", async ({ page }) => {
+    await sizeTo(page, 1280, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    const handle = await box(byId(page, "resize-right"));
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(handle.x + handle.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 100, y, { steps: 10 });
+    await page.mouse.up();
+    expect(await width(byId(page, "panel"))).toBeGreaterThan(330);
+    expect(await stored(page, "dp.rightWidth")).not.toBeNull();
+    await byId(page, "resize-right").dblclick();
+    await expect.poll(() => width(byId(page, "panel"))).toBeCloseTo(320, 0);
+    expect(await stored(page, "dp.rightWidth")).toBeNull();
+  });
+
+  test("a click on a resizer without a drag stores nothing, so a squeezed width is not kept", async ({ page }) => {
+    await sizeTo(page, 880, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    await openRightPanel(page);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+    expect(await width(byId(page, "panel"))).toBeCloseTo(240, 0);
+    await byId(page, "resize-left").click();
+    expect(await stored(page, "dp.leftWidth")).toBeNull();
+    await sizeTo(page, 1440, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
+  });
+
+  test("a press that drifts 2px before release is a click: nothing is stored and the width stays", async ({ page }) => {
+    await sizeTo(page, 880, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    await openRightPanel(page);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+    const handle = await box(byId(page, "resize-left"));
+    const x = Math.round(handle.x + handle.width / 2);
+    const y = Math.round(handle.y + handle.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 2, y);
+    await page.mouse.up();
+    expect(await stored(page, "dp.leftWidth")).toBeNull();
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+  });
+
+  test("a move of 3px is a drag: the width follows it and is stored", async ({ page }) => {
+    await sizeTo(page, 1280, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    expect(await width(byId(page, "panel"))).toBeCloseTo(320, 0);
+    const handle = await box(byId(page, "resize-right"));
+    const x = Math.round(handle.x + handle.width / 2);
+    const y = Math.round(handle.y + handle.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 3, y);
+    await page.mouse.up();
+    await expect.poll(() => width(byId(page, "panel"))).toBeCloseTo(323, 0);
+    expect(await stored(page, "dp.rightWidth")).toBe("323");
+  });
+});
+
+test.describe("layout limits: the window attributes on <html>", () => {
+  const attr = (page: Page, name: string) => page.evaluate((n) => document.documentElement.hasAttribute(n), name);
+  const cases: { name: string; on: [number, number]; off: [number, number] }[] = [
+    { name: "data-tiny", on: [759, 900], off: [760, 900] },
+    { name: "data-narrow", on: [900, 900], off: [901, 900] },
+    { name: "data-compact", on: [1100, 900], off: [1101, 900] },
+    { name: "data-short", on: [1280, 720], off: [1280, 721] },
+  ];
+  for (const c of cases) {
+    test(`${c.name} is on at ${c.on[0]}x${c.on[1]} and off at ${c.off[0]}x${c.off[1]}`, async ({ page }) => {
+      await sizeTo(page, ...c.on);
+      expect(await attr(page, c.name)).toBe(true);
+      await sizeTo(page, ...c.off);
+      expect(await attr(page, c.name)).toBe(false);
+    });
+  }
+});
+
+test("the production page has no layout tuner", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await expect(page.locator("#dp-layout-tuner")).toHaveCount(0);
+});

@@ -465,6 +465,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-042 to CAN-05 (commit 3038bbe).                                                                                                                               |
 | 2026-12-14 | Kept: the Add palette starts collapsed on a narrow canvas (from PRO-15); thresholds named as constants.                                                                           |
 | 2026-12-15 | Changed: the screen-size limits move into one limits file and CSS variables with a tuning panel for development; page chrome is relative and clamped, diagram units are absolute. |
+| 2026-12-20 | Built in Wave 32a: the limits in one file (`ui/src/layoutLimits.ts`) with the window-size rules as attributes on `<html>` and CSS variables, clamped default panel widths, and a tuning panel under `npm run dev`; nothing on screen changed. |
 
 ## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
 

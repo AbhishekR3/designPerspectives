@@ -16,6 +16,7 @@ import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assist
 import { createApp } from "../../src/server/app.js";
 import { stubOpener, type StubOpener } from "../unit/openerFixture.js";
 import { keySource, type KeySource } from "../../src/core/credentials.js";
+import { LAYOUT_LIMITS, windowRules } from "../../ui/src/layoutLimits.js";
 
 /** The demo's shipped sticky notes (the model data) and, besides them, the comment thread in `architecture/comments/`. */
 const DEMO_STICKIES: [string, string][] = [
@@ -244,4 +245,13 @@ export async function confirmDialog(page: Page): Promise<void> {
 export async function fillDialog(page: Page, text: string): Promise<void> {
   await page.getByTestId("dialog-input").fill(text);
   await confirmDialog(page);
+}
+
+/** Resize the window and wait until the window attributes on <html> (data-compact, data-narrow, data-tiny, data-short) agree with the media queries of the limits, so a test never races the change. */
+export async function sizeTo(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForFunction(
+    (rules) => rules.every(([attr, query]) => document.documentElement.hasAttribute(attr) === window.matchMedia(query).matches),
+    windowRules(LAYOUT_LIMITS).map(([a, q]) => [a, q] as [string, string]),
+  );
 }
