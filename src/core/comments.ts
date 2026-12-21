@@ -323,12 +323,6 @@ export class CommentStore {
     return this.files.problems();
   }
 
-  /** When thread `id`'s file was last changed (ms since 1970), or null: that is when it reached this folder, a `git pull` included. One look at the folder per call: for every thread, use `listWithTimes`. */
-  modifiedAt(id: string): number | null {
-    this.files.load();
-    return this.files.modifiedAt(id);
-  }
-
   get(id: string): CommentThread | undefined {
     this.files.load();
     const t = this.files.find(id);

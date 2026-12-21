@@ -832,7 +832,10 @@ export interface CommentCounts {
   notInMain: number;
   /** Of `notInMain`, the threads whose object an open draft still has. */
   inDraftOnly: number;
-  /** Thread files dp could not read; they are not counted above. */
+  /**
+   * The thread store's problems (the files the UI lists as "could not be read"): a file dp cannot read or use, a name dp
+   * does not give, an old `comments.json` ignored beside the folder. Not counted above.
+   */
   unreadable: number;
 }
 
@@ -857,7 +860,7 @@ export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id:
 
 /** The newest news about one subject, for one person. Computed per request: the server stores nothing about who read what. */
 export interface Notice {
-  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (a new subject after each rebase), `decision:<id>` or `bmo`. */
+  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (`<base>`: a hash of the draft's base copy, so a new subject after each rebase), `decision:<id>` or `bmo`. */
   subject: string;
   kind: NoticeKind;
   /** An event: when the newest thing it reports happened or reached this server (ISO 8601, UTC). A state (something that holds now): null. */

@@ -331,7 +331,7 @@ The demo has three comment threads. One is the question on the containers diagra
 2. Press a thread's row: the thread opens on its object. The row stays in the list until you take it off. Press **×** beside a row to dismiss it, or **Clear** to take every row off. A thread comes back only when someone writes in it again.
 3. Go to the home page. A project card shows an **N new** pill while that project has something you have not seen. Open the project's bell and the pill goes.
 4. In a terminal, in the demo folder, run `dp check`. Besides the model checks it prints a line like `Comments: 2 open threads, 1 resolved.` It is information only and never fails the check.
-5. Use the folder `dp serve --demo` made: it already has the demo's git history. Run `dp diff --base HEAD~1`. The last line is `Comments: 2 new threads, 3 new replies since HEAD~1 (…).` The model itself did not change in that commit; only the comments did.
+5. Use the folder `dp serve --demo` made: it already has the demo's git history. Run `dp diff --base HEAD~1`. The last line is ``Comments: 2 new threads, 3 new replies since `HEAD~1` (…).`` The model itself did not change in that commit; only the comments did.
 
 ### Start your own
 

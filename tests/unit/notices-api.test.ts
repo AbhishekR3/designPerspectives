@@ -206,7 +206,7 @@ describe("GET /api/notices, a single project with sign-in off", () => {
     await ok(c.patch("/api/elements/atm", { description: "Changed" }));
     const [one] = await behind();
     expect(one).toMatchObject({ kind: "draft-behind", sig: "1", change: "count", at: null, target: { type: "draft", id }, text: 'The draft "Plan" is 1 change behind the main model.' });
-    expect(one.subject).toMatch(new RegExp(`^draft-behind:${id}@\\d+$`));
+    expect(one.subject).toMatch(new RegExp(`^draft-behind:${id}@[0-9a-f]{12}$`));
   });
 });
 

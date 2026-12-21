@@ -35,24 +35,10 @@ let countNewNotices: (list: Key[], rec: Seen | null) => number;
 let markNoticesOpened: (rec: Seen | null, list: List) => Seen;
 let dismissNotice: (rec: Seen | null, n: Key) => Seen;
 let clearNotices: (rec: Seen | null, list: List) => Seen;
-let mergeNoticeSeen: (stored: Seen | null, mine: Seen) => Seen;
 beforeAll(async () => {
   const preferences = "../../ui/src/preferences.js";
-  ({
-    NOTICE_MAP_MAX,
-    noticeSeenKey,
-    readNoticeSeen,
-    loadNoticeSeen,
-    saveNoticeSeen,
-    isNewerSig,
-    isNoticeNew,
-    isNoticeListed,
-    countNewNotices,
-    markNoticesOpened,
-    dismissNotice,
-    clearNotices,
-    mergeNoticeSeen,
-  } = await import(preferences));
+  ({ NOTICE_MAP_MAX, noticeSeenKey, readNoticeSeen, loadNoticeSeen, saveNoticeSeen, isNewerSig, isNoticeNew, isNoticeListed, countNewNotices, markNoticesOpened, dismissNotice, clearNotices } =
+    await import(preferences));
 });
 
 const T = (m: number) => new Date(Date.parse("2026-12-20T10:00:00.000Z") + m * 60_000).toISOString();
@@ -358,34 +344,36 @@ describe("clearNotices", () => {
   });
 });
 
-describe("mergeNoticeSeen (two tabs)", () => {
-  it("with nothing stored it is the record in hand", () => {
-    const mine = rec({ opened: T(1) });
-    expect(mergeNoticeSeen(null, mine)).toBe(mine);
+describe("a list older than the record (two tabs)", () => {
+  it("opening on it keeps the record's time and sigs and only adds the subjects the record lacks", () => {
+    const stored = rec({ opened: T(20), seen: { "comment:t": "2" } });
+    const r = markNoticesOpened(stored, list(T(0), event("comment:t", T(-5), "1"), event("comment:u", T(-4), "1")));
+    expect(r.opened).toBe(T(20));
+    expect(r.seen).toEqual({ "comment:t": "2", "comment:u": "1" });
   });
-  it("the later of each time, the union of the maps, mine winning on the same subject", () => {
-    const stored = rec({ opened: T(10), cleared: T(2), seen: { a: "1", shared: "stored" }, dismissed: { d1: "1" } });
-    const mine = rec({ opened: T(5), cleared: T(8), seen: { b: "2", shared: "mine" }, dismissed: { d2: "2" } });
-    expect(mergeNoticeSeen(stored, mine)).toEqual({ v: 1, opened: T(10), cleared: T(8), seen: { a: "1", shared: "mine", b: "2" }, dismissed: { d1: "1", d2: "2" } });
+  it("a newer list sets every subject it has, a lower count too (the server's state is the truth)", () => {
+    const r = markNoticesOpened(rec({ opened: T(0), seen: { "comment:t": "3" } }), list(T(5), event("comment:t", T(4), "2")));
+    expect(r).toMatchObject({ opened: T(5), seen: { "comment:t": "2" } });
   });
-  it("a time that one side lacks is the other's", () => {
-    expect(mergeNoticeSeen(rec(), rec({ opened: T(3), cleared: T(2) }))).toMatchObject({ opened: T(3), cleared: T(2) });
-    expect(mergeNoticeSeen(rec({ opened: T(3), cleared: T(2) }), rec())).toMatchObject({ opened: T(3), cleared: T(2) });
-    expect(mergeNoticeSeen(rec(), rec())).toMatchObject({ opened: null, cleared: null });
+  it("clearing on it never moves `cleared` back nor takes back a dismissal", () => {
+    const stored = rec({ opened: T(20), cleared: T(20), dismissed: { "comment:t": "2" } });
+    const r = clearNotices(stored, list(T(0), event("comment:t", T(-5), "1"), event("comment:u", T(-4), "1")));
+    expect(r.cleared).toBe(T(20));
+    expect(r.dismissed).toEqual({ "comment:t": "2", "comment:u": "1" });
   });
-  it("keeps at most 500 of each map, mine being the latest", () => {
-    const many = (p: string) => Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`${p}:${i}`, "1"]));
-    const r = mergeNoticeSeen(rec({ seen: many("s"), dismissed: many("s") }), rec({ seen: many("m"), dismissed: many("m") }));
-    for (const m of [r.seen, r.dismissed]) {
-      expect(Object.keys(m)).toHaveLength(500);
-      expect(Object.keys(m).filter((k) => k.startsWith("m:"))).toHaveLength(400);
-    }
+  it("a dismiss never takes back a later count or time another tab dismissed; a text is always set", () => {
+    const stored = rec({ dismissed: { "comment:t": "3", bmo: T(9), "decision:1": "b" } });
+    expect(dismissNotice(stored, event("comment:t", T(1), "2")).dismissed["comment:t"]).toBe("3");
+    expect(dismissNotice(stored, event("comment:t", T(1), "4")).dismissed["comment:t"]).toBe("4");
+    expect(dismissNotice(stored, event("bmo", T(5), T(5), "time")).dismissed.bmo).toBe(T(9));
+    expect(dismissNotice(stored, state("decision:1", "a", "text")).dismissed["decision:1"]).toBe("a");
   });
-  it("a dismiss in one tab and an open in another both survive", () => {
-    const base = rec({ opened: T(1) });
-    const tabA = dismissNotice(base, event("comment:a", T(2), "1"));
-    const tabB = markNoticesOpened(base, list(T(5), event("comment:b", T(3), "1")));
-    const merged = mergeNoticeSeen(tabA, tabB);
-    expect(merged).toMatchObject({ opened: T(5), seen: { "comment:b": "1" }, dismissed: { "comment:a": "1" } });
+  it("the case from the review: a tab left open on an old list does not bring back what another tab saw", () => {
+    // Tab A loaded at 10:00 with thread T at sig 1; tab B opened the bell at 10:20 with T at sig 2; then A opens its old list.
+    const tabB = markNoticesOpened(null, list(T(20), event("comment:t", T(15), "2")));
+    const afterA = markNoticesOpened(tabB, list(T(0), event("comment:t", T(-5), "1")));
+    expect(isNoticeNew(event("comment:t", T(15), "2"), afterA)).toBe(false);
+    const clearedByA = clearNotices(dismissNotice(tabB, event("comment:t", T(15), "2")), list(T(0), event("comment:t", T(-5), "1")));
+    expect(isNoticeListed(event("comment:t", T(15), "2"), clearedByA)).toBe(false);
   });
 });

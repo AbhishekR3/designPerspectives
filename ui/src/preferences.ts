@@ -153,40 +153,51 @@ const empty = (): NoticeSeen => ({ v: 1, opened: null, cleared: null, seen: {}, 
 const laterOf = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : Date.parse(b) > Date.parse(a) ? b : a);
 
 /**
+ * Whether a list is older than the record: another tab looked at a newer list since (its `opened` is later), or the list's
+ * time is not a time. An older list never takes back what the record holds; it only adds what the record lacks.
+ */
+const isOlder = (base: NoticeSeen, now: string): boolean => Number.isNaN(Date.parse(now)) || (base.opened !== null && Date.parse(now) < Date.parse(base.opened));
+
+/** `map` with the list's sigs: a newer list sets every subject it has (the server's state is the truth, also a lower count); an older one only the subjects `map` lacks. */
+function withSigs(map: Record<string, string>, notices: NoticeKey[], older: boolean): Record<string, string> {
+  const set: Record<string, string> = {};
+  for (const n of notices) if (!older || map[n.subject] === undefined) set[n.subject] = n.sig;
+  return putLast(map, set);
+}
+
+/**
  * The panel was opened with this list: everything in it is seen, and `opened` is the server's time of the list (never the
- * newest `at`: one comment dated ahead by a wrong clock would then hide the new threads that come after it).
+ * newest `at`: one comment dated ahead by a wrong clock would then hide the new threads that come after it). A list older
+ * than the record (another tab opened the panel on a newer one) keeps the record's time and sigs.
  */
 export function markNoticesOpened(rec: NoticeSeen | null, list: { now: string; notices: NoticeKey[] }): NoticeSeen {
   const base = rec ?? empty();
-  const opened = Number.isNaN(Date.parse(list.now)) ? base.opened : list.now;
-  const sigs: Record<string, string> = {};
-  for (const n of list.notices) sigs[n.subject] = n.sig;
-  return { ...base, opened: opened === null ? null : new Date(Date.parse(opened)).toISOString(), seen: putLast(base.seen, sigs) };
+  const older = isOlder(base, list.now);
+  return { ...base, opened: older ? base.opened : new Date(Date.parse(list.now)).toISOString(), seen: withSigs(base.seen, list.notices, older) };
 }
 
+/** Whether `a` is a later state than `b` that both parse as (a higher count, a later time). A text never is. */
+function laterState(change: NoticeChange, a: string, b: string): boolean {
+  if (change === "count" && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b))) return Number(a) > Number(b);
+  if (change === "time" && !Number.isNaN(Date.parse(a)) && !Number.isNaN(Date.parse(b))) return Date.parse(a) > Date.parse(b);
+  return false;
+}
+
+/** Dismiss the notice as it is shown. Another tab may have dismissed a later state of it: a dismiss never takes that back. */
 export function dismissNotice(rec: NoticeSeen | null, n: NoticeKey): NoticeSeen {
   const base = rec ?? empty();
+  const prev = base.dismissed[n.subject];
+  if (prev !== undefined && laterState(n.change, prev, n.sig)) return base;
   return { ...base, dismissed: putLast(base.dismissed, { [n.subject]: n.sig }) };
 }
 
-/** Clear: mark opened, events up to now leave the list, and every current notice is dismissed. */
+/** Clear: mark opened, events up to the list's time leave the list, and every current notice is dismissed (an older list: only what the record lacks). */
 export function clearNotices(rec: NoticeSeen | null, list: { now: string; notices: NoticeKey[] }): NoticeSeen {
-  const o = markNoticesOpened(rec, list);
-  const sigs: Record<string, string> = {};
-  for (const n of list.notices) sigs[n.subject] = n.sig;
-  return { ...o, cleared: o.opened, dismissed: putLast(o.dismissed, sigs) };
-}
-
-/** Two tabs: the later of each time, the union of the maps, `mine` winning on the same subject. */
-export function mergeNoticeSeen(stored: NoticeSeen | null, mine: NoticeSeen): NoticeSeen {
-  if (!stored) return mine;
-  return {
-    v: 1,
-    opened: laterOf(stored.opened, mine.opened),
-    cleared: laterOf(stored.cleared, mine.cleared),
-    seen: putLast(stored.seen, mine.seen),
-    dismissed: putLast(stored.dismissed, mine.dismissed),
-  };
+  const base = rec ?? empty();
+  const older = isOlder(base, list.now);
+  const o = markNoticesOpened(base, list);
+  const cleared = Number.isNaN(Date.parse(list.now)) ? base.cleared : laterOf(base.cleared, new Date(Date.parse(list.now)).toISOString());
+  return { ...o, cleared, dismissed: withSigs(o.dismissed, list.notices, older) };
 }
 
 export const LEFT_KEY = "dp.leftWidth";

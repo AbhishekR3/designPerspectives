@@ -24,7 +24,7 @@
  * code back as they were. Undoing the apply restores main only (as for any apply, DRF-01).
  */
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { prune, syncViews } from "./diagrams.js";
@@ -146,6 +146,8 @@ export class Drafts {
   private bases = new Map<string, FileSnapshot>();
   /** How far main has moved from each draft's base, by the revisions of the two models. */
   private behindCache = new Map<string, { key: string; n: number }>();
+  /** Each draft's base key (`baseKey`), by the base file's inode, size and time when it was hashed. */
+  private baseKeys = new Map<string, { stamp: string; key: string }>();
 
   /**
    * `author`: who new drafts are credited to when the client does not say (e.g. the git user name).
@@ -191,14 +193,29 @@ export class Drafts {
   list(): DraftInfo[] {
     if (!fs.existsSync(this.dir)) return [];
     const out: DraftInfo[] = [];
+    const mainRead = this.readMain(); // once for every draft, not once per draft
     for (const e of fs.readdirSync(this.dir, { withFileTypes: true })) {
       if (!e.isDirectory() || !ID_RE.test(e.name) || !fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE))) continue;
-      out.push(this.info(e.name));
+      out.push(this.describe(e.name, mainRead));
     }
     return out.sort((a, b) => a.created.localeCompare(b.created) || a.title.localeCompare(b.title));
   }
 
   info(id: string): DraftInfo {
+    return this.describe(id, this.readMain());
+  }
+
+  /** Reads main again if its files changed; false when they cannot be read (each draft is then 0 behind, as with no base copy). */
+  private readMain(): boolean {
+    try {
+      this.main.reloadIfChanged();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private describe(id: string, mainRead: boolean): DraftInfo {
     const f = this.folder(id);
     // No or broken draft.json (or a link): fall back to the folder name.
     const meta: Record<string, unknown> = readMeta(path.join(f, DRAFT_FILE)) ?? {};
@@ -210,7 +227,7 @@ export class Drafts {
       description: s(meta.description),
       created: s(meta.created),
       ...(s(meta.author) ? { author: s(meta.author) } : {}),
-      behind: this.behind(id),
+      behind: mainRead ? this.behind(id) : 0,
       branch: s(meta.branch),
       link: s(meta.link),
       plannedFiles: new CodePlan(f).files().size,
@@ -221,7 +238,6 @@ export class Drafts {
   /** Objects added, changed or removed in main since the draft started. Cached by the two models' revisions. */
   private behind(id: string): number {
     try {
-      this.main.reloadIfChanged();
       const base = this.base(id);
       const key = `${this.main.revision}|${base.revision}`;
       const hit = this.behindCache.get(id);
@@ -354,6 +370,35 @@ export class Drafts {
     this.open.delete(id);
     this.bases.delete(id);
     this.behindCache.delete(id);
+    this.baseKeys.delete(id);
+  }
+
+  /**
+   * A key of the draft's base copy: the first 12 hex digits of the SHA-256 of its `workspace.json`, or "" with no plain base
+   * file (missing, a link). It changes with the base's bytes (a rebase), not when the same bytes are written again (a restore
+   * after a failed apply, a git checkout). The file is hashed again only when its inode, size or time changed.
+   */
+  baseKey(id: string): string {
+    if (!ID_RE.test(id)) return "";
+    const file = path.join(this.dir, id, BASE_DIR, WORKSPACE_FILE);
+    let stamp: string;
+    try {
+      const st = fs.lstatSync(file);
+      stamp = `${st.ino}|${st.size}|${st.mtimeMs}`;
+    } catch {
+      this.baseKeys.delete(id);
+      return "";
+    }
+    const hit = this.baseKeys.get(id);
+    if (hit?.stamp === stamp) return hit.key;
+    const data = readPlainFile(file);
+    if (!data) {
+      this.baseKeys.delete(id);
+      return "";
+    }
+    const key = createHash("sha256").update(data).digest("hex").slice(0, 12);
+    this.baseKeys.set(id, { stamp, key });
+    return key;
   }
 
   /** What applying would change in the main model, and what stops it. For an import draft with items

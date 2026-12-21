@@ -93,20 +93,23 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   // Wave 34: how many notices are new per project (this browser's record against the server's list). Quiet when it fails.
   const [newCounts, setNewCounts] = useState<Record<string, number>>({});
   const signedIn = hub.me?.name ?? null;
+  const noticeSeq = useRef(0); // only the answer to the latest request counts (an older one may come last)
   const loadNotices = useCallback(
     (h: HomeSummary) => {
       if (isExport()) return;
+      const seq = ++noticeSeq.current;
       const recs = h.projects.map((c) => loadNoticeSeen(noticeSeenKey(c.noticeScope, signedIn)));
       const opened = recs.map((r) => r?.opened ?? null);
       const since = opened.length > 0 && opened.every((o) => o !== null) ? opened.reduce((a, b) => (Date.parse(b!) < Date.parse(a!) ? b : a)) : null;
       const me = signedIn ? null : storage.get(AUTHOR_KEY)?.trim() || null;
       api.homeNotices(since, me).then(
         (n) => {
+          if (seq !== noticeSeq.current) return;
           const counts: Record<string, number> = {};
           for (const p of n.projects) counts[p.id] = countNewNotices(p.notices, loadNoticeSeen(noticeSeenKey(p.scope, signedIn)));
           setNewCounts(counts);
         },
-        () => setNewCounts({}),
+        () => seq === noticeSeq.current && setNewCounts({}),
       );
     },
     [signedIn],

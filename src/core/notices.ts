@@ -13,13 +13,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { wrongAssumptionIds } from "./checklist.js";
+import { wrongIds } from "./checklist.js";
 import { targetNamesIn, targetsIn, type CommentStore } from "./comments.js";
 import { decisionSummary } from "./decisions.js";
 import { parseKey } from "./diagrams.js";
-import { BASE_DIR, type Drafts } from "./drafts.js";
+import type { Drafts } from "./drafts.js";
 import { buildIndex, getProps, OWNER_KEY, type Index } from "./modelEdits.js";
-import { WORKSPACE_FILE, type Project } from "./project.js";
+import type { Project } from "./project.js";
 import { lineBreaksAsSpaces } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
@@ -43,7 +43,7 @@ export interface NoticeInput {
   /** The main model. */
   workspace: Workspace;
   drafts: DraftInfo[];
-  /** What tells one base of a draft from the next (it changes when the draft is rebased); "" when not known. */
+  /** What tells one base of a draft from the next (a hash of the base copy, `Drafts.baseKey`: it changes when the draft is rebased); "" when not known. */
   baseKey: (draftId: string) => string;
   /** The name of what a thread is about, from the first open draft (in ID order) that has it; null when none does. Looked up lazily. */
   draftName: (target: CommentTarget) => string | null;
@@ -76,7 +76,10 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const isoOf = (ms: number): string => new Date(ms).toISOString();
 
-/** The model as the notices read it, built once per workspace (an index, which a model with duplicate IDs cannot give). */
+/**
+ * The model as the notices read it, built once per workspace object (an index, which a model with duplicate IDs cannot give).
+ * `inMain`: the target is in this workspace (main's, or a draft's for `draftName`).
+ */
 interface Lookups {
   idx: Index | null;
   inMain: (t: CommentTarget) => boolean;
@@ -205,6 +208,22 @@ function latest(times: Iterable<number>): number {
   return max;
 }
 
+const aOrAn = (kind: string): string => `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${kind}`;
+
+/**
+ * The line of a comment notice. A thread new to me: who started it (alone, or with only their own replies), else who
+ * replied to whose thread; the count is of its comments. A thread I wrote in: who replied since my last comment, counted.
+ */
+function commentText(t: CommentThread, counted: Counted[], firstCounted: boolean, target: string): string {
+  const excerpt = excerptOf(t.text);
+  const starter = t.author.trim();
+  if (!firstCounted) return `${whoText(counted)} replied to "${excerpt}" on ${target}${counted.length > 1 ? ` (${counted.length} replies)` : ""}`;
+  const comments = counted.length > 1 ? ` (${counted.length} comments)` : "";
+  const repliers = counted.slice(1).filter((c) => norm(c.author) !== norm(t.author));
+  if (!repliers.length) return `${starter} started ${aOrAn(t.kind)} about ${target}: "${excerpt}"${comments}`;
+  return `${whoText(repliers)} replied to ${aOrAn(t.kind)} by ${starter} about ${target}: "${excerpt}"${comments}`;
+}
+
 const commentSource: NoticeSource = {
   kind: "comment",
   collect(input) {
@@ -226,11 +245,7 @@ const commentSource: NoticeSource = {
       if (isHiddenTarget(idx, input.hidden, t.target)) target = "a hidden element";
       else if (inMain(t.target)) target = nameIn(t.target);
       else target = input.draftName(t.target) ?? "an object not in the main model";
-      const more = counted.length > 1 ? ` (${counted.length} new)` : "";
-      // A thread new to me is named by who started it; "(N new)" then counts the replies too.
-      const text = firstCounted
-        ? `${t.author.trim()} started ${/^[aeiou]/i.test(t.kind) ? "an" : "a"} ${t.kind} about ${target}: "${excerptOf(t.text)}"${more}`
-        : `${whoText(counted)} replied to "${excerptOf(t.text)}" on ${target}${more}`;
+      const text = commentText(t, counted, firstCounted, target);
       out.push({ subject: `comment:${t.id}`, kind: "comment", at: isoOf(newest), sig: String(others), change: "count", text, target: { type: "thread", id: t.id } });
     }
     return out;
@@ -359,8 +374,8 @@ export interface ProjectNoticeOptions {
 /** Gather the input from the stores and compute. Main only: a draft's decisions and checklist never count. */
 export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; total: number } {
   const { project, drafts, comments } = o;
-  const wrong = wrongAssumptionIds(project.root);
-  const draftLooks = new Map<string, { has: (t: CommentTarget) => boolean; name: (t: CommentTarget) => string } | null>();
+  const wrong = wrongIds(o.checklist);
+  const draftLooks = new Map<string, Lookups | null>();
   let draftIds: string[] | null = null;
   const draftName = (t: CommentTarget): string | null => {
     draftIds ??= drafts.ids();
@@ -370,14 +385,13 @@ export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; to
         try {
           const p = drafts.get(id);
           p.reloadIfChanged(); // a draft changed on disk since it was last read
-          const ws = p.workspace;
-          look = { has: targetsIn(ws), name: targetNamesIn(ws) };
+          look = lookupsOf(p.workspace); // kept with the workspace: built again only when the draft changes
         } catch {
           look = null; // a draft that cannot be read (already reported elsewhere)
         }
         draftLooks.set(id, look);
       }
-      if (look?.has(t)) return look.name(t);
+      if (look?.inMain(t)) return look.nameIn(t);
     }
     return null;
   };
@@ -387,13 +401,7 @@ export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; to
     threads,
     workspace: project.workspace,
     drafts: drafts.list(),
-    baseKey: (id) => {
-      try {
-        return String(Math.floor(fs.statSync(path.join(drafts.dir, id, BASE_DIR, WORKSPACE_FILE)).mtimeMs));
-      } catch {
-        return "";
-      }
-    },
+    baseKey: (id) => drafts.baseKey(id),
     draftName,
     decisions: project.decisions.map((d) => decisionSummary(d, wrong)),
     today: isoDay(new Date(o.now)),

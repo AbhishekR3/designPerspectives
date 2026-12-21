@@ -1,4 +1,5 @@
 /** Notices (REC-01, CAN-11, Wave 34): who gets a comment notice, which comments count, the signature, the text, hidden targets, drafts, decisions, BMO, the order and the cap, and the scope key. */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -181,7 +182,7 @@ describe("which comments count", () => {
       ],
     });
     const [x] = comments({ threads: [nt(t)] });
-    expect(x!.text).toBe('Cy and Ben replied to "Why not a queue here?" on API Application (2 new)');
+    expect(x!.text).toBe('Cy and Ben replied to "Why not a queue here?" on API Application (2 replies)');
     // Mine is last: nothing counts.
     expect(
       comments({
@@ -226,7 +227,7 @@ describe("which comments count", () => {
       ],
     });
     expect(sig(again)).toBe("2"); // Ana replies: new for a browser that saw "1"
-    // The "(N new)" count starts again after my reply, the sig does not.
+    // The "(N replies)" count starts again after my reply, the sig does not.
     expect(comments({ threads: [nt(again)] })[0]!.text).toBe('Ana replied to "Why not a queue here?" on API Application');
     const more = thread("Ana", 1, {
       id: "c-back",
@@ -237,14 +238,14 @@ describe("which comments count", () => {
       ],
     });
     expect(sig(more)).toBe("3");
-    expect(comments({ threads: [nt(more)] })[0]!.text).toContain("(2 new)");
+    expect(comments({ threads: [nt(more)] })[0]!.text).toContain("(2 replies)");
   });
 
   it("a thread with 200 replies counts them all and stays cheap", () => {
     const t = thread("Ana", 1, { replies: Array.from({ length: 200 }, (_, i) => ["Ben", 2 + i] as [string, number]) });
     const [x] = comments({ threads: [nt(t)] });
     expect(x).toMatchObject({ sig: "201", at: at(201) });
-    expect(x!.text).toBe('Ana started a comment about API Application: "Why not a queue here?" (201 new)');
+    expect(x!.text).toBe('Ben replied to a comment by Ana about API Application: "Why not a queue here?" (201 comments)');
   });
 });
 
@@ -311,9 +312,32 @@ describe("the text of a comment notice", () => {
     expect(text("question")).toBe('Ana Lima started a question about API Application: "Is this right?"');
   });
 
-  it("a thread new to me with replies by others says how many are new", () => {
-    const t = thread("Ana", 1, { replies: [["Ben", 2]] });
-    expect(comments({ threads: [nt(t)] })[0]!.text).toBe('Ana started a comment about API Application: "Why not a queue here?" (2 new)');
+  it("a thread new to me with replies names who replied to whose thread and counts its comments", () => {
+    const text = (t: CommentThread) => comments({ threads: [nt(t)] })[0]!.text;
+    expect(text(thread("Ana", 1, { replies: [["Ben", 2]] }))).toBe('Ben replied to a comment by Ana about API Application: "Why not a queue here?" (2 comments)');
+    expect(
+      text(
+        thread("Ana", 1, {
+          kind: "idea",
+          replies: [
+            ["Ben", 2],
+            ["Cy", 3],
+          ],
+        }),
+      ),
+    ).toBe('Cy and Ben replied to an idea by Ana about API Application: "Why not a queue here?" (3 comments)');
+    // The starter's own replies do not make them one who replied: with no one else, the thread is still "started".
+    expect(
+      text(
+        thread("Ana", 1, {
+          replies: [
+            ["Ben", 2],
+            [" ana ", 3],
+          ],
+        }),
+      ),
+    ).toBe('Ben replied to a comment by Ana about API Application: "Why not a queue here?" (3 comments)');
+    expect(text(thread("Ana", 1, { replies: [["Ana", 2]] }))).toBe('Ana started a comment about API Application: "Why not a queue here?" (2 comments)');
   });
 
   it("a reply names at most two authors, newest first, then by name; one author once", () => {
@@ -325,20 +349,20 @@ describe("the text of a comment notice", () => {
         ["Ana", 3],
         ["Ana", 4],
       ]),
-    ).toBe(`Ana ${head} (2 new)`);
+    ).toBe(`Ana ${head} (2 replies)`);
     expect(
       text([
         ["Ana", 3],
         ["Ben", 4],
       ]),
-    ).toBe(`Ben and Ana ${head} (2 new)`);
+    ).toBe(`Ben and Ana ${head} (2 replies)`);
     expect(
       text([
         ["Ana", 3],
         ["Ben", 4],
         ["Cy", 5],
       ]),
-    ).toBe(`Cy, Ben and 1 other ${head} (3 new)`);
+    ).toBe(`Cy, Ben and 1 other ${head} (3 replies)`);
     expect(
       text([
         ["Ana", 3],
@@ -346,14 +370,14 @@ describe("the text of a comment notice", () => {
         ["Cy", 5],
         ["Dee", 6],
       ]),
-    ).toBe(`Dee, Cy and 2 others ${head} (4 new)`);
+    ).toBe(`Dee, Cy and 2 others ${head} (4 replies)`);
     // The same time: by name.
     expect(
       text([
         ["Zed", 3],
         ["Amy", 3],
       ]),
-    ).toBe(`Amy and Zed ${head} (2 new)`);
+    ).toBe(`Amy and Zed ${head} (2 replies)`);
     // One author is named once whatever the case, at their newest comment.
     expect(
       text([
@@ -361,7 +385,7 @@ describe("the text of a comment notice", () => {
         ["Ben", 4],
         [" ana ", 5],
       ]),
-    ).toBe(`ana and Ben ${head} (3 new)`);
+    ).toBe(`ana and Ben ${head} (3 replies)`);
   });
 
   it("the excerpt turns line breaks into spaces, is trimmed and is cut at 60 characters with an ellipsis", () => {
@@ -498,7 +522,7 @@ describe("draft notices", () => {
 
   it("draft-behind: the subject names the base, so a rebase is a new subject; no base, no @", () => {
     const drafts = [draft("d", { behind: 2 })];
-    expect(run({ drafts, baseKey: () => "1766000000123" }).notices[0]!.subject).toBe("draft-behind:d@1766000000123");
+    expect(run({ drafts, baseKey: () => "0a1b2c3d4e5f" }).notices[0]!.subject).toBe("draft-behind:d@0a1b2c3d4e5f");
     expect(run({ drafts, baseKey: () => "" }).notices[0]!.subject).toBe("draft-behind:d");
   });
 });
@@ -674,23 +698,41 @@ describe("projectNotices on a project folder", () => {
     ).toBe(true);
   });
 
-  it("a draft that is behind gives a draft-behind notice whose subject carries the base's modification time, and a rebase starts a new subject", () => {
+  it("a draft that is behind gives a draft-behind notice whose subject carries a hash of the base: the same bytes keep it, other bytes (a rebase) change it", () => {
     const s = setup();
     const id = s.drafts.create("Plan", "", "Me");
     s.project.edit((ws, sc) => updateElement(ws, sc, "atm", { description: "Changed in main" }));
     const base = path.join(s.drafts.dir, id, "base", "workspace.json");
-    const when = new Date("2026-12-10T08:00:00.123Z");
-    fs.utimesSync(base, when, when);
+    const subject = () => s.notices().notices.find((x) => x.kind === "draft-behind")?.subject;
+    const hashOf = () => createHash("sha256").update(fs.readFileSync(base)).digest("hex").slice(0, 12);
     const found = s.notices().notices.find((x) => x.kind === "draft-behind")!;
-    expect(found.subject).toBe(`draft-behind:${id}@${Math.floor(when.getTime())}`);
+    expect(found.subject).toBe(`draft-behind:${id}@${hashOf()}`);
     expect(Number(found.sig)).toBeGreaterThan(0);
     expect(found.text).toBe(`The draft "Plan" is ${found.sig} ${found.sig === "1" ? "change" : "changes"} behind the main model.`);
+    const first = found.subject;
+    // A new time, and the same bytes written again (a restore, a checkout): the same subject.
     const later = new Date("2026-12-11T08:00:00.000Z");
     fs.utimesSync(base, later, later);
-    expect(s.notices().notices.find((x) => x.kind === "draft-behind")!.subject).toBe(`draft-behind:${id}@${later.getTime()}`);
-    // Without a readable base there is no @ part.
+    expect(subject()).toBe(first);
+    const bytes = fs.readFileSync(base);
+    fs.rmSync(base);
+    fs.writeFileSync(base, bytes);
+    expect(subject()).toBe(first);
+    // Other bytes: a new subject.
+    fs.writeFileSync(base, Buffer.concat([bytes, Buffer.from("\n")]));
+    expect(subject()).toBe(`draft-behind:${id}@${hashOf()}`);
+    expect(subject()).not.toBe(first);
+    // A base that is a link is never read: no key, so no @ part.
+    const real = path.join(tmpDir(), "elsewhere.json");
+    fs.writeFileSync(real, bytes);
+    fs.rmSync(base);
+    fs.symlinkSync(real, base);
+    expect(s.drafts.baseKey(id)).toBe("");
+    // Without a base the draft is not behind (it is counted from the base): no notice.
     fs.rmSync(base);
     expect(s.notices().notices.find((x) => x.kind === "draft-behind" && x.subject.startsWith(`draft-behind:${id}`))).toBeUndefined();
+    // A name that is not a draft ID gives no key and reads nothing.
+    expect(s.drafts.baseKey("../..")).toBe("");
   });
 
   it("a layout-only change to main (moving a box) is reported by `behind`: this records what it does", () => {
@@ -767,7 +809,5 @@ describe("an old single comments.json, not split yet", () => {
     const list = store.listWithTimes();
     expect(list).toHaveLength(40);
     expect(new Set(list.map((x) => x.modifiedAt))).toEqual(new Set([when.getTime()]));
-    expect(store.modifiedAt("c-0000000001")).toBe(when.getTime());
-    expect(store.modifiedAt("c-0000000099")).toBeNull();
   });
 });

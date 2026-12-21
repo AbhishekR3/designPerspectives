@@ -45,7 +45,7 @@ test.describe("with the demo's threads", () => {
       await expect(row(page, s)).toBeVisible();
       await expect(row(page, s).locator(".bell-new")).toHaveText("New");
     }
-    await expect(row(page, T2)).toContainText("Priya Shah started a comment about E-mail System");
+    await expect(row(page, T2)).toContainText("Ana Lima and Tom Becker replied to a question by Priya Shah about E-mail System");
     await expect(row(page, T2)).toContainText("· ");
     await expect(count(page)).toHaveCount(0);
 
@@ -83,10 +83,13 @@ test.describe("with the demo's threads", () => {
   test("Clear empties the section, also after a reload", async ({ page }) => {
     await expect(count(page)).toHaveText("4");
     await openBell(page);
+    await expect(page.getByRole("button", { name: "Clear the list since you looked" })).toBeVisible();
     await page.getByTestId("notices-clear").click();
     await expect(rows(page)).toHaveCount(0);
     await expect(panel(page)).toContainText("Nothing new since you looked.");
     await expect(page.getByTestId("notices-clear")).toHaveCount(0);
+    // The button is gone: focus goes to the section's heading, never to the page.
+    await expect(panel(page).locator("[data-notices-head]")).toBeFocused();
 
     await reloadAndOpen(page);
     await expect(panel(page)).toContainText("Nothing new since you looked.");

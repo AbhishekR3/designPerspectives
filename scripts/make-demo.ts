@@ -1514,7 +1514,7 @@ function demoDiscussion(tmp: string): Map<string, string> {
   const out = new Map<string, string>();
   // The store makes random IDs; a fixed ID is put in the file, and the later calls use the made ID.
   now = Date.parse(DEMO_THREAD_EMAIL.at);
-  const a = store.add({ kind: "comment", target: { type: "element", id: "e-mail-system" }, text: "Do customers get an e-mail for every payment, or only for held ones?", author: "Priya Shah" });
+  const a = store.add({ kind: "question", target: { type: "element", id: "e-mail-system" }, text: "Do customers get an e-mail for every payment, or only for held ones?", author: "Priya Shah" });
   now = Date.parse(DEMO_THREAD_EMAIL.replies[0]!.at);
   store.reply(a.id, { text: "Only held and failed payments. Normal ones show in the app.", author: "Tom Becker" });
   now = Date.parse(DEMO_THREAD_EMAIL.replies[1]!.at);

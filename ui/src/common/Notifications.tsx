@@ -40,7 +40,7 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
     setPlace(null);
   };
   const ref = useDismiss<HTMLSpanElement>(open, close);
-  // After a dismiss the row is gone: focus goes to the next row, else the Clear button, else the heading. Never to the body.
+  // After a dismiss the row is gone: focus goes to the next row, else the Clear button, else the heading; after Clear, to the heading. Never to the body.
   const panelRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);
   const items = notices?.items ?? NO_ITEMS;
@@ -98,7 +98,15 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
                   Since you looked
                 </span>
                 {items.length > 0 && (
-                  <button className="link small" onClick={() => notices.onClear()} data-testid="notices-clear">
+                  <button
+                    className="link small"
+                    onClick={() => {
+                      focusNext.current = ""; // the rows and this button go
+                      notices.onClear();
+                    }}
+                    aria-label="Clear the list since you looked"
+                    data-testid="notices-clear"
+                  >
                     Clear
                   </button>
                 )}
@@ -161,7 +169,7 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
           <div className="bell-head">
             <span>Earlier in this tab</span>
             {log.length > 0 && (
-              <button className="link small" onClick={() => notify.clearLog()} data-testid="notifications-clear">
+              <button className="link small" onClick={() => notify.clearLog()} aria-label="Clear the list of earlier errors and notices" data-testid="notifications-clear">
                 Clear
               </button>
             )}
