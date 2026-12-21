@@ -18,7 +18,7 @@
 - An edit (`cleanAccess(items, stored)`) keeps every row whose meaning did not change as its stored object, byte for byte, in its place, and keeps a row the view cannot read. When nothing changed, the property is not written.
 - `validate.ts` errors, so `dp check` exits 1: a letter outside C, R, U and D; letters and a mode that disagree; a row with no asset or another mode. Other edits stay possible, because `Project.edit` refuses only new errors.
 - The relationship panel's Data section has a checkbox per letter, the old-write marker, and **Keep C, U and D** to confirm an old write (`ui/src/panels/DataSections.tsx`). A change saves at once and the row keeps its place. The Data page (`#/catalog`) shows the letters next to each reader and writer, and a flow step's details carry them.
-- The hub: `sharedUsage` (`src/core/catalog.ts`) reads through `accessOf`, so an old write counts as writing. The "written by several projects" item names each project's letters, for example `onboarding (CU), payments (U, an old write)` (`src/server/routes/hub.ts`).
+- The hub: `sharedUsage` (`src/core/catalog.ts`) reads through `accessOf`, so an old write counts as writing. The home page's item for data that several projects change names each project's letters, for example `Table "audit_log" in Ledger is changed by 2 projects: alpha (D), beta (an old write)` (`src/server/routes/hub.ts`, pinned in `tests/unit/data-access-hub.test.ts`).
 
 ### The Data access page (`p=access`)
 
@@ -44,7 +44,7 @@
   - RFC 4180 quoting and CRLF line ends.
   - A byte order mark only when asked; the page asks.
   - A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe. Numbers are written as they are.
-- Waves 7 and 27 use the same writer. Their wave files and the waves README now name `src/shared/csv.ts`, because the UI and the export can import only from `src/shared/`.
+- Waves 7 and 27, not built yet, are to use the same writer. Their wave files and the waves README now name `src/shared/csv.ts`, because the UI and the export can import only from `src/shared/`.
 
 ### `dp check`
 
@@ -149,11 +149,11 @@ Three warnings for the main model (`dataAccessWarnings`, `src/core/cliReports.ts
   - **Low.** A formula after a `;` or a tab inside a cell got past the CSV rule, in a spreadsheet that splits on semicolons. Fixed in `3914815`. Inside a text cell, an apostrophe also goes before `=`, `+`, `-` or `@` after a `;`, a tab, a CR or an LF and any spaces, and after leading spaces. LibreOffice, run headless, found formulas in 5 of 6 readings before and in none after. `docs/CONTRIBUTING.md` and MOD-17 state the rule.
   - **Low.** The data access checks built the whole matrix on the server and named every person, so a very large model could run out of memory; access entries had no cap. Fixed in `a62a0c9`. `accessCheck` walks only from people and reads only the entries that delete sensitive data, within a budget of 10,000,000 steps; past it, `dp check` says so in one warning (an info line at first: the re-check below). A warning names five people, then "and N more". A line holds at most 200 entries and a data name at most 200 characters; an edit refuses only what it adds. `edgeConditions` uses Sets. `dp check` on 2,000 people over 2,000 services went from 6.0 s and 4.4 GB to 0.13 s and 76 MB.
   - **Older, found by the reviewer's scan.** The Markdown heading pattern of BMO's docs block (Wave 1) took cubic time: one heading line with 5,000 spaces held the server for 15.8 s. Fixed in `c6b4071` (`headingTitle`, linear). `bmo-heading-title.test.ts` checks it against the old pattern on every line of up to 7 characters over a small alphabet, and on 20,000 random longer lines.
-  - **Re-check by the reviewer.** The three findings and the heading fix hold, confirmed with the first probes. `lineBreaksAsSpaces` was also checked against the old reading on 4,000 random models, and `headingTitle` against the old pattern on 600,000 lines. The re-check found three more problems, all fixed:
-    - **Low, new.** A NUL or another control character in front of a formula character got past the CSV rule (`\u0000=1+1`): LibreOffice drops the NUL on import, so with "Evaluate formulas" on (off by default) the formula runs. `csvCell` now removes the control characters other than tab, LF and CR (U+0000 to U+001F, and DEL) before the formula rules run (`1f3a30d`).
+  - **Re-check by the reviewer.** The three findings and the heading fix hold, confirmed with the first probes. `lineBreaksAsSpaces` was also checked against the old pattern on 500,000 random strings and `headingTitle` on 600,000 random lines, with no differences, and `accessCheck` against the full matrix on 4,000 random models, with no mismatches. The re-check found three more problems, all fixed:
+    - **Low, new.** A NUL (U+0000) in front of a formula character got past the CSV rule (`\u0000=1+1`): LibreOffice drops the NUL on import, so with "Evaluate formulas" on (off by default) the formula runs. The reviewer also tried the other control characters, DEL, the invisible marks and the Unicode spaces, and none of them got through. `csvCell` now removes every control character other than tab, LF and CR (U+0000 to U+001F, and DEL) before the formula rules run (`1f3a30d`).
     - **Low, new.** Past its budget, the sensitive-data check was skipped with only an info line. The home page shows no info lines and `dp check --strict` passed. The skip is now a warning, so the home page counts it and `--strict` fails: the main session chose to fail closed (`1f3a30d`).
-    - **Medium, older (Wave 2b).** `/\s+$/` in BMO's note text (`packNotes.ts`, and `packComments.ts` for comments) took quadratic time on a long run of spaces inside a note, and object notes have no length cap: a note with 200,000 spaces held an explain preview for 12.6 s. Both now use `trimEnd()`, which removes the same characters in linear time (`1f3a30d`; `bmo-note-whitespace.test.ts` in `bcc161c`).
-  - **Older, found by the main session after the re-check.** The first scan listed the remaining whitespace patterns at about 130 to 160 ms on 20,000-character values. They run before their length checks, though, and a request body may be up to 5 MB. Measured: 0.8 s at 50,000 spaces and 3.2 s at 100,000, four times as long for twice the length. At that rate a 5 MB value takes hours, so one edit request could hold the server (in a hub, every project). Each now runs in linear time with the same results (`0012939`, `linear-text-cleaning.test.ts`, 7 tests):
+    - **Medium, older (Wave 2b).** `/\s+$/` in BMO's note text (`packNotes.ts`, for notes and sticky notes) took quadratic time on a long run of spaces inside a note, and object notes have no length cap: a note with 200,000 spaces held an explain preview for 12.6 s. The same pattern in `packComments.ts` was harmless, because comments are cut to 6,000 characters. Both now use `trimEnd()`, which removes the same characters in linear time (`1f3a30d`; `bmo-note-whitespace.test.ts` in `bcc161c`).
+  - **Older, found by the main session after the re-check.** The first scan also listed seven more whitespace patterns, besides the two in BMO's note and comment text above, at about 130 to 160 ms on 20,000-character values. They run before their length checks, though, and a request body may be up to 5 MB. Measured: 0.8 s at 50,000 spaces and 3.2 s at 100,000, four times as long for twice the length. At that rate a 5 MB value takes hours, so one edit request could hold the server (in a hub, every project). Each of the seven now runs in linear time with the same results (`0012939`, `linear-text-cleaning.test.ts`, 7 tests):
     - `joinLines` (`src/core/util.ts`) replaces `/\s*\n\s*/g` in `decisions.ts`, `tasks.ts` and `cli.ts`;
     - `trimEnd()` replaces `/\s+$/` in `reference.ts`;
     - `cleanExample` in `modelEdits.ts` is linear.
@@ -202,10 +202,18 @@ Three warnings for the main model (`dataAccessWarnings`, `src/core/cliReports.ts
 
   Wave 4 does not change these rules (question below).
 - **Firefox did not run the export spec here.** Playwright's Firefox does not start on this Mac; the export spec ran in Chromium and WebKit. A row in "Checks that wait".
+- **The CSV formula rule was tried in LibreOffice only,** run headless by the security reviewer. There is no Excel on this Mac, so Excel and other spreadsheet apps were not tried.
 - **Timing tests under load.** The scale and routing timing tests failed once while several agents ran tests at the same time; each passed alone, and in the full `npm run ci`.
 - **The sensitive-data check has a budget.** Past 10,000,000 walk steps (about 1,400 people over 1,400 services in a gateway model), `dp check` skips the reach part and says so in one warning, so the home page counts it and `dp check --strict` fails; the Data access page still shows every letter. A model that large always carries that warning, until the check gets a cheaper walk. A stored value over the caps (200 entries on a line, a 200-character data name) is reported and still read, and an edit cannot add past them. A variant label is measured before it is trimmed.
+- **The Data access page builds the whole matrix in the browser.** The walk budget above applies only to the sensitive-data check, which `dp check` and the home page run. At 2,000 people over 2,000 services, `accessMatrix` took 3.7 s and 2.96 GB of heap in Node (the re-check); the server is not involved.
 - **"Compare with" in the browser.** It uses memory proportional to the steps of one flow times the steps of the other. It runs only when a person chooses it, and a reload clears it.
-- **One older text pattern left as it is.** The heading pattern of `src/assistant/help.ts` reads only dp's own shipped docs, never a model or a request.
+- **Older text patterns left as they were.** At the merge, these were still quadratic on a long run of line feeds, spaces, commas or slashes: 0.12 to 0.17 s at 20,000 characters and 0.5 to 0.7 s at 40,000, four times as long for twice the length (each pattern copied from the code at `2684469` and timed on its own):
+  - the notes of an element or a relationship, cleaned on save (`/^\n+|\n+$/g`, `modelEdits.ts`). The re-check listed it beside `cleanExample` and the reference-note pattern, at 0.5 s on 40,000 line feeds, and it was not changed when they were. A flow step's sample is cleaned with the same pattern (`flows.ts`);
+  - BMO's trailing line feeds (`/\n+$/`, `commands.ts` and `prompts.ts`) and its cite parser (the line range and the trailing commas, `citations.ts`);
+  - the Markdown heading rule shared by the server and the page (`src/shared/markdown.ts`);
+  - the code level's function finder, its Python import reader and the slash trim of a code path (`src/core/codeMap.ts`).
+
+  The heading pattern of `src/assistant/help.ts` grows faster still (1.3 s on a heading line with 2,000 spaces), but it reads only dp's own shipped docs, never a model or a request.
 - **Manual test rows** MT-DRAFT-385 to MT-DRAFT-394 are in `docs/manual-test-plan.md`.
 
 ## Notes for the release entry
@@ -221,11 +229,11 @@ Added:
 
 Fixed:
 
-- Long runs of white space no longer hold the server. A note, a comment thread, a Markdown heading read for BMO, a sample payload, a reference note or a decision field is now cleaned or read in linear time; before, one value with a long run of spaces could take seconds to hours.
+- BMO's reading of notes, sticky notes, comment threads and the Markdown headings of its docs block, and the cleaning of a sample payload on a relationship or a stage, a reference note and a decision field, now take linear time. Before, one such value with a long run of white space could hold the server for seconds to hours.
 
 Changed:
 
-- The hub's Data page and home page show readers and writers by their letters. "Written by several projects" counts C, U and D, old writes included.
+- The hub's Data page and home page show readers and writers by their letters. "Written by several" on the home page and "Several writers" on the Data page count C, U and D, old writes included.
 
 For the release change: an older dp sees only read or write, and drops the letters when it edits that line's data access. The 0.9.0 compat fixtures (`tests/fixtures/compat/0.9.0/`) should hold letters, an old write, a condition and a variant pair.
 
