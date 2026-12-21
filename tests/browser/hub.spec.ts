@@ -466,3 +466,89 @@ test("home page: one column at 900px wide, two at 901px", async ({ page, hub }) 
   await sizeTo(page, 901, 800);
   expect(await columns()).toBe(2);
 });
+
+/** A comment in one project of a hub, written through the API (`X-DP-Project`); `cookie`: a signed-in person's session. */
+async function commentIn(url: string, project: string, text: string, opts: { author?: string; cookie?: string } = {}): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-DP-Project": project };
+  if (opts.cookie) headers.Cookie = opts.cookie;
+  const r = await fetch(`${url}api/comments`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ kind: "comment", target: { type: "diagram", id: "landscape" }, text, ...(opts.author ? { author: opts.author } : {}) }),
+  });
+  expect(r.status).toBe(200);
+}
+
+test("home page: a card says how many notices are new, and opening that project's bell clears it", async ({ page, hub }) => {
+  await commentIn(hub.url, "onboarding", "Is the landscape up to date?", { author: "Pat Remote" });
+  await page.goto(`${hub.url}#/home`);
+  const pill = page.getByTestId("project-notices-onboarding");
+  await expect(pill).toHaveText(/^[1-9]\d* new$/);
+  await expect(pill).toHaveAttribute("title", /new since you looked$/);
+  // The pill shows in the list view too.
+  await page.getByTestId("view-list").click();
+  await expect(page.getByTestId("project-list").getByTestId("project-notices-onboarding")).toBeVisible();
+  await page.getByTestId("view-grid").click();
+
+  await page.getByTestId("project-onboarding").click();
+  await expect(page).toHaveURL(/pr=onboarding/);
+  await page.getByTestId("notifications").click();
+  await expect(page.getByTestId("notice-comment:" + (await commentIdIn(hub.url, "onboarding")))).toContainText("Pat Remote started a comment");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("home-page")).toBeVisible();
+  await expect(page.getByTestId("project-onboarding")).toBeVisible();
+  await expect(page.getByTestId("project-notices-onboarding")).toHaveCount(0);
+});
+
+async function commentIdIn(url: string, project: string): Promise<string> {
+  const r = await fetch(`${url}api/comments`, { headers: { "X-DP-Project": project } });
+  return (await r.json()).threads[0].id;
+}
+
+test("home page: a project the person cannot open shows no card and no pill", async ({ page }, testInfo) => {
+  testInfo.skip(staticDir() === null, "UI not built");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-notices-"));
+  copyDemoHub(root);
+  const hash = (name: string) => hashPassword(testPassword(name), { N: 1024, r: 8, p: 1 });
+  const users = (viewerProjects?: Record<string, string>) =>
+    writeUsers(usersPath(root), [
+      { name: "architect", role: "architect", password: hash("architect") },
+      { name: "viewer", role: "viewer", password: hash("viewer"), ...(viewerProjects ? { projects: viewerProjects } : {}) },
+    ]);
+  users();
+  const h = await startHub(root);
+  try {
+    const session = async (name: string) => {
+      const login = await fetch(`${h.url}api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, password: testPassword(name) }) });
+      return (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    };
+    // The viewer starts a thread in each project and the architect answers in both: news for the viewer in both.
+    const viewer = await session("viewer");
+    const architect = await session("architect");
+    for (const project of ["onboarding", "payments"]) {
+      await commentIn(h.url, project, "Who signs off on refunds?", { cookie: viewer });
+      const threads = (await (await fetch(`${h.url}api/comments`, { headers: { "X-DP-Project": project, Cookie: viewer } })).json()).threads;
+      const reply = await fetch(`${h.url}api/comments/${threads[0].id}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-DP-Project": project, Cookie: architect },
+        body: JSON.stringify({ text: "The owner does." }),
+      });
+      expect(reply.status).toBe(200);
+    }
+    // Then the viewer loses access to Payments.
+    users({ payments: "none" });
+
+    await page.goto(h.url);
+    await page.getByTestId("sign-in-name").fill("viewer");
+    await page.getByTestId("sign-in-password").fill(testPassword("viewer"));
+    await page.getByTestId("sign-in-submit").click();
+    await expect(page.getByTestId("project-onboarding")).toBeVisible();
+    await expect(page.getByTestId("project-notices-onboarding")).toBeVisible();
+    await expect(page.getByTestId("project-payments")).toHaveCount(0);
+    await expect(page.getByTestId("project-notices-payments")).toHaveCount(0);
+  } finally {
+    await h.stop();
+  }
+});

@@ -344,9 +344,18 @@ test.describe("more small things", () => {
   });
 });
 
+/** The demo has a decision that needs a look, which the bell counts as new on a first visit (Wave 34). Open the bell once and close it, so these tests start from "nothing new". */
+async function lookAtNotices(page: Page): Promise<void> {
+  await page.getByTestId("notifications").click();
+  await expect(page.getByTestId("notice-decision:0004")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("notifications-panel")).toHaveCount(0);
+}
+
 test.describe("the notification bell", () => {
   test("an error that was dismissed can still be read, and the count shows what is new", async ({ page }) => {
     await openDiagram(page, KEY);
+    await lookAtNotices(page);
     await expect(page.getByTestId("notifications-count")).toHaveCount(0);
     await node(page, "atm").click();
     const field = page.getByTestId("field-name");
