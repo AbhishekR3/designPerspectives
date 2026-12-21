@@ -172,6 +172,38 @@ kbd {
 .bell-item.warn svg {
   color: #fbbf24;
 }
+.bell-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.bell-row .bell-item {
+  flex: 1;
+  min-width: 0;
+}
+.pop-menu button.bell-dismiss {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-top: 2px;
+}
+.bell-new {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  vertical-align: 1px;
+}
+.bell-head [data-notices-head]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .bell-empty {
   padding: 4px 8px 8px;
   margin: 0;

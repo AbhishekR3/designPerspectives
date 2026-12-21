@@ -33,6 +33,7 @@ import { StickyList } from "./panels/StickyList";
 import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from "./common/comments";
 import { ChecklistCard } from "./common/Checklist";
 import { useChecklist } from "./hooks/useChecklist";
+import { useNotices } from "./hooks/useNotices";
 import { ContextMenu, type MenuItem } from "./canvas/ContextMenu";
 import { Dock } from "./canvas/OverlayDock";
 import { ColourLegend } from "./canvas/ColourLegend";
@@ -58,7 +59,7 @@ import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
 import { Sidebar } from "./common/Sidebar";
-import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Pt, type Selection, type TagGroup } from "./types";
+import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
@@ -543,6 +544,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const clip = useClipboard({ keyRef, mutate, onPasted: setPasted });
   const { pasteFrom } = clip;
   const comments = useComments(state);
+  const noticeList = useNotices(state);
   // The checklist card and the BMO chat take the same place: opening one closes the other.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
@@ -805,6 +807,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       el?.classList.add("flash");
       window.setTimeout(() => el?.classList.remove("flash"), 1600);
     }, 150);
+  };
+
+  /** From the bell (Wave 34): show what a notice is about. */
+  const openNotice = (n: Notice) => {
+    const t = n.target;
+    if (t.type === "thread") openThread(t.id);
+    else if (t.type === "draft") switchTo(`draft:${t.id}`, "base");
+    else if (t.type === "decision") void openDecision(t.id);
+    else openChecklist();
   };
 
   const shownMenu = menu
@@ -1421,7 +1432,24 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         </select>
                       </label>
                       <span className="divider" />
-                      <NotificationBell standing={standing} />
+                      <NotificationBell
+                        standing={standing}
+                        // Not in the static export: notices are per person and per browser (Wave 34).
+                        notices={
+                          exportView
+                            ? undefined
+                            : {
+                                items: noticeList.items,
+                                newCount: noticeList.newCount,
+                                isNew: noticeList.isNew,
+                                onOpenNotice: openNotice,
+                                onDismiss: noticeList.dismiss,
+                                onClear: noticeList.clear,
+                                onPanelOpen: noticeList.panelOpened,
+                                onPanelClose: noticeList.panelClosed,
+                              }
+                        }
+                      />
                       <button
                         className={`ghost icon${helpOpen ? " on" : ""}`}
                         onClick={toggleHelp}

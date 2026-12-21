@@ -11,7 +11,7 @@ import { StatusBadge } from "./DecisionsPage";
 import { Modal } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
-import { HOME_VIEW_KEY, storage } from "../preferences";
+import { AUTHOR_KEY, HOME_VIEW_KEY, countNewNotices, loadNoticeSeen, noticeSeenKey, storage } from "../preferences";
 import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type NewProjectAnswer, type ProjectCard, type Thumb } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 import { peopleLink } from "./PeoplePage";
@@ -90,12 +90,33 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
 
   // What is on screen, for the failure below: a refresh that fails keeps the page that is loaded.
   const loaded = useRef(false);
+  // Wave 34: how many notices are new per project (this browser's record against the server's list). Quiet when it fails.
+  const [newCounts, setNewCounts] = useState<Record<string, number>>({});
+  const signedIn = hub.me?.name ?? null;
+  const loadNotices = useCallback(
+    (h: HomeSummary) => {
+      if (isExport()) return;
+      const recs = h.projects.map((c) => loadNoticeSeen(noticeSeenKey(c.noticeScope, signedIn)));
+      const opened = recs.map((r) => r?.opened ?? null);
+      const since = opened.length > 0 && opened.every((o) => o !== null) ? opened.reduce((a, b) => (Date.parse(b!) < Date.parse(a!) ? b : a)) : null;
+      const me = signedIn ? null : storage.get(AUTHOR_KEY)?.trim() || null;
+      api.homeNotices(since, me).then(
+        (n) => {
+          const counts: Record<string, number> = {};
+          for (const p of n.projects) counts[p.id] = countNewNotices(p.notices, loadNoticeSeen(noticeSeenKey(p.scope, signedIn)));
+          setNewCounts(counts);
+        },
+        () => setNewCounts({}),
+      );
+    },
+    [signedIn],
+  );
   const load = useCallback(() => {
     api.home().then(
-      (h) => ((loaded.current = true), setHome(h), setError(null)),
+      (h) => ((loaded.current = true), setHome(h), setError(null), loadNotices(h)),
       (e) => (loaded.current ? notify.error(`The home page could not be refreshed: ${errorMessage(e)}`) : setError(errorMessage(e))),
     );
-  }, []);
+  }, [loadNotices]);
   useEffect(() => {
     load();
     // Others change the models too: look again when the window gets the focus back.
@@ -177,11 +198,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
           {view === "grid" ? (
             <div className="p-cards">
               {cards.map((p) => (
-                <ProjectTile key={p.id} p={p} hub={hub} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} />
+                <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} />
               ))}
             </div>
           ) : (
-            <ProjectTable cards={cards} hub={hub} onRemove={setRemoving} />
+            <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} />
           )}
 
           {home.decisions.length > 0 && (
@@ -361,9 +382,14 @@ function stats(p: ProjectCard): string {
     .join(" · ");
 }
 
-function Badges({ p }: { p: ProjectCard }) {
+function Badges({ p, newCount = 0 }: { p: ProjectCard; newCount?: number }) {
   return (
     <span className="badges">
+      {newCount > 0 && (
+        <span className="pill-badge" title={`${newCount} new since you looked`} data-testid={`project-notices-${p.id}`}>
+          {newCount > 9 ? "9+" : newCount} new
+        </span>
+      )}
       {p.problems.errors > 0 && (
         <span className="pill-badge err">
           {p.problems.errors} problem{p.problems.errors === 1 ? "" : "s"}
@@ -382,7 +408,7 @@ function Badges({ p }: { p: ProjectCard }) {
 
 const canRemove = (hub: HubInfo, p: ProjectCard) => hub.mode === "hub" && hub.canAdmin && !hub.readOnly && !p.catalog;
 
-function ProjectTile({ p, hub, role, onRemove }: { p: ProjectCard; hub: HubInfo; role: string | null; onRemove(p: { id: string; name: string }): void }) {
+function ProjectTile({ p, hub, role, newCount, onRemove }: { p: ProjectCard; hub: HubInfo; role: string | null; newCount: number; onRemove(p: { id: string; name: string }): void }) {
   const href = projectLink(hub.mode === "hub" ? p.id : null);
   return (
     <div className="p-card-wrap">
@@ -391,7 +417,7 @@ function ProjectTile({ p, hub, role, onRemove }: { p: ProjectCard; hub: HubInfo;
         <div className="p-card-body">
           <div className="p-card-title">
             <strong className="truncate">{p.name}</strong>
-            <Badges p={p} />
+            <Badges p={p} newCount={newCount} />
             {role && hub.mode === "hub" && (
               <span className="pill-badge" title="Your role in this project" data-testid={`role-${p.id}`}>
                 {role}
@@ -425,7 +451,7 @@ function ProjectTile({ p, hub, role, onRemove }: { p: ProjectCard; hub: HubInfo;
   );
 }
 
-function ProjectTable({ cards, hub, onRemove }: { cards: ProjectCard[]; hub: HubInfo; onRemove(p: { id: string; name: string }): void }) {
+function ProjectTable({ cards, hub, newCounts, onRemove }: { cards: ProjectCard[]; hub: HubInfo; newCounts: Record<string, number>; onRemove(p: { id: string; name: string }): void }) {
   return (
     <table className="home-table" data-testid="project-list">
       <thead>
@@ -446,7 +472,7 @@ function ProjectTable({ cards, hub, onRemove }: { cards: ProjectCard[]; hub: Hub
             <td className="muted small">{p.error ?? stats(p)}</td>
             <td className="muted small">{p.lastCommit ? `${ago(p.lastCommit.date)} · ${p.lastCommit.author}` : "—"}</td>
             <td>
-              <Badges p={p} />
+              <Badges p={p} newCount={newCounts[p.id] ?? 0} />
             </td>
             <td>
               {canRemove(hub, p) && (
