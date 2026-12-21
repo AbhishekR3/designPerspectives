@@ -52,7 +52,7 @@ import { applyAttachmentChange, attachmentEntry, buildIndex, cleanAttachmentRefs
 import { keyIsValid, parseKey, relLabel, titleOf, validRef } from "./diagrams.js";
 import type { Workspace } from "./workspace.js";
 import { NotFound } from "./project.js";
-import { RecordFiles } from "./recordFiles.js";
+import { readRecordData, RecordFiles, type RecordFilesOptions } from "./recordFiles.js";
 
 /** The folder of thread files in `architecture/`; an earlier dp kept one `comments.json` instead. */
 export const COMMENTS_DIR = "comments";
@@ -241,6 +241,28 @@ function threadData(t: StoredThread): Obj {
 /** Threads in the order they were started: by time, then by ID. */
 const byStart = (a: StoredThread, b: StoredThread): number => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** What reads a thread file: the same rules for the folder on disk and for files read at a git commit. */
+const THREAD_RULES = {
+  prefix: "c",
+  legacyKey: "threads",
+  noun: "comments",
+  unit: "thread",
+  parse: parseThread,
+  data: threadData,
+  idOf: (t: StoredThread) => t.id,
+  atOf: (t: StoredThread) => t.at,
+} satisfies Omit<RecordFilesOptions<StoredThread>, "dir" | "readOnly">;
+
+/**
+ * The threads in thread files held in memory (the files of a git commit, for example) and the files that could not be
+ * read, by the rules of the folder on disk. `legacy`: the bytes of an earlier dp's `comments.json`, used only when
+ * there are no thread files. Threads are in the order they were started.
+ */
+export function threadsFromFiles(files: { name: string; data: Buffer }[], legacy: Buffer | null): { threads: CommentThread[]; problems: UnreadableFile[] } {
+  const { records, problems } = readRecordData<StoredThread>({ ...THREAD_RULES, dir: path.join("architecture", COMMENTS_DIR) }, files, legacy);
+  return { threads: records.sort(byStart).map(shown), problems };
+}
+
 export class CommentStore {
   private readonly files: RecordFiles<StoredThread>;
   private readonly now: () => number;
@@ -251,18 +273,7 @@ export class CommentStore {
     opts: { now?: () => number; readOnly?: boolean } = {},
   ) {
     this.now = opts.now ?? Date.now;
-    this.files = new RecordFiles<StoredThread>({
-      dir,
-      prefix: "c",
-      legacyKey: "threads",
-      noun: "comments",
-      unit: "thread",
-      parse: parseThread,
-      data: threadData,
-      idOf: (t) => t.id,
-      atOf: (t) => t.at,
-      readOnly: opts.readOnly,
-    });
+    this.files = new RecordFiles<StoredThread>({ ...THREAD_RULES, dir, readOnly: opts.readOnly });
     this.files.load();
   }
 
@@ -286,6 +297,15 @@ export class CommentStore {
     return this.files.records().sort(byStart).map(shown);
   }
 
+  /** `list()` with when each thread's file last changed (ms, or null), from one look at the folder (the notices, Wave 34). */
+  listWithTimes(): { thread: CommentThread; modifiedAt: number | null }[] {
+    this.files.load();
+    return this.files
+      .records()
+      .sort(byStart)
+      .map((t) => ({ thread: shown(t), modifiedAt: this.files.modifiedAt(t.id) }));
+  }
+
   /** Each `attachments` value of a thread or reply that dp cannot read (kept as written), as JSON text with the ID of its
    *  thread: attachmentRefs.ts `keptHashes` keeps every hash it may hold from removal. */
   keptAttachments(): { id: string; text: string }[] {
@@ -301,6 +321,12 @@ export class CommentStore {
   problems(): UnreadableFile[] {
     this.files.load();
     return this.files.problems();
+  }
+
+  /** When thread `id`'s file was last changed (ms since 1970), or null: that is when it reached this folder, a `git pull` included. One look at the folder per call: for every thread, use `listWithTimes`. */
+  modifiedAt(id: string): number | null {
+    this.files.load();
+    return this.files.modifiedAt(id);
   }
 
   get(id: string): CommentThread | undefined {

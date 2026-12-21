@@ -824,6 +824,72 @@ export interface CommentList {
   unreadable?: UnreadableFile[];
 }
 
+/** Comment counts that `dp check` prints (REC-01, Wave 34): information only, never a problem. */
+export interface CommentCounts {
+  open: number;
+  resolved: number;
+  /** Threads, open or resolved, about an object the main model does not have. */
+  notInMain: number;
+  /** Of `notInMain`, the threads whose object an open draft still has. */
+  inDraftOnly: number;
+  /** Thread files dp could not read; they are not counted above. */
+  unreadable: number;
+}
+
+/** What `dp diff` counts between the thread files of two versions (REC-01, Wave 34). */
+export interface CommentDiffCounts {
+  /** Threads the newer version has and the older one does not. */
+  newThreads: number;
+  /** Replies the newer version has and the older one does not, those of new threads included. */
+  newReplies: number;
+}
+
+// ------------------------------------------------------------------ notices (Wave 34, REC-01)
+
+/** What a notice is about. Later waves add kinds through the source list in src/core/notices.ts. */
+export type NoticeKind = "comment" | "draft-changed" | "draft-behind" | "decision" | "bmo";
+
+/** How a notice's `sig` shows that there is something new: a higher count, a later ISO time, or a different text. */
+export type NoticeChange = "count" | "time" | "text";
+
+/** What a notice opens. Never an element ID: a thread is named by its own ID. */
+export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id: string } | { type: "decision"; id: string } | { type: "checklist" };
+
+/** The newest news about one subject, for one person. Computed per request: the server stores nothing about who read what. */
+export interface Notice {
+  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (a new subject after each rebase), `decision:<id>` or `bmo`. */
+  subject: string;
+  kind: NoticeKind;
+  /** An event: when the newest thing it reports happened or reached this server (ISO 8601, UTC). A state (something that holds now): null. */
+  at: string | null;
+  /** Changes, in the way `change` says, when there is something new to see. The browser keeps the `sig` it last saw. */
+  sig: string;
+  change: NoticeChange;
+  /** One plain line. */
+  text: string;
+  target: NoticeTarget;
+}
+
+/** GET /api/notices: the person's notices in one project. Events newest first (at most 100), then the state notices. */
+export interface NoticeList {
+  /** The server's time (ISO 8601). The browser stores this, never its own clock. */
+  now: string;
+  /** The key the browser keeps "seen" under for this project: a hash of its folder. */
+  scope: string;
+  notices: Notice[];
+  /** Event notices before the cap of 100. State notices are never capped. */
+  total: number;
+}
+
+/** A notice as the home page needs it: enough to tell what is new. */
+export type NoticeKey = Pick<Notice, "subject" | "kind" | "at" | "sig" | "change">;
+
+/** GET /api/home/notices: one entry per project the person may open. A project that cannot be read is left out. */
+export interface HomeNotices {
+  now: string;
+  projects: { id: string; scope: string; notices: NoticeKey[]; total: number }[];
+}
+
 // ------------------------------------------------------------------ attachments (Wave 16)
 
 /**
@@ -1277,6 +1343,8 @@ export interface DraftInfo {
   /** Whether the requesting user may change this draft: its model, planned code, title, description,
    *  branch and link (set in GET /api/state). With sign-in on, engineers change only drafts they started. */
   canEdit?: boolean;
+  /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
+  changed?: { by: string; at: string };
 }
 
 export interface ApplyPreview {
@@ -1577,6 +1645,8 @@ export interface ProjectCard {
   problems: { errors: number; warnings: number };
   lastCommit: { sha: string; date: string; author: string; subject: string } | null;
   thumb: Thumb | null;
+  /** The key the browser keeps "seen" notices under for this project: the same as NoticeList.scope (Wave 34). */
+  noticeScope: string;
 }
 
 /** Something on the home page that asks for a look, with where to go. */

@@ -210,7 +210,11 @@ export interface PlannedFile {
 export class CodePlan {
   readonly manifest: string;
   readonly dir: string;
-  constructor(draftDir: string) {
+  /** `onSave`: called after the manifest is written or removed (only `Drafts.codePlan` passes it, to note who changed the draft). It must not throw. */
+  constructor(
+    draftDir: string,
+    private readonly onSave?: () => void,
+  ) {
     this.manifest = path.join(draftDir, "code.json");
     this.dir = path.join(draftDir, "code");
   }
@@ -236,10 +240,12 @@ export class CodePlan {
     if (!files.size) {
       fs.rmSync(this.manifest, { force: true });
       fs.rmSync(this.dir, { recursive: true, force: true });
+      this.onSave?.();
       return;
     }
     const sorted = [...files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
     atomicWrite(this.manifest, stableJson({ files: Object.fromEntries(sorted.map(([k, v]) => [k, { change: v.change, base: v.base }])) }));
+    this.onSave?.();
   }
 
   /**

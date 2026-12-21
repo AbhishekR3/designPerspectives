@@ -27,6 +27,7 @@ import { registerHelp } from "./routes/help.js";
 import { registerImport } from "./routes/import.js";
 import { registerPeople, registerRoles } from "./routes/people.js";
 import { registerCatalog, registerFlows, registerModel } from "./routes/model.js";
+import { registerNotices } from "./routes/notices.js";
 import { registerBacktrack, registerHistory, registerRead } from "./routes/readModel.js";
 import { registerSidecar } from "./routes/sidecar.js";
 import { registerTesting } from "./routes/testing.js";
@@ -117,6 +118,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerComments(app, ctx);
   registerAttachments(app, ctx); // /api/attachments*: the project's attachment store, beside the model like comments
   registerChecklist(app, ctx);
+  registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown
   registerReference(app, ctx);
   registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)
 
@@ -130,5 +132,5 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
 /** A single project seen as a hub of one. */
 function singleHub(root: string, ctx: Ctx): HubCtx {
   const entry = { id: "main", name: "", path: root, root: ctx.project.root, catalog: false, ctx: () => ctx };
-  return { mode: "single", name: () => ctx.project.workspace.name, dir: root, auth: ctx.auth, readOnly: ctx.readOnly, entries: () => [entry], catalogId: null };
+  return { mode: "single", name: () => ctx.project.workspace.name, dir: root, auth: ctx.auth, readOnly: ctx.readOnly, entries: () => [entry], catalogId: null, now: ctx.now };
 }

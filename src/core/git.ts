@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { GitCode, NO_CODE, type CodeSource } from "./codeFiles.js";
+import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
@@ -17,7 +18,7 @@ import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
 import type { RoleDef } from "../shared/permissions.js";
 import { emptyWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
-import type { Decision } from "../shared/types.js";
+import type { CommentThread, Decision } from "../shared/types.js";
 
 export class GitError extends Error {}
 
@@ -301,6 +302,19 @@ export class GitModels {
     }
     return s;
   }
+
+  /** The comment threads in the model folder at a ref (thread files, or an earlier dp's `comments.json` when there are none). Files dp cannot read are left out. */
+  commentsAt(ref: string): CommentThread[] {
+    const repo = this.need();
+    const sha = resolveRef(repo, ref);
+    return commentsAtSha(repo, sha);
+  }
+}
+
+/** The comment threads in the model folder of a commit; files dp cannot read are left out. */
+export function commentsAtSha(repo: Repo, sha: string): CommentThread[] {
+  const legacy = recordFilesAt(repo, sha, "").find((f) => f.name === `${COMMENTS_DIR}.json`);
+  return threadsFromFiles(recordFilesAt(repo, sha, COMMENTS_DIR), legacy?.data ?? null).threads;
 }
 
 /** The code folder as it is at a ref (the code folder may be in another repository than the model). */

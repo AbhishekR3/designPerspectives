@@ -249,6 +249,10 @@
           "value": "none"
         },
         {
+          "flags": "--json",
+          "value": "none"
+        },
+        {
           "flags": "--strict",
           "value": "none"
         }
@@ -1648,6 +1652,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/home/notices",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/hub",
       "permission": "open"
     },
@@ -1759,6 +1768,11 @@
     {
       "method": "GET",
       "path": "/api/notes",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notices",
       "permission": "open"
     },
     {

@@ -53,6 +53,8 @@ export interface RecordFilesOptions<T> {
 
 interface Entry<T> {
   stamp: string;
+  /** The file's modification time in ms. */
+  mtimeMs: number;
   size: number;
   /** The ID from the file name, when it is one dp gives. */
   id: string | null;
@@ -71,6 +73,90 @@ type Legacy<T> =
   | { kind: "ignored" };
 
 const CONFLICT = /^(<{7}|={7}|>{7})( |$)/m;
+
+type ReadRules<T> = Pick<RecordFilesOptions<T>, "prefix" | "legacyKey" | "unit" | "parse" | "idOf">;
+
+/** The record in a file's text, or why it cannot be read: the one rule set for the disk and for files read at a git commit. */
+function parseRecordText<T>(o: ReadRules<T>, text: string, id: string): T | string {
+  if (CONFLICT.test(text)) return "it has git conflict markers";
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return "it is not valid JSON";
+  }
+  const r = o.parse(data);
+  if (!r) return `it is not a valid ${o.unit}`;
+  return o.idOf(r) === id ? r : "the id in it is not its file name";
+}
+
+/** The records in the old single file's text, or why it cannot be read. */
+function parseLegacyText<T>(o: ReadRules<T>, text: string): { records: T[] | null; reason: string } {
+  if (CONFLICT.test(text)) return { records: null, reason: "it has git conflict markers" };
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { records: null, reason: "it is not valid JSON" };
+  }
+  const list = isObj(data) ? data[o.legacyKey] : undefined;
+  if (!Array.isArray(list)) return { records: null, reason: `it has no "${o.legacyKey}" list` };
+  const seen = new Set<string>();
+  const records: T[] = [];
+  for (let raw of list) {
+    // An ID that is not one dp gives (written by hand) gets one made from it, the same each time.
+    if (isObj(raw) && typeof raw.id === "string" && raw.id && !isRecordId(o.prefix, raw.id))
+      raw = { ...raw, id: `${o.prefix}-${crypto.createHash("sha256").update(raw.id).digest("hex").slice(0, 10)}` };
+    const r = o.parse(raw);
+    if (r && !seen.has(o.idOf(r))) {
+      seen.add(o.idOf(r));
+      records.push(r);
+    }
+  }
+  return { records, reason: "" };
+}
+
+const idPattern = (prefix: string): RegExp => new RegExp(`^${prefix}-[0-9a-f]{10}$`);
+const isRecordId = (prefix: string, id: string): boolean => idPattern(prefix).test(id);
+
+const ignoredLegacyReason = (dir: string, unit: string): string => {
+  const base = path.basename(dir);
+  return `${base}.json from an earlier dp is beside ${base}/ and is ignored; copy any ${unit}s you need by hand, then delete it.`;
+};
+
+/**
+ * Record files held in memory (read at a git commit, for example), read with the same rules as the folder on disk:
+ * only names dp gives, no git conflict markers, JSON, the shape, an id that is the file name. The old single file
+ * is used only when there are no record files; beside record files it is listed as ignored.
+ */
+export function readRecordData<T>(o: ReadRules<T> & Pick<RecordFilesOptions<T>, "dir">, files: { name: string; data: Buffer }[], legacy: Buffer | null): { records: T[]; problems: UnreadableFile[] } {
+  const shown = `${path.basename(path.dirname(o.dir))}/${path.basename(o.dir)}`;
+  const records: T[] = [];
+  const problems: UnreadableFile[] = [];
+  let recordFiles = 0;
+  for (const f of [...files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (f.name.startsWith(".")) continue;
+    const base = f.name.endsWith(".json") ? f.name.slice(0, -5) : "";
+    if (!isRecordId(o.prefix, base)) {
+      problems.push({ file: `${shown}/${f.name}`, reason: `the name is not one dp gives (${o.prefix}- and 10 hex digits, then .json)` });
+      continue;
+    }
+    recordFiles++;
+    const r = parseRecordText(o, f.data.toString("utf-8"), base);
+    if (typeof r === "string") problems.push({ file: `${shown}/${f.name}`, reason: r });
+    else records.push(r);
+  }
+  if (legacy) {
+    const legacyShown = `${shown}.json`;
+    if (recordFiles > 0) problems.unshift({ file: legacyShown, reason: ignoredLegacyReason(o.dir, o.unit) });
+    else {
+      const l = parseLegacyText(o, legacy.toString("utf-8"));
+      if (l.records) records.push(...l.records);
+      else problems.unshift({ file: legacyShown, reason: l.reason });
+    }
+  }
+  return { records, problems };
+}
 
 function statOf(file: string): fs.BigIntStats | null {
   try {
@@ -102,11 +188,11 @@ export class RecordFiles<T> {
   private recordFiles = 0;
   private legacy: Legacy<T> = { kind: "none" };
   /** The old file's last parse, by its stamp (re-read only when it changes). */
-  private legacyCache: { stamp: string; records: T[] | null; reason: string } | null = null;
+  private legacyCache: { stamp: string; mtimeMs: number; records: T[] | null; reason: string } | null = null;
 
   constructor(private readonly o: RecordFilesOptions<T>) {
     this.shown = `${path.basename(path.dirname(o.dir))}/${path.basename(o.dir)}`;
-    this.idRe = new RegExp(`^${o.prefix}-[0-9a-f]{10}$`);
+    this.idRe = idPattern(o.prefix);
     this.legacyFile = `${o.dir}.json`;
     this.legacyShown = `${this.shown}.json`;
     this.readOnly = !!o.readOnly;
@@ -135,7 +221,7 @@ export class RecordFiles<T> {
     }
     if (this.recordFiles > 0) return { kind: "ignored" };
     const stamp = stampOf(s);
-    if (this.legacyCache?.stamp !== stamp) this.legacyCache = { stamp, ...this.readLegacy() };
+    if (this.legacyCache?.stamp !== stamp) this.legacyCache = { stamp, mtimeMs: Number(s.mtimeNs / 1_000_000n), ...this.readLegacy() };
     const { records, reason } = this.legacyCache;
     return records ? { kind: "pending", records } : { kind: "unreadable", reason };
   }
@@ -148,27 +234,7 @@ export class RecordFiles<T> {
     } catch {
       return { records: null, reason: "it could not be opened" };
     }
-    if (CONFLICT.test(text)) return { records: null, reason: "it has git conflict markers" };
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return { records: null, reason: "it is not valid JSON" };
-    }
-    const list = isObj(data) ? data[this.o.legacyKey] : undefined;
-    if (!Array.isArray(list)) return { records: null, reason: `it has no "${this.o.legacyKey}" list` };
-    const seen = new Set<string>();
-    const records: T[] = [];
-    for (let raw of list) {
-      // An ID that is not one dp gives (written by hand) gets one made from it, the same each time.
-      if (isObj(raw) && typeof raw.id === "string" && raw.id && !this.isId(raw.id)) raw = { ...raw, id: `${this.o.prefix}-${crypto.createHash("sha256").update(raw.id).digest("hex").slice(0, 10)}` };
-      const r = this.o.parse(raw);
-      if (r && !seen.has(this.o.idOf(r))) {
-        seen.add(this.o.idOf(r));
-        records.push(r);
-      }
-    }
-    return { records, reason: "" };
+    return parseLegacyText(this.o, text);
   }
 
   /**
@@ -230,7 +296,7 @@ export class RecordFiles<T> {
   private readEntry(name: string, s: fs.BigIntStats, stamp: string): Entry<T> {
     const base = name.endsWith(".json") ? name.slice(0, -5) : "";
     const id = this.isId(base) ? base : null;
-    const e: Entry<T> = { stamp, size: Number(s.size), id, record: null, problem: null };
+    const e: Entry<T> = { stamp, mtimeMs: Number(s.mtimeNs / 1_000_000n), size: Number(s.size), id, record: null, problem: null };
     if (!id) e.problem = `the name is not one dp gives (${this.o.prefix}- and 10 hex digits, then .json)`;
     else if (!s.isFile()) e.problem = "it is not a file";
     else {
@@ -249,16 +315,7 @@ export class RecordFiles<T> {
     } catch {
       return "it could not be opened";
     }
-    if (CONFLICT.test(text)) return "it has git conflict markers";
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return "it is not valid JSON";
-    }
-    const r = this.o.parse(data);
-    if (!r) return `it is not a valid ${this.o.unit}`;
-    return this.o.idOf(r) === id ? r : "the id in it is not its file name";
+    return parseRecordText(this.o, text, id);
   }
 
   /** The records that could be read (not in any order): the folder's, or the old single file's until it is split. */
@@ -277,13 +334,21 @@ export class RecordFiles<T> {
     return this.legacy.kind === "pending" ? this.legacy.records.find((r) => this.o.idOf(r) === id) : undefined;
   }
 
+  /** When record `id`'s file was last changed (ms), as the last `load()` found it; an unsplit old single file's time for its records; null when unknown. */
+  modifiedAt(id: string): number | null {
+    if (!this.isId(id)) return null;
+    const e = this.entries.get(`${id}.json`);
+    if (e) return e.record ? e.mtimeMs : null;
+    if (this.legacy.kind === "pending" && this.legacyCache && this.legacy.records.some((r) => this.o.idOf(r) === id)) return this.legacyCache.mtimeMs;
+    return null;
+  }
+
   /** The files that could not be read, by name, and an old single file that is not read. */
   problems(): UnreadableFile[] {
     const out: UnreadableFile[] = [];
     if (this.legacy.kind === "unreadable") out.push({ file: this.legacyShown, reason: this.legacy.reason });
     if (this.legacy.kind === "ignored") {
-      const base = path.basename(this.o.dir);
-      out.push({ file: this.legacyShown, reason: `${base}.json from an earlier dp is beside ${base}/ and is ignored; copy any ${this.o.unit}s you need by hand, then delete it.` });
+      out.push({ file: this.legacyShown, reason: ignoredLegacyReason(this.o.dir, this.o.unit) });
     }
     for (const [name, e] of [...this.entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) if (e.problem) out.push({ file: `${this.shown}/${name}`, reason: e.problem });
     return out;
@@ -335,7 +400,7 @@ export class RecordFiles<T> {
     const name = `${id}.json`;
     if (s) {
       if (!this.entries.get(name)?.id) this.recordFiles++;
-      this.entries.set(name, { stamp: stampOf(s), size: Number(s.size), id, record: r, problem: null });
+      this.entries.set(name, { stamp: stampOf(s), mtimeMs: Number(s.mtimeNs / 1_000_000n), size: Number(s.size), id, record: r, problem: null });
     }
   }
 

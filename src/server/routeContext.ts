@@ -29,6 +29,7 @@ import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
 import { CommentStore, commentsPath, targetNamesIn } from "../core/comments.js";
+import { noticeScope } from "../core/notices.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { keptHashes, type RefSources } from "../core/attachmentRefs.js";
 import { logError } from "../core/logContext.js";
@@ -58,6 +59,8 @@ export interface Selection {
   cmpCode: CodeSource | null;
   /** Files the shown draft plans to edit. */
   planned: string[];
+  /** The signed-in person making the request, else null: who changed a draft (`changed` in draft.json, DRF-03). */
+  person: string | null;
 }
 
 /** The two code sources of a comparison, for `diffModels`. */
@@ -328,6 +331,12 @@ export interface Ctx {
   bmoCommand: CommandOptions;
   /** How a file on this computer is opened (AppOptions.opener), or null: opening is not possible on this server. */
   opener: Opener | null;
+  /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
+  now: () => number;
+  /** git's `user.name` in the project's folder, or null; read once, on first use. */
+  gitName: () => string | null;
+  /** The key the browser keeps this project's "seen" notices under (notices.ts `noticeScope`, Wave 34). */
+  noticeScope: string;
 }
 
 /** Seal values an older dp left plain. A key that cannot be used is logged (its message, never a key) and the server goes on. */
@@ -343,7 +352,14 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const readOnly = opts.readOnly ?? false;
   const project = new Project(root, opts.codeRoot);
   const auth = opts.auth ?? new Auth(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits });
-  const drafts = new Drafts(project, gitUserName(project.dir));
+  const now = opts.now ?? Date.now;
+  // Each request selects a model version; handlers read it from here (requests interleave at
+  // `await`, so this cannot be a plain variable).
+  const selection = new AsyncLocalStorage<Selection>();
+  // A change to a draft by a signed-in person who is not its author is recorded in its draft.json (DRF-03): every write of
+  // a draft on this server goes through these Drafts (edit, undo, redo, rename, planned code, BMO, the import review, the
+  // rebase after a partial apply). Outside a request (no selection) there is no person, and nothing is recorded.
+  const drafts = new Drafts(project, gitUserName(project.dir), { changedBy: () => selection.getStore()?.person ?? null, now });
   const gitModels = new GitModels(project.dir);
   const gitCodes = new GitCodes(opts.noCode ? null : project.codeRoot);
   const disk = new DiskCode(opts.noCode ? null : project.codeRoot);
@@ -354,10 +370,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (!readOnly) sealAtStart(credentials);
   }
 
-  // Each request selects a model version; handlers read it from here (requests interleave at
-  // `await`, so this cannot be a plain variable).
-  const selection = new AsyncLocalStorage<Selection>();
-  const sel = (): Selection => selection.getStore() ?? { src: project, ref: "main", title: "Main model", cmp: null, cmpRef: null, cmpTitle: null, code: disk, cmpCode: null, planned: [] };
+  const sel = (): Selection =>
+    selection.getStore() ?? { src: project, ref: "main", title: "Main model", cmp: null, cmpRef: null, cmpTitle: null, code: disk, cmpCode: null, planned: [], person: null };
   const src = () => sel().src;
   const writable = (): Project => {
     const s = src();
@@ -398,6 +412,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     return resolve(against);
   };
 
+  const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
+  // Runs after the sign-in and the project access check (app.ts), so `who` is the person as this project sees them.
   const selectVersion: MiddlewareHandler = async (c, next) => {
     const ref = c.req.header("x-dp-model")?.trim() || "main";
     const [s, title, code] = resolve(ref);
@@ -411,11 +427,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       cmp.reloadIfChanged();
     }
     const planned = ref.startsWith("draft:") ? [...drafts.codePlan(draftId(ref)).files().keys()] : [];
-    await selection.run({ src: s, ref, title, cmp, cmpRef: against, cmpTitle, code, cmpCode, planned }, next);
+    await selection.run({ src: s, ref, title, cmp, cmpRef: against, cmpTitle, code, cmpCode, planned, person: who(c).user?.name ?? null }, next);
   };
 
   const opener = opts.opener ?? null;
-  const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
   const access = (c: Context): Access => {
     const w = who(c);
     const { ref } = sel();
@@ -445,9 +460,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     project.reloadIfChanged();
     return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
   };
-  let gitName: string | null | undefined;
+  let gitNameCache: string | null | undefined;
+  const gitName = (): string | null => (gitNameCache === undefined ? (gitNameCache = gitUserName(project.dir)) : gitNameCache);
   /** The name on an attachment: never the request's, and cleaned as every name on an attachment is (util.ts `cleanAttacher`). */
-  const attacherOf = (c: Context): string => cleanAttacher(who(c).user?.name ?? (gitName === undefined ? (gitName = gitUserName(project.dir)) : gitName));
+  const attacherOf = (c: Context): string => cleanAttacher(who(c).user?.name ?? gitName());
   return {
     readOnly,
     auth,
@@ -474,7 +490,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       const why = decide("attach", who(c), sel().ref);
       if (why) throw new HttpError(403, why);
     },
-    attachOptions: (c) => ({ by: attacherOf(c), at: new Date((opts.now ?? Date.now)()).toISOString(), lookup: (hash) => attachments.info(hash) }),
+    attachOptions: (c) => ({ by: attacherOf(c), at: new Date(now()).toISOString(), lookup: (hash) => attachments.info(hash) }),
     checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
     reference,
     hubReference: opts.hubReferenceDir ? new ReferenceStore(opts.hubReferenceDir, "hub", { readOnly: true }) : null,
@@ -485,5 +501,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
     opener,
+    now,
+    gitName,
+    noticeScope: noticeScope(project.root),
   };
 }

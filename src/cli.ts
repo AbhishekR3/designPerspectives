@@ -11,7 +11,7 @@ import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
-import { checkProject, diffMarkdown } from "./core/cliReports.js";
+import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
 import { joinLines } from "./core/util.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
@@ -531,8 +531,18 @@ export function program(): Command {
     .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
     .option("--strict", "Also fail on warnings (code paths that do not exist). Notes (i lines) never fail.")
     .option("--hub", "<path> is a hub: check every project and the shared catalog.")
-    .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean }) => {
-      const { errors, warnings, infos } = o.hub ? checkHubFolder(dir, { localLinks: true }) : checkProject(openProject(dir, o.codeRoot), { localLinks: true });
+    .option("--json", "Print the result as JSON: errors, warnings, infos and the comment counts. Exit codes stay the same.")
+    .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean; json?: boolean }) => {
+      const opts = { localLinks: true, comments: true };
+      // One project: its counts; a hub: the counts of each project by its ID.
+      const found = o.hub ? checkHubFolder(dir, opts) : checkProject(openProject(dir, o.codeRoot), opts);
+      const { errors, warnings, infos } = found;
+      const comments = "commentsByProject" in found ? found.commentsByProject : found.comments;
+      if (o.json) {
+        process.stdout.write(JSON.stringify({ errors, warnings, infos, comments }, null, 2) + "\n");
+        if (errors.length || (o.strict && warnings.length)) process.exit(CHECK_EXIT.problems);
+        return;
+      }
       for (const e of errors) console.log(`- ${e}`);
       for (const w of warnings) console.log(`! ${w}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
@@ -581,7 +591,9 @@ export function program(): Command {
         throw e;
       }
       const cs = diffModels(before, after, o.base, o.code === false ? undefined : { before: beforeCode, after: afterCode });
-      const text = o.format === "json" ? JSON.stringify(cs, null, 2) + "\n" : diffMarkdown(cs, before, after, baseLabel, headLabel);
+      // Comment threads at the base, and at the head (the files on disk or --head); files dp cannot read are skipped.
+      const comments = commentDiffCounts(gitModels.commentsAt(o.base), o.head ? gitModels.commentsAt(o.head) : new CommentStore(commentsPath(project.root), { readOnly: true }).list());
+      const text = o.format === "json" ? JSON.stringify({ ...cs, comments }, null, 2) + "\n" : diffMarkdown(cs, before, after, baseLabel, headLabel, comments);
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(text);
       const s = cs.summary;

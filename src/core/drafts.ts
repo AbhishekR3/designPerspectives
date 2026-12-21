@@ -90,6 +90,22 @@ export class ApplyConflict extends Error {
   }
 }
 
+/** The keys of a draft.json, or null when it is missing or cannot be read. */
+function readMeta(file: string): Record<string, unknown> | null {
+  try {
+    const m: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+    return isObj(m) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `changed` from draft.json: both values non-empty text and a time that parses; else none. */
+function parseChanged(v: unknown): { by: string; at: string } | null {
+  if (!isObj(v) || typeof v.by !== "string" || !v.by || typeof v.at !== "string" || !v.at || Number.isNaN(Date.parse(v.at))) return null;
+  return { by: v.by, at: v.at };
+}
+
 export class Drafts {
   readonly dir: string;
   private open = new Map<string, Project>();
@@ -97,10 +113,15 @@ export class Drafts {
   /** How far main has moved from each draft's base, by the revisions of the two models. */
   private behindCache = new Map<string, { key: string; n: number }>();
 
-  /** `author`: who new drafts are credited to when the client does not say (e.g. the git user name). */
+  /**
+   * `author`: who new drafts are credited to when the client does not say (e.g. the git user name).
+   * `opts.changedBy`: the signed-in person making the request, or null. Only with it does a change to a draft by someone
+   * other than its author write `changed` to draft.json (DRF-03); the CLI, make-demo and tests pass none. `opts.now`: the clock (ms).
+   */
   constructor(
     readonly main: Project,
     private readonly author: string | null = null,
+    private readonly opts: { changedBy?: () => string | null; now?: () => number } = {},
   ) {
     this.dir = path.join(main.dir, DRAFTS_DIR);
   }
@@ -153,6 +174,7 @@ export class Drafts {
       /* no or broken draft.json: fall back to the folder name */
     }
     const s = (v: unknown) => (typeof v === "string" ? v : "");
+    const changed = parseChanged(meta.changed);
     return {
       id,
       title: s(meta.title) || id,
@@ -163,6 +185,7 @@ export class Drafts {
       branch: s(meta.branch),
       link: s(meta.link),
       plannedFiles: new CodePlan(f).files().size,
+      ...(changed ? { changed } : {}),
     };
   }
 
@@ -185,7 +208,7 @@ export class Drafts {
 
   /** The draft's planned code edits. */
   codePlan(id: string): CodePlan {
-    return new CodePlan(this.folder(id));
+    return new CodePlan(this.folder(id), () => this.noteChange(id));
   }
 
   /** The code as the draft plans it: the code folder with the planned edits on top. */
@@ -199,6 +222,7 @@ export class Drafts {
     let p = this.open.get(id);
     if (!p) {
       p = new Project(this.main.root, this.main.codeRoot, f);
+      p.onWrite = () => this.noteChange(id);
       this.open.set(id, p);
     }
     return p;
@@ -246,13 +270,39 @@ export class Drafts {
     if (!title) throw new ModelError("A draft needs a name.");
     if (title !== cur.title && this.list().some((d) => d.title === title)) throw new ModelError(`A draft named "${title}" already exists.`);
     const pick = (v: string | undefined, old: string) => (v === undefined ? old : v.trim());
-    const meta: Record<string, string> = { title, description: pick(patch.description, cur.description), created: cur.created };
+    const file = path.join(this.folder(id), DRAFT_FILE);
+    // Rebuilt from what is in the file, so `changed` and any key dp does not know are kept.
+    const known = new Set(["title", "description", "created", "author", "branch", "link"]);
+    const meta: Record<string, unknown> = { title, description: pick(patch.description, cur.description), created: cur.created };
     if (cur.author) meta.author = cur.author;
     const branch = pick(patch.branch, cur.branch);
     const link = pick(patch.link, cur.link);
     if (branch) meta.branch = branch;
     if (link) meta.link = link;
-    atomicWrite(path.join(this.folder(id), DRAFT_FILE), stableJson(meta));
+    for (const [k, v] of Object.entries(readMeta(file) ?? {})) if (!known.has(k)) meta[k] = v;
+    atomicWrite(file, stableJson(meta));
+    this.noteChange(id);
+  }
+
+  /**
+   * Record that someone other than the draft's author changed it: `changed: {by, at}` in draft.json, written only when the
+   * request has a person (`opts.changedBy`) who is not the author (DRF-03), and only into a draft.json dp can read. Every other key is kept. It never throws: a
+   * failure is logged and the change that called it goes on.
+   */
+  noteChange(id: string): void {
+    try {
+      const by = this.opts.changedBy?.()?.trim();
+      if (!by) return;
+      const file = path.join(this.folder(id), DRAFT_FILE);
+      const meta = readMeta(file);
+      // A draft.json that is missing or cannot be read is never written over (nor made again in a folder that is gone).
+      if (!meta) return;
+      const author = typeof meta.author === "string" ? meta.author.trim() : "";
+      if (author.toLowerCase() === by.toLowerCase()) return;
+      atomicWrite(file, stableJson({ ...meta, changed: { by, at: new Date((this.opts.now ?? Date.now)()).toISOString() } }));
+    } catch (e) {
+      logError(`Could not record the change to draft "${id}"`, e);
+    }
   }
 
   /** Discard a draft: delete its folder (and, for an import draft, its pending ledger, review state and import file). */
@@ -582,7 +632,8 @@ class FolderBackup {
   private dirs: string[];
 
   constructor(folder: string) {
-    const top = [WORKSPACE_FILE, SIDECAR_FILE].flatMap((f) => [path.join(folder, f), path.join(folder, BASE_DIR, f)]);
+    // draft.json too: a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
+    const top = [...[WORKSPACE_FILE, SIDECAR_FILE].flatMap((f) => [path.join(folder, f), path.join(folder, BASE_DIR, f)]), path.join(folder, DRAFT_FILE)];
     this.dirs = [path.join(folder, DECISIONS_DIR), path.join(folder, BASE_DIR, DECISIONS_DIR)];
     for (const f of top) if (fs.existsSync(f)) this.files.set(f, fs.readFileSync(f));
     for (const d of this.dirs) {
