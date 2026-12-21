@@ -68,7 +68,8 @@ export function usePanels() {
     let last = start;
     let moved = false;
     const move = (ev: PointerEvent) => {
-      if (!moved && ev.clientX === startX) return;
+      // A press that moves 2 px or less is a click, not a drag: a click on a trackpad can drift by a pixel.
+      if (!moved && Math.abs(ev.clientX - startX) <= 2) return;
       moved = true;
       last = clamp(start + (side === "left" ? ev.clientX - startX : startX - ev.clientX), lo, max);
       set(last);

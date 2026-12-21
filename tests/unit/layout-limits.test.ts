@@ -1,6 +1,5 @@
 /** Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles. */
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -8,7 +7,6 @@ import { canvasClass, defaultPanelWidth, LAYOUT_LIMITS, LIMIT_INFO, layoutCssVar
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const L = LAYOUT_LIMITS;
-const OLD_COMMIT = "dcafaa8";
 
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const stripCss = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -22,14 +20,6 @@ function walk(dir: string): string[] {
     else out.push(p);
   }
   return out;
-}
-
-function oldFile(rel: string): string | null {
-  try {
-    return execFileSync("git", ["show", `${OLD_COMMIT}:${rel}`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return null;
-  }
 }
 
 // ---- The old code at dcafaa8, copied verbatim (ui/src/hooks/usePanels.ts and ui/src/App.tsx line 322) ----
@@ -65,7 +55,16 @@ function oldPanels(vw: number, leftPref: boolean, rightPref: boolean, storedLeft
   return { leftOpen, rightOpen, fitsBoth, gridTemplateColumns };
 }
 
-const oldCw = (w: number) => (w < 560 ? "xs" : w < 800 ? "sm" : w < 1100 ? "md" : "lg");
+// ui/src/App.tsx line 322 at dcafaa8, verbatim (wrapSize is a stand-in for the measured canvas size).
+const oldCw = (w: number) => {
+  const wrapSize: { w: number } | null = { w };
+  return !wrapSize ? "md" : wrapSize.w < 560 ? "xs" : wrapSize.w < 800 ? "sm" : wrapSize.w < 1100 ? "md" : "lg";
+};
+// The @media lines of ui/src/styles/layout.css at dcafaa8 (lines 838, 852, 867 and 884), verbatim.
+const OLD_LAYOUT_CSS_MEDIA = `@media (max-width: 1100px) {
+@media (max-width: 900px) {
+@media (max-height: 720px) {
+@media (max-width: 759px) {`;
 
 function newPanels(vw: number, leftPref: boolean, rightPref: boolean, storedLeft: string | null, storedRight: string | null) {
   const r = panelLayout({ vw, leftPref, rightPref, leftWant: storedPanelWidth(storedLeft, "left", L), rightWant: storedPanelWidth(storedRight, "right", L) }, L);
@@ -80,9 +79,7 @@ describe("layout limits: helpers match the old code", () => {
       ["data-tiny", "(max-width: 759px)"],
       ["data-short", "(max-height: 720px)"],
     ]);
-    const css = oldFile("ui/src/styles/layout.css");
-    if (css === null) return; // git or the old commit is not available here: only this sub-check is skipped
-    const oldQueries = [...stripCss(css).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]);
+    const oldQueries = [...stripCss(OLD_LAYOUT_CSS_MEDIA).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]);
     expect([...oldQueries].sort()).toEqual(
       windowRules(L)
         .map((r) => r[1])
@@ -106,8 +103,6 @@ describe("layout limits: helpers match the old code", () => {
   });
 
   test("canvasClass equals the old App.tsx chain for every width from 0 to 2000", () => {
-    const old = oldFile("ui/src/App.tsx");
-    if (old !== null) expect(old).toContain('wrapSize.w < 560 ? "xs" : wrapSize.w < 800 ? "sm" : wrapSize.w < 1100 ? "md" : "lg"');
     for (let w = 0; w <= 2000; w++) expect(canvasClass(w, L), `width ${w}`).toBe(oldCw(w));
   });
 
@@ -174,8 +169,8 @@ describe("layout limits: helpers match the old code", () => {
   test("defaultPanelWidth follows the share of the window when the default range is opened up", () => {
     const wide: LayoutLimits = { ...L, leftDefaultMin: 200, leftDefaultMax: 400 };
     expect(defaultPanelWidth("left", 800, wide)).toBeCloseTo(200, 5);
-    expect(defaultPanelWidth("left", 1280, wide)).toBeCloseTo(0.1953 * 1280, 5);
-    expect(defaultPanelWidth("left", 1920, wide)).toBeCloseTo(0.1953 * 1920, 5);
+    expect(defaultPanelWidth("left", 1280, wide)).toBeCloseTo(0.195 * 1280, 5);
+    expect(defaultPanelWidth("left", 1920, wide)).toBeCloseTo(0.195 * 1920, 5);
     expect(defaultPanelWidth("left", 3000, wide)).toBe(400);
   });
 
@@ -200,10 +195,20 @@ describe("layout limits: helpers match the old code", () => {
 
   test("layoutCssVars gives the three variables of tokens.css", () => {
     expect(layoutCssVars(L)).toEqual({
-      "--layout-left-default": "clamp(250px, 19.53vw, 250px)",
+      "--layout-left-default": "clamp(250px, 19.5vw, 250px)",
       "--layout-right-default": "clamp(320px, 25vw, 320px)",
       "--layout-resizer": "5px",
     });
+  });
+
+  test("every limit sits on its slider: inside min and max, on a whole number of steps from min", () => {
+    for (const k of Object.keys(L) as LimitKey[]) {
+      const { min, max, step } = LIMIT_INFO[k];
+      const steps = (L[k] - min) / step;
+      expect(L[k], k).toBeGreaterThanOrEqual(min);
+      expect(L[k], k).toBeLessThanOrEqual(max);
+      expect(Math.abs(steps - Math.round(steps)), `${k} is ${steps} steps from its minimum`).toBeLessThan(1e-9);
+    }
   });
 
   test("LIMIT_INFO describes every limit, with today's value inside its slider range", () => {
@@ -295,17 +300,17 @@ describe("layout limits: the source", () => {
     }
   });
 
-  test("only main.tsx mentions dev/LayoutTuner, in a development-only import", () => {
+  test("only main.tsx mentions dev/LayoutTuner, in the development-only branch", () => {
     const devDir = path.join(ROOT, "ui/src/dev") + path.sep;
     const hits: string[] = [];
     for (const f of walk(path.join(ROOT, "ui/src")).filter((x) => /\.(ts|tsx)$/.test(x) && !x.startsWith(devDir))) {
-      const lines = stripCode(fs.readFileSync(f, "utf8"))
-        .split("\n")
-        .filter((l) => l.includes("dev/LayoutTuner"));
-      for (const l of lines) hits.push(`${path.relative(ROOT, f)}: ${l.trim()}`);
+      if (stripCode(fs.readFileSync(f, "utf8")).includes("dev/LayoutTuner")) hits.push(path.relative(ROOT, f));
     }
-    expect(hits.length).toBe(1);
-    expect(hits[0]).toMatch(/^ui\/src\/main\.tsx: if \(import\.meta\.env\.DEV\)/);
+    expect(hits).toEqual(["ui/src/main.tsx"]);
+    // And it is the only mention in main.tsx: no second, unconditional import.
+    expect(stripCode(read("ui/src/main.tsx")).split("dev/LayoutTuner").length - 1).toBe(1);
+    // The mention sits right under the DEV test, however the import is split over lines.
+    expect(stripCode(read("ui/src/main.tsx"))).toMatch(/if \(import\.meta\.env\.DEV\)\s*void import\("\.\/dev\/LayoutTuner"\)/);
   });
 });
 

@@ -36,6 +36,11 @@ const render = () =>
   );
 
 // development only: the layout tuning panel, mounted before the first render so that its saved values apply from the start
-// (compactWindow is read once, at load); production builds drop this branch and the file, and render at once
-if (import.meta.env.DEV) void import("./dev/LayoutTuner").then((m) => m.mountLayoutTuner()).finally(render);
+// (compactWindow is read once, at load); production builds drop this branch and the file, and render at once. If the panel
+// fails to load or mount, the app still renders and the console says that only the panel failed.
+if (import.meta.env.DEV)
+  void import("./dev/LayoutTuner")
+    .then((m) => m.mountLayoutTuner())
+    .catch((e: unknown) => console.warn("The layout tuning panel did not load:", e))
+    .finally(render);
 else render();

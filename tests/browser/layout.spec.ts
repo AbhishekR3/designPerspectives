@@ -669,6 +669,39 @@ test.describe("layout limits: resizers", () => {
     await openDiagram(page, KEY);
     expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
   });
+
+  test("a press that drifts 2px before release is a click: nothing is stored and the width stays", async ({ page }) => {
+    await sizeTo(page, 880, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    await openRightPanel(page);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+    const handle = await box(byId(page, "resize-left"));
+    const x = Math.round(handle.x + handle.width / 2);
+    const y = Math.round(handle.y + handle.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 2, y);
+    await page.mouse.up();
+    expect(await stored(page, "dp.leftWidth")).toBeNull();
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+  });
+
+  test("a move of 3px is a drag: the width follows it and is stored", async ({ page }) => {
+    await sizeTo(page, 1280, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    expect(await width(byId(page, "panel"))).toBeCloseTo(320, 0);
+    const handle = await box(byId(page, "resize-right"));
+    const x = Math.round(handle.x + handle.width / 2);
+    const y = Math.round(handle.y + handle.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 3, y);
+    await page.mouse.up();
+    await expect.poll(() => width(byId(page, "panel"))).toBeCloseTo(323, 0);
+    expect(await stored(page, "dp.rightWidth")).toBe("323");
+  });
 });
 
 test.describe("layout limits: the window attributes on <html>", () => {

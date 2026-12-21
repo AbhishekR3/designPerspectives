@@ -69,7 +69,7 @@ export const LAYOUT_LIMITS: Readonly<LayoutLimits> = {
   rightMin: 240,
   rightMax: 720,
   leftDefaultMin: 250,
-  leftDefaultShare: 0.1953,
+  leftDefaultShare: 0.195,
   leftDefaultMax: 250,
   rightDefaultMin: 320,
   rightDefaultShare: 0.25,
