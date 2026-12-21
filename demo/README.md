@@ -38,7 +38,7 @@ mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-This creates `architecture/` (the model) and `sample_code/` (the code the model points to), then opens the app in your browser at `http://127.0.0.1:8765`. A new demo folder also becomes a git repository with four made-up commits (the last one two days ago), so backtracking (stop 8) has history to show; this is skipped when the folder is already inside a git repository. A demo folder also gets `traces/` with one made-up OpenTelemetry trace for System Testing mode (stop 9).
+This creates `architecture/` (the model) and `sample_code/` (the code the model points to), then opens the app in your browser at `http://127.0.0.1:8765`. A new demo folder also becomes a git repository with five made-up commits (the last one a day ago), so backtracking (stop 8) has history to show; this is skipped when the folder is already inside a git repository. A demo folder also gets `traces/` with one made-up OpenTelemetry trace for System Testing mode (stop 9).
 
 `dp serve --demo` also starts the demo system: five small services that really run, on ports 4200 to 4204 on this machine. The page is at `http://127.0.0.1:4200/`. Each service calls the next over real HTTP, so there is something live to pause (stop 9). If one of those ports is in use, dp says so and starts without the demo system; everything else works. It is not started in a hub.
 
@@ -55,7 +55,7 @@ What is in the model:
 
 ### 1. The big picture
 
-You start on the **System landscape**: every person and software system, with the lines between them.
+A new demo opens in the **Engineer** lens, on the containers of Internet Banking System. Pick **Architect** in the lens switcher (top right), then press **Home** (top left) for the **System landscape**: every person and software system, with the lines between them.
 
 - Drag the canvas to pan; scroll to zoom. **Auto-layout** in the top-right toolbar lays the diagram out again.
 - Click **Internet Banking System**. The panel on the right shows its description, owner (Digital Channels team), links, tags and connections.
@@ -115,12 +115,12 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 
 - **Architect**: everything.
 - **Engineer**: containers, components and code.
-- **Security review**: Risk overlay; sensitive data and tradeoffs first.
+- **Security review**: Risk overlay; the panel shows sensitive data and tradeoffs, and leaves out cost, usage and code.
 - **Product owner**: landscape to containers, Lifecycle overlay, no technology.
 - **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.
-- **Finance**: cost overlay, cost and usage sections only.
+- **Finance**: cost overlay; cost, usage and notes in the panel, no technology.
 
-A lens does not hide data: anyone can still open any panel section. It only chooses what shows first.
+A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest.
 
 ### 7. Look inside a connector
 
@@ -167,7 +167,7 @@ The demo already has one: under **Drafts**, open _Tell customers when a payment 
 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
 2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
-3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **External system**. Name it _Third-party Provider_. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
+3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **Software system**. Name it _Third-party Provider_ and tick **External (outside our organisation)** in its panel. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
 5. Turn on **Changes** in the dock: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
@@ -222,7 +222,7 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 - **Summary for a pull request** in the apply dialog.
 - **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
 
-- **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@1`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.
+- **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@6`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.
 
 `dp bmo eval --canned` scores BMO's shipped answers for the cases in `bmo-eval/` against this model, with no network call. `dp bmo eval --preview` then `--yes-send HASH` runs the same cases with your own LLM.
 
@@ -254,7 +254,7 @@ The demo ships no accounts or passwords. To try the page, work in a copy of the 
 1. Open **People and permissions** from your name at the top right, or from the side bar.
 2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can and cannot do. A role change shows its effect in words before you send it.
 3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
-4. Try to give the architect **No access**, or a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
+4. Try to make the architect a **Viewer**, a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
 5. In your name's menu, **What can I do here?** lists your own role and permissions.
 
 ### 18. Remove a project from a hub
@@ -263,7 +263,7 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 
 1. Run `dp serve --hub HUB` where `HUB` is a folder that does not exist yet. The new hub starts with the shared catalog and the **Demo bank** project. Open the home page.
 2. On the **Demo bank** card, press **Remove…** and choose **Remove from this hub** only. The project leaves the hub; its files stay: look at the folder.
-3. Add it back: **New project**, then **Demo bank**. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
+3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
 4. Press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. (To see the whole folder go instead, skip steps 2 and 3 in a second new hub folder: on the demo card, choose **Remove…**, then **also delete the files** in the same dialog. The demo folder dp made is then deleted completely.)
 5. Press **New project**, then **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
 
@@ -294,7 +294,7 @@ No LLM is needed for any of these.
 2. In a terminal, run `dp help apply a draft` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
 3. Run `dp context api-application`. It prints the pack BMO would read to explain that container: its fields, relationships, decisions, notes and sticky notes. No system text is printed, and nothing is sent.
 4. Run `dp context payments-service`. Its attached-files block lists `payments-runbook.md`, the file attached to that container, and shows its lines. The made-up sandbox token in it is shown as •••: BMO masks values that look secret before anything is sent.
-5. In the BMO settings, turn **Use an LLM** off. Type `find API` in the BMO chat. BMO answers with a search and says "Searched; no LLM is on.". Nothing is written to `architecture/import/handoff/`.
+5. In the BMO settings, turn **Use an LLM** off and press **Save**. Type `API` in the BMO chat: plain words run as a search, and BMO says "Searched; no LLM is on." (`find API` runs the same search as a command). Nothing is written to `architecture/import/handoff/`.
 
 ### 22. Reference notes and a decision with links
 
@@ -317,7 +317,7 @@ No LLM is needed for any of these.
 2. Open the sidebar's tag groups and open **Risk**, **Lifecycle**, **Tier** or **Hosting** in the settings. Each has a short description. Hover a group's name in the sidebar to read it as a tooltip.
 3. Open the **API Application** components diagram and select **Security Component**. It has no owner of its own, so the Owner field shows "Digital Channels team" as a placeholder, with "Inherited from API Application". Press the link to select API Application. Nothing is stored: type an owner in the field and the placeholder goes.
 4. Select **Mainframe Banking System** and look at **Appears in** in its panel. Each entry opens that diagram with the system selected.
-5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: its panel lists the six users at the top of Incoming.
+5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: its panel lists the six users in a "Used by 6" line above Incoming.
 6. Open the Download menu and press **Elements as CSV**, then open `elements.csv` in a spreadsheet. In a terminal, run `dp export csv` in the demo folder: the same rows print to standard output. Add `--out elements.csv` to write a file instead.
 7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Press Ctrl+S with nothing selected: dp says "Everything is saved; nothing to do".
 8. Commit the demo folder to git as in stop 12, open an older version under Drafts → Git, then go back to main. Open the version picker: the version you opened is listed first, under **Recent**.

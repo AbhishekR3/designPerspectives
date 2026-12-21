@@ -19,7 +19,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - The code viewer labels the original and the planned file, with Planned change, Original and Compare tabs and **Open in your editor** (DRF-02).
 - BMO lists attached files and reads text files after masking, and can read one picked text file on this computer for one run (COD-11, COD-03).
 - `dp check` reports stored files nothing uses, a store near its cap, missing files, and when no role holds `attach` (REC-07).
-- The static export lists attachments by name and path (REC-07).
+- The static export lists attachments, a stored file by its name and a file on this computer by its path, and leaves the files out; `--without local-paths` keeps only the file name of such a path (REC-07).
 - **Data access letters** (MOD-17): data access on a line is set with C, R, U and D. An old write reads as C, U and D until its letters are chosen.
 - **The Data access page** (MOD-17): shows people and containers by data, with their own letters and the letters they can reach, filters, the path behind each letter, and a CSV download.
 - `dp check` warns about sensitive data a person can delete, data nobody creates, and data that neither end of a line lists (MOD-17).
@@ -45,6 +45,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 ### Fixed
 - In the BMO chat opened from an object's menu, typing right away no longer puts the first letter before the object's name.
 - On a narrow canvas, the navigation bar's buttons wrap onto a second row instead of running under the search, lens and bell bar (CAN-05).
+- The BMO settings say that who may run BMO is set on the Roles tab of People and permissions, which they called "coming soon".
 - Security: BMO's reading of notes, sticky notes, comment threads, the Markdown headings of its docs block, and the cleaning of a sample payload on a relationship or a stage, a reference note and a decision field now take linear time. Before, one such value with a long run of white space could hold the server for seconds to hours.
 - System Testing's "save as example" no longer cuts a long body without a word: it says the sample is too long and saves nothing (RUN-01).
 - A code file over 1 MB at a git version is refused with its size instead of being shown cut off (SEC-02).
