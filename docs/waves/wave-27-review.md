@@ -5,7 +5,7 @@
 | **Wave**          | 27, The small batch (technology on lines, the inherited owner, tag group descriptions, appears in, the elements CSV, used by, Ctrl+S, recent versions, the request log, catalog links both ways, the sample cap and the 1 MB message, the rest of the slow white-space; MOD-18 and PRO-24 new; MOD-02, MOD-08, CAN-06, CAN-12, STK-04, DRF-04, HUB-04, HUB-06, RUN-01 and SEC-02 edited) |
 | **Release**       | 0.9.0 (with Waves 3, 16, 4, 32a, 34)                                                                                                                                         |
 | **Branch**        | `feat/w27-small-batch`, from `main` 7bdcf4f (Wave 4 merged), run in its own worktree because the main checkout held the owner's uncommitted edit to `docs/planned_features.md` |
-| **Merge**         | not merged yet                                                                                                                                                               |
+| **Merge**         | PR #45, merge commit `dc521bb`, December 20, 2026 (commits `f34db91`, `09222c7`, `4d81bdb`, `3470221`, `9abbc92`, `f2d31b0`, `59e349c`, `3136c11`, `b0a8872`, `4a39abe`, `47fa1b4`, `f70994f`, `add588b`, `36ede3a`, `038fc3e`, `033dd65`, `787c382`, `1916a6b`, `14e2b20`) |
 | **Size**          | planned M–L; built L (twelve items; the request log's one-line-per-request rule in a hub, the "appears in" mirror and its cross-check, and the review and security fixes)    |
 | **Real runs**     | Two BMO smoke runs on scratch demo copies: a handoff answered blind by a fresh agent, and the local `gemma3:1b` through Ollama. `dp serve --log-requests`, `dp export csv` and `dp export html` run by hand on demo copies (below) |
 
