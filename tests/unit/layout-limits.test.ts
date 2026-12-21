@@ -152,6 +152,18 @@ describe("layout limits: helpers match the old code", () => {
     expect(c.leftOpen).toBe(true);
   });
 
+  test("panelLayout holds a wish inside the drag bounds", () => {
+    const at = (leftWant: number, rightWant: number, l: LayoutLimits = L) => panelLayout({ vw: 1440, leftPref: true, rightPref: true, leftWant, rightWant }, l);
+    expect(at(100, 320).left).toBe(180);
+    expect(at(900, 320).left).toBe(560);
+    // A raised minimum keeps the sidebar open at that minimum (it used to close: the wish was below it).
+    const raised = at(250, 320, { ...L, leftMin: 300 });
+    expect(raised.leftOpen).toBe(true);
+    expect(raised.left).toBe(300);
+    expect(at(250, 100).right).toBe(240);
+    expect(at(250, 900).right).toBe(720);
+  });
+
   test("defaultPanelWidth is 250 and 320 at every window width with today's limits", () => {
     for (let vw = 300; vw <= 3000; vw += 10) {
       expect(defaultPanelWidth("left", vw, L), `left at ${vw}`).toBe(250);

@@ -601,6 +601,8 @@ test.describe("layout limits: the floor and the panels", () => {
   for (const w of [1024, 1280, 1440, 1920]) {
     test(`at ${w}px wide the canvas keeps 420px, the sidebar is 250px and the right panel 320px`, async ({ page }) => {
       await sizeTo(page, w, 900);
+      // The panels decide at the app's first render whether the right panel starts open: load it at this size.
+      await page.reload();
       await openDiagram(page, KEY);
       expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
       if (w < 1100) {
@@ -630,6 +632,42 @@ test.describe("layout limits: the floor and the panels", () => {
     expect(panel).toBeCloseTo(600, 0);
     expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
     expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
+  });
+});
+
+test.describe("layout limits: resizers", () => {
+  const stored = (page: Page, key: string) => page.evaluate((k) => window.localStorage.getItem(k), key);
+
+  test("a double-click on the right resizer gives back the default width and forgets the stored one", async ({ page }) => {
+    await sizeTo(page, 1280, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    const handle = await box(byId(page, "resize-right"));
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(handle.x + handle.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 100, y, { steps: 10 });
+    await page.mouse.up();
+    expect(await width(byId(page, "panel"))).toBeGreaterThan(330);
+    expect(await stored(page, "dp.rightWidth")).not.toBeNull();
+    await byId(page, "resize-right").dblclick();
+    await expect.poll(() => width(byId(page, "panel"))).toBeCloseTo(320, 0);
+    expect(await stored(page, "dp.rightWidth")).toBeNull();
+  });
+
+  test("a click on a resizer without a drag stores nothing, so a squeezed width is not kept", async ({ page }) => {
+    await sizeTo(page, 880, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    await openRightPanel(page);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(210, 0);
+    expect(await width(byId(page, "panel"))).toBeCloseTo(240, 0);
+    await byId(page, "resize-left").click();
+    expect(await stored(page, "dp.leftWidth")).toBeNull();
+    await sizeTo(page, 1440, 900);
+    await page.reload();
+    await openDiagram(page, KEY);
+    expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
   });
 });
 
