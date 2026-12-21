@@ -8,6 +8,7 @@ import { LEFT_KEY, LEFT_OPEN_KEY, PALETTE_KEY, RIGHT_KEY, RIGHT_OPEN_KEY, storag
 const SAVE_KEY = "dp.dev.layoutLimits";
 const HOST_ID = "dp-layout-tuner";
 const PANEL_ID = "dp-layout-tuner-panel";
+const FORGET_ID = "dp-layout-tuner-forget-note";
 const TITLE_ID = "dp-layout-tuner-title";
 const KEYS = Object.keys(LIMIT_INFO) as LimitKey[];
 
@@ -98,6 +99,7 @@ function Row({ k, value, onChange }: { k: LimitKey; value: number; onChange: (k:
           step={info.step}
           value={value}
           aria-describedby={descId}
+          aria-valuetext={shown(k, value)}
           style={{ flex: 1, minWidth: 0 }}
           onChange={(e) => onChange(k, e.currentTarget.valueAsNumber)}
         />
@@ -139,6 +141,7 @@ function Tuner() {
 
   useEffect(() => {
     if (open) headingRef.current?.focus();
+    else setStatus("");
   }, [open]);
 
   const change = (k: LimitKey, v: number) => {
@@ -149,6 +152,7 @@ function Tuner() {
 
   const copy = async () => {
     const text = copyText(getLayoutLimits());
+    setStatus("");
     try {
       await navigator.clipboard.writeText(text);
       setFallback(null);
@@ -194,13 +198,17 @@ function Tuner() {
             <h2 id={TITLE_ID} ref={headingRef} tabIndex={-1} style={{ fontSize: 14, margin: "0 0 6px" }}>
               Layout limits (development only)
             </h2>
-            {warns.length > 0 && (
-              <ul style={{ margin: "0 0 6px", padding: "6px 6px 6px 22px", background: "var(--warn-bg)", border: "1px solid var(--warn-line)", color: "var(--amber)", borderRadius: "var(--radius)" }}>
-                {warns.map((w) => (
-                  <li key={w}>Warning: {w}</li>
-                ))}
-              </ul>
-            )}
+            <div role="status">
+              {warns.length > 0 && (
+                <ul
+                  style={{ margin: "0 0 6px", padding: "6px 6px 6px 22px", background: "var(--warn-bg)", border: "1px solid var(--warn-line)", color: "var(--amber)", borderRadius: "var(--radius)" }}
+                >
+                  {warns.map((w) => (
+                    <li key={w}>Warning: {w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
               <button
                 type="button"
@@ -226,6 +234,7 @@ function Tuner() {
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
               <button
                 type="button"
+                aria-describedby={FORGET_ID}
                 style={{ ...buttonStyle, borderColor: "var(--danger)", flex: "none" }}
                 onClick={() => {
                   for (const key of [LEFT_KEY, RIGHT_KEY, LEFT_OPEN_KEY, RIGHT_OPEN_KEY, PALETTE_KEY]) storage.remove(key);
@@ -234,7 +243,9 @@ function Tuner() {
               >
                 Forget panel choices
               </button>
-              <span style={{ color: "var(--muted)" }}>Clears the remembered panel widths, open or collapsed states and the palette choice, then reloads.</span>
+              <span id={FORGET_ID} style={{ color: "var(--muted)" }}>
+                Clears the remembered panel widths, open or collapsed states and the palette choice, then reloads.
+              </span>
             </div>
             <div aria-live="polite" style={{ minHeight: 16, color: "var(--muted)" }}>
               {status}
@@ -254,7 +265,7 @@ function Tuner() {
             ))}
           </div>
         )}
-        <button ref={toggleRef} type="button" style={{ ...buttonStyle, order: 1 }} aria-expanded={open} aria-controls={PANEL_ID} onClick={() => setOpen((o) => !o)}>
+        <button ref={toggleRef} type="button" style={{ ...buttonStyle, order: 1 }} aria-expanded={open} aria-controls={open ? PANEL_ID : undefined} onClick={() => setOpen((o) => !o)}>
           Layout limits
         </button>
       </div>
