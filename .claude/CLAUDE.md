@@ -21,7 +21,7 @@ npm run dp -- serve [PATH]                  # dp from source: serves PATH/archit
 npm run dp -- serve --read-only | --code-root SRC | --log-requests  # --log-requests: one JSON line per request on stderr (route pattern, never a path value)
 npm run dp -- serve --allow-target-host HOST  # System Testing: let intercept points forward to HOST (repeatable; default this machine only)
 npm run dp -- check [--json]                # exit 1 on model problems (also drafts; warnings for missing code paths); one information line of comment counts; --json prints errors, warnings, infos and comments
-npm run dp -- diff --base main              # Markdown summary of model changes since a git ref (with a line of new comment threads and replies)
+npm run dp -- diff --base main              # Markdown summary of model changes since a git ref
 npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3]]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis)
 npm run dp -- import FILE [PATH] [--check]  # check a JSON import file, then make it a draft (dp import --schema prints the schema)
 npm run dp -- bmo status|set|run TASK [PATH]  # BMO settings and runs; `run` sends nothing without --yes-send
