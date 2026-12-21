@@ -8,7 +8,7 @@ import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { importToDraft } from "../../src/import/importer.js";
 import { reviewHooks, setDecision } from "../../src/import/review.js";
-import { Client, client, demoDir, ok, ROLE_USERS } from "./helpers.js";
+import { Client, client, demoDir, ok, ROLE_USERS, tmpDir } from "./helpers.js";
 import { sampleImport, SAMPLE_NOTES, typeIntake } from "./importFixture.js";
 
 afterEach(() => {
@@ -283,6 +283,36 @@ describe("an import draft (the core)", () => {
     vi.restoreAllMocks();
     expect(s.drafts.apply(s.id)).toMatchObject({ kept: true });
     expect(changed(s.dir, s.id)).toEqual({ by: "Ben", at: iso(T0) });
+  });
+
+  it("a rolled-back apply leaves a link in the draft as it is and writes nothing behind a linked base/ (security review, finding A)", () => {
+    const s = importSetup();
+    for (const k of ["object:ledger-events", "relationship:ledger-events--database"]) setDecision(s.drafts, s.id, k, "accepted", "Ben");
+    const folder = path.dirname(draftJson(s.dir, s.id));
+    // A file outside the project that the process can read, and a decision file of the draft that is a link to it.
+    const outside = tmpDir();
+    const secret = path.join(outside, "secret.txt");
+    fs.writeFileSync(secret, "not for the draft", { mode: 0o600 });
+    const link = path.join(folder, "decisions", "0099-secret.md");
+    fs.symlinkSync(secret, link);
+    // The base copy moved out of the project and linked back: the draft reads the same files through the link.
+    const baseCopy = path.join(outside, "base");
+    fs.cpSync(path.join(folder, "base"), baseCopy, { recursive: true });
+    fs.rmSync(path.join(folder, "base"), { recursive: true });
+    fs.symlinkSync(baseCopy, path.join(folder, "base"));
+    const baseWs = path.join(baseCopy, "workspace.json");
+    fs.chmodSync(baseWs, 0o600);
+    const before = fs.statSync(baseWs);
+    vi.spyOn(s.drafts as unknown as { writeBase: (id: string) => void }, "writeBase").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    expect(() => s.drafts.apply(s.id)).toThrow("disk full");
+    // Still a link, not a copy of what it points to; the file it points to is as it was.
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(secret, "utf-8")).toBe("not for the draft");
+    // Nothing was written into the folder base/ points to: the same file, with its own mode.
+    const after = fs.statSync(baseWs);
+    expect([after.ino, after.mode & 0o777]).toEqual([before.ino, 0o600]);
   });
 
   it("a partial apply by the author records nothing", () => {

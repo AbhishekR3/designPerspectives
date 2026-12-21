@@ -706,35 +706,71 @@ export class Drafts {
 
 const sameIn = (a: Units, b: Units, key: string): boolean => sameUnit(a.get(key), b.get(key));
 
-/** The model files of a draft folder (its own and its base copy's), byte for byte, to put back after a failed write. */
+/** Whether `dir` is a folder itself, never a link to one. */
+function realFolder(dir: string): boolean {
+  try {
+    return fs.lstatSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The model files of a draft folder (its own and its base copy's) and its draft.json, byte for byte, to put back after a
+ * failed write. Only plain files are recorded, each read without following a link (`readPlainFile`), and nothing behind a
+ * `base/` or decisions folder that is a link. `restore` writes back only what was recorded and removes only the names that
+ * appeared after the backup: a link, or anything else that was there and is not a plain file, is left as it is. Otherwise a
+ * decision file that is a link would come back as a plain copy of what it points to, and the decisions routes serve a
+ * plain file (security review of Wave 34, finding A).
+ */
 class FolderBackup {
   private files = new Map<string, Buffer>();
-  private dirs: string[];
+  /** Each decision folder, with the names it held at the backup (none when it was not there). */
+  private dirs: { dir: string; names: Set<string> }[] = [];
 
   constructor(folder: string) {
-    const top = [WORKSPACE_FILE, SIDECAR_FILE].flatMap((f) => [path.join(folder, f), path.join(folder, BASE_DIR, f)]);
-    this.dirs = [path.join(folder, DECISIONS_DIR), path.join(folder, BASE_DIR, DECISIONS_DIR)];
-    for (const f of top) if (fs.existsSync(f)) this.files.set(f, fs.readFileSync(f));
-    // draft.json too, as a plain file only (never through a link): a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
-    const meta = path.join(folder, DRAFT_FILE);
-    const data = readPlainFile(meta);
-    if (data) this.files.set(meta, data);
-    for (const d of this.dirs) {
-      if (!fs.existsSync(d)) continue;
-      for (const n of fs.readdirSync(d)) {
-        const f = path.join(d, n);
-        if (fs.statSync(f).isFile()) this.files.set(f, fs.readFileSync(f));
+    const base = path.join(folder, BASE_DIR);
+    // A base/ that is a link is left alone; one that is not there yet is a folder still to come.
+    const withBase = !present(base) || realFolder(base);
+    const own = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => path.join(folder, f));
+    const inBase = withBase ? [WORKSPACE_FILE, SIDECAR_FILE].map((f) => path.join(base, f)) : [];
+    // draft.json too: a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
+    for (const f of [...own, ...inBase, path.join(folder, DRAFT_FILE)]) {
+      const data = readPlainFile(f);
+      if (data) this.files.set(f, data);
+    }
+    for (const dir of [path.join(folder, DECISIONS_DIR), ...(withBase ? [path.join(base, DECISIONS_DIR)] : [])]) {
+      if (!present(dir)) {
+        this.dirs.push({ dir, names: new Set() });
+        continue;
       }
+      if (!realFolder(dir)) continue; // a link, or a file: left alone
+      const names = new Set(fs.readdirSync(dir));
+      for (const n of names) {
+        const data = readPlainFile(path.join(dir, n));
+        if (data) this.files.set(path.join(dir, n), data);
+      }
+      this.dirs.push({ dir, names });
     }
   }
 
-  /** Write every recorded file back and remove files that appeared in the decision folders. Failures are logged. */
+  /** Write every recorded file back and remove what appeared in the decision folders after the backup. Failures are logged, and the rest still runs. */
   restore(): void {
-    for (const d of this.dirs) {
-      if (!fs.existsSync(d)) continue;
-      for (const n of fs.readdirSync(d)) {
-        const f = path.join(d, n);
-        if (!this.files.has(f)) fs.rmSync(f, { force: true });
+    for (const { dir, names } of this.dirs) {
+      if (!realFolder(dir)) continue;
+      let now: string[] = [];
+      try {
+        now = fs.readdirSync(dir);
+      } catch (e) {
+        logError(`Could not list ${dir}:`, e);
+      }
+      for (const n of now) {
+        if (names.has(n)) continue;
+        try {
+          fs.rmSync(path.join(dir, n), { force: true });
+        } catch (e) {
+          logError(`Could not remove ${path.join(dir, n)}:`, e);
+        }
       }
     }
     for (const [f, content] of this.files) {

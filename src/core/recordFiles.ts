@@ -322,7 +322,8 @@ export class RecordFiles<T> {
   records(): T[] {
     const out: T[] = [];
     for (const e of this.entries.values()) if (e.record) out.push(e.record);
-    if (this.legacy.kind === "pending") out.push(...this.legacy.records);
+    // One at a time: a spread of an old file's many records would pass each as an argument, past what a call can take.
+    if (this.legacy.kind === "pending") for (const r of this.legacy.records) out.push(r);
     return out;
   }
 
