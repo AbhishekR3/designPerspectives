@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Planned. 32a is ready to run; 32b runs after every other UI wave                                                                                                                                                                                                                 |
+| **Status**      | **32a built** on `feat/w32a-layout-limits` (see "Part 32a as built" below); 32b planned, and runs after every other UI wave                                                                                                                                                      |
 | **Branch**      | `feat/w32a-layout-limits`, then later `feat/w32b-ui-polish`, each from `main`                                                                                                                                                                                                    |
 | **Size**        | 32a S–M; 32b M                                                                                                                                                                                                                                                                   |
 | **Release**     | 32a in 0.9.0 (with Waves 3, 16, 4, 27, 34); 32b in 0.15.0 (with Waves 35 and 28b, before 28b)                                                                                                                                                                                             |
@@ -124,6 +124,142 @@ The six points above, made concrete. The design was checked by a planning agent 
    - the 1100 px mismatch between the CSS rule and the right panel's start;
    - the Decisions page's 900 px rule, which reads the window rather than the column it covers (a container query fits).
 5. **No new features.** A change that needs a decision goes to [../open_questions.md](../open_questions.md) instead.
+
+## Part 32a as built
+
+Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part says what exists and where it differs.
+
+### What was built
+
+1. **The limits in one file.** `ui/src/layoutLimits.ts` holds the 21 limits of the table above in `LAYOUT_LIMITS` (today's values), and each one's label, meaning, unit and slider range in `LIMIT_INFO`.
+   - It also holds pure helpers:
+     - `windowRules` (the four window attributes and their media queries);
+     - `canvasClass` (`data-cw`);
+     - `defaultPanelWidth` (`clamp(min, share × window, max)`, held inside the drag bounds);
+     - `storedPanelWidth` (a width read from storage);
+     - `panelLayout` (what `usePanels.ts` computed inline: which panel is open, how wide, the grid columns);
+     - `layoutCssVars`.
+   - It has no imports, so the unit test and the browser fixtures import it directly.
+   - `ui/src/hooks/useLayoutLimits.ts` is the store. `usePanels.ts` and `App.tsx` read the limits only from it, and only the development tuner writes it.
+2. **Window-size rules as attributes.** `installWindowClasses()` in `ui/src/common/windowClasses.ts` is called from `main.tsx` before the first render, so the app, the hub pages and the static export all get it.
+   - It sets `data-compact`, `data-narrow`, `data-tiny` and `data-short` on `<html>` from `matchMedia`, with the query strings the CSS had, and follows window changes.
+   - It only toggles attributes (the export's page allows `style-src 'self'` only).
+   - The eight `@media` window rules in `layout.css`, `dialogs.css`, `pages.css` and `home.css` became the same rules behind `:where(:root[data-…])`, in the same place. The variables block became `:root:where([data-short])`. Specificity and order are unchanged, so the six declarations that never applied still do not; each carries a comment that points to 32b.
+   - The only `@media` rules left are the two for `prefers-reduced-motion`.
+3. **Clamped panel defaults.** The default widths of the sidebar and the right panel are `clamp(min, share × window, max)`.
+   - They ship with min equal to max (250 and 320), so nothing changes until someone widens the range.
+   - `tokens.css` has `--layout-left-default`, `--layout-right-default` and `--layout-resizer` for the `.app` grid before the inline style applies; a test keeps them equal to `layoutCssVars()`.
+   - A double-click on a resizer now forgets the stored width (`storage.remove`, new in `preferences.ts`) instead of storing 250.
+   - A click on a resizer without a drag stores nothing. Before, it stored the width shown, even one the window had squeezed, and that would have frozen a relative default.
+4. **The development tuning panel.** `ui/src/dev/LayoutTuner.tsx` is loaded only by `main.tsx` under `npm run dev` (`import.meta.env.DEV`, typed in `ui/src/buildFlags.d.ts`).
+   - A "Layout limits" button opens a non-modal panel with a slider and a number field per limit, applied live.
+   - Values are remembered in the browser (`dp.dev.layoutLimits`; only finite values inside each range are read back). They are applied before the app's first render, so `compactWindow`, which is read once at load, applies on reload.
+   - It also has Reset all, Forget panel choices (clears the remembered panel widths, open states and palette choice, then reloads), Copy values (the `LAYOUT_LIMITS` literal and the `tokens.css` lines), Move to the other side, and warnings for limits that are out of order.
+   - Keys pressed in it do not reach the app's shortcuts, except Ctrl/Cmd+S, which every page answers (CAN-12).
+   - Production builds leave it out: a unit test checks that its marker strings are in neither bundle and that each assets folder still holds three files.
+5. **Two dev server fixes** in `ui/vite.config.ts`; builds are unaffected.
+   - `/api` is proxied with `changeOrigin: false`. The short string form had turned it on, so `dp serve` saw Host `127.0.0.1:8765` with Origin `localhost:5173` and refused every change under `npm run dev`, sign-in included ("Cross-origin requests are not allowed.").
+   - `cors: false`. Vite's default answered CORS for any localhost origin, so a page on another localhost port could read the project's answers (the model, the code files) through the dev server.
+6. **Tests.**
+   - `tests/unit/layout-limits.test.ts` (27 tests):
+     - the helpers equal the old code at dcafaa8: the window queries, the canvas classes for every width from 0 to 2,000, and the panel arithmetic over 2,772 combinations of width, choices and stored values;
+     - a wish outside the drag bounds is held inside them;
+     - the CSS uses only the attribute forms and the declared `--layout-*` variables;
+     - no old constant is left;
+     - the bundles hold three files each and none of the tuner's markers.
+   - `tests/browser/fixtures.ts` has `sizeTo()`: resize, then wait until the attributes agree with the media queries.
+   - `layout.spec.ts` has 12 new tests:
+     - the floor and the panels at 1024, 1280, 1440 and 1920 px;
+     - a right panel dragged as far as it goes;
+     - a double-click on a resizer gives back the default width and forgets the stored one;
+     - a click on a resizer without a drag stores nothing;
+     - the four attributes at their edges;
+     - no tuner on the production page.
+   - `export.spec.ts` and `hub.spec.ts` have one new test each: `data-narrow` in an exported page, and the hub home at 900 and 901 px.
+
+### Differences from the plan
+
+- **`main.tsx` is not the planned one line.** Under `npm run dev` the first render waits for the tuner (`import(…).then(mount).finally(render)`), and production renders at once. With the planned line the tuner loaded after the first render, so a saved `compactWindow` never applied.
+- **`storedPanelWidth()` is a helper in `layoutLimits.ts`** instead of a rule inside `usePanels.ts`, so the unit test can hold it to the old code.
+- **`defaultPanelWidth` computes in CSS `clamp()` order:** a minimum above the maximum wins, as in the `--layout-*` variables.
+- **From the code review:**
+  - `panelLayout` holds a wish inside the drag bounds. The app only makes wishes inside them, so nothing changes, but the tuner can move the bounds past a remembered width.
+  - A click on a resizer without a drag no longer stores a width (item 3).
+- **The tuner has more than the plan listed:** "Move to the other side", the warnings, and slider values announced with their unit or share.
+- **The two dev server fixes** (item 5) were not planned. The keyboard walk of the tuner found the proxy problem, and the security audit found the CORS one.
+- **The agents** were the project agents of `.claude/agents/`: ui-specialist, test-automator, code-reviewer, security-auditor, accessibility-tester and docs-drift-editor. The table above names general-purpose agents.
+
+### How it was checked
+
+- **The look did not change.** A throwaway script (not committed) recorded the computed style and the box (to 0.01 px) of every element, with screenshots, for 326 combinations of screen and window size.
+  - **Screens:**
+    - diagrams with both panels open, with the rail and with the palette open;
+    - a modal, the backtrack page, the help card and the Decisions page;
+    - the hub home and catalog;
+    - an exported page opened from disk.
+  - **Sizes:** widths from 700 to 1,920 px (with 759/760, 900/901 and 1100/1101) and heights from 640 to 900 px (with 720/721).
+  - **Result:** two runs before the change were identical to each other. The runs after the change, after the `main.tsx` change and after the review fixes were identical to them. Only a few Decisions page screenshots differed, by one colour level at most, as they also did between the two runs before.
+- **Keyboard walk of the tuner** under `npm run dev`, on a demo project and on a hub (Playwright, keyboard only; the script is not committed). It passed before and after the accessibility fixes and the CORS change:
+  - Tab reaches the button; Enter opens the panel with focus on its heading;
+  - the arrow keys change the right panel, the canvas class and `data-narrow` live, and the hub home goes to one column;
+  - Escape returns focus to the button;
+  - Delete pressed in the tuner leaves the selected box alone;
+  - the values survive a reload, and `compactWindow` 1300 starts the right panel collapsed at 1280 px;
+  - Copy values gives the 21 keys and the three `tokens.css` lines, and the status says "Copied";
+  - Forget panel choices clears the five panel keys and keeps the tuner's values;
+  - Reset all brings back today's widths;
+  - the page `dp serve` serves has no tuner.
+- **Existing tests.** The layout, hub, export and drafts tests passed unchanged. The full browser suite after the first step had 518 passed and 1 skipped. One more test, `line-editing.spec.ts:48`, timed out under load and passed alone; it is the flaky test known from Wave 27.
+- **Builds.** A rebuild after the tuner, the tests and the proxy change left `static/` and `static-export/` byte for byte the same. `npm run surface:check` shows no change.
+- **Full CI.** `CI=1 npm run ci` passed in 530 s on 59ea076, which has the review fixes and their tests:
+  - 2,955 unit and API tests;
+  - 534 browser tests passed and 1 was skipped: `bmo-connect.spec.ts:215`, which skips itself when the home line is not shown yet, as in Waves 16 and 27;
+  - the UI build left `static/` and `static-export/` unchanged;
+  - the demo, the package contents and the install check passed.
+- **Code review:** with today's values, nothing that changes behaviour or the look. It raised:
+  - **A race in a new browser test**, now fixed. The floor tests reload after resizing, because the right panel's start is decided at the first render.
+  - **Four small points:**
+    - the tuner showed the wrong result once a drag bound moved past a remembered width; fixed in `panelLayout`;
+    - Ctrl/Cmd+S still reaches the app from the tuner; the docs now say so;
+    - the bundle evidence was weaker than it read; it now rests on the rebuilds after the real tuner, which left the bundles byte for byte the same;
+    - the reset had no test; one was added.
+  - **One older behaviour:** a click on a resizer stored the width shown. Fixed: only a drag stores a width now, and a browser test holds it.
+- **Accessibility check of the tuner:** six small fixes, listed in commit 7efe01f. Contrast was checked by calculation: the muted text is about 5.2:1 and the warnings about 7.1:1.
+- **Security audit:** nothing rated high, medium or low in the branch.
+  - The tuner is in neither bundle, and nothing new needs inline styles under the export's policy.
+  - Both localStorage readers accept only finite numbers in range; no prototype pollution.
+  - The proxy change does not weaken `dp serve`. Its Host check now sees the Host the browser sent, which it did not before.
+  - It found two older dev-only points. Vite's default CORS answers are fixed in 20dcb7a. Running `--host` is named under Limits, along with the one information item about planted files.
+
+### Limits
+
+- **Left for 32b** (see Leftovers):
+  - the six declarations that never apply;
+  - the 1100 px mismatch: the right panel starts open at exactly 1100 px, while the compact rules apply there;
+  - the Decisions page's 900 px rule, which reads the window.
+- **Printing:** the narrow rules used to follow the paper width; they now follow the screen. dp has no print feature.
+- **A stored 250:** a width of 250 stored by a double-click reset before 32a stays a stored choice. It shows no difference while the defaults are 250 and 320. If the defaults are made relative later, it keeps that width until the person resets again.
+- **A development build ships the tuner:** `NODE_ENV=development npm run build` would include it, and the unit test's bundle check would then fail.
+- **125%:** the screenshots at 125% were taken at a device pixel ratio of 1.25, which is not browser zoom. Real browser zoom was not tried.
+- **Not tried:** Firefox does not start on this Mac (the export test runs in it on CI), and no real screen reader was used on the tuner.
+- **Narrowest window:** the narrowest supported window stays 760 px (`tinyWindow`), as Wave 28 item 9 asks to be stated.
+- **The dev server, development only:**
+  - `npm run dev -- --host` puts the proxy on the network. A client there that sends a loopback Host reaches `dp serve` as if it were on this machine, as it already did before this wave. Don't use `--host` while `dp serve` has no sign-in.
+  - With `fs.allow: [".."]`, a file planted in the checkout and opened through the dev server can now make changes through the proxy; before, it could only read. Planting one takes write access to the checkout.
+- **No new values:** the wave ships today's numbers. Values a person picks by eye would land later as a small change to `layoutLimits.ts` and `tokens.css`.
+- **BMO:** not touched, so no BMO evaluation or smoke run was done.
+
+### Questions
+
+None open. The one question this part raised, about the six declarations, was answered by the owner (see "Questions, options and answers").
+
+### Notes for the release entry
+
+- Changed: the app's screen-size limits live in one file and the CSS follows it; nothing changes on screen.
+- Fixed, for contributors:
+  - under `npm run dev`, every change, sign-in included, was refused as cross-origin;
+  - the dev server answered CORS for pages on other localhost ports.
+- Added for contributors: a tuning panel for the layout limits under `npm run dev`.
 
 ## Determinism
 
