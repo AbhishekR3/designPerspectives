@@ -1,0 +1,133 @@
+{
+  "name": "small090",
+  "model": {
+    "people": [
+      {
+        "id": "shopper",
+        "name": "Shopper",
+        "description": "Buys things",
+        "tags": "Element,Person",
+        "relationships": [
+          {
+            "id": "shopper--web-app",
+            "sourceId": "shopper",
+            "destinationId": "web-app",
+            "description": "Uses",
+            "technology": "HTTPS",
+            "tags": "Relationship"
+          }
+        ]
+      }
+    ],
+    "softwareSystems": [
+      {
+        "id": "shop",
+        "name": "Shop",
+        "description": "Sells things",
+        "tags": "Element,Software System",
+        "properties": {
+          "x.custom.property": "kept"
+        },
+        "containers": [
+          {
+            "id": "web-app",
+            "name": "Web App",
+            "tags": "Element,Container",
+            "relationships": [
+              {
+                "id": "web-app--api",
+                "sourceId": "web-app",
+                "destinationId": "api",
+                "description": "Calls",
+                "technology": "JSON/HTTPS",
+                "tags": "Relationship"
+              }
+            ],
+            "technology": "TypeScript, React"
+          },
+          {
+            "id": "api",
+            "name": "API",
+            "description": "Serves the shop's data and the order history",
+            "tags": "Element,Container",
+            "technology": "Node.js"
+          }
+        ],
+        "xUnknownElementField": "kept"
+      }
+    ]
+  },
+  "views": {
+    "systemLandscapeViews": [
+      {
+        "key": "landscape",
+        "order": 1,
+        "description": "System landscape",
+        "properties": {
+          "dp.level": "landscape"
+        },
+        "elements": [
+          {
+            "id": "shopper"
+          },
+          {
+            "id": "shop"
+          }
+        ]
+      }
+    ],
+    "systemContextViews": [
+      {
+        "key": "context-shop",
+        "order": 2,
+        "description": "Shop — context",
+        "properties": {
+          "dp.level": "context"
+        },
+        "softwareSystemId": "shop",
+        "elements": [
+          {
+            "id": "shop"
+          },
+          {
+            "id": "shopper"
+          }
+        ]
+      }
+    ],
+    "containerViews": [
+      {
+        "key": "containers-shop",
+        "order": 3,
+        "description": "Shop — containers",
+        "properties": {
+          "dp.level": "container"
+        },
+        "softwareSystemId": "shop",
+        "elements": [
+          {
+            "id": "web-app"
+          },
+          {
+            "id": "api"
+          },
+          {
+            "id": "shopper"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "shopper--web-app"
+          },
+          {
+            "id": "web-app--api"
+          }
+        ]
+      }
+    ]
+  },
+  "xCompatNote": {
+    "addedBy": "hand",
+    "purpose": "an unknown top-level field"
+  }
+}

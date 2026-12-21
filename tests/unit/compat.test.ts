@@ -1,4 +1,4 @@
-/** Compatibility: models written by an older dp release (tests/fixtures/compat/<release>/<name>/) open, check, save byte for byte, keep unknown fields through an edit and compare empty with themselves. */
+/** Compatibility: models written by an older dp release (tests/fixtures/compat/<release>/<name>/) open, check, save byte for byte, keep unknown fields through an edit and compare empty with themselves; their drafts open and keep `changed` when their details are saved. */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -22,6 +22,16 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
   "0.7.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
   "0.8.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
   "0.8.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.9.0/demo": {
+    errors: [],
+    // The fixture holds the model files only: not the checklist the decision cites, nor the attached file.
+    warnings: [
+      "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
+      'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+    ],
+    missingCodePaths: 58,
+  },
+  "0.9.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */
@@ -130,5 +140,33 @@ describe.each(folders)("fixture %s", (folder) => {
 
   test("the fixture folder is unchanged at the end", () => {
     expect(hashTree(fixtureRoot)).toBe(before);
+  });
+});
+
+/** Fixtures that hold drafts (from 0.9.0: a draft with `changed`, DRF-03). An older dp dropped `changed` when it saved a draft's details. */
+const draftFolders = folders.filter((f) => fs.existsSync(path.join(FIXTURES, f, "architecture", "drafts")));
+
+describe.each(draftFolders)("drafts of fixture %s", (folder) => {
+  const draftsDir = path.join(FIXTURES, folder, "architecture", "drafts");
+  const ids = fs
+    .readdirSync(draftsDir)
+    .filter((d) => fs.existsSync(path.join(draftsDir, d, "draft.json")))
+    .sort();
+
+  test("each draft opens, and saving its details keeps `changed` and every other key", async () => {
+    expect(ids.length).toBeGreaterThan(0);
+    const root = tmpDir();
+    fs.cpSync(path.join(FIXTURES, folder), root, { recursive: true });
+    const c = client(root);
+    const state = await ok(c.get("/api/state"));
+    expect(state.drafts.map((d: { id: string }) => d.id).sort()).toEqual(ids);
+    for (const id of ids) {
+      const file = path.join(root, "architecture", "drafts", id, "draft.json");
+      const was = JSON.parse(fs.readFileSync(file, "utf8"));
+      const listed = state.drafts.find((d: { id: string }) => d.id === id);
+      if (was.changed) expect(listed.changed, id).toEqual(was.changed);
+      await ok(c.patch(`/api/drafts/${id}`, { title: `${was.title} (edited)` }));
+      expect(JSON.parse(fs.readFileSync(file, "utf8")), id).toEqual({ ...was, title: `${was.title} (edited)` });
+    }
   });
 });
