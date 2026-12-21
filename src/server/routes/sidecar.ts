@@ -55,23 +55,25 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     color: string;
     previousName: string | null;
   }
-  const tagGroupIn = (b: Obj): { name: string; description: string | undefined; values: TagValueIn[] } => {
+  /** `description` is the text sent, not yet cleaned (undefined: not sent): a change is checked against the stored one. */
+  const tagGroupIn = (b: Obj): { name: string; description: unknown; values: TagValueIn[] } => {
     const name = needStr(b, "name");
     const values = (Array.isArray(b.values) ? b.values : []).map((v) => {
       if (!isObj(v)) throw new HttpError(422, "Every tag value must be an object.");
       return { name: needStr(v, "name"), color: needStr(v, "color"), previousName: optStr(v, "previousName") };
     });
-    return { name, description: b.description === undefined ? undefined : ops.cleanTagGroupDescription(b.description), values };
+    return { name, description: b.description, values };
   };
   const groupValues = (values: TagValueIn[]) => values.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), color: v.color }));
 
   app.post("/api/tag-groups", async (c) => {
     const b = tagGroupIn(await objBody(c));
+    const description = b.description === undefined ? "" : ops.cleanTagGroupDescription(b.description);
     edit((_ws, sc) => {
       const name = b.name.trim();
       if (!name) throw new ModelError("A tag group needs a name.");
       if (sc.tagGroups.some((g) => g.name === name)) throw new ModelError(`A tag group named "${name}" already exists.`);
-      sc.tagGroups.push({ name, ...(b.description ? { description: b.description } : {}), values: groupValues(b.values) });
+      sc.tagGroups.push({ name, ...(description ? { description } : {}), values: groupValues(b.values) });
     });
     return ok(c);
   });
@@ -94,7 +96,8 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       ops.rewriteTagValues(ws, newName, renames, new Set(values.map((v) => v.name)));
       group.name = newName;
       if (b.description !== undefined) {
-        if (b.description) group.description = b.description;
+        const description = ops.cleanTagGroupDescription(b.description, group.description);
+        if (description) group.description = description;
         else delete group.description;
       }
       group.values = values;

@@ -1705,10 +1705,15 @@ export function conditionOf(r: HasProps | null | undefined): Condition | null {
   return out.flag || out.text ? out : null;
 }
 
-/** A tag group's description as it is stored: line breaks become spaces, at most TAG_DESCRIPTION_MAX characters; null gives "". */
-export function cleanTagGroupDescription(raw: unknown): string {
+/**
+ * A tag group's description as it is stored: line breaks become spaces, at most TAG_DESCRIPTION_MAX characters; null gives "".
+ * Only a new or changed description is refused: the group's `stored` description sent back as it is stays, however long
+ * (a hand edit), so it never blocks another change to the group.
+ */
+export function cleanTagGroupDescription(raw: unknown, stored?: unknown): string {
   if (raw === null) return "";
   if (typeof raw !== "string") throw new ModelError("A tag group's description must be text.");
+  if (typeof stored === "string" && raw === stored) return stored;
   const t = lineBreaksAsSpaces(raw);
   if (t.length > TAG_DESCRIPTION_MAX) throw new ModelError(`A tag group's description is at most ${TAG_DESCRIPTION_MAX} characters (yours is ${t.length.toLocaleString("en-US")}).`);
   return t;

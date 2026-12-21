@@ -18,7 +18,9 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
   const descId = useId();
   // The server folds line breaks into spaces, trims, then counts `.length`: so does the count here.
   const descText = description.replace(/[\r\n]+/g, " ").trim();
-  const over = descText.length > TAG_DESCRIPTION_MAX;
+  // Only a new or changed description is checked and sent: the stored one, however long (a hand edit), stays as it is.
+  const descChanged = description !== (group?.description ?? "");
+  const over = descChanged && descText.length > TAG_DESCRIPTION_MAX;
   const [values, setValues] = useState(group ? group.values.map((v) => ({ ...v, previousName: v.name })) : [{ name: "", color: PALETTE[0], previousName: null as string | null }]);
   const set = (i: number, patch: object) => setValues(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const [busy, guard] = useBusy();
@@ -31,8 +33,8 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
         setTooLong(true);
         return;
       }
-      // "" removes the description (the server leaves it as it is when the key is absent).
-      const body = { name, description: descText, values: values.filter((v) => v.name.trim()) };
+      // "" removes the description; without the key the server leaves the stored one as it is.
+      const body = { name, ...(descChanged ? { description: descText } : {}), values: values.filter((v) => v.name.trim()) };
       const ok = await mutate(() => (group ? api.updateTagGroup(group.name, body) : api.createTagGroup(body)));
       if (ok) onClose();
     });

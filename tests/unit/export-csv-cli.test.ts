@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { acceptRoles, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
 import { initProject } from "../../src/core/project.js";
+import { caseInsensitiveDisk } from "../../src/core/util.js";
 import { elementsCsv } from "../../src/shared/elementsCsv.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 import { gitCommit, readFolder, smallProject } from "./exportFixture.js";
@@ -94,6 +95,55 @@ describe("--out", () => {
       expect(fs.existsSync(target)).toBe(false);
     }
     expect(snapshot(dir)).toBe(before); // only files are compared: the empty .dp/ folder is the test's own
+  });
+
+  it("refuses architecture/ or .dp/ written in other letters, and a link placed inside them, and leaves the model as it was", () => {
+    const dir = demoDir();
+    fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
+    const before = snapshot(dir);
+    // On a disk that ignores letter case (macOS) these name the real folders; on one that does not, the folders do not
+    // exist. Either way nothing may be written there.
+    for (const rel of [path.join("ARCHITECTURE", "workspace.json"), path.join("Architecture", "x.csv"), path.join(".DP", "users.json")]) {
+      const r = csv(dir, "--out", path.join(dir, rel));
+      expect(r.status, rel).toBe(1);
+      expect(r.err, rel).toContain("Nothing was written");
+    }
+    const link = path.join(dir, "architecture", "link.csv");
+    fs.symlinkSync(path.join(tmpDir(), "elsewhere.csv"), link);
+    expect(csv(dir, "--out", link).status).toBe(1);
+    fs.unlinkSync(link);
+    expect(snapshot(dir)).toBe(before);
+  });
+
+  it("refuses the model folder when architecture/ itself is a link, by either name", () => {
+    const dir = demoDir();
+    const real = path.join(tmpDir(), "model");
+    fs.renameSync(path.join(dir, "architecture"), real);
+    fs.symlinkSync(real, path.join(dir, "architecture"));
+    const before = snapshot(real);
+    for (const target of [path.join(dir, "architecture", "x.csv"), path.join(real, "x.csv"), path.join(real, "workspace.json")]) {
+      const r = csv(dir, "--out", target);
+      expect(r.status, target).toBe(1);
+      expect(r.err, target).toContain("Nothing was written");
+    }
+    expect(snapshot(real)).toBe(before);
+  });
+
+  it("on a disk that ignores letter case, the project folder typed in other letters guards the same folders", () => {
+    const dir = demoDir();
+    if (!caseInsensitiveDisk(dir)) return; // the other letters name another folder here, so there is nothing to guard
+    const shouted = path.join(path.dirname(dir), path.basename(dir).toUpperCase());
+    const before = snapshot(dir);
+    for (const [root, out] of [
+      [shouted, path.join(dir, "architecture", "x.csv")],
+      [dir, path.join(shouted, "architecture", "x.csv")],
+      [shouted, path.join(shouted, "Architecture", "workspace.json")],
+    ] as const) {
+      const r = csv(root, "--out", out);
+      expect(r.status, `${root} → ${out}`).toBe(1);
+      expect(r.err).toContain("Nothing was written");
+    }
+    expect(snapshot(dir)).toBe(before);
   });
 
   it("refuses a folder with exit 1", () => {

@@ -36,6 +36,27 @@ describe("the rule", () => {
     expect(group(dir, "Edge").description).toBe("a".repeat(200)); // refused: nothing changed
   });
 
+  it("a stored description over the limit (a hand edit) never blocks another change: sent back as it is, it stays; changed, it is refused", async () => {
+    const dir = demoDir();
+    const file = path.join(dir, "architecture", "designperspectives.json");
+    const long = "x".repeat(250);
+    const sc = JSON.parse(fs.readFileSync(file, "utf-8"));
+    sc.tagGroups.push({ name: "Hand", description: long, values: VALUES });
+    fs.writeFileSync(file, JSON.stringify(sc, null, 2) + "\n");
+    const c = client(dir);
+    await ok(c.put("/api/tag-groups/Hand", { name: "Hand", values: [...VALUES, { name: "silver", color: "#ccc" }], description: long }));
+    expect(group(dir, "Hand").description).toBe(long);
+    expect((group(dir, "Hand").values as unknown[]).length).toBe(2);
+    await ok(c.put("/api/tag-groups/Hand", { name: "Hand", values: VALUES }));
+    expect(group(dir, "Hand").description).toBe(long);
+    const r = await c.put("/api/tag-groups/Hand", { name: "Hand", values: VALUES, description: long + "y" });
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toContain("(yours is 251)");
+    expect(group(dir, "Hand").description).toBe(long);
+    expect(cleanTagGroupDescription(long, long)).toBe(long);
+    expect(() => cleanTagGroupDescription(long, "other")).toThrow(/yours is 250/);
+  });
+
   it("is counted after line breaks are folded to spaces and the ends trimmed", async () => {
     const dir = demoDir();
     const c = client(dir);

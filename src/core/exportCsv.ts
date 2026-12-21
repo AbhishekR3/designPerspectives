@@ -14,7 +14,7 @@ import { elementsCsv } from "../shared/elementsCsv.js";
 import { GitModels } from "./git.js";
 import { buildIndex, elementSummary } from "./modelEdits.js";
 import { ARCH_DIR, NotFound, Project, WORKSPACE_FILE } from "./project.js";
-import { atomicWrite } from "./util.js";
+import { atomicWrite, realLoose } from "./util.js";
 
 export interface ExportCsvOptions {
   root: string;
@@ -34,19 +34,27 @@ const DP_DIR = ".dp";
 
 const inside = (child: string, parent: string): boolean => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 
-/** The real path of `p`'s parent folder joined with its name: links in the folder part are resolved. */
+/**
+ * The real path of `p`'s parent folder joined with its name: links in the folder part are resolved, and the folder part is
+ * in the letters the disk holds (`realpathSync.native`), so on a disk that ignores letter case (macOS) `ARCHITECTURE/` reads
+ * as `architecture/` in the checks below.
+ */
 function realTarget(p: string): string {
   const parent = path.dirname(p);
   let realParent: string;
   try {
-    realParent = fs.realpathSync(parent);
+    realParent = fs.realpathSync.native(parent);
   } catch {
     throw new ExportRefused(`--out ${p}: the folder ${parent} does not exist. Nothing was written.`);
   }
   return path.join(realParent, path.basename(p));
 }
 
-/** The file to write, or a refusal: not a folder, in a folder that exists, not inside architecture/ or .dp/ of the project. */
+/**
+ * The file to write, or a refusal: not a folder, in a folder that exists, not inside architecture/ or .dp/ of the project.
+ * The file itself and, for a link, where it leads must both be outside those folders, compared in the letters the disk
+ * holds on both sides.
+ */
 export function checkCsvOut(out: string, root: string): string {
   if (!out.trim()) throw new ExportRefused("--out needs a file.");
   const given = path.resolve(out);
@@ -58,25 +66,21 @@ export function checkCsvOut(out: string, root: string): string {
     /* does not exist yet */
   }
   if (st?.isDirectory()) throw new ExportRefused(`--out ${out}: that is a folder, not a file. Nothing was written.`);
+  const places = [target];
   if (st?.isSymbolicLink()) {
     let real: string;
     try {
-      real = fs.realpathSync(target);
+      real = fs.realpathSync.native(target);
     } catch {
       throw new ExportRefused(`--out ${out}: that is a link that leads nowhere. Nothing was written.`);
     }
     if (fs.statSync(real).isDirectory()) throw new ExportRefused(`--out ${out}: that is a folder, not a file. Nothing was written.`);
+    places.push(real);
   }
-  let realRoot = path.resolve(root);
-  try {
-    realRoot = fs.realpathSync(realRoot);
-  } catch {
-    /* keep the resolved path */
-  }
-  let finalPath = target;
-  if (st?.isSymbolicLink()) finalPath = fs.realpathSync(target);
+  const realRoot = realLoose(root);
   for (const sub of [ARCH_DIR, DP_DIR]) {
-    if (inside(finalPath, path.join(realRoot, sub))) throw new ExportRefused(`--out ${out}: not inside ${sub}/ of the project. Nothing was written.`);
+    const guarded = realLoose(path.join(realRoot, sub));
+    if (places.some((p) => inside(p, guarded))) throw new ExportRefused(`--out ${out}: not inside ${sub}/ of the project. Nothing was written.`);
   }
   return target;
 }
