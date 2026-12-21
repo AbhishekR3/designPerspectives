@@ -150,41 +150,44 @@ Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part 
    - They ship with min equal to max (250 and 320), so nothing changes until someone widens the range.
    - `tokens.css` has `--layout-left-default`, `--layout-right-default` and `--layout-resizer` for the `.app` grid before the inline style applies; a test keeps them equal to `layoutCssVars()`.
    - A double-click on a resizer now forgets the stored width (`storage.remove`, new in `preferences.ts`) instead of storing 250.
-   - A click on a resizer without a drag stores nothing. Before, it stored the width shown, even one the window had squeezed, and that would have frozen a relative default.
+   - A click on a resizer stores nothing, and a press that moves 2 px or less counts as a click. Before, a click stored the width shown, even one the window had squeezed, and that would have frozen a relative default.
 4. **The development tuning panel.** `ui/src/dev/LayoutTuner.tsx` is loaded only by `main.tsx` under `npm run dev` (`import.meta.env.DEV`, typed in `ui/src/buildFlags.d.ts`).
    - A "Layout limits" button opens a non-modal panel with a slider and a number field per limit, applied live.
    - Values are remembered in the browser (`dp.dev.layoutLimits`; only finite values inside each range are read back). They are applied before the app's first render, so `compactWindow`, which is read once at load, applies on reload.
    - It also has Reset all, Forget panel choices (clears the remembered panel widths, open states and palette choice, then reloads), Copy values (the `LAYOUT_LIMITS` literal and the `tokens.css` lines), Move to the other side, and warnings for limits that are out of order.
-   - Keys pressed in it do not reach the app's shortcuts, except Ctrl/Cmd+S, which every page answers (CAN-12).
+   - Keys pressed in it do not reach the app's shortcuts. Three keys still go first to listeners the app sets on the whole window: Ctrl/Cmd+S, which every page answers (CAN-12); Escape, which first closes an open menu, card, dialog or page of the app (a second Escape closes the panel); and Tab, which an open dialog of the app keeps inside that dialog.
    - Production builds leave it out: a unit test checks that its marker strings are in neither bundle and that each assets folder still holds three files.
 5. **Two dev server fixes** in `ui/vite.config.ts`; builds are unaffected.
    - `/api` is proxied with `changeOrigin: false`. The short string form had turned it on, so `dp serve` saw Host `127.0.0.1:8765` with Origin `localhost:5173` and refused every change under `npm run dev`, sign-in included ("Cross-origin requests are not allowed.").
    - `cors: false`. Vite's default answered CORS for any localhost origin, so a page on another localhost port could read the project's answers (the model, the code files) through the dev server.
 6. **Tests.**
-   - `tests/unit/layout-limits.test.ts` (27 tests):
-     - the helpers equal the old code at dcafaa8: the window queries, the canvas classes for every width from 0 to 2,000, and the panel arithmetic over 2,772 combinations of width, choices and stored values;
+   - `tests/unit/layout-limits.test.ts` (28 tests):
+     - the helpers equal the old code at dcafaa8, copied into the test, so no git history is needed: the window queries, the canvas classes for every width from 0 to 2,000, and the panel arithmetic over 2,772 combinations of width, choices and stored values;
      - a wish outside the drag bounds is held inside them;
+     - every shipped value sits on its tuner slider's steps;
      - the CSS uses only the attribute forms and the declared `--layout-*` variables;
      - no old constant is left;
      - the bundles hold three files each and none of the tuner's markers.
    - `tests/browser/fixtures.ts` has `sizeTo()`: resize, then wait until the attributes agree with the media queries.
-   - `layout.spec.ts` has 12 new tests:
+   - `layout.spec.ts` has 14 new tests:
      - the floor and the panels at 1024, 1280, 1440 and 1920 px;
      - a right panel dragged as far as it goes;
      - a double-click on a resizer gives back the default width and forgets the stored one;
-     - a click on a resizer without a drag stores nothing;
+     - a click on a resizer without a drag stores nothing, a press that moves 2 px is still a click, and a move of 3 px is a drag;
      - the four attributes at their edges;
      - no tuner on the production page.
    - `export.spec.ts` and `hub.spec.ts` have one new test each: `data-narrow` in an exported page, and the hub home at 900 and 901 px.
 
 ### Differences from the plan
 
-- **`main.tsx` is not the planned one line.** Under `npm run dev` the first render waits for the tuner (`import(…).then(mount).finally(render)`), and production renders at once. With the planned line the tuner loaded after the first render, so a saved `compactWindow` never applied.
+- **`main.tsx` is not the planned one line.** Under `npm run dev` the first render waits for the tuner (`import(…).then(mount).catch(warn).finally(render)`: if the panel fails to load, the console says so and the app still renders), and production renders at once. With the planned line the tuner loaded after the first render, so a saved `compactWindow` never applied.
 - **`storedPanelWidth()` is a helper in `layoutLimits.ts`** instead of a rule inside `usePanels.ts`, so the unit test can hold it to the old code.
 - **`defaultPanelWidth` computes in CSS `clamp()` order:** a minimum above the maximum wins, as in the `--layout-*` variables.
+- **The sidebar's default share is 0.195**, not the planned 0.1953 (from the PR review). The tuner's slider moves in steps of 0.005, and 0.1953 was not one of them, so the slider could neither show it nor come back to it. With the minimum equal to the maximum this changes nothing on screen; the share gives 250 px at about 1,282 px instead of 1,280 px.
 - **From the code review:**
   - `panelLayout` holds a wish inside the drag bounds. The app only makes wishes inside them, so nothing changes, but the tuner can move the bounds past a remembered width.
   - A click on a resizer without a drag no longer stores a width (item 3).
+- **From the PR review:** a press that moves 2 px or less is a click (item 3), and `main.tsx` catches a tuner that fails to load.
 - **The tuner has more than the plan listed:** "Move to the other side", the warnings, and slider values announced with their unit or share.
 - **The two dev server fixes** (item 5) were not planned. The keyboard walk of the tuner found the proxy problem, and the security audit found the CORS one.
 - **The agents** were the project agents of `.claude/agents/`: ui-specialist, test-automator, code-reviewer, security-auditor, accessibility-tester and docs-drift-editor. The table above names general-purpose agents.
@@ -198,7 +201,7 @@ Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part 
     - the hub home and catalog;
     - an exported page opened from disk.
   - **Sizes:** widths from 700 to 1,920 px (with 759/760, 900/901 and 1100/1101) and heights from 640 to 900 px (with 720/721).
-  - **Result:** two runs before the change were identical to each other. The runs after the change, after the `main.tsx` change and after the review fixes were identical to them. Only a few Decisions page screenshots differed, by one colour level at most, as they also did between the two runs before.
+  - **Result:** two runs before the change were identical to each other. The runs after the change, after the `main.tsx` change, after the code review fixes and after the PR review fixes were identical to them. Only a few Decisions page screenshots differed, by one colour level at most, as they also did between the two runs before.
 - **Keyboard walk of the tuner** under `npm run dev`, on a demo project and on a hub (Playwright, keyboard only; the script is not committed). It passed before and after the accessibility fixes and the CORS change:
   - Tab reaches the button; Enter opens the panel with focus on its heading;
   - the arrow keys change the right panel, the canvas class and `data-narrow` live, and the hub home goes to one column;
@@ -224,6 +227,13 @@ Built on `feat/w32a-layout-limits`. The plan above stays as the plan; this part 
     - the bundle evidence was weaker than it read; it now rests on the rebuilds after the real tuner, which left the bundles byte for byte the same;
     - the reset had no test; one was added.
   - **One older behaviour:** a click on a resizer stored the width shown. Fixed: only a drag stores a width now, and a browser test holds it.
+- **PR review** (`/code-review high` on PR #52): no blocking bug. It confirmed that the CSS conversion keeps every rule at the same specificity and that the panel arithmetic matches the old code. Six small points:
+  - a click that drifted by a pixel still stored the squeezed width: a press that moves 2 px or less is now a click, with a browser test;
+  - two comparisons with the old code read dcafaa8 from git and passed without running where the commit is missing, as in a shallow CI clone: the old text is now copied into the test;
+  - the sidebar's default share, 0.1953, was not on the tuner slider's steps of 0.005: it is 0.195 now, and a test checks every shipped value against its slider's steps;
+  - Escape and Tab pressed in the tuner, not only Ctrl/Cmd+S, still go first to the app's window-wide listeners: the docs now name all three (item 4; read from the code, not run);
+  - kept: the tuner's stacking order, `calc(var(--z-tooltip) + 1)`. It follows the top of the `--z-*` scale, and a token of its own in `tokens.css` would put tuner text into the production CSS;
+  - a failure to load or mount the tuner left an unhandled promise rejection: `main.tsx` now writes one warning and renders.
 - **Accessibility check of the tuner:** six small fixes, listed in commit 7efe01f. Contrast was checked by calculation: the muted text is about 5.2:1 and the warnings about 7.1:1.
 - **Security audit:** nothing rated high, medium or low in the branch.
   - The tuner is in neither bundle, and nothing new needs inline styles under the export's policy.
