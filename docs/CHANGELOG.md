@@ -44,6 +44,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 
 ### Fixed
 - In the BMO chat opened from an object's menu, typing right away no longer puts the first letter before the object's name.
+- On a narrow canvas, the navigation bar's buttons wrap onto a second row instead of running under the search, lens and bell bar (CAN-05).
 - Security: BMO's reading of notes, sticky notes, comment threads, the Markdown headings of its docs block, and the cleaning of a sample payload on a relationship or a stage, a reference note and a decision field now take linear time. Before, one such value with a long run of white space could hold the server for seconds to hours.
 - System Testing's "save as example" no longer cuts a long body without a word: it says the sample is too long and saves nothing (RUN-01).
 - A code file over 1 MB at a git version is refused with its size instead of being shown cut off (SEC-02).

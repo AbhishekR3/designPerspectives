@@ -42,6 +42,18 @@ async function openRightPanel(page: Page) {
 const noPageScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
 const noScrollX = (l: Locator) => l.evaluate((e) => e.scrollWidth <= e.clientWidth);
 const bars = (page: Page) => ({ nav: byId(page, "bar-nav"), actions: byId(page, "bar-actions"), tools: byId(page, "bar-tools"), flows: byId(page, "flows-menu") });
+/** The visible buttons of a bar that stick out of it (a bar's box can stay in place while its buttons run on under the next bar). */
+const buttonsOutside = (l: Locator) =>
+  l.evaluate((bar) => {
+    const b = bar.getBoundingClientRect();
+    return [...bar.querySelectorAll("button")]
+      .filter((x) => x.offsetParent !== null)
+      .filter((x) => {
+        const r = x.getBoundingClientRect();
+        return r.left < b.left - 1 || r.right > b.right + 1 || r.top < b.top - 1 || r.bottom > b.bottom + 1;
+      })
+      .map((x) => x.getAttribute("aria-label") ?? x.textContent ?? "");
+  });
 async function expectBarsApart(page: Page) {
   const boxes: [string, Box][] = [];
   for (const [k, l] of Object.entries(bars(page))) boxes.push([k, await box(l)]);
@@ -49,6 +61,7 @@ async function expectBarsApart(page: Page) {
   const wrap = await box(byId(page, "canvas-wrap"));
   for (const [k, b] of boxes) expect(inside(b, wrap), `${k} inside the canvas`).toBe(true);
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(noOverlap(at(i)[1], at(j)[1]), `${at(i)[0]} / ${at(j)[0]}`).toBe(true);
+  for (const [k, l] of Object.entries(bars(page))) expect(await buttonsOutside(l), `${k}: buttons outside the bar`).toEqual([]);
 }
 
 for (const size of SIZES) {

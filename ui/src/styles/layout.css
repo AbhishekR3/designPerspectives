@@ -371,7 +371,7 @@ button.link.tree-link .tree-mark {
 }
 /* The top area: a row with the breadcrumb bar and the search/lens/help bar, and a second row with the flows
    button and the tools. Nothing is positioned over anything else; what does not fit shrinks (breadcrumb crumbs,
-   the lens label) or wraps (the second row), in that order. */
+   the lens label) or wraps (the navigation buttons, the second row), in that order. */
 .topbar {
   position: absolute;
   top: var(--gutter);
@@ -426,11 +426,14 @@ button.link.tree-link .tree-mark {
   flex-wrap: wrap;
   row-gap: 0;
 }
+/* The navigation buttons wrap onto more rows inside their bar on a narrow canvas, never under the next bar. */
 .nav-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .breadcrumb {
   display: flex;
