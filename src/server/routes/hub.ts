@@ -218,9 +218,8 @@ export function registerHub(app: Hono, hub: HubCtx): void {
    * The person's notices in each project they may open (`visibleEntries`, the catalog included when it is listed there), for
    * the home page's "N new" (Wave 34): the keys that tell a new notice from a seen one (subject, kind, at, sig, change), never
    * its text or its target. A subject names a thread, draft or decision by its ID, and a decision's sig holds its flag texts:
-   * sent only for projects the person may open. The same
-   * query and names as GET /api/notices (routes/notices.ts). Reads only: no catalog sync. A project that cannot be loaded is
-   * left out (its card says why).
+   * sent only for projects the person may open. The same query and names as GET /api/notices (routes/notices.ts). Reads
+   * only: no catalog sync. A project that cannot be loaded is left out (its card says why).
    */
   app.get("/api/home/notices", (c) => {
     const q = noticeQuery(c);
