@@ -266,11 +266,11 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: Mention a person in a comment (`@name`) so they are told. A mention names a user of the project; the person is told in the bell and can open the thread.
 - Feature Value to this tool: A question on an object reaches the person who can answer it.
-- Current Implementation: Not built. The bell lists load errors, drafts behind main, decisions that need a look and BMO questions; comments are not listed (`ui/src/App.tsx`, the `standing` list). Threads are kept by `src/core/comments.ts` (REC-01).
-- Proposal: [interpretation] Mentions need a list of people: with sign-in on, the users file; with sign-in off, none. A thread keeps the mentioned names; the bell lists threads that mention the signed-in person and were added since they last looked (stored in the browser). Validate with unit tests of the parser and a browser test with two users.
+- Current Implementation: Not built. Notices of new comments and replies are built (Wave 34): the bell's "Since you looked" part lists a thread when someone else wrote in it after the person's own last comment (signed in: only threads the person started, replied to or whose object they own), computed by `src/core/notices.ts` (`NOTICE_SOURCES`) with "seen" kept in the browser (REC-01, CAN-11). A mention is not a kind of notice yet. Threads are kept by `src/core/comments.ts`.
+- Proposal: [interpretation] Mentions need a list of people: with sign-in on, the users file; with sign-in off, none. A thread keeps the mentioned names; a new notice source in `NOTICE_SOURCES` lists threads that mention the signed-in person and were added since they last looked (the browser's "seen" record already exists). Validate with unit tests of the parser and a browser test with two users.
 - Technical Notes:
   - Size: M.
-  - Depends on notifications of new comments (REC-01, not built).
+  - Builds on the notices of new comments (REC-01, CAN-11, Wave 34, built).
 - Non-Technical Notes: Works only with sign-in on.
 
 ---

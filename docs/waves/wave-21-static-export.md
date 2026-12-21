@@ -69,6 +69,7 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
    | 16 Attachments            | Names and paths by default; the files only with `--with attachments`                      |
    | 19 Lenses and hiding      | `--as ROLE` runs the filter; the report names the role                                    |
    | 22 Digests                | Part of `import-review`                                                                   |
+   | 34 Notifications          | Not in the export (per person and per browser): the export's bell has no "Since you looked" section and makes no request |
    | 11, 27                    | Design-review results are BMO runs and stay out (`bmo-runs`). The export's page offers "Elements as CSV" from its snapshot (Wave 27), so no export option is needed |
    | 1, 14, 15, 17, 18, 20, 29 | Not affected or not included                                                              |
 

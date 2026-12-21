@@ -140,6 +140,18 @@ test.describe("an exported page", () => {
     await expect(page.getByRole("button", { name: /^(add|new|delete|import)/i })).toHaveCount(0);
   });
 
+  test('the bell has no "Since you looked" section and the page asks for no notices (they are per person and per browser)', async ({ page, site }) => {
+    await open(page, site);
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await page.getByTestId("notifications").click();
+    const panel = page.getByTestId("notifications-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("Earlier in this tab");
+    await expect(panel.locator("[data-notices-head]")).toHaveCount(0);
+    await expect(panel).not.toContainText("Since you looked");
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+  });
+
   test("shows no backtrack control on a flow step or a connector stage", async ({ page, site }) => {
     await page.goto(`${site.url}#/d/flow-sign-in`);
     await page.getByTestId("breadcrumb").waitFor();
