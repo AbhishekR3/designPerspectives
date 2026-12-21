@@ -150,7 +150,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-review.md).
 - [x] BMO on by default (A2): [Wave 25](waves/wave-25-review.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
-- [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md).
+- [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md) (32a built: the layout limits in one file and a development tuning panel; 32b, the polish pass, runs before the accessibility audit).
 - [ ] The real-run gate of [Wave 1](waves/wave-01-review.md) comes first, then Wave 30's evaluation.
 - [ ] Metrics such as instability: [Wave 7](waves/wave-07-metrics.md) builds model metrics, a Metrics page and a brownfield view from scan facts; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
 - [ ] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-characteristics-table.md) adds the characteristics table, extensibility as a rated characteristic and a computed vitality row.
