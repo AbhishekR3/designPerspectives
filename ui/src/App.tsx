@@ -59,7 +59,7 @@ import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
 import { Sidebar } from "./common/Sidebar";
-import { COMMENT_MAX, LEVEL_LABEL, type BmoTaskId, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
+import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
@@ -1705,11 +1705,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     {...panelProps}
                     state={diagramPanelState}
                     linkedOnly={linkedOnly}
-                    onResolveImports={
-                      exportView
-                        ? undefined
-                        : (id, name) => setBmoSheet({ title: `Which file is meant: ${name}`, request: { task: "resolve-imports" as BmoTaskId /* resolve-imports */, element: id } })
-                    }
+                    onResolveImports={exportView ? undefined : (id, name) => setBmoSheet({ title: `Which file is meant: ${name}`, request: { task: "resolve-imports", element: id } })}
                   />
                 )}
                 {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (

@@ -130,7 +130,7 @@ export function Backtrack({
   const suspects = steps.filter((s) => s.recent);
   const readText = useMemo(() => textReader(result), [result]);
   // A git version: the recent window ends at its commit, and commits are told by date.
-  const until = result?.until ?? null;
+  const until = result?.until;
   const when = (iso: string) => (until ? new Date(iso).toLocaleDateString() : ago(iso));
   const windowText = until ? `in the ${result?.recentDays} days before this version` : `in the last ${result?.recentDays} days`;
   // One pin at a time: each sends the element's whole key code, so a second one before the reload would drop the first.
@@ -160,7 +160,7 @@ export function Backtrack({
   const name = (id: string | null) => (id ? (state.elements.find((e) => e.id === id)?.name ?? id) : null);
 
   return (
-    <div className="overlay-page backtrack" role="dialog" aria-modal="true" aria-label="Backtrack" data-testid="backtrack">
+    <div className="overlay-page backtrack" role="dialog" aria-modal="true" aria-label="Backtrack" data-testid="backtrack" data-allows-undo={mutate ? true : undefined}>
       <div className="overlay-page-head">
         <div className="overlay-page-title">
           <span className="panel-kind">Backtrack</span> <strong className="truncate">{result?.title ?? "…"}</strong>
@@ -305,7 +305,7 @@ export function Backtrack({
                 <CodeFileView
                   key={`${step.index}:${f.path}`}
                   file={f}
-                  startsOpen={f === step.files.find((x) => x.exists && (x.highlights ?? []).length > 0)}
+                  startsOpen={f === step.files.find((x) => x.exists && x.highlights.length > 0)}
                   readText={readText}
                   onOpenFile={onOpenFile}
                   pin={pinFor(f)}

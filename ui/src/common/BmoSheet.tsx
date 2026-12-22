@@ -25,6 +25,7 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
+import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
@@ -631,33 +632,44 @@ export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onCha
     const next = on ? [...sentAsIs, i] : sentAsIs.filter((x) => itemKey(x) !== itemKey(i));
     onChange(next.length ? next.map(({ file, line, key }) => ({ file, line, ...(key ? { key } : {}) })) : undefined);
   };
-  const rows = all ? sentAsIs : [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  // With "all", what is still masked is what stays hidden.
+  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  const choosable = rows.some((i) => !alwaysHidden(i.file));
+  const someNever = rows.some((i) => alwaysHidden(i.file));
   return (
     <div className="bmo-masked" data-testid="bmo-masked">
       <h4 data-testid="bmo-masked-title">Hidden values ({masked.length})</h4>
       {rows.length > 0 && (
         <>
-          <p className="muted small">Each is hidden in the prompt. The values are never listed here. Tick one to send it as it is; the preview is then built again.</p>
-          <label className="check">
-            <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
-            Send all as they are
-          </label>
+          <p className="muted small">Each is hidden in the prompt. The values are never listed here.{choosable ? " Tick one to send it as it is; the preview is then built again." : ""}</p>
+          {choosable && (
+            <label className="check">
+              <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
+              Send all as they are{someNever ? " (those always hidden stay hidden)" : ""}
+            </label>
+          )}
           <ul>
             {rows.map((i) => (
               <li key={itemKey(i)} data-testid="bmo-masked-item">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={all || chosen.has(itemKey(i))}
-                    disabled={all}
-                    onChange={(e) => toggle(i, e.target.checked)}
-                    data-testid="bmo-send-as-is"
-                    aria-label={`Send as it is: ${itemText(i)}`}
-                  />
-                  <span>
-                    <code>{itemText(i)}</code>
-                  </span>
-                </label>
+                {alwaysHidden(i.file) ? (
+                  <>
+                    <code>{itemText(i)}</code> <span className="muted small">{ALWAYS_HIDDEN_TEXT}</span>
+                  </>
+                ) : (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={chosen.has(itemKey(i))}
+                      disabled={all}
+                      onChange={(e) => toggle(i, e.target.checked)}
+                      data-testid="bmo-send-as-is"
+                      aria-label={`Send as it is: ${itemText(i)}`}
+                    />
+                    <span>
+                      <code>{itemText(i)}</code>
+                    </span>
+                  </label>
+                )}
               </li>
             ))}
           </ul>

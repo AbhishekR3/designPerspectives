@@ -284,7 +284,9 @@ function KeyCodeSearch({
         )}
         {result && !busy && (
           <p className="muted small" data-testid="key-code-search-summary">
-            {result.files.length === 0 ? `No file holds “${result.query}”.` : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? "" : "s"} hold “${result.query}”.`}
+            {result.files.length === 0
+              ? `No file holds “${result.query}”.`
+              : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? " holds" : "s hold"} “${result.query}”.`}
             {result.cut ? ` ${result.cut}` : ""}
           </p>
         )}

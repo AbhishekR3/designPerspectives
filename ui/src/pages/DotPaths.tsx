@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { notify, run } from "../common/notify";
+import { errorMessage, notify } from "../common/notify";
 import type { DotPaths } from "../types";
 
 export function DotPathsSection({ project }: { project: string | null }) {
@@ -40,13 +40,16 @@ export function DotPathsSection({ project }: { project: string | null }) {
     setAdded([...added, e].sort());
     setTyped("");
   };
+  // The server judges each entry; its refusal stays beside the list until the list changes.
   const save = async () => {
-    const d = await run(() => api.saveDotPaths(added, project));
-    if (d) {
+    try {
+      const d = await api.saveDotPaths(added, project);
       setInfo(d);
       setAdded(d.added);
       setError(null);
       notify.success("Saved the dot files dp may read.");
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
   return (
@@ -69,7 +72,15 @@ export function DotPathsSection({ project }: { project: string | null }) {
           <span key={e} className="chip" data-testid={`dot-path-${e}`}>
             {e}
             {info.canSave && (
-              <button type="button" className="icon" aria-label={`Remove ${e}`} onClick={() => setAdded(added.filter((x) => x !== e))}>
+              <button
+                type="button"
+                className="icon"
+                aria-label={`Remove ${e}`}
+                onClick={() => {
+                  setError(null);
+                  setAdded(added.filter((x) => x !== e));
+                }}
+              >
                 ×
               </button>
             )}

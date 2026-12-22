@@ -2,7 +2,7 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import type { CanvasHandle, ContextTarget } from "../canvas/Canvas";
 import type { NodeActions } from "../canvas/BoxesAndLines";
 import { selectedNodeIds, type AppState, type Diagram, type Pt, type Selection } from "../types";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, isTyping, undoBlocked } from "../panels/formParts";
 import { diagramEditable, relationshipToDelete } from "../contextMenus";
 
 /**
@@ -46,7 +46,7 @@ export function useShortcuts(p: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen()) return;
+      if (undoBlocked()) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (isTyping(e.target)) return;
       if (!state || !diagramEditable(state, diagram)) return;

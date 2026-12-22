@@ -230,7 +230,7 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
     <div data-testid="scan-result">
       {ev.stale && (
         <p className="warn-note" data-testid="scan-stale">
-          This scan is from an earlier version of dp. It still counts; scan again to find more.
+          This scan was made by an earlier version of dp. Scan again to read more languages and project files.
         </p>
       )}
       <div className="table-wrap">
@@ -256,7 +256,7 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
       <p className="small" data-testid="scan-files">
         {plural(ev.files.total, "file")} scanned{langs ? ` (${langs})` : ""}; {ev.imports} folder-to-folder import{ev.imports === 1 ? "" : "s"} found; {ev.files.binary} binary, {ev.files.skipped}{" "}
         skipped by a rule.
-        {(ev.ambiguousImports ?? 0) > 0 &&
+        {ev.ambiguousImports > 0 &&
           (ev.ambiguousImports === 1 ? " 1 import matches several files, so it is not counted." : ` ${ev.ambiguousImports} imports match several files, so they are not counted.`)}
       </p>
       <p className="muted small" data-testid="scan-coverage">

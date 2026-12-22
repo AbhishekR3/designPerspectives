@@ -41,7 +41,7 @@ interface Goal {
 }
 
 export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, children }: Props) {
-  const highlights = useMemo(() => file.highlights ?? [], [file.highlights]);
+  const highlights = file.highlights;
   const [open, setOpen] = useState(startsOpen && file.exists);
   const [goal, setGoal] = useState<Goal | null>(highlights.length ? { line: highlights[0]!.from, focus: false } : null);
   const [at, setAt] = useState(0);
@@ -75,7 +75,10 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
   const subject = chosen ?? (current ? highlightName(current, file.functions) : null);
   const full = !!pin && pin.keyCode.length >= KEY_CODE_MAX;
   const pinButton = (entry: KeyCodeEntry, name: string, testId: string) => {
-    const stored = pin!.keyCode.some((k) => sameEntry(k, entry));
+    const pinned = pin!.keyCode.find((k) => sameEntry(k, entry));
+    const stored = !!pinned;
+    // Pinning again keeps no note, so the note is told before and after it goes.
+    const note = !!pinned?.note;
     const off = pin!.busy || (!stored && full);
     const label = stored ? `Unpin ${name}` : `Pin ${name}${entry.name ? " as key code" : ""}`;
     return (
@@ -84,11 +87,12 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
         className="ghost tiny"
         // Not `disabled`: the button keeps the keyboard while a change is saved.
         aria-disabled={off || undefined}
+        title={note ? `${label}. Its note goes too; undo brings both back.` : undefined}
         aria-describedby={!stored && full ? ids.full : undefined}
         onClick={async () => {
           if (off) return;
           setSaid("");
-          if (await pin!.toggle(entry, stored)) setSaid(stored ? `Unpinned ${name}.` : `Pinned ${name}.`);
+          if (await pin!.toggle(entry, stored)) setSaid(stored ? `Unpinned ${name}${note ? " and its note" : ""}.` : `Pinned ${name}.`);
         }}
         data-testid={testId}
       >
