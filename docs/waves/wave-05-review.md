@@ -5,7 +5,7 @@
 | **Wave**          | 5, Code search, key code and one pattern-table code reader (5a: code search, key code and the file gate; 5b: one pattern reader for every language, COD-06) |
 | **Release**       | 0.10.0 (with Waves 14a, 33, 15), as the wave file gives it |
 | **Branch**        | 5a: `feat/w05a-code-search-key-code`. 5b: `feat/w05b-pattern-reader` |
-| **Merge**         | 5a: PR #59, merge commit `f861186`, December 21, 2026. 5b: not merged yet |
+| **Merge**         | 5a: PR #59, merge commit `f861186`, December 21, 2026. 5b: PR #61, merge commit `f451c43`, December 22, 2026 |
 | **Size**          | planned L (5a, 5b); built L for each part. 5a: 112 files, about 7,900 lines added. 5b: 181 files, about 21,600 lines added and 2,500 removed (9,300 added in `src/` and `ui/src/`, 11,200 in `tests/`) |
 | **Real runs**     | `resolve-imports` twice on a scratch copy of the demo: through the hand-off with a fresh agent (one row checked and right), and with a small local model (nothing cited, nothing shown). 5a's runs are under "How it was checked" |
 
