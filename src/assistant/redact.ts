@@ -122,11 +122,15 @@ export interface FileSelector {
   readonly mustNotOpen: string[];
 }
 
+/** Why a file in the project's own folders is not opened (Wave 5a: one rule for every reader of code). */
+export const OWN_FOLDER_REASON = "it is in the project's own architecture/ folder (the model and BMO's hand-off), which no reader of code opens";
+
 /**
  * The files BMO may read, as a gate over `code`. `ignore`: the import ignore list (globs of paths "not part
- * of this system"). Candidate IDs in the list (they hold a ":") are not paths and are skipped.
+ * of this system"). Candidate IDs in the list (they hold a ":") are not paths and are skipped. `own`: whether a path lies in
+ * the project's own folders (`ownFolderTest` in fileGate.ts, which checks the real path too); such a file is never opened.
  */
-export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, ignore: string[] = []): FileSelector {
+export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, ignore: string[] = [], own?: (rel: string) => boolean): FileSelector {
   const never = [
     ...intake.mustNotOpen.map((g) => ["it is in the intake's must-not-open list", g] as const),
     ...intake.scope.exclude.map((g) => ["it is excluded from the scope in the intake", g] as const),
@@ -146,6 +150,7 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     if (rel === null || rel === "") return "it is outside the code folder";
     const why = rulesFor(rel);
     if (why) return why;
+    if (own?.(rel)) return OWN_FOLDER_REASON;
     if (!code.hasRoot) return "there is no code folder";
     if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
     // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing).

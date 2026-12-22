@@ -50,6 +50,8 @@ export interface DigestOptions {
   container?: { id: string; name: string; codePaths: string[] };
   /** The import ignore list (globs of paths not part of the system). */
   ignore?: string[];
+  /** Whether a path lies in the project's own folders, which are never read (`ownFolderTest` in fileGate.ts). */
+  own?: (rel: string) => boolean;
   /** Bytes of one file that are included at most (default 24,000); the rest of the file is cut. */
   maxFileBytes?: number;
 }
@@ -103,7 +105,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
   const level = opts.level;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   const maxFile = opts.maxFileBytes ?? 24_000;
-  const gate = selectFiles(code, intake, opts.ignore ?? []);
+  const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
   const roots = level === "c3" ? (opts.container?.codePaths ?? []).map((p) => p.replace(/^\.?\/+|\/+$/g, "")).map((p) => (p === "." ? "" : p)) : [];
   const inScope = (rel: string) => level !== "c3" || roots.some((r) => r === "" || rel === r || rel.startsWith(`${r}/`));
 
@@ -258,6 +260,8 @@ export interface ObjectExcerptOptions {
   budgetTokens: number;
   /** The import ignore list (globs of paths not part of the system). */
   ignore?: string[];
+  /** Whether a path lies in the project's own folders, which are never read (`ownFolderTest` in fileGate.ts). */
+  own?: (rel: string) => boolean;
   /** Bytes of one file that are included at most (default 16,000). */
   maxFileBytes?: number;
   /** Files read at most (default 24); folders are walked at most this many entries deep in total (8 × this). */
@@ -272,7 +276,7 @@ export interface ObjectExcerptOptions {
  * listed with the reason. Deterministic for the same code and paths.
  */
 export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, paths: string[], opts: ObjectExcerptOptions): ObjectExcerpts {
-  const gate = selectFiles(code, intake, opts.ignore ?? []);
+  const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
   const maxFiles = opts.maxFiles ?? 24;
   const maxFile = opts.maxFileBytes ?? 16_000;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));

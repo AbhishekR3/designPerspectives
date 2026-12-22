@@ -22,6 +22,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { HANDOFF_FOLDER } from "../core/project.js";
 import { stableJson } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import type { BmoCiteKind } from "../shared/types.js";
@@ -36,8 +37,9 @@ export const PROMPT_VERSION = "2.2.0";
 /** "direct": the backend gets only this prompt. "handoff": a person's own coding agent runs it and may read the repository. */
 export type Variant = "direct" | "handoff";
 
-/** The folder the handoff files are written to, relative to the project folder. */
-export const HANDOFF_FOLDER = "architecture/import/handoff";
+// The folder the handoff files are written to, relative to the project folder: defined in core (Wave 5a), where the rule
+// for the project's own folders (`ownFolders`) needs it and core may not import the assistant; kept here for its importers.
+export { HANDOFF_FOLDER };
 
 /** The folder of BMO's own handoff (Wave 25a: the text tasks, the chat, help and a decision from a draft), inside the import
  *  handoff's folder (so `architecture/import/.gitignore` keeps it out of git) but apart from it: writing one never touches

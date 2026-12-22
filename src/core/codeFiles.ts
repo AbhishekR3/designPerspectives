@@ -17,6 +17,23 @@ import { ModelError, normpath } from "./modelEdits.js";
 
 export const MAX_BYTES = 1_000_000;
 
+/** Folders no code reader walks into (by name, below where the walk starts): dependencies, tool output and caches, not the system's own code. */
+export const SKIP_DIRS = new Set(["__pycache__", "node_modules", ".git", ".venv", "venv", "dist", "build", ".idea"]);
+
+/** A file listing (`files`, `filesOf`) gives at most this many paths unless asked for another number: no walk is uncapped (Wave 5a). */
+export const FILES_MAX = 50_000;
+
+/** One `readMany` (or `readFiles`) reads at most this many bytes of text in all (64 MB): it ends before the file that would pass it. */
+export const READ_MANY_MAX_BYTES = 64 * 1024 * 1024;
+
+/** What a file listing (`files`, `filesOf`) gives. */
+export interface FileListOptions {
+  /** Only the files at or under this path (a folder, or one file), relative to the root; default: the whole root. */
+  under?: string;
+  /** At most this many paths (default FILES_MAX); a walk stops once it has them. Ask for one more to learn whether there are more. */
+  max?: number;
+}
+
 export interface CodeEntry {
   name: string;
   type: "dir" | "file";
@@ -43,6 +60,34 @@ export interface CodeSource {
    * path too, or a link would open what the rule closes.
    */
   resolved?(rel: string): string | null;
+  /**
+   * The files of the source, relative to the root, sorted (plain string order), in one listing (Wave 5a: code search and the
+   * key-code checks): files only, no hidden name, nothing inside a SKIP_DIRS folder below `under`, at most `max` (default
+   * FILES_MAX). Optional: `filesOf` walks a source without it through `list`. The code folder walks each real folder once
+   * (by device and inode; a folder reached only through a link is walked after every real one, and only when the link
+   * stays inside the code root); a git version answers from the one `ls-tree` it loads and lists no links or submodules.
+   */
+  files?(opts?: FileListOptions): string[];
+  /**
+   * The texts of several files, in the order given (Wave 5a): null for a file that is not there, cannot be read, or is over
+   * MAX_BYTES bytes (never read in part; `read` gives the first MAX_BYTES of one). The listing ends early, before the file
+   * that would take the texts past READ_MANY_MAX_BYTES, so a caller sees from the paths not given that the cap cut it.
+   * Optional: `readFiles` reads a source without it through `read` by the same rules. A git version reads them with one
+   * `git cat-file --batch` (and one `--batch-check` for the sizes it does not know yet) and keeps the texts out of its
+   * cache, so a search starts a fixed number of processes whatever the number of files.
+   */
+  readMany?(rels: readonly string[]): Iterable<[string, string | null]>;
+}
+
+/**
+ * What a code reader may open and how its text may be shown (Wave 5a): code search and the key-code checks read only through
+ * it. The caller gives it (BMO's file gate, `src/assistant/fileGate.ts`), because core never imports from the assistant.
+ */
+export interface CodeGate {
+  /** True when the file may be read: not hidden, closed by the intake, denied by name or outside the code root (links checked). */
+  allows(rel: string): boolean;
+  /** The text as it may be shown, with secret values masked; null when it cannot be masked (then it is left out, never shown raw). */
+  mask(rel: string, text: string): string | null;
 }
 
 export const sha1 = (text: string): string => createHash("sha1").update(text, "utf-8").digest("hex");
@@ -91,10 +136,124 @@ export function inProtectedFolder(codeRoot: string | null, rel: string, folders:
   });
 }
 
+/**
+ * A test of whether a path (relative to the code root) lies in one of `folders` (relative to the code root; "" is all of
+ * it), such as the project's own folders (`ownFolders` in project.ts), which code search and BMO's doc walk never read.
+ * It holds on the path as given and on the path it really is once links are resolved (`source.resolved`), so a link into
+ * one of the folders is caught too; a folder that is itself a link counts by its real path as well. The folders are
+ * resolved once, when the test is made.
+ */
+export function inFolders(source: Pick<CodeSource, "resolved">, folders: readonly string[]): (rel: string) => boolean {
+  const all = new Set<string>();
+  for (const f of folders) {
+    const p = cleanRel(f);
+    if (p === null) continue; // outside the code root: no code path lies in it
+    const real = source.resolved?.(p);
+    if (p === "" || real === "") return () => true;
+    all.add(p);
+    if (real !== undefined && real !== null) all.add(real);
+  }
+  if (!all.size) return () => false;
+  const within = (p: string): boolean => {
+    for (const f of all) if (p === f || p.startsWith(`${f}/`)) return true;
+    return false;
+  };
+  return (rel) => {
+    const p = cleanRel(rel);
+    if (p === null) return false;
+    if (within(p)) return true;
+    const real = source.resolved?.(p);
+    return real !== undefined && real !== null && real !== p && within(real);
+  };
+}
+
 /** Refuse content that could not be opened again (reads stop at MAX_BYTES). */
 export function checkSize(content: string): void {
   const bytes = Buffer.byteLength(content, "utf-8");
   if (bytes > MAX_BYTES) throw new ModelError(tooLargeMessage(bytes));
+}
+
+// ------------------------------------------------------------------ many files at once (Wave 5a)
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Whether `rel` is `start` or lies under it ("" holds everything). */
+function isUnder(rel: string, start: string): boolean {
+  return start === "" || rel === start || rel.startsWith(`${start}/`);
+}
+
+/** Whether a folder of `rel` below `start` is a SKIP_DIRS folder (the file's own name never counts, nor the folders of `start`). */
+function skippedBelow(rel: string, start: string): boolean {
+  const folders = (start === "" ? rel : rel.slice(start.length + 1)).split("/");
+  folders.pop();
+  return folders.some((name) => SKIP_DIRS.has(name));
+}
+
+/** Where a listing starts and how much it gives, or null when it gives nothing (a path outside the root or hidden, or no room). */
+function listStart(opts: FileListOptions): { start: string; max: number } | null {
+  const max = opts.max ?? FILES_MAX;
+  const start = cleanRel(opts.under ?? "");
+  return start === null || isHidden(start) || max <= 0 ? null : { start, max };
+}
+
+/** The files of a source (see `CodeSource.files`): its own listing when it has one, else a walk through `list` by the same rules. */
+export function filesOf(source: CodeSource, opts: FileListOptions = {}): string[] {
+  return source.files ? source.files(opts) : walkList(source, opts);
+}
+
+/** A walk through `list` goes no deeper than this many folders (a link loop in a source that cannot say where its links lead ends here). */
+const WALK_DEPTH_MAX = 64;
+
+/** `filesOf` for a source with no listing of its own: depth first, by name; a folder whose real path (`resolved`) was walked already is not walked again. */
+function walkList(source: CodeSource, opts: FileListOptions): string[] {
+  const at = listStart(opts);
+  if (!at || !source.hasRoot) return [];
+  const kind = source.kind(at.start);
+  if (kind === "file") return at.start ? [at.start] : [];
+  if (kind !== "dir") return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const stack = [at.start];
+  for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
+    const real = source.resolved ? source.resolved(dir) : dir;
+    if (real === null || seen.has(real)) continue;
+    seen.add(real);
+    const folders: string[] = [];
+    for (const e of [...source.list(dir)].sort((a, b) => cmp(a.name, b.name))) {
+      if (e.name.startsWith(".")) continue;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.type === "file") {
+        out.push(rel);
+        if (out.length >= at.max) return out.sort(cmp);
+      } else if (!SKIP_DIRS.has(e.name) && rel.split("/").length <= WALK_DEPTH_MAX) folders.push(rel);
+    }
+    for (const f of folders.reverse()) stack.push(f);
+  }
+  return out.sort(cmp);
+}
+
+/**
+ * The texts of several files (see `CodeSource.readMany`): the source's own batch read when it has one, else `read` file by
+ * file by the same rules (null for a file over MAX_BYTES; the listing ends before the file that would pass READ_MANY_MAX_BYTES).
+ */
+export function readFiles(source: CodeSource, rels: readonly string[]): Iterable<[string, string | null]> {
+  return source.readMany ? source.readMany(rels) : readEach(source, rels);
+}
+
+function* readEach(source: CodeSource, rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+  let total = 0;
+  for (const rel of rels) {
+    const size = source.sizeOf ? source.sizeOf(rel) : undefined;
+    let text = size === null || (size !== undefined && size > MAX_BYTES) ? null : source.read(rel);
+    const bytes = text === null ? 0 : (size ?? Buffer.byteLength(text, "utf-8"));
+    // With no size to go by, the text's own bytes decide, and a text as long as the read limit may have been cut: both count as over the limit.
+    if (text !== null && size === undefined && (bytes > MAX_BYTES || text.length >= MAX_BYTES)) text = null;
+    if (text !== null) {
+      if (total + bytes > READ_MANY_MAX_BYTES) return;
+      total += bytes;
+    }
+    yield [rel, text];
+  }
 }
 
 // ------------------------------------------------------------------ disk
@@ -118,13 +277,18 @@ export const PRIVATE_ROOT_MESSAGE = "The code folder is inside a .dp or .git fol
  *  after symlinks are resolved, so a link to .git/config is refused too). A code root that is, or is
  *  inside, a .dp or .git folder is refused as a whole (defence in depth: no setting should lead there). */
 export function safePath(codeRoot: string | null, rel: string): string {
+  return safeTarget(codeRoot, rel).target;
+}
+
+/** `safePath` with the code root's real path it checked against, so a caller that needs both resolves the root once. */
+function safeTarget(codeRoot: string | null, rel: string): { root: string; target: string } {
   if (codeRoot === null) throw new ModelError("No code folder is set. Start the app with --code-root <folder>.");
   const root = realLoose(codeRoot);
   if (inPrivateFolder(root)) throw new ModelError(PRIVATE_ROOT_MESSAGE);
   const target = realLoose(path.resolve(root, rel));
   if (!inside(root, target)) throw new ModelError(OUTSIDE_MESSAGE);
   if (isHidden(path.relative(root, target))) throw new ModelError(HIDDEN_MESSAGE);
-  return target;
+  return { root, target };
 }
 
 function statKind(p: string): "file" | "dir" | null {
@@ -154,9 +318,12 @@ export class DiskCode implements CodeSource {
     return a ? statKind(a) : null;
   }
   resolved(rel: string): string | null {
-    const a = this.abs(rel);
-    if (!a) return null;
-    return path.relative(realLoose(this.root!), a).split(path.sep).join("/");
+    try {
+      const { root, target } = safeTarget(this.root, rel); // the root resolved once (the gate asks this of every file)
+      return path.relative(root, target).split(path.sep).join("/");
+    } catch {
+      return null;
+    }
   }
   list(rel: string): CodeEntry[] {
     const a = this.abs(rel);
@@ -181,6 +348,79 @@ export class DiskCode implements CodeSource {
   sizeOf(rel: string): number | null {
     const a = this.abs(rel);
     return a ? fileSize(a) : null;
+  }
+  /**
+   * The code folder's files (see `CodeSource.files`): depth first, by name. A real folder is walked once (by device and
+   * inode); a link is followed only where `safePath` lets it (inside the code root, not hidden once resolved), and a folder
+   * reached through a link is walked after every real folder, so a file is listed by its real path when the walk meets it.
+   */
+  files(opts: FileListOptions = {}): string[] {
+    const at = listStart(opts);
+    const startAbs = at ? this.abs(at.start) : null;
+    const top = startAbs ? statOf(startAbs) : null;
+    if (!at || !startAbs || !top) return [];
+    if (top.isFile()) return at.start ? [at.start] : [];
+    if (!top.isDirectory()) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const stack: { rel: string; abs: string }[] = [{ rel: at.start, abs: startAbs }];
+    const viaLinks: { rel: string; abs: string }[] = [];
+    for (let dir = stack.pop() ?? viaLinks.shift(); dir !== undefined; dir = stack.pop() ?? viaLinks.shift()) {
+      const s = statOf(dir.abs);
+      if (!s?.isDirectory() || seen.has(`${s.dev}:${s.ino}`)) continue;
+      seen.add(`${s.dev}:${s.ino}`);
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir.abs, { withFileTypes: true });
+      } catch {
+        continue; // a folder that cannot be read lists nothing
+      }
+      const folders: { rel: string; abs: string }[] = [];
+      for (const e of entries.sort((a, b) => cmp(a.name, b.name))) {
+        if (e.name.startsWith(".")) continue;
+        const rel = dir.rel ? `${dir.rel}/${e.name}` : e.name;
+        if (e.isFile()) out.push(rel);
+        else if (e.isDirectory()) {
+          if (!SKIP_DIRS.has(e.name)) folders.push({ rel, abs: path.join(dir.abs, e.name) });
+        } else if (e.isSymbolicLink()) {
+          const real = this.abs(rel);
+          const kind = real ? statKind(real) : null;
+          if (kind === "file") out.push(rel);
+          else if (real && kind === "dir" && !SKIP_DIRS.has(e.name)) viaLinks.push({ rel, abs: real });
+        }
+        if (out.length >= at.max) return out.sort(cmp);
+      }
+      for (const f of folders.reverse()) stack.push(f);
+    }
+    return out.sort(cmp);
+  }
+  /** Several files' texts (see `CodeSource.readMany`), one at a time as they are asked for: a caller that stops early reads no more. */
+  *readMany(rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+    let total = 0;
+    for (const rel of rels) {
+      const a = this.abs(rel);
+      const size = a ? fileSize(a) : null;
+      let text: string | null = null;
+      if (a && size !== null && size <= MAX_BYTES) {
+        if (total + size > READ_MANY_MAX_BYTES) return;
+        try {
+          text = fs.readFileSync(a, "utf-8").slice(0, MAX_BYTES);
+          total += size;
+        } catch {
+          text = null;
+        }
+      }
+      yield [rel, text];
+    }
+  }
+}
+
+/** The stat of a path (links followed), or null. */
+function statOf(p: string): fs.Stats | null {
+  try {
+    return fs.statSync(p);
+  } catch {
+    return null;
   }
 }
 
@@ -378,6 +618,51 @@ export class OverlayCode implements CodeSource {
     if (!p) return this.base.sizeOf ? this.base.sizeOf(rel) : null;
     return p.change === "deleted" ? null : (this.plan.size(rel) ?? 0); // no content kept reads as ""
   }
+  /** The base's files with the planned ones added and the planned removals taken out (see `CodeSource.files`). */
+  files(opts: FileListOptions = {}): string[] {
+    const at = listStart(opts);
+    if (!at) return [];
+    const planned = [...this.planned].filter(([f]) => isUnder(f, at.start) && !skippedBelow(f, at.start));
+    const removed = planned.filter(([, v]) => v.change === "deleted").length;
+    // Ask the base for as many more as could be taken out again, so a full listing is still full.
+    const out = new Set(filesOf(this.base, { under: at.start, max: at.max + removed }));
+    for (const [f, v] of planned) {
+      if (v.change === "deleted") out.delete(f);
+      else out.add(f);
+    }
+    const all = [...out].sort(cmp);
+    return all.length > at.max ? all.slice(0, at.max) : all;
+  }
+  /** Several files' texts through the plan (see `CodeSource.readMany`): planned content from the draft, the rest from the base in one batch. */
+  *readMany(rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+    const base = readFiles(
+      this.base,
+      rels.filter((r) => !isHidden(r) && !this.planned.has(r)),
+    )[Symbol.iterator]();
+    let total = 0;
+    try {
+      for (const rel of rels) {
+        let text: string | null = null;
+        const p = isHidden(rel) ? undefined : this.planned.get(rel);
+        if (p) {
+          const size = p.change === "deleted" ? null : (this.plan.size(rel) ?? 0);
+          if (size !== null && size <= MAX_BYTES) text = (this.plan.content(rel) ?? "").slice(0, MAX_BYTES);
+        } else if (!isHidden(rel)) {
+          const next = base.next();
+          if (next.done || next.value[0] !== rel) return; // the base stopped at its cap
+          text = next.value[1];
+        }
+        if (text !== null) {
+          const bytes = Buffer.byteLength(text, "utf-8");
+          if (total + bytes > READ_MANY_MAX_BYTES) return;
+          total += bytes;
+        }
+        yield [rel, text];
+      }
+    } finally {
+      base.return?.();
+    }
+  }
 }
 
 // ------------------------------------------------------------------ git
@@ -386,13 +671,74 @@ function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 128 * 1024 * 1024, timeout: 20_000 });
 }
 
+/** A commit's tree under the code root, from one `ls-tree`. */
+interface GitIndex {
+  /** Every path that is not a folder (files, links, submodules): what `kind` calls a file. */
+  files: Set<string>;
+  dirs: Set<string>;
+  /** Each folder's entries, in `ls-tree` order, so `list` does not look at every file for one folder. */
+  children: Map<string, Map<string, CodeEntry["type"]>>;
+  /** The plain files (no links, no submodules) and their blob IDs: what `files` lists and `readMany` reads. */
+  blobs: Map<string, string>;
+}
+
+/** The mode git gives a symbolic link. */
+const LINK_MODE = "120000";
+
+/** `git cat-file` with one object ID per line on its input, as bytes (null when git fails). */
+function catFile(cwd: string, mode: "--batch" | "--batch-check", ids: readonly string[], maxBuffer: number): Buffer | null {
+  try {
+    return execFileSync("git", ["cat-file", mode], { cwd, input: ids.map((id) => `${id}\n`).join(""), stdio: ["pipe", "pipe", "pipe"], maxBuffer, timeout: 20_000 });
+  } catch {
+    return null;
+  }
+}
+
+/** The sizes of blobs, from one `git cat-file --batch-check` (`<id> blob <size>` per line; a missing one is left out). */
+function blobSizes(cwd: string, ids: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const text = catFile(cwd, "--batch-check", ids, ids.length * 128 + 4096)?.toString("utf-8") ?? "";
+  for (const line of text.split("\n")) {
+    const [id, type, size] = line.split(" ");
+    const n = Number(size);
+    if (id && type === "blob" && Number.isSafeInteger(n) && n >= 0) out.set(id, n);
+  }
+  return out;
+}
+
+/**
+ * The texts of blobs, from one `git cat-file --batch`: each answer is `<id> <type> <size>\n<bytes>\n` (`<id> missing\n` for
+ * one that is not there), in the order asked. An answer out of step with the question ends the reading: nothing after it is
+ * trusted. `bytes`: the blobs' total size, which bounds the output.
+ */
+function blobTexts(cwd: string, ids: readonly string[], bytes: number): Map<string, string> {
+  const texts = new Map<string, string>();
+  const out = catFile(cwd, "--batch", ids, bytes + ids.length * 128 + 4096);
+  if (!out) return texts;
+  let at = 0;
+  for (const id of ids) {
+    const nl = out.indexOf(10, at);
+    if (nl < 0) break;
+    const [got, type, size] = out.subarray(at, nl).toString("utf-8").split(" ");
+    at = nl + 1;
+    if (got !== id) break;
+    if (type === "missing") continue;
+    const n = Number(size);
+    if (type !== "blob" || !Number.isSafeInteger(n) || n < 0 || at + n > out.length) break;
+    texts.set(id, out.subarray(at, at + n).toString("utf-8"));
+    at += n + 1;
+  }
+  return texts;
+}
+
 /** The code folder as it is in one commit. `prefix`: the code root relative to the repository root. */
 export class GitCode implements CodeSource {
   readonly hasRoot = true;
-  private all: Set<string> | null = null;
-  private dirs: Set<string> | null = null;
+  private index: GitIndex | null = null;
   private cache = new Map<string, string | null>();
   private sizes = new Map<string, number | null>();
+  /** Blob sizes `readMany` asked git for, by blob ID (the texts are never kept). */
+  private blobSize = new Map<string, number | null>();
   constructor(
     readonly cwd: string,
     readonly prefix: string,
@@ -400,34 +746,79 @@ export class GitCode implements CodeSource {
     readonly label: string,
   ) {}
 
-  private load(): void {
-    if (this.all) return;
-    const out = git(this.cwd, ["ls-tree", "-r", "--name-only", "-z", this.sha, "--", this.prefix || "."]);
-    this.all = new Set();
-    this.dirs = new Set([""]);
-    for (const full of out.split("\0")) {
-      if (!full || !full.startsWith(this.prefix)) continue;
+  /** The tree under the code root, from one `ls-tree` (paths named from the repository root, as `prefix` is: `--full-tree`). */
+  private load(): GitIndex {
+    if (this.index) return this.index;
+    const out = git(this.cwd, ["ls-tree", "-r", "-z", "--full-tree", this.sha, "--", this.prefix || "."]);
+    const ix: GitIndex = { files: new Set(), dirs: new Set([""]), children: new Map(), blobs: new Map() };
+    for (const entry of out.split("\0")) {
+      // "<mode> <type> <id>\t<path>"
+      const tab = entry.indexOf("\t");
+      const full = tab < 0 ? "" : entry.slice(tab + 1);
+      if (!full.startsWith(this.prefix)) continue;
       const rel = full.slice(this.prefix.length);
-      if (isHidden(rel)) continue;
-      this.all.add(rel);
+      if (!rel || isHidden(rel)) continue;
+      const [mode, type, id] = entry.slice(0, tab).split(" ");
+      ix.files.add(rel);
+      if (type === "blob" && mode !== LINK_MODE && id) ix.blobs.set(rel, id);
       const parts = rel.split("/");
-      for (let i = 1; i < parts.length; i++) this.dirs.add(parts.slice(0, i).join("/"));
+      let dir = "";
+      parts.forEach((name, i) => {
+        const kids = ix.children.get(dir) ?? new Map<string, CodeEntry["type"]>();
+        ix.children.set(dir, kids);
+        const last = i === parts.length - 1;
+        kids.set(name, last ? "file" : "dir");
+        dir = dir ? `${dir}/${name}` : name;
+        if (!last) ix.dirs.add(dir);
+      });
     }
+    this.index = ix;
+    return ix;
   }
   kind(rel: string) {
-    this.load();
-    return this.all!.has(rel) ? "file" : this.dirs!.has(rel) ? "dir" : null;
+    const ix = this.load();
+    return ix.files.has(rel) ? "file" : ix.dirs.has(rel) ? "dir" : null;
   }
   list(rel: string): CodeEntry[] {
-    this.load();
-    const prefix = rel ? `${rel}/` : "";
-    const out = new Map<string, CodeEntry>();
-    for (const f of this.all!) {
-      if (!f.startsWith(prefix)) continue;
-      const [name, ...more] = f.slice(prefix.length).split("/");
-      if (name) out.set(name, { name, type: more.length ? "dir" : "file" });
+    return [...(this.load().children.get(rel) ?? [])].map(([name, type]) => ({ name, type }));
+  }
+  /** The commit's plain files (see `CodeSource.files`), from the index `load` keeps: no git process. */
+  files(opts: FileListOptions = {}): string[] {
+    const at = listStart(opts);
+    if (!at) return [];
+    const out: string[] = [];
+    for (const rel of this.load().blobs.keys()) if (isUnder(rel, at.start) && !skippedBelow(rel, at.start)) out.push(rel);
+    out.sort(cmp);
+    return out.length > at.max ? out.slice(0, at.max) : out;
+  }
+  /**
+   * Several files' texts (see `CodeSource.readMany`) with at most two git processes whatever their number: one
+   * `--batch-check` for the sizes not known yet, one `--batch` for the texts. The texts are not kept in the cache.
+   */
+  readMany(rels: readonly string[]): [string, string | null][] {
+    const ix = this.load();
+    const asked = rels.map((rel) => ({ rel, id: ix.blobs.get(rel) ?? null }));
+    const unknown = [...new Set(asked.flatMap((a) => (a.id !== null && !this.blobSize.has(a.id) ? [a.id] : [])))];
+    if (unknown.length) {
+      const got = blobSizes(this.cwd, unknown);
+      for (const id of unknown) this.blobSize.set(id, got.get(id) ?? null);
     }
-    return [...out.values()];
+    // In order: each blob of at most MAX_BYTES, until the next one would pass the cap (a blob two paths share counts once).
+    let total = 0;
+    let end = asked.length;
+    const wanted = new Set<string>();
+    for (const [i, a] of asked.entries()) {
+      const size = a.id === null ? null : (this.blobSize.get(a.id) ?? null);
+      if (a.id === null || size === null || size > MAX_BYTES || wanted.has(a.id)) continue;
+      if (total + size > READ_MANY_MAX_BYTES) {
+        end = i;
+        break;
+      }
+      total += size;
+      wanted.add(a.id);
+    }
+    const texts = wanted.size ? blobTexts(this.cwd, [...wanted], total) : new Map<string, string>();
+    return asked.slice(0, end).map((a): [string, string | null] => [a.rel, a.id === null ? null : (texts.get(a.id) ?? null)]);
   }
   read(rel: string): string | null {
     if (this.cache.has(rel)) return this.cache.get(rel)!;

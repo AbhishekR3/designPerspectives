@@ -29,12 +29,10 @@ import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
-import { LOCAL_PATH_MAX } from "../core/util.js";
-import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
+import { LOCAL_PATH_MAX, realLoose } from "../core/util.js";
+import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
-import { readState } from "../import/analysis.js";
-import { readIntake, type Intake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
@@ -66,8 +64,9 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
-import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
-import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
+import { fileGate } from "./fileGate.js";
+import { templateFor, type Template, type Variant } from "./prompts.js";
+import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
@@ -462,33 +461,6 @@ const MAX_PART_RELATIONSHIPS = 80;
 /** Docs are ranked by these many names of the subject at most. */
 const MAX_DOC_TERMS = 30;
 
-/** The file gate of a project (the same as the import digest's), or why there is none. */
-function fileGate(env: BmoEnv): { gate: FileSelector; intake: Intake; ignore: string[] } | { problem: string } {
-  const { intake, errors } = readIntake(env.project.root);
-  let ignore: string[] | null;
-  try {
-    ignore = readState(env.project.root).ignore;
-  } catch {
-    ignore = null;
-  }
-  if (errors.length || ignore === null) return { problem: "the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page." };
-  return { gate: selectFiles(env.view.code, intake, ignore), intake, ignore };
-}
-
-/**
- * The project's own model folder and its handoff folder, relative to the code root, for the doc walk to skip ("" when
- * the code root is inside one of them; none when they are outside the code root).
- */
-function ownFolders(env: BmoEnv): string[] {
-  const out: string[] = [];
-  for (const abs of [path.join(env.project.root, ARCH_DIR), path.join(env.project.root, HANDOFF_FOLDER)]) {
-    const rel = path.relative(env.project.codeRoot, abs).split(path.sep).join("/");
-    if (rel === "" || rel.split("/").every((s) => s === "..")) out.push("");
-    else if (rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) out.push(rel);
-  }
-  return [...new Set(out)];
-}
-
 /**
  * What a text prompt holds besides its core blocks, for some objects: the decisions about them, scan facts and code
  * excerpts under their code paths (when the lens shows code), and Markdown doc sections that mention them (not lens
@@ -529,7 +501,7 @@ function extrasFor(
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
       const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
-      const ex = objectExcerpts(env.view.code, gate.intake, paths, { budgetTokens: cap, ignore: gate.ignore });
+      const ex = objectExcerpts(env.view.code, gate.intake, paths, { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
       out.code = ex.entries.map(fileItem);
       out.codeCapTokens = cap;
       for (const l of ex.leftOut)
@@ -555,7 +527,12 @@ function extrasFor(
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
     else if (env.view.code.hasRoot) {
-      const d = docItems(env.view.code, gate.gate, { terms: o.terms.slice(0, MAX_DOC_TERMS), skip: ownFolders(env), ...(o.selectedDocs ? { selected: o.selectedDocs } : {}) });
+      const d = docItems(env.view.code, gate.gate, {
+        terms: o.terms.slice(0, MAX_DOC_TERMS),
+        // The walk does not go into them; the gate refuses them anyway (a picked doc, a link), on the real path too.
+        skip: ownFolders(realLoose(env.project.root), realLoose(env.project.codeRoot)),
+        ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
+      });
       if (d.items.length) out.docs = d.items;
       leftOut.push(...d.leftOut);
     }

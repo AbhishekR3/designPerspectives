@@ -23,6 +23,7 @@ import { readEvidence } from "../import/scan.js";
 import type { HandoffOffer } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { buildDigest } from "./codeExcerpts.js";
+import { ownFolderTest } from "./fileGate.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
@@ -135,7 +136,7 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
     container = { id: req.container, name: idx.el(req.container).name, codePaths: getJson<string>(idx.el(req.container), CODE_KEY).map(String) };
   }
   const budgetTokens = Math.min(intake.settings.passBudgetTokens, opts.maxDigestTokens ?? Infinity);
-  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore: state.ignore, ...(container ? { container } : {}) });
+  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore: state.ignore, own: ownFolderTest(project, code), ...(container ? { container } : {}) });
   return {
     level,
     digest,
