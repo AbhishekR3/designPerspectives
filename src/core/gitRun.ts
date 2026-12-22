@@ -12,15 +12,64 @@
  * - nothing is downloaded: an object a partial clone does not hold reads as missing.
  *
  * Commands run without a shell. A path is taken as it is written, never as a pattern.
+ *
+ * One request can need many commands, so a repository that is too slow (or made to be) would hold the server for the sum of
+ * their time limits. After a command reaches its limit, every command in that repository fails at once for a while (`GitTimeout`).
  */
 
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { realLoose } from "./util.js";
 
 /** Before the command: each turns off one program a repository's settings could start, or a special reading of a path. */
 const SAFE_ARGS = ["--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
 
 /** `none` is no protocol's name, so git refuses every connection, a remote helper (`ext::`) and a local one included. */
 const SAFE_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+
+/** Something a person should know about reading a repository; the message is shown as it is. */
+export class GitError extends Error {}
+
+/** The time limit of one command, and how long the commands in a repository fail at once after one reached it. */
+const TIME_LIMIT_MS = 20_000;
+export const GIT_PAUSE_MS = 60_000;
+/** The most repositories remembered. */
+const PAUSED_MAX = 50;
+
+/** A command reached its time limit, or one in the same repository did less than GIT_PAUSE_MS ago. */
+export class GitTimeout extends GitError {
+  constructor() {
+    super(`Git took more than ${TIME_LIMIT_MS / 1000} seconds to answer in this repository, so dp does not ask it again for ${GIT_PAUSE_MS / 1000} seconds. Try again after that.`);
+  }
+}
+
+/** Repositories whose commands fail at once, by root folder, and until when (`performance.now()`: a changed clock does not matter). Oldest first. */
+const paused = new Map<string, number>();
+
+/** The folder of the repository `dir` is in: the nearest one with a `.git`, else `dir` itself. */
+function repoRoot(dir: string): string {
+  const from = realLoose(dir);
+  for (let at = from; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, ".git"))) return at;
+    if (at === path.dirname(at)) return from;
+  }
+}
+
+/** Throws a `GitTimeout` while the repository `cwd` is in is paused. Nothing is asked of the disk while none is. */
+export function checkPaused(cwd: string): void {
+  const now = performance.now();
+  for (const [root, until] of paused) if (until <= now) paused.delete(root);
+  if (paused.size && paused.has(repoRoot(cwd))) throw new GitTimeout();
+}
+
+function pause(cwd: string): void {
+  const root = repoRoot(cwd);
+  paused.delete(root); // so it is put last
+  paused.set(root, performance.now() + GIT_PAUSE_MS);
+  const oldest = paused.keys().next().value;
+  if (paused.size > PAUSED_MAX && oldest !== undefined) paused.delete(oldest);
+}
 
 export interface GitRunOptions {
   /** Text for the command's standard input. */
@@ -29,16 +78,23 @@ export interface GitRunOptions {
   maxBuffer?: number;
 }
 
-/** The output of one git command as bytes. Throws when git is not installed, fails, or takes over 20 seconds. */
+/** The output of one git command as bytes. Throws when git is not installed or fails; a `GitTimeout` when it takes over 20 seconds, or one in the same repository did a short while ago. */
 export function gitBytes(cwd: string, args: readonly string[], opts: GitRunOptions = {}): Buffer {
-  return execFileSync("git", [...SAFE_ARGS, ...args], {
-    cwd,
-    env: { ...process.env, ...SAFE_ENV },
-    ...(opts.input === undefined ? {} : { input: opts.input }),
-    stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    maxBuffer: opts.maxBuffer ?? 128 * 1024 * 1024,
-    timeout: 20_000,
-  });
+  checkPaused(cwd);
+  try {
+    return execFileSync("git", [...SAFE_ARGS, ...args], {
+      cwd,
+      env: { ...process.env, ...SAFE_ENV },
+      ...(opts.input === undefined ? {} : { input: opts.input }),
+      stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      maxBuffer: opts.maxBuffer ?? 128 * 1024 * 1024,
+      timeout: TIME_LIMIT_MS,
+    });
+  } catch (e) {
+    if (!(e instanceof Error && "code" in e && e.code === "ETIMEDOUT")) throw e;
+    pause(cwd);
+    throw new GitTimeout();
+  }
 }
 
 /** The output of one git command as text (see `gitBytes`). */
@@ -74,11 +130,11 @@ export const isPlainFile = (e: TreeEntry): boolean => e.type === "blob" && (e.mo
 const catFile = (cwd: string, mode: "--batch" | "--batch-check", ids: readonly string[], maxBuffer?: number): Buffer =>
   gitBytes(cwd, ["cat-file", mode], { input: ids.map((id) => `${id}\n`).join(""), ...(maxBuffer === undefined ? {} : { maxBuffer }) });
 
-/** The sizes of files by ID, from one git process; one that is not in the repository is left out. Throws when git fails. */
-export function blobSizes(cwd: string, ids: readonly string[]): Map<string, number> {
+/** The sizes of files by ID, from one git process; one that is not in the repository is left out. Throws when git fails, or gives more than `maxBuffer` bytes. */
+export function blobSizes(cwd: string, ids: readonly string[], maxBuffer?: number): Map<string, number> {
   const out = new Map<string, number>();
   if (!ids.length) return out;
-  for (const line of catFile(cwd, "--batch-check", ids).toString("utf-8").split("\n")) {
+  for (const line of catFile(cwd, "--batch-check", ids, maxBuffer).toString("utf-8").split("\n")) {
     const [id, type, size] = line.split(" "); // "<id> blob <size>", or "<id> missing"
     const n = Number(size);
     if (id && type === "blob" && Number.isSafeInteger(n) && n >= 0) out.set(id, n);
@@ -89,13 +145,13 @@ export function blobSizes(cwd: string, ids: readonly string[]): Map<string, numb
 /**
  * The contents of files by ID, from one git process; one that is not in the repository is left out. Each answer is
  * `<id> blob <size>\n<bytes>\n`, or `<id> missing\n`, in the order asked; an answer out of step with the question ends the
- * reading, and nothing after it is trusted. Throws when git fails or gives more than 128 MB.
+ * reading, and nothing after it is trusted. Throws when git fails, or gives more than `maxBuffer` bytes (default 128 MB).
  */
-export function blobBytes(cwd: string, ids: readonly string[]): Map<string, Buffer> {
+export function blobBytes(cwd: string, ids: readonly string[], maxBuffer?: number): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
   if (!ids.length) return out;
   const asked = [...new Set(ids)];
-  const bytes = catFile(cwd, "--batch", asked);
+  const bytes = catFile(cwd, "--batch", asked, maxBuffer);
   let at = 0;
   for (const id of asked) {
     const nl = bytes.indexOf(10, at);

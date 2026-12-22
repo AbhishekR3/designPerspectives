@@ -10,7 +10,7 @@
  *   would open it (not a dot path the source's rule closes, not closed by the intake or the ignore list, no deny-listed name,
  *   inside the code root, not in the project's own folders; links checked on the path they lead to). Its text is masked by `redactText`, which is strict:
  *   no "send as it is", no "not a secret" list. A text that cannot be masked is not shown at all.
- * - `ownFolderTest`: the project's own folders (`ownFolders`: its model folder and the handoff folder), tested on a path as
+ * - `ownFolderTest`: the project's own folders (`ownFolders`: its model folder, the handoff folder and `.dp/`), tested on a path as
  *   given and on its real path, with the project folder and the code root resolved first, so two names for one folder (links)
  *   still find them. One rule for every reader of code. For a source that already hides them (`hideFolders`, which dp uses for
  *   these folders only), the test it hides by: a link into them then reads as in the project's own folders everywhere, as

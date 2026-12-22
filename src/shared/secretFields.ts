@@ -1,8 +1,12 @@
 /**
  * Field names whose values are hidden ("•••") wherever dp shows data observed in a running system:
  * secrets (passwords, tokens, keys, cookies) and personal financial data (card numbers, IBANs).
+ *
+ * Two short words also stand by chance where a word that ends in "ss" meets one that starts with "n" (`className`,
+ * `businessNumber`) and at the end of `span`: those are not taken for a social security or a card number.
  */
-export const SECRET_FIELD = /pass(word|wd)?$|secret|token|authori[sz]ation|cookie|session|api[-_.]?key|ssn|cvv|cvc|card[-_.]?(number|no)|pan$|iban|pin$/i;
+export const SECRET_FIELD =
+  /pass(word|wd)?$|secret|token|authori[sz]ation|cookie|session|api[-_.]?key|(?<![a-z])ssn|ssn(?!ame|umber|ode|ote|o(?![a-z]))|cvv|cvc|card[-_.]?(number|no)|(?<!s)pan$|iban|pin$/i;
 
 export const MASK = "•••";
 

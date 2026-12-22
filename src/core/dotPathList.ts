@@ -108,6 +108,19 @@ function stampOf(file: string): string {
   }
 }
 
+/** The refusal of an entry that names a folder of the code folder as a file (it would open nothing), or null. */
+function folderAsFile(added: readonly string[], codeRoot: string): string | null {
+  const isFolder = (e: string): boolean => {
+    try {
+      return fs.statSync(path.join(codeRoot, e)).isDirectory();
+    } catch {
+      return false; // not there, or not known
+    }
+  };
+  const entry = added.find((e) => !e.endsWith("/") && isFolder(e));
+  return entry === undefined ? null : `"${entry}" is a folder: write it with "/" at the end ("${entry}/").`;
+}
+
 /** The added dot paths of one project, for one code folder. */
 export class DotPathList {
   private kept: { stamp: string; state: DotPathsState; rule: DotRule } | null = null;
@@ -166,12 +179,12 @@ export class DotPathList {
 
   /**
    * Save the added entries (checked with `parseAddedDots` by the caller) for this computer and this code folder. A list that
-   * would open a users file or one of dp's own folders is refused, and so is a save when the record cannot be used; nothing
-   * is written then.
+   * would open a users file or one of dp's own folders is refused, and so are a folder written as a file and a save when the
+   * record cannot be used; nothing is written then.
    */
   save(added: readonly string[]): DotPathsState {
     const real = this.real();
-    const why = opensPrivate(added, real);
+    const why = opensPrivate(added, real) ?? folderAsFile(added, real.code);
     if (why) throw new ModelError(why);
     const text = listText(added);
     saveHere(this.places.projectRoot, LIST, text, hashOf(Buffer.from(text), real.code));

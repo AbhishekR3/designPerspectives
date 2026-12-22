@@ -12,7 +12,7 @@ import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
-import { blobBytes, blobSizes, gitText as git, isPlainFile, lsTree, type TreeEntry } from "./gitRun.js";
+import { blobBytes, blobSizes, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree, type TreeEntry } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
@@ -20,7 +20,7 @@ import type { RoleDef } from "../shared/permissions.js";
 import { emptyWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
 import type { CommentThread, Decision } from "../shared/types.js";
 
-export class GitError extends Error {}
+export { GitError };
 
 export interface Repo {
   /** The model folder relative to the repository root, with "/" and a trailing slash ("" at the root). */
@@ -62,7 +62,8 @@ export function resolveRef(repo: Repo, ref: string): string {
   const r = checkRef(ref);
   try {
     return git(repo.cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{commit}`]).trim();
-  } catch {
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e; // not known, so not said to be missing
     throw new NotFound(`No git commit "${ref}".`);
   }
 }
@@ -104,19 +105,21 @@ const ODD_NAME = /[\x00-\x1f\x7f]/;
  * itself); `keep` picks from that. Links, sub-folders and submodules are left out. One `ls-tree`, one `cat-file`.
  *
  * A GitError when git cannot list them, or lists a file whose content it does not have (a partial clone: dp downloads
- * nothing), so a version is never shown, compared or exported with a part missing.
+ * nothing), so a version is never shown, compared or exported with a part missing. It names no command to run there: the
+ * settings of a repository dp did not make can start programs from the command line too.
  */
 function modelFolderFiles(repo: Repo, sha: string, paths: readonly string[], keep: (rel: string) => boolean): Map<string, Buffer> {
   const missing = (what: string): GitError =>
     new GitError(
-      `${what} in commit ${short(sha)} cannot be read: git does not hold its content on this computer, and dp downloads nothing. ` +
-        `In a partial clone, run "git archive ${short(sha)} . > /dev/null" in the folder ${path.basename(repo.cwd)}/ once (git then downloads what is missing), and try again.`,
+      `${what} in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+        "To see this version, clone the repository again in full from its original address.",
     );
+  const failed = (e: unknown): GitError => (e instanceof GitTimeout ? e : missing("The model folder"));
   let entries: TreeEntry[];
   try {
     entries = lsTree(repo.cwd, ["--full-tree", checkRef(sha), "--", ...paths.map((p) => `${repo.prefix}${p}` || ".")]);
-  } catch {
-    throw missing("The model folder");
+  } catch (e) {
+    throw failed(e);
   }
   const wanted = new Map<string, string>();
   for (const e of entries) {
@@ -126,8 +129,8 @@ function modelFolderFiles(repo: Repo, sha: string, paths: readonly string[], kee
   let bytes: Map<string, Buffer>;
   try {
     bytes = blobBytes(repo.cwd, [...wanted.values()]);
-  } catch {
-    throw missing("The model folder");
+  } catch (e) {
+    throw failed(e);
   }
   const out = new Map<string, Buffer>();
   for (const rel of [...wanted.keys()].sort()) {
@@ -227,6 +230,7 @@ export class GitModels {
 
   need(): Repo {
     const r = this.get();
+    if (!r) checkPaused(this.modelDir); // not found, or not asked for
     if (!r) throw new GitError(`${path.basename(this.modelDir)}/ is not in a git repository (or git is not installed).`);
     return r;
   }

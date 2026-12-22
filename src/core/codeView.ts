@@ -1,6 +1,6 @@
 /**
- * A code source with some paths taken out (Wave 5a, owner answer 5): the project's own folders (`ownFolders`: its model folder
- * and the handoff folder) are not code, so the code viewer, the tree, the code diagram, code search and BMO's reads do not
+ * A code source with some paths taken out (Wave 5a, owner answer 5): the project's own folders (`ownFolders`: its model folder,
+ * the handoff folder and `.dp/`) are not code, so the code viewer, the tree, the code diagram, code search and BMO's reads do not
  * see them. Under `hideFolders` a hidden path, and everything below it, does not exist for `kind`, `list`, `read`, `sizeOf`,
  * `resolved`, `files` and `readMany`. Pure: no server imports. Writes do not go through a CodeSource, so they are unchanged.
  */

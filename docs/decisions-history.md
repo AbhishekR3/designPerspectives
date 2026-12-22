@@ -570,7 +570,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-19 | Amended by DRF-07 (DEC-091): dp may commit `architecture/`; reading stays read-only.                                           |
 | 2026-11-21 | Renumbered from DEC-018 to DRF-05 (commit 3038bbe).                                                                            |
 | 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
-| 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the command to run. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
+| 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the advice to clone it in full, and a repository that takes over 20 seconds for one command is left alone for 60 seconds. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
 
 ## DRF-06 - History: what each commit changed in the models (git read-only)
 

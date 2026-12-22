@@ -38,14 +38,17 @@ export interface DotRule {
 
 /** Names no list opens, by the reason. A "*" stands for any text at that end of the name. */
 const NEVER: readonly { why: string; names: readonly string[] }[] = [
-  { why: "git's and dp's own folders hold settings, accounts and keys", names: [".git", ".dp"] },
+  { why: "the folders of dp and of version control hold settings, accounts and keys", names: [".git", ".hg", ".svn", ".dp"] },
   { why: "an environment file holds real values", names: [".env", ".env.*", ".envrc"] },
   {
     why: "it holds keys, passwords or sign-in details",
-    names: [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".gitconfig", ".pgpass", ".my.cnf", ".vault-token", ".yarnrc", ".yarnrc.*"],
+    names: [
+      ...[".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".dockercfg", ".password-store", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".gitconfig", ".pgpass", ".my.cnf"],
+      ...[".htpasswd", ".s3cfg", ".boto", ".terraformrc", ".vault-token", ".vault_pass", ".vault_pass.*", ".yarnrc", ".yarnrc.*"],
+    ],
   },
-  { why: "it holds the settings of programs on this computer, tokens included", names: [".config", ".terraform.d", ".m2", ".gradle", ".cargo", ".idea"] },
-  { why: "a history file holds what was typed", names: ["*_history"] },
+  { why: "it holds the settings of programs on this computer, tokens included", names: [".config", ".local", ".terraform.d", ".m2", ".gradle", ".cargo", ".idea"] },
+  { why: "a history file holds what was typed", names: ["*_history", ".viminfo"] },
 ];
 
 /** The two names of the pattern `.env.*` that are samples: exactly these, in this letter case. */

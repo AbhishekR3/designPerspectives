@@ -321,8 +321,8 @@ describe("the project's own folders", () => {
   it("are paths relative to the code root, worked out from the folders alone", () => {
     expect(HANDOFF_FOLDER).toBe("architecture/import/handoff");
     expect(PROMPTS_HANDOFF_FOLDER).toBe(HANDOFF_FOLDER);
-    expect(ownFolders("/p", "/p")).toEqual(["architecture", "architecture/import/handoff"]);
-    expect(ownFolders("/w/p", "/w")).toEqual(["p/architecture", "p/architecture/import/handoff"]);
+    expect(ownFolders("/p", "/p")).toEqual(["architecture", "architecture/import/handoff", ".dp"]);
+    expect(ownFolders("/w/p", "/w")).toEqual(["p/architecture", "p/architecture/import/handoff", "p/.dp"]);
     expect(ownFolders("/p", "/p/src")).toEqual([]);
     expect(ownFolders("/p", "/q")).toEqual([]);
     expect(ownFolders("/p", "/p/architecture")).toEqual(["", "import/handoff"]);

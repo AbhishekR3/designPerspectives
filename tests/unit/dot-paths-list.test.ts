@@ -145,6 +145,22 @@ describe("PUT /api/code/dot-paths", () => {
 
 // ------------------------------------------------------------------ what counts here
 
+describe("a folder written as a file", () => {
+  it("is refused with the way to write it, a link to a folder too; nothing is written, and a file or a name that is not there is saved", async () => {
+    const dir = project();
+    fs.symlinkSync(path.join(dir, ".tools"), path.join(dir, ".linked"));
+    const c = client(dir);
+    for (const e of [".circleci", ".tools", ".linked"]) expect(await detail(save(c, [CONFIG, e]), 422)).toBe(`"${e}" is a folder: write it with "/" at the end ("${e}/").`);
+    expect([fs.existsSync(listFile(dir)), fs.existsSync(recordFile())]).toEqual([false, false]);
+    const added = [".circleci/", ".later", ".later/", ".tools/zebra.md", ".tools/zebra.md/x"];
+    expect((await ok(save(c, added))).added).toEqual(added);
+    // A folder made after the save opens nothing, and the next save says so.
+    fs.mkdirSync(path.join(dir, ".later"));
+    expect(await state(c)).toMatchObject({ accepted: true, problem: null });
+    expect(await detail(save(c, [".later"]), 422)).toMatch(/^"\.later" is a folder/);
+  });
+});
+
 describe("what counts on this computer", () => {
   it("a list dp did not save here is ignored, and says so; saving it here makes it count; a change by hand undoes that at once", async () => {
     const dir = project();

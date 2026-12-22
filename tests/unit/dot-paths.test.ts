@@ -171,6 +171,7 @@ describe("the never-list", () => {
   const NAMES = [
     ...[".git", ".GIT", ".dp", ".Dp", ".env", ".ENV", ".env.local", ".env.production", ".Env.Example", ".envrc", ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".npmrc", ".pypirc", ".netrc"],
     ...[
+      ...[".azure", ".local", ".password-store", ".s3cfg", ".boto", ".viminfo", ".htpasswd", ".dockercfg", ".terraformrc", ".vault_pass", ".vault_pass.txt", ".hg", ".svn"],
       ".git-credentials",
       ".gitconfig",
       ".pgpass",
@@ -584,7 +585,8 @@ async function check(c: Client): Promise<void> {
   expect(sorted(await names(".github"))).toEqual([".github/.editorconfig:file", ".github/CODEOWNERS:file", ".github/workflows:dir"]);
   expect(sorted(await names(".github/workflows"))).toEqual([".github/workflows/ci.yml:file", ".github/workflows/release.yml:file"]);
   expect(await names("services/api")).toEqual(["services/api/.env.example:file"]);
-  for (const p of [".circleci", ".git", ".dp", ".github/.hidden", "vendor/x/.github", ".gitlab-ci.yml/x"]) await refused(c.get("/api/code/tree", { path: p }), 422, HIDDEN_MESSAGE);
+  for (const p of [".circleci", ".git", ".github/.hidden", "vendor/x/.github", ".gitlab-ci.yml/x"]) await refused(c.get("/api/code/tree", { path: p }), 422, HIDDEN_MESSAGE);
+  await refused(c.get("/api/code/tree", { path: ".dp" }), 404, "No such folder."); // one of the project's own folders
 
   // A file: masked, read only, and nothing a save could use.
   for (const [p, text] of Object.entries(OPEN_FILES)) {
@@ -724,6 +726,35 @@ describe("what a person is shown", () => {
     for (const p of [".github/model/workspace.json", "architecture/workspace.json"]) expect([p, (await c.get("/api/code/file", { path: p })).status]).toEqual([p, 404]);
     expect((await ok(c.get("/api/code/tree", { path: ".github" }))).entries.map((e: any) => e.name)).not.toContain("model");
     expect((await ok(c.get("/api/code/search", { q: "softwareSystems" }))).files).toEqual([]);
+  });
+
+  it.each([
+    ["a dot folder", ".github/state"],
+    ["an ordinary folder", "tools/state"],
+  ])("a .dp that is a link to %s keeps that folder closed to every reader of code, in each version", async (_what, at) => {
+    const dir = project();
+    folder({ [`${at}/notes.md`]: `zebra_build ${CLOSED}\n`, [`${at}/bmo/runs/one.ts`]: `export function zebra_build() {} // ${CLOSED}\n`, "tools/open.ts": "export const zebra_build = 1;\n" }, dir);
+    map(dir, "api-application", [at, ".gitlab-ci.yml"], [{ path: `${at}/bmo/runs/one.ts`, name: "zebra_build" }]);
+    const sha = hasGit ? commit(dir) : null;
+    const main = client(dir);
+    const { id } = await ok(main.post("/api/drafts", { title: "Link" }));
+    // Made while the server runs: a server does not start with one, since its users file could be read as code.
+    fs.rmSync(path.join(dir, ".dp"), { recursive: true, force: true });
+    fs.symlinkSync(path.join(dir, at), path.join(dir, ".dp"));
+    expect(() => client(dir)).toThrow(/is inside the code folder/);
+    for (const c of [main, main.at(`draft:${id}`), ...(sha ? [main.at(`ref:${sha}`)] : [])]) {
+      for (const p of [`${at}/notes.md`, `${at}/bmo/runs/one.ts`]) expect([p, (await c.get("/api/code/file", { path: p })).status]).toEqual([p, 404]);
+      await refused(c.get("/api/code/tree", { path: at }), 404, "No such folder.");
+      expect((await ok(c.get("/api/code/tree", { path: path.posix.dirname(at) }))).entries.map((e: any) => e.name)).not.toContain("state");
+      expect(sorted((await ok(c.get("/api/code/search", { q: "zebra_build" }))).files.map((f: any) => f.path))).toEqual([".github/workflows/ci.yml", ".gitlab-ci.yml", "tools/open.ts"]);
+      expect((await ok(c.get("/api/code/files", { owner: "api-application" }))).files).toEqual([".gitlab-ci.yml"]);
+      const key = await ok(c.get("/api/code/key", { owner: "api-application" }));
+      expect(key.entries.map((e: any) => e.status)).toEqual(["not-checked"]);
+      expect((await c.get("/api/context", { target: "api-application", for: "code", format: "json" })).text).not.toContain(CLOSED);
+    }
+    const gate = projectCodeGate({ root: dir, codeRoot: dir });
+    if ("problem" in gate) throw new Error(gate.problem);
+    expect([`${at}/notes.md`, "tools/open.ts"].map((p) => gate.gate.allows(p))).toEqual([false, true]);
   });
 });
 

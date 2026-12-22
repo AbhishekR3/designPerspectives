@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILT_IN_DOTS, neverDot, NO_DOTS, type DotRule } from "./dotPaths.js";
-import { gitBytes, gitText as git } from "./gitRun.js";
+import { blobBytes, blobSizes, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
 import { atomicWrite, isHidden, isObj, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
 import { ModelError, normpath } from "./modelEdits.js";
 
@@ -811,53 +811,16 @@ interface GitCommit {
 /** At most this many rules keep a source of one commit (each save of the added dot paths makes one). */
 const RULES_KEPT = 8;
 
-/** The mode git gives a symbolic link. */
-const LINK_MODE = "120000";
+/** Most bytes git says about `count` blobs beside their contents: a line for each. */
+const linesMax = (count: number): number => count * 128 + 4096;
 
-/** `git cat-file` with one object ID per line on its input, as bytes (null when git fails). */
-function catFile(cwd: string, mode: "--batch" | "--batch-check", ids: readonly string[], maxBuffer: number): Buffer | null {
+/** What `ask` gets from git, or null when git fails. */
+function orNull<T>(ask: () => T): T | null {
   try {
-    return gitBytes(cwd, ["cat-file", mode], { input: ids.map((id) => `${id}\n`).join(""), maxBuffer });
+    return ask();
   } catch {
     return null;
   }
-}
-
-/** The sizes of blobs, from one `git cat-file --batch-check` (`<id> blob <size>` per line; a missing one is left out). */
-function blobSizes(cwd: string, ids: readonly string[]): Map<string, number> {
-  const out = new Map<string, number>();
-  const text = catFile(cwd, "--batch-check", ids, ids.length * 128 + 4096)?.toString("utf-8") ?? "";
-  for (const line of text.split("\n")) {
-    const [id, type, size] = line.split(" ");
-    const n = Number(size);
-    if (id && type === "blob" && Number.isSafeInteger(n) && n >= 0) out.set(id, n);
-  }
-  return out;
-}
-
-/**
- * The texts of blobs, from one `git cat-file --batch`: each answer is `<id> <type> <size>\n<bytes>\n` (`<id> missing\n` for
- * one that is not there), in the order asked. An answer out of step with the question ends the reading: nothing after it is
- * trusted. `bytes`: the blobs' total size, which bounds the output.
- */
-function blobTexts(cwd: string, ids: readonly string[], bytes: number): Map<string, string> {
-  const texts = new Map<string, string>();
-  const out = catFile(cwd, "--batch", ids, bytes + ids.length * 128 + 4096);
-  if (!out) return texts;
-  let at = 0;
-  for (const id of ids) {
-    const nl = out.indexOf(10, at);
-    if (nl < 0) break;
-    const [got, type, size] = out.subarray(at, nl).toString("utf-8").split(" ");
-    at = nl + 1;
-    if (got !== id) break;
-    if (type === "missing") continue;
-    const n = Number(size);
-    if (type !== "blob" || !Number.isSafeInteger(n) || n < 0 || at + n > out.length) break;
-    texts.set(id, out.subarray(at, at + n).toString("utf-8"));
-    at += n + 1;
-  }
-  return texts;
 }
 
 /**
@@ -894,18 +857,13 @@ export class GitCode implements CodeSource {
   /** The commit's ordinary paths, from one `ls-tree` (paths named from the repository root, as `prefix` is: `--full-tree`); its dot files are kept beside them. */
   private indexOf(): GitIndex {
     if (this.commit.index) return this.commit.index;
-    const out = git(this.cwd, ["ls-tree", "-r", "-z", "--full-tree", this.sha, "--", this.prefix || "."]);
+    const entries = lsTree(this.cwd, ["-r", "--full-tree", this.sha, "--", this.prefix || "."]);
     const ix = newIndex();
     ix.dirs.add("");
-    for (const entry of out.split("\0")) {
-      // "<mode> <type> <id>\t<path>"
-      const tab = entry.indexOf("\t");
-      const full = tab < 0 ? "" : entry.slice(tab + 1);
-      if (!full.startsWith(this.prefix)) continue;
-      const rel = full.slice(this.prefix.length);
+    for (const e of entries) {
+      const rel = e.path.startsWith(this.prefix) ? e.path.slice(this.prefix.length) : "";
       if (!rel) continue;
-      const [mode, type, id] = entry.slice(0, tab).split(" ");
-      const blob = type === "blob" && mode !== LINK_MODE && id ? id : null;
+      const blob = isPlainFile(e) ? e.id : null;
       if (!isHidden(rel)) addPath(ix, rel, blob);
       else if (blob !== null && !rel.split("/").some((name) => neverDot(name) !== null)) this.commit.dotFiles.set(rel, blob);
     }
@@ -947,8 +905,8 @@ export class GitCode implements CodeSource {
     const asked = rels.map((rel) => ({ rel, id: trees.find((t) => t.blobs.has(rel))?.blobs.get(rel) ?? null }));
     const unknown = [...new Set(asked.flatMap((a) => (a.id !== null && !blobSize.has(a.id) ? [a.id] : [])))];
     if (unknown.length) {
-      const got = blobSizes(this.cwd, unknown);
-      for (const id of unknown) blobSize.set(id, got.get(id) ?? null);
+      const got = orNull(() => blobSizes(this.cwd, unknown, linesMax(unknown.length)));
+      if (got) for (const id of unknown) blobSize.set(id, got.get(id) ?? null); // when git failed they are asked for again
     }
     // In order: each blob of at most MAX_BYTES, until the next one would pass the cap (a blob two paths share counts once).
     let total = 0;
@@ -964,7 +922,8 @@ export class GitCode implements CodeSource {
       total += size;
       wanted.add(a.id);
     }
-    const texts = wanted.size ? blobTexts(this.cwd, [...wanted], total) : new Map<string, string>();
+    const bytes = orNull(() => blobBytes(this.cwd, [...wanted], total + linesMax(wanted.size)));
+    const texts = new Map([...(bytes ?? [])].map(([id, b]) => [id, b.toString("utf-8")]));
     return asked.slice(0, end).map((a): [string, string | null] => [a.rel, a.id === null ? null : (texts.get(a.id) ?? null)]);
   }
   read(rel: string): string | null {
@@ -974,7 +933,8 @@ export class GitCode implements CodeSource {
     if (text === undefined) {
       try {
         text = git(this.cwd, ["show", `${this.sha}:${this.prefix}${rel}`]).slice(0, MAX_BYTES);
-      } catch {
+      } catch (e) {
+        if (e instanceof GitTimeout) return null; // not kept: git answers again later
         text = null;
       }
       texts.set(rel, text);
@@ -990,7 +950,8 @@ export class GitCode implements CodeSource {
       try {
         const n = Number(git(this.cwd, ["cat-file", "-s", `${this.sha}:${this.prefix}${rel}`]).trim());
         size = Number.isSafeInteger(n) && n >= 0 ? n : null;
-      } catch {
+      } catch (e) {
+        if (e instanceof GitTimeout) return null; // as in `read`
         size = null;
       }
       sizes.set(rel, size);
