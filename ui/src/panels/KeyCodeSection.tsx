@@ -74,11 +74,30 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }
       setBusy(false);
     }
   };
-  const pin = (e: KeyCodeEntry) => change([...entries, e]);
-  const unpin = (i: number) => change(entries.filter((_, j) => j !== i));
+  // A pinned or removed row takes its button away: focus goes to this short status line (also read out), never to the page top.
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const [said, setSaid] = useState("");
+  const done = (text: string) => {
+    setSaid(text);
+    requestAnimationFrame(() => statusRef.current?.focus());
+  };
+  const pin = async (e: KeyCodeEntry) => {
+    const ok = await change([...entries, e]);
+    if (ok) done(`Pinned ${keyCodeLabel(e)}.`);
+    return ok;
+  };
+  const unpin = async (i: number) => {
+    const gone = entries[i];
+    const ok = await change(entries.filter((_, j) => j !== i));
+    if (ok && gone) done(`Removed ${keyCodeLabel(gone)}.`);
+    return ok;
+  };
 
   return (
     <div className="key-code" data-testid="key-code" aria-busy={busy || undefined}>
+      <p ref={statusRef} tabIndex={-1} role="status" className="muted small key-code-said" data-testid="key-code-said">
+        {said}
+      </p>
       {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable ? " Search for a name or pick a file below." : ""}</p>}
       {entries.length > 0 && (
         <ul className="key-code-list" aria-label="Key code of this element">
@@ -134,11 +153,11 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }
       )}
       {!exported && editable && !full && (
         <>
-          <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} />
-          <PinFile element={element} onPin={pin} pinned={entries} version={version} />
+          <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} busy={busy} />
+          <PinFile element={element} onPin={pin} pinned={entries} version={version} busy={busy} />
         </>
       )}
-      {!exported && editable && !full && checked && checked.hints.length > 0 && <Hints checked={checked} pinned={entries} onPin={pin} onOpenFile={onOpenFile} />}
+      {!exported && editable && !full && checked && checked.hints.length > 0 && <Hints checked={checked} pinned={entries} onPin={pin} onOpenFile={onOpenFile} busy={busy} />}
       {!exported && onPropose && element.codePaths.length > 0 && (
         <div>
           <button
@@ -196,7 +215,19 @@ function Highlighted({ line }: { line: CodeSearchLine }): ReactNode {
   );
 }
 
-function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; onOpenFile: Props["onOpenFile"]; pinned: KeyCodeEntry[] }) {
+function KeyCodeSearch({
+  element,
+  onPin,
+  onOpenFile,
+  pinned,
+  busy: saving,
+}: {
+  busy: boolean;
+  element: ElementSummary;
+  onPin(e: KeyCodeEntry): Promise<boolean>;
+  onOpenFile: Props["onOpenFile"];
+  pinned: KeyCodeEntry[];
+}) {
   const id = useId();
   const [q, setQ] = useState("");
   const [result, setResult] = useState<CodeSearchResult | null>(null);
@@ -222,6 +253,7 @@ function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: Elemen
       <form
         className="row"
         role="search"
+        aria-label="Search this element's code"
         onSubmit={(e) => {
           e.preventDefault();
           void run();
@@ -239,7 +271,7 @@ function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: Elemen
         {busy && <p className="muted small">Searching…</p>}
         {problem && (
           <p className="small key-code-warn" data-testid="key-code-search-problem">
-            {problem}
+            Search problem: {problem}
           </p>
         )}
         {result && !busy && (
@@ -260,7 +292,7 @@ function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: Elemen
                 {isPinned({ path: f.path }) ? (
                   <span className="muted small">File pinned</span>
                 ) : (
-                  <button type="button" className="ghost tiny" onClick={() => void onPin({ path: f.path })} aria-label={`Pin the file ${f.path}`} data-testid="key-code-pin-file">
+                  <button type="button" className="ghost tiny" onClick={() => void onPin({ path: f.path })} aria-label={`Pin file ${f.path}`} disabled={saving} data-testid="key-code-pin-file">
                     Pin file
                   </button>
                 )}
@@ -282,7 +314,7 @@ function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: Elemen
                       {isPinned(entry) ? (
                         <span className="muted small">Pinned</span>
                       ) : (
-                        <button type="button" className="ghost tiny" onClick={() => void onPin(entry)} aria-label={`Pin line ${l.line} of ${f.path}`} data-testid="key-code-pin-line">
+                        <button type="button" className="ghost tiny" onClick={() => void onPin(entry)} aria-label={`Pin line ${l.line} of ${f.path}`} disabled={saving} data-testid="key-code-pin-line">
                           Pin
                         </button>
                       )}
@@ -299,7 +331,7 @@ function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: Elemen
 }
 
 /** Add one of the element's own files as a main file. */
-function PinFile({ element, onPin, pinned, version }: { element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; pinned: KeyCodeEntry[]; version: string }) {
+function PinFile({ element, onPin, pinned, version, busy }: { busy: boolean; element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; pinned: KeyCodeEntry[]; version: string }) {
   const id = useId();
   const [files, setFiles] = useState<string[]>([]);
   const [pick, setPick] = useState("");
@@ -332,7 +364,7 @@ function PinFile({ element, onPin, pinned, version }: { element: ElementSummary;
       </label>
       <button
         type="button"
-        disabled={!pick}
+        disabled={!pick || busy}
         onClick={async () => {
           if (await onPin({ path: pick })) setPick("");
         }}
@@ -344,7 +376,19 @@ function PinFile({ element, onPin, pinned, version }: { element: ElementSummary;
   );
 }
 
-function Hints({ checked, pinned, onPin, onOpenFile }: { checked: KeyCodeResponse; pinned: KeyCodeEntry[]; onPin(e: KeyCodeEntry): Promise<boolean>; onOpenFile: Props["onOpenFile"] }) {
+function Hints({
+  checked,
+  pinned,
+  onPin,
+  onOpenFile,
+  busy,
+}: {
+  busy: boolean;
+  checked: KeyCodeResponse;
+  pinned: KeyCodeEntry[];
+  onPin(e: KeyCodeEntry): Promise<boolean>;
+  onOpenFile: Props["onOpenFile"];
+}) {
   const open = checked.hints.filter((h) => !pinned.some((k) => k.path === h.path && !k.name));
   if (open.length === 0) return null;
   return (
@@ -357,7 +401,14 @@ function Hints({ checked, pinned, onPin, onOpenFile }: { checked: KeyCodeRespons
               <button type="button" className="chip key-code-chip" onClick={() => onOpenFile(h.path)} title={`Open ${h.path}`}>
                 {h.path}
               </button>
-              <button type="button" className="ghost tiny" onClick={() => void onPin({ path: h.path })} aria-label={`Pin the suggested file ${h.path}`} data-testid="key-code-pin-hint">
+              <button
+                type="button"
+                className="ghost tiny"
+                onClick={() => void onPin({ path: h.path })}
+                aria-label={`Pin file ${h.path}, suggested by dp`}
+                disabled={busy}
+                data-testid="key-code-pin-hint"
+              >
                 Pin file
               </button>
             </div>

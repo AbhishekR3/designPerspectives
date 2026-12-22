@@ -22,6 +22,7 @@ import {
   type BmoStatus,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
+import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
@@ -378,12 +379,24 @@ function KeyCodeProposals({ proposals, onPin }: { proposals: KeyCodeProposal[]; 
   // One pin at a time: each sends the element's whole key code, so a second click before the reload would drop the first.
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const pinnedRef = useRef<HTMLSpanElement>(null);
+  const [focusAfter, setFocusAfter] = useState<number | null>(null);
+  // The Pin button goes away when it works: focus moves to the "Pinned" text (a live status).
+  useEffect(() => {
+    if (focusAfter !== null) {
+      pinnedRef.current?.focus();
+      setFocusAfter(null);
+    }
+  }, [focusAfter]);
   const pin = async (i: number, entry: KeyCodeEntry) => {
     if (!onPin || saving.current) return;
     saving.current = true;
     setBusy(true);
     try {
-      if (await onPin(entry)) setPinned((s) => new Set(s).add(i));
+      if (await onPin(entry)) {
+        setPinned((s) => new Set(s).add(i));
+        setFocusAfter(i);
+      }
     } finally {
       saving.current = false;
       setBusy(false);
@@ -404,12 +417,15 @@ function KeyCodeProposals({ proposals, onPin }: { proposals: KeyCodeProposal[]; 
                 </button>
               )}
               {pinned.has(i) && (
-                <span className="small" data-testid="bmo-proposal-pinned">
+                <span className="small" role="status" tabIndex={-1} ref={focusAfter === i ? pinnedRef : undefined} data-testid="bmo-proposal-pinned">
                   Pinned
                 </span>
               )}
             </div>
-            <p className="small">{p.why}</p>
+            {/* BMO's reason, as its statements are shown: inline Markdown with links off (a URL never becomes a link, COD-10). */}
+            <p className="small">
+              <MarkdownInline text={p.why} links={false} />
+            </p>
             {!p.verified && (
               <p className="small key-code-warn" data-testid="bmo-proposal-problem">
                 Not verified, so it cannot be pinned{p.problem ? `: ${p.problem}` : "."}

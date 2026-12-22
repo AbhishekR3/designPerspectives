@@ -276,6 +276,19 @@ button.key-code-chip:focus-visible {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* Targets of at least 24px (WCAG 2.2, 2.5.8) for the small buttons and chips. */
+.key-code button.tiny,
+.key-code button.key-code-chip,
+.key-code button[type="submit"],
+.key-code-list button.tiny {
+  min-height: 24px;
+}
+.key-code-said:focus {
+  outline: none;
+}
+.key-code-said:empty {
+  margin: 0 0 calc(-1 * var(--space-3));
+}
 .key-code-warn {
   color: var(--amber);
 }
