@@ -539,9 +539,11 @@ function extrasFor(
           block: "code",
           ...(l.reason.startsWith("did not fit") ? { by: "cap" as const } : {}),
         });
-      for (const e of ex.entries) {
-        const m = /\(first (\d+) of (\d+) lines/.exec(e.block.split("\n", 1)[0]!);
-        if (m) leftOut.push({ what: `${e.sent.path}, lines ${Number(m[1]) + 1}-${m[2]}`, reason: `budget: cut after line ${m[1]}`, block: "code", cut: true });
+      for (const { sent, unsent } of ex.entries) {
+        if (!unsent) continue;
+        const lines = unsent.ranges.map(([from, to]) => `${from}-${to}`).join(", ");
+        const reason = unsent.after ? `budget: cut after line ${unsent.after}` : "budget: its first lines did not fit in the code budget";
+        leftOut.push({ what: `${sent.path}, lines ${lines}`, reason, block: "code", cut: true });
       }
     }
   }
@@ -1204,7 +1206,6 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
   return r;
 }
 
-/** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
 /** What the preview says of the picked file: whether its text is in the prompt (its item was placed), and why not. */
 function localFileShown(f: PickedFile, placed: readonly string[]): BmoLocalFileRead {
   const shown = { path: f.path, name: f.name, bytes: f.bytes, redactions: f.redactions };
@@ -1213,6 +1214,7 @@ function localFileShown(f: PickedFile, placed: readonly string[]): BmoLocalFileR
   return { ...shown, sent: false, notSent: why };
 }
 
+/** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);

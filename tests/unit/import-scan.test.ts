@@ -5,13 +5,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkProject } from "../../src/core/cliReports.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
+import { Drafts } from "../../src/core/drafts.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { analyse, canFinalize, readState, snapshotModel, writeAnalysis, writeState, type ModelSnapshot } from "../../src/import/analysis.js";
+import { analysisTable, scanProject } from "../../src/import/importStatus.js";
 import { defaultIntake, parseIntake, readIntake, writeIntake, type Intake } from "../../src/import/intake.js";
 import { KNOWN_SERVICES, matchService } from "../../src/import/knownServices.js";
 import { compileGlob, globMatches } from "../../src/import/globs.js";
 import { readCompose, readEvidence, scanRepo, writeEvidence, type Evidence } from "../../src/import/scan.js";
+import { scaleFactor } from "./largeModel.js";
 import { client, demoDir, demoWs, ok, tmpDir } from "./helpers.js";
 
 /** A temporary code folder with the given files. */
@@ -405,6 +408,46 @@ describe("scan: folders deeper than the component depth", () => {
   it("gives the same bytes for two scans", () => {
     const dir = repo(tree);
     expect(JSON.stringify(scan(dir))).toBe(JSON.stringify(scan(dir)));
+  });
+});
+
+describe("scan: text made to be slow or to write to the terminal", () => {
+  /** A scan of one hostile file is done within its limit. */
+  const quick = (files: Record<string, string>): Evidence => {
+    const dir = repo(files);
+    const t = performance.now();
+    const ev = scan(dir);
+    expect(performance.now() - t).toBeLessThan(1500 * scaleFactor);
+    return ev;
+  };
+  it("a long line of webhook with no closing quote", () => {
+    const ev = quick({ "a.py": `x = "${"webhook".repeat(70_000)}\ny = "/hooks/webhook?${"a".repeat(250)}"\n` });
+    expect(ev.facts.filter((f) => f.kind === "webhook-route").map((f) => f.name)).toEqual(["/hooks/webhook"]);
+  });
+  it("a long line of opening braces in a pyproject.toml", () => {
+    const ev = quick({ "pyproject.toml": `[project]\ndependencies = [\n${"{".repeat(500_000)}\n  "stripe", { a = "b" },\n]\n` });
+    expect(ids(ev, "c1")).toEqual(["service-dependency:pyproject.toml:stripe"]);
+  });
+  it("a package.json with very many dependencies", () => {
+    const deps = Array.from({ length: 25_000 }, (_, i) => `"p${i}": "1"`).join(",\n");
+    const ev = quick({ "package.json": `{"dependencies": {\n${deps},\n"stripe": "1"}}` });
+    expect(ev.facts.find((f) => f.name === "stripe")?.line).toBe(25_002);
+  });
+  it("control characters of an intake file do not reach the terminal", () => {
+    const dir = demoDir();
+    const project = new Project(dir);
+    const drafts = new Drafts(project);
+    const write = (data: unknown) => {
+      fs.mkdirSync(path.join(dir, "architecture", "import"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "architecture", "import", "intake.json"), JSON.stringify(data));
+    };
+    const run = () => scanProject(project, drafts, new DiskCode(dir));
+    write({ scope: { otherRepos: ["shop\u001b]0;x\u0007\nmore"] } });
+    const table = analysisTable(run().analysis);
+    expect(table).toContain("other repositories (shop ]0;x  more)");
+    for (const c of ["\u0007", "\u001b"]) expect(table).not.toContain(c);
+    write({ "bad\u001b[2J": 1 });
+    expect(run).toThrow(/bad \[2J unknown field/);
   });
 });
 

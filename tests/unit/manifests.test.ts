@@ -12,8 +12,8 @@ import {
   readDotnetProject,
   readGemfile,
   readGradleBuild,
-  readGradleSettings,
   readPom,
+  readRootProjectName,
   readVersionCatalog,
   type ManifestDep,
 } from "../../src/import/manifests.js";
@@ -32,10 +32,6 @@ const POM = `<?xml version="1.0" encoding="UTF-8"?>
   <properties>
     <start-class>shop.App</start-class>
   </properties>
-  <modules>
-    <module>core</module>
-    <module>\${extra.module}</module>
-  </modules>
   <dependencyManagement>
     <dependencies>
       <dependency><groupId>com.acme</groupId><artifactId>managed</artifactId></dependency>
@@ -67,13 +63,12 @@ const POM = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 describe("pom.xml", () => {
-  it("reads the project's own dependencies, artifact ID, packaging, modules and main class", () => {
+  it("reads the project's own dependencies, artifact ID, packaging and main class", () => {
     const pom = readPom(POM)!;
     expect(pom.artifactId).toBe("shop");
     expect(pom.war).toBe(true);
     expect(pom.mainClass).toBe("shop.App");
-    expect(pom.modules).toEqual(["core"]);
-    expect(pom.deps).toEqual([{ name: "com.stripe:stripe-java", line: 23 }]);
+    expect(pom.deps).toEqual([{ name: "com.stripe:stripe-java", line: 19 }]);
     expect(pom.notes).toEqual(["1 dependencies without a plain groupId and artifactId (a property?): not read"]);
   });
   it("skips a main class given as a property and takes none from a parent project", () => {
@@ -120,25 +115,23 @@ application {
 `;
 
 describe("Gradle", () => {
-  it("reads coordinates, the map form, platform(), catalog names, the plugins and the main class", () => {
+  it("reads coordinates, the map form, platform(), catalog names, the war plugin and the main class", () => {
     const g = readGradleBuild(GRADLE);
     expect(names(g.deps)).toEqual(["com.stripe:stripe-java", "io.sentry:sentry", "com.google.cloud:libraries-bom", "com.twilio.sdk:twilio", "com.sendgrid:sendgrid-java"]);
     expect(g.deps[0]!.line).toBe(15);
     expect(g.catalogRefs.map((r) => r.ref)).toEqual(["stripe.java", "sentry"]);
-    expect(g.plugins).toEqual(["war", "org.springframework.boot"]);
     expect(g.war).toBe(true);
     expect(g.mainClass).toBe("shop.App");
   });
   it("reads the Kotlin forms and leaves a plugin set for subprojects alone", () => {
     const g = readGradleBuild('plugins {\n  `application`\n}\napplication {\n  mainClass.set("shop.MainKt")\n}\nsubprojects {\n  apply plugin: "war"\n}\n');
-    expect(g.plugins).toEqual(["application"]);
     expect(g.war).toBe(false);
     expect(g.mainClass).toBe("shop.MainKt");
     expect(readGradleBuild('apply plugin: "war"\nmainClassName = "shop.Old"\n')).toMatchObject({ war: true, mainClass: "shop.Old" });
   });
-  it("reads the included modules and the root project's name from the settings", () => {
-    const s = readGradleSettings('rootProject.name = "shop"\ninclude ":a", ":b:c"\ninclude(":d")\ninclude(\n  ":e",\n  ":f"\n)\nincludeBuild("../other")\n// include ":no"\ninclude ":$x", ":..:up"\n');
-    expect(s).toEqual({ modules: ["a", "b/c", "d", "e", "f"], rootName: "shop" });
+  it("reads the root project's name from the settings", () => {
+    expect(readRootProjectName('include ":a"\nrootProject.name = "shop"\n// rootProject.name = "no"\n')).toBe("shop");
+    expect(readRootProjectName('rootProject.name = "shop-${suffix}"\n')).toBe("");
   });
   it("resolves catalog names with -, _ and . taken as the same", () => {
     const catalog = readVersionCatalog(`
@@ -295,7 +288,7 @@ describe("hostile text", () => {
     const inputs = hostile("{", "}", "(", ",\n", "/*", "//", "a.", "mainClass ", "implementation ", "include ", "x{\n", "include(\n", 'include "a",\n');
     const starts = ["mainClass", "implementation", "implementation platform", "include", "rootProject.name", "apply plugin", "id"].map((w) => w + fill(" ") + "x");
     fast([...inputs, ...starts], readGradleBuild);
-    fast([...inputs, ...starts, 'include "' + fill(":")], readGradleSettings);
+    fast([...inputs, ...starts, 'include "' + fill(":")], readRootProjectName);
   });
   it("version catalog", () => {
     fast([...hostile("[", "a = {", "a = { module =\n"), "[libraries]\na = " + fill("{ "), "[libraries]\n" + fill("a = {,,,, }\n"), "[libraries]\na" + fill(" ")], readVersionCatalog);

@@ -9,7 +9,7 @@
  */
 
 import type { CodeSource } from "../core/codeFiles.js";
-import { trimSlashes } from "../core/util.js";
+import { terminalLine, trimSlashes } from "../core/util.js";
 import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
@@ -139,7 +139,7 @@ function containerRoots(project: Project): string[] {
 export function scanProject(project: Project, drafts: Drafts, code: CodeSource, own?: (rel: string) => boolean): { evidence: Evidence; analysis: Analysis } {
   if (!code.hasRoot) throw new ModelError("There is no code folder to scan.");
   const { intake, errors } = readIntake(project.root);
-  if (errors.length) throw new ModelError(`The intake has problems, so the scan is not run: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
+  if (errors.length) throw new ModelError(`The intake has problems, so the scan is not run: ${errors.map((e) => terminalLine(e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
   project.reloadIfChanged();
   const evidence = scanRepo(code, intake, { containerRoots: containerRoots(project), ...(own ? { own } : {}) });
   writeEvidence(project.root, evidence);
@@ -214,7 +214,7 @@ export function analysisTable(a: Analysis): string {
   const fired = a.recommendation.rules.filter((r) => r.fired);
   if (fired.length) for (const r of fired) out.push(`  - ${r.rule} (${r.value}, threshold ${r.threshold})`);
   else out.push("  - no rule for step by step fired");
-  if (a.broken.length) out.push("", "Problems:", ...a.broken.map((b) => `  - ${b}`));
-  out.push("", "What the scan cannot see:", ...a.cannotSee.map((c) => `  - ${c}`));
+  if (a.broken.length) out.push("", "Problems:", ...a.broken.map((b) => `  - ${terminalLine(b)}`));
+  out.push("", "What the scan cannot see:", ...a.cannotSee.map((c) => `  - ${terminalLine(c)}`));
   return out.join("\n") + "\n";
 }

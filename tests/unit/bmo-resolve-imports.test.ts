@@ -76,6 +76,16 @@ describe("the rows of a resolve-imports answer", () => {
     expect(one(file(APP, "3-4"), file("other/x.py", "1"))).toEqual([]);
   });
 
+  it("a cite of the candidate that holds another listed import does not take the row, in either order", () => {
+    const inCandidate = imp(2, "common.other", ["other/x.py", "other/y.py"], A);
+    for (const cites of [
+      [file(A, "1-3"), file(APP, "3")],
+      [file(APP, "3"), file(A, "1-3")],
+    ]) {
+      expect(rows([{ text: "The first copy.", cites }], [ONE, inCandidate])).toEqual([expect.objectContaining({ file: APP, line: 3, target: A, verified: true })]);
+    }
+  });
+
   it("two imports of one line are told apart by the file", () => {
     const same = [ONE, imp(3, "common.retry", TWO.candidates)];
     expect(rows([{ text: "Retry.", cites: [file(APP, "3"), file("b/common/retry.py", "1")] }], same)).toEqual([
@@ -137,6 +147,43 @@ describe("the code sent for the imports", () => {
     expect(ex.entries[1]!.block).toContain("### src/app.py (lines 1997-2003 of 3000)\n```\n1997: ");
     expect(ex.entries[1]!.block).toContain("2000: import common.masking");
     expect(ex.leftOut).toEqual([]);
+    const after = ex.entries[0]!.sent.lines;
+    expect(ex.entries[0]!.unsent).toEqual({
+      after,
+      ranges: [
+        [after + 1, 1996],
+        [2004, 3000],
+      ],
+    });
+  });
+
+  it("a kept window that does not fit leaves the file sent and counted, with its lines listed as not sent", () => {
+    const dir = tmpDir();
+    const body = Array.from({ length: 100 }, (_, i) => (i > 80 ? "y".repeat(400) : `x${i}`));
+    fs.writeFileSync(path.join(dir, "a.py"), body.join("\n") + "\n");
+    fs.writeFileSync(path.join(dir, "b.py"), "b = 1\n");
+    const ex = objectExcerpts(new DiskCode(dir), { mustNotOpen: [], scope: { include: [], exclude: [], otherRepos: [] } }, ["a.py", "b.py"], {
+      budgetTokens: 100,
+      maxFileBytes: 100,
+      maxFiles: 1,
+      keep: () => [90],
+    });
+    expect(ex.entries.map((e) => e.sent.path)).toEqual(["a.py"]);
+    const after = ex.entries[0]!.sent.lines;
+    expect(ex.entries[0]!.unsent).toEqual({ after, ranges: [[after + 1, 100]] });
+    // The file counts as one of the files read, so the next one is over the limit.
+    expect(ex.leftOut).toEqual([{ path: "b.py", reason: "only 1 files are read for one question" }]);
+  });
+});
+
+describe("the preview of a file cut before a kept line", () => {
+  it("lists the lines that are not sent", async () => {
+    const dir = project();
+    const lines = Array.from({ length: 3000 }, (_, i) => `x${i + 1} = ${i + 1}  # filler filler filler`);
+    lines[1999] = "import common.masking";
+    write(dir, MASK_PY, lines.join("\n") + "\n");
+    const pv = await ok(clientOf(dir).post("/api/bmo/preview", BODY));
+    expect(block(pv.user, "manifest")).toMatch(/mask_pii\.py, lines \d+-1996, 2004-3000.*cut after line \d+/);
   });
 });
 

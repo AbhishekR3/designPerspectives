@@ -248,6 +248,11 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
 export interface ObjectExcerpt {
   sent: Sent;
   block: string;
+  /**
+   * On one excerpt of a file of which lines are not sent: those lines, as runs, and the line its first part ends at (0: the
+   * first part did not fit).
+   */
+  unsent?: { after: number; ranges: [number, number][] };
 }
 
 export interface ObjectExcerpts {
@@ -289,6 +294,18 @@ function windowsOf(lines: readonly number[], after: number, total: number): [num
     if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
     else out.push([from, to]);
   }
+  return out;
+}
+
+/** The runs of lines of a file of `total` lines that are in none of `sent` (runs in order, not overlapping). */
+function gapsOf(sent: readonly [number, number][], total: number): [number, number][] {
+  const out: [number, number][] = [];
+  let next = 1;
+  for (const [from, to] of sent) {
+    if (from > next) out.push([next, from - 1]);
+    next = to + 1;
+  }
+  if (next <= total) out.push([next, total]);
   return out;
 }
 
@@ -373,16 +390,25 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     const cut = lines.length < total;
     const windows = cut && opts.keep ? windowsOf(opts.keep(rel, r.text), lines.length, total) : [];
     const note = windows.length ? `lines 1-${lines.length} of ${total}` : cut ? `first ${lines.length} of ${total} lines` : `${total} lines`;
-    let fitted = add(rel, lines, note, r.redactions);
+    const before = entries.length;
+    const after = add(rel, lines, note, r.redactions) ? lines.length : 0;
+    /** The runs of lines sent, in order. */
+    const sent: [number, number][] = after ? [[1, after]] : [];
     if (windows.length) {
       const all = cutLines(r.text, Infinity).lines;
       for (const [from, to] of windows) {
         const part = all.slice(from - 1, to);
-        fitted = add(rel, part, `lines ${from}-${to} of ${total}`, part.join("\n").split(MASK).length - 1, from) && fitted;
+        if (add(rel, part, `lines ${from}-${to} of ${total}`, part.join("\n").split(MASK).length - 1, from)) sent.push([from, to]);
       }
     }
-    if (fitted) files++;
-    else leftOut.push({ path: rel, reason: budgetNote });
+    const first = entries[before];
+    if (!first) {
+      leftOut.push({ path: rel, reason: budgetNote });
+      continue;
+    }
+    files++;
+    const ranges = gapsOf(sent, total);
+    if (ranges.length) first.unsent = { after, ranges };
   }
   if (walked > walkLimit) leftOut.push({ path: "(more files)", reason: `the folders hold more than ${walkLimit} entries; only the first were looked at` });
   return { entries, leftOut };

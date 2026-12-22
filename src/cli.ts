@@ -657,9 +657,10 @@ export function program(): Command {
       }
       // The code as every reader of code sees it: without the project's own folders.
       const plan = drafts.plan(id, target ? hideFolders(target, ownFolderTest(project, target)) : null);
-      const text = o.format === "json" ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
+      const json = o.format === "json";
+      const text = json ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
-      else process.stdout.write(text);
+      else process.stdout.write(json ? text : terminalSafe(text));
       if ((o.check || o.against) && plan.summary.open > 0) process.exit(1);
     });
 
@@ -692,7 +693,9 @@ export function program(): Command {
           requireLlmOn(project.root);
         } catch (e) {
           if (!(e instanceof ModelError)) throw e;
-          console.error(e.message === LLM_OFF ? `${LLM_OFF} dp scan --prompt writes a prompt for an LLM; dp bmo set --enabled turns LLM use on. dp scan without --prompt still works.` : e.message);
+          console.error(
+            e.message === LLM_OFF ? `${LLM_OFF} dp scan --prompt writes a prompt for an LLM; dp bmo set --enabled turns LLM use on. dp scan without --prompt still works.` : terminalLine(e.message),
+          );
           process.exit(1);
         }
       }
@@ -736,7 +739,7 @@ export function program(): Command {
         }
       } catch (e) {
         if (e instanceof ModelError) {
-          console.error(e.message);
+          console.error(terminalLine(e.message));
           process.exit(1);
         }
         throw e;
@@ -780,7 +783,7 @@ export function program(): Command {
       const code = new DiskCode(project.codeRoot);
       const { file: parsed, errors: parseErrors } = parseImportFile(text);
       const show = (list: { pointer: string; message: string }[], mark: string) => {
-        for (const e of list) console.log(`${mark} ${e.pointer ? `${e.pointer}: ` : ""}${e.message}`);
+        for (const e of list) console.log(terminalLine(`${mark} ${e.pointer ? `${e.pointer}: ` : ""}${e.message}`));
       };
       if (!parsed) {
         show(parseErrors, "-");
@@ -807,7 +810,7 @@ export function program(): Command {
       try {
         const r = importToDraft(drafts, parsed, { title, code });
         const rp = r.report;
-        console.log(`Created draft "${title}" (${r.draftId}).`);
+        console.log(terminalLine(`Created draft "${title}" (${r.draftId}).`));
         console.log(
           `  created ${rp.created.length}, updated ${rp.updated.length}, kept your edit ${rp.kept.filter((k) => k.reason === "your-edit").length}, kept the model's value ${rp.kept.filter((k) => k.reason !== "your-edit").length}, not in this import ${rp.notInImport.length}, unchanged ${rp.unchanged}`,
         );
@@ -818,7 +821,7 @@ export function program(): Command {
         console.log("Review and accept the items in dp serve (open the draft), then apply it.");
       } catch (e) {
         if (e instanceof ImportRejected) {
-          console.log(e.message);
+          console.log(terminalSafe(e.message));
           show(e.errors, "-");
           show(e.warnings, "!");
           process.exit(1);
@@ -1272,14 +1275,14 @@ function bmoCommands(p: Command): void {
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
-          for (const f of pv.files) err(`  ${f.path}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
+          for (const f of pv.files) err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
           err(
             `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
           );
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
-          for (const m of pv.notMasked) err(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`);
+          for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
           if (pv.notSecretProblem) err(pv.notSecretProblem);
-          if (o.showPrompt) err(`\n--- system ---\n${pv.system}\n--- user ---\n${pv.user}\n--- end ---`);
+          if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
           err(`Preview hash: ${pv.hash}`);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
@@ -1414,15 +1417,15 @@ function bmoCommands(p: Command): void {
           }
         } catch (e) {
           if (e instanceof BmoInvalid) {
-            err(e.message);
-            for (const x of e.errors) err(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`);
-            err(`\nTo ask again, give BMO this:\n${e.pasteBack}`);
+            err(terminalSafe(e.message));
+            for (const x of e.errors) err(terminalLine(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`));
+            err(`\nTo ask again, give BMO this:\n${terminalSafe(e.pasteBack)}`);
             process.exit(1);
           }
           if (e instanceof BmoError && e.programSaid) {
             // The command backend: the first line of the program's standard error, masked and cut short (never in an HTTP answer).
             err(e.message);
-            die(`The program said: ${e.programSaid}`);
+            die(`The program said: ${terminalLine(e.programSaid)}`);
           }
           if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(e.message);
           throw e;

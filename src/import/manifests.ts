@@ -136,19 +136,16 @@ export interface PomRead {
   war: boolean;
   /** `<mainClass>` or the `start-class` property, when the project is not packaged as a pom; else "". */
   mainClass: string;
-  /** `<module>` entries, as written. */
-  modules: string[];
   /** `group:artifact` of the project's dependencies, those of its profiles included. */
   deps: ManifestDep[];
   notes: string[];
 }
 
 const POM_DEPENDENCY = /^project\/(?:profiles\/profile\/)?dependencies\/dependency$/;
-const POM_MODULE = /^project\/(?:profiles\/profile\/)?modules\/module$/;
 
 /** A `pom.xml`, or null when it has no `<project>` element. Dependency management, plugins and exclusions are not dependencies. */
 export function readPom(text: string): PomRead | null {
-  const out: PomRead = { artifactId: "", war: false, mainClass: "", modules: [], deps: [], notes: [] };
+  const out: PomRead = { artifactId: "", war: false, mainClass: "", deps: [], notes: [] };
   let project = false;
   let packaging = "";
   let dep: { group: string; artifact: string; line: number } | null = null;
@@ -167,9 +164,7 @@ export function readPom(text: string): PomRead | null {
       else if (dep && path.endsWith("/dependencies/dependency/artifactId")) dep.artifact = value;
       else if (path === "project/artifactId") out.artifactId = NAME.test(value) ? value : "";
       else if (path === "project/packaging") packaging = value;
-      else if (POM_MODULE.test(path)) {
-        if (value && !hasVariable(value)) out.modules.push(value);
-      } else if (!out.mainClass && (path.endsWith("/mainClass") || path === "project/properties/start-class")) {
+      else if (!out.mainClass && (path.endsWith("/mainClass") || path === "project/properties/start-class")) {
         if (CLASS_NAME.test(value) && !hasVariable(value)) out.mainClass = value;
       }
     },
@@ -184,7 +179,7 @@ export function readPom(text: string): PomRead | null {
 
 // ---------------------------------------------------------------- Gradle
 
-/** A statement longer than this is left out. It is generous because an `include` list can be long. */
+/** A statement longer than this is left out. */
 const STATEMENT_MAX = 20_000;
 const BLOCK_DEPTH_MAX = 64;
 
@@ -274,10 +269,6 @@ function gradleStatements(text: string, each: (s: Statement) => void): void {
   flush();
 }
 
-const GRADLE_PLUGINS = ["war", "application", "org.springframework.boot"] as const;
-export type GradlePlugin = (typeof GRADLE_PLUGINS)[number];
-const asPlugin = (id: string): GradlePlugin | undefined => GRADLE_PLUGINS.find((p) => p === id);
-
 /** Whether a word names a dependency configuration (`implementation`, `testRuntimeOnly`, `kapt`...). */
 const isConfiguration = (word: string): boolean => /(implementation|api|compileonly|runtimeonly|annotationprocessor|compile|runtime)$/i.test(word) || word === "kapt" || word === "ksp";
 
@@ -288,15 +279,13 @@ export interface CatalogRef {
 }
 
 export interface GradleBuildRead {
+  /** Whether the build file applies the `war` plugin to its own module. */
   war: boolean;
-  /** Which of the plugins named above the build file applies to its own module. */
-  plugins: GradlePlugin[];
   mainClass: string;
   /** `group:artifact` of the dependencies written out. */
   deps: ManifestDep[];
   /** The dependencies taken from the version catalog; `catalogDeps` resolves them. */
   catalogRefs: CatalogRef[];
-  notes: string[];
 }
 
 const quotedCoordinate = /^["']([A-Za-z0-9_.-]{1,100}):([A-Za-z0-9_.-]{1,100})(?=["':@])/;
@@ -310,22 +299,17 @@ function inside(text: string): string {
 
 /**
  * A `build.gradle` or `build.gradle.kts`. Read: one dependency per statement (a quoted coordinate, the
- * `group`/`name` form or a `libs.` name, also inside `platform(...)`), the three plugins and the main class.
+ * `group`/`name` form or a `libs.` name, also inside `platform(...)`), the `war` plugin and the main class.
  * Constraints, the build script's own classpath and `project(...)` are not dependencies; a plugin or main
  * class set for `subprojects` or `allprojects` is not this module's.
  */
 export function readGradleBuild(text: string): GradleBuildRead {
-  const out: GradleBuildRead = { war: false, plugins: [], mainClass: "", deps: [], catalogRefs: [], notes: [] };
-  const plugins = new Set<GradlePlugin>();
+  const out: GradleBuildRead = { war: false, mainClass: "", deps: [], catalogRefs: [] };
   gradleStatements(text, (s) => {
     const shared = s.within("subprojects") || s.within("allprojects");
     if (!shared) {
-      const id =
-        s.block === "plugins"
-          ? (/^id[ (]{1,4}["']([A-Za-z0-9_.-]{1,100})["']/.exec(s.text)?.[1] ?? /^`?(war|application)`?$/.exec(s.text)?.[1])
-          : /^apply[ (]{1,4}plugin\s{0,5}[:=]\s{0,5}["']([A-Za-z0-9_.-]{1,100})["']/.exec(s.text)?.[1];
-      const plugin = id === undefined || s.text.includes("apply false") ? undefined : asPlugin(id);
-      if (plugin) plugins.add(plugin);
+      const war = s.block === "plugins" ? /^(?:id[ (]{1,4}["']war["']|`?war`?$)/.test(s.text) : /^apply[ (]{1,4}plugin\s{0,5}[:=]\s{0,5}["']war["']/.test(s.text);
+      if (war && !s.text.includes("apply false")) out.war = true;
       const main = /^(?:[A-Za-z]{1,30}\.){0,3}(?:mainClassName|mainClass)(?![A-Za-z0-9_])/.exec(s.text);
       if (main && !out.mainClass) {
         const value = s.text
@@ -355,25 +339,17 @@ export function readGradleBuild(text: string): GradleBuildRead {
       if (group && name) out.deps.push({ name: `${group}:${name}`, line: s.line });
     }
   });
-  out.plugins = GRADLE_PLUGINS.filter((p) => plugins.has(p));
-  out.war = plugins.has("war");
   return out;
 }
 
-/** A `settings.gradle(.kts)`: the folders of the included modules and the root project's name ("" when not set). */
-export function readGradleSettings(text: string): { modules: string[]; rootName: string } {
-  const modules = new Set<string>();
+/** The root project's name in a `settings.gradle(.kts)`, or "". */
+export function readRootProjectName(text: string): string {
   let rootName = "";
   gradleStatements(text, (s) => {
     const name = /^rootProject\.name\s{0,20}=\s{0,20}["']([^"']{1,200})["']/.exec(s.text)?.[1];
     if (name && !hasVariable(name)) rootName = name;
-    if (!/^include[ \t(]/.test(s.text)) return;
-    for (const m of s.text.matchAll(/["']([^"']{1,300})["']/g)) {
-      const parts = m[1]!.split(":").filter(Boolean);
-      if (parts.length && parts.every((p) => NAME.test(p) && p !== "..")) modules.add(parts.join("/"));
-    }
   });
-  return { modules: [...modules], rootName };
+  return rootName;
 }
 
 /** `a-b`, `a_b` and `a.b` are one catalog alias. */

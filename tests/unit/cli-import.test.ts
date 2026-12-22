@@ -142,6 +142,15 @@ describe("dp import", () => {
     expect(draftIds(dir)).toEqual([]);
   });
 
+  it("prints the words of the file with what a terminal acts on as spaces", () => {
+    const bad = c2();
+    bad.objects[0]!.parent = "no-such\u001b[2Ksystem";
+    const r = dp("import", fileOf(bad), demoDir(), "--check");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("no-such [2Ksystem");
+    expect(r.stdout).not.toContain("\u001b");
+  });
+
   it("makes a draft, prints its id, the report and how many items need an explicit accept", () => {
     const dir = demoDir();
     const r = dp("import", fileOf(c2()), dir, "--title", "From the CLI");

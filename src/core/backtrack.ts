@@ -323,8 +323,25 @@ function alreadyRead(code: CodeSource, texts: ReadonlyMap<string, string | null>
   };
 }
 
-const WORDS = new RegExp(`${TOKEN}+`, "gu");
-const ONE_WORD = new RegExp(`^${TOKEN}+$`, "u");
+/** A word, with a `?`, `!` or `=` that stands behind it and before no other word (`valid?`, `save!`, `name=`). */
+const WORDS = new RegExp(`${TOKEN}+(?:[?!=](?!${TOKEN}))?`, "gu");
+const ONE_WORD = new RegExp(`^${TOKEN}+[?!=]?$`, "u");
+/**
+ * Most names that are not such a word (one in backticks with blanks, an operator) looked for in one importing file: each takes
+ * a pass over the whole text, and a file can define any number of them. The rest count as not named there.
+ */
+export const ODD_NAMES_MAX = 20;
+
+/** The words of a text (`WORDS`), each also without the mark behind it. */
+function wordsIn(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const [word] of text.matchAll(WORDS)) {
+    out.add(word);
+    const last = word.at(-1);
+    if (last === "?" || last === "!" || last === "=") out.add(word.slice(0, -1));
+  }
+  return out;
+}
 
 /**
  * For each file of a step, its functions and classes that a file of a step imports and names (see the top of this file), in
@@ -350,19 +367,23 @@ function usedByOtherSteps(code: CodeSource, gate: GateOrProblem, filesOf: Readon
     if (list) list.push(from);
     else importers.set(to, [from]);
   }
-  const words = new Map<string, { text: string; all: ReadonlySet<string> }>();
-  const wordsOf = (file: string): { text: string; all: ReadonlySet<string> } => {
-    let found = words.get(file);
+  /** What was looked at in an importing file: its masked text, the words of it, and the other names looked for in it. */
+  interface Named {
+    text: string;
+    words: ReadonlySet<string>;
+    odd: Map<string, boolean>;
+  }
+  const read = new Map<string, Named>();
+  const names = (file: string, name: string): boolean => {
+    let found = read.get(file);
     if (!found) {
       const text = facts.get(file)?.masked() ?? "";
-      words.set(file, (found = { text, all: new Set(text.match(WORDS)) }));
+      read.set(file, (found = { text, words: wordsIn(text), odd: new Map() }));
     }
-    return found;
-  };
-  /** A name with another character in it (`valid?`) is not one word, so it is looked for as it stands. */
-  const names = (file: string, name: string): boolean => {
-    const { text, all } = wordsOf(file);
-    return ONE_WORD.test(name) ? all.has(name) : wholePart(name).test(text);
+    if (ONE_WORD.test(name)) return found.words.has(name);
+    let there = found.odd.get(name);
+    if (there === undefined && found.odd.size < ODD_NAMES_MAX) found.odd.set(name, (there = wholePart(name).test(found.text)));
+    return there ?? false;
   };
   for (const [to, froms] of importers) {
     const used: Used[] = [];

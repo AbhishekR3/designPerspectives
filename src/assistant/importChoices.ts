@@ -100,8 +100,11 @@ const coveredBy = (p: Place, listed: readonly AmbiguousImport[]): AmbiguousImpor
 /** The row of one statement's file cites, with the import it is about, or null when they tell no listed import. */
 function rowOf(places: readonly Place[], why: string, listed: readonly AmbiguousImport[]): { imp: AmbiguousImport; row: ImportChoice } | null {
   const covering = places.map((place) => ({ place, imports: coveredBy(place, listed) }));
-  // The system text asks for the import's line first, so the first cite that tells one import is the import's.
-  const at = covering.find((c) => c.imports.length === 1) ?? covering.find((c) => c.imports.length > 1);
+  // A cite of a candidate file may hold another listed import: of the cites that tell one import, the one whose import may
+  // mean another cited file is the import's, else the first (the system text asks for the import's line first).
+  const single = covering.filter((c) => c.imports.length === 1);
+  const fits = (c: (typeof covering)[number]) => places.some((o) => o !== c.place && c.imports[0]?.candidates.includes(o.path));
+  const at = single.find(fits) ?? single[0] ?? covering.find((c) => c.imports.length > 1);
   if (!at) return null;
   const others = places.filter((p) => p !== at.place);
   const fitting = at.imports.filter((i) => others.some((o) => i.candidates.includes(o.path)));

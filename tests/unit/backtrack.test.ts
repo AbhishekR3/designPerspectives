@@ -5,11 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { insideRepo, readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
-import { IMPORTED_MAX } from "../../src/core/backtrack.js";
+import { IMPORTED_MAX, ODD_NAMES_MAX } from "../../src/core/backtrack.js";
 import { findFunctions } from "../../src/core/codeMap.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { DEMO_DIR } from "../../src/core/project.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
+import { scaleFactor } from "./largeModel.js";
 
 const JOB = "mainframe-banking-system--statement-store";
 const NOW = Date.parse("2026-11-15T12:00:00Z");
@@ -728,5 +729,40 @@ describe("what another step imports and uses", () => {
     await give(c, { 5: ["work/lib.ts"], 6: ["work/use.ts"] });
     const got = used(await ok(c.get(url)), 5)["work/lib.ts"] as unknown[][];
     expect(got.map((h) => h[0])).toEqual(names.slice(0, IMPORTED_MAX));
+  });
+
+  test("a name with ? or ! behind it is marked where the importing file has just that; a setter is named without its =", async () => {
+    const dir = demoDir();
+    put(dir, "work/lib.rb", ["def valid?", "end", "def save!", "end", "def title=", "end", "def stale?", "end"]);
+    put(dir, "work/use.rb", ['require_relative "lib"', "valid?(1) && save!", "title= 2", "stale?x", "stale"]);
+    const c = client(dir);
+    await give(c, { 5: ["work/lib.rb"], 6: ["work/use.rb"] });
+    expect((used(await ok(c.get(url)), 5)["work/lib.rb"] as unknown[][]).map((h) => h[0])).toEqual(["valid?", "save!", "title"]);
+  });
+
+  test("of the names that are not one word, the first ODD_NAMES_MAX are looked for in an importing file", async () => {
+    const dir = demoDir();
+    const names = Array.from({ length: ODD_NAMES_MAX + 3 }, (_, i) => `does thing ${i}`);
+    put(dir, "work/Lib.kt", ["package work", ...names.map((n) => `fun \`${n}\`() {}`), "fun plain() {}"]);
+    put(dir, "work/Use.kt", ["package other", "import work.*", ...names.map((n) => `val x = \`${n}\`()`), "val y = plain()"]);
+    const c = client(dir);
+    await give(c, { 5: ["work/Lib.kt"], 6: ["work/Use.kt"] });
+    const got = used(await ok(c.get(url)), 5)["work/Lib.kt"] as unknown[][];
+    expect(got.map((h) => h[0])).toEqual([...names.slice(0, ODD_NAMES_MAX), "plain"]);
+  });
+
+  test("many names that the importing file does not have take no time that grows with both files", { timeout: 60_000 }, async () => {
+    const dir = demoDir();
+    put(
+      dir,
+      "work/lib.rb",
+      Array.from({ length: 20_000 }, (_, i) => `def a${i}?\nend`),
+    );
+    put(dir, "work/use.rb", ['require_relative "lib"', ...Array.from({ length: 40_000 }, () => "other = other + 1")]);
+    const c = client(dir);
+    await give(c, { 5: ["work/lib.rb"], 6: ["work/use.rb"] });
+    const from = performance.now();
+    expect(used(await ok(c.get(url)), 5)).toEqual({});
+    expect(performance.now() - from).toBeLessThan(3_000 * scaleFactor);
   });
 });

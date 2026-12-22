@@ -277,6 +277,21 @@ describe("dp bmo run", () => {
     expect(modelFiles(dir)).toEqual(before);
   });
 
+  it("the preview prints file names and the prompt with what a terminal acts on as spaces", async () => {
+    const dir = demoDir();
+    const model = path.join(dir, "architecture/workspace.json");
+    const paths = '[\\"sample_code/pipeline/mask_pii.py\\"]';
+    const text = fs.readFileSync(model, "utf-8");
+    expect(text).toContain(paths);
+    fs.writeFileSync(model, text.replaceAll(paths, '[\\"sample_code/pipeline\\"]'));
+    fs.writeFileSync(path.join(dir, "sample_code/pipeline/\u001b[1A\u001b[2Khidden.py"), "COLOUR = '\u001b[31mred'\n");
+    const r = await dp("bmo", "run", "propose-key-code", dir, "--element", "pii-masker", "--show-prompt");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^ {2}sample_code\/pipeline\/ \[1A \[2Khidden\.py {2}\d+ bytes/m);
+    expect(r.stderr).toContain("COLOUR = ' [31mred'");
+    expect(r.stderr).not.toContain("\u001b");
+  });
+
   it("resolve-imports prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is saved (Wave 5b)", async () => {
     const dir = demoDir();
     const importer = "sample_code/pipeline/mask_pii.py";

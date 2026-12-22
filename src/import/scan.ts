@@ -47,8 +47,8 @@ import {
   readDotnetProject,
   readGemfile,
   readGradleBuild,
-  readGradleSettings,
   readPom,
+  readRootProjectName,
   readVersionCatalog,
   type CatalogRef,
   type EntryHit,
@@ -167,13 +167,18 @@ function stripComment(line: string): string {
   return line;
 }
 
-const lineOf = (text: string, needle: string): number | undefined => {
-  const i = text.indexOf(needle);
-  if (i < 0) return undefined;
-  let n = 1;
-  for (let k = 0; k < i; k++) if (text.charCodeAt(k) === 10) n++;
-  return n;
-};
+/** The line on which each string of a valid JSON text first appears, by the string as written, quotes included. One pass. */
+function jsonStringLines(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let line = 1;
+  let counted = 0;
+  for (const m of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"/g)) {
+    if (out.has(m[0])) continue;
+    for (; counted < m.index; counted++) if (text.charCodeAt(counted) === 10) line++;
+    out.set(m[0], line);
+  }
+  return out;
+}
 
 /** The host of a URL value, or null: no credentials, no ports, only names with a dot that are not placeholders or addresses. */
 export function hostOf(value: string): string | null {
@@ -202,9 +207,10 @@ function readPackageJson(text: string): { name: string; deps: Dep[]; entry: stri
   }
   if (!isObj(data)) return null;
   const deps: Dep[] = [];
+  const lines = jsonStringLines(text);
   for (const k of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
     const o = data[k];
-    if (isObj(o)) for (const name of Object.keys(o)) deps.push({ name, line: lineOf(text, JSON.stringify(name)) });
+    if (isObj(o)) for (const name of Object.keys(o)) deps.push({ name, line: lines.get(JSON.stringify(name)) });
   }
   const entry: string[] = [];
   if (data.bin !== undefined && data.bin !== null && data.bin !== "") entry.push("bin");
@@ -231,7 +237,20 @@ function readRequirements(text: string): Dep[] {
   return out;
 }
 
-const quoted = (s: string): string[] => [...s.replace(/\{[^}]*\}/g, "").matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? "");
+/** `s` without its `{...}` parts, each from a brace to the first closing brace after it. One pass. */
+function withoutBraces(s: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = s.indexOf("{", from);
+    const close = open < 0 ? -1 : s.indexOf("}", open + 1);
+    if (close < 0) return out + s.slice(from);
+    out += s.slice(from, open);
+    from = close + 1;
+  }
+}
+
+const quoted = (s: string): string[] => [...withoutBraces(s).matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? "");
 
 /** Dependencies and scripts of a pyproject.toml by section and line (no TOML library). */
 function readPyproject(text: string): { deps: Dep[]; scripts: { name: string; target: string; line: number }[]; dynamicDeps: boolean } {
@@ -490,7 +509,8 @@ function readCodeowners(text: string): { owner: string; pattern: string; line: n
   return out;
 }
 
-const WEBHOOK = /(["'`])([A-Za-z0-9_\-./:{}$<>*]*webhook[A-Za-z0-9_\-./:{}$<>*?=&%]*)\1/gi;
+/** A quoted path with "webhook" in it. The runs are bounded: a route longer than 200 characters is not kept anyway. */
+const WEBHOOK = /(["'`])([A-Za-z0-9_\-./:{}$<>*]{0,200}webhook[A-Za-z0-9_\-./:{}$<>*?=&%]{0,300})\1/gi;
 
 function webhookRoutes(text: string): { route: string; line: number }[] {
   const out: { route: string; line: number }[] = [];
@@ -683,11 +703,10 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
         builds.set(rel, { war: g.war, mainClass: g.mainClass, artifactId: "" });
         services("maven", g.deps, rel);
         if (g.catalogRefs.length) fromCatalog.push({ rel, refs: g.catalogRefs });
-        for (const n of g.notes) bad(rel, n);
       };
     if ((name === "settings.gradle" || name === "settings.gradle.kts") && dirOf(rel) === "")
       return (text) => {
-        rootName = readGradleSettings(text).rootName;
+        rootName = readRootProjectName(text);
       };
     if (name === "libs.versions.toml" && posix.basename(dirOf(rel)) === "gradle")
       return (text) => {
@@ -931,7 +950,8 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const tooDeep: string[] = [];
   const deepRoots = new Set<string>();
   for (const [d, n] of untested) {
-    if (n < st.componentMinFiles || d === "" || owner(`${d}/`) !== null) continue;
+    // `owner` looks in the folders above what it is given, so this asks whether a component above `d` already covers its files.
+    if (n < st.componentMinFiles || d === "" || owner(d) !== null) continue;
     // The nearest container root that holds the folder.
     let root: string | null = null;
     for (const r of containerRoots) if ((r === "" || d === r || d.startsWith(r + "/")) && (root === null || segs(r) > segs(root))) root = r;
