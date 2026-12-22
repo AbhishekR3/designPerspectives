@@ -11,13 +11,18 @@
  *
  * History comes from git (git.ts): the code folder's repository for files, the model folder's for
  * the model. Without a repository the step still lists its data, files and functions.
+ *
+ * Changed lines are the lines of the text shown that are not in the file as it was before the window (changedLines.ts), so a
+ * draft's planned edit is marked too, and a git version is compared with its own past: its history ends at that commit, and
+ * the files in the code folder today are not asked.
  */
 
 import { CODE_KEY, elementSummary, getJson, relationshipSummary, STAGES_KEY, ModelError, buildIndex, type Index } from "./modelEdits.js";
 import { listFlows } from "./flows.js";
+import { allLines, changedLines, sameText, type LineRange } from "./changedLines.js";
 import { expandPaths, findFunctions } from "./codeMap.js";
 import type { CodeSource } from "./codeFiles.js";
-import { changedLinesSince, logFor, parentOf, uncommitted, type LogEntry } from "./git.js";
+import { headCommit, keptInAnotherForm, logFor, parentOf, textsAt, trackedOrNew, type LogEntry } from "./git.js";
 import type { Workspace } from "./workspace.js";
 import type { BacktrackFile, BacktrackResult, BacktrackStep, ModelChange, Stage } from "../shared/types.js";
 
@@ -38,10 +43,16 @@ export interface BacktrackQuery {
 }
 
 export interface HistorySources {
-  /** Working folder of the code (null: no code folder). Paths are relative to it. */
+  /** The code folder, whose repository is asked (null: no code folder, or its repository does not have the git version shown). Paths are relative to it. */
   codeDir: string | null;
+  /** The commit the code shown is from, for a git version. Null: the code folder, with a draft's planned edits or without. */
+  codeSha: string | null;
+  /** The files in the code folder now (on main, the code shown). Not asked for a git version. */
+  working: CodeSource;
   /** The model folder (architecture/); its workspace file is "workspace.json". */
   modelDir: string | null;
+  /** The commit the model shown is from, for a git version. */
+  modelSha: string | null;
   /** The model at a commit (GitModels.at), for the model history. */
   modelAt: ((sha: string) => Workspace) | null;
 }
@@ -119,36 +130,80 @@ function stepsOf(idx: Index, ws: Workspace, q: BacktrackQuery): { title: string;
   throw new ModelError('Say where to start: "connector" and "stage", or "flow" and "step".');
 }
 
-function fileInfo(code: CodeSource, codeDir: string | null, file: string, since: number): BacktrackFile {
-  const text = code.read(file);
-  // The newest LOG_LIMIT commits are read and the window is cut here by author date (git's own --since stops at the first old commit date, which can hide newer ones).
-  const log: LogEntry[] = codeDir ? logFor(codeDir, [file], LOG_LIMIT) : [];
-  const recent = log.filter((c) => Date.parse(c.date) >= since);
-  const dirty = codeDir ? uncommitted(codeDir, file) : false;
-  // Lines changed since just before the oldest recent commit (or since the last commit, for edits not committed yet).
-  let changed: Set<number> | "all" = new Set();
-  if (codeDir && (recent.length || dirty)) {
-    const oldest = recent[recent.length - 1];
-    const base = oldest ? parentOf(codeDir, oldest.sha) : (log[0]?.sha ?? null);
-    const lines = changedLinesSince(codeDir, base, file);
-    // A changed blank line (the gap before a new function) says nothing about the function above it.
-    const rows = text?.split("\n") ?? [];
-    changed = lines === "all" ? "all" : new Set(lines.filter((l) => (rows[l - 1] ?? "").trim() !== ""));
+/** What git says about a code file, and the lines of the text shown that changed inside the window or are not committed yet. */
+interface FileHistory {
+  /** The commits inside the window, newest first. */
+  recent: LogEntry[];
+  uncommitted: boolean;
+  changed: LineRange[];
+}
+
+const NO_HISTORY: FileHistory = { recent: [], uncommitted: false, changed: [] };
+
+/**
+ * The history of the code files behind the steps, asked of git for all of them together (one `git log` per file; the texts to
+ * compare with in a few calls whatever the number of files). `shown`: each file's text in the version shown.
+ *
+ * A file whose text cannot be compared with a commit's (a link, over 1 MB, one git keeps in another form such as Git LFS, or
+ * git fails) is not marked, but for what a draft plans: no mark is better than a wrong one.
+ */
+function fileHistories(shown: ReadonlyMap<string, string>, src: HistorySources, since: number): Map<string, FileHistory> {
+  const out = new Map<string, FileHistory>();
+  const dir = src.codeDir;
+  const files = [...shown.keys()];
+  if (dir === null || !files.length) return out;
+  const now = src.codeSha === null; // the code folder as it is now, with a draft's planned edits or without
+  const head = now ? headCommit(dir) : null;
+  const last = head === null ? new Map(files.map((f) => [f, null])) : textsAt(dir, head, files);
+  const fresh = now
+    ? trackedOrNew(
+        dir,
+        files.filter((f) => last.get(f) === null),
+      )
+    : new Set<string>();
+  const otherForm = now ? keptInAnotherForm(dir, files) : new Set<string>();
+
+  // The commits of each file in the window, and the text the file had before the oldest of them: files that share that commit are asked for together.
+  const recent = new Map<string, LogEntry[]>();
+  const byOldest = new Map<string, string[]>();
+  for (const f of files) {
+    // The newest LOG_LIMIT commits are read and the window is cut here by author date (git's own --since stops at the first old commit date, which can hide newer ones).
+    const commits = logFor(dir, [f], LOG_LIMIT, src.codeSha).filter((c) => Date.parse(c.date) >= since);
+    recent.set(f, commits);
+    const oldest = commits.at(-1)?.sha;
+    if (oldest !== undefined) byOldest.set(oldest, [...(byOldest.get(oldest) ?? []), f]);
   }
+  const before = new Map<string, string | null>();
+  for (const [sha, group] of byOldest) {
+    const parent = parentOf(dir, sha);
+    for (const [f, text] of parent === null ? group.map((g) => [g, null] as const) : textsAt(dir, parent, group)) before.set(f, text);
+  }
+
+  for (const [f, text] of shown) {
+    const commits = recent.get(f)!;
+    const working = now ? src.working.read(f) : null;
+    const committed = last.get(f);
+    const uncommitted = working !== null && !otherForm.has(f) && (committed === null ? fresh.has(f) : committed !== undefined && !sameText(committed, working));
+    // Compared with the file as it was before the window, else as it is in the last commit. Failing both, only what a draft
+    // plans can be told: the file in the code folder is compared with, and a file that is not there is new.
+    const older = commits.length ? before.get(f) : uncommitted ? committed : undefined;
+    const base = older !== undefined && !otherForm.has(f) ? older : now ? working : text;
+    out.set(f, { recent: commits, uncommitted, changed: base === null ? allLines(text) : changedLines(base, text) });
+  }
+  return out;
+}
+
+function fileInfo(file: string, text: string | null, history: FileHistory): BacktrackFile {
   const functions = text === null ? [] : findFunctions(file, text);
   return {
     path: file,
     exists: text !== null,
-    functions: functions.map((f) => {
-      let hit = changed === "all";
-      if (changed !== "all") for (let l = f.line; l <= f.end && !hit; l++) hit = changed.has(l);
-      return { name: f.name, kind: f.kind, line: f.line, changed: hit };
-    }),
-    highlights: [],
+    functions: functions.map((f) => ({ name: f.name, kind: f.kind, line: f.line, changed: history.changed.some((r) => r.from <= f.end && r.to >= f.line) })),
+    highlights: history.changed.map((r) => ({ kind: "changed", from: r.from, to: r.to })),
     pinOwner: null,
-    commits: recent.slice(0, FILE_COMMITS),
-    commitsInWindow: recent.length,
-    uncommitted: dirty,
+    commits: history.recent.slice(0, FILE_COMMITS),
+    commitsInWindow: history.recent.length,
+    uncommitted: history.uncommitted,
   };
 }
 
@@ -175,19 +230,29 @@ function stageOf(idx: Index, relId: string, stageId: string): Stage | null {
 function modelChanges(src: HistorySources, steps: Draft[]): Map<number, ModelChange[]> {
   const out = new Map<number, ModelChange[]>(steps.map((s) => [s.index, []]));
   if (!src.modelDir || !src.modelAt) return out;
-  const commits = logFor(src.modelDir, ["workspace.json"], LOG_LIMIT);
+  const commits = logFor(src.modelDir, ["workspace.json"], LOG_LIMIT, src.modelSha);
   // Each commit in this list changed the model file, so the next older one holds the version before it.
   const usable = commits.length === LOG_LIMIT ? commits.length - 1 : commits.length;
-  const idxAt = new Map<string, Index>();
+  const idxAt = new Map<string, Index | null>();
+  /** The model at a commit; null when that version cannot be read. */
   const index = (sha: string) => {
     let i = idxAt.get(sha);
-    if (!i) idxAt.set(sha, (i = buildIndex(src.modelAt!(sha))));
+    if (i === undefined) {
+      try {
+        i = buildIndex(src.modelAt!(sha));
+      } catch {
+        i = null;
+      }
+      idxAt.set(sha, i);
+    }
     return i;
   };
   for (let n = 0; n < usable; n++) {
     const c = commits[n]!;
+    const older = commits[n + 1];
     const after = index(c.sha);
-    const before = commits[n + 1] ? index(commits[n + 1]!.sha) : null;
+    const before = older ? index(older.sha) : null;
+    if (!after || (older && !before)) continue; // what this commit changed cannot be told
     for (const s of steps) {
       const list = out.get(s.index)!;
       const record = (change: ModelChange["change"], what: string) => list.push({ ...c, change, what });
@@ -219,6 +284,7 @@ function modelChanges(src: HistorySources, steps: Draft[]): Map<number, ModelCha
   return out;
 }
 
+/** `now`: where the window ends, in milliseconds; for a git version, the time of its commit. */
 export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, q: BacktrackQuery, now = Date.now()): BacktrackResult {
   const idx = buildIndex(ws);
   const { title, target, steps } = stepsOf(idx, ws, q);
@@ -226,18 +292,16 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
   if (!Number.isInteger(days) || days < 1 || days > 365) throw new ModelError('"days" must be a whole number from 1 to 365.');
   const since = now - days * 86_400_000;
   const changes = modelChanges(src, steps);
-  const fileCache = new Map<string, BacktrackFile>();
+  const filesOf = new Map(steps.map((s) => [s.index, expandPaths(code, s.paths)[0]]));
+  const texts = new Map([...new Set([...filesOf.values()].flat())].map((f) => [f, code.read(f)]));
+  const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), src, since);
+  const infos = new Map([...texts].map(([f, text]) => [f, fileInfo(f, text, histories.get(f) ?? NO_HISTORY)]));
   const result: BacktrackStep[] = steps.map((s) => {
-    const [files] = expandPaths(code, s.paths);
-    const infos = files.map((f) => {
-      let info = fileCache.get(f);
-      if (!info) fileCache.set(f, (info = fileInfo(code, src.codeDir, f, since)));
-      return info;
-    });
+    const files = filesOf.get(s.index)!.map((f) => infos.get(f)!);
     const modelChanges = changes.get(s.index) ?? [];
-    const recent = infos.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
+    const recent = files.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
     const { paths: _p, ...rest } = s;
-    return { ...rest, files: infos, modelChanges, recent };
+    return { ...rest, files, modelChanges, recent };
   });
   return {
     title,
@@ -245,7 +309,8 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
     steps: result,
     recentDays: days,
     since: new Date(since).toISOString(),
-    codeHistory: Boolean(src.codeDir && logFor(src.codeDir, ["."], 1).length),
-    modelHistory: Boolean(src.modelDir && src.modelAt && logFor(src.modelDir, ["workspace.json"], 1).length),
+    until: src.modelSha === null ? null : new Date(now).toISOString(),
+    codeHistory: Boolean(src.codeDir && logFor(src.codeDir, ["."], 1, src.codeSha).length),
+    modelHistory: Boolean(src.modelDir && src.modelAt && logFor(src.modelDir, ["workspace.json"], 1, src.modelSha).length),
   };
 }

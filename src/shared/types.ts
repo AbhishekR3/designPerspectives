@@ -1574,7 +1574,9 @@ export interface BacktrackResult {
   recentDays: number;
   /** ISO date: changes on or after it count as recent. */
   since: string;
-  /** False when the code folder or the model is not in a git repository. */
+  /** ISO date the recent window ends, for a git version: the time of its commit. Null: now. */
+  until: string | null;
+  /** False when the code folder or the model is not in a git repository, or its repository does not have the git version shown. */
   codeHistory: boolean;
   modelHistory: boolean;
 }

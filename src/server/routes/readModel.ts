@@ -1,13 +1,15 @@
 /** Read routes: health, state, diagrams and changes, plus undo / redo and backtracking. */
 
 import type { Hono } from "hono";
-import { backtrack } from "../../core/backtrack.js";
+import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
+import { NO_CODE } from "../../core/codeFiles.js";
 import { compareDiagram, diagramOf, diffModels } from "../../core/diff.js";
+import { commitTime } from "../../core/git.js";
 import { notesOf } from "../../core/notesList.js";
 import { version } from "../../core/project.js";
 import type { ChangeSet } from "../../shared/types.js";
-import { codePair, HttpError, state, type Ctx } from "../routeContext.js";
+import { codePair, HttpError, state, type Ctx, type Selection } from "../routeContext.js";
 
 export function registerRead(app: Hono, ctx: Ctx): void {
   const { project, drafts, gitModels, readOnly, sel } = ctx;
@@ -48,7 +50,21 @@ export function registerHistory(app: Hono, ctx: Ctx): void {
 
 /** Backtracking route: from a pipeline stage or flow step back to where its data came from, with code and history. */
 export function registerBacktrack(app: Hono, ctx: Ctx): void {
-  const { sel, project, gitModels } = ctx;
+  const { sel, project, disk, gitModels, gitCodes } = ctx;
+
+  /** Where the history of the version shown is, and when its window ends. A git version's history ends at its commit, in the model's repository and in the code's. */
+  const history = ({ ref, code }: Selection): { src: HistorySources; now: number } => {
+    const modelAt = gitModels.get() ? (sha: string) => gitModels.at(sha).workspace : null;
+    const base = { modelDir: project.dir, modelAt };
+    if (!ref.startsWith("ref:")) {
+      return { src: { ...base, codeDir: project.codeRoot, codeSha: null, working: ref === "main" ? code : disk, modelSha: null }, now: ctx.now() };
+    }
+    const name = ref.slice("ref:".length);
+    const modelSha = gitModels.at(name).sha;
+    const codeSha = gitCodes.commitOf(name);
+    const times = [commitTime(project.dir, modelSha), codeSha === null ? null : commitTime(project.codeRoot, codeSha)].filter((t) => t !== null);
+    return { src: { ...base, codeDir: codeSha === null ? null : project.codeRoot, codeSha, working: NO_CODE, modelSha }, now: times.length ? Math.max(...times) : ctx.now() };
+  };
 
   app.get("/api/backtrack", (c) => {
     const q = c.req.query();
@@ -60,13 +76,8 @@ export function registerBacktrack(app: Hono, ctx: Ctx): void {
     };
     // "days" goes to the core as typed: backtrack() holds the 1 to 365 rule and its message.
     const s = sel();
-    return c.json(
-      backtrack(
-        s.src.workspace,
-        s.code,
-        { codeDir: project.codeRoot, modelDir: project.dir, modelAt: gitModels.get() ? (sha) => gitModels.at(sha).workspace : null },
-        { connector: q.connector || undefined, stage: num("stage"), flow: q.flow || undefined, step: num("step"), days: q.days === undefined || q.days === "" ? undefined : Number(q.days) },
-      ),
-    );
+    const { src, now } = history(s);
+    const query = { connector: q.connector || undefined, stage: num("stage"), flow: q.flow || undefined, step: num("step"), days: q.days === undefined || q.days === "" ? undefined : Number(q.days) };
+    return c.json(backtrack(s.src.workspace, s.code, src, query, now));
   });
 }

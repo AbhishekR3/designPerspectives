@@ -191,4 +191,174 @@ describe("GET /api/backtrack", () => {
     expect((await c.get("/api/backtrack")).status).toBe(422);
     expect((await c.get(`/api/backtrack?connector=${JOB}&stage=x`)).status).toBe(422);
   });
+
+  test("a commit whose model cannot be read is skipped; the steps, files and other commits stay", async () => {
+    const dir = demoWithHistory();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const good = fs.readFileSync(file, "utf-8");
+    const save = (text: string, message: string) => {
+      fs.writeFileSync(file, text);
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-am", message], { cwd: dir });
+    };
+    save("{ broken", "Broken by hand");
+    save(good.replace('"Fee Calculator"', '"Fees Calculator"'), "Repaired, with a new name");
+    save(good, "The name back");
+    const r = await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8&days=365`));
+    const fees = r.steps[7].modelChanges.map((m: any) => m.subject);
+    expect(fees).toContain("The name back"); // compared with the version before it, which can be read
+    expect(fees).not.toContain("Repaired, with a new name"); // the version before it cannot be read
+    expect(fees).not.toContain("Broken by hand");
+    expect(fees).toContain("Add the fees and interest stage to the statement job");
+  });
+});
+
+describe("what is not committed yet", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", ...args], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+
+  test("is what git status says, file by file, but for line endings and what dp cannot compare", async () => {
+    const dir = demoDir();
+    const sub = tmpDir();
+    git(sub, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(sub, "in_module.ts"), "export const s = 1;\n");
+    git(sub, "add", "-A");
+    git(sub, "commit", "-q", "-m", "module");
+
+    const work = path.join(dir, "work");
+    fs.mkdirSync(path.join(work, "ign"), { recursive: true });
+    const put = (name: string, text: string) => fs.writeFileSync(path.join(work, name), text);
+    const BIG = `${"export const x = 1;\n".repeat(60_000)}`; // over 1 MB
+    fs.writeFileSync(path.join(dir, ".gitignore"), "*.gen.ts\nign/\n");
+    fs.writeFileSync(path.join(dir, ".gitattributes"), "*.lfs.ts filter=lfs\nident.ts ident\n");
+    for (const f of ["same.ts", "edited.ts", "endings.ts", "a name with spaces.ts", "stored.lfs.ts", "ident.ts"]) put(f, "one\ntwo\n");
+    put("big.ts", BIG);
+    fs.symlinkSync("same.ts", path.join(work, "link.ts"));
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "submodule", "add", "-q", sub, "work/module");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "one");
+    put("edited.ts", "one\nTWO\n");
+    put("endings.ts", "one\r\ntwo\r\n");
+    put("a name with spaces.ts", "one\ntwo\nthree\n");
+    put("stored.lfs.ts", "the real content\n");
+    put("ident.ts", "one\ntwo\nthree\n");
+    put("big.ts", `${BIG}more\n`);
+    put("staged.ts", "new\n");
+    git(dir, "add", "work/staged.ts");
+    put("new.ts", "new\n");
+    put("ignored.gen.ts", "log\n");
+    put("ign/ignored.ts", "x\n");
+    fs.mkdirSync(path.join(work, "nested"));
+    git(path.join(work, "nested"), "init", "-q");
+    put("nested/other_repo.ts", "x\n");
+
+    const c = client(dir);
+    await ok(c.patch("/api/elements/currency-converter", { codePaths: ["work"] }));
+    const files = (await ok(c.get(`/api/backtrack?connector=${JOB}&stage=5&days=1`))).steps[5].files as { path: string; uncommitted: boolean }[];
+    const dp = Object.fromEntries(files.map((f) => [f.path.slice("work/".length), f.uncommitted]));
+    const status = Object.fromEntries(
+      files.map((f) => {
+        // The big and the filtered files are left out: dp cannot compare them, so it does not mark them.
+        const name = f.path.slice("work/".length);
+        const dirty = git(dir, "-c", "filter.lfs.clean=cat", "status", "--porcelain", "--", f.path).trim() !== "";
+        return [name, ["big.ts", "stored.lfs.ts", "ident.ts", "endings.ts"].includes(name) ? false : dirty];
+      }),
+    );
+    expect(Object.keys(dp).sort()).toEqual([
+      "a name with spaces.ts",
+      "big.ts",
+      "edited.ts",
+      "endings.ts",
+      "ident.ts",
+      "ign/ignored.ts",
+      "ignored.gen.ts",
+      "link.ts",
+      "module/in_module.ts",
+      "nested/other_repo.ts",
+      "new.ts",
+      "same.ts",
+      "staged.ts",
+      "stored.lfs.ts",
+    ]);
+    expect(dp).toEqual(status);
+    expect(
+      Object.keys(dp)
+        .filter((k) => dp[k])
+        .sort(),
+    ).toEqual(["a name with spaces.ts", "edited.ts", "new.ts", "staged.ts"]);
+  });
+
+  test("before the first commit every file git would add is new, whole", async () => {
+    const dir = demoDir();
+    git(dir, "init", "-q");
+    const r = await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=5`));
+    const f = r.steps[5].files[0];
+    expect(f.uncommitted).toBe(true);
+    const lines = fs.readFileSync(path.join(dir, f.path), "utf-8").trimEnd().split("\n").length;
+    expect(f.highlights).toEqual([{ kind: "changed", from: 1, to: lines }]);
+  });
+});
+
+describe("the version shown", () => {
+  const PDF = "sample_code/statements/render_pdf.ts";
+  const CONVERT = "sample_code/statements/convert_currency.ts";
+  const fileOf = (r: any, step: number, file: string) => r.steps[step].files.find((f: any) => f.path === file);
+
+  test("a draft's planned edit and a planned new file are marked in the draft only, and are not called uncommitted", async () => {
+    const dir = demoDir();
+    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+    const c = client(dir);
+    const id = (await ok(c.post("/api/drafts", { title: "Pages" }))).id;
+    const d = c.at(`draft:${id}`);
+    const url = `/api/backtrack?connector=${JOB}&stage=8`;
+    const renderer = (await ok(c.get(url))).steps[8].elementId;
+    const rows = fs.readFileSync(path.join(dir, PDF), "utf-8").split("\n");
+    const at = rows.findIndex((l) => /return/.test(l));
+    rows[at] = `${rows[at]} // planned`;
+    await ok(d.put("/api/code/file", { path: PDF, content: rows.join("\n") }));
+    await ok(d.post("/api/code/file", { path: "sample_code/statements/page_count.ts", content: "\nexport function pages(): number {\n  return 1;\n}\n", mapTo: renderer }));
+    const inDraft = await ok(d.get(url));
+    expect(fileOf(inDraft, 8, PDF).highlights).toEqual([{ kind: "changed", from: at + 1, to: at + 1 }]);
+    expect(fileOf(inDraft, 8, PDF)).toMatchObject({ uncommitted: false, commitsInWindow: 0 });
+    expect(fileOf(inDraft, 8, PDF).functions.filter((f: any) => f.changed)).toHaveLength(1);
+    expect(fileOf(inDraft, 8, "sample_code/statements/page_count.ts")).toMatchObject({ uncommitted: false, highlights: [{ kind: "changed", from: 2, to: 4 }] });
+    expect(fileOf(await ok(c.get(url)), 8, PDF).highlights).toEqual([]);
+    // Without git too: the planned text is compared with the code folder's.
+    fs.rmSync(path.join(dir, ".git"), { recursive: true, force: true });
+    expect(fileOf(await ok(client(dir).at(`draft:${id}`).get(url)), 8, PDF).highlights).toEqual([{ kind: "changed", from: at + 1, to: at + 1 }]);
+  });
+
+  test("a git version: its history ends at that commit, the window counts back from it, and today's files are not asked", async () => {
+    const dir = demoWithHistory();
+    fs.appendFileSync(path.join(dir, CONVERT), "\nexport const TODAY = 1;\n");
+    const subjects = execFileSync("git", ["log", "--format=%s"], { cwd: dir, encoding: "utf-8" }).trim().split("\n");
+    const fees = subjects.indexOf("Add the fees and interest stage to the statement job");
+    const r = await ok(client(dir).at(`ref:HEAD~${fees}`).get(`/api/backtrack?connector=${JOB}&stage=8`));
+    // The window ends at that commit (six days before NOW), whatever the day is now.
+    expect(r.until.slice(0, 10)).toBe("2026-11-09");
+    expect(Date.parse(r.until) - Date.parse(r.since)).toBe(7 * 86_400_000);
+    // The rounding change came four days later: it is not in this version's history, and the edit made today is not told.
+    const convert = fileOf(r, 5, CONVERT);
+    expect(convert.commits.map((x: any) => x.subject)).toEqual([]);
+    expect(convert).toMatchObject({ uncommitted: false, highlights: [] });
+    expect(r.steps.filter((s: any) => s.recent).map((s: any) => s.name)).toEqual(["Apply fees and interest"]);
+    expect(r.steps[7].files.flatMap((f: any) => f.commits.map((x: any) => x.subject))).toEqual(["Add the fees and interest stage to the statement job"]);
+    expect((await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8`))).until).toBeNull();
+  });
+
+  test("changed lines are ranges of the text shown, and a function is marked when one of them is in it", async () => {
+    const dir = demoWithHistory();
+    const days = Math.ceil((Date.now() - NOW) / 86_400_000) + 14;
+    const f = fileOf(await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8&days=${days}`)), 5, CONVERT);
+    const rows = fs.readFileSync(path.join(dir, CONVERT), "utf-8").split("\n");
+    expect(f.highlights.length).toBeGreaterThan(0);
+    for (const h of f.highlights) {
+      expect(h.kind).toBe("changed");
+      expect(rows[h.from - 1]!.trim()).not.toBe("");
+      expect(rows[h.to - 1]!.trim()).not.toBe("");
+    }
+    const text = f.highlights.map((h: any) => rows.slice(h.from - 1, h.to).join("\n")).join("\n");
+    expect(text).toContain("roundCents");
+    expect(text).not.toContain("export function convertAll");
+  });
 });
