@@ -356,6 +356,58 @@ describe("scan: imports of every language", () => {
   });
 });
 
+describe("scan: folders deeper than the component depth", () => {
+  const at = "src/main/java/com/acme";
+  const cls = (pkg: string, name: string, imports = "") => `package com.acme.${pkg};\n${imports}class ${name} {}\n`;
+  const tree = {
+    [`${at}/web/Page.java`]: cls("web", "Page", "import com.acme.billing.Invoice;\n"),
+    [`${at}/web/Form.java`]: cls("web", "Form"),
+    [`${at}/billing/Invoice.java`]: cls("billing", "Invoice"),
+    [`${at}/billing/Total.java`]: cls("billing", "Total"),
+    "src/test/java/com/acme/web/PageTest.java": cls("web", "PageTest"),
+    "src/test/java/com/acme/web/FormTest.java": cls("web", "FormTest"),
+  };
+  const depth = (ev: Evidence) => ev.limits.filter((l) => l.kind === "component-depth");
+  it("says how many folders are left out, without the test folders", () => {
+    const ev = scan(repo(tree));
+    expect(ids(ev, "c3")).toEqual([]);
+    expect(depth(ev)).toEqual([
+      {
+        kind: "component-depth",
+        detail:
+          "2 folders with source files lie deeper than 2 folders under the code folder, so no component candidate holds them. To include them, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+      },
+    ]);
+  });
+  it("names the one container root, in the singular, and gives no advice at the deepest setting", () => {
+    const files = { "svc/Dockerfile": "FROM x\n", "svc/a/b/c/A.java": "class A {}\n", "svc/a/b/c/B.java": "class B {}\n" };
+    expect(depth(scan(repo(files)))).toEqual([
+      {
+        kind: "component-depth",
+        path: "svc",
+        detail:
+          "1 folder with source files lies deeper than 2 folders under a container, so no component candidate holds it. To include it, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+      },
+    ]);
+    const deep = { "a/b/c/d/e/f/g/h/i/j/k/A.java": "class A {}\n", "a/b/c/d/e/f/g/h/i/j/k/B.java": "class B {}\n" };
+    expect(depth(scan(repo(deep), (i) => void (i.settings.componentDepth = 10)))[0]?.detail).toBe(
+      "1 folder with source files lies deeper than 10 folders under the code folder, so no component candidate holds it.",
+    );
+  });
+  it("has components and edges, and no such limit, when the depth reaches them", () => {
+    const ev = scan(repo(tree), (i) => void (i.settings.componentDepth = 10));
+    expect(ev.imports).toEqual([[`${at}/web`, `${at}/billing`, 1]]);
+    expect(depth(ev)).toEqual([]);
+    expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n" })))).toEqual([]);
+    // A deeper folder inside a component is part of it.
+    expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n", "api/v1/orders/a.py": "x\n", "api/v1/orders/b.py": "x\n" })))).toEqual([]);
+  });
+  it("gives the same bytes for two scans", () => {
+    const dir = repo(tree);
+    expect(JSON.stringify(scan(dir))).toBe(JSON.stringify(scan(dir)));
+  });
+});
+
 describe("scan: caps and confinement", () => {
   it("records every cap it hits", () => {
     const files: Record<string, string> = { "a/b/c/d/deep.py": "x\n", "big.py": "x = 1\n" + "#".repeat(2000), "bin.py": "x\u0000y", "logo.png": "not really" };

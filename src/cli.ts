@@ -1166,7 +1166,7 @@ function bmoCommands(p: Command): void {
     .addOption(new Option("--level <level>", "import-level: the level.").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "import-level at c3: the container's ID.")
     .option("--diagram <key>", "explain, challenge: the diagram key (for example context-internet-banking-system).")
-    .option("--element <id>", "explain: an element ID.")
+    .option("--element <id>", "explain, propose-key-code, resolve-imports: an element ID.")
     .option("--relationship <id>", "explain: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft (and the version diagrams are read from).")

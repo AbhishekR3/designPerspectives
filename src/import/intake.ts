@@ -69,6 +69,8 @@ export function ensureImportGitignore(dir: string): void {
   atomicWrite(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "" : "# Written by dp: excerpts of the code and what people typed. Do not commit.\n"}${missing.join("\n")}\n`);
 }
 
+/** The deepest `settings.componentDepth` the intake takes. */
+export const COMPONENT_DEPTH_MAX = 10;
 const MAX_TEXT = 5000;
 const MAX_LIST = 500;
 const MAX_GLOB = 300;
@@ -231,7 +233,7 @@ export function parseIntake(data: unknown): { intake: Intake; errors: IntakeErro
       st.maxFiles = ps.int(s.maxFiles, "settings.maxFiles", st.maxFiles, 1, 1_000_000);
       st.maxFileBytes = ps.int(s.maxFileBytes, "settings.maxFileBytes", st.maxFileBytes, 1, 100_000_000);
       st.maxDepth = ps.int(s.maxDepth, "settings.maxDepth", st.maxDepth, 1, 100);
-      st.componentDepth = ps.int(s.componentDepth, "settings.componentDepth", st.componentDepth, 1, 10);
+      st.componentDepth = ps.int(s.componentDepth, "settings.componentDepth", st.componentDepth, 1, COMPONENT_DEPTH_MAX);
       st.componentMinFiles = ps.int(s.componentMinFiles, "settings.componentMinFiles", st.componentMinFiles, 1, 1000);
       st.secondsPerItem = ps.int(s.secondsPerItem, "settings.secondsPerItem", st.secondsPerItem, 1, 3600);
       st.passBudgetTokens = ps.int(s.passBudgetTokens, "settings.passBudgetTokens", st.passBudgetTokens, 1000, 100_000_000);

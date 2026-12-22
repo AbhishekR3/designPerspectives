@@ -32,7 +32,7 @@ import { secretIn } from "../assistant/redact.js";
 import { atomicWrite, isHidden, isObj, stableJson, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
 import { AMBIGUOUS_MAX, type AmbiguousImport, type ScanFact, type ScanLevel, type ScanLimit } from "../shared/types.js";
-import { importDir, type Intake } from "./intake.js";
+import { COMPONENT_DEPTH_MAX, importDir, type Intake } from "./intake.js";
 import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
 import { INFRA_CATEGORIES, matchService, type KnownService, type ServiceKind } from "./knownServices.js";
 import {
@@ -925,6 +925,32 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     for (let d = dirOf(rel); d; d = dirOf(d)) if (comps.has(d)) return d;
     return null;
   };
+  // Folders that have enough source files, tests aside, lie too deep below every container root to be component candidates, and are in none.
+  const untested = new Map<string, number>();
+  for (const s of sources) if (!isTestFile(s.rel)) untested.set(dirOf(s.rel), (untested.get(dirOf(s.rel)) ?? 0) + 1);
+  const tooDeep: string[] = [];
+  const deepRoots = new Set<string>();
+  for (const [d, n] of untested) {
+    if (n < st.componentMinFiles || d === "" || owner(`${d}/`) !== null) continue;
+    // The nearest container root that holds the folder.
+    let root: string | null = null;
+    for (const r of containerRoots) if ((r === "" || d === r || d.startsWith(r + "/")) && (root === null || segs(r) > segs(root))) root = r;
+    if (root === null || segs(d) - segs(root) <= st.componentDepth) continue;
+    tooDeep.push(d);
+    deepRoots.add(root);
+  }
+  if (tooDeep.length) {
+    const one = tooDeep.length === 1;
+    const under = fallback ? "the code folder" : "a container";
+    const depth = `${st.componentDepth} folder${st.componentDepth === 1 ? "" : "s"}`;
+    const advice =
+      st.componentDepth < COMPONENT_DEPTH_MAX ? ` To include ${one ? "it" : "them"}, raise settings.componentDepth (at most ${COMPONENT_DEPTH_MAX}) in architecture/import/intake.json.` : "";
+    limit(
+      "component-depth",
+      (deepRoots.size === 1 && [...deepRoots][0]) || undefined,
+      `${tooDeep.length} ${one ? "folder with source files lies" : "folders with source files lie"} deeper than ${depth} under ${under}, so no component candidate holds ${one ? "it" : "them"}.${advice}`,
+    );
+  }
   // Each importing file counts once for a file it leads to, and once for a folder it names, however many files that reaches.
   const edgeCounts = new Map<string, number>();
   let ambiguous: Evidence["ambiguous"] = { count: 0, imports: [] };
