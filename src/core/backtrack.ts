@@ -45,7 +45,7 @@ import { listFlows } from "./flows.js";
 import { allLines, changedLines, sameText, type LineRange } from "./changedLines.js";
 import { expandPaths, findFunctions } from "./codeMap.js";
 import { cleanRel, MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
-import { headCommit, keptInAnotherForm, logFor, parentOf, textsAt, trackedOrNew, type LogEntry } from "./git.js";
+import { headCommit, keptInAnotherForm, logFor, parentOf, slowGit, textsAt, trackedOrNew, type LogEntry } from "./git.js";
 import { isHidden, withRealpathMemo } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import type { BacktrackFile, BacktrackResult, BacktrackStep, CodeHighlight, KeyCodeEntry, ModelChange, Stage } from "../shared/types.js";
@@ -202,7 +202,12 @@ function fileHistories(shown: ReadonlyMap<string, string>, code: CodeSource, src
   }
   const before = new Map<string, string | null>();
   for (const [sha, group] of byOldest) {
-    const parent = parentOf(dir, sha);
+    let parent: string | null;
+    try {
+      parent = parentOf(dir, sha);
+    } catch {
+      continue; // git took too long: what these files were before is not known, and no line of them is marked
+    }
     for (const [f, text] of parent === null ? group.map((g) => [g, null] as const) : textsAt(dir, parent, group)) before.set(f, text);
   }
 
@@ -538,5 +543,6 @@ function trace(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: Histor
     until: src.modelSha === null ? null : new Date(now).toISOString(),
     codeHistory: Boolean(src.codeDir && logFor(src.codeDir, ["."], 1, src.codeSha).length),
     modelHistory: Boolean(src.modelDir && src.modelAt && logFor(src.modelDir, ["workspace.json"], 1, src.modelSha).length),
+    historyProblem: (src.codeDir && slowGit(src.codeDir)) || (src.modelDir && slowGit(src.modelDir)) || null,
   };
 }

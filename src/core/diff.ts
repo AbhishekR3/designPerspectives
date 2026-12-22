@@ -415,11 +415,11 @@ function lazy<T>(f: () => T): () => T {
 }
 
 /**
- * Whether an import that only one version of the code shows is a difference. It is not when the other version, which has the
+ * Whether an import that only the version of `has` shows is a difference. It is not when the other version, which has the
  * importing file too, has or may have it as well: as an import of a folder with more files than are shown, or because several
- * files match it there, or not all imports of the file could be read.
+ * files match it there, or because a limit left open where the same import leads, or the file could not be read.
  */
-const isDifference = (other: ImportReader, from: string, to: string): boolean => other.between([from], [to]) === null;
+const isDifference = (has: ImportReader, other: ImportReader, from: string, to: string): boolean => !other.mayImport(from, to, has.textsTo(from, to));
 
 /** Files and imports that differ, per element or relationship mapped to code (in either version). */
 export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
@@ -477,8 +477,8 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     const ea = new Map(importsAmong(readA, fa).map((e) => [key(e), e]));
     const eb = new Map(importsAmong(readB, fb).map((e) => [key(e), e]));
     const imports: CodeChange["imports"] = [];
-    for (const [k, [from, to]] of eb) if (!ea.has(k) && (!sa.has(from) || isDifference(readA, from, to))) imports.push({ from, to, change: "added" });
-    for (const [k, [from, to]] of ea) if (!eb.has(k) && (!sb.has(from) || isDifference(readB, from, to))) imports.push({ from, to, change: "removed" });
+    for (const [k, [from, to]] of eb) if (!ea.has(k) && (!sa.has(from) || isDifference(readB, readA, from, to))) imports.push({ from, to, change: "added" });
+    for (const [k, [from, to]] of ea) if (!eb.has(k) && (!sb.has(from) || isDifference(readA, readB, from, to))) imports.push({ from, to, change: "removed" });
     if (files.length || imports.length) {
       out.push({ ownerId: o.id, ownerType: o.type, ownerName: o.name, homeKey: keyFor("code", o.id), files, imports });
     }
@@ -531,10 +531,13 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
   const o = diagramOf(other, key, otherCode);
   if (!d && !o) return null;
   const changes = changeMap(cs);
-  /** Whether a line that `has` does not show is one of an import that its version may have too. */
-  const unclear = (e: DiagramEdge, has: Diagram, reader: ImportReader): boolean => {
+  // Used on a code diagram only; each lists its code when it is first asked.
+  const readShown = new ImportReader(asSource(code));
+  const readOther = new ImportReader(asSource(otherCode));
+  /** Whether a line of one version that the other version's diagram `lacks` does not show is one of an import that version may have too. */
+  const unclear = (e: DiagramEdge, lacks: Diagram, has: ImportReader, other: ImportReader): boolean => {
     const ends = importOf(e);
-    return ends !== null && has.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(reader, ...ends);
+    return ends !== null && lacks.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(has, other, ...ends);
   };
   // On a code diagram, files and imports are compared directly (by path and content).
   if (d?.level === "code" || o?.level === "code") {
@@ -546,10 +549,9 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
       }
       const oldEdges = new Set(o.edges.map((e) => e.id));
       const oldEnds = new Map(o.edges.map((e) => [e.id, `${e.source}\u0000${e.target}`]));
-      const reader = new ImportReader(asSource(otherCode));
       for (const e of d.edges) {
         if (!oldEdges.has(e.id)) {
-          if (!unclear(e, o, reader)) e.change = "added";
+          if (!unclear(e, o, readShown, readOther)) e.change = "added";
         } else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
       }
     } else if (d) {
@@ -586,9 +588,8 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
       d.nodes.push({ ...n, ghost: true, change: "removed", drillKey: null });
     }
     const shownEdges = new Set(d.edges.map((e) => e.id));
-    const reader = new ImportReader(asSource(code));
     for (const e of o.edges) {
-      if (shownEdges.has(e.id) || unclear(e, d, reader)) continue;
+      if (shownEdges.has(e.id) || unclear(e, d, readOther, readShown)) continue;
       d.edges.push({ ...e, ghost: true, change: "removed", detailKey: null, drillTargets: [] });
     }
   }

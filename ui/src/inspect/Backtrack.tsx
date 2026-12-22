@@ -225,14 +225,20 @@ export function Backtrack({
       {result && (
         <div className="backtrack-body">
           <div className="backtrack-steps panel-body" data-testid="backtrack-steps">
+            {result.historyProblem && (
+              <div className="empty-note" data-testid="backtrack-history-problem">
+                Some history is missing. {result.historyProblem}
+              </div>
+            )}
             {suspects.length > 0 ? (
               <div className="backtrack-suspects" data-testid="backtrack-suspects">
                 <strong>Changed {windowText}:</strong> {suspects.map((s) => `${s.index ? `${s.index}. ` : ""}${s.name}`).join(", ")}
               </div>
             ) : (
               <div className="muted small">
-                Nothing on this path changed {windowText}.{!result.codeHistory && " The code folder is not in a git repository, so code history is not shown."}
-                {!result.modelHistory && " The model is not in a git repository, so model history is not shown."}
+                {result.historyProblem ? "dp cannot say what changed on this path." : `Nothing on this path changed ${windowText}.`}
+                {!result.historyProblem && !result.codeHistory && " The code folder is not in a git repository, so code history is not shown."}
+                {!result.historyProblem && !result.modelHistory && " The model is not in a git repository, so model history is not shown."}
               </div>
             )}
             <ol className="backtrack-list">
@@ -316,7 +322,9 @@ export function Backtrack({
 
               <h4>Model history</h4>
               {step.modelChanges.length === 0 ? (
-                <div className="muted small">{result.modelHistory ? "No commit changed this step in the model." : "The model is not in a git repository."}</div>
+                <div className="muted small">
+                  {result.historyProblem ? "Not known: some history is missing." : result.modelHistory ? "No commit changed this step in the model." : "The model is not in a git repository."}
+                </div>
               ) : (
                 <ul className="bt-commits">
                   {step.modelChanges.map((m, i) => (

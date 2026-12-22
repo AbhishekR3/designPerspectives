@@ -12,6 +12,7 @@ import type { DotRule } from "../core/dotPaths.js";
 import { DotPathList } from "../core/dotPathList.js";
 import { ownFolderTest } from "../assistant/fileGate.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
+import { GitTimeout } from "../core/gitRun.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore, type KeySource } from "../core/credentials.js";
@@ -424,7 +425,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       let code: CodeSource;
       try {
         code = gitCodes.at(name, dots);
-      } catch {
+      } catch (e) {
+        if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
         code = NO_CODE; // the code folder is in another repository without that ref
       }
       return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, shown(code)];

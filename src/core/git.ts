@@ -286,13 +286,14 @@ export class GitCodes {
     return this.repo;
   }
 
-  /** The commit `ref` names in the code folder's repository, or null: no code folder, no repository, or no such ref there. */
+  /** The commit `ref` names in the code folder's repository, or null: no code folder, no repository, or no such ref there. A `GitTimeout` when git did not say in time. */
   commitOf(ref: string): string | null {
     const repo = this.get();
     if (!repo) return null;
     try {
       return resolveRef(repo, ref);
-    } catch {
+    } catch (e) {
+      if (e instanceof GitTimeout) throw e;
       return null;
     }
   }
@@ -354,22 +355,34 @@ export function logFor(cwd: string, paths: string[], limit = 20, from: string | 
     });
 }
 
-/** The author date of a commit in milliseconds, or null. */
+/** The author date of a commit in milliseconds, or null. A `GitTimeout` when git did not say in time. */
 export function commitTime(cwd: string, sha: string): number | null {
   try {
     const t = Date.parse(git(cwd, ["show", "-s", "--format=%aI", checkRef(sha)]).trim());
     return Number.isFinite(t) ? t : null;
-  } catch {
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e;
     return null;
   }
 }
 
-/** The parent of a commit, or null for a root commit. */
+/** The parent of a commit, or null for a root commit. A `GitTimeout` when git did not say in time: not known is not "none". */
 export function parentOf(cwd: string, sha: string): string | null {
   try {
     return git(cwd, ["rev-parse", "--verify", "-q", `${checkRef(sha)}^`]).trim() || null;
-  } catch {
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e;
     return null;
+  }
+}
+
+/** Why git is not asked in the repository `cwd` is in (it took too long a short while ago), in words; null when it is. */
+export function slowGit(cwd: string): string | null {
+  try {
+    checkPaused(cwd);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
   }
 }
 

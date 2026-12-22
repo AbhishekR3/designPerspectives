@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_BYTES, type CodeSource } from "../../src/core/codeFiles.js";
 import { codeDiagram } from "../../src/core/codeMap.js";
 import { LINE_MAX } from "../../src/core/codeReader.js";
-import { FOLDER_FILES_MAX } from "../../src/core/codeResolve.js";
+import { FOLDER_FILES_MAX, PROJECT_FILES_MAX } from "../../src/core/codeResolve.js";
 import { buildPlanItems, codingPlan, planMarkdown } from "../../src/core/codingPlan.js";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { parseKey } from "../../src/core/diagrams.js";
@@ -142,12 +142,34 @@ describe("the comparison of two versions", () => {
   });
 
   it("an import that is unclear on one side is neither added nor removed", () => {
-    for (const unclear of [SEVERAL, LONG]) {
+    // In the last one the import may stand in the line that is not read: its text does.
+    for (const unclear of [SEVERAL, { ...LONG, "a/main.py": `k.m ${LONG["a/main.py"]}` }]) {
       expect(imports(unclear, ONE)).toEqual([]);
       expect(lines(unclear, ONE)).toEqual(["file:a/main.py->b/k/m.py"]);
       expect(imports(ONE, unclear)).toEqual([]);
       expect(lines(ONE, unclear)).toEqual([]);
     }
+  });
+
+  it("a limit that left other imports of the file open does not hide one that came or went", () => {
+    // A long line that does not hold the import.
+    expect(imports(LONG, ONE)).toEqual(["added a/main.py b/k/m.py"]);
+    expect(imports(ONE, LONG)).toEqual(["removed a/main.py b/k/m.py"]);
+    // More project files than dp reads: any import that matches nothing could lead to one of them, a library too.
+    const net = (...uses: string[]): Texts => ({
+      ...Object.fromEntries(Array.from({ length: PROJECT_FILES_MAX + 1 }, (_, i) => [`p${1000 + i}/P${1000 + i}.csproj`, "<Project/>"])),
+      "a/Main.cs": `${["System", ...uses].map((u) => `using ${u};`).join("\n")}\nclass Main { }\n`,
+      "b/Bank/Rates/Rates.cs": "namespace Bank.Rates;\nclass Rates { }\n",
+    });
+    const line = "file:a/Main.cs->b/Bank/Rates/Rates.cs";
+    expect(imports(net(), net("Bank.Rates"))).toEqual(["added a/Main.cs b/Bank/Rates/Rates.cs"]);
+    expect(lines(net(), net("Bank.Rates"))).toEqual([`${line} added`]);
+    expect(imports(net("Bank.Rates"), net())).toEqual(["removed a/Main.cs b/Bank/Rates/Rates.cs"]);
+    expect(lines(net("Bank.Rates"), net())).toEqual([`${line} removed (ghost)`]);
+    // The same import in both, where one version cannot say where it leads: no difference.
+    const without = net("Bank.Rates");
+    delete without["b/Bank/Rates/Rates.cs"];
+    expect(imports({ ...without, "b/other.cs": "" }, net("Bank.Rates"))).toEqual([]);
   });
 
   it("an import of a folder that a new file pushed out of the drawn ones is no difference", () => {

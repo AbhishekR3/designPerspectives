@@ -11,7 +11,7 @@ import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 /** What dp's own git commands do: how many were started, and whether each reaches its time limit (`late`), without waiting for it. */
-const runs = vi.hoisted(() => ({ started: 0, late: false, limit: null as number | null }));
+const runs = vi.hoisted(() => ({ started: 0, late: false, lateFor: null as string | null, limit: null as number | null }));
 vi.mock("node:child_process", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:child_process")>();
   return {
@@ -19,7 +19,7 @@ vi.mock("node:child_process", async (importOriginal) => {
     execFileSync: (file: string, args: any, opts: any) => {
       if (opts?.timeout === undefined || !args.includes("--literal-pathspecs")) return real.execFileSync(file, args, opts); // not gitRun.ts
       runs.started++;
-      if (runs.late) throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+      if (runs.late || (runs.lateFor !== null && args.join(" ").includes(runs.lateFor))) throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
       return real.execFileSync(file, args, { ...opts, timeout: runs.limit ?? opts.timeout });
     },
   };
@@ -229,7 +229,7 @@ describe("a repository git takes too long to read", () => {
   /** Time passes for the pause only. */
   const clock = () => vi.useFakeTimers({ toFake: ["performance"] });
   afterEach(() => {
-    Object.assign(runs, { late: false, limit: null });
+    Object.assign(runs, { late: false, lateFor: null, limit: null });
     vi.useRealTimers();
   });
 
@@ -280,21 +280,59 @@ describe("a repository git takes too long to read", () => {
         expect([ref, r.status, r.json().detail]).toEqual([ref, 422, MESSAGE]);
       }
     await ok(c.get("/api/state"));
-    await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8`));
+    // Backtracking on the files on disk goes on without history, says why, and marks no line as changed.
+    const slow = await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8`));
+    expect(slow.historyProblem).toBe(MESSAGE);
+    expect(slow.steps.flatMap((s: any) => s.files.flatMap((f: any) => f.highlights.filter((h: any) => h.kind === "changed")))).toEqual([]);
     expect(runs.started - before).toBe(1);
     runs.late = false;
     vi.advanceTimersByTime(GIT_PAUSE_MS);
     await ok(unasked.at("ref:HEAD").get("/api/state"));
+    expect((await ok(c.get(`/api/backtrack?connector=${JOB}&stage=8`))).historyProblem).toBeNull();
   });
 
-  it("what git could not say in time is not remembered as missing", () => {
+  it("no line is marked as changed in a file whose earlier text git had no time to give", async () => {
+    clock();
+    const dir = demoRepo();
+    const c = client(dir);
+    const url = `/api/backtrack?connector=${JOB}&stage=8`;
+    const changed = async () => {
+      const r = await ok(c.get(url));
+      return [r.historyProblem, r.steps.flatMap((s: any) => s.files.flatMap((f: any) => f.highlights.filter((h: any) => h.kind === "changed"))).length];
+    };
+    const [problem, marks] = await changed();
+    expect([problem, marks > 0]).toEqual([null, true]);
+    // The history of the files is given; the question for the commit before is the one that takes too long.
+    runs.lateFor = "rev-parse --verify -q";
+    expect(await changed()).toEqual([MESSAGE, 0]);
+  });
+
+  it("code in another repository that is too slow is not shown as a version without code", async () => {
+    clock();
+    const dir = demoRepo();
+    const code = demoRepo();
+    const c = client(dir, { codeRoot: code });
+    await ok(c.at("ref:HEAD").get("/api/state"));
+    runs.late = true;
+    late(code);
+    runs.late = false;
+    const version = await c.at("ref:HEAD").get("/api/state");
+    expect([version.status, version.json().detail]).toEqual([422, MESSAGE]);
+    const compared = await c.at("main", "ref:HEAD").get("/api/changes");
+    expect([compared.status, compared.json().detail]).toEqual([422, MESSAGE]);
+    vi.advanceTimersByTime(GIT_PAUSE_MS);
+    await ok(c.at("ref:HEAD").get("/api/state"));
+  });
+
+  it("what git could not say in time is not remembered as missing, and not said to be", () => {
     clock();
     const dir = demoRepo();
     const code = new GitCodes(dir).at("HEAD");
     expect(code.kind(CONVERT)).toBe("file"); // the list of files is read
     runs.late = true;
-    const answers = () => [code.read(CONVERT), code.sizeOf!(CONVERT), new Map(readFiles(code, [CONVERT])).get(CONVERT)];
-    expect(answers()).toEqual([null, null, null]);
+    const asks = [() => code.read(CONVERT), () => code.sizeOf!(CONVERT), () => new Map(readFiles(code, [CONVERT])).get(CONVERT)];
+    const answers = () => asks.map((ask) => ask());
+    for (const ask of asks) expect(ask).toThrow(new GitTimeout());
     runs.late = false;
     vi.advanceTimersByTime(GIT_PAUSE_MS);
     const text = fs.readFileSync(path.join(dir, CONVERT), "utf-8");

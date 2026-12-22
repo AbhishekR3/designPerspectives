@@ -77,6 +77,7 @@ export class ImportReader {
   private readonly imports = new Map<string, FileImports>();
   private readonly names = new Map<string, DefinedNames>();
   private readonly links = new Map<string, FileLinks>();
+  private last: { file: string; resolver: Resolver | null; targets: { found: FoundImport; target: Target | null }[] } | null = null;
 
   /**
    * `files`: every file an import may lead to (default: the source's own listing, made on first use). `allows`: a file it
@@ -139,6 +140,44 @@ export class ImportReader {
       for (const list of lists) if (list.some((f) => targets.has(f))) return undefined;
       return null;
     });
+  }
+
+  /**
+   * Whether `from` imports `to` here, or may: asked when another version of the code has that import, written as one of `texts`.
+   * As `between`, but a limit leaves the answer open only for an import with such a text. Without that, a repository with more
+   * project files than dp reads would never show an import that came or went.
+   */
+  mayImport(from: string, to: string, texts: ReadonlySet<string>): boolean {
+    return withRealpathMemo(() => {
+      const found = this.between([from], [to]);
+      if (found !== undefined) return found !== null;
+      const imports = this.imports.get(from);
+      if (!imports || "notRead" in imports || !this.allows(to)) return true;
+      if (this.links.get(from)?.several.some((s) => s.target.lists.some((list) => list.includes(to)))) return true;
+      const same = this.targetsKept(from).filter(({ found: { spec } }) => texts.has(spec));
+      if (same.some(({ target }) => (target === null ? this.partial : target.kind === "unknown" || (target.kind === "several" && target.more)))) return true;
+      if (!imports.cut || same.length) return false;
+      // Part of the file was not read: its text says whether the import could stand there.
+      const text = this.source.read(from) ?? "";
+      return [...texts].some((t) => text.includes(t));
+    });
+  }
+
+  /** The texts of the imports of `from` that lead to `to`. */
+  textsTo(from: string, to: string): Set<string> {
+    return withRealpathMemo(() => {
+      this.prepare([from]);
+      const leads = (t: Target | null): boolean => (t?.kind === "one" ? t.file === to : t?.kind === "folder" && t.files.includes(to));
+      return new Set(this.targetsKept(from).flatMap(({ found, target }) => (leads(target) ? [found.spec] : [])));
+    });
+  }
+
+  /** `targets`, libraries (null) included, kept for the file asked about last: a comparison asks for each import of a file in turn. */
+  private targetsKept(file: string): { found: FoundImport; target: Target | null }[] {
+    if (this.last?.file !== file || this.last.resolver !== this.resolver) {
+      this.last = { file, resolver: this.resolver, targets: this.resolver ? this.targets(this.resolver, file) : [] };
+    }
+    return this.last.targets;
   }
 
   /** The first import of a folder that has one of `targets` among the files without a line. */
@@ -230,16 +269,13 @@ export class ImportReader {
     return this.named.has(file.slice(file.lastIndexOf(".")).toLowerCase());
   }
 
-  /** The imports of a file with where each leads; a library is left out. */
-  private targets(resolver: Resolver, file: string): { found: FoundImport; target: Target }[] {
+  /** The imports of a file with where each leads; null is a library. */
+  private targets(resolver: Resolver, file: string): { found: FoundImport; target: Target | null }[] {
     const pack = packOf(file);
     const imports = this.imports.get(file);
     if (!pack || !imports || "notRead" in imports) return [];
     const targetOf = resolver.from(file, pack);
-    return imports.imports.flatMap((found) => {
-      const target = targetOf(found.spec, found.rule);
-      return target ? [{ found, target }] : [];
-    });
+    return imports.imports.map((found) => ({ found, target: targetOf(found.spec, found.rule) }));
   }
 
   private linksOf(resolver: Resolver, file: string): FileLinks {
@@ -250,6 +286,7 @@ export class ImportReader {
     let cut = imports !== undefined && "cut" in imports && imports.cut ? "it has more imports than dp reads, or code on a very long line" : null;
     for (const { found, target } of this.targets(resolver, file)) {
       const { line } = found;
+      if (target === null) continue;
       switch (target.kind) {
         case "one":
           if (!edges.has(target.file)) edges.set(target.file, { from: file, to: target.file, line });

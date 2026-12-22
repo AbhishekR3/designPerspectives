@@ -824,11 +824,15 @@ const RULES_KEPT = 8;
 /** Most bytes git says about `count` blobs beside their contents: a line for each. */
 const linesMax = (count: number): number => count * 128 + 4096;
 
-/** What `ask` gets from git, or null when git fails. */
+/**
+ * What `ask` gets from git, or null when git fails. A `GitTimeout` is thrown on: a file git did not give in time is not known
+ * to be missing, and a comparison would call it changed.
+ */
 function orNull<T>(ask: () => T): T | null {
   try {
     return ask();
-  } catch {
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e;
     return null;
   }
 }
@@ -941,12 +945,7 @@ export class GitCode implements CodeSource {
     const { texts } = this.commit;
     let text = texts.get(rel);
     if (text === undefined) {
-      try {
-        text = git(this.cwd, ["show", `${this.sha}:${this.prefix}${rel}`]).slice(0, MAX_BYTES);
-      } catch (e) {
-        if (e instanceof GitTimeout) return null; // not kept: git answers again later
-        text = null;
-      }
+      text = orNull(() => git(this.cwd, ["show", `${this.sha}:${this.prefix}${rel}`]).slice(0, MAX_BYTES));
       texts.set(rel, text);
     }
     return text;
@@ -957,13 +956,8 @@ export class GitCode implements CodeSource {
     const { sizes } = this.commit;
     let size = sizes.get(rel);
     if (size === undefined) {
-      try {
-        const n = Number(git(this.cwd, ["cat-file", "-s", `${this.sha}:${this.prefix}${rel}`]).trim());
-        size = Number.isSafeInteger(n) && n >= 0 ? n : null;
-      } catch (e) {
-        if (e instanceof GitTimeout) return null; // as in `read`
-        size = null;
-      }
+      const n = orNull(() => Number(git(this.cwd, ["cat-file", "-s", `${this.sha}:${this.prefix}${rel}`]).trim()));
+      size = n !== null && Number.isSafeInteger(n) && n >= 0 ? n : null;
       sizes.set(rel, size);
     }
     return size;
