@@ -45,7 +45,7 @@ import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
-import { buildIndex, CODE_KEY, getJson, ModelError } from "./core/modelEdits.js";
+import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type KeyCodeEntry } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
@@ -690,7 +690,7 @@ export function program(): Command {
       const drafts = new Drafts(project);
       const code = new DiskCode(project.codeRoot);
       try {
-        const { evidence, analysis } = scanProject(project, drafts, code);
+        const { evidence, analysis } = scanProject(project, drafts, code, ownFolderTest(project, code));
         const summary = evidenceSummary(evidence);
         let offer: Omit<HandoffOffer, "prompt"> | null = null;
         if (o.prompt) {
@@ -1977,7 +1977,7 @@ function contextCommands(p: Command): void {
         if (o.scope !== undefined) {
           const el = buildIndex(project.workspace).elements.get(o.scope);
           if (!el) return refuse(`No element "${o.scope}" in this model (--scope takes an element ID).`);
-          scope = { id: o.scope, paths: getJson<string>(el, CODE_KEY) };
+          scope = { id: o.scope, paths: storedCodePaths(el) };
           if (!scope.paths.length) return refuse(noCodeToSearch(el.name));
         }
         const gate = searchGate({ project, view: { code } });

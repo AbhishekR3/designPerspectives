@@ -18,7 +18,7 @@
 
 import { partsOf, wholePart } from "../core/keyCode.js";
 import { isKeyCodeName, pathsCover } from "../core/modelEdits.js";
-import { joinLines } from "../core/util.js";
+import { joinLines, terminalLine } from "../core/util.js";
 import { KEY_CODE_MAX, type BmoCheckedCite, type BmoCitedAnswer, type KeyCodeEntry, type KeyCodeProposal } from "../shared/types.js";
 import { parseFileRef, type CiteFile, type CiteIndex } from "./citations.js";
 
@@ -112,19 +112,20 @@ export function proposalsFrom(answer: BmoCitedAnswer, index: CiteIndex, el: KeyC
 
 // ------------------------------------------------------------------ the key-code block of the prompt
 
-const entryText = (e: KeyCodeEntry): string => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
+const entryText = (e: KeyCodeEntry): string => `${terminalLine(e.path)}${e.name ? `: ${terminalLine(e.name)}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
 
 /**
  * The `key-code` block of the propose-key-code prompt, written by dp (fixed words, the stored entries without their notes,
  * dp's hints and what cut the hint search): what is pinned already, and dp's heuristics, labelled as such. It is inside the
- * prompt, so the preview's hash covers the hints.
+ * prompt, so the preview's hash covers the hints. A path or name is written on one line with no control characters
+ * (`terminalLine`): a file name with a line break cannot write lines that read like dp's own.
  */
 export function keyCodeBlockText(pinned: readonly KeyCodeEntry[], hints: readonly { path: string; why: string }[], cut: string | null): string {
   const lines = ["Pinned already (never propose these again):"];
   if (pinned.length) for (const e of pinned) lines.push(`- ${entryText(e)}`);
   else lines.push("- (nothing is pinned yet)");
   lines.push("", "dp's hints (heuristics from file names, how often a name is used and file sizes; not facts, and each may be wrong):");
-  if (hints.length) for (const h of hints) lines.push(`- ${h.path}: ${h.why}`);
+  if (hints.length) for (const h of hints) lines.push(`- ${terminalLine(h.path)}: ${terminalLine(h.why)}`);
   else lines.push("- (no hints)");
   if (cut) lines.push("", cut);
   return lines.join("\n") + "\n";

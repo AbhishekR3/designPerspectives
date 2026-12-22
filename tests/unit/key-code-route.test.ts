@@ -1,9 +1,12 @@
-/** GET /api/code/key (Wave 5a, COD-15): an element's key code checked against the version shown (main, a draft), dp's hints only when asked (hints=1), a closed file not checked and given no hint, the gate's problem in words, 404 for an unknown element, a Viewer, a read-only server and a project of a hub. */
+/** GET /api/code/key (Wave 5a, COD-15): an element's key code checked against the version shown (main, a draft), dp's hints only when asked (hints=1), a closed file not checked and given no hint, the gate's problem in words, 404 for an unknown element, a code path that is not text, a Viewer, a read-only server and a project of a hub. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildIndex, CODE_KEY, setJson } from "../../src/core/modelEdits.js";
 import { initProject } from "../../src/core/project.js";
+import { atomicWrite } from "../../src/core/util.js";
+import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { createHubApp } from "../../src/server/hub.js";
 import type { KeyCodeResponse } from "../../src/shared/types.js";
@@ -66,6 +69,18 @@ describe("GET /api/code/key", () => {
     const r = await c.get("/api/code/key", { owner: "no-such-element" });
     expect([r.status, r.json().detail]).toEqual([404, "No element no-such-element"]);
     expect((await key(c, "personal-banking-customer")).entries).toEqual([]);
+  });
+
+  it("a code path that is not text (a hand-edited file) breaks neither the checks nor a scoped search", async () => {
+    const { dir, c } = await project();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const ws = readWorkspace(file);
+    setJson(buildIndex(ws).elements.get("atm")!, CODE_KEY, ["kc", 42, null, { path: "kc" }]);
+    atomicWrite(file, dumpWorkspace(ws));
+    expect((await key(c, "atm", true)).entries.map((e) => e.status)).toEqual(["ok", "not-checked"]);
+    const found = await ok(c.get("/api/code/search", { q: "convert", scope: "atm" }));
+    expect(found.files.map((f: { path: string }) => f.path)).toEqual(["kc/convert.ts"]);
+    expect((await ok(c.get("/api/state"))).elements.find((e: { id: string }) => e.id === "atm").codePaths).toEqual(["kc"]);
   });
 
   it("with an intake that cannot be read, every entry is not checked with the reason, and there are no hints", async () => {

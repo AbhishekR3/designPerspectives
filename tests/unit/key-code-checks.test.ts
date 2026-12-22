@@ -107,6 +107,11 @@ describe("checkKeyCode", () => {
     expect(closed[0]?.text).toBe(closed[1]?.text.replace("never-there", "p"));
     expect(closed[0]?.text).toMatch(/must-not-open/);
     expect(closed.map((c) => c.rule)).toEqual([undefined, undefined, undefined]);
+    // Under a closed code path, an entry says the same whether that code path is there or missing (the closed test comes first).
+    const closedPath = { codePaths: ["kc/private"], keyCode: [{ path: "kc/private/p.ts" }] };
+    const there = checkKeyCode(w.code, w.gate, closedPath)[0];
+    expect(there?.text).toMatch(/must-not-open/);
+    expect(checkKeyCode(w.code, w.gate, closedPath, { missingPaths: ["kc/private"] })[0]).toEqual(there);
     // A gate that allows no file after the file is found: not-checked as well.
     const shut: CodeGate = { allows: () => false, closed: () => null, mask: (_r, t) => t };
     expect(checkKeyCode(w.code, shut, { codePaths: ["kc"], keyCode: [{ path: "kc/a.ts" }] })[0]?.status).toBe("not-checked");

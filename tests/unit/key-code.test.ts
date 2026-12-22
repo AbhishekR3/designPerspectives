@@ -169,6 +169,26 @@ describe("a hand-edited key code", () => {
     await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: want }));
     expect(await keyCodeOf(c, PAYMENTS)).toEqual(want);
   });
+
+  it("holds up no reader: nothing past the first KEY_CODE_MAX entries is read, and a name that is not a key code name is dropped", async () => {
+    const { dir, c } = await withPaths();
+    const file = mainFile(dir);
+    const ws = readWorkspace(file);
+    const el = ws.model.softwareSystems.flatMap((s) => [s, ...(s.containers ?? [])]).find((e) => e.id === PAYMENTS)!;
+    // Thousands of entries, each naming something else in one file, would make a check scan that file once per entry.
+    const bad = [
+      { path: "payments/convert.ts", name: "two words" },
+      { path: "payments/convert.ts", name: "line\nbreak" },
+      { path: "payments/convert.ts", name: "x".repeat(121) },
+    ];
+    const many = Array.from({ length: 5000 }, (_, i) => ({ path: "payments/convert.ts", name: `name${i}` }));
+    el.properties = { ...(el.properties ?? {}), [KEY_CODE_KEY]: JSON.stringify([...bad, ...many]) };
+    atomicWrite(file, dumpWorkspace(ws));
+    const want = [...bad.map(({ path }) => ({ path })), ...many.slice(0, KEY_CODE_MAX - bad.length)];
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(want);
+    const key = await ok(c.get("/api/code/key", { owner: PAYMENTS }));
+    expect(key.entries.map((e: { entry: unknown }) => e.entry)).toEqual(want);
+  });
 });
 
 describe("changes", () => {

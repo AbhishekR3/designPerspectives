@@ -552,6 +552,9 @@ export function getJson<T = Obj>(el: HasProps | undefined | null, key: string): 
   }
 }
 
+/** An element's or relationship's stored code paths (`dp.code.paths`) that are text: a hand-edited entry of another kind is left out, so no reader fails on it. */
+export const storedCodePaths = (o: HasProps | undefined | null): string[] => getJson<unknown>(o, CODE_KEY).filter((p): p is string => typeof p === "string");
+
 export function setJson(el: HasProps, key: string, value: unknown[] | null): void {
   setProp(el, key, value && value.length ? inlineJson(value) : null);
 }
@@ -774,17 +777,20 @@ const KEY_CODE_NAME_RE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;
 export const isKeyCodeName = (name: string): boolean => name.length <= KEY_CODE_NAME_MAX && KEY_CODE_NAME_RE.test(name);
 
 /**
- * An element's stored key code (`dp.code.key`), read so that a hand-edited file or a pushed branch cannot break a reader:
- * an entry with no text path is left out, and from an entry a name or note that is not text, and a line that is not a
- * whole number from 1, are dropped. Fields come in a fixed order (path, name, line, note). Every reader of the stored key
- * code goes through it: the element summary, the checks (`keyCodeEntriesOf`), BMO and the stored rows of `cleanKeyCode`.
+ * An element's stored key code (`dp.code.key`), read so that a hand-edited file or a pushed branch cannot break a reader
+ * or hold it up: an entry with no text path is left out, nothing past the first KEY_CODE_MAX entries is read, and from an
+ * entry a name that is not a key code name (`isKeyCodeName`), a note that is not text and a line that is not a whole number
+ * from 1 are dropped. These are the bounds `cleanKeyCode` keeps on a write, so a check reads each file at most KEY_CODE_MAX
+ * times. Fields come in a fixed order (path, name, line, note). Every reader of the stored key code goes through it: the
+ * element summary, the checks (`keyCodeEntriesOf`), BMO and the stored rows of `cleanKeyCode`.
  */
 export function storedKeyCode(el: HasProps | undefined | null): KeyCodeEntry[] {
   const out: KeyCodeEntry[] = [];
   for (const x of getJson<unknown>(el, KEY_CODE_KEY)) {
+    if (out.length >= KEY_CODE_MAX) break;
     if (!isObj(x) || typeof x.path !== "string") continue;
     const row: KeyCodeEntry = { path: x.path };
-    if (typeof x.name === "string" && x.name !== "") row.name = x.name;
+    if (typeof x.name === "string" && isKeyCodeName(x.name)) row.name = x.name;
     if (typeof x.line === "number" && Number.isInteger(x.line) && x.line >= 1) row.line = x.line;
     if (typeof x.note === "string" && x.note !== "") row.note = x.note;
     out.push(row);
@@ -1165,7 +1171,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     usage: getJson<Usage>(el, USAGE_KEY),
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
-    codePaths: getJson<string>(el, CODE_KEY),
+    codePaths: storedCodePaths(el),
     keyCode: storedKeyCode(el),
     characteristics: getJson<Rating>(el, CHARS_KEY),
     cost: getJson<CostItem>(el, COST_KEY),
@@ -1199,7 +1205,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
     stages: getJson<Stage>(r, STAGES_KEY),
-    codePaths: getJson<string>(r, CODE_KEY),
+    codePaths: storedCodePaths(r),
     codeFrom: props[CODE_FROM_KEY] ?? "",
     codeTo: props[CODE_TO_KEY] ?? "",
     example: props[EXAMPLE_KEY] ?? "",

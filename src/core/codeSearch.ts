@@ -337,6 +337,10 @@ export interface GatedRead {
  * budget; the paths left are then gated with the time left, only to count them. A fast gate (a git version) makes one round,
  * so one batch. `onFile` gets each file read, its text null when it could not be read. The clock is looked at once at the
  * start, once after each path gated and once after each file read; a file read after the budget ends is not given.
+ *
+ * A listed name is read as it is, and the gate judges a path as `cleanRel` reads it, so a name `cleanRel` would change (a
+ * space at either end, a backslash) is neither read nor counted: next to `notes.md`, a link named `notes.md ` would be judged
+ * as `notes.md` and read as the link (into the project's own folders, or a closed file). No route can name such a file anyway.
  */
 export function readGated(
   source: CodeSource,
@@ -348,6 +352,7 @@ export function readGated(
   const { elapsed, budgetMs } = clock;
   const cuts = new Set<ReadCut>();
   const pending = paths[Symbol.iterator]();
+  const allowed = (rel: string): boolean => cleanRel(rel) === rel && gate.allows(rel);
   let read = 0;
   let total = 0;
   let counted = false;
@@ -365,7 +370,7 @@ export function readGated(
         counted = true;
         break;
       }
-      if (gate.allows(next.value)) {
+      if (allowed(next.value)) {
         total++;
         batch.push(next.value);
       }
@@ -400,7 +405,7 @@ export function readGated(
         counted = true;
         break;
       }
-      if (gate.allows(next.value)) {
+      if (allowed(next.value)) {
         total++;
         if (queued >= SEARCH_FILES_MAX) cuts.add("files");
       }

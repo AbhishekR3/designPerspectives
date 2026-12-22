@@ -35,7 +35,7 @@ import { noCodeToSearch, searchCode, searchQuery } from "../../core/codeSearch.j
 import { keyCodeEntriesOf, keyCodeResponse } from "../../core/keyCode.js";
 import { ownFolderTest, searchGate } from "../../assistant/fileGate.js";
 import { isHidden, str } from "../../core/util.js";
-import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
+import { addCodePath, buildIndex, codePathCovered, ModelError, storedCodePaths } from "../../core/modelEdits.js";
 import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
 import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult, type KeyCodeResponse } from "../../shared/types.js";
 import { openRefusal, startOpener } from "../openLocal.js";
@@ -98,7 +98,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     if (scopeId !== undefined && scopeId !== "") {
       const el = buildIndex(s.src.workspace).elements.get(scopeId);
       if (!el) throw new HttpError(404, `No element ${scopeId}`);
-      scope = { id: scopeId, paths: getJson<string>(el, CODE_KEY) };
+      scope = { id: scopeId, paths: storedCodePaths(el) };
       if (!scope.paths.length) throw new HttpError(422, noCodeToSearch(el.name));
     }
     const gate = searchGate({ project, view: { code: s.code } });
@@ -112,7 +112,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const v = view();
     const el = buildIndex(sel().src.workspace).elements.get(id);
     if (!el) throw new HttpError(404, `No element ${id}`);
-    const [files] = codemod.expandPaths(v.code, getJson<string>(el, CODE_KEY));
+    const [files] = codemod.expandPaths(v.code, storedCodePaths(el));
     return c.json({ files });
   });
 
@@ -122,7 +122,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const s = sel();
     const el = buildIndex(s.src.workspace).elements.get(id);
     if (!el) throw new HttpError(404, `No element ${id}`);
-    const codePaths = getJson<string>(el, CODE_KEY);
+    const codePaths = storedCodePaths(el);
     // The element's code paths that are hidden or not there: dp check warns about those, so their key code is not checked again.
     const missingPaths = codePaths.filter((p) => {
       const rel = cleanRel(p);

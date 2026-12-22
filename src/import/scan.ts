@@ -60,6 +60,12 @@ export interface Evidence {
 export interface ScanOptions {
   /** Source roots of accepted containers (relative to the code root); used for the components instead of the roots the scan found. */
   containerRoots?: string[];
+  /**
+   * Whether a path is in the project's own folders (`ownFolderTest` in src/assistant/fileGate.ts: the model folder and BMO's
+   * hand-off, as given or once links are resolved). Such a path is skipped, after the folder names skipped anyway (so the
+   * model folder itself is still an "ignored folder"): a link under another name into them is not walked.
+   */
+  own?: (rel: string) => boolean;
 }
 
 // ---------------------------------------------------------------- languages
@@ -730,6 +736,10 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       const rel = dir ? `${dir}/${e.name}` : e.name;
       if (e.type === "dir" && (SKIP_DIRS.has(e.name) || EXTRA_SKIP_DIRS.has(e.name))) {
         skipped.push({ path: rel, reason: "ignored folder" });
+        continue;
+      }
+      if (options.own?.(rel)) {
+        skipped.push({ path: rel, reason: "the project's own folders" });
         continue;
       }
       const hit = [...never, ...exclude].find(([, g]) => globMatches(g, rel));

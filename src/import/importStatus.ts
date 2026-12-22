@@ -134,12 +134,12 @@ function containerRoots(project: Project): string[] {
 }
 
 /** Walk the code, write `evidence.json` and `analysis.json`. Refused with a ModelError while the intake file has errors. */
-export function scanProject(project: Project, drafts: Drafts, code: CodeSource): { evidence: Evidence; analysis: Analysis } {
+export function scanProject(project: Project, drafts: Drafts, code: CodeSource, own?: (rel: string) => boolean): { evidence: Evidence; analysis: Analysis } {
   if (!code.hasRoot) throw new ModelError("There is no code folder to scan.");
   const { intake, errors } = readIntake(project.root);
   if (errors.length) throw new ModelError(`The intake has problems, so the scan is not run: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
   project.reloadIfChanged();
-  const evidence = scanRepo(code, intake, { containerRoots: containerRoots(project) });
+  const evidence = scanRepo(code, intake, { containerRoots: containerRoots(project), ...(own ? { own } : {}) });
   writeEvidence(project.root, evidence);
   const analysis = currentAnalysis(project, drafts, intake)!.analysis;
   writeAnalysis(project.root, analysis);

@@ -106,13 +106,14 @@ function checkEntries(source: CodeSource, gate: CodeGate, el: KeyCodeElement, op
       out.push(notChecked(entry, "there is no code folder"));
       continue;
     }
-    if (rel !== null && missingPaths.length && pathsCover(missingPaths, rel)) {
-      out.push(notChecked(entry, "a code path of this element that holds the file is missing or hidden"));
-      continue;
-    }
+    // Closed before missing: whether a closed code path is there must not change what its entries say.
     const closed = gate.closed(entry.path);
     if (closed !== null || rel === null) {
       out.push(notChecked(entry, closed ?? "it is outside the code folder"));
+      continue;
+    }
+    if (missingPaths.length && pathsCover(missingPaths, rel)) {
+      out.push(notChecked(entry, "a code path of this element that holds the file is missing or hidden"));
       continue;
     }
     if (source.kind(rel) !== "file") {

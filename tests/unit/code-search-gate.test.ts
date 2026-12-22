@@ -1,4 +1,4 @@
-/** Code search's gate (Wave 5a): hidden, closed, deny-listed, ignored and outside paths, links to them included, are never returned or counted; a hit is shown masked and a secret's value finds nothing; search opens the files BMO's gate opens; an intake or ignore list that cannot be read refuses every file; the project's own folders are never searched, through links neither. */
+/** Code search's gate (Wave 5a): hidden, closed, deny-listed, ignored and outside paths, links to them included, are never returned or counted; a hit is shown masked and a secret's value finds nothing; search opens the files BMO's gate opens; an intake or ignore list that cannot be read refuses every file; the project's own folders are never searched, through links neither, nor through a link named like an open file once cleaned. */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { fileGate, ownFolderTest, searchGate, type GateEnv } from "../../src/ass
 import { DiskCode, filesOf, inFolders, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { hideFolders } from "../../src/core/codeView.js";
-import { checkKeyCode } from "../../src/core/keyCode.js";
+import { checkKeyCode, keyCodeHints } from "../../src/core/keyCode.js";
 import { HANDOFF_FOLDER, ownFolders } from "../../src/core/project.js";
 import { HANDOFF_FOLDER as PROMPTS_HANDOFF_FOLDER } from "../../src/assistant/prompts.js";
 import { OWN_FOLDER_REASON } from "../../src/assistant/redact.js";
@@ -290,6 +290,23 @@ describe("links are judged by where they point, whether or not that file is ther
 });
 
 describe("the project's own folders", () => {
+  it("a link named like an open file once cleaned (a space at the end, a backslash) is neither read nor counted, by search or by the hints", () => {
+    const { root, env, code } = project();
+    // The gate judges a path as cleanRel reads it: these two names read as docs/guide.md (open), but lead into the model folder.
+    fs.writeFileSync(path.join(root, "architecture/decisions/0001-x.md"), "findMe ownSecretWord\n");
+    for (const name of ["docs/guide.md ", "docs\\guide.md"]) fs.symlinkSync(path.join(root, "architecture/decisions/0001-x.md"), path.join(root, name));
+    const shown = hideFolders(code, ownFolderTest(env.project, code));
+    for (const source of [code, shown]) {
+      const gate = gateOf({ project: env.project, view: { code: source } });
+      expect(searchCode(source, gate, "ownSecretWord").files).toEqual([]);
+      const r = searchCode(source, gate, "findMe");
+      expect(sorted(r)).toEqual(ALLOWED);
+      expect(r).toMatchObject({ searched: ALLOWED.length, total: ALLOWED.length, cut: null });
+      const { hints } = keyCodeHints(source, gate, { name: "Guide", codePaths: ["docs"], keyCode: [] });
+      expect(hints.map((h) => h.path)).toEqual(["docs/guide.md"]);
+    }
+  });
+
   it("a link into them reads the same through the code the routes show (which hides them) as through the code folder (dp check)", () => {
     const { env, code } = project();
     const shown = hideFolders(code, ownFolderTest(env.project, code));
