@@ -209,6 +209,20 @@ describe("the handoff Test", () => {
 });
 
 describe("a file that is cut in the middle of an object named like a secret (OQ-COD-2)", () => {
+  it("keeps the names of a file of data as they are, also when it stands in the prompt line by line", async () => {
+    const dir = demoDir();
+    const folder = path.join(dir, "sample_code", "tables");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "a.json"), '[\n  { "name": "credentials", "kind": "table" },\n  { "name": "orders", "kind": "table" }\n]\n');
+    fs.writeFileSync(path.join(folder, "b.json"), `[\n  { "name": "credentials", "kind": "table" },\n  "${VALUE}"\n]\n`);
+    const c = client(dir);
+    await ok(c.patch(`/api/elements/${A}`, { codePaths: ["sample_code/tables"] }));
+    const pv = await ok(c.post("/api/bmo/preview", { ...ASK, refs: [A], route: "handoff" }));
+    expect(pv.user).toContain('2:   { "name": "credentials", "kind": "table" },');
+    // A list with a value nobody can place: the text counts as one that may hold a secret, and says so.
+    expect(pv.user).toContain('2:   { "name": "credentials", "•••": "table" },');
+    expect(pv.masked).toEqual([expect.objectContaining({ file: "sample_code/tables/b.json", line: 2, key: "credentials" })]);
+  });
   it("does not refuse the run: the next file is not read as part of it", async () => {
     const dir = demoDir();
     const folder = path.join(dir, "sample_code", "tokens");

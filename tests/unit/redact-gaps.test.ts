@@ -194,14 +194,14 @@ const NAMED_VALUES: [string, string, string][] = [
   ["capital letters", `{"Key":"DB_PASSWORD","Value":"${V}"}`, '{"Key":"DB_PASSWORD","Value":"•••"}'],
   ["a default", `{"name":"api_key","defaultValue":"${V}"}`, '{"name":"api_key","defaultValue":"•••"}'],
   ["a number", '{"name":"card_pin","value":4711}', '{"name":"card_pin","value":•••}'],
-  ["an object as the value", `{"key":"x-api-key","value":{"stringValue":"${V}"}}`, '{"key":"x-api-key","value":{"stringValue":"•••"}}'],
+  ["an object as the value", `{"key":"x-api-key","value":{"stringValue":"${V}"}}`, '{"key":"x-api-key","•••":{"stringValue":"•••"}}'],
   ["a list as the value", `{"name":"tokens","values":["a","${V}"]}`, '{"name":"tokens","values":["•••","•••"]}'],
-  ["a Kubernetes Secret", `{"kind":"Secret","metadata":{"name":"db"},"data":{"db-pw":"${V}"}}`, '{"kind":"Secret","metadata":{"name":"db"},"data":{"db-pw":"•••"}}'],
-  ["a Python dict", `{'name': 'DB_PASSWORD', 'value': '${V}'}`, "{'name': 'DB_PASSWORD', 'value': '•••'}"],
-  ["an object in quotes", `curl -d '{"name":"password","value":"${V}"}' https://x`, `curl -d '{"name":"password","value":"•••"}' https://x`],
-  ["an apostrophe before it", `don't {"name":"DB_PASSWORD","value":"${V}"}`, `don't {"name":"DB_PASSWORD","value":"•••"}`],
-  ["a brace in a text before it", `"x {": {"name":"DB_PASSWORD","note":"a } b","value":"${V}"}`, '"x {": {"name":"DB_PASSWORD","note":"a } b","value":"•••"}'],
-  ["an object that is cut off", `{"name":"DB_PASSWORD","value":"${V}"`, '{"name":"DB_PASSWORD","value":"•••"'],
+  ["a Kubernetes Secret", `{"kind":"Secret","metadata":{"name":"db"},"data":{"db-pw":"${V}"}}`, '{"kind":"Secret","•••":{"name":"db"},"data":{"db-pw":"•••"}}'],
+  ["a Python dict", `{'name': 'DB_PASSWORD', 'value': '${V}'}`, "{'name': 'DB_PASSWORD', '•••': '•••'}"],
+  ["an object in quotes", `curl -d '{"name":"password","value":"${V}"}' https://x`, 'curl -d \'{"name":"password","•••":"•••"}\' https://x'],
+  ["an apostrophe before it", `don't {"name":"DB_PASSWORD","value":"${V}"}`, 'don\'t {"name":"DB_PASSWORD","•••":"•••"}'],
+  ["a brace in a text before it", `"x {": {"name":"DB_PASSWORD","note":"a } b","value":"${V}"}`, '"x {": {"name":"DB_PASSWORD","•••":"a } b","value":"•••"}'],
+  ["an object that is cut off", `{"name":"DB_PASSWORD","value":"${V}"`, '{"name":"DB_PASSWORD","•••":"•••"'],
   // The security and code reviews of this rule: each of these got through its first version.
   [
     "a brace and an apostrophe in a text before it",
@@ -209,30 +209,30 @@ const NAMED_VALUES: [string, string, string][] = [
     `{"name":"DB_PASSWORD","description":"The app's {env} password","value":"•••"}`,
   ],
   ["a value with a brace and the other quote", `{"name":"DB_PASSWORD","value":"aB3{x'${V}"}`, '{"name":"DB_PASSWORD","value":"•••"}'],
-  ["an object in quotes as the value", `{'name': 'DB_SECRET', 'value': '{"user":"admin","pw":"${V}"}'}`, "{'name': 'DB_SECRET', 'value': '•••'}"],
-  ["values in a value", `{"key":"api_token","value":{"arrayValue":{"values":[{"stringValue":"${V}"}]}}}`, '{"key":"api_token","value":{"arrayValue":{"values":[{"stringValue":"•••"}]}}}'],
-  ["a default in a value", `{"name":"DB_PASSWORD","value":{"default":["${V}"]}}`, '{"name":"DB_PASSWORD","value":{"default":["•••"]}}'],
-  ["a Kubernetes Secret with its name last", `{"kind":"Secret","name":"db-password","data":{"pw":"${V}"}}`, '{"kind":"Secret","name":"db-password","data":{"pw":"•••"}}'],
-  ["a Kubernetes Secret with its name first", `{"name":"db-password","kind":"Secret","data":{"pw":"${V}"}}`, '{"name":"db-password","kind":"Secret","data":{"pw":"•••"}}'],
-  ["bytes of Python", `{'name': 'DB_PASSWORD', 'value': b'${V}'}`, "{'name': 'DB_PASSWORD', 'value': b'•••'}"],
+  ["an object in quotes as the value", `{'name': 'DB_SECRET', 'value': '{"user":"admin","pw":"${V}"}'}`, "{'name': 'DB_SECRET', '•••': '•••'}"],
+  ["values in a value", `{"key":"api_token","value":{"arrayValue":{"values":[{"stringValue":"${V}"}]}}}`, '{"key":"api_token","•••":{"arrayValue":{"values":[{"stringValue":"•••"}]}}}'],
+  ["a default in a value", `{"name":"DB_PASSWORD","value":{"default":["${V}"]}}`, '{"name":"DB_PASSWORD","•••":{"default":["•••"]}}'],
+  ["a Kubernetes Secret with its name last", `{"kind":"Secret","name":"db-password","data":{"pw":"${V}"}}`, '{"kind":"Secret","•••":"db-password","•••":{"pw":"•••"}}'],
+  ["a Kubernetes Secret with its name first", `{"name":"db-password","kind":"Secret","data":{"pw":"${V}"}}`, '{"name":"db-password","•••":"Secret","•••":{"pw":"•••"}}'],
+  ["bytes of Python", `{'name': 'DB_PASSWORD', 'value': b'${V}'}`, "{'name': 'DB_PASSWORD', '•••': b'•••'}"],
   ["a template text", `{"name": "DB_PASSWORD", "value": \`${V}\`}`, '{"name": "DB_PASSWORD", "value": `•••`}'],
-  ["a text in three quotes", `{"name": "DB_PASSWORD", "value": """${V}"""}`, '{"name": "DB_PASSWORD", "value": """•••"""}'],
-  ["a call", `{"name": "DB_PASSWORD", "value": SecretStr("${V}")}`, '{"name": "DB_PASSWORD", "value": SecretStr("•••")}'],
+  ["a text in three quotes", `{"name": "DB_PASSWORD", "value": """${V}"""}`, '{"name": "DB_PASSWORD", "•••": """•••"""}'],
+  ["a call", `{"name": "DB_PASSWORD", "value": SecretStr("${V}")}`, '{"name": "DB_PASSWORD", "•••": SecretStr("•••")}'],
   ["numbers in a list", '{"name":"backup_tokens","values":[471100,123400]}', '{"name":"backup_tokens","values":[•••,•••]}'],
   ["the name one object further in", `{"field":{"name":"password","type":"text"},"value":"${V}"}`, '{"field":{"name":"password","type":"text"},"value":"•••"}'],
-  ["a brace in a comment", `{"name":"DB_PASSWORD","type":"string", // closes }\n"value":"${V}"}`, '{"name":"DB_PASSWORD","type":"string", // closes }\n"value":"•••"}'],
-  ["a quote in a comment", `{"name":"DB_PASSWORD","type":"string",\n/* 5" */ "value":"${V}"}`, '{"name":"DB_PASSWORD","type":"string",\n/* 5" */ "value":"•••"}'],
-  ["a comment before the value", `{"name":"DB_PASSWORD","value": /* x */ "${V}"}`, '{"name":"DB_PASSWORD","value": /* x */ "•••"}'],
+  ["a brace in a comment", `{"name":"DB_PASSWORD","type":"string", // closes }\n"value":"${V}"}`, '{"name":"DB_PASSWORD","•••":"string", // closes }\n"value":"•••"}'],
+  ["a quote in a comment", `{"name":"DB_PASSWORD","type":"string",\n/* 5" */ "value":"${V}"}`, '{"name":"DB_PASSWORD","•••":"string",\n/* 5" */ "value":"•••"}'],
+  ["a comment before the value", `{"name":"DB_PASSWORD","value": /* x */ "${V}"}`, '{"name":"DB_PASSWORD","•••": /* x */ "•••"}'],
   ["plainText", `{"name":"DB_PASSWORD","plainText":"${V}"}`, '{"name":"DB_PASSWORD","plainText":"•••"}'],
   ["valueString", `{"name":"DB_PASSWORD","valueString":"${V}"}`, '{"name":"DB_PASSWORD","valueString":"•••"}'],
   ["a path as the name", `{"Name":"/prod/db/password","Type":"String","Value":"${V}"}`, '{"Name":"/prod/db/password","Type":"String","Value":"•••"}'],
-  ["a value that is cut off", `{"name":"DB_PASSWORD","value":"${V}\n`, '{"name":"DB_PASSWORD","value":"•••"\n'],
+  ["a value that is cut off", `{"name":"DB_PASSWORD","value":"${V}\n`, '{"name":"DB_PASSWORD","•••":"•••"\n'],
   // The second look at both.
   ["the value one object further in", `{"name":"api_key","in":"header","schema":{"type":"string","default":"${V}"}}`, '{"name":"api_key","in":"header","schema":{"type":"string","default":"•••"}}'],
   ["the value in a list of objects", `{"name":"db_password","env":[{"value":"${V}"}]}`, '{"name":"db_password","env":[{"value":"•••"}]}'],
   ["name and value each one object further in", `{"field":{"name":"password"},"config":{"value":"${V}"}}`, '{"field":{"name":"password"},"config":{"value":"•••"}}'],
   ["a comment behind the key of the value", `{"name":"DB_PASSWORD","value" /* x */: "${V}"}`, '{"name":"DB_PASSWORD","•••" /* x */: "•••"}'],
-  ["a format text of Python", `{'name': 'DB_PASSWORD', 'value': rf'${V}'}`, "{'name': 'DB_PASSWORD', 'value': rf'•••'}"],
+  ["a format text of Python", `{'name': 'DB_PASSWORD', 'value': rf'${V}'}`, "{'name': 'DB_PASSWORD', '•••': rf'•••'}"],
   ["value_1", `{"name":"DB_PASSWORD","value_1":"${V}"}`, '{"name":"DB_PASSWORD","value_1":"•••"}'],
   ["an object in quotes under a key of a value", `{'payload': '{"name":"DB_PASSWORD","value":"${V}"}'}`, `{'payload': '{"name":"DB_PASSWORD","•••":"•••"}'}`],
   ["a text over several lines", `{"name": "DB_PASSWORD", "value": """a\n${V}\n""", "type": "x"}`, '{"name": "DB_PASSWORD", "value": •••\n•••\n•••, "type": "x"}'],
@@ -240,12 +240,12 @@ const NAMED_VALUES: [string, string, string][] = [
   [
     "a Kubernetes Secret of many entries",
     `{"kind":"Secret","data":{${Array.from({ length: 60 }, (_, n) => `"k${n}":"${V}"`).join(",")}}}`,
-    `{"kind":"Secret","data":{${Array.from({ length: 60 }, (_, n) => `"k${n}":"•••"`).join(",")}}}`,
+    `{"kind":"Secret","•••":{${Array.from({ length: 60 }, (_, n) => `"k${n}":"•••"`).join(",")}}}`,
   ],
   ["a long list", `{"name":"recovery_tokens","values":[${Array(60).fill(`"${V}"`).join(",")}]}`, `{"name":"recovery_tokens","values":[${Array(60).fill('"•••"').join(",")}]}`],
 ];
 
-/** A name, and somewhere in the same text a value that no rule can say whose it is: the text counts as before OQ-COD-2. */
+/** A name in a text that is not JSON as a whole, or that holds a value no rule can say whose it is: the text counts as before OQ-COD-2. */
 const NOT_SURE: string[] = [
   `{"name":"DB_PASSWORD","type":"x","value":${V}}`,
   `{"field":{"name":"password","type":"text"},"value":${V}}`,
@@ -257,6 +257,12 @@ const NOT_SURE: string[] = [
   `{"name":"q1","columns":[{"name":"password","type":"text"}],"values":[["bob","${V}"]]}`,
   `{"a":{"field":{"name":"password","type":"text"}},"value":"${V}"}`,
   `{"list":[{"name":"credentials","kind":"table"},{"name":"orders","value":"${V}"}]}`,
+  `{"values":[{"name":"DB_PASSWORD","type":"x"},"${V}"]}`,
+  `{"data":[{"name":"password","type":"text"},["bob","${V}"]]}`,
+  `{"data":{"columns":[{"name":"password","type":"text"}],"rows":[["bob","${V}"]]}}`,
+  `{"columns":[{"name":"password","type":"text"}],"rows":[["bob","${V}"]]}`,
+  `[{"name":"DB_PASSWORD","type":"x"},"${V}"]`,
+  '{"data":[{"name":"credentials","kind":"table"}]}',
   // In a comment, or behind what looks like one.
   `{"name": "DB_PASSWORD", "type": "string",\n // "value": "${V}"\n}`,
   `{"name": "DB_PASSWORD", "type": "string",\n # "value": "${V}"\n}`,
@@ -268,7 +274,14 @@ const NOT_SURE: string[] = [
   `{"name":"DB_PASSWORD","pattern":/}/,"value":"${V}"}`,
   `{"name":"DB_PASSWORD","type":"x","config":"{\\"value\\":\\"${V}\\"}"}`,
   `{"name":"DB_PASSWORD","type":"x",value:"${V}"}`,
-  `{"name":"DB_PASSWORD","type":"x"}; o["value"] = "${V}"`,
+  ...['o["value"] = "V"', '$value = "V"', 'o[ "value" ] = "V"', 'o["values"][0] = "V"', 'o.value ||= "V"', "--value=V", "<value>V</value>", 'm.put("value", "V")'].map(
+    (behind) => `{"name":"DB_PASSWORD","type":"x"} ${behind.replace("V", V)}`,
+  ),
+  ...["\u00a0", "\u202f", "\f", " // real\n"].map((blank) => `{"name":"DB_PASSWORD","type":"x","value"${blank}: "${V}"}`),
+  // A text of a member gives the value.
+  ...["{\\u0022value\\u0022:\\u0022V\\u0022}", "{&quot;value&quot;:&quot;V&quot;}", "--value=V", "<value>V</value>", '{\\\\\\"value\\\\\\":\\\\\\"V', "put('value', 'V')"].map(
+    (member) => `{"name":"DB_PASSWORD","type":"x","config":"${member.replace("V", V)}"}`,
+  ),
   // Broken quotes and brackets: the value looks as if it held the name.
   `{'env':[{'value':['it's {${V}',5],'param':'DB_PASSWORD','type':null}],'kind':'x'}`,
   `{"value":"a "b\\" {${V}","name":"DB_PASSWORD","type":"x"}`,
@@ -299,10 +312,9 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
       '{"name":"DB_PASSWORD","value":"${DB_PASSWORD}"}',
       '{"name":"orders","value":"12 a day"}',
       '{"list":[{"name":"credentials"},{"name":"orders","value":"12 a day"}]}',
-      '{"data":[{"name":"credentials","kind":"table"},{"name":"orders","kind":"table"}]}',
-      '{"value":{"items":[{"name":"credentials","kind":"table"}]},"next":null,"data":[]}',
-      '{"value":{"name":"credentials","kind":"table","description":"it\'s {one}"}}',
+      '{"items":[{"name":"credentials","kind":"table"},{"name":"orders","kind":"table"}],"next":null,"data":[]}',
       '{"name":"credentials","kind":"table","default":true,"example":"${EXAMPLE}"}',
+      '[{"id":"rotate-credentials","name":"Rotate","technologies":["SFTP","Go"],"description":"The app\'s {one}, 3 a day: \\"hashed\\""}]',
     ])
       expect(redactText(text), text).toEqual({ text, count: 0, items: [] });
   });
@@ -326,6 +338,7 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
       ...NAMED_VALUES.map(([, text]) => text),
       ...NOT_SURE,
       `{"default":"blue" "name":"pin","value":"v" "name":"token"}`,
+      '{"type":"token",\nname: DB_PASSWORD\n"value": """',
       '{\n "name": "design-tokens",\n "values": [ /* generated\n and more\n */ "a", "b" ]\n}',
       JSON.stringify(
         [
@@ -377,10 +390,15 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
       `'{"//' `.repeat(1.2e5),
       '{"value":' + " ".repeat(4e5) + "1:".repeat(3e5),
       `{"id":"token",${'"x":{"id":"token"},'.repeat(2e4)}${'"data":{"x":"y"},'.repeat(2e4)}}`,
-      // The look for values that are left: it runs once a name has another key behind it.
-      ...['"value" /**/', '/*"value"', "value ", '"value"' + " ".repeat(50), "a:", "\"\"\"'''`", '{"value":"""', '\\\\"value'].map(
-        (x) => `{"name":"token","type":"x",${x.repeat(Math.floor(8e5 / x.length))}`,
+      ...['"value" /**/', "/*x/**/", '/**//*"x"', '"value"' + " ".repeat(50), "\"\"\"'''`", '{"value":"""'].map((x) => `{"name":"token","type":"x",${x.repeat(Math.floor(8e5 / x.length))}`),
+      // JSON as a whole, which is looked at once more for values.
+      ...['"a:":"value:"', '{"a":[[]]}', '"\\u0022value"', "1", '"' + "a.".repeat(500) + '"'].map(
+        (x) =>
+          `[{"name":"token","type":"x","l":[${Array(Math.floor(8e5 / x.length))
+            .fill(x.startsWith('"a:') ? `{${x}}` : x)
+            .join(",")}]}]`,
       ),
+      `[{"name":"token","type":"x"},${"[".repeat(4e5)}${"]".repeat(4e5)}]`,
       `{"name":"token","value":${" ".repeat(5e5)}${"()".repeat(2e5)}`,
       `{"name":"token","value":${"[".repeat(1e5)}${'"a",'.repeat(1e5)}`,
       `${'{"name":"token","value":'.repeat(3e4)}[${'"a",'.repeat(1e5)}`,

@@ -16,7 +16,7 @@
  *   the lines that continue a plain value), JSON `"key": "value"` and inline `key=value` forms;
  * - in a JSON object that names a secret in one member, the value in another (`{"name": "DB_PASSWORD", "value": "…"}`, in any
  *   order: `maskNamedValues`). The name itself is a name in a list (`{"name": "credentials", "kind": "table"}`) and no secret,
- *   unless a value is left somewhere in the text that could be the one it names: then the text counts as one that may hold it;
+ *   in a text that is JSON as a whole and holds no other value (`isPlainData`). Any other text counts as one that may hold it;
  * - the same by name in XML (`<add key="ApiKey" value="…"/>`, `<password>…</password>`), in calls and index
  *   forms (`setRequestProperty("X-Api-Key", "…")`, `headers["x-api-key"] = "…"`, `put("password", "…")`);
  * - every value under `data:` / `stringData:` of a Kubernetes `kind: Secret` document;
@@ -467,8 +467,9 @@ function redactFile(rel: string, text: string): Redacted {
 }
 
 /**
- * One item of a context pack (`key`, `kind`, `path`). A file excerpt or doc section (numbered `N: ...` with the file's own
- * line numbers) was masked when it was read: a value found only now is attributed to the file and that line.
+ * One item of a context pack (`key`, `kind`, `path`). A file excerpt, a doc section or an attachment (numbered `N: ...` with the
+ * file's own line numbers) was masked when the whole file was read, which said what its names are: a value found only now is
+ * attributed to the file and that line.
  */
 export function redactItem(item: { key: string; kind: string; path?: string }, text: string): Redacted {
   if (!active) return redactText(text);
@@ -476,7 +477,11 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
     // An attached text file (Wave 16a), numbered `N: ...` with its own line numbers: masked items carry the item's key and
     // the file's line (its title line counts as line 0), as `redactAttachmentText` gave them when the file was read.
     const nums = text.split("\n").map((l) => /^(\d+): /.exec(l)?.[1]);
-    return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false, lineOf: (n) => ({ file: item.key, line: nums[n - 1] ? Number(nums[n - 1]) : 0, code: false }) }));
+    return redactWith(
+      text,
+      active.policy({ file: item.key, via: `item:${item.key}`, code: false, lineOf: (n) => ({ file: item.key, line: nums[n - 1] ? Number(nums[n - 1]) : 0, code: false }) }),
+      true,
+    );
   }
   if ((item.kind === "file" || item.kind === "doc") && item.path) {
     const nums = text.split("\n").map((l) => /^(\d+): /.exec(l)?.[1]);
@@ -489,6 +494,7 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
         code: false,
         lineOf: (n) => (nums[n - 1] ? { file: p, line: Number(nums[n - 1]), code: true } : { file: item.key, line: n, code: false }),
       }),
+      true,
     );
   }
   return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false }));
@@ -503,7 +509,7 @@ export function redactAttachmentText(key: string, text: string): Redacted {
   return redactWith(text, active?.policy({ file: key, via: `item:${key}`, code: false }));
 }
 
-/** Text that was redacted item by item already (an assembled block, a handoff file): the values this build let through stay. */
+/** Text that was redacted item by item already (an assembled block): the values this build let through stay. */
 export function redactAgain(text: string): Redacted {
   return redactWith(text, active?.again(), true);
 }
@@ -564,8 +570,10 @@ const NAME = /^[A-Za-z_/][A-Za-z0-9_./-]{0,80}$/;
 /** What stands for no value. */
 const NO_VALUE = /^(?:true|false|null|none|nil|undefined|\{\s*\}|\[\s*\])?$/i;
 const isNothing = (v: string): boolean => isSafe(v) || NO_VALUE.test(v.trim());
-/** A word that can be a key, in any quotes or none, escaped or not. */
-const ANY_KEY = /(?<![\w.$-])([A-Za-z_][\w.-]{0,80})(?![\w.-])\\{0,4}["'`]?/g;
+/** A key in a text, with what gives it a value: `value: x`, `--value=x`, `<value>x`, `{"value": …`, `put("value", "x")`. */
+const KEY_IN_TEXT = /(?<!\w)([A-Za-z_][\w.-]{0,80})(?![\w.-])(?:[^\w:=>]{0,8}[:=>]|["'`]\s{0,4},\s{0,4}["'`])/g;
+/** The tokens of a text that is JSON; the key of a member with its colon. */
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]|[^\s{}[\]:,"]+/g;
 const NUMBER = /\d[\w.]*/y;
 const WORD = /[\w$]+/y;
 /** An XML start tag, at most 2000 characters, and its attributes. */
@@ -1112,7 +1120,7 @@ interface NamedObject {
   named: boolean;
   /** A Kubernetes Secret (`"kind": "Secret"`): everything under its `data` is one. */
   isSecret: boolean;
-  /** The member read now, when its key is a value key. */
+  /** The value read now, when the key of the member is a value key. */
   value: NamedValue | null;
   /** The secret that its values are. */
   owner: string | null;
@@ -1120,22 +1128,10 @@ interface NamedObject {
 /** The value of a value key: its texts are `parts[first]` up to `parts[end]`. */
 interface NamedValue {
   object: NamedObject;
-  /** Where the key ends, behind its closing quote. */
-  key: number;
-  from: number;
-  to: number;
-  /** Where its first character that is no blank stands. */
-  start: number;
-  /** Behind the bracket that closes it, for a list or an object that is whole; else -1. */
-  closed: number;
-  /** `stray` at its start. */
-  stray: number;
   first: number;
   end: number;
   /** An object under `data`. */
   data: boolean;
-  /** Nothing to hide: a placeholder, a reference, `true`, `{}`. */
-  nothing: boolean;
 }
 
 /**
@@ -1144,42 +1140,30 @@ interface NamedValue {
  * around it (`{"name": "api_key", "schema": {"default": "…"}}`). Reads quoted keys only (JSON, a Python dict), from start to
  * end; its time is linear in the text.
  *
- * `isName(at)`: whether the text at `at` of the text given back, with another key behind it, is a name in a list and no key
- * with its value. That holds only when no value is left in the whole text that could be the secret: `valuesLeft` looks for
- * value keys by themselves, so what this reader did not read (a comment, a bracket that never closes, two texts put
- * together) still counts. Such a text is treated as if this rule was not there.
+ * `rest`: the text with nothing in the place of these values, masked or let through by a choice (`isPlainData` asks what else is there).
  */
-function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at: number) => boolean } {
+function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string } {
   const parts: Part[] = [];
   /** In the order they start: one that holds others stands before them. */
   const values: NamedValue[] = [];
   const objects: NamedObject[] = [];
-  const open: { mark: "{" | "[" | "("; at: number; object: NamedObject | null }[] = [];
+  const open: { mark: "{" | "[" | "("; object: NamedObject | null }[] = [];
   /** How many of the open objects are in a value. */
   let inValue = 0;
   /** Where the first character of the line that is no blank stands. */
   let lineText = 0;
-  /** How many quotes that open no text were read: a value with one in it may be longer than it looks, or shorter. */
-  let stray = 0;
 
-  const endMember = (o: NamedObject, at: number) => {
-    const v = o.value;
-    if (!v) return;
+  const endMember = (o: NamedObject) => {
+    if (!o.value) return;
+    o.value.end = parts.length;
     o.value = null;
     inValue--;
-    v.to = at;
-    v.end = parts.length;
-    const value = at - v.from <= 200 ? text.slice(v.from, at).trim() : null;
-    v.nothing = value === "" ? at === text.length : value !== null && isNothing(value); // no value at all: cut there, or not read right
   };
-  /** The bracket opened last ends at `at`: `whole` when that is its own closing one. */
-  const leave = (at: number, whole: boolean) => {
-    const { mark, object, at: from } = open.pop()!;
-    if (mark === "{") endMember(object!, at);
-    const around = open.at(-1);
-    const v = around?.mark === "{" ? around.object!.value : null;
-    if (whole && v && v.stray === stray && v.start === from) v.closed = at + 1;
+  const leave = () => {
+    const { mark, object } = open.pop()!;
     if (mark !== "{") return;
+    endMember(object!);
+    const around = open.at(-1);
     // Not from a value of it: `{"value": {"name": "credentials", "kind": "table"}}`.
     if (object!.secret !== null && around?.mark === "{" && !around.object!.value) around.object!.inner = object!.secret;
   };
@@ -1205,12 +1189,9 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
   };
   /** The same, behind a short comment in between too (`"value" /* the real one *\/: "…"`). */
   const behindGap = (i: number): number => {
-    for (;;) {
-      i = behindBlanks(i);
-      const end = text.startsWith("/*", i) ? text.slice(i + 2, i + 202).indexOf("*/") : -1;
-      if (end < 0) return i;
-      i += end + 4;
-    }
+    i = behindBlanks(i);
+    const end = text.startsWith("/*", i) ? text.slice(i + 2, i + 202).indexOf("*/") : -1;
+    return end < 0 ? i : behindBlanks(i + end + 4);
   };
   /** The next place of `mark` from `i` on, at most `to`; what was found is kept, so a mark far off is looked for once. */
   const ahead: Record<string, number> = {};
@@ -1241,15 +1222,15 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
   const read = (i: number, to: number, shut: string, comment: boolean): void => {
     const base = open.length;
     let depth = 0;
-    const close = (at: number, whole: boolean) => {
+    const close = () => {
       if (open.at(-1)!.mark === "{") depth--;
-      leave(at, whole);
+      leave();
     };
     /** A part in quotes or a comment: read by itself, once more. */
     const within = (from: number, end: number, quotes: string, isComment: boolean) => {
-      const before = { lineText, stray };
+      const line = lineText;
       read(from, end, quotes, isComment);
-      ({ lineText, stray } = before);
+      lineText = line;
     };
     /** The place of an apostrophe behind the prefix of a text (`b'…'`); any other one in a word opens no text. */
     let prefixed = -1;
@@ -1267,17 +1248,17 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
           objects.push(object);
           depth++;
         }
-        open.push({ mark: c, at: i, object });
+        open.push({ mark: c, object });
         i++;
       } else if (c === "}" && depth > 0) {
-        while (open.at(-1)!.mark !== "{") close(i, false); // a list that was never closed
-        close(i, true);
+        while (open.at(-1)!.mark !== "{") close(); // a list that was never closed
+        close();
         i++;
       } else if ((c === "]" && top?.mark === "[") || (c === ")" && top?.mark === "(")) {
-        close(i, true);
+        close();
         i++;
       } else if (c === "," && top?.mark === "{") {
-        endMember(top.object!, i);
+        endMember(top.object!);
         i++;
       } else if (isQuote(c) && !shut.includes(c)) {
         const opens = c !== "'" || i === prefixed || !/\w/.test(text[i - 1] ?? "");
@@ -1289,7 +1270,6 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
         }
         const end = opens ? endOfText(i, to) : -1;
         if (end < 0) {
-          stray++;
           if (opens && inValue) {
             // A value that is cut off: up to the end of the line.
             parts.push({ from: i, to: unclosed[c]! });
@@ -1304,7 +1284,7 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
           i = colon + 1;
           const v = behindBlanks(i);
           if (isValueKey(key)) {
-            object.value = { object, key: end, from: i, to: i, start: v, closed: -1, stray, first: parts.length, end: parts.length, data: text[v] === "{" && /data$/i.test(key), nothing: false };
+            object.value = { object, first: parts.length, end: parts.length, data: text[v] === "{" && /data$/i.test(key) };
             values.push(object.value);
             inValue++;
           } else if (v < to && isQuote(text[v]) && !shut.includes(text[v]!)) {
@@ -1323,7 +1303,8 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
           }
           continue;
         }
-        if (inValue) parts.push({ from: i, to: end });
+        // A member in a list: the object around it was not read right, and its key is no text of the value.
+        if (inValue && !(top?.mark === "[" && text[behindBlanks(end)] === ":")) parts.push({ from: i, to: end });
         const inside = text.slice(i + 1, end - 1);
         if (inside.includes("{") && ['"', "'", "`"].some((q) => q !== c && !shut.includes(q) && inside.includes(q))) within(i + 1, end - 1, shut + c, comment);
         i = end;
@@ -1349,7 +1330,7 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
         if (word && text[i] === "'" && /^(?:[bfru]|[bf]r|r[bf])$/i.test(word)) prefixed = i;
       }
     }
-    while (open.length > base) close(to, false);
+    while (open.length > base) close();
   };
   lineText = behindMargin(0);
   read(0, text.length, "", false);
@@ -1358,15 +1339,11 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
   for (const o of objects) o.owner = o.secret ?? o.inner ?? (o.named ? null : (o.parent?.owner ?? null));
 
   const at = lineFinder(text);
-  /** The parts that were masked, and what they are longer by now. */
-  const gone: (Part & { longer: number })[] = [];
-  /** How many of the first n parts are hidden (masked, or let through by a choice), and how many can still be a secret. */
-  const hidden = new Uint32Array(parts.length + 1);
-  const seen = new Uint32Array(parts.length + 1);
   /** The values around the part that belong to a secret, the innermost last. */
   const around: NamedValue[] = [];
   let next = 0;
   let out = "";
+  let rest = "";
   let done = 0;
   parts.forEach(({ from, to }, n) => {
     for (; next < values.length && values[next]!.first <= n; next++) {
@@ -1376,59 +1353,51 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; isName: (at:
     }
     while (around.length && around.at(-1)!.end <= n) around.pop();
     const secret = around.at(-1)?.object.owner;
+    if (!secret || from < done) return; // or in a text that was masked
     const value = text.slice(from, to);
-    const inside = from < done; // of a text that was masked
-    const safe = !inside && isSafe(value);
-    if (!inside && !safe && secret && hit("key value", value, at(from), secret)) {
-      const mask = value.includes("\n") ? maskLines(value) : quotedMask(value);
-      out += text.slice(done, from) + mask;
-      done = to;
-      gone.push({ from, to, longer: mask.length - value.length });
-    }
-    hidden[n + 1] = hidden[n]! + (inside || (safe ? value.includes(MASK) : secret) ? 1 : 0);
-    seen[n + 1] = seen[n]! + (inside || safe || secret ? 0 : 1);
+    if (isSafe(value) || (value.includes(MASK) && ONLY_MASKS.test(value))) return;
+    const between = text.slice(done, from);
+    const masked = hit("key value", value, at(from), secret);
+    out += between + (!masked ? value : value.includes("\n") ? maskLines(value) : quotedMask(value));
+    rest += `${between}""`;
+    done = to;
   });
-  out += text.slice(done);
+  return { text: out + text.slice(done), rest: rest + text.slice(done) };
+}
 
-  /** The part of `text` that all the values left have in common: a name there is one of what they hold. Without any, all of it. */
-  const valuesLeft = (): Part => {
-    const common = { from: 0, to: text.length };
-    const keys = new Set<number>();
-    for (const v of values) {
-      keys.add(v.key);
-      if (v.nothing || (hidden[v.end]! > hidden[v.first]! && seen[v.end] === seen[v.first])) continue;
-      common.from = Math.max(common.from, v.from);
-      common.to = Math.min(common.to, v.closed >= 0 && behindBlanks(v.closed) >= v.to ? v.to : 0);
+/**
+ * Whether a name in `text` is only a name, as in `[{"name": "credentials", "kind": "table"}]`: the text is JSON as a whole, and
+ * holds no value that a name could be about. Such a value is what stands under a key for values (`isValueKey`), in a list that is
+ * no member (a row of a table), and in a text that gives one itself (`"--value=x"`, JSON in JSON). Any other text is none: what
+ * a line of code, a comment or a cut file says cannot be told from here.
+ */
+function isPlainData(text: string): boolean {
+  try {
+    JSON.parse(text);
+  } catch {
+    return false;
+  }
+  /** The lists and objects around the token. `value`: under a key for values. `row`: a list that is no member of an object. */
+  const open: { list: boolean; value: boolean; row: boolean }[] = [];
+  let valueKey = false;
+  JSON_TOKEN.lastIndex = 0;
+  for (let m = JSON_TOKEN.exec(text); m; m = JSON_TOKEN.exec(text)) {
+    const [token, quoted, isKey] = m;
+    const top = open.at(-1);
+    if (token === "{" || token === "[") open.push({ list: token === "[", value: top ? top.value || (!top.list && valueKey) : false, row: !top || top.list });
+    else if (token === "}" || token === "]") open.pop();
+    else {
+      const word = quoted ? (JSON.parse(quoted) as string) : token;
+      if (isKey) {
+        if (top!.value) return false;
+        valueKey = isValueKey(word);
+        continue;
+      }
+      if (top && (top.value || (top.list ? top.row : valueKey)) && !isNothing(word)) return false;
+      if (quoted) for (const [, key] of word.replaceAll("&quot;", '"').matchAll(KEY_IN_TEXT)) if (isValueKey(key!)) return false;
     }
-    let g = 0;
-    ANY_KEY.lastIndex = 0;
-    for (let m = ANY_KEY.exec(text); m && common.from < common.to; m = ANY_KEY.exec(text)) {
-      const end = m.index + m[0].length;
-      const colon = behindGap(text[end] === "]" ? end + 1 : end);
-      if ((text[colon] !== ":" && text[colon] !== "=") || keys.has(end) || !isValueKey(m[1]!)) continue;
-      while (g < gone.length && gone[g]!.to <= m.index) g++;
-      if (g < gone.length && gone[g]!.from <= m.index) continue;
-      const v = behindGap(colon + 1);
-      const value = text
-        .slice(v, v + 80)
-        .split(/[,;})\]\n]/, 1)[0]!
-        .replaceAll("\\", "")
-        .trim();
-      if (value === "" ? v < text.length : !isNothing(value)) common.to = 0;
-    }
-    return common;
-  };
-  /** What `valuesLeft` says, in the text given back. */
-  let names: Part | null = null;
-  const moved = (i: number) => gone.reduce((sum, p) => (p.to <= i ? sum + p.longer : sum), i);
-  const isName = (i: number): boolean => {
-    if (!names) {
-      const { from, to } = valuesLeft();
-      names = { from: moved(from), to: moved(to) };
-    }
-    return i >= names.from && i < names.to;
-  };
-  return { text: out, isName };
+  }
+  return true;
 }
 const CONSTANT_DECL = /\b(?:const|final|static|val|readonly)\s+(?:\w+\s+)*$/;
 
@@ -1478,14 +1447,15 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   t = maskDsn(t, hit);
   t = redactLines(t, hit);
   t = maskXml(t, hit);
-  // A text that was redacted before (an assembled block, which can hold an object that is cut) was judged then.
-  const read = again ? null : maskNamedValues(t, hit);
-  t = read?.text ?? t;
+  /** Whether a name with another key behind it is only a name. A text that was redacted before was judged then, when it was whole. */
+  let onlyNames: boolean | null = again || null;
+  let rest = "";
+  if (!again) ({ text: t, rest } = maskNamedValues(t, hit));
   const at2 = lineFinder(t);
   t = t.replace(KEYED_VALUE, (m, q: string, key: string, sep: string, value: string, off: number, all: string) => {
     if (!isSecretName(key) || isSafe(value)) return m;
     // `{"name": "credentials", "kind": "table"}`: a name in a list and the next key, no name and its value.
-    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 9)) && (!read || read.isName(off))) return m;
+    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 9)) && (onlyNames ??= isPlainData(rest))) return m;
     if (!hit("key value", value, at2(off + m.length - value.length), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   });
