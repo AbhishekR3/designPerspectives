@@ -200,6 +200,21 @@ test.describe("an exported page", () => {
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
   });
 
+  test("shows an element's key code as text only, and asks for no check of it (Wave 5a)", async ({ page, site }) => {
+    const w = watch(page);
+    await open(page, site);
+    await page.evaluate(() => (window.location.hash = `#/d/${encodeURIComponent("components-api-application")}`));
+    await page.getByTestId("node-sign-in-controller").click();
+    const section = page.getByTestId("key-code");
+    await expect(section).toBeVisible();
+    await expect(section.getByTestId("key-code-row")).toHaveText([/sample_code\/api\/sign_in\.py: sign_in \(line 6\)/, /sample_code\/api\/security\.py: authenticate \(line 13\)/]);
+    for (const id of ["key-code-open", "key-code-remove", "key-code-search", "key-code-file-pick", "key-code-hints", "key-code-propose", "key-code-check"])
+      await expect(section.getByTestId(id), id).toHaveCount(0);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+    expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+  });
+
   test("opens the reference notes read-only, and a decision's local link with its stored path", async ({ page, site }) => {
     const w = watch(page);
     await open(page, site);

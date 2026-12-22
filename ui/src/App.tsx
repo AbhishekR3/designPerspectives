@@ -875,13 +875,14 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     appearsIn: (id: string) => appearsIn?.(id) ?? [],
     usedBy: (id: string) => usedBy?.get(id) ?? [],
     onReveal: reveal,
-    onOpenFile: openFilePlain,
+    onOpenFile: openFileAt,
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onExplain: exportView
       ? undefined
       : (t: { element?: string; relationship?: string }, name: string) =>
           setBmoSheet({ title: `Explain: ${name}`, request: { task: "explain", ...t, lens: lens.id }, ...(t.element ? { describes: { id: t.element } } : {}) }),
+    onProposeKeyCode: exportView ? undefined : (id: string, name: string) => setBmoSheet({ title: `Propose key code: ${name}`, request: { task: "propose-key-code", element: id } }),
     onAsk: exportView ? undefined : askAbout,
     catalog,
     focusName,
@@ -1899,6 +1900,14 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               onOpenDecisions={() => openDecision(null)}
               onReveal={revealRef}
               onOpenFile={openFileAt}
+              onPinKeyCode={
+                state.can.editThis && !state.readOnly
+                  ? (id, entry) => {
+                      const el = state.elements.find((e) => e.id === id);
+                      return el ? mutate(() => api.updateElement(id, { keyCode: [...el.keyCode, entry] })) : Promise.resolve(false);
+                    }
+                  : undefined
+              }
               onOpenDecision={(id) => void openDecision(id)}
               onOpenComment={openThread}
               onOpenSticky={openSticky}

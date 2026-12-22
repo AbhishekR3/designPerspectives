@@ -1,0 +1,371 @@
+/**
+ * Key code of an element (Wave 5a, COD-15): the main files and named things in its code, each checked against the version shown,
+ * with a search to pin more, dp's suggestions and "Propose with BMO". Everything the code says (a line of text, a name) is shown
+ * as plain text. In a static export the stored rows are text only: the export reads no code, so nothing is requested.
+ */
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { api } from "../api";
+import { isExport } from "../exportMode";
+import { KEY_CODE_MAX, type CodeSearchLine, type CodeSearchMatch, type ElementSummary, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeResponse, type CodeSearchResult } from "../types";
+import { Section } from "./formParts";
+import { keyCodeLabel, nameAt, sameEntry } from "./keyCodeText";
+
+const MATCH_WORDS: Record<CodeSearchMatch, string> = { whole: "whole name", style: "another naming style", part: "part of a longer name" };
+
+interface Props {
+  element: ElementSummary;
+  /** The person may change this element (not read-only, not a removed box). */
+  editable: boolean;
+  /** Save the whole key code list (the element's normal save). */
+  save(patch: { keyCode: KeyCodeEntry[] }): Promise<boolean>;
+  onOpenFile(path: string, lines?: { from: number; to: number }): void;
+  /** Absent in a static export (no BMO). */
+  onPropose?(id: string, name: string): void;
+  /** Changes whenever the shown model or its code may have changed: the checks are made again. */
+  version: string;
+}
+
+export function KeyCodeSection(p: Props) {
+  const { element } = p;
+  return (
+    <Section title="Key code" count={element.keyCode.length} testId="sec-key-code" footer={<KeyCodeBody {...p} />}>
+      {null}
+    </Section>
+  );
+}
+
+function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }: Props) {
+  const exported = isExport();
+  const [checked, setChecked] = useState<KeyCodeResponse | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const stored = JSON.stringify(element.keyCode);
+  const paths = element.codePaths.join("\n");
+  useEffect(() => {
+    if (exported) return;
+    let live = true;
+    api
+      .codeKey(element.id)
+      .then((r) => {
+        if (!live) return;
+        setChecked(r);
+        setFailed(null);
+      })
+      .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : "The key code could not be checked."));
+    return () => {
+      live = false;
+    };
+  }, [exported, element.id, stored, paths, version]);
+
+  const entries = element.keyCode;
+  const full = entries.length >= KEY_CODE_MAX;
+  const checkOf = (e: KeyCodeEntry): KeyCodeCheck | undefined => (checked && checked.owner === element.id ? checked.entries.find((c) => sameEntry(c.entry, e) && c.entry.line === e.line) : undefined);
+  // One change at a time: each sends the whole list, so a second click before the reload would drop the first change.
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const change = async (list: KeyCodeEntry[]): Promise<boolean> => {
+    if (saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    try {
+      return await save({ keyCode: list });
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+  const pin = (e: KeyCodeEntry) => change([...entries, e]);
+  const unpin = (i: number) => change(entries.filter((_, j) => j !== i));
+
+  return (
+    <div className="key-code" data-testid="key-code" aria-busy={busy || undefined}>
+      {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable ? " Search for a name or pick a file below." : ""}</p>}
+      {entries.length > 0 && (
+        <ul className="key-code-list" aria-label="Key code of this element">
+          {entries.map((e, i) => {
+            const c = checkOf(e);
+            const line = c?.line ?? e.line;
+            return (
+              <li key={`${e.path}:${e.name ?? ""}:${i}`} className="key-code-row" data-testid="key-code-row" data-status={exported ? "export" : (c?.status ?? "pending")}>
+                <div className="key-code-main">
+                  {exported ? (
+                    <code className="key-code-text">{keyCodeLabel(e)}</code>
+                  ) : (
+                    <button
+                      type="button"
+                      className="chip key-code-chip"
+                      onClick={() => onOpenFile(e.path, line ? { from: line, to: line } : undefined)}
+                      title={`Open ${e.path}${line ? ` at line ${line}` : ""}`}
+                      data-testid="key-code-open"
+                    >
+                      {keyCodeLabel(e)}
+                    </button>
+                  )}
+                  {editable && !exported && (
+                    <button
+                      type="button"
+                      className="ghost tiny"
+                      onClick={() => void unpin(i)}
+                      disabled={busy}
+                      aria-label={`Remove ${keyCodeLabel(e)} from the key code`}
+                      title="Remove from the key code"
+                      data-testid="key-code-remove"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {!exported && c && <CheckText check={c} />}
+                {e.note && <p className="key-code-note small">{e.note}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {failed && !exported && (
+        <p className="muted small" role="status" data-testid="key-code-failed">
+          The key code could not be checked: {failed}
+        </p>
+      )}
+      {!exported && editable && full && (
+        <p className="muted small" data-testid="key-code-full">
+          The most is {KEY_CODE_MAX} entries. Remove one to add another.
+        </p>
+      )}
+      {!exported && editable && !full && (
+        <>
+          <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} />
+          <PinFile element={element} onPin={pin} pinned={entries} version={version} />
+        </>
+      )}
+      {!exported && editable && !full && checked && checked.hints.length > 0 && <Hints checked={checked} pinned={entries} onPin={pin} onOpenFile={onOpenFile} />}
+      {!exported && onPropose && element.codePaths.length > 0 && (
+        <div>
+          <button
+            type="button"
+            className="ghost tiny"
+            onClick={() => onPropose(element.id, element.name)}
+            title="BMO proposes key code; each row is checked against the code before you can pin it"
+            data-testid="key-code-propose"
+          >
+            Propose with BMO
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the check found, in words (never colour alone). ok and moved are quiet; a missing file or name is a warning. */
+function CheckText({ check }: { check: KeyCodeCheck }) {
+  if (check.status === "ok")
+    return (
+      <span className="muted small key-code-check" data-testid="key-code-check" data-status="ok">
+        Found{check.line ? ` at line ${check.line}` : ""}.
+      </span>
+    );
+  if (check.status === "moved")
+    return (
+      <span className="muted small key-code-check" data-testid="key-code-check" data-status="moved">
+        {check.text}
+      </span>
+    );
+  if (check.status === "not-checked")
+    return (
+      <span className="muted small key-code-check" data-testid="key-code-check" data-status="not-checked">
+        Not checked: {check.text}
+      </span>
+    );
+  return (
+    <span className="small key-code-check key-code-warn" data-testid="key-code-check" data-status={check.status}>
+      Warning: {check.text}
+    </span>
+  );
+}
+
+/** A line of masked code with the match marked; plain text only. */
+function Highlighted({ line }: { line: CodeSearchLine }): ReactNode {
+  const [a, b] = line.at;
+  if (!(a >= 0 && b > a && b <= line.text.length)) return line.text;
+  return (
+    <>
+      {line.text.slice(0, a)}
+      <mark>{line.text.slice(a, b)}</mark>
+      {line.text.slice(b)}
+    </>
+  );
+}
+
+function KeyCodeSearch({ element, onPin, onOpenFile, pinned }: { element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; onOpenFile: Props["onOpenFile"]; pinned: KeyCodeEntry[] }) {
+  const id = useId();
+  const [q, setQ] = useState("");
+  const [result, setResult] = useState<CodeSearchResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async () => {
+    const text = q.trim();
+    if (!text) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      setResult(await api.codeSearch({ q: text, scope: element.id }));
+    } catch (e) {
+      setResult(null);
+      setProblem(e instanceof Error ? e.message : "The search failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const isPinned = (e: KeyCodeEntry) => pinned.some((k) => sameEntry(k, e));
+  return (
+    <div className="key-code-search" data-testid="key-code-search">
+      <form
+        className="row"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run();
+        }}
+      >
+        <label className="field" htmlFor={`${id}-q`} style={{ flex: 1 }}>
+          <span>Find a name in this element's code</span>
+          <input id={`${id}-q`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="a function, class or type" data-testid="key-code-query" />
+        </label>
+        <button type="submit" disabled={busy || !q.trim()} data-testid="key-code-search-run">
+          Search
+        </button>
+      </form>
+      <div role="status" aria-live="polite">
+        {busy && <p className="muted small">Searching…</p>}
+        {problem && (
+          <p className="small key-code-warn" data-testid="key-code-search-problem">
+            {problem}
+          </p>
+        )}
+        {result && !busy && (
+          <p className="muted small" data-testid="key-code-search-summary">
+            {result.files.length === 0 ? `No file holds “${result.query}”.` : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? "" : "s"} hold “${result.query}”.`}
+            {result.cut ? ` Searched ${result.searched} of ${result.total} files: ${result.cut}` : ""}
+          </p>
+        )}
+      </div>
+      {result && result.files.length > 0 && (
+        <ul className="key-code-results" aria-label={`Search results for ${result.query}`} data-testid="key-code-results">
+          {result.files.map((f) => (
+            <li key={f.path} className="key-code-result" data-testid="key-code-result">
+              <div className="key-code-main">
+                <button type="button" className="chip key-code-chip" onClick={() => onOpenFile(f.path)} title={`Open ${f.path}`}>
+                  {f.path}
+                </button>
+                {isPinned({ path: f.path }) ? (
+                  <span className="muted small">File pinned</span>
+                ) : (
+                  <button type="button" className="ghost tiny" onClick={() => void onPin({ path: f.path })} aria-label={`Pin the file ${f.path}`} data-testid="key-code-pin-file">
+                    Pin file
+                  </button>
+                )}
+              </div>
+              <p className="muted small">
+                {MATCH_WORDS[f.match]}
+                {f.inPath ? ", also in the file's name" : ""} · {f.hits} line{f.hits === 1 ? "" : "s"}
+              </p>
+              <ul className="key-code-lines">
+                {f.lines.map((l) => {
+                  const name = nameAt(l);
+                  const entry: KeyCodeEntry = name ? { path: f.path, name, line: l.line } : { path: f.path, line: l.line };
+                  return (
+                    <li key={l.line} className="key-code-line">
+                      <span className="muted small key-code-lineno">{l.line}</span>
+                      <code className="key-code-linetext">
+                        <Highlighted line={l} />
+                      </code>
+                      {isPinned(entry) ? (
+                        <span className="muted small">Pinned</span>
+                      ) : (
+                        <button type="button" className="ghost tiny" onClick={() => void onPin(entry)} aria-label={`Pin line ${l.line} of ${f.path}`} data-testid="key-code-pin-line">
+                          Pin
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Add one of the element's own files as a main file. */
+function PinFile({ element, onPin, pinned, version }: { element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; pinned: KeyCodeEntry[]; version: string }) {
+  const id = useId();
+  const [files, setFiles] = useState<string[]>([]);
+  const [pick, setPick] = useState("");
+  const paths = element.codePaths.join("\n");
+  useEffect(() => {
+    if (!paths) return;
+    let live = true;
+    api
+      .codeFiles(element.id)
+      .then((r) => live && setFiles(r.files))
+      .catch(() => live && setFiles([]));
+    return () => {
+      live = false;
+    };
+  }, [element.id, paths, version]);
+  const free = files.filter((f) => !pinned.some((k) => k.path === f && !k.name));
+  if (free.length === 0) return null;
+  return (
+    <div className="row key-code-pickfile">
+      <label className="field" htmlFor={`${id}-f`} style={{ flex: 1 }}>
+        <span>Pin one of its files</span>
+        <select id={`${id}-f`} value={pick} onChange={(e) => setPick(e.target.value)} data-testid="key-code-file-pick">
+          <option value="">Choose a file</option>
+          {free.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={!pick}
+        onClick={async () => {
+          if (await onPin({ path: pick })) setPick("");
+        }}
+        data-testid="key-code-file-pin"
+      >
+        Pin file
+      </button>
+    </div>
+  );
+}
+
+function Hints({ checked, pinned, onPin, onOpenFile }: { checked: KeyCodeResponse; pinned: KeyCodeEntry[]; onPin(e: KeyCodeEntry): Promise<boolean>; onOpenFile: Props["onOpenFile"] }) {
+  const open = checked.hints.filter((h) => !pinned.some((k) => k.path === h.path && !k.name));
+  if (open.length === 0) return null;
+  return (
+    <div data-testid="key-code-hints">
+      <h4 className="small">dp suggests these files</h4>
+      <ul className="key-code-list" aria-label="Files dp suggests as key code">
+        {open.map((h) => (
+          <li key={h.path} className="key-code-row" data-testid="key-code-hint">
+            <div className="key-code-main">
+              <button type="button" className="chip key-code-chip" onClick={() => onOpenFile(h.path)} title={`Open ${h.path}`}>
+                {h.path}
+              </button>
+              <button type="button" className="ghost tiny" onClick={() => void onPin({ path: h.path })} aria-label={`Pin the suggested file ${h.path}`} data-testid="key-code-pin-hint">
+                Pin file
+              </button>
+            </div>
+            <p className="muted small">{h.why}</p>
+          </li>
+        ))}
+      </ul>
+      {checked.hintsCut && <p className="muted small">{checked.hintsCut}</p>}
+    </div>
+  );
+}

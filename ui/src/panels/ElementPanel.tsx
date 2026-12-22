@@ -12,6 +12,7 @@ import { ShapeIcon } from "../canvas/typeSymbols";
 import { StylePanel } from "./StylePanel";
 import { shownOwner } from "../../../src/shared/owner";
 import { subtreeOf, USED_BY_MIN } from "../../../src/shared/usedBy";
+import { KeyCodeSection } from "./KeyCodeSection";
 import { AppearsInSection } from "./AppearsInSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
@@ -193,6 +194,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
           )}
         </Section>
       )}
+      {has("code") && <KeyCodeSection element={element} editable={editable} save={(patch) => save(patch)} onOpenFile={p.onOpenFile} onPropose={p.onProposeKeyCode} version={state.version} />}
       <Section title="Links" count={element.links.length + (element.url ? 1 : 0)}>
         <Fields>
           <TextField label="Main link (URL)" value={element.url} onCommit={(v) => save({ url: v })} placeholder="https://" />

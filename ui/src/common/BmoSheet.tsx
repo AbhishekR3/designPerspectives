@@ -6,9 +6,21 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
+import { keyCodeLabel } from "../panels/keyCodeText";
 import { BmoLocalFilePick } from "./BmoLocalFile";
 import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
-import { NEEDS_LLM, type BmoMaskedItem, type BmoPickableLocalFile, type BmoPickableThread, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type BmoStatus } from "../types";
+import {
+  NEEDS_LLM,
+  type BmoMaskedItem,
+  type KeyCodeEntry,
+  type KeyCodeProposal,
+  type BmoPickableLocalFile,
+  type BmoPickableThread,
+  type BmoPreview,
+  type BmoRunResult,
+  type BmoSendAsIs,
+  type BmoStatus,
+} from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { llmMode } from "./bmoConnect";
@@ -38,6 +50,8 @@ interface Props {
   onOpenComment?(id: string): void;
   onOpenSticky?(diagram: string, id: string): void;
   onOpenDoc?(id: string, heading: string): void;
+  /** Pin a verified key-code proposal to the sheet's element; absent when the person cannot change it. Resolves true when it was saved. */
+  onPinKeyCode?(elementId: string, entry: KeyCodeEntry): Promise<boolean>;
 }
 
 export function BmoSheet({
@@ -55,6 +69,7 @@ export function BmoSheet({
   onOpenComment,
   onOpenSticky,
   onOpenDoc,
+  onPinKeyCode,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -162,6 +177,7 @@ export function BmoSheet({
           onOpenComment={onOpenComment && ((id) => (onClose(), onOpenComment(id)))}
           onOpenSticky={onOpenSticky && ((d, id) => (onClose(), onOpenSticky(d, id)))}
           onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
+          onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
       {phase.name === "failed" && (
@@ -356,6 +372,56 @@ function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoSt
   );
 }
 
+/** The rows BMO proposed for key code: BMO's reason as plain text; only a verified row can be pinned, an unverified one says why not. */
+function KeyCodeProposals({ proposals, onPin }: { proposals: KeyCodeProposal[]; onPin?(entry: KeyCodeEntry): Promise<boolean> }) {
+  const [pinned, setPinned] = useState<Set<number>>(new Set());
+  // One pin at a time: each sends the element's whole key code, so a second click before the reload would drop the first.
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const pin = async (i: number, entry: KeyCodeEntry) => {
+    if (!onPin || saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    try {
+      if (await onPin(entry)) setPinned((s) => new Set(s).add(i));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+  if (proposals.length === 0) return null;
+  return (
+    <div data-testid="bmo-proposals">
+      <h4 className="small">Proposed key code</h4>
+      <ul className="key-code-list" aria-label="Proposed key code">
+        {proposals.map((p, i) => (
+          <li key={i} className="key-code-row" data-testid="bmo-proposal" data-verified={p.verified}>
+            <div className="key-code-main">
+              <code className="key-code-text">{keyCodeLabel(p.entry)}</code>
+              {p.verified && onPin && !pinned.has(i) && (
+                <button type="button" className="ghost tiny" aria-label={`Pin ${keyCodeLabel(p.entry)}`} disabled={busy} onClick={() => void pin(i, p.entry)} data-testid="bmo-proposal-pin">
+                  Pin
+                </button>
+              )}
+              {pinned.has(i) && (
+                <span className="small" data-testid="bmo-proposal-pinned">
+                  Pinned
+                </span>
+              )}
+            </div>
+            <p className="small">{p.why}</p>
+            {!p.verified && (
+              <p className="small key-code-warn" data-testid="bmo-proposal-problem">
+                Not verified, so it cannot be pinned{p.problem ? `: ${p.problem}` : "."}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ResultView({
   result,
   onClose,
@@ -368,8 +434,10 @@ function ResultView({
   onOpenComment,
   onOpenSticky,
   onOpenDoc,
+  onPin,
 }: {
   result: BmoRunResult;
+  onPin?(entry: KeyCodeEntry): Promise<boolean>;
   onOpenComment?(id: string): void;
   onOpenSticky?(diagram: string, id: string): void;
   onOpenDoc?(id: string, heading: string): void;
@@ -409,6 +477,7 @@ function ResultView({
             <CopyButton text={result.text} testId="bmo-copy" />
             {textActions?.(result.text, onClose)}
           </div>
+          {result.proposals && <KeyCodeProposals proposals={result.proposals} onPin={onPin} />}
         </>
       )}
       {result.output === "import-file" && (

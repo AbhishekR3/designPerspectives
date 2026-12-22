@@ -59,9 +59,9 @@ interface Props {
  * question such as "Show me which containers call the payments API" still goes to the LLM. Without an LLM every line goes
  * to the commands route, which takes the bare form and the `/` form alike and searches anything else.
  */
-const COMMAND_LINE = /^\s*\/(?:(?:find|help|show|notes)\b|decisions\s+about\b)/i;
-const COMMAND_HINT = "find WORDS · help WORDS · show NAME · notes · decisions about NAME";
-const SLASH_HINT = "/find WORDS · /help WORDS · /show NAME · /notes · /decisions about NAME";
+const COMMAND_LINE = /^\s*\/(?:(?:find|help|show|notes|where)\b|decisions\s+about\b)/i;
+const COMMAND_HINT = "find WORDS · help WORDS · show NAME · where NAME · notes · decisions about NAME";
+const SLASH_HINT = "/find WORDS · /help WORDS · /show NAME · /where NAME · /notes · /decisions about NAME";
 
 type Phase =
   | { name: "idle" }
