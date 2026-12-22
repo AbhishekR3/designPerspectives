@@ -24,11 +24,12 @@ import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
-import type { BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
+import type { AmbiguousImport, BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportChoice, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
 import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
+import { choicesFrom, importsBlockText } from "./importChoices.js";
 import { proposalsFrom } from "./keyCodeProposals.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
 import { ATTACHED_FILES_HEAD } from "./packAttachments.js";
@@ -107,7 +108,7 @@ export type TaskResult =
   | { ok: true; output: "import-file"; file: ImportFile; warnings: FieldError[] }
   | { ok: true; output: "decision"; decision: DecisionProposal; warnings: FieldError[] }
   /** `text`: the shown statements as Markdown bullets (for Copy); `answer`: every statement with its citation status. */
-  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer; proposals?: KeyCodeProposal[] }
+  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer; proposals?: KeyCodeProposal[]; imports?: ImportChoice[] }
   | { ok: false; output: TaskOutput; errors: FieldError[]; pasteBack: string };
 
 export interface Task<I> {
@@ -204,6 +205,19 @@ export interface ProposeKeyCodeInput {
   extras?: PackExtras;
 }
 
+/** resolve-imports (Wave 5b, COD-10): one element, the imports of its code that match several files, and the pack extras (the code of the importing and the candidate files). */
+export interface ResolveImportsInput {
+  /** `objectText` of the element, every section. */
+  subject: string;
+  /** The element's ID (the visibility check). */
+  ids: string[];
+  /** The listed imports: what the prompt names and what the answer is checked against. */
+  imports: AmbiguousImport[];
+  /** How many more imports match several files than are listed. */
+  more: number;
+  extras?: PackExtras;
+}
+
 export interface DraftChangesInput {
   draft: { title: string; description?: string };
   changes: ChangeSet;
@@ -277,6 +291,7 @@ export interface TaskInputs {
   ask: AskInput;
   help: HelpInput;
   "propose-key-code": ProposeKeyCodeInput;
+  "resolve-imports": ResolveImportsInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -841,6 +856,31 @@ const proposeKeyCode: Task<ProposeKeyCodeInput> = {
   },
 };
 
+/**
+ * resolve-imports (Wave 5b, COD-10): BMO says which file each import with several matches means. The answer is the usual
+ * cited text; dp also makes the rows (`importChoices.ts`) from the imports that were sent. Nothing is saved.
+ */
+const resolveImports: Task<ResolveImportsInput> = {
+  id: "resolve-imports",
+  title: "Ask about unclear imports",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  maxOutputTokens: 4_000,
+  templateOf: () => TEMPLATES["resolve-imports"],
+  build(i, ctx) {
+    const t = resolveImports.templateOf(i);
+    const blocks: PackBlockInput[] = [
+      one("subject", modelItem("subject", "the subject", i.subject, i.ids)),
+      one("imports", plainItem("imports", "the imports block", importsBlockText(i.imports, i.more))),
+    ];
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
+  },
+  validate(raw, ctx, inputs, b) {
+    const r = validateCited(resolveImports.id, raw, ctx, b ?? buildWithRedaction(ctx.redaction, () => resolveImports.build(inputs, ctx)));
+    return r.ok && r.output === "text" ? { ...r, imports: choicesFrom(r.answer, inputs.imports) } : r;
+  },
+};
+
 /** Every task, by ID. */
 export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "import-level": importLevel,
@@ -853,6 +893,7 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   ask,
   help,
   "propose-key-code": proposeKeyCode,
+  "resolve-imports": resolveImports,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 

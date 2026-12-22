@@ -23,14 +23,15 @@
 
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { cleanRel, filesOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { ImportReader } from "../core/importReader.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
 import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
-import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
+import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
@@ -40,7 +41,9 @@ import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/co
 import { rolesFor } from "../core/roles.js";
 import { readEvidence } from "../import/scan.js";
 import {
+  AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
+  type AmbiguousImport,
   type BmoAskInfo,
   type BmoLocalFileRead,
   type BmoPickableLocalFile,
@@ -59,7 +62,8 @@ import { asBmoError, BmoError, type Backend } from "./backend.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { buildInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
-import { factLine, objectExcerpts } from "./codeExcerpts.js";
+import { factLine, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
+import { importExcerptOptions, importFiles } from "./importChoices.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
@@ -87,6 +91,7 @@ import {
   type ProposeKeyCodeInput,
   type HelpInput,
   type Task,
+  type ResolveImportsInput,
   type TaskContext,
   type TaskId,
 } from "./tasks.js";
@@ -104,7 +109,7 @@ export interface Selectors {
   text?: string;
   /** explain, challenge: a diagram key. */
   diagram?: string;
-  /** explain, propose-key-code: an element ID. */
+  /** explain, propose-key-code, resolve-imports: an element ID. */
   element?: string;
   /** explain: a relationship ID. */
   relationship?: string;
@@ -279,6 +284,8 @@ export const EFFECT: Record<TaskId, Effect> = {
   help: "none",
   // Proposals only: nothing is saved by the task. A person pins a row with the normal edit (`edit`, or `draft.edit` in a draft).
   "propose-key-code": "none",
+  // Shown only: nothing is saved and no line is drawn from the answer.
+  "resolve-imports": "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -495,6 +502,8 @@ function extrasFor(
     codeCap?: number;
     /** Files to rank first among the code excerpts (propose-key-code: the pinned and the hinted files), before the code paths. */
     firstFiles?: string[];
+    /** How the excerpts are cut (resolve-imports), from the code budget in tokens. */
+    excerpts?: (budgetTokens: number) => Pick<ObjectExcerptOptions, "maxFiles" | "maxFileBytes" | "keep">;
   },
 ): PackExtras {
   const src = env.view.src;
@@ -519,8 +528,9 @@ function extrasFor(
       // have changed since: each is made a clean relative path first, and only a file under the element's code paths is kept
       // (a path outside the code folder or the code paths, or a folder, is left out).
       const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p && pathsCover(o.codePaths, p) && env.view.code.kind(p) === "file");
-      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
-      out.code = ex.entries.map(fileItem);
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own, ...o.excerpts?.(cap) });
+      // A file may have further excerpts from later lines: each is an item of its own.
+      out.code = ex.entries.map((e) => (e.sent.first === undefined ? fileItem(e) : { ...fileItem(e), key: `file:${e.sent.path}:${e.sent.first}` }));
       out.codeCapTokens = cap;
       for (const l of ex.leftOut)
         leftOut.push({
@@ -846,6 +856,37 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       };
       return done({ task, inputs, context: viewContext(), effect, scope: noScope });
     }
+    case "resolve-imports": {
+      for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "resolve-imports": say which element with "element".`);
+      if (!sel.element) throw new ModelError('Say which element\'s imports to ask about ("element": its ID).');
+      const idx = buildIndex(src.workspace);
+      if (!idx.elements.has(sel.element)) throw new ModelError(`There is no element "${sel.element}" in this version of the model.`);
+      const s = elementSummary(idx, sel.element);
+      if (!s.codePaths.length) throw new ModelError(`"${s.name}" has no code paths, so there are no imports to ask about: map its code first.`);
+      if (!env.view.code.hasRoot) throw new ModelError(`There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
+      // Without the gate dp cannot tell which files are closed, so nothing is read.
+      const gate = searchGate(env);
+      if ("problem" in gate) throw new ModelError(`Unclear imports cannot be asked about now: ${gate.problem}`);
+      const all = ambiguousImports(env.view.code, gate, s.codePaths);
+      if (!all.length) throw new ModelError(`No import in the code of "${s.name}" matches several files, so there is nothing to ask.`);
+      const imports = all.slice(0, AMBIGUOUS_MAX);
+      const files = importFiles(imports);
+      const x = extrasFor(env, {
+        ids: [sel.element],
+        fieldsOf: [sel.element],
+        codePaths: files,
+        firstFiles: files,
+        terms: [],
+        sections: SECTIONS,
+        lensName: null,
+        code: true,
+        facts: false,
+        docs: false,
+        excerpts: (budget) => importExcerptOptions(imports, budget),
+      });
+      const inputs: ResolveImportsInput = { subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS), ids: [sel.element], imports, more: all.length - imports.length, extras: x };
+      return done({ task, inputs, context: viewContext(), effect, scope: noScope });
+    }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
       const d = diagramFor(env, sel.diagram);
@@ -897,6 +938,20 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
     case "ask":
       return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant, redaction });
   }
+}
+
+/**
+ * Every import of the code under `codePaths` that matches several files, in file and line order; a file the gate closes is
+ * not read and is no candidate. The source is listed once, for the importing files and for what their imports may match.
+ */
+function ambiguousImports(code: CodeSource, gate: CodeGate, codePaths: string[]): AmbiguousImport[] {
+  return withRealpathMemo(() => {
+    const files = filesOf(code);
+    // A code path that names a file counts as it is, also where the listing leaves it out (a folder such as vendor/).
+    const named = codePaths.map(cleanRel).filter((p): p is string => !!p && code.kind(p) === "file");
+    const importers = [...new Set([...named, ...files.filter((f) => pathsCover(codePaths, f))])].sort();
+    return new ImportReader(code, { files, allows: (rel) => gate.allows(rel) }).scan(importers).ambiguous;
+  });
 }
 
 /**
@@ -1327,7 +1382,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   }
   try {
     let result: BmoRunResult;
-    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...info };
+    if (res.output === "text")
+      result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...(res.imports ? { imports: res.imports } : {}), ...info };
     else if (res.output === "import-file") result = { output: "import-file", ...makeImportDraft(deps, plan, res.file, info.model), ...info };
     else {
       const id = plan.draftId!;

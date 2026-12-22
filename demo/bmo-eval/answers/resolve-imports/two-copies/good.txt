@@ -1,0 +1,24 @@
+{
+  "statements": [
+    {
+      "text": "In `sample_code/pipeline/mask_pii.py` line 3, `common.masking` means the copy for event records: the code calls `redact_record` with an event and the field names, which is how that copy defines it.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/pipeline/mask_pii.py",
+          "lines": "3",
+          "quote": "import common.masking"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/libs_events/common/masking.py",
+          "lines": "6-7",
+          "quote": "def redact_record(event: dict, fields"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The import path setup that decides which folder Python searches first is not in the material."
+  ]
+}

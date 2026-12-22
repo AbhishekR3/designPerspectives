@@ -276,6 +276,35 @@ describe("dp bmo run", () => {
     expect(r.stderr).toContain("Pin a row in the element's Key code section in dp serve.");
     expect(modelFiles(dir)).toEqual(before);
   });
+
+  it("resolve-imports prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is saved (Wave 5b)", async () => {
+    const dir = demoDir();
+    const importer = "sample_code/pipeline/mask_pii.py";
+    const [events, logs] = ["sample_code/libs_events/common/masking.py", "sample_code/libs_logs/common/masking.py"];
+    fs.writeFileSync(path.join(dir, importer), "import common.masking\nimport common.tools\n");
+    for (const f of [events, logs, events.replace("masking", "tools"), logs.replace("masking", "tools")]) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), "def redact(value):\n    return value\n");
+    }
+    const two = (text: string, line: string, target: string) => ({
+      text,
+      cites: [
+        { kind: "file" as const, ref: importer, lines: line },
+        { kind: "file" as const, ref: target, lines: "1-2" },
+      ],
+    });
+    const stand = await ollama(() => citedAnswer([two("It redacts an event.", "1", events), two("A file that was never sent.", "2", "sample_code/nope.py")]));
+    await enable(dir, stand.endpoint);
+    const before = modelFiles(dir);
+    const r = await dp("bmo", "run", "resolve-imports", dir, "--element", "pii-masker", "--yes-send");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`\nWhich file each import means (checked by dp against the code that was sent):\n- ${importer}:1 imports "common.masking": ${events} (It redacts an event.)\n`);
+    expect(r.stdout).not.toContain("nope.py");
+    expect(r.stderr).toContain("1 answer about an import dp could not check:");
+    expect(r.stderr).toMatch(/ {2}sample_code\/pipeline\/mask_pii\.py:2 imports "common\.tools" \(A cite does not hold: .+\)/);
+    expect(r.stderr).toContain("This is only shown: dp draws no line from it and saves nothing.");
+    expect(modelFiles(dir)).toEqual(before);
+  });
 });
 
 describe("dp bmo eval", () => {

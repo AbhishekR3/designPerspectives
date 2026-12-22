@@ -1,0 +1,39 @@
+{
+  "id": "two-copies",
+  "task": "resolve-imports",
+  "about": "A Python file imports common.masking and two folders hold it: the call in the importing code fits only the copy for event records.",
+  "selectors": {
+    "element": "pii-masker"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/pipeline/mask_pii.py",
+      "file:sample_code/libs_events/common/masking.py"
+    ],
+    "unknowns": [
+      {
+        "id": "import-path",
+        "terms": [
+          "import path"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/pipeline/consume.py"
+    ]
+  },
+  "files": {
+    "sample_code/pipeline/mask_pii.py": "\"\"\"Stage 2: remove personal data before it reaches the warehouse.\"\"\"\n\nimport common.masking\n\nPII_FIELDS = (\"user\", \"email\")\n\n\ndef mask(events: list[dict]) -> list[dict]:\n    return [common.masking.redact_record(e, PII_FIELDS) for e in events]\n",
+    "sample_code/libs_events/common/masking.py": "\"\"\"Masking for event records: a record in, a record out.\"\"\"\n\nHIDDEN = \"***\"\n\n\ndef redact_record(event: dict, fields: tuple[str, ...]) -> dict:\n    return {k: (HIDDEN if k in fields else v) for k, v in event.items()}\n",
+    "sample_code/libs_logs/common/masking.py": "\"\"\"Masking for log lines: a line of text in, a line of text out.\"\"\"\n\nimport re\n\nEMAIL = re.compile(r\"[^@ ]+@[^@ ]+\")\n\n\ndef redact_record(line: str) -> str:\n    return EMAIL.sub(\"***\", line)\n"
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}
