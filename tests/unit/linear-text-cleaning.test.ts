@@ -1,7 +1,7 @@
 /** Text cleaning in linear time: joinLines, trimSample, reference sections, decision one-line fields and the BMO answer text give the same results as the older patterns, and a long run of white space does not hold the server. */
 import { describe, expect, it } from "vitest";
 import { answerMarkdown } from "../../src/assistant/tasks.js";
-import { joinLines, ONE_LINE_BAD, terminalLine, terminalSafe, trimSlashes } from "../../src/core/util.js";
+import { joinLines, ONE_LINE_BAD, terminalLine, terminalSafe, trimEndSlashes, trimSlashes } from "../../src/core/util.js";
 import { trimSample } from "../../src/shared/text.js";
 import type { BmoCitedAnswer } from "../../src/assistant/citations.js";
 import { client, demoDir, demoWs } from "./helpers.js";
@@ -79,6 +79,18 @@ describe("the same results as the older patterns", () => {
     const t = performance.now();
     expect(trimSlashes(long)).toBe(long);
     expect(trimSlashes(`./${long}///`)).toBe(long);
+    expect(performance.now() - t).toBeLessThan(budget(500));
+  });
+
+  it("trimEndSlashes equals the older end trim on every short path of dots, slashes and letters", () => {
+    for (const s of everyString([".", "/", "/", "a"], 8)) expect(trimEndSlashes(s), JSON.stringify(s)).toBe(s.replace(/\/+$/, ""));
+  });
+
+  it("trimEndSlashes is linear on a long run of slashes that is not at the end", () => {
+    const long = `a${"/".repeat(2_000_000)}b`;
+    const t = performance.now();
+    expect(trimEndSlashes(long)).toBe(long);
+    expect(trimEndSlashes(`${long}///`)).toBe(long);
     expect(performance.now() - t).toBeLessThan(budget(500));
   });
 });

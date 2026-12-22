@@ -27,7 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildIndex, CODE_KEY, getJson, ModelError, slugify } from "../core/modelEdits.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { atomicWrite, isObj, stableJson, trimEndSlashes } from "../core/util.js";
 import { compileGlob, globMatches, LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, type Intake } from "./intake.js";
@@ -178,7 +178,7 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A model code path covers `rel` (the same file, or a folder above it). */
 const covers = (codePath: string, rel: string): boolean => {
-  const c = codePath.replace(/\/+$/, "");
+  const c = trimEndSlashes(codePath);
   return c !== "" && (rel === c || rel.startsWith(c + "/"));
 };
 /** Two paths are the same, or one is inside the other. */

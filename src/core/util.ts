@@ -268,19 +268,25 @@ export function joinLines(text: string): string {
   return text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run));
 }
 
+const SLASH = 47;
+
 /**
  * `p` without a leading "/" run (or "./" and the run after it) and without the "/" run at its end: what
  * `p.replace(/^\.?\/+|\/+$/g, "")` gives, in linear time (that pattern is quadratic on a long run of "/" that is not at
  * the end, and a hand-edited code path can hold one).
  */
 export function trimSlashes(p: string): string {
-  const SLASH = 47;
   // A "." counts only when a "/" follows it, as `\.?\/+` needs one.
   let start = p.charCodeAt(0) === 46 && p.charCodeAt(1) === SLASH ? 1 : 0;
   while (p.charCodeAt(start) === SLASH) start++;
+  return trimEndSlashes(p.slice(start));
+}
+
+/** `p` without the "/" run at its end: what `p.replace(/\/+$/, "")` gives, in linear time (that pattern is quadratic too). */
+export function trimEndSlashes(p: string): string {
   let end = p.length;
-  while (end > start && p.charCodeAt(end - 1) === SLASH) end--;
-  return p.slice(start, end);
+  while (end > 0 && p.charCodeAt(end - 1) === SLASH) end--;
+  return end === p.length ? p : p.slice(0, end);
 }
 
 /**

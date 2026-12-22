@@ -84,7 +84,7 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -1694,7 +1694,7 @@ export function cleanCodeEnd(value: unknown, end: Element, verb: "leaves" | "arr
   }
   const paths = getJson<string>(end, CODE_KEY).map((x) => normpath(String(x).replace(/\\/g, "/")));
   if (paths.length === 0) throw new ModelError(`"${end.name}" has no code paths yet. Map its code first, then choose the file where the call ${verb} it.`);
-  if (!paths.some((x) => x === "." || p === x || p.startsWith(x.replace(/\/+$/, "") + "/"))) {
+  if (!paths.some((x) => x === "." || p === x || p.startsWith(trimEndSlashes(x) + "/"))) {
     throw new ModelError(`"${raw}" is not in the code of "${end.name}" (the ${role} of this relationship). Choose a file under: ${paths.join(", ")}.`);
   }
   return p;
@@ -2275,7 +2275,7 @@ function mappedPaths(idx: Index): string[] {
 
 /** Whether a file path is one of the mapped paths or lies inside a mapped folder ("." maps everything). */
 function underMappedPath(idx: Index, file: string): boolean {
-  return mappedPaths(idx).some((p) => p === "." || p === file || file.startsWith(`${p.replace(/\/+$/, "")}/`));
+  return mappedPaths(idx).some((p) => p === "." || p === file || file.startsWith(`${trimEndSlashes(p)}/`));
 }
 
 /** Whether an ID (element, relationship, or a synthetic diagram ID) still refers to something. */

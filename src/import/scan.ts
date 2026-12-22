@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SKIP_DIRS, scanImports } from "../core/codeMap.js";
 import type { CodeSource } from "../core/codeFiles.js";
-import { atomicWrite, isObj, stableJson, trimSlashes } from "../core/util.js";
+import { atomicWrite, isObj, stableJson, trimEndSlashes, trimSlashes } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
 import type { ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
 import { importDir, type Intake } from "./intake.js";
@@ -271,7 +271,7 @@ function segMatcher(seg: string): Test {
 
 /** A small glob: `*` (within a name), `**` (across folders) and `?`. A pattern without "/" matches names at any depth. */
 export function compileGlob(pattern: string): Glob {
-  let p = pattern.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  let p = trimEndSlashes(pattern.trim().replace(/\\/g, "/").replace(/^\.\//, ""));
   const anywhere = !p.includes("/");
   p = p || "*";
   return { re: matcher(tokens(p)), anywhere, segs: p.split("/") };
