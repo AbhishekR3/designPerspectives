@@ -28,6 +28,8 @@ export function evidenceSummary(ev: Evidence): EvidenceSummary {
     facts,
     files: { total: ev.files.total, byLanguage: ev.files.byLanguage, notAnalysable: ev.files.notAnalysable, binary: ev.files.binary, skipped: ev.files.skipped.length },
     imports: ev.imports.length,
+    ambiguousImports: 0,
+    stale: false,
     notParsed: ev.notParsed,
     limits: ev.limits,
   };

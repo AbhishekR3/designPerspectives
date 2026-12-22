@@ -144,6 +144,8 @@ function fileInfo(code: CodeSource, codeDir: string | null, file: string, since:
       if (changed !== "all") for (let l = f.line; l <= f.end && !hit; l++) hit = changed.has(l);
       return { name: f.name, kind: f.kind, line: f.line, changed: hit };
     }),
+    highlights: [],
+    pinOwner: null,
     commits: recent.slice(0, FILE_COMMITS),
     commitsInWindow: recent.length,
     uncommitted: dirty,

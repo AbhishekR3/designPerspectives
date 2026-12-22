@@ -285,11 +285,11 @@ export function keyCodeResponse(
   opts: { missingPaths?: readonly string[]; hints?: boolean; now?: () => number; budgetMs?: number } = {},
 ): KeyCodeResponse {
   if ("problem" in gate) {
-    return { owner, entries: el.keyCode.map((entry) => ({ entry, status: "not-checked", text: `Not checked: ${gate.problem}` })), hints: [], hintsCut: null };
+    return { owner, entries: el.keyCode.map((entry) => ({ entry, status: "not-checked", text: `Not checked: ${gate.problem}` })), hints: [], hintsCut: null, languages: [], languagesCut: null };
   }
   return withRealpathMemo(() => {
     const { hints, cut } = opts.hints ? keyCodeHints(source, gate, el, opts) : { hints: [], cut: null };
-    return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut };
+    return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut, languages: [], languagesCut: null };
   });
 }
 

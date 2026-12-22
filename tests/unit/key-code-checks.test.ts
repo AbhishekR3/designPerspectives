@@ -176,7 +176,14 @@ describe("checkKeyCode", () => {
     const w = world({ "kc/a.ts": A }, ["kc"], []);
     const el = { name: NAME, codePaths: ["kc"], keyCode: [{ path: "kc/a.ts" }] };
     const r = keyCodeResponse(w.code, { problem: "the intake has problems." }, ID, el);
-    expect(r).toEqual({ owner: ID, entries: [{ entry: { path: "kc/a.ts" }, status: "not-checked", text: "Not checked: the intake has problems." }], hints: [], hintsCut: null });
+    expect(r).toEqual({
+      owner: ID,
+      entries: [{ entry: { path: "kc/a.ts" }, status: "not-checked", text: "Not checked: the intake has problems." }],
+      hints: [],
+      hintsCut: null,
+      languages: [],
+      languagesCut: null,
+    });
     expect(keyCodeResponse(w.code, w.gate, ID, el)).toMatchObject({ owner: ID, entries: [{ status: "ok" }] });
   });
 });
