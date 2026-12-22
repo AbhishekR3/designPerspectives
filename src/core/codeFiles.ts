@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, isHidden, isObj, realLoose, stableJson } from "./util.js";
+import { atomicWrite, isHidden, isObj, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
 import { ModelError, normpath } from "./modelEdits.js";
 
 export const MAX_BYTES = 1_000_000;
@@ -32,6 +32,11 @@ export interface FileListOptions {
   under?: string;
   /** At most this many paths (default FILES_MAX); a walk stops once it has them. Ask for one more to learn whether there are more. */
   max?: number;
+  /**
+   * Paths left out, with everything below them: a folder it names is not walked, and a file it names is not listed or
+   * counted towards `max`. It is asked of `under` too (the listing is then empty). `hideFolders` (codeView.ts) passes its test.
+   */
+  skip?: (rel: string) => boolean;
 }
 
 export interface CodeEntry {
@@ -135,9 +140,9 @@ export const PROTECTED_MESSAGE =
  */
 export function inProtectedFolder(codeRoot: string | null, rel: string, folders: string[]): boolean {
   if (codeRoot === null) return false;
-  const target = realLoose(path.resolve(realLoose(codeRoot), rel));
+  const target = realFresh(path.resolve(realFresh(codeRoot), rel));
   return folders.some((f) => {
-    const dir = realLoose(f);
+    const dir = realFresh(f);
     return target === dir || target.startsWith(dir + path.sep);
   });
 }
@@ -196,10 +201,11 @@ function skippedBelow(rel: string, start: string): boolean {
 }
 
 /** Where a listing starts and how much it gives, or null when it gives nothing (a path outside the root or hidden, or no room). */
-function listStart(opts: FileListOptions): { start: string; max: number } | null {
+function listStart(opts: FileListOptions): { start: string; max: number; skip: (rel: string) => boolean } | null {
   const max = opts.max ?? FILES_MAX;
   const start = cleanRel(opts.under ?? "");
-  return start === null || isHidden(start) || max <= 0 ? null : { start, max };
+  const skip = opts.skip ?? (() => false);
+  return start === null || isHidden(start) || max <= 0 || skip(start) ? null : { start, max, skip };
 }
 
 /** The files of a source (see `CodeSource.files`): its own listing when it has one, else a walk through `list` by the same rules. */
@@ -228,6 +234,7 @@ function walkList(source: CodeSource, opts: FileListOptions): string[] {
     for (const e of [...source.list(dir)].sort((a, b) => cmp(a.name, b.name))) {
       if (e.name.startsWith(".")) continue;
       const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (at.skip(rel)) continue;
       if (e.type === "file") {
         out.push(rel);
         if (out.length >= at.max) return out.sort(cmp);
@@ -283,18 +290,44 @@ export const PRIVATE_ROOT_MESSAGE = "The code folder is inside a .dp or .git fol
  *  after symlinks are resolved, so a link to .git/config is refused too). A code root that is, or is
  *  inside, a .dp or .git folder is refused as a whole (defence in depth: no setting should lead there). */
 export function safePath(codeRoot: string | null, rel: string): string {
-  return safeTarget(codeRoot, rel).target;
+  return safeTarget(codeRoot, rel, true).target;
 }
 
-/** `safePath` with the code root's real path it checked against, so a caller that needs both resolves the root once. */
-function safeTarget(codeRoot: string | null, rel: string): { root: string; target: string } {
+/** What `safeTarget` found: the code root's real path, the target's, and the target's relative to the root (with "/"). */
+interface SafeTarget {
+  root: string;
+  target: string;
+  rel: string;
+}
+
+/**
+ * `safePath` with the code root's real path it checked against, so a caller that needs both resolves the root once.
+ * `fresh`: the target's real path is asked of the disk now (`realFresh`), for a read of its bytes or names, a write or an
+ * open. Without it, inside `withRealpathMemo`, the whole check of `rel` is made once and its answer (or refusal) kept there
+ * (`keptAnswer`): a search asks it of every file several times.
+ */
+function safeTarget(codeRoot: string | null, rel: string, fresh = false): SafeTarget {
+  if (fresh) return checkTarget(codeRoot, rel, true);
+  const kept = keptAnswer(`safe\u0000${codeRoot}\u0000${rel}`, (): { ok: SafeTarget } | { refused: unknown } => {
+    try {
+      return { ok: checkTarget(codeRoot, rel, false) };
+    } catch (e) {
+      return { refused: e };
+    }
+  });
+  if ("refused" in kept) throw kept.refused;
+  return kept.ok;
+}
+
+function checkTarget(codeRoot: string | null, rel: string, fresh: boolean): SafeTarget {
   if (codeRoot === null) throw new ModelError("No code folder is set. Start the app with --code-root <folder>.");
   const root = realLoose(codeRoot);
   if (inPrivateFolder(root)) throw new ModelError(PRIVATE_ROOT_MESSAGE);
-  const target = realLoose(path.resolve(root, rel));
+  const target = (fresh ? realFresh : realLoose)(path.resolve(root, rel));
   if (!inside(root, target)) throw new ModelError(OUTSIDE_MESSAGE);
-  if (isHidden(path.relative(root, target))) throw new ModelError(HIDDEN_MESSAGE);
-  return { root, target };
+  const relReal = path.relative(root, target);
+  if (isHidden(relReal)) throw new ModelError(HIDDEN_MESSAGE);
+  return { root, target, rel: path.sep === "/" ? relReal : relReal.split(path.sep).join("/") };
 }
 
 function statKind(p: string): "file" | "dir" | null {
@@ -312,9 +345,16 @@ export class DiskCode implements CodeSource {
   constructor(readonly root: string | null) {
     this.hasRoot = root !== null;
   }
-  private abs(rel: string): string | null {
+  /**
+   * `rel`'s real path, or null when `safePath` refuses it. `fresh`, for a read of its bytes or names: asked of the disk now
+   * (see `safeTarget`), and inside `withRealpathMemo` it must still be the real path the call's checks were made on (the
+   * gate, the project's own folders), or nothing is read: a path swapped for a link during a search opens nothing.
+   */
+  private abs(rel: string, fresh = false): string | null {
     try {
-      return safePath(this.root, rel);
+      if (!fresh) return safeTarget(this.root, rel).target;
+      const now = safeTarget(this.root, rel, true).target;
+      return !realpathsKept() || safeTarget(this.root, rel).target === now ? now : null;
     } catch {
       return null;
     }
@@ -325,14 +365,13 @@ export class DiskCode implements CodeSource {
   }
   resolved(rel: string): string | null {
     try {
-      const { root, target } = safeTarget(this.root, rel); // the root resolved once (the gate asks this of every file)
-      return path.relative(root, target).split(path.sep).join("/");
+      return safeTarget(this.root, rel).rel; // the root resolved once (the gate asks this of every file)
     } catch {
       return null;
     }
   }
   list(rel: string): CodeEntry[] {
-    const a = this.abs(rel);
+    const a = this.abs(rel, true);
     if (!a || statKind(a) !== "dir") return [];
     const out: CodeEntry[] = [];
     for (const name of fs.readdirSync(a)) {
@@ -343,7 +382,7 @@ export class DiskCode implements CodeSource {
     return out;
   }
   read(rel: string): string | null {
-    const a = this.abs(rel);
+    const a = this.abs(rel, true);
     if (!a || statKind(a) !== "file") return null;
     try {
       return fs.readFileSync(a, "utf-8").slice(0, MAX_BYTES);
@@ -362,7 +401,7 @@ export class DiskCode implements CodeSource {
    */
   files(opts: FileListOptions = {}): string[] {
     const at = listStart(opts);
-    const startAbs = at ? this.abs(at.start) : null;
+    const startAbs = at ? this.abs(at.start, true) : null;
     const top = startAbs ? statOf(startAbs) : null;
     if (!at || !startAbs || !top) return [];
     if (top.isFile()) return at.start ? [at.start] : [];
@@ -385,11 +424,12 @@ export class DiskCode implements CodeSource {
       for (const e of entries.sort((a, b) => cmp(a.name, b.name))) {
         if (e.name.startsWith(".")) continue;
         const rel = dir.rel ? `${dir.rel}/${e.name}` : e.name;
+        if (at.skip(rel)) continue;
         if (e.isFile()) out.push(rel);
         else if (e.isDirectory()) {
           if (!SKIP_DIRS.has(e.name)) folders.push({ rel, abs: path.join(dir.abs, e.name) });
         } else if (e.isSymbolicLink()) {
-          const real = this.abs(rel);
+          const real = this.abs(rel, true);
           const kind = real ? statKind(real) : null;
           if (kind === "file") out.push(rel);
           else if (real && kind === "dir" && !SKIP_DIRS.has(e.name)) viaLinks.push({ rel, abs: real });
@@ -404,7 +444,7 @@ export class DiskCode implements CodeSource {
   *readMany(rels: readonly string[]): Generator<[string, string | null], void, undefined> {
     let total = 0;
     for (const rel of rels) {
-      const a = this.abs(rel);
+      const a = this.abs(rel, true);
       const size = a ? fileSize(a) : null;
       let text: string | null = null;
       if (a && size !== null && size <= MAX_BYTES) {
@@ -505,7 +545,7 @@ export class CodePlan {
     if (!p) throw new ModelError(OUTSIDE_MESSAGE);
     const target = path.join(this.dir, ...p.split("/"));
     const root = path.join(realLoose(path.dirname(this.dir)), path.basename(this.dir));
-    const real = realLoose(target);
+    const real = realFresh(target); // asked now: the path is read, written or removed next
     if (!inside(root, real)) throw new ModelError(OUTSIDE_MESSAGE);
     if (isHidden(path.relative(root, real))) throw new ModelError(HIDDEN_MESSAGE);
     return target;
@@ -628,10 +668,10 @@ export class OverlayCode implements CodeSource {
   files(opts: FileListOptions = {}): string[] {
     const at = listStart(opts);
     if (!at) return [];
-    const planned = [...this.planned].filter(([f]) => isUnder(f, at.start) && !skippedBelow(f, at.start));
+    const planned = [...this.planned].filter(([f]) => isUnder(f, at.start) && !skippedBelow(f, at.start) && !at.skip(f));
     const removed = planned.filter(([, v]) => v.change === "deleted").length;
     // Ask the base for as many more as could be taken out again, so a full listing is still full.
-    const out = new Set(filesOf(this.base, { under: at.start, max: at.max + removed }));
+    const out = new Set(filesOf(this.base, { under: at.start, max: at.max + removed, skip: at.skip }));
     for (const [f, v] of planned) {
       if (v.change === "deleted") out.delete(f);
       else out.add(f);
@@ -793,7 +833,7 @@ export class GitCode implements CodeSource {
     const at = listStart(opts);
     if (!at) return [];
     const out: string[] = [];
-    for (const rel of this.load().blobs.keys()) if (isUnder(rel, at.start) && !skippedBelow(rel, at.start)) out.push(rel);
+    for (const rel of this.load().blobs.keys()) if (isUnder(rel, at.start) && !skippedBelow(rel, at.start) && !at.skip(rel)) out.push(rel);
     out.sort(cmp);
     return out.length > at.max ? out.slice(0, at.max) : out;
   }

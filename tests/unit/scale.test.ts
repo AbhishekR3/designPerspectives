@@ -53,11 +53,17 @@ const BASE_BUDGET = {
   notices: 250, // measured 29 to 34 ms in the core (projectNotices); 3x is under 100 ms, the 250 ms floor
   noticesRoute: 250, // measured 35 to 43 ms through GET /api/notices (it reads every thread file once); the 250 ms floor
   homeNotices: 2_700, // measured 662 to 919 ms for the first GET /api/home/notices on a hub of 20 small projects with 100 threads each (every project loads); 3x of 906 ms
-  // Wave 5a, measured on the same machine, 2026-12-21, three runs: the code tree of 5,000 files, its own git commit, 100 components with three key code entries each.
-  searchCommon: 1_840, // measured 594 to 613 ms: "run", in every file, on the code folder (every file read, masked and matched)
-  searchRare: 1_430, // measured 463 to 478 ms: one Java class name on the code folder
-  searchGit: 250, // measured 70 to 71 ms: the same name at a git commit (one cat-file --batch); the 250 ms floor
-  keyCode: 1_270, // measured 415 to 424 ms: GET /api/code/key's work for 100 components (checks and hints)
+  // Wave 5a, measured on the same machine, 2026-12-21, three runs, once one search keeps the real paths it asks for
+  // (withRealpathMemo) and the listing leaves the project's own folders out as it walks: the code tree of 5,000 files, its own
+  // git commit, 100 components with three key code entries each. The cases run in this order, so the first is the coldest.
+  searchCommon: 950, // measured 312 to 315 ms: "run", in every file, on the code folder (every file read, masked and matched)
+  searchRare: 760, // measured 244 to 253 ms: one Java class name on the code folder
+  searchGit: 270, // measured 85 to 88 ms: the same name at a git commit (one cat-file --batch)
+  keyCode: 850, // measured 279 to 282 ms: GET /api/code/key's work for 100 components (checks and hints)
+  routeSearchRare: 690, // measured 228 to 230 ms: GET /api/code/search for the Java class name (BMO's gate and the own-folder test made per request)
+  routeSearchCommon: 820, // measured 269 to 271 ms: GET /api/code/search for "run"
+  routeSearchGit: 360, // measured 118 to 120 ms: the same at ref:<commit> (that version's code loaded per request)
+  routeKeyCode: 250, // measured 2 to 3 ms: GET /api/code/key for one component; the 250 ms floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -343,6 +349,27 @@ describe("code search and key code: the code tree of 200 folders and 5,000 files
     );
     expect(answers.flatMap((a) => a.entries.map((x) => x.status)).every((st) => st === "ok")).toBe(true);
     expect(answers.every((a) => a.hintsCut === null)).toBe(true);
+  });
+
+  it("answers GET /api/code/search and GET /api/code/key through the app: BMO's gate and the project's own folders on every request", { timeout: TIMEOUT }, async () => {
+    const app = createApp(root);
+    const get = async (url: string, headers: Record<string, string> = {}) => {
+      const r = await app.request(url, { headers });
+      expect(r.status, await r.clone().text()).toBe(200);
+      return r.json();
+    };
+    const rare = await timed("route search rare", BUDGET.routeSearchRare, () => get(`/api/code/search?q=${nameIn(4322)}`));
+    expect(rare.files.map((f: { path: string }) => f.path)).toContain(files[4322]);
+    expect([rare.searched, rare.total, rare.cut]).toEqual([5000, 5000, null]);
+    const common = await timed("route search common", BUDGET.routeSearchCommon, () => get("/api/code/search?q=run"));
+    expect([common.searched, common.total, common.cut]).toEqual([5000, 5000, null]);
+    const git = await timed("route search git", BUDGET.routeSearchGit, () => get(`/api/code/search?q=${nameIn(4322)}`, { "X-DP-Model": `ref:${sha}` }));
+    expect(git.files.map((f: { path: string }) => f.path)).toContain(files[4322]);
+    expect(git.cut).toBeNull();
+    const idx = buildIndex(project.workspace);
+    const part = [...idx.elements.keys()].find((id) => idx.kind.get(id) === "component")!;
+    const key = await timed("route key code", BUDGET.routeKeyCode, () => get(`/api/code/key?owner=${part}`));
+    expect(key.entries.map((e: { status: string }) => e.status)).toEqual(["ok", "ok", "ok"]);
   });
 });
 

@@ -6,13 +6,17 @@
  *   name is looked for in the MASKED text, so a pinned secret value reads `name-missing`, never "found at line N". A closed
  *   file is `not-checked` and its text never says whether it exists.
  * - `keyCodeHints`: up to 5 files of the element (gate-allowed only), each with the first signal that applies: name, folder,
- *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget).
+ *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget); a cut look says how many
+ *   files it looked at of how many ("of at least" when the time ran out before every file was counted).
  * - `keyCodeResponse`: both, in the shape of `GET /api/code/key`.
+ *
+ * Each runs in `withRealpathMemo`, so the real paths the listing and the gate ask for are asked of the disk once per call.
  */
 
 import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { BINARY_PROBE, pathsOf, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
 import { getJson, KEY_CODE_KEY, pathsCover } from "./modelEdits.js";
+import { withRealpathMemo } from "./util.js";
 import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse } from "../shared/types.js";
 
 /** The most hints given. */
@@ -76,6 +80,10 @@ function occurrences(text: string, name: string): number[] | null {
 
 /** Each entry of the element checked against `source` (see the top of this file). `missingPaths`: its code paths that are missing or hidden (`dp check` says so already). */
 export function checkKeyCode(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] } = {}): KeyCodeCheck[] {
+  return withRealpathMemo(() => checkEntries(source, gate, el, opts));
+}
+
+function checkEntries(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] }): KeyCodeCheck[] {
   const missingPaths = opts.missingPaths ?? [];
   const out: (KeyCodeCheck | null)[] = [];
   const toRead = new Set<string>();
@@ -174,6 +182,10 @@ export function keyCodeHints(
   el: KeyCodeElement & { name: string },
   opts: { now?: () => number; budgetMs?: number } = {},
 ): { hints: KeyCodeHint[]; cut: string | null } {
+  return withRealpathMemo(() => hintsOf(source, gate, el, opts));
+}
+
+function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name: string }, opts: { now?: () => number; budgetMs?: number }): { hints: KeyCodeHint[]; cut: string | null } {
   if (!source.hasRoot || !el.codePaths.length) return { hints: [], cut: null };
   const now = opts.now ?? (() => performance.now());
   const budgetMs = opts.budgetMs ?? SEARCH_BUDGET_MS;
@@ -184,10 +196,16 @@ export function keyCodeHints(
   if (listed.cut) cuts.push(CUT_WORDS.list);
   let timedOut = false;
   let total = 0;
+  /** Every listed path was gated, so `total` is exact. */
+  let counted = false;
   const toRead: string[] = [];
   const pending = listed.paths.values();
   let filesCut = false;
-  for (let next = pending.next(); !next.done; next = pending.next()) {
+  for (let next = pending.next(); ; next = pending.next()) {
+    if (next.done) {
+      counted = true;
+      break;
+    }
     if (timeUp()) {
       timedOut = true;
       break;
@@ -232,13 +250,15 @@ export function keyCodeHints(
     if (filesCut) cuts.push(CUT_WORDS.files);
   }
   if (timedOut) cuts.push(CUT_WORDS.time(budgetMs));
-  return { hints: pick(el, files, pinned, df, own), cut: cutText(looked, total, cuts) };
+  return { hints: pick(el, files, pinned, df, own), cut: cutText(looked, total, counted, cuts) };
 }
 
-function cutText(looked: number, total: number, cuts: readonly string[]): string | null {
+/** What a cut look says (see `cutText` in codeSearch.ts): "of at least" when `counted` is false, "no file" when the time ran out before one was read. */
+function cutText(looked: number, total: number, counted: boolean, cuts: readonly string[]): string | null {
   if (!cuts.length) return null;
   const said = cuts.join("; ");
-  return `Hints looked at ${count(looked)} of ${count(total)} files: ${said}.`;
+  const head = looked === 0 && !counted ? "Hints looked at no file" : `Hints looked at ${count(looked)} of ${counted ? "" : "at least "}${count(total)} files`;
+  return `${head}: ${said}.`;
 }
 
 /** The hints from the files read: name, folder, used (more files first, then path), longest (the longest file no earlier signal named); up to KEY_CODE_HINTS_MAX, each file once. */
@@ -286,6 +306,8 @@ export function keyCodeResponse(
   if ("problem" in gate) {
     return { owner, entries: el.keyCode.map((entry) => ({ entry, status: "not-checked", text: `Not checked: ${gate.problem}` })), hints: [], hintsCut: null };
   }
-  const { hints, cut } = keyCodeHints(source, gate, el, opts);
-  return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut };
+  return withRealpathMemo(() => {
+    const { hints, cut } = keyCodeHints(source, gate, el, opts);
+    return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut };
+  });
 }

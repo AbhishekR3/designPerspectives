@@ -24,7 +24,9 @@
  * Caps: at most FILES_MAX paths listed, SEARCH_FILES_MAX files or READ_MANY_MAX_BYTES of text read, and a time budget. Files
  * are gated in path order until the read cap is full, then read, then the rest is counted with the time left, so a large
  * folder on disk (where the gate costs a few file-system calls a file) still has its first files read in time. A cut search
- * says what cut it (`cut`) and how many of the files it could read it read (`searched` of `total`).
+ * says what cut it and how many of the files it could read it read (`cut`, from `searched` and `total`): "of at least M" when
+ * the time ran out before every file was counted, and "No file was searched" when it ran out before a file was read (a slow
+ * listing). The real paths the listing and the gate ask for are asked of the disk once per search (`withRealpathMemo`).
  *
  * Order: the name in the path first, then whole before style before part, then more hits, then the shorter path, then path
  * order. The same input gives the same bytes. Core only: the gate comes from the caller (`src/assistant/fileGate.ts`).
@@ -32,6 +34,7 @@
 
 import { cleanRel, filesOf, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
+import { withRealpathMemo } from "./util.js";
 import {
   CODE_SEARCH_LIMIT,
   CODE_SEARCH_LIMIT_MAX,
@@ -318,18 +321,28 @@ const CUT_WORDS = {
   time: (budgetMs) => `the search stopped at its time limit of ${seconds(budgetMs)}`,
 } satisfies Record<Cut, (budgetMs: number) => string>;
 
-/** The caps that cut a search, in words (in a fixed order), or null. */
-function cutText(cuts: ReadonlySet<Cut>, budgetMs: number): string | null {
+/**
+ * What a cut search says, or null when nothing cut it: how many files it searched of how many it could ("of at least" when
+ * `counted` is false: the time ran out before every listed file was counted; "No file was searched" when it ran out before
+ * one was read), then the caps that cut it, in a fixed order.
+ */
+function cutText(cuts: ReadonlySet<Cut>, budgetMs: number, searched: number, total: number, counted: boolean): string | null {
   const said = CUTS.filter((c) => cuts.has(c))
     .map((c) => CUT_WORDS[c](budgetMs))
     .join("; ");
-  return said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.` : null;
+  if (!said) return null;
+  const head = searched === 0 && !counted ? "No file was searched" : `Searched ${count(searched)} of ${counted ? "" : "at least "}${count(total)} files`;
+  return `${head}: ${said}.`;
 }
 
 // ------------------------------------------------------------------ the search
 
 /** The files of `source` that hold `query` (see the top of this file). Throws ModelError for an empty or too long query. */
 export function searchCode(source: CodeSource, gate: CodeGate, query: string, opts: CodeSearchOptions = {}): CodeSearchResult {
+  return withRealpathMemo(() => search(source, gate, query, opts));
+}
+
+function search(source: CodeSource, gate: CodeGate, query: string, opts: CodeSearchOptions): CodeSearchResult {
   const q = searchQuery(query);
   const limit = limitOf(opts.limit);
   const scope = opts.scope ?? null;
@@ -343,12 +356,17 @@ export function searchCode(source: CodeSource, gate: CodeGate, query: string, op
   if (listed.cut) cuts.add("list");
   let timedOut = false;
   let total = 0;
+  /** Every listed path was gated, so `total` is exact. */
+  let counted = false;
   // Gate in path order until the read cap is full...
   const pending = listed.paths.values();
   const toRead: string[] = [];
   while (toRead.length < SEARCH_FILES_MAX) {
     const next = pending.next();
-    if (next.done) break;
+    if (next.done) {
+      counted = true;
+      break;
+    }
     if (timeUp()) {
       timedOut = true;
       break;
@@ -376,8 +394,12 @@ export function searchCode(source: CodeSource, gate: CodeGate, query: string, op
     if (!timedOut && given < toRead.length) cuts.add("bytes");
   }
   // ...then count the rest with the time left (never read).
-  if (!timedOut) {
-    for (let next = pending.next(); !next.done; next = pending.next()) {
+  if (!timedOut && !counted) {
+    for (let next = pending.next(); ; next = pending.next()) {
+      if (next.done) {
+        counted = true;
+        break;
+      }
       if (timeUp()) {
         timedOut = true;
         break;
@@ -390,5 +412,5 @@ export function searchCode(source: CodeSource, gate: CodeGate, query: string, op
   }
   if (timedOut) cuts.add("time");
   found.sort(byRank);
-  return { query: q, scope: scope?.id ?? null, files: found.slice(0, limit), more: found.length > limit, searched, total, cut: cutText(cuts, budgetMs) };
+  return { query: q, scope: scope?.id ?? null, files: found.slice(0, limit), more: found.length > limit, searched, total, cut: cutText(cuts, budgetMs, searched, total, counted) };
 }

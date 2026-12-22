@@ -277,7 +277,7 @@ function KeyCodeSearch({
         {result && !busy && (
           <p className="muted small" data-testid="key-code-search-summary">
             {result.files.length === 0 ? `No file holds “${result.query}”.` : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? "" : "s"} hold “${result.query}”.`}
-            {result.cut ? ` Searched ${result.searched} of ${result.total} files: ${result.cut}` : ""}
+            {result.cut ? ` ${result.cut}` : ""}
           </p>
         )}
       </div>

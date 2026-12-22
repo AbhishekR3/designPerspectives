@@ -65,10 +65,70 @@ export function createExclusive(file: string, text: string, mode = 0o600): void 
   }
 }
 
+/**
+ * What one `withRealpathMemo` call keeps (null outside one), and at most how many answers: `realLoose`'s real paths under the
+ * path asked, and answers made from them (`keptAnswer`) under a key that starts with a NUL character, which no path holds.
+ */
+let realMemo: Map<string, unknown> | null = null;
+const REAL_MEMO_MAX = 100_000;
+
+/**
+ * Runs `fn`, which must be synchronous, with `realLoose`'s answers kept until it returns (Wave 5a). A code search or a
+ * key-code check asks for the real path of the same files and folders many times (the listing, the test for the project's own
+ * folders and BMO's file gate each ask it of every file), and each answer is a system call; kept, each is asked once. Nothing
+ * outlives the call, so the next one sees the disk as it is then, and a read of a file's bytes resolves its path again
+ * (`realFresh`), as before. A call inside another one shares the outer call's answers.
+ */
+export function withRealpathMemo<T>(fn: () => T): T {
+  if (realMemo) return fn();
+  realMemo = new Map();
+  try {
+    const out = fn();
+    if (out instanceof Promise) throw new Error("withRealpathMemo needs a function that has done its work when it returns, not a promise.");
+    return out;
+  } finally {
+    realMemo = null;
+  }
+}
+
 /** `p` made absolute with every existing part resolved to its real name (symlinks, and letter case on
  *  case-insensitive disks: `realpathSync.native` asks the operating system, plain `realpathSync` keeps the
- *  case as typed); the parts that do not exist yet are kept as given. */
+ *  case as typed); the parts that do not exist yet are kept as given. Inside `withRealpathMemo` the disk is asked once
+ *  per path and the answer kept until that call returns. */
 export function realLoose(p: string): string {
+  const memo = realMemo;
+  if (!memo) return realFresh(p);
+  // Kept under the path as asked and as made absolute, so the next ask of either spelling needs no path arithmetic.
+  const asked = memo.get(p);
+  if (typeof asked === "string") return asked;
+  const abs = path.resolve(p);
+  const kept = memo.get(abs);
+  const real = typeof kept === "string" ? kept : realFresh(abs);
+  if (memo.size < REAL_MEMO_MAX) memo.set(abs, real).set(p, real);
+  return real;
+}
+
+/** True inside a `withRealpathMemo` call. */
+export const realpathsKept = (): boolean => realMemo !== null;
+
+/**
+ * Inside `withRealpathMemo`, the answer kept under `key`, made by `compute` the first time it is asked; outside one, `compute()`.
+ * Only for answers made from real paths and the paths asked, such as the code folder's check of a path (`safeTarget` in
+ * codeFiles.ts), so a kept answer is as fresh as the real paths it was made from.
+ */
+export function keptAnswer<T>(key: string, compute: () => T): T {
+  const memo = realMemo;
+  if (!memo) return compute();
+  const k = `\u0000${key}`;
+  if (memo.has(k)) return memo.get(k) as T;
+  const v = compute();
+  if (memo.size < REAL_MEMO_MAX) memo.set(k, v);
+  return v;
+}
+
+/** `realLoose` asked of the disk now, never from what `withRealpathMemo` keeps: for a path whose bytes are read or written
+ *  next, so a file or folder swapped for a link while dp checked it is resolved again just before it is used. */
+export function realFresh(p: string): string {
   const abs = path.resolve(p);
   const rest: string[] = [];
   let cur = abs;

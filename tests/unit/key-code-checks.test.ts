@@ -245,11 +245,16 @@ describe("keyCodeHints", () => {
     expect(r.cut).toBeNull();
   });
 
-  it("says when the time limit cut the look", () => {
+  it("says when the time limit cut the look, and how many files it looked at", () => {
     const w = world(FILES, PATHS, []);
     let t = 0;
+    // The second look at the clock is past the limit: no file was read, so it says so (never "0 of 0").
     const r = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] }, { now: () => (t += 600), budgetMs: 1000 });
-    expect(r.cut).toMatch(/^Hints looked at \d+ of \d+ files: hints stopped at their time limit of 1 second\.$/);
+    expect(r.cut).toBe("Hints looked at no file: hints stopped at their time limit of 1 second.");
+    // One tick per look at the clock: the 8 files are counted, 2 are read, and the limit falls at the third.
+    let u = 0;
+    const r2 = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] }, { now: () => u++, budgetMs: Object.keys(FILES).length + 2 });
+    expect(r2.cut).toBe("Hints looked at 2 of 8 files: hints stopped at their time limit of 0.01 seconds.");
   });
 });
 

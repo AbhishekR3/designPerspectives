@@ -289,7 +289,7 @@ describe("caps and the time budget", () => {
       return searchCode(new DiskCode(dir), OPEN, "parseOrder", { now: () => t++, budgetMs: 10 });
     };
     const r = run();
-    expect(r.cut).toBe("The search stopped at its time limit of 0.01 seconds.");
+    expect(r.cut).toBe(`Searched ${r.searched} of 8 files: the search stopped at its time limit of 0.01 seconds.`);
     expect(r.total).toBe(8);
     expect(r.searched).toBeGreaterThan(0);
     expect(r.searched).toBeLessThan(r.total);
@@ -299,11 +299,28 @@ describe("caps and the time budget", () => {
     expect(JSON.stringify(run())).toBe(JSON.stringify(r));
   });
 
+  it("when the time runs out before a file is read (a slow listing), it says no file was searched, never 0 of 0", () => {
+    const dir = folder(STYLES);
+    let t = 0;
+    // The listing takes the whole budget: the first look at the clock is already past it.
+    const r = searchCode(new DiskCode(dir), OPEN, "parseOrder", { now: () => (t += 100), budgetMs: 10 });
+    expect(r).toMatchObject({ files: [], searched: 0, total: 0, cut: "No file was searched: the search stopped at its time limit of 0.01 seconds." });
+  });
+
+  it("when the time runs out before every file is counted, the total is a lower bound and the cut says so", () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < SEARCH_FILES_MAX + 5; i++) files[`src/d${String(i % 40).padStart(2, "0")}/f${String(i).padStart(5, "0")}.ts`] = "parseOrder\n";
+    let t = 0;
+    // One tick per look at the clock: 10,000 files are gated, 10 are read, and the 5 after the read cap are never counted.
+    const r = searchCode(memory(files), OPEN, "parseOrder", { now: () => t++, budgetMs: SEARCH_FILES_MAX + 10 });
+    expect(r).toMatchObject({ searched: 10, total: SEARCH_FILES_MAX, cut: "Searched 10 of at least 10,000 files: the search stopped at its time limit of 10.01 seconds." });
+  });
+
   it("a search reads at most 10,000 files and counts the rest", () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < SEARCH_FILES_MAX + 5; i++) files[`src/d${String(i % 40).padStart(2, "0")}/f${String(i).padStart(5, "0")}.ts`] = i % 1000 ? "x\n" : "parseOrder\n";
     const r = searchCode(memory(files), OPEN, "parseOrder", { budgetMs: 60_000 });
-    expect(r).toMatchObject({ searched: SEARCH_FILES_MAX, total: SEARCH_FILES_MAX + 5, cut: "A search reads at most 10,000 files." });
+    expect(r).toMatchObject({ searched: SEARCH_FILES_MAX, total: SEARCH_FILES_MAX + 5, cut: "Searched 10,000 of 10,005 files: a search reads at most 10,000 files." });
   });
 
   it("a search lists at most 50,000 files", () => {
@@ -311,7 +328,7 @@ describe("caps and the time budget", () => {
     for (let i = 0; i < 50_001; i++) files[`src/d${String(i % 100).padStart(3, "0")}/f${String(i).padStart(5, "0")}.ts`] = "x\n";
     const r = searchCode(memory(files), OPEN, "parseOrder", { budgetMs: 60_000 });
     expect(r).toMatchObject({ searched: SEARCH_FILES_MAX, total: 50_000 });
-    expect(r.cut).toBe("The code has more than 50,000 files, and only the first 50,000 were listed; a search reads at most 10,000 files.");
+    expect(r.cut).toBe("Searched 10,000 of 50,000 files: the code has more than 50,000 files, and only the first 50,000 were listed; a search reads at most 10,000 files.");
   });
 
   it("a search reads at most 64 MB of text", () => {
@@ -320,7 +337,7 @@ describe("caps and the time budget", () => {
     for (let i = 0; i < 70; i++) files[`f${String(i).padStart(2, "0")}.txt`] = text;
     const r = searchCode(memory(files), OPEN, "parseOrder", { budgetMs: 60_000 });
     // 67 files of 999,999 bytes fit in 64 MB (67,108,864 bytes); the 68th would not.
-    expect(r).toMatchObject({ searched: 67, total: 70, cut: "A search reads at most 64 MB of text." });
+    expect(r).toMatchObject({ searched: 67, total: 70, cut: "Searched 67 of 70 files: a search reads at most 64 MB of text." });
   });
 });
 

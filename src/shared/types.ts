@@ -3030,10 +3030,13 @@ export interface CodeSearchResult {
   files: CodeSearchFile[];
   /** More files matched than the limit let through. */
   more: boolean;
-  /** Files read, and files the search could read; equal unless a cap or the time budget cut it ("searched N of M files"). */
+  /**
+   * Files read, and files the search could read; equal unless a cap or the time budget cut it. When the time ran out before
+   * every file was counted, `total` is a lower bound (the cut says "of at least").
+   */
   searched: number;
   total: number;
-  /** What cut the search, in words, or null. */
+  /** What cut the search, in words, with how many files it searched ("Searched N of M files: ..."), or null. */
   cut: string | null;
 }
 

@@ -5,7 +5,7 @@
  * `resolved`, `files` and `readMany`. Pure: no server imports. Writes do not go through a CodeSource, so they are unchanged.
  */
 
-import { FILES_MAX, type CodeEntry, type CodeSource, type FileListOptions } from "./codeFiles.js";
+import type { CodeEntry, CodeSource, FileListOptions } from "./codeFiles.js";
 
 /** `source` without the paths `hidden` names. `hidden` takes a path relative to the code root and answers for it and everything below it. */
 export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean): CodeSource {
@@ -29,15 +29,10 @@ export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean
   if (resolved) out.resolved = (rel) => (hidden(rel) ? null : resolved(rel));
   const files = inner.files?.bind(inner);
   if (files) {
+    // The inner listing leaves the hidden paths out as it walks (`skip`): a hidden folder is not walked, and `max` counts shown files only.
     out.files = (opts: FileListOptions = {}) => {
-      if (opts.under !== undefined && hidden(opts.under)) return [];
-      const max = opts.max ?? FILES_MAX;
-      // The inner listing stops at `max` paths, some of which are hidden: ask for more until `max` shown ones are there or it ends.
-      for (let ask = max; ; ask *= 2) {
-        const all = files({ ...opts, max: ask });
-        const shown = all.filter((f) => !hidden(f));
-        if (shown.length >= max || all.length < ask || ask >= 4 * FILES_MAX) return shown.slice(0, max);
-      }
+      const also = opts.skip;
+      return files({ ...opts, skip: also ? (rel) => hidden(rel) || also(rel) : hidden });
     };
   }
   const readMany = inner.readMany?.bind(inner);
