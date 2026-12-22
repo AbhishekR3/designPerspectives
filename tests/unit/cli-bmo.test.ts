@@ -255,6 +255,27 @@ describe("dp bmo run", () => {
     expect(fs.readdirSync(path.join(dir, "architecture", "drafts"))).toEqual(drafts);
     expect(runFiles(dir)).toHaveLength(2);
   });
+
+  it("propose-key-code prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is pinned (Wave 5a)", async () => {
+    const dir = demoDir();
+    const session = "sample_code/payments/session.ts";
+    const stand = await ollama(() =>
+      citedAnswer([
+        { text: "sessionUser checks the session of every request.", cites: [{ kind: "file", ref: session, lines: "7-11", quote: "sessionUser" }] },
+        { text: "The orchestrator runs the payment.", cites: [{ kind: "file", ref: "sample_code/payments/orchestrator.ts", lines: "1-5", quote: "runPayment" }] },
+      ]),
+    );
+    await enable(dir, stand.endpoint);
+    const before = modelFiles(dir);
+    const r = await dp("bmo", "run", "propose-key-code", dir, "--element", "payments-controller", "--yes-send");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`\nKey code to pin (checked by dp against the code that was sent):\n- ${session}: sessionUser (line 7)\n`);
+    expect(r.stdout).not.toContain("orchestrator.ts:");
+    expect(r.stderr).toContain("1 proposed key code row dp could not check (cannot be pinned):");
+    expect(r.stderr).toMatch(/ {2}sample_code\/payments\/orchestrator\.ts: runPayment \(The cite does not hold: .+\)/);
+    expect(r.stderr).toContain("Pin a row in the element's Key code section in dp serve.");
+    expect(modelFiles(dir)).toEqual(before);
+  });
 });
 
 describe("dp bmo eval", () => {

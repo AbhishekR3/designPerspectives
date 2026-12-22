@@ -46,7 +46,7 @@ import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } 
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "./core/modelEdits.js";
-import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult } from "./shared/types.js";
+import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type KeyCodeEntry } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -1356,6 +1356,20 @@ function bmoCommands(p: Command): void {
                 const why = st.cites.find((c) => !c.ok)?.problem;
                 err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${joinLines(st.text)}${why ? ` (${why})` : ""}`);
               }
+            }
+            if (result.proposals?.length) {
+              // propose-key-code: the rows dp checked go to standard output, the rest (with why) to standard error; nothing is pinned here.
+              // An unverified row's path is the answer's own text: control characters are shown as spaces.
+              // eslint-disable-next-line no-control-regex
+              const row = (e: KeyCodeEntry) => `${e.path.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
+              const checked = result.proposals.filter((p) => p.verified);
+              const not = result.proposals.filter((p) => !p.verified);
+              if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => `- ${row(p.entry)}`).join("\n")}\n`);
+              if (not.length) {
+                err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
+                for (const p of not) err(`  ${row(p.entry)} (${p.problem ?? "not verified"})`);
+              }
+              if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
             }
           } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
