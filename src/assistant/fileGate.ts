@@ -12,15 +12,18 @@
  *   no "send as it is", no "not a secret" list. A text that cannot be masked is not shown at all.
  * - `ownFolderTest`: the project's own folders (`ownFolders`: its model folder and the handoff folder), tested on a path as
  *   given and on its real path, with the project folder and the code root resolved first, so two names for one folder (links)
- *   still find them. One rule for every reader of code.
+ *   still find them. One rule for every reader of code. For a source that already hides them (`hideFolders`, which dp uses for
+ *   these folders only), the test it hides by: a link into them then reads as in the project's own folders everywhere, as
+ *   it does for `dp check`, not as a missing file.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { DiskCode, inFolders, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { hiddenBy } from "../core/codeView.js";
 import { ownFolders } from "../core/project.js";
 import { realLoose } from "../core/util.js";
-import { readState } from "../import/analysis.js";
+import { readIgnore } from "../import/analysis.js";
 import { importDir, intakePath, readIntake, type Intake } from "../import/intake.js";
 import { redactText, selectFiles, type FileSelector } from "./redact.js";
 
@@ -53,7 +56,7 @@ function cannotRead(file: string): boolean {
 
 /** Whether a path of `code` (relative to the code root) lies in the project's own folders (see the top of this file). */
 export function ownFolderTest(project: GateEnv["project"], code: CodeSource): (rel: string) => boolean {
-  return inFolders(code, ownFolders(realLoose(project.root), realLoose(project.codeRoot)));
+  return hiddenBy(code) ?? inFolders(code, ownFolders(realLoose(project.root), realLoose(project.codeRoot)));
 }
 
 /** The file gate of a project (the same as the import digest's), or why there is none. `own`: the gate's own-folder test, for the excerpt builders. */
@@ -61,9 +64,11 @@ export function fileGate(env: GateEnv): { gate: FileSelector; intake: Intake; ig
   const root = env.project.root;
   if (cannotRead(intakePath(root)) || cannotRead(path.join(importDir(root), "ignore.json"))) return { problem: PROBLEM };
   const { intake, errors } = readIntake(root);
+  // The ignore list alone: `levels.json` beside it says which levels are done, not which files are closed, so a broken one
+  // does not close the gate.
   let ignore: string[] | null;
   try {
-    ignore = readState(root).ignore;
+    ignore = readIgnore(root);
   } catch {
     ignore = null;
   }

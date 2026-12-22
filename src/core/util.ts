@@ -93,8 +93,9 @@ export function withRealpathMemo<T>(fn: () => T): T {
 
 /** `p` made absolute with every existing part resolved to its real name (symlinks, and letter case on
  *  case-insensitive disks: `realpathSync.native` asks the operating system, plain `realpathSync` keeps the
- *  case as typed); the parts that do not exist yet are kept as given. Inside `withRealpathMemo` the disk is asked once
- *  per path and the answer kept until that call returns. */
+ *  case as typed); the parts that do not exist yet are kept as given, except a link whose target is not there, which is
+ *  followed to where it points (see `realFresh`). Inside `withRealpathMemo` the disk is asked once per path and the answer
+ *  kept until that call returns. */
 export function realLoose(p: string): string {
   const memo = realMemo;
   if (!memo) return realFresh(p);
@@ -126,22 +127,47 @@ export function keptAnswer<T>(key: string, compute: () => T): T {
   return v;
 }
 
-/** `realLoose` asked of the disk now, never from what `withRealpathMemo` keeps: for a path whose bytes are read or written
- *  next, so a file or folder swapped for a link while dp checked it is resolved again just before it is used. */
+/** At most this many links are followed past a missing target, as the operating system follows at most about 40. */
+const DANGLING_HOPS = 40;
+
+/**
+ * `realLoose` asked of the disk now, never from what `withRealpathMemo` keeps: for a path whose bytes are read or written
+ * next, so a file or folder swapped for a link while dp checked it is resolved again just before it is used.
+ *
+ * A link whose target is not there is followed to where it points (its parts resolved the same way, at most DANGLING_HOPS
+ * links), so a link is judged by its target whether or not the target exists: a link into a closed folder is closed, and a
+ * link to `.git/hooks/x` or outside the code root is refused, before and after that file is made.
+ */
 export function realFresh(p: string): string {
-  const abs = path.resolve(p);
-  const rest: string[] = [];
-  let cur = abs;
-  for (;;) {
-    try {
-      const real = fs.realpathSync.native(cur);
-      return rest.length ? path.join(real, ...rest.reverse()) : real;
-    } catch {
-      const parent = path.dirname(cur);
-      if (parent === cur) return abs;
-      rest.push(path.basename(cur));
-      cur = parent;
+  let abs = path.resolve(p);
+  for (let hops = 0; ; hops++) {
+    const rest: string[] = [];
+    let cur = abs;
+    let real: string | null = null;
+    while (real === null) {
+      try {
+        real = fs.realpathSync.native(cur);
+      } catch {
+        const parent = path.dirname(cur);
+        if (parent === cur) return abs;
+        rest.push(path.basename(cur));
+        cur = parent;
+      }
     }
+    rest.reverse();
+    if (!rest.length) return real;
+    // `real` is there and `rest[0]` inside it is not: when that is a link, follow it.
+    let target: string | null = null;
+    if (hops < DANGLING_HOPS) {
+      try {
+        const link = path.join(real, rest[0]!);
+        if (fs.lstatSync(link).isSymbolicLink()) target = fs.readlinkSync(link);
+      } catch {
+        // Not there at all (or not readable): kept as given.
+      }
+    }
+    if (target === null) return path.join(real, ...rest);
+    abs = path.resolve(real, target, ...rest.slice(1));
   }
 }
 

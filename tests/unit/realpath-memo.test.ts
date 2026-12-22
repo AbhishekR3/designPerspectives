@@ -10,6 +10,25 @@ import { hideFolders } from "../../src/core/codeView.js";
 import { realFresh, realLoose, withRealpathMemo } from "../../src/core/util.js";
 import { tmpDir } from "./helpers.js";
 
+describe("realFresh: a link whose target is not there", () => {
+  it("is followed to where it points, through a chain of links and into a missing folder; a loop ends", () => {
+    const dir = fs.realpathSync(tmpDir());
+    fs.symlinkSync(path.join("missing", "file.ts"), path.join(dir, "a"));
+    fs.symlinkSync(path.join(dir, "a"), path.join(dir, "b"));
+    fs.symlinkSync("c2", path.join(dir, "c1"));
+    fs.symlinkSync("c1", path.join(dir, "c2"));
+    expect(realFresh(path.join(dir, "a"))).toBe(path.join(dir, "missing", "file.ts"));
+    expect(realFresh(path.join(dir, "b"))).toBe(path.join(dir, "missing", "file.ts"));
+    expect(realFresh(path.join(dir, "b", "x.ts"))).toBe(path.join(dir, "missing", "file.ts", "x.ts"));
+    expect([path.join(dir, "c1"), path.join(dir, "c2")]).toContain(realFresh(path.join(dir, "c1")));
+    // A path that is simply not there is kept as given; once the target is made, the real path is the same.
+    expect(realFresh(path.join(dir, "nothing", "here.ts"))).toBe(path.join(dir, "nothing", "here.ts"));
+    fs.mkdirSync(path.join(dir, "missing"));
+    fs.writeFileSync(path.join(dir, "missing", "file.ts"), "x\n");
+    expect(realFresh(path.join(dir, "b"))).toBe(path.join(dir, "missing", "file.ts"));
+  });
+});
+
 const OPEN: CodeGate = { allows: () => true, closed: () => null, mask: (_rel, text) => text };
 
 function folder(files: Record<string, string>, dir = tmpDir()): string {

@@ -7,6 +7,16 @@
 
 import type { CodeEntry, CodeSource, FileListOptions } from "./codeFiles.js";
 
+/** The test each `hideFolders` source hides by. */
+const HIDDEN = new WeakMap<CodeSource, (rel: string) => boolean>();
+
+/**
+ * The test a `hideFolders` source hides by, or undefined for any other source. A rule over such a source cannot see where a
+ * link into a hidden folder leads (`resolved` answers null for it), so a rule about the hidden folders asks this test, which
+ * was made over the source it wraps.
+ */
+export const hiddenBy = (source: CodeSource): ((rel: string) => boolean) | undefined => HIDDEN.get(source);
+
 /** `source` without the paths `hidden` names. `hidden` takes a path relative to the code root and answers for it and everything below it. */
 export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean): CodeSource {
   const inner = source;
@@ -54,5 +64,6 @@ export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean
       })();
     };
   }
+  HIDDEN.set(out, hidden);
   return out;
 }

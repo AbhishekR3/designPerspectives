@@ -139,11 +139,7 @@ function cleanIgnore(list: unknown[]): string[] {
 /** The ignore list and the final flags of a project folder; defaults when the files are missing. */
 export function readState(projectDir: string): ImportState {
   const state = defaultState();
-  const ig = readJsonFile(ignorePath(projectDir));
-  if (ig !== undefined) {
-    if (!isObj(ig) || !Array.isArray(ig.ignore)) throw new ModelError('ignore.json must look like {"ignore": ["path", ...]}.');
-    state.ignore = cleanIgnore(ig.ignore);
-  }
+  state.ignore = readIgnore(projectDir);
   const lv = readJsonFile(levelsPath(projectDir));
   if (lv !== undefined) {
     if (!isObj(lv)) throw new ModelError('levels.json must look like {"c1": false, "c2": false, ...}.');
@@ -154,6 +150,14 @@ export function readState(projectDir: string): ImportState {
     }
   }
   return state;
+}
+
+/** The import ignore list alone (`ignore.json`; empty when there is none). Throws a ModelError when the file is not of its shape. */
+export function readIgnore(projectDir: string): string[] {
+  const ig = readJsonFile(ignorePath(projectDir));
+  if (ig === undefined) return [];
+  if (!isObj(ig) || !Array.isArray(ig.ignore)) throw new ModelError('ignore.json must look like {"ignore": ["path", ...]}.');
+  return cleanIgnore(ig.ignore);
 }
 
 /** Write `ignore.json` and `levels.json` (atomic, stable order). */

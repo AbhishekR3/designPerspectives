@@ -2,9 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { fileGate, searchGate, type GateEnv } from "../../src/assistant/fileGate.js";
+import { fileGate, ownFolderTest, searchGate, type GateEnv } from "../../src/assistant/fileGate.js";
 import { DiskCode, filesOf, inFolders, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
+import { hideFolders } from "../../src/core/codeView.js";
+import { checkKeyCode } from "../../src/core/keyCode.js";
 import { HANDOFF_FOLDER, ownFolders } from "../../src/core/project.js";
 import { HANDOFF_FOLDER as PROMPTS_HANDOFF_FOLDER } from "../../src/assistant/prompts.js";
 import { OWN_FOLDER_REASON } from "../../src/assistant/redact.js";
@@ -238,6 +240,16 @@ describe("when the intake or ignore list cannot be read", () => {
     }
   });
 
+  it("a broken levels.json does not close the gate: it says which levels are done, not which files are closed", () => {
+    const { root, env, code } = project();
+    fs.writeFileSync(path.join(importDir(root), "levels.json"), "{ not json");
+    expect(
+      searchCode(code, gateOf(env), "findMe")
+        .files.map((f) => f.path)
+        .sort(),
+    ).toEqual(ALLOWED);
+  });
+
   it("no intake and no ignore list at all: the defaults hold", () => {
     const root = tmpDir();
     write(root, { "src/a.ts": "findMe\n", ".env": "findMe\n" });
@@ -246,7 +258,49 @@ describe("when the intake or ignore list cannot be read", () => {
   });
 });
 
+describe("links are judged by where they point, whether or not that file is there", () => {
+  const CLOSED = 'it is a link, and the file it points to is closed: it is in the intake\'s must-not-open list ("private/**")';
+
+  it("a link into a closed folder is closed the same way before and after its file is made, and the reason names no path", () => {
+    const { root, env } = project();
+    fs.symlinkSync(path.join(root, "private", "later.ts"), path.join(root, "later-link.ts"));
+    const before = gateOf(env).closed("later-link.ts");
+    fs.writeFileSync(path.join(root, "private", "later.ts"), "findMe\n");
+    expect(before).toBe(CLOSED);
+    expect(gateOf(env).closed("later-link.ts")).toBe(CLOSED);
+    // The link to a file that was there all along reads the same.
+    expect(gateOf(env).closed("private-link.ts")).toBe(CLOSED);
+  });
+
+  it("the key-code checks say the same of such a link either way; a link to a missing file that may be opened is a missing file", () => {
+    const { root, env, code } = project();
+    fs.symlinkSync(path.join(root, "private", "later.ts"), path.join(root, "later-link.ts"));
+    fs.symlinkSync(path.join(root, "src", "gone.ts"), path.join(root, "gone-link.ts"));
+    const el = { codePaths: ["."], keyCode: [{ path: "later-link.ts" }, { path: "gone-link.ts" }] };
+    const before = checkKeyCode(code, gateOf(env), el);
+    fs.writeFileSync(path.join(root, "private", "later.ts"), "findMe\n");
+    const after = checkKeyCode(code, gateOf(env), el);
+    expect(before.map((c) => [c.status, c.text])).toEqual([
+      ["not-checked", `Not checked: ${CLOSED}.`],
+      ["file-missing", "The file is not there any more."],
+    ]);
+    expect(after).toEqual(before);
+    expect(JSON.stringify(after)).not.toContain("later.ts");
+  });
+});
+
 describe("the project's own folders", () => {
+  it("a link into them reads the same through the code the routes show (which hides them) as through the code folder (dp check)", () => {
+    const { env, code } = project();
+    const shown = hideFolders(code, ownFolderTest(env.project, code));
+    const routes = gateOf({ project: env.project, view: { code: shown } });
+    const check = gateOf(env);
+    for (const link of ["notes.md", "handoff.md", "model-link/workspace.json"]) {
+      expect(routes.closed(link), link).toBe(OWN_FOLDER_REASON);
+      expect(check.closed(link), link).toBe(OWN_FOLDER_REASON);
+    }
+  });
+
   it("are paths relative to the code root, worked out from the folders alone", () => {
     expect(HANDOFF_FOLDER).toBe("architecture/import/handoff");
     expect(PROMPTS_HANDOFF_FOLDER).toBe(HANDOFF_FOLDER);

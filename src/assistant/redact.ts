@@ -118,8 +118,9 @@ export interface FileSelector {
   refused(rel: string): string | null;
   /**
    * Why the rules close `rel` whether or not a file is there (outside the code folder, hidden, the intake, the ignore list, a
-   * deny-listed name, the project's own folders; for a link, its real path held to the same rules), or null. Never looks at
-   * whether the file exists, so it cannot be used to find out.
+   * deny-listed name, the project's own folders; for a link, its real path held to the same rules), or null. The answer never
+   * depends on whether the file exists, so it cannot be used to find out: a link whose target is not there is judged by where
+   * it points (`realFresh`), and the answer never names a link's real path.
    */
   closedBy(rel: string): string | null;
   /** The redacted text of an allowed file, or `{refused}` with the reason it is not given. */
@@ -158,12 +159,13 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     if (why) return why;
     return own?.(rel) ? OWN_FOLDER_REASON : null;
   };
-  // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing).
+  // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing). The
+  // reason never names where the link points: that would name a closed file.
   const closedByLink = (rel: string): string | null => {
     const real = code.resolved?.(rel);
     if (real !== undefined && real !== null && real !== rel) {
       const viaLink = rulesFor(real);
-      if (viaLink) return `it is a link to "${real}": ${viaLink}`;
+      if (viaLink) return `it is a link, and the file it points to is closed: ${viaLink}`;
     }
     return null;
   };

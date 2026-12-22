@@ -16,14 +16,13 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
-import { readState } from "../import/analysis.js";
 import { importDir, readIntake } from "../import/intake.js";
 import { readReview } from "../import/review.js";
 import { readEvidence } from "../import/scan.js";
 import type { HandoffOffer } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { buildDigest } from "./codeExcerpts.js";
-import { ownFolderTest } from "./fileGate.js";
+import { fileGate } from "./fileGate.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
@@ -122,9 +121,13 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
   const level = req.level!;
   const evidence = readEvidence(project.root);
   if (!evidence) throw new ModelError("Scan the code first: BMO's prompt is built from the scan.");
-  const { intake, errors } = readIntake(project.root);
+  const { errors } = readIntake(project.root);
   if (errors.length) throw new ModelError(`The intake has problems: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
-  const state = readState(project.root);
+  // BMO's file gate: an intake or ignore list that is there but cannot be read (no read permission, a folder by that name)
+  // reads as no file to `readIntake`, whose defaults close nothing; the gate refuses then, and so does the digest.
+  const files = fileGate({ project, view: { code } });
+  if ("problem" in files) throw new ModelError(`BMO cannot read the code now: ${files.problem}`);
+  const { intake, ignore } = files;
   let container: { id: string; name: string; codePaths: string[] } | undefined;
   if (level === "c3") {
     if (!req.container) throw new ModelError('A C3 turn is for one container: give its ID as "container".');
@@ -136,14 +139,14 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
     container = { id: req.container, name: idx.el(req.container).name, codePaths: getJson<string>(idx.el(req.container), CODE_KEY).map(String) };
   }
   const budgetTokens = Math.min(intake.settings.passBudgetTokens, opts.maxDigestTokens ?? Infinity);
-  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore: state.ignore, own: ownFolderTest(project, code), ...(container ? { container } : {}) });
+  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore, own: files.own, ...(container ? { container } : {}) });
   return {
     level,
     digest,
     intake,
     feedback: importFeedback(drafts),
     modelSummary: summary(container?.id),
-    ignore: state.ignore,
+    ignore,
     ...(container ? { container: { id: container.id, name: container.name } } : {}),
   };
 }

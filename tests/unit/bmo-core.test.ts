@@ -10,7 +10,7 @@ import { diffModels } from "../../src/core/diff.js";
 import { createElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { deepClone } from "../../src/core/util.js";
-import { defaultIntake, type Intake } from "../../src/import/intake.js";
+import { defaultIntake, intakePath, type Intake } from "../../src/import/intake.js";
 import { IMPORT_SCHEMA } from "../../src/import/schema.js";
 import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { BmoError, promptHash, type Backend } from "../../src/assistant/backend.js";
@@ -718,6 +718,21 @@ describe("the preview carries the template and the scope", () => {
     expect(JSON.parse(fs.readFileSync(path.join(handoffDir(dir), "handoff.json"), "utf-8")).template).toBe(ref);
     expect(offer.prompt.split("\n")[0]).toContain(`(\`${ref}\`)`);
     expect(fs.readFileSync(path.join(handoffDir(dir), "prompt.md"), "utf-8")).toBe(offer.prompt);
+  });
+
+  it("an import handoff is refused, and writes nothing, when the intake is there but cannot be read", () => {
+    const dir = demoDir();
+    const project = new Project(dir);
+    const disk = new DiskCode(project.codeRoot);
+    writeEvidence(dir, scanRepo(disk, defaultIntake()));
+    fs.rmSync(intakePath(dir), { force: true });
+    fs.mkdirSync(intakePath(dir), { recursive: true });
+    const prompt = path.join(handoffDir(dir), "prompt.md");
+    expect(fs.existsSync(prompt)).toBe(false);
+    expect(() => writeImportHandoff(project, new Drafts(project, null), disk, { task: "import-level", level: "c2" })).toThrow(
+      "BMO cannot read the code now: the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.",
+    );
+    expect(fs.existsSync(prompt)).toBe(false);
   });
 
   it("the handoff names the template in the prompt heading and in handoff.json", () => {
