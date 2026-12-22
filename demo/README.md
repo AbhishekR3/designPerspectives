@@ -85,7 +85,7 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 
 Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes and sensitivity labels as well.
 
-Then double-click **Payments Service** to see its components, and click **Payments Controller**. Its **Key code** section holds what is pinned as the place to start reading: `controller.ts` and its `payments` router, with a note. dp checks each pin against the code, and the chip opens the file at the line; a pin whose file or name is gone shows a warning here and in `dp check`. Type `sessionUser` under **Find a name in this element's code** and press **Search**: the lines that hold it are listed, and **Pin** keeps one. **dp suggests these files** lists files dp thinks may matter, such as the longest one.
+Then double-click **Payments Service** to see its components, and click **Payments Controller**. Its **Key code** section holds what is pinned as the place to start reading: `controller.ts` and its `payments` router, with a note. dp checks each pin against the code, and the chip opens the file at the line; a pin whose file or name is gone shows a warning here and in `dp check`. Type `sessionUser` under **Find a name in this element's code** and press **Search**: the lines that hold it are listed, and **Pin** keeps one. Press **Suggest files**: dp lists files it thinks may matter, such as the longest one, and **Pin file** keeps one.
 
 ### 4. Play a flow
 

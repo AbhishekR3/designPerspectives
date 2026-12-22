@@ -2,9 +2,9 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | dp searches code as plain text, a component's main files and functions are pinned, and one **regex reader** (a table of patterns plus language packs that are data only) takes over reading code, kept beside the exact readers until it matches them on fixtures. Not split or held: 5a and 5b are one wave. Ready to run after Waves 1 and 2 (2b) |
-| **Branch**      | `feat/w05-code-search`, from `main` after Waves 1 and 2 are merged                                                                                                                                                                                                                                                                                  |
-| **Size**        | L. Soft split point if the wave runs long: 5a is search and key code (steps 2 to 5); 5b is the reader and language packs (step 6)                                                                                                                                                                                                                   |
+| **Status**      | dp searches code as plain text, a component's main files and functions are pinned, and one **regex reader** (a table of patterns plus language packs that are data only) takes over reading code, kept beside the exact readers until it matches them on fixtures. In two parts: **5a built** on `feat/w05a-code-search-key-code` (see "Part 5a as built" below; not merged yet); 5b planned. Ready to run after Waves 1 and 2 (2b) |
+| **Branch**      | Two branches, each from `main`: `feat/w05a-code-search-key-code` (5a, built), then `feat/w05b-pattern-reader` (5b)                                                                                                                                                                                                                                                                                  |
+| **Size**        | L, in two parts, each its own branch and pull request: 5a is search and key code (steps 2 to 5; built); 5b is the reader and language packs (step 6)                                                                                                                                                                                                                   |
 | **Release**     | 0.10.0 (with Waves 14a, 33, 15)                                                                                                                                                                                                                                                                                                                     |
 | **Depends on**  | Wave 1 (context packs, citations) and Wave 2b (the list of fixed BMO commands and `dp find`). The backtracking numbers (3 commits per code file, windows of 7, 14, 30 or n days with 7 as the default) are already in place from the pre-wave batch                                                                                                 |
 | **Owner items** | 14 (more languages) and 8 (config files, `tools.py`) ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                  |
@@ -143,6 +143,97 @@ The owner's answers ([the questions section below](#questions-options-and-answer
 - **Highlights and backtracking:** highlights are pins, changed lines and imported functions, edited by pinning. The code-diagram toggle is built (item 10).
 - **Search and definitions:** "What can we do about this?" Applied as the definition cue in item 1.
 - **Vision:** feature H (codebase importing) and feature L (BMO finds and explains code).
+
+## Part 5a as built
+
+Built on `feat/w05a-code-search-key-code`. Not merged yet: no pull request number. The plan above stays as the plan; this part says what exists and where it differs. Part 5b (the pattern table and language packs, the dot-path read allow-list, the whole file with highlights, the code-diagram toggle, files per language, `resolve-imports` and the definition cue in search) is not built. This wave keeps its file and gets no review file until 5b is built.
+
+### What was built
+
+1. **Key code on an element** (COD-15). `dp.code.key` holds at most 12 `{path, name?, line?, note?}` (`KEY_CODE_MAX`).
+   - `cleanKeyCode` and `storedKeyCode` are in `modelEdits.ts`. The path is clean, relative, inside the element's code paths and not hidden; a code path `.` covers every file; the name passes `isKeyCodeName`; a path or note with a line break, a control character or a direction character is refused; the note is one line.
+   - It has a diff label ("Key code", `diff.ts`), and a `dp diff` cell lists the entries joined by "; " with the note in quotes.
+   - `--without keycode` in `dp export html` leaves it out.
+2. **One file gate.** `src/assistant/fileGate.ts` holds `fileGate` (BMO's gate, moved out of `runTask.ts`), `searchGate` (the same rules as a `CodeGate` for core), `projectCodeGate` (for `dp check`) and `ownFolderTest`. A file is allowed only when BMO's gate would open it. Search and key code mask a text with `redactText`, which is strict: no "send as it is", no "not a secret" list.
+3. **Code search** (COD-06). `src/core/codeSearch.ts`: three labelled tiers (whole name, other naming style for name-like queries, part of a longer name from 3 characters), the order, the caps and the honest cut texts. Every number of a result comes from the masked text. The code source gained `files()` and `readMany()` (`codeFiles.ts`): the code folder walks each real folder once and a git version lists with one `ls-tree` and reads with one `cat-file --batch`.
+4. **The surfaces of search.** `where <name>` in BMO (a command only with one name-like word; with an LLM on, `/where NAME`), `dp find <words> --code [--scope ID] [--limit N] [--json]` and `GET /api/code/search?q=&scope=&limit=` (`open`). A scope element with no code paths is refused with the reason (`noCodeToSearch`), since it has no code to search. The static export has no search.
+5. **Key code checks, hints and `dp check`.** `src/core/keyCode.ts`: `checkKeyCode` (ok, moved, file-missing, name-missing, not-checked, outside-paths), `keyCodeHints` (up to 5 files; name, folder, used or longest), `keyCodeResponse`, `keyCodeListText` (key code in words for `dp diff` and the coding plan), and `GET /api/code/key?owner=` (`open`), which gives the hints only with `hints=1`. `KEY_CODE_RULES` holds the rule IDs for Wave 6. `dp check` warns for file-missing, name-missing and outside-paths, and gives an information line for a moved name and one "Key code was not checked: ..." when the code cannot be read through the gate.
+6. **The UI.** The Key code section of the element panel (`ui/src/panels/KeyCodeSection.tsx`, `keyCodeText.ts`): chips that open the file at the line, search with Pin on a line or on a whole file, Pin one of the element's files, **Suggest files** (dp's suggestions, made only when pressed), the checks, and Propose with BMO. An element with no code paths has no search, only a line that says to add its code paths first. Search, Pin and the suggestions are for a person who may edit the element. The BMO sheet shows the proposed rows; the chat's hint line lists `/where NAME`. A static export shows the stored rows as text and requests nothing.
+7. **BMO proposes key code.** The task `propose-key-code` (template `propose-key-code@1`, `src/assistant/keyCodeProposals.ts`, `tasks.ts`, `prompts.ts`): the answer is cited statements; dp turns each file cite into a row and verifies it against the code that was sent, and only a verified row can be pinned. The same rows come from a handoff answer. `dp bmo run propose-key-code` prints the checked rows on standard output and the rest, with why, on standard error. `dp bmo eval` has two cases (`payments-controller`, `currency-converter`) with canned answers.
+8. **The project's own folders are not code** (owner answer 5, SEC-02). `ownFolders` (`core/project.ts`), `hideFolders` and `hiddenBy` (`core/codeView.ts`) and `ownFolderTest` give one rule to the tree, `GET /api/code/file` and `/files`, the code diagram, search, key code, BMO's gate and code excerpts, the import digest, `POST /api/code/open-local` and the coding plan's progress check, on disk, in a draft and at a git version, by real path. BMO's gate also refuses every file when the intake or the ignore file is there but cannot be read.
+9. **Cross-site and same-site reads are refused** (owner answer 4, SEC-01). A `GET` or `HEAD` to `/api/*` with `Sec-Fetch-Site` of `cross-site` or `same-site` gets 403 "Cross-site requests are not allowed."; `same-origin`, `none` and no header pass.
+10. **Text printed to a terminal is safe** (COD-03, COD-14). `terminalSafe` and `terminalLine` (`util.ts`) show control characters, C1, U+2028, U+2029 and direction marks as spaces in the text output of `dp bmo run`, `dp find`, `dp help`, `dp context` and `dp check`. `--json` is exact.
+11. **Speed.** `withRealpathMemo` (`util.ts`) asks the disk once per real path during one search, one key-code call or one response; a read of a file's bytes resolves its path again (`realFresh`). The listing leaves the own folders out as it walks (`FileListOptions.skip`). `trimSlashes` and `trimEndSlashes` replace slash-trimming patterns that were quadratic on a long run of slashes.
+12. **The demo.** Key code pinned on three components, the tour's stops 3, 8, 10 and 15 (`demo/README.md`), and the description of the demo model names the tour that exists. `demo/` was regenerated.
+13. **Tests.** New files: `tests/unit/code-search.test.ts`, `code-search-gate.test.ts`, `find-code-route.test.ts`, `cli-find-code.test.ts`, `where-command.test.ts`, `key-code.test.ts`, `key-code-checks.test.ts`, `key-code-route.test.ts`, `key-code-ui.test.ts`, `bmo-propose-key-code.test.ts`, `own-folders-hidden.test.ts`, `realpath-memo.test.ts`, `cross-site-get.test.ts` and `tests/browser/key-code.spec.ts`; more cases in `scale.test.ts`, `cli-check-diff.test.ts`, `cli-bmo.test.ts`, `bmo-core.test.ts`, `bmo-api.test.ts`, `planned-code.test.ts`, `code-open-local.test.ts`, `linear-text-cleaning.test.ts` and `tests/browser/export.spec.ts`. The surface snapshot has the two routes, `dp.code.key`, `--code`, `--scope` and `--limit` of `dp find`, and the task `propose-key-code`.
+
+### Differences from the plan
+
+- **No lock and no 409.** One process runs one search at a time, because a search is synchronous, so the planned "a second search gets 409" has nothing to guard. The cost: one search can hold the whole process, every project of a hub included, for up to its 2 second budget.
+- **No search box.** Search is in the Key code section, in the BMO chat as `/where` and on the command line. The plan's step 4 listed a search box.
+- **A third rule ID.** `key-code/outside-paths` joins the two Wave 6 asked for.
+- **The `longest` hint** is the longest file no earlier signal named, because a literal "the one longest file" would often name nothing.
+- **Two things changed past the plan** (they are in the decisions): the own-folder rule was extended to every reader of code, BMO's gate included (a doc picked by path or a link could send a hand-off prompt otherwise), and BMO's gate refuses every file when the intake or ignore file cannot be read.
+- **Beyond the plan, fixes found on the way:**
+  - A code path `.` covered nothing in `codePathCovered`, so mapping a file to an element whose code path is `.` was refused in a draft. `pathsCover` fixes it.
+  - A git version of a code root in a repository subfolder listed and read nothing, because `ls-tree` ran without `--full-tree`.
+  - `SKIP_DIRS` moved to `codeFiles.ts` (`codeMap.ts` re-exports it).
+  - `POST /api/code/open-local` refuses the project's own folders.
+  - `tests/unit/credential-backup.test.ts` failed about once in a hundred runs, when a short word turned up in random base64; it now looks for short words outside the sealed fields.
+  - `propose-key-code` is refused with 422 when the intake or the ignore list cannot be read, before a prompt is built.
+- **`where` runs only with one name-like word** after it (`nameToken`); `where parse order` is free text and runs as find.
+- **Not built from the plan's list, for later:** BMO's component-to-file link proposals (Wave 15), `GET /api/code/search` hiding a file by a role's rule (Wave 19), and everything of 5b.
+
+### From the reviews
+
+Read-only checks by `code-reviewer`, `security-auditor` and `performance-engineer` ran on the finished diff; each finding was fixed in the commit named in the git log.
+- **Speed.** The route search of a rare name took about 1,010 ms and a common one about 1,100 ms; they now take about 228 ms and 270 ms (key code of a whole-tree element: about 1,080 ms to about 300 ms). Fixes: `withRealpathMemo`, and `FileListOptions.skip`, so hidden folders are never walked. The scale budgets are 3 times the measure with a floor of 250 ms.
+- **An absolute path got around the own-folder rule** in `GET /api/code/file` on main. The route now cleans the path first.
+- **Whether a link was closed depended on whether its target existed.** `realFresh` follows a dangling link to where it points, so the decision is the same before and after the file is made; a link to `.git/hooks/x` or outside the code root is refused.
+- **A broken `levels.json` closed the gate.** `readIgnore` reads `ignore.json` alone.
+- **Import tasks read the intake directly**, so an intake that was there but unreadable gave a prompt with nothing closed. They go through `fileGate` now.
+- **BMO marked a qualified name verified when only its last part was checked.** Every part must be a whole name in the lines sent.
+- **A hand-edited `dp.code.key` (a name that is not text) crashed readers.** `storedKeyCode` is the one reader.
+- **A large search could come back empty instead of partial.** `readGated` gates and reads in rounds.
+- **The Key code section refetched `GET /api/code/key` on every model edit.** It fetches when the element's name, code paths or key code, or the model shown, change.
+- **Control characters from an answer, the code or the model reached the terminal.** Item 10.
+- **Quadratic slash trims** at six sites, then at six more: item 11.
+- **The coding plan's progress check read the code without the own-folder rule.** Fixed.
+- **Format.** CI's format step failed on `scripts/make-demo.ts`; fixed.
+- **Under load,** one local CI run failed two scale budgets (search rare 933 ms against 760, search at a git commit 504 against 270; alone 245 and 85 ms). The Wave 5a scale cases now take the fastest of up to three runs.
+- **The final review** (`code-review`, high, on the whole branch), fixed after it:
+  - `GET /api/code/key` made the hints on every look, so selecting an element with a large code folder held the server for up to the 2 second budget, and for a Viewer, who never sees them. The hints are now made only with `hints=1`, which the section's **Suggest files** sends.
+  - A row dp did not check read "Not checked: Not checked: ...": the section shows the server's words once (`checkLine`).
+  - An element with no code paths offered a search that always found nothing: the section says to add code paths, and a scoped search is refused with the reason.
+  - `propose-key-code` sent a pinned file that the element's code paths no longer cover (or a folder) first among the excerpts: only files under the code paths go first.
+  - "Pin" on a search line with no name to take kept the file with an unseen line: such a line has no Pin of its own (`linePin`).
+  - The coding plan showed a key code change as JSON: it uses the words of `dp diff` (`keyCodeListText`).
+  - A name of only spaces was refused with an odd message, and a long note could be cut inside a character outside the BMP: a blank name is no name, and the cut keeps whole characters.
+- **BMO smoke runs.** Two handoff runs with a fresh agent reading only the prompt: the first refused a row whose quote was a whole declaration line, which led to the task rule that the quote is the name alone; the second gave three verified rows and did not propose the pinned names again. A run with a small local model (Ollama, gemma3:1b) had 0 cited statements, so it proposed no rows and nothing crashed.
+- **Accessibility.** Focus moves to a status line after Pin and Remove, names hold the visible text, buttons are off while saving, targets are 24 px. Not checked with a screen reader.
+
+### Limits
+
+- Search is synchronous: one search, or one press of **Suggest files** (`GET /api/code/key` with `hints=1`), can hold the process (every project of a hub) for up to its 2 second budget, and nothing stops repeat calls. The listing and a git version's `cat-file` batch run before the first look at the clock: they are bounded by 50,000 paths and 64 MB, not by the 2 seconds.
+- When a listing hits its 50,000 cap, the code folder keeps the first files in walk order and a git version the first in sorted order (each stable).
+- A path inside a skipped folder (`node_modules`, `dist`, ...) is left out of listings, but the gate has no rule against it (as for BMO).
+- Moved and ok are by token occurrence only: a call to the name on the pinned line reads ok. The definition cue (5b) improves it.
+- The home page card's counts leave key code out: `checkProject` is called there without a gate, and the card is cached by model version.
+- The hints read every file of the element's code paths, up to the caps, to count which file names others mention. The 10,000-file and 64 MB caps of the hints are not tested (no cheap fixture); the time cut is. On a slow disk the hints, so the prompt, can differ between the preview and the run; the hash check then refuses the run as stale, which is safe.
+- Planned code edits in a draft and changes on disk do not refresh the Key code section's checks while the element stays selected: the model version does not change with them.
+- `dp diff`, `dp roles list`, `dp users list` and `dp history` print model text without `terminalSafe`.
+- `dp find` ends with `process.exit` in its model search, which can cut a long piped output (`dp find --code` sets `exitCode` and lets the output drain).
+- A trailing-slash pattern stays at `hosts.ts`, `connectionTest.ts` (URLs from the person's own settings), `demoSystem.ts` and `git.ts` (a fixed folder name): none takes text from a repository.
+- `dp check`'s code-path warnings (and the challenge lines sent to an LLM) say whether a closed code-path folder exists ("points to X, which does not exist"). That is older than 5a; the key code lines never do.
+- Pins are checked by name, not by what the name defines; `challengeLints` carries key-code lines on main only.
+- A pinned path that is now a link to a file outside the code folder, or to a hidden file, reads file-missing, as the tree, the viewer and search treat it (they show it nowhere); it is not told apart from a file that is gone.
+- The coding plan's details show a changed condition, data access or attachments as JSON (older than 5a); key code is in words.
+
+### Notes for the 0.10.0 release entry
+
+- **Added.** Code search (`dp find <name> --code`, `where <name>` in BMO, `GET /api/code/search`); key code on an element (Key code section, checks in `dp check`, dp's suggestions on request, `GET /api/code/key`, `dp.code.key`); BMO's `propose-key-code` with every row checked by dp; `--without keycode` in the export; the demo's key code and tour stops.
+- **Changed.** A `GET` or `HEAD` to `/api/*` whose `Sec-Fetch-Site` is `cross-site` or `same-site` is refused (403 "Cross-site requests are not allowed."). The app, the CLI, scripts and typed addresses are unaffected; a page on another origin, another localhost port included, can no longer load dp's API answers. Text printed by `dp bmo run`, `dp find`, `dp help`, `dp context` and `dp check` shows control and direction characters as spaces.
+- **Fixed.** The code viewer, the tree, the files route and the code diagram no longer show the project's `architecture/` folder or BMO's hand-off folder when the code folder holds them. A git version of a code folder in a repository subfolder listed nothing. Mapping a file to an element whose code path is `.` was refused in a draft. BMO refuses every file, and a prompt is not built, when the import intake or the ignore list is there but cannot be read.
 
 ## Questions, options and answers
 
@@ -326,7 +417,7 @@ Only one agent builds the UI or runs `cd ui && npm run build` at a time.
 - **Model data.** `dp.code.key` needs a unit, a diff label ("Key code"), merge, the change list and `dp diff`.
 - **Evidence.** If the scan's evidence changes with the new reader, `schemaVersion` goes up and the output stays byte-stable.
 - **Static export.** Includes key code. Does not include search.
-- **Security model.** In CONTRIBUTING: search reads only what the viewer can read, shows masked lines, and makes no outbound call.
+- **Security model.** In CONTRIBUTING: search reads only what BMO may read (the viewer stays unmasked, so search is stricter than the viewer), shows masked lines, and makes no outbound call; cross-site and same-site GETs to `/api/*` are refused; the project's own folders are not code.
 
 - **Demo.** Add key code to a few demo components (the demo tour says where), run `npm run make-demo`, commit `demo/`.
 

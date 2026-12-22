@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 and PRO-24 are at the end of the decision list.
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14 and COD-15 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -541,6 +541,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-12-14 | Kept: the title and text now say when it applies (a draft with planned code edits and the apply option ticked) and why code goes first; "the option is unticked when the draft has a branch" and "planned code edits have no undo history of their own" folded in. |
 | 2026-12-15 | Kept: code first, then the model; the entry says why.                                                                                                                                                                                                              |
 | 2026-12-19 | Built (Wave 16b): no route writes a code file on main (the `writeCode` flag is gone and the `code` permission means planning edits in a draft); the code viewer is labelled (original, planned change, planned deletion, earlier version from git); a draft file with a planned edit has Planned change, Original and Compare tabs; "Open in your editor" opens the code folder's source or data file in the computer's text editor. |
+| 2026-12-21 | Changed (Wave 5a): "Open in your editor" refuses a file in the project's own folders (SEC-02). |
 
 ## DRF-03 - Drafts record an author and show how far main has moved
 
@@ -599,6 +600,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-030 to SEC-01 (commit 3038bbe).                                                                          |
 | 2026-12-14 | Kept: the network-bind rule folded in; "later changes" removed as history; the consequence for framing stated in user words. |
 | 2026-12-15 | Kept: the no-frame rule, worded as "open it in its own browser tab".                                                         |
+| 2026-12-21 | Changed (Wave 5a): a GET or HEAD to `/api/*` whose Sec-Fetch-Site is `cross-site` or `same-site` is refused with 403 "Cross-site requests are not allowed." (owner's answer); `same-origin`, `none` and no header pass, and the page stays open. A page on another origin can no longer load any API answer. |
 
 ## SEC-02 - Hidden paths are off limits
 
@@ -609,6 +611,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-12-14 | Kept: hidden code paths refused when entered (from PRO-15); the 1 MB cap explained.                                                                                                                                                                                                |
 | 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
 | 2026-12-20 | Changed (Wave 27, built before Wave 5): the 1 MB refusal gives the file's size in bytes and says to edit it outside dp, when opening, when saving in a draft and for a file from a git version (which was shown cut off). The code level and BMO still read the first 1 MB. The allow-list stays with Wave 5. |
+| 2026-12-21 | Changed (Wave 5a): the project's own `architecture/` folder and BMO's hand-off folder are not code: the tree, the viewer, the code diagram, search, key code, BMO, the import digest, open-local and the coding plan's progress check skip them, by real path, on disk, in a draft and at a git version (owner's answer). The read allow-list stays not built, now named Wave 5b; the entries a person adds will count on this machine only (owner's answer). |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -821,6 +824,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-12-14 | Kept and shortened; roles as permissions (`import`, `import.final`); run-confirmation details and hub BMO settings moved to COD-08.                                              |
 | 2026-12-15 | Changed: a person may send a masked item as it is, per item or per run (the choice is in the hash), plus a per-project "not a secret" list; the code folder counts as inside dp. |
 | 2026-12-19 | Built (Wave 16b): the one-file pick. BMO reads one text file (.txt, .md, .csv, .json, at most 256 KB) that a local attachment names, for one run, only where dp runs on this computer and, with sign-in on, for a holder of `bmo.settings`; the text is masked and covered by the preview hash and read again for the run. |
+| 2026-12-21 | Changed (Wave 5a): text that dp prints to a terminal and that a model, the code or a hand-edited file can write is shown with control characters and direction marks as spaces (`terminalSafe`, `terminalLine`; `--json` exact); BMO's file gate refuses every file when the intake or the ignore file is there but cannot be read; the own folders are never read (SEC-02). |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -831,6 +835,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21    | Renumbered from DEC-047 to COD-04 (commit 3038bbe).                                                                                                                                         |
 | 2026-12-14    | Kept: changes recorded as decided, not built (whole file with editable highlighting; 3 commits per file; window of 7, 14, 30 or n days, default 7).                                         |
 | 2026-12-15    | Changed: highlights are key-code pins, lines changed in the window and functions other steps import; the last 3 commits per code file and 15 for the model; windows of 7, 14, 30 or n days. |
+| 2026-12-21 | Changed (Wave 5a): the pins that the highlights show are key code, now COD-15 (they were cited as COD-06); the whole file with highlights stays not built, now named Wave 5b. |
 
 ## COD-05 - The code level shows where a connection enters and leaves the code
 
@@ -840,8 +845,9 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-069 to COD-05 (commit 3038bbe).                                     |
 | 2026-12-14 | Kept and shortened.                                                                     |
 | 2026-12-15 | Changed: a code diagram can show only files that sit on a line to another element.      |
+| 2026-12-21 | Changed (Wave 5a): the code diagram skips the project's own `architecture/` folder and BMO's hand-off folder (SEC-02); the toggle stays not built, now named Wave 5b. |
 
-## COD-06 - dp finds code by search, pins key code, and reads imports and definitions with one generic regex reader [planned, not built]
+## COD-06 - dp finds code by search, and reads imports and definitions with one pattern table
 
 | Date       | Change                                                                                                                                                                                                                                                                             |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -849,6 +855,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-11-21 | Renumbered from DEC-096 to COD-06 (commit 3038bbe).                                                                                                                                                                                                                                |
 | 2026-12-14 | Kept: PRO-19 N2, N4, N5, N8 and PRO-20 P8 folded in; the metrics sentence moved to the new COD-12.                                                                                                                                                                                 |
 | 2026-12-15 | Changed: the regex reader is kept as one pattern table with line-start anchoring and a generic comment and string masking pass; BMO only for unresolved cases, checked against the file; data-only language packs for Python, JS/TS and Java; a small `pom.xml` and Gradle reader. |
+| 2026-12-21 | Changed (Wave 5a): search is built (`where`, `dp find --code`, `GET /api/code/search`): it reads only what BMO may read, shows masked lines and works out every number from the masked text; the code viewer stays unmasked (owner's answer). Title and decision no longer hold key code, which is COD-15. "Hits that look like a definition first" is not built (Wave 5b). The pattern table, the packs and the manifests stay not built, now named Wave 5b. |
 
 ## COD-07 - Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]
 
@@ -893,6 +900,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | 2026-12-15 | Changed: each BMO task names its computed parts first.                                                        |
 | 2026-12-18 | Built (Wave 1): the result classes, `docs/determinism.md`, citation checks on text answers, one fixed template per situation, sampling in the run log. Evaluation and the commands are still not built. |
 | 2026-12-18 | Built (Wave 30): the evaluation: cases in `demo/bmo-eval/` over a temporary copy of the demo, `dp bmo eval` (`--canned`, `--preview` with one combined hash, `--yes-send HASH`), scored on ids and citations; expected unknowns by whole-term match (approximate). The commands are still not built. |
+| 2026-12-21 | Changed (Wave 5a): `where` joins the commands that need no LLM (`/where NAME` with an LLM on); `propose-key-code@1` is a BMO task whose rows dp verifies one by one before a person can pin them (COD-15). The template versions are corrected to the code: the text templates are `@6` and `help@4` since Wave 16b (the entry still said `@5` and `help@3`). |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1100,6 +1108,19 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18 a
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-20 | Added as a new entry and built (Wave 27): `dp export csv` and "Elements as CSV" in the Download menu, one row per element, one column per tag group, through the shared writer; a byte order mark only in a file; a project with a hiding rule is refused until Wave 19 adds `--as`. PRO-19 to PRO-23 are taken in this file, so the number is 24. |
+
+## COD-14 - dp's own docs answer questions about dp, and dp context prints a pack
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-18 | Added as a new entry and built (Wave 2b): dp's own docs and command help are a corpus searched without a model (`dp help`, the help card, `dp find`); "Ask about dp" answers from its top sections and cites them; `dp context` prints a pack. (This row was written on 2026-12-21: the entry had no section here until then.) |
+| 2026-12-21 | Changed (Wave 5a): `where` joins the commands, `dp find --code`, `GET /api/code/search` and `GET /api/code/key` are named, and the text output of `dp find`, `dp help`, `dp context`, `dp bmo run` and `dp check` shows control and direction characters as spaces (`--json` exact). The help task's version is corrected to the code, `help@4` (the entry said `help@2`). |
+
+## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-21 | Added as a new entry and built (Wave 5a): `dp.code.key` on an element (at most 12 `{path, name?, line?, note?}`), the checks (ok, moved, file-missing, name-missing, not-checked, outside-paths) with the stable rule IDs of Wave 6, `dp check` lines, `GET /api/code/key`, dp's hints, the Key code section of the element panel, BMO's `propose-key-code@1` with every row verified, and `--without keycode` in the export. It was part of COD-06 (key code, "not built (Wave 5)"). The definition cue and files per language stay not built (Wave 5b). |
 
 ## Answered questions and where they went
 
