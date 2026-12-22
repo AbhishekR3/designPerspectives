@@ -9,6 +9,9 @@ import { serve } from "@hono/node-server";
 import { Command, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
+import { searchCode } from "./core/codeSearch.js";
+import { hideFolders } from "./core/codeView.js";
+import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
 import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
@@ -42,8 +45,8 @@ import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
-import { ModelError } from "./core/modelEdits.js";
-import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
+import { buildIndex, CODE_KEY, getJson, ModelError } from "./core/modelEdits.js";
+import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -534,8 +537,12 @@ export function program(): Command {
     .option("--json", "Print the result as JSON: errors, warnings, infos and the comment counts. Exit codes stay the same.")
     .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean; json?: boolean }) => {
       const opts = { localLinks: true, comments: true };
-      // One project: its counts; a hub: the counts of each project by its ID.
-      const found = o.hub ? checkHubFolder(dir, opts) : checkProject(openProject(dir, o.codeRoot), opts);
+      // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
+      const single = () => {
+        const project = openProject(dir, o.codeRoot);
+        return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
+      };
+      const found = o.hub ? checkHubFolder(dir, opts) : single();
       const { errors, warnings, infos } = found;
       const comments = "commentsByProject" in found ? found.commentsByProject : found.comments;
       if (o.json) {
@@ -1924,9 +1931,48 @@ function contextCommands(p: Command): void {
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
-    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string }) => {
+    .option("--code", "Search the code folder only (no model, notes or docs): the files that hold the name, with their lines. With --json: the code search result. Exit code 1 when no file holds it.")
+    .option("--scope <id>", "With --code: only the code paths of this element.")
+    .option("--limit <n>", `With --code: at most this many files (1 to ${CODE_SEARCH_LIMIT_MAX}; default 20).`)
+    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string; code?: boolean; scope?: string; limit?: string }) => {
+      const refuse = (message: string): void => {
+        console.error(message);
+        process.exitCode = FIND_EXIT.none;
+      };
+      if (!o.code) {
+        if (o.scope !== undefined || o.limit !== undefined) return refuse("--scope and --limit go with --code: dp find --code <name> [--scope ID] [--limit N].");
+      }
+      let limit: number | undefined;
+      if (o.limit !== undefined) {
+        limit = /^\d{1,6}$/.test(o.limit) ? Number(o.limit) : 0;
+        if (limit < 1 || limit > CODE_SEARCH_LIMIT_MAX) return refuse(`--limit must be a whole number from 1 to ${CODE_SEARCH_LIMIT_MAX}.`);
+      }
       const project = openProject(o.path, o.codeRoot);
       const query = words.join(" ");
+      if (o.code) {
+        // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
+        const disk = new DiskCode(project.codeRoot);
+        const code = hideFolders(disk, ownFolderTest(project, disk));
+        let scope: { id: string; paths: string[] } | null = null;
+        if (o.scope !== undefined) {
+          const el = buildIndex(project.workspace).elements.get(o.scope);
+          if (!el) return refuse(`No element "${o.scope}" in this model (--scope takes an element ID).`);
+          scope = { id: o.scope, paths: getJson<string>(el, CODE_KEY) };
+        }
+        const gate = searchGate({ project, view: { code } });
+        if ("problem" in gate) return refuse(`The code cannot be searched: ${gate.problem}`);
+        let r: CodeSearchResult;
+        try {
+          r = searchCode(code, gate, query, { scope, ...(limit === undefined ? {} : { limit }) });
+        } catch (e) {
+          if (e instanceof ModelError) return refuse(e.message);
+          throw e;
+        }
+        if (o.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");
+        else process.stdout.write(codeBlocks(r));
+        if (!r.files.length) process.exitCode = FIND_EXIT.none;
+        return;
+      }
       const result = runCommand({ cmd: "find", args: query }, readCtx(project));
       if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
       else print(result);
@@ -1957,6 +2003,20 @@ function contextCommands(p: Command): void {
       else print(result);
       if (!result.found) process.exit(FIND_EXIT.none);
     });
+}
+
+/** `dp find --code` as text: one block per file (the path, the lines that matched and how, then the lines with their numbers), then what cut or limited it. */
+function codeBlocks(r: CodeSearchResult): string {
+  const tier = { whole: "whole name", style: "other naming style", part: "part of a longer name" } as const;
+  const out: string[] = [];
+  for (const f of r.files) {
+    out.push(`${f.path}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]})`);
+    for (const l of f.lines) out.push(`  ${l.line}: ${l.text}`);
+  }
+  if (!r.files.length) out.push(`No file of the code holds "${r.query}".`);
+  if (r.more) out.push("More files match than were given: raise --limit.");
+  if (r.cut) out.push(r.cut);
+  return out.join("\n") + "\n";
 }
 
 /** The code at a ref, or none when the code folder is not in that repository / has no such ref. */

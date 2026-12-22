@@ -7,6 +7,8 @@ import * as diagrams from "../core/diagrams.js";
 import { diffModels } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { DiskCode, NO_CODE, type CodeSource } from "../core/codeFiles.js";
+import { hideFolders } from "../core/codeView.js";
+import { ownFolderTest } from "../assistant/fileGate.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
@@ -370,8 +372,11 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (!readOnly) sealAtStart(credentials);
   }
 
+  /** A version's code without the project's own folders (`hideFolders`): what every reader of the version's code sees. The test is made per call, so a folder made since still counts. */
+  const shown = (code: CodeSource): CodeSource => hideFolders(code, ownFolderTest(project, code));
+
   const sel = (): Selection =>
-    selection.getStore() ?? { src: project, ref: "main", title: "Main model", cmp: null, cmpRef: null, cmpTitle: null, code: disk, cmpCode: null, planned: [], person: null };
+    selection.getStore() ?? { src: project, ref: "main", title: "Main model", cmp: null, cmpRef: null, cmpTitle: null, code: shown(disk), cmpCode: null, planned: [], person: null };
   const src = () => sel().src;
   const writable = (): Project => {
     const s = src();
@@ -383,10 +388,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const draftId = (ref: string) => ref.slice("draft:".length);
   /** A version's model, title and code. */
   const resolve = (ref: string): [ModelSource, string, CodeSource] => {
-    if (ref === "main") return [project, "Main model", disk];
+    if (ref === "main") return [project, "Main model", shown(disk)];
     if (ref.startsWith("draft:")) {
       const id = draftId(ref);
-      return [drafts.get(id), `Draft: ${drafts.info(id).title}`, drafts.code(id)];
+      return [drafts.get(id), `Draft: ${drafts.info(id).title}`, shown(drafts.code(id))];
     }
     if (ref.startsWith("ref:")) {
       const name = ref.slice("ref:".length);
@@ -397,7 +402,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       } catch {
         code = NO_CODE; // the code folder is in another repository without that ref
       }
-      return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, code];
+      return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, shown(code)];
     }
     throw new HttpError(422, `Unknown model version "${ref}".`);
   };
@@ -405,10 +410,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (against === "base") {
       if (!ref.startsWith("draft:")) throw new HttpError(422, "Only a draft has a base to compare with.");
       // A draft's planned code edits are compared with the code folder as it is now.
-      return [drafts.base(draftId(ref)), "Main model when the draft was made", disk];
+      return [drafts.base(draftId(ref)), "Main model when the draft was made", shown(disk)];
     }
     // A draft measured against main as it is now (not as it was when the draft was made).
-    if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", disk];
+    if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", shown(disk)];
     return resolve(against);
   };
 

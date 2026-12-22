@@ -132,9 +132,17 @@ export function installProtection(app: Hono, opts: { allowedHosts?: string[] | n
   }
 
   // Cross-site requests: another site's page must not change the model or the code folder.
+  // A read is refused too when the browser says it comes from another site or another origin on this site (another localhost port
+  // is "same-site"): a page there must not read the model, the code or the people. "same-origin" (the app), "none" (a typed
+  // address) and no header at all (the CLI, scripts, the Vite dev proxy) pass. The UI files outside /api are not covered.
   app.use("/api/*", async (c, next) => {
-    if (!SAFE_METHODS.has(c.req.method)) {
-      if (c.req.header("sec-fetch-site")?.toLowerCase() === "cross-site") {
+    const site = c.req.header("sec-fetch-site")?.toLowerCase();
+    if (SAFE_METHODS.has(c.req.method)) {
+      if ((c.req.method === "GET" || c.req.method === "HEAD") && (site === "cross-site" || site === "same-site")) {
+        return c.json({ detail: "Cross-site requests are not allowed." }, 403);
+      }
+    } else {
+      if (site === "cross-site") {
         return c.json({ detail: "Cross-site requests are not allowed." }, 403);
       }
       const origin = c.req.header("origin");
