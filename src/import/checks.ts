@@ -12,7 +12,7 @@
  * paths dp's built-in list does not cover), never with raw file access.
  */
 
-import { expandPaths } from "../core/codeMap.js";
+import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
@@ -347,10 +347,12 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
  * Claimed relationships between two components whose code is mapped, checked against the imports in that
  * code: a claimed one with no import is a warning (it may be a call that is not an import), unless dp cannot
  * tell whether there is one, and imports between components of the file with no relationship either way are
- * listed. Reads at most MAX_FILES files per component (expandPaths).
+ * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full.
  */
 function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, warn: (p: string, m: string) => void): void {
   const pathsOf = new Map<string, string[]>();
+  /** The components with more files than are read. */
+  const more = new Set<string>();
   const nameOf = (id: string) => {
     const i = fileObj.get(id);
     return i !== undefined ? file.objects[i]!.name : (idx.elements.get(id)?.name ?? id);
@@ -370,8 +372,9 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   for (const id of [...involved].sort()) {
     const paths = mapped(id);
     if (!paths.length) continue;
-    const [files] = expandPaths(code, paths);
-    if (files.length) pathsOf.set(id, files);
+    const found = filesBehind(code, paths, END_FILES_MAX);
+    if (found.files.length) pathsOf.set(id, found.files);
+    if (found.more) more.add(id);
   }
   if (pathsOf.size < 2) return;
   // A file belongs to the component with the longest matching path (a component inside another's folder).
@@ -399,7 +402,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   }
   const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
-    if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target)) continue;
+    if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target) || more.has(p.source) || more.has(p.target)) continue;
     if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) === null) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }

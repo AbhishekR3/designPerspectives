@@ -20,8 +20,8 @@
  *   one to the other (where dp cannot tell, no check is made). A failed citation or a contradiction makes the
  *   item unverified whatever else it cites.
  * Code is read only through a `CodeSource`, and a file at a dot path is searched with its secret values masked (SEC-02), so
- * whether a quote is found never tells a value dp hides. Imports are found by `ImportReader` over at most `MAX_FILES` files
- * per side (`expandPaths`), so a very large component can miss an import: the item then needs an explicit accept.
+ * whether a quote is found never tells a value dp hides. Imports are found by `ImportReader` over at most `END_FILES_MAX`
+ * files per side; where a side has more and no import was found, dp cannot tell, and no check is made.
  *
  * State, outside the model (nothing here is written to it):
  *   architecture/import/reviews/<draftId>.json   ReviewState: per item its level, checks and decision
@@ -43,7 +43,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { redactText } from "../assistant/redact.js";
 import { typedAnswers } from "../core/checklist.js";
-import { expandPaths } from "../core/codeMap.js";
+import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, sha1, type CodeSource } from "../core/codeFiles.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
@@ -172,10 +172,12 @@ function searchable(code: CodeSource, rel: string): string | null {
 
 /** An import from the code of `sourcePaths` to the code of `targetPaths`, or null; undefined when either has no file of its own, or when dp cannot tell. */
 function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>, imports: ImportReader): ImportEdge | null | undefined {
-  const [a] = expandPaths(code, edge.sourcePaths);
-  const [b] = expandPaths(code, edge.targetPaths);
-  if (b.every((f) => a.includes(f))) return undefined;
-  return imports.between([...a].sort(), b);
+  const a = filesBehind(code, edge.sourcePaths, END_FILES_MAX);
+  const b = filesBehind(code, edge.targetPaths, END_FILES_MAX);
+  const from = new Set(a.files);
+  if (b.files.every((f) => from.has(f))) return undefined;
+  const found = imports.between([...a.files].sort(), b.files);
+  return found === null && (a.more || b.more) ? undefined : found;
 }
 
 /**

@@ -1,7 +1,7 @@
 /** Imports that dp cannot settle (Wave 5b, COD-06): what the code diagram, the comparison of two versions, the coding plan, the import check and the review say when several files match an import, when a file could not be read in full, or when a limit left files out. */
 import { describe, expect, it } from "vitest";
 import { MAX_BYTES, type CodeSource } from "../../src/core/codeFiles.js";
-import { codeDiagram } from "../../src/core/codeMap.js";
+import { codeDiagram, END_FILES_MAX, MAX_FILES } from "../../src/core/codeMap.js";
 import { LINE_MAX } from "../../src/core/codeReader.js";
 import { FOLDER_FILES_MAX, PROJECT_FILES_MAX } from "../../src/core/codeResolve.js";
 import { buildPlanItems, codingPlan, planMarkdown } from "../../src/core/codingPlan.js";
@@ -329,6 +329,13 @@ describe("the check of an import file", () => {
     for (const unclear of [SEVERAL, LONG]) expect(warnings(file([["a", "b"]]), memory(unclear))).toEqual([]);
   });
 
+  it("a component of more than 60 files is looked at whole", () => {
+    // The import stands in the file that comes last.
+    const many = (text: string): Texts => ({ ...Object.fromEntries(Array.from({ length: MAX_FILES + 5 }, (_, i) => [`a/f${i + 100}.py`, ""])), "a/z.py": text, "b/k/m.py": "" });
+    expect(warnings(file([["a", "b"]], ["a", "b"]), memory(many("import k.m\n")))).toEqual([]);
+    expect(warnings(file([["a", "b"]], ["a", "b"]), memory(many("\n")))).toHaveLength(1);
+  });
+
   it("an import of a folder counts for a file of it that has no line", () => {
     const f = file([["a", "b"]], ["a", "b"]);
     f.objects = f.objects?.map((o) => (o.id === "new-b" ? { ...o, codePaths: ["b/z.go"] } : o));
@@ -352,6 +359,17 @@ describe("the review level", () => {
     expect(checks(ONE)).toEqual([true]);
     expect(checks(NONE)).toEqual([false]);
     for (const unclear of [SEVERAL, LONG]) expect(checks(unclear)).toEqual([]);
+  });
+
+  it("looks at every file of a component up to 5,000; past that, no import found is no check", () => {
+    const edge = { source: "a", target: "b", sourcePaths: ["a"], targetPaths: ["b"] };
+    const checks = (n: number, text: string) => {
+      const texts: Texts = { ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`a/f${i + 10_000}.py`, ""])), "a/z.py": text, "b/k/m.py": "" };
+      return reviewLevel({ kind: "relationship", name: "Uses", evidence: [], codePaths: [], edge }, null, memory(texts)).checks.flatMap((c) => (c.rule === "import-edge" ? [c.ok] : []));
+    };
+    expect(checks(MAX_FILES + 5, "import k.m\n")).toEqual([true]);
+    expect(checks(END_FILES_MAX, "\n")).toEqual([false]);
+    expect(checks(END_FILES_MAX + 1, "\n")).toEqual([]);
   });
 
   it("counts an import of a folder for a file of it that has no line", () => {

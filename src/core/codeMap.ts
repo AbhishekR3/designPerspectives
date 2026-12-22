@@ -41,6 +41,8 @@ const posix = path.posix;
 /** The files of a folder that a code diagram shows, by extension. */
 export const SOURCE_EXT = SHOWN_EXT;
 export const MAX_FILES = 60;
+/** Where a connection between two elements is checked against the code, at most this many files of each end are looked at. */
+export const END_FILES_MAX = 5000;
 
 /** A code folder path or a code source. */
 export type CodeInput = CodeSource | string | null;

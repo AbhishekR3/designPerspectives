@@ -13,7 +13,7 @@
  * Everything else (technology changes, flows, unmapped elements) is listed to check by hand.
  */
 
-import { expandPaths, filesBehind } from "./codeMap.js";
+import { END_FILES_MAX, expandPaths, filesBehind } from "./codeMap.js";
 import { sha1, type CodePlan, type CodeSource } from "./codeFiles.js";
 import type { Snapshot } from "./diff.js";
 import { ImportReader } from "./importReader.js";
@@ -215,9 +215,6 @@ function show(v: unknown): string {
   if (Array.isArray(v)) return v.length ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ") : "—";
   return typeof v === "string" ? v : JSON.stringify(v);
 }
-
-/** For a connection, at most this many files of each end are looked at. */
-const END_FILES_MAX = 5000;
 
 /** Why the imports of the files `from` do not settle whether one of them leads to a file of `to`, in a few words. No text of the code is in it. */
 function whyUnsettled(reader: ImportReader, from: string[], to: string[]): string {
