@@ -103,6 +103,23 @@ test("a name dp never reads is refused with the server's message, and nothing is
   await expect(never.getByRole("listitem").filter({ hasText: ".env.example" })).toBeVisible();
 });
 
+test("by keyboard, Remove and Save leave the keyboard on a control, and leaving with a change asks first", async ({ page, server }) => {
+  await page.goto(rolesTab(server));
+  const input = page.getByTestId("dot-paths-input");
+  for (const e of [".aa/", ".bb/"]) {
+    await input.fill(e);
+    await input.press("Enter");
+  }
+  await page.getByRole("button", { name: "Remove .aa/" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Remove .bb/" })).toBeFocused();
+  await page.getByTestId("dot-paths-save").press("Enter");
+  await expect(input).toBeFocused();
+  await page.getByRole("button", { name: "Remove .bb/" }).press("Enter");
+  await expect(input).toBeFocused();
+  await page.evaluate(() => (window.location.hash = "#/home"));
+  await expect(page.getByTestId("dialog")).toContainText("The changes to the dot files dp may read are not saved.");
+});
+
 test("a list written by hand says it does not count, and Save makes it count without a change", async ({ page, server }) => {
   write(server, ".dp/dot-paths.json", JSON.stringify({ added: [".circleci/"] }) + "\n");
   write(server, CONFIG, YAML);

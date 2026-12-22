@@ -1279,6 +1279,10 @@ button.cl-chip.target:hover {
 .open-types {
   margin-bottom: var(--space-5);
 }
+.open-types .chip .icon {
+  min-width: 24px;
+  min-height: 24px;
+}
 .people-actions,
 .roles-actions {
   align-items: center;

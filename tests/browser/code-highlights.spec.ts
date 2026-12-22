@@ -102,7 +102,9 @@ test.describe("on the demo with its history", () => {
     await expect(line(view, 7).locator(".bt-words")).toHaveText("");
     await expect.poll(() => keyCodeNames(server)).toEqual(["roundCents"]);
 
-    await view.locator(".chip", { hasText: /^convert •$/ }).click();
+    // The button stays about the name it unpinned, though that name's highlight is gone.
+    await expect(pin).toHaveText("Pin convert as key code");
+    await view.getByRole("button", { name: "convert, changed recently", exact: true }).click();
     await expect(pin).toHaveText("Pin convert as key code");
     await pin.click();
     await expect(view.getByTestId("bt-pin-said")).toHaveText("Pinned convert.");

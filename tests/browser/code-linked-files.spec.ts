@@ -46,8 +46,10 @@ test("ticked, it leaves the files on a line to another element, says so on the c
   const notice = page.getByTestId("hidden-files-notice");
   await node(page, LINKED).click();
   await expect(notice).toContainText("2 files not on a line to another element are hidden");
-  await notice.getByRole("button", { name: "Show all" }).click();
+  await notice.getByRole("button", { name: "Show all" }).press("Enter");
   await expect(notice).toHaveCount(0);
+  // The button is gone with its notice: the diagram has the keyboard.
+  await expect(page.getByTestId("canvas")).toBeFocused();
   for (const id of UNLINKED) await expect(node(page, id)).toBeVisible();
   for (const e of gone) await expect(edge(page, e.id)).toHaveCount(1);
   await clickEmptyCanvas(page);

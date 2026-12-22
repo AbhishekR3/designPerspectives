@@ -45,8 +45,8 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
   const [open, setOpen] = useState(startsOpen && file.exists);
   const [goal, setGoal] = useState<Goal | null>(highlights.length ? { line: highlights[0]!.from, focus: false } : null);
   const [at, setAt] = useState(0);
-  // The function last chosen by its chip; moving between highlights forgets it.
-  const [chosen, setChosen] = useState<string | null>(null);
+  // The name last chosen by its chip or pinned here, so the pin button stays about it; moving between highlights forgets it.
+  const [chosen, setChosen] = useState<{ name: string; line?: number } | null>(null);
   // What a pin did, shown while the key code still says so: an undo (or another change) takes the words away.
   const [said, setSaid] = useState<{ text: string; entry: KeyCodeEntry; pinned: boolean } | null>(null);
   const ids = { path: useId(), body: useId(), full: useId() };
@@ -68,12 +68,12 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
     setOpen(!open);
   };
   const goTo = (name: string, line: number) => {
-    setChosen(name);
+    setChosen({ name, line });
     setOpen(true);
     setGoal({ line, focus: true });
   };
 
-  const subject = chosen ?? (current ? highlightName(current, file.functions) : null);
+  const subject = chosen?.name ?? (current ? highlightName(current, file.functions) : null);
   const full = !!pin && pin.keyCode.length >= KEY_CODE_MAX;
   const pinButton = (entry: KeyCodeEntry, name: string, testId: string) => {
     const pinned = pin!.keyCode.find((k) => sameEntry(k, entry));
@@ -92,6 +92,8 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
         aria-describedby={!stored && full ? ids.full : undefined}
         onClick={async () => {
           if (off) return;
+          // Unpinning can take the highlight that named the button: without this, the focused button would turn to another name.
+          if (entry.name) setChosen({ name: entry.name, line: entry.line });
           setSaid(null);
           if (await pin!.toggle(entry, stored)) setSaid({ text: stored ? `Unpinned ${name}${note ? " and its note" : ""}.` : `Pinned ${name}.`, entry, pinned: !stored });
         }}
@@ -101,7 +103,7 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
       </button>
     );
   };
-  const subjectLine = file.functions.find((f) => f.name === subject)?.line ?? current?.from;
+  const subjectLine = chosen?.line ?? file.functions.find((f) => f.name === subject)?.line ?? current?.from;
 
   return (
     <div className="bt-file" data-testid="backtrack-file">
@@ -130,6 +132,8 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
               key={`${fn.name}:${fn.line}`}
               className={`chip small${fn.changed ? " changed" : ""}`}
               title={`${fn.kind}, line ${fn.line}${fn.changed ? ", changed recently" : ""}`}
+              // The dot is the cue on screen; a screen reader gets the words.
+              aria-label={fn.changed ? `${fn.name}, changed recently` : undefined}
               disabled={!file.exists}
               onClick={() => goTo(fn.name, fn.line)}
             >
@@ -222,7 +226,9 @@ function CodeText({ path, readText, highlights, goal }: { path: string; readText
     el.scrollLeft = 0;
     setFirst(Math.floor(el.scrollTop / LINE_HEIGHT));
     if (goal.focus) {
-      el.scrollIntoView({ block: "nearest" });
+      // A box taller than the panel (200% zoom) is shown from its top, where the line asked for is.
+      const panel = el.closest(".backtrack-detail");
+      el.scrollIntoView({ block: panel && el.offsetHeight > panel.clientHeight ? "start" : "nearest" });
       el.focus({ preventScroll: true });
     }
   }, [goal, ready]);

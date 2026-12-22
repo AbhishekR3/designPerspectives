@@ -916,7 +916,7 @@ export function Canvas({
   );
 
   return (
-    <div className="canvas" ref={wrapper} tabIndex={-1} data-testid="canvas" onPointerDownCapture={(e) => (addDown.current = addsToSelection(e))}>
+    <div className="canvas" ref={wrapper} tabIndex={-1} role="group" aria-label="Diagram" data-testid="canvas" onPointerDownCapture={(e) => (addDown.current = addsToSelection(e))}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -1044,7 +1044,14 @@ export function Canvas({
           {hiddenByFilter > 0 && (
             <div className="line-filter-notice float" role="status" data-testid="line-filter-notice">
               <span>{plural(hiddenByFilter, "line")} hidden by the line filter</span>
-              <button className="ghost tiny" onClick={onShowAllLines} data-testid="line-filter-show-all">
+              <button
+                className="ghost tiny"
+                onClick={() => {
+                  wrapper.current?.focus({ preventScroll: true });
+                  onShowAllLines();
+                }}
+                data-testid="line-filter-show-all"
+              >
                 Show all
               </button>
             </div>

@@ -1067,6 +1067,14 @@ button.change-item:disabled {
 }
 
 /* The code diagram's panel: the file toggle and the imports that match several files (Wave 5b). */
+.code-only-linked label,
+.code-ambiguous summary {
+  min-height: 24px;
+  align-content: center;
+}
+.code-only-linked label {
+  display: block;
+}
 .code-only-linked p {
   margin: var(--space-1) 0 0;
 }

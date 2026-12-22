@@ -400,6 +400,13 @@
   width: max-content;
   max-width: 90%;
 }
+/* The canvas takes the keyboard when a notice goes: its ring is drawn inside, as the edges around it are clipped. */
+.canvas:focus-visible {
+  outline-offset: -2px;
+}
+.line-filter-notice button {
+  min-height: 24px;
+}
 .line-filter-notice {
   display: flex;
   align-items: center;

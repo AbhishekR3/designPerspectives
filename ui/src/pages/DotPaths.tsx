@@ -4,9 +4,10 @@
  * an entry; nothing is shown when it refuses the request.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { errorMessage, notify } from "../common/notify";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { DotPaths } from "../types";
 
 export function DotPathsSection({ project }: { project: string | null }) {
@@ -14,6 +15,19 @@ export function DotPathsSection({ project }: { project: string | null }) {
   const [added, setAdded] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // The place of an entry just removed: its button is gone, so the next one (else the field) takes the keyboard.
+  const removed = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = removed.current;
+    if (at === null) return;
+    removed.current = null;
+    const buttons = section.current?.querySelectorAll<HTMLButtonElement>(".chip button");
+    (buttons?.[Math.min(at, buttons.length - 1)] ?? input.current)?.focus();
+  }, [added]);
+  const dirty = !!info && JSON.stringify(added) !== JSON.stringify(info.added);
+  useUnsavedGuard(dirty, { scope: "page:people", message: "The changes to the dot files dp may read are not saved.", onDiscard: () => info && setAdded(info.added) });
   useEffect(() => {
     let gone = false;
     api.dotPaths(project).then(
@@ -29,7 +43,6 @@ export function DotPathsSection({ project }: { project: string | null }) {
     };
   }, [project]);
   if (!info) return null;
-  const dirty = JSON.stringify(added) !== JSON.stringify(info.added);
   // A list dp did not save on this computer, or one it cannot use, is saved as it is shown: that makes it count here.
   const canSaveNow = dirty || !info.accepted || info.problem !== null;
   const add = () => {
@@ -47,13 +60,15 @@ export function DotPathsSection({ project }: { project: string | null }) {
       setInfo(d);
       setAdded(d.added);
       setError(null);
+      // Save turns off now: the keyboard goes to the field beside it.
+      input.current?.focus();
       notify.success("Saved the dot files dp may read.");
     } catch (e) {
       setError(errorMessage(e));
     }
   };
   return (
-    <section className="open-types" data-testid="dot-paths">
+    <section className="open-types" data-testid="dot-paths" ref={section}>
       <h3>Dot files dp may read</h3>
       <p className="muted small">
         dp reads no file or folder whose name starts with a dot, except these. They are read only, and secret values in them are masked. Added entries count on this computer only.
@@ -68,7 +83,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
       </p>
       <p className="small">
         <strong>Added here:</strong> {added.length === 0 && <span className="muted">none</span>}{" "}
-        {added.map((e) => (
+        {added.map((e, i) => (
           <span key={e} className="chip" data-testid={`dot-path-${e}`}>
             {e}
             {info.canSave && (
@@ -78,6 +93,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
                 aria-label={`Remove ${e}`}
                 onClick={() => {
                   setError(null);
+                  removed.current = i;
                   setAdded(added.filter((x) => x !== e));
                 }}
               >
@@ -94,6 +110,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
           </p>
           <div className="row">
             <input
+              ref={input}
               value={typed}
               onChange={(e) => {
                 setTyped(e.target.value);

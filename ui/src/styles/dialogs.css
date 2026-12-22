@@ -778,11 +778,14 @@ kbd {
 .bt-line.pinned .bt-gutter {
   border-right-color: var(--accent);
 }
+/* The edge's style tells the kind too, on the lines that have no word. */
 .bt-line.changed .bt-gutter {
   border-right-color: var(--amber);
+  border-right-style: dashed;
 }
 .bt-line.imported .bt-gutter {
   border-right-color: var(--link);
+  border-right-style: double;
 }
 .pd-back {
   margin-left: auto;
