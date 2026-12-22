@@ -22,7 +22,7 @@ npm run dp -- serve --read-only | --code-root SRC | --log-requests  # --log-requ
 npm run dp -- serve --allow-target-host HOST  # System Testing: let intercept points forward to HOST (repeatable; default this machine only)
 npm run dp -- check [--json]                # exit 1 on model problems (also drafts; warnings for missing code paths); one information line of comment counts; --json prints errors, warnings, infos and comments
 npm run dp -- diff --base main              # Markdown summary of model changes since a git ref
-npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3] [--container ID]] [--json]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis); says when folders lie deeper than settings.componentDepth (default 2)
+npm run dp -- scan [PATH] [--plan] [--prompt [--level c1|c2|c3] [--container ID]] [--json]  # codebase scan: no network, no model; writes architecture/import/ (evidence, analysis); says when folders lie deeper than settings.componentDepth (default 2; a folder that only leads to one other is not counted)
 npm run dp -- import FILE [PATH] [--check]  # check a JSON import file, then make it a draft (dp import --schema prints the schema)
 npm run dp -- bmo status|set|run TASK [PATH]  # BMO settings and runs; `run` sends nothing without --yes-send
 npm run dp -- bmo eval [PATH] [--task T] [--case C] [--canned | --preview | --yes-send HASH]  # BMO evaluation on demo/bmo-eval/ cases; --canned makes no network call; reports in .dp/bmo/eval/

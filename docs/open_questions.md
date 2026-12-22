@@ -11,28 +11,17 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
-### OQ-COD-2: should the secret rules leave data names alone?
+### OQ-PRO-2: how the benchmarks are run: reference models, repositories, matching, the LLM, publishing, failure lines
 
-- **What was found (fact):** the secret rules of COD-03 (`secretIn` and `redactText` in `src/assistant/redact.ts`) read a data item named like a secret field as a secret. `dp export html` refuses a model with a table named `credentials` (`findSecrets` in `src/export/exportReport.ts`). The masking turns `[{"name": "credentials", "kind": "table"}]` into `[{"name": "credentials", "•••": "table"}]`, and `credentials: CU` into `credentials: •••`. The same name in words (`creates and updates "credentials"`) is not flagged. A line's condition can trigger it too: a flag such as `token-refresh-v2 = on` is masked as `token-refresh-v2 = •••`. The export can be told to keep a flagged field with `--allow-secret-looking <field>`. Found in Wave 4, where the demo's table was renamed `logins` because of it; the rules are older than Wave 4.
-- **Affects:** COD-03 (what is masked), PRO-18 (the export's secret check), BMO packs that hold data lists, the data names of HUB-06 and MOD-17.
-- **Options:**
-  1. Keep the rules: a person renames the data item or the flag, or exports with `--allow-secret-looking`.
-  2. The secret check and the masking skip the `name` values of `dp.data` and the `asset` values of `dp.data.access`: they are names a person gave, like element names.
-  3. Read a secret field's name followed by `,` or `}` in JSON as a name in a list, not as a key with a value. **Recommended** [Proposal]: it fixes the misread JSON for every field, not only data; text like `credentials: CU` is still flagged, because it reads as a key with a value.
-
-### OQ-COD-3: should a folder that holds only one other folder count toward the scan's depth limit?
-
-- **What was found (fact):** the scan proposes component folders at most `componentDepth` folders under a container's source root (default 2, at most 10; `src/import/intake.ts`). Java, Kotlin, Scala and C# projects keep their code under long package paths: `src/main/java/com/acme/shop/orders/` is seven folders deep. Such a project gives no component candidate until the setting is raised. Since Wave 5b the scan says how many folders it left out and which setting to raise (limit `component-depth`, `src/import/scan.ts`).
-- **Affects:** COD-02 (the scan's component rule), [Wave 15](waves/wave-15-guided-import-interview.md) (its component cards come from these candidates).
-- **Options:**
-  1. Keep the rule: a person raises the setting when the scan says so.
-  2. A folder that holds only one other folder and no source file does not count. **Recommended** [Proposal]: long package paths then give components without a setting. The cost: the candidates of a project scanned before can change, so the scan would have to say so.
-
-### OQ-PRO-1: the purpose, measures, ground truth and repos of the benchmarks
-
-- **Affects:** [Wave 35](waves/wave-35-benchmarks.md) (all of it), the README and the 1.0.0 release notes (where the numbers appear), [release-1.0.0-checklist.md](release-1.0.0-checklist.md) (the Benchmarks item).
-- **Question:** what the benchmark numbers are for; which measures to keep from the wave's "Benchmarks to consider" list (B1 to B7); how the hand-drawn reference models are made and checked; which open source repos; the matching rule; which LLM and cost limit; what is published and how it is worded; what result would count as a failure that leads to work. The wave file lists the eight topics.
-- **Recommendation:** answer it in a discussion with the owner at the start of Wave 35, before any code, as the wave file requires. Until then the wave's goal and results table are a first sketch and nothing is built from them.
+- **What is settled:** what the benchmarks measure (the owner's answer to OQ-PRO-1, 2026-12-22): performance, security, deployability, and how well dp serves professional architecture work across the software development life cycle. The four groups and their measures are in [Wave 35](waves/wave-35-benchmarks.md).
+- **Affects:** [Wave 35](waves/wave-35-benchmarks.md), the README and the 1.0.0 release notes (where the numbers appear), [release-1.0.0-checklist.md](release-1.0.0-checklist.md) (the Benchmarks item). Only the life-cycle group waits for points 1 to 4; performance, security and deployability need no reference model and no LLM.
+- **Question:** six points, each with a recommendation [Proposal]:
+  1. **Who draws the reference models?** Recommended: the owner, from each project's own documents, before any scan of it is looked at; a second person checks a sample when one is available, and the report says whether one did.
+  2. **Which repositories?** Recommended: three to start with, one small, one medium and one large, in at least two languages, each with documented architecture and an open licence, pinned to a commit and never copied into this repository.
+  3. **What counts as a match?** Recommended: the same code path first, else the same name after normalisation; C2 and C3 only, because C1 comes mostly from what a person types.
+  4. **Which LLM, and at what cost?** Recommended: the scan without an LLM is the main number. BMO's numbers are a second table, from one provider and model named with its date, under a money limit the owner sets before the run.
+  5. **What is published?** Recommended: one table per group in the README and the release notes, each number with its N, method, machine and date.
+  6. **What result leads to work?** Recommended: any planted secret that gets through, any changing route without a permission, or any clean install that fails stops the release. For accuracy and speed, the first run sets the line, and a later run that is clearly worse opens a work item.
 
 ## Checks that wait
 

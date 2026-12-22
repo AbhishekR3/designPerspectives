@@ -14,6 +14,8 @@
  * - the value of any key that `isSecretName` says is a secret (shared/secretFields.ts), in `KEY=VALUE`, `key: value`
  *   (also YAML block scalars `key: |`, quoted and TOML triple-quoted strings that run over several lines, and
  *   the lines that continue a plain value), JSON `"key": "value"` and inline `key=value` forms;
+ * - in a JSON object that names a secret in one member, the value in another (`{"name": "DB_PASSWORD", "value": "…"}`, in any
+ *   order). The name itself is a name in a list (`{"name": "credentials", "kind": "table"}`): nothing there is a secret;
  * - the same by name in XML (`<add key="ApiKey" value="…"/>`, `<password>…</password>`), in calls and index
  *   forms (`setRequestProperty("X-Api-Key", "…")`, `headers["x-api-key"] = "…"`, `put("password", "…")`);
  * - every value under `data:` / `stringData:` of a Kubernetes `kind: Secret` document;
@@ -532,6 +534,11 @@ const MYSQL_P = /(^|[ \t])(-p)([^\s-]\S{0,200})/g;
 const MYSQL_WORD = /\bmysql(?:dump|admin|sh)?\b/i;
 /** `("password", "value")`, `.put("password", "value")`, `headers["x-api-key"] = "value"`. */
 const KEYED_VALUE = /(["'])([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s{0,4}(?:,|\]\s{0,4}:?=|\)\s{0,4}=)\s{0,4})("(?:[^"\\\n]|\\.){0,500}"|'(?:[^'\\\n]|\\.){0,500}')/g;
+/** What stands behind a quoted text that is a key. */
+const KEY_BEHIND = /^\s{0,8}:/;
+/** The last word of a key whose value can be the secret that another member of the object names: `value`, `defaultValue`; not `valueFrom`, `dataType`. */
+const VALUE_WORDS = new Set(["value", "values", "val", "default", "content", "contents", "data", "raw", "plain", "plaintext", "cleartext", "payload"]);
+const NUMBER = /-?\d[\d.eE+-]*/y;
 /** An XML start tag, at most 2000 characters, and its attributes. */
 const XML_TAG = /<[A-Za-z][^<>]{0,2000}>/g;
 const XML_ATTR = /(?<![A-Za-z0-9_:.])(?<![A-Za-z0-9_:.]-)([A-Za-z_][\w:.-]{0,60})\s{0,4}=\s{0,4}("[^"]{0,1000}"|'[^']{0,1000}')/g;
@@ -1050,6 +1057,154 @@ const wordsOf = (name: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 const hashy = (name: string): boolean => wordsOf(name).some((w) => HASHY.has(w));
+
+/** An object or a list that is open where `maskNamedValues` reads. */
+interface OpenJson {
+  object: boolean;
+  /** The secret that a member of the object names. */
+  secret: string | null;
+  /** That member is `kind`: the object is a Kubernetes Secret. */
+  ofKind: boolean;
+  /** The values that are that secret, if there is one; `data`: they stand in an object under `data`. */
+  values: { from: number; to: number; data: boolean }[];
+  /** Where the texts in here belong: the values of an object further out (`"value": {"stringValue": "…"}`, `"values": ["…"]`). */
+  into: { values: OpenJson["values"]; data: boolean } | null;
+}
+
+/**
+ * `{"name": "DB_PASSWORD", "type": "string", "value": "…"}`: masks the value of an object that names a secret in another
+ * member, in whatever order they stand. Reads quoted keys only (JSON, a Python dict), once from start to end: its time is
+ * linear in the text. An object the text is cut in ends there, and so does a value that does not close.
+ *
+ * `names`: where, in the text given back, the names stand that were read as a member of an object. What follows one of them
+ * is the next key, not its value.
+ */
+function maskNamedValues(text: string, hit: HitFn): { text: string; names: Set<number> } {
+  const found: { from: number; to: number; key: string }[] = [];
+  const named: number[] = [];
+  const open: OpenJson[] = [];
+  let objects = 0;
+  const enter = (object: boolean, into: OpenJson["into"]) => {
+    open.push({ object, secret: null, ofKind: false, values: [], into });
+    if (object) objects++;
+  };
+  const leave = () => {
+    const { object, secret, ofKind, values } = open.pop()!;
+    if (!object) return;
+    objects--;
+    if (secret !== null) for (const v of values) if (!v.data || ofKind) found.push({ from: v.from, to: v.to, key: secret });
+  };
+  /** Up to where no text in these quotes ends: an unclosed quote is looked for once per line, not once per quote. */
+  const unclosed: Record<string, number> = { '"': 0, "'": 0 };
+  /** The end of the quoted text that starts at `i`, behind its closing quote; -1 when it does not close on the line. */
+  const endOfText = (i: number): number => {
+    const q = text[i]!;
+    if (i < unclosed[q]!) return -1;
+    let j = i + 1;
+    while (j < text.length && text[j] !== "\n") {
+      if (text[j] === q) return j + 1;
+      j += text[j] === "\\" && text[j + 1] !== "\n" ? 2 : 1;
+    }
+    unclosed[q] = Math.min(j, text.length);
+    return -1;
+  };
+  const behindBlanks = (i: number): number => {
+    while (text[i] === " " || text[i] === "\n" || text[i] === "\t" || text[i] === "\r") i++;
+    return i;
+  };
+  // An apostrophe in a word opens no text.
+  const opensText = (i: number) => text[i] === '"' || (text[i] === "'" && !/\w/.test(text[i - 1] ?? ""));
+  /** A quoted text that holds an object in the other quotes (`curl -d '{"name": …}'`): it is read, not stepped over. */
+  const holdsObject = (from: number, to: number) => {
+    const s = text.slice(from + 1, to - 1);
+    return s.includes("{") && s.includes(text[from] === '"' ? "'" : '"');
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    const top = open.at(-1);
+    if (c === "{" || c === "[") {
+      enter(c === "{", top?.into ?? null);
+      i++;
+    } else if (c === "}" && objects > 0) {
+      while (!open.at(-1)!.object) leave(); // a list that was never closed
+      leave();
+      i++;
+    } else if (c === "]" && top && !top.object) {
+      leave();
+      i++;
+    } else if (opensText(i)) {
+      const end = endOfText(i);
+      if (end < 0 || holdsObject(i, end)) {
+        i++;
+        continue;
+      }
+      const colon = behindBlanks(end);
+      if (!top?.object || text[colon] !== ":") {
+        top?.into?.values.push({ from: i, to: end, data: top.into.data });
+        i = colon;
+        continue;
+      }
+      const key = text.slice(i + 1, end - 1);
+      const last = key.length <= 80 ? wordsOf(key).at(-1) : undefined;
+      const isValue = last !== undefined && VALUE_WORDS.has(last);
+      i = behindBlanks(colon + 1);
+      const v = text[i];
+      if (v === "{" || v === "[") {
+        enter(v === "{", isValue ? { values: top.values, data: last === "data" && v === "{" } : top.into);
+        i++;
+        continue;
+      }
+      let to = -1;
+      if (v !== undefined && opensText(i)) {
+        to = endOfText(i);
+        if (to < 0 && isValue) to = unclosed[v]!;
+        else if (to >= 0 && holdsObject(i, to)) to = -1;
+      } else {
+        NUMBER.lastIndex = i;
+        const n = NUMBER.exec(text);
+        if (n) to = i + n[0].length;
+      }
+      if (to < 0) continue; // `true`, a name of the code, an object in quotes: read on from here
+      if (isValue) top.values.push({ from: i, to, data: false });
+      else {
+        named.push(i);
+        const word = text.slice(i + 1, to - 1);
+        if (/^[A-Za-z_][A-Za-z0-9_.-]{0,80}$/.test(word) && isSecretName(word) && (top.secret === null || XML_KEY_ATTR.test(key))) {
+          top.secret = word;
+          top.ofKind = key === "kind";
+        }
+      }
+      top.into?.values.push({ from: i, to, data: top.into.data });
+      i = to;
+    } else i++;
+  }
+  while (open.length) leave();
+
+  found.sort((a, b) => a.from - b.from);
+  const at = lineFinder(text);
+  const names = new Set<number>();
+  let next = 0;
+  let out = "";
+  let done = 0;
+  /** Copies the text up to `to`, and notes where its names went. */
+  const copy = (to: number) => {
+    for (; next < named.length && named[next]! < to; next++) names.add(out.length + named[next]! - done);
+    out += text.slice(done, to);
+    done = to;
+  };
+  for (const { from, to, key } of found) {
+    const value = text.slice(from, to);
+    if (from < done || isSafe(value) || !hit("key value", value, at(from), key)) continue;
+    copy(from);
+    out += quotedMask(value);
+    done = to;
+    while (next < named.length && named[next]! < to) next++;
+  }
+  copy(text.length);
+  return { text: out, names };
+}
 const CONSTANT_DECL = /\b(?:const|final|static|val|readonly)\s+(?:\w+\s+)*$/;
 
 /** Long hex strings are usually hashes (git commits) and are kept, unless they are assigned to a constant or sit on a line that names a secret. */
@@ -1098,9 +1253,13 @@ function redactUnsafe(text: string, policy?: RedactPolicy): Redacted {
   t = maskDsn(t, hit);
   t = redactLines(t, hit);
   t = maskXml(t, hit);
+  const { text: named, names } = maskNamedValues(t, hit);
+  t = named;
   const at2 = lineFinder(t);
-  t = t.replace(KEYED_VALUE, (m, q: string, key: string, sep: string, value: string, off: number) => {
+  t = t.replace(KEYED_VALUE, (m, q: string, key: string, sep: string, value: string, off: number, all: string) => {
     if (!isSecretName(key) || isSafe(value)) return m;
+    // `{"name": "credentials", "kind": "table"}`: a name in a list and the next key, no name and its value.
+    if (names.has(off) && sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 9))) return m;
     if (!hit("key value", value, at2(off + m.length - value.length), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   });

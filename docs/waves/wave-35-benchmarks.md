@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**      | Planned; starts with a discussion with the owner, not a build (OQ-PRO-1). Measures how well the code scan and BMO's import match a model a person drew by hand, and how fast dp is on large models. Gives the project numbers it can state    |
+| **Status**      | Planned. The owner settled what is measured (2026-12-22): performance, security, deployability, and fit for professional architecture work across the software development life cycle. How it is run is still open (OQ-PRO-2) |
 | **Branch**      | `feat/w35-benchmarks`, from `main` after the import waves (5, 15, and better 22 and 20) are merged                                                                                                                                               |
 | **Size**        | M                                                                                                                                                                                                                                                |
 | **Release**     | 0.15.0, with Waves 32b and 28b, before 28b. The numbers go into the README and the release notes in the 1.0.0 release change                                                                                                                     |
@@ -13,12 +13,12 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
 
 ## Before building: discuss with the owner (required)
 
-**This brief is a first sketch, not a settled plan.** The goal, the measures, the repo set and the results table below were drafted early, to reserve the wave and to give the owner numbers to put on a resume later. They have not been thought through with the owner. A session that starts this wave must **not** build from this file as written. It first holds a discussion with the owner, using `AskUserQuestion`, and records the answers here (in "Questions, options and answers") and in `docs/decisions.md` where a decision is settled, before any code. The discussion is open question OQ-PRO-1 in [../open_questions.md](../open_questions.md).
+**The four groups of measures below are settled; the rest is a first sketch.** The owner chose the groups (OQ-PRO-1, answered 2026-12-22). The measures inside each group, the repo set and the results table are proposals. A session that starts this wave must **not** build from this file as written. It first settles what is still open with the owner, using `AskUserQuestion`, and records the answers here (in "Questions, options and answers") and in `docs/decisions.md` where a decision is settled, before any code. What is open, with a recommendation for each point, is OQ-PRO-2 in [../open_questions.md](../open_questions.md).
 
-Topics to cover, one or two questions at a time, with a recommendation and its trade-off for each:
+Topics to cover, one or two questions at a time, with a recommendation and its trade-off for each (topic 2 is answered; topics 3 to 8 are OQ-PRO-2):
 
 1. **What the numbers are for.** A resume, the README, finding real defects in the scan, or all three? The answer changes how strict the ground truth must be.
-2. **Which measures are relevant.** Is element precision and recall the right headline, or should the headline be time saved, review effort, or usefulness of the result to a person new to the system? Which measures would mislead (for example, a high recall on trivial repos)? "Benchmarks to consider" below is the starting list.
+2. **Which measures are relevant.** Answered: the four groups in "What is measured" below. Left to confirm at the start of the wave: the measures inside each group, and which of them is the headline.
 3. **How ground truth is made.** Who draws the reference models, from what (the project's own docs, or the owner's reading), how many, and whether a second person checks a sample. How to state the limits honestly.
 4. **Which repos.** Size, language and style mix; whether the owner can discuss them in an interview; licence and stability (pin a commit).
 5. **The matching rule.** Whether name match or code-path match is fair, how to treat renamed or merged components, and which C4 levels count.
@@ -28,9 +28,40 @@ Topics to cover, one or two questions at a time, with a recommendation and its t
 
 Do not fill in the "Results to fill in" table with any number that a run did not produce.
 
-## Benchmarks to consider [Proposal]
+## What is measured
 
-A basic layout of the benchmark families, for topic 2 of the discussion. Not every family needs to be built; the discussion picks the ones that serve the purpose from topic 1.
+The owner's answer (2026-12-22): "Benchmarks are performance, security, deployability, and relevant metrics to a tool like this for professional development of system architecture during SDLC". The groups are settled; the measures in them are proposals [Proposal].
+
+| Group | The question it answers | Measures |
+| --- | --- | --- |
+| **Performance** | Does dp stay quick on a large system? | B5, with the memory of a scan and the response times of the API (median, 95th percentile) |
+| **Security** | Does dp keep secrets in and strangers out? | S1 to S4 |
+| **Deployability** | How easily does a team install, run and upgrade it? | P1 to P5 |
+| **Fit for the life cycle** | Does it help at each stage of professional architecture work? | Understand an existing system: B1, B2, B3. Design and ask: B4, B6, B7. Build: L1. Review and maintain: L2 |
+
+### Security, deployability and the life cycle [Proposal]
+
+None of these needs an LLM. S1 to S4 and P1 to P5 need no reference model either.
+
+| # | What it measures | How it is measured | Class | Reuses |
+| --- | --- | --- | --- | --- |
+| S1 | Secrets kept in: the share of planted secrets that are masked, and harmless values masked by mistake | A generated set of files (settings, CI files, JSON, code) with known planted values, read through BMO's file gate; harmless values counted on pinned repositories | computed | `src/assistant/redact.ts`, `tests/unit/redact-gaps.test.ts` |
+| S2 | Access: the share of changing routes that refuse a person without the permission | Every route in `ROUTE_RULES` called by a person with no permission | computed | `src/server/auth.ts`, `tests/unit/permissions.test.ts` |
+| S3 | Hostile input: attacks that get through (a file outside the code folder, a hostile repository, a cross-site request, text that writes to the terminal) | A fixed list of attacks run against a real server and the CLI; the number is attacks tried and attacks that worked | computed | the security tests in `tests/unit/` |
+| S4 | Supply chain and network: runtime dependencies, known vulnerabilities by severity, and outbound calls in a session without an LLM | The lock file and the package manager's audit, with its date; a full demo session with outgoing connections recorded (expected: none) | computed (the audit changes with its date) | `package-lock.json`, `scripts/check-package.ts` |
+| P1 | Install: time and commands from nothing to the first diagram; package size | A clean folder on a named machine, median of several runs | computed (times vary by machine) | `npm run ci` (its install step) |
+| P2 | Where it runs: the systems and Node versions on which a clean install, the unit tests and the demo pass | One row for each system and Node version tried; one not tried is named | computed | `.gitlab-ci.yml` |
+| P3 | Start: time until the server answers, for one project and for a hub of 10 and 50; memory at rest | `dp serve` timed on the demo and on generated hubs | computed (times vary by machine) | `src/server/hub.ts` |
+| P4 | Upgrade: projects of every released version that open and save unchanged | The compatibility fixtures | computed | `tests/fixtures/compat/` |
+| P5 | In a pipeline: time of `dp check` and `dp diff` on a large model, from a fresh checkout | The sample CI jobs on generated models | computed (times vary by machine) | `demo/ci-examples/`, `tests/unit/largeModel.ts` |
+| L1 | Build: the share of a coding plan's items whose state (done, not done, check by hand) is right | A known draft and a commit that builds a known part of it; `dp plan --check` compared with what was built | computed | `src/core/codingPlan.ts` |
+| L2 | Review and maintain: the share of known changes that dp reports, and false alarms | Known changes to a pinned repository (a folder moved, a component's code deleted, new code no component covers, a pinned function renamed), then `dp check` and `dp diff` | computed | `src/core/cliReports.ts`, `src/core/keyCode.ts` |
+
+How these could mislead: **S1** measures the forms somebody thought of, so the set needs forms the rules were not written for; **S2** and **S3** show that known attacks fail, not that there are no others; **P1** and **P3** depend on the machine and the network; **L2** depends on which changes are chosen, so the list is fixed before the run.
+
+### Import, BMO and speed [Proposal]
+
+The first list of benchmark families. Not every family needs to be built.
 
 | #   | Family                                | What it measures                                                                                                             | How it is measured                                                                                     | Class                                  | LLM?     | Person?             | Reuses                                                                                |
 | --- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- | -------- | ------------------- | ------------------------------------------------------------------------------------- |
@@ -52,6 +83,8 @@ How each number could mislead, to be answered in the discussion:
 - **B7:** prices change. Date every price.
 
 ## Goal (first sketch, to be settled in the discussion)
+
+The six items below cover the life-cycle and performance groups. The security and deployability groups (S1 to S4, P1 to P5) and L1 and L2 are added here once their measures are confirmed.
 
 1. **A ground-truth set.** For N open source repositories of different size and language, a hand-made C4 model (containers, components, relationships) kept as a reference in `demo/benchmarks/<repo>/truth.json`. Each entry records the repo URL, the commit and who drew it.
 2. **`dp bench scan`.** Runs the scan (and, when an LLM is connected, the import) on each repo and compares the result with the reference. Reports precision, recall and F1 for elements and for relationships, per level (C1, C2, C3), and the review level mix (verified, partly verified, unverified).
@@ -89,10 +122,22 @@ B1, B3 (counts) and B5 are **computed**: the same repo and commit give the same 
 | Reviewer minutes vs hand-drawn minutes   | [A] vs [B]  |
 | Valid-citation rate (BMO, [M] cases)     | [X]%        |
 | Open time at 1,000 containers            | [T] s       |
+| Planted secrets masked, of [N]           | [X]%        |
+| Harmless values masked by mistake, of [N] files | [N]  |
+| Changing routes that refuse a person without the permission | [X] of [Y] |
+| Attacks that worked, of [N] tried        | [N]         |
+| Runtime dependencies; known vulnerabilities (date) | [N]; [N] |
+| From nothing to the first diagram        | [T] s       |
+| Systems and Node versions that pass      | [list]      |
+| Projects of older versions that open unchanged | [X] of [Y] |
+| Coding plan items with the right state   | [X]%        |
+| Known changes reported; false alarms     | [X]%; [N]   |
 
 ## Questions, options and answers
 
-Open: OQ-PRO-1 (the eight discussion topics above). Answers: none yet; the discussion at the start of the wave writes them here.
+Open: OQ-PRO-2 (topics 3 to 8 above, each with a recommendation). Topic 1 (what the numbers are for) follows from the answer below for the README and the release notes; confirm it at the start of the wave.
+
+- **OQ-PRO-1, the owner's answer (2026-12-22), word for word:** "Benchmarks are performance, security, deployability, and relevant metrics to a tool like this for professional development of system architecture during SDLC". Read as: four groups of measures of dp itself, the fourth being how well dp serves architecture work across the software development life cycle.
 
 - Which repos? A mix of small (about 5 services), medium and one large; pick ones whose architecture is documented, so the reference can be checked against the project's own diagrams.
 - Who draws the references? A second person agreeing on a sample of them would make the numbers stronger.

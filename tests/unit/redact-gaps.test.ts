@@ -1,8 +1,9 @@
 /** Security review: redaction gaps (every form below is masked), what is deliberately kept, and the time limits (no pattern is quadratic). */
 
 import { describe, expect, it } from "vitest";
-import { deniedName, redactText } from "../../src/assistant/redact.js";
+import { deniedName, redactText, secretIn } from "../../src/assistant/redact.js";
 import { SECRET_FIELD, secretLike } from "../../src/shared/secretFields.js";
+import { scaleFactor } from "./largeModel.js";
 
 /** [form, text, the secret value that must not survive]. */
 const MASKED: [string, string, string][] = [
@@ -177,6 +178,78 @@ describe("redactText: commands, as in CI files, sample environments and Dockerfi
 
   it("the text of a masked block stays masked whatever its lines look like", () => {
     expect(redactText("password: |\n  ENV API_KEY $X y\n  curl -u me:$X y\n").text).toBe("password: •••\n  •••\n  •••\n");
+  });
+});
+
+/** [form, text, the text as it is shown]: a JSON object that names a secret in one member and holds it in another. */
+const NAMED_VALUES: [string, string, string][] = [
+  ["the value right behind the name", `{"name": "DB_PASSWORD", "value": "${V}"}`, '{"name": "DB_PASSWORD", "value": "•••"}'],
+  ["another member in between", `{"name":"DB_PASSWORD","type":"string","value":"${V}"}`, '{"name":"DB_PASSWORD","type":"string","value":"•••"}'],
+  ["the value before the name", `{"value":"${V}","name":"DB_PASSWORD"}`, '{"value":"•••","name":"DB_PASSWORD"}'],
+  [
+    "one member per line, far in",
+    `[\n          {\n            "name": "DB_PASSWORD",\n            "value": "${V}"\n          }\n]`,
+    '[\n          {\n            "name": "DB_PASSWORD",\n            "value": "•••"\n          }\n]',
+  ],
+  ["capital letters", `{"Key":"DB_PASSWORD","Value":"${V}"}`, '{"Key":"DB_PASSWORD","Value":"•••"}'],
+  ["a default", `{"name":"api_key","defaultValue":"${V}"}`, '{"name":"api_key","defaultValue":"•••"}'],
+  ["a number", '{"name":"card_pin","value":4711}', '{"name":"card_pin","value":•••}'],
+  ["an object as the value", `{"key":"x-api-key","value":{"stringValue":"${V}"}}`, '{"key":"x-api-key","value":{"stringValue":"•••"}}'],
+  ["a list as the value", `{"name":"tokens","values":["a","${V}"]}`, '{"name":"tokens","values":["•••","•••"]}'],
+  ["a Kubernetes Secret", `{"kind":"Secret","metadata":{"name":"db"},"data":{"db-pw":"${V}"}}`, '{"kind":"Secret","metadata":{"name":"db"},"data":{"db-pw":"•••"}}'],
+  ["a Python dict", `{'name': 'DB_PASSWORD', 'value': '${V}'}`, "{'name': 'DB_PASSWORD', 'value': '•••'}"],
+  ["an object in quotes", `curl -d '{"name":"password","value":"${V}"}' https://x`, `curl -d '{"name":"password","value":"•••"}' https://x`],
+  ["an apostrophe before it", `don't {"name":"DB_PASSWORD","value":"${V}"}`, `don't {"name":"DB_PASSWORD","value":"•••"}`],
+  ["a brace in a text before it", `"x {": {"name":"DB_PASSWORD","note":"a } b","value":"${V}"}`, '"x {": {"name":"DB_PASSWORD","note":"a } b","value":"•••"}'],
+  ["an object that is cut off", `{"name":"DB_PASSWORD","value":"${V}"`, '{"name":"DB_PASSWORD","value":"•••"'],
+  ["a value that is cut off", `{"name":"DB_PASSWORD","value":"${V}\n`, '{"name":"DB_PASSWORD","value":"•••"\n'],
+];
+
+describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => {
+  for (const [form, text, shown] of NAMED_VALUES) {
+    it(`masks the value alone: ${form}`, () => {
+      expect(redactText(text).text).toBe(shown);
+      expect(secretIn(text)).not.toBeNull();
+    });
+  }
+  it("names the secret and the line of the value, never the value", () => {
+    expect(redactText(`{\n  "name": "DB_PASSWORD",\n  "type": "x",\n  "value": "${V}"\n}`).items).toEqual([{ line: 4, key: "DB_PASSWORD", kind: "key value" }]);
+  });
+  it("a name in a list is no secret", () => {
+    for (const text of [
+      '[{"name": "credentials", "kind": "table"}]',
+      '[{"name":"credentials","kind":"table","description":"Hashed sign-in details.","owner":"Identity team","sensitive":true}]',
+      '[{"asset":"credentials","mode":"write","ops":"CU"}]',
+      '{\n  "name": "js-tokens",\n  "version": "4.0.0"\n}',
+      '{"name":"DB_PASSWORD","valueFrom":"the-vault"}',
+      '{"name":"DB_PASSWORD","value":"${DB_PASSWORD}"}',
+      '{"name":"orders","value":"12 a day"}',
+      '{"list":[{"name":"credentials"},{"name":"orders","value":"12 a day"}]}',
+    ])
+      expect(redactText(text), text).toEqual({ text, count: 0, items: [] });
+  });
+  it("a name and a value side by side stay a secret where no object says what is what", () => {
+    for (const text of ['["password", "hunter22"]', 'put("password", "hunter22")', '{"a": f("password", "hunter22")}']) expect(redactText(text).text, text).not.toContain("hunter22");
+    // The same in words, and a flag with its value (a line's condition).
+    for (const text of ["credentials: CU", "token-refresh-v2 = on", '{"flag":"token-refresh-v2","value":"on"}']) expect(redactText(text).count, text).toBe(1);
+  });
+  it("is linear in a text made to be slow", () => {
+    const hostile = [
+      '"'.repeat(1e6),
+      '"\\'.repeat(5e5),
+      "{[".repeat(5e5),
+      " '".repeat(5e5),
+      '{"name":"token",'.repeat(6e4),
+      "'{\"".repeat(3e5),
+      '{"value":{'.repeat(1e5),
+      '{"a"' + " ".repeat(1e6),
+      "[".repeat(5e5) + "}]".repeat(2e5),
+    ];
+    for (const text of hostile) {
+      const t = performance.now();
+      redactText(text);
+      expect(performance.now() - t, text.slice(0, 12)).toBeLessThan(2000 * scaleFactor);
+    }
   });
 });
 

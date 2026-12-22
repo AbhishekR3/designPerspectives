@@ -818,6 +818,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: no Structurizr input in 1.0.0; BMO may propose component-to-file links, checked against the path; the readiness report keeps counts and drops minutes, and never says "100%"; one draft per container at C3. |
 | 2026-12-18    | Changed (owner's answer to OQ-COD-1, found by the Wave 30 evaluation): BMO's suggested labels replace a relationship's current description when a person accepts the item; every other import keeps the `not-empty` rule. Not built (Wave 2, part 2b). |
 | 2026-12-22 | Changed (Wave 5b): the scan reads imports with the one pattern table, so every language with import patterns gives lines between components; `evidence.json` is version 2 (the version of the patterns, the imports that match several files), and a version 1 file says to scan again; project files of Maven, Gradle, Cargo, Bundler, Composer and .NET are read; the scan says when source folders lie deeper than `componentDepth` allows. |
+| 2026-12-22 | Changed (owner's answer to OQ-COD-3): a folder that only leads to one other folder (tests and data aside) and holds no source file does not count toward `componentDepth`; the version in `evidence.json` goes up, so an older scan says to scan again. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -830,6 +831,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-19 | Built (Wave 16b): the one-file pick. BMO reads one text file (.txt, .md, .csv, .json, at most 256 KB) that a local attachment names, for one run, only where dp runs on this computer and, with sign-in on, for a holder of `bmo.settings`; the text is masked and covered by the preview hash and read again for the run. |
 | 2026-12-21 | Changed (Wave 5a): text that dp prints to a terminal and that a model, the code or a hand-edited file can write is shown with control characters and direction marks as spaces (`terminalSafe`, `terminalLine`; `--json` exact); BMO's file gate refuses every file when the intake or the ignore file is there but cannot be read; the own folders are never read (SEC-02). |
 | 2026-12-22 | Changed (Wave 5b): "no import found" counts against a proposed relationship only when dp could have found one; a hidden path is opened only where the allow-list covers it (SEC-02); password values in CI files are masked in more forms. |
+| 2026-12-22 | Changed (owner's answer to OQ-COD-2): a data item, or any other object in a JSON list, named like a secret is a name and no secret; the value of an object that names a secret is masked wherever it stands in the object (before, it got through when another member stood between them). |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 

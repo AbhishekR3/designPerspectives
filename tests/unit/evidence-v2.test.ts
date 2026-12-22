@@ -46,6 +46,7 @@ describe("evidence version 2", () => {
   });
   it("is stale with another table of patterns, and gives the count of ambiguous imports", () => {
     const { ev } = scan(FILES);
+    expect(evidenceSummary({ ...ev, reader: 1 }).stale, "made before the depth rule left out folders that only lead on").toBe(true);
     expect(evidenceSummary({ ...ev, reader: READER_VERSION + 1, ambiguous: { count: 7, imports: [] } })).toMatchObject({ stale: true, ambiguousImports: 7 });
   });
   it("is null for another version and for a file that lacks a part", () => {

@@ -11,7 +11,8 @@
  * - C2: `dockerfile`, `compose-service`, `datastore` and `queue` (compose services whose image is a known
  *   infrastructure product), `k8s-workload`, `package-entry` (a package.json with something to start, or a Java module that is a war, names a
  *   main class or has an entry point: manifests.ts), `python-script`, `serverless-function`.
- * - C3: `component-dir` (a folder under a container's source root with enough source files); the import
+ * - C3: `component-dir` (a folder under a container's source root with enough source files, at most
+ *   `componentDepth` folders deep; a folder that only leads to one other folder is not counted); the import
  *   edges between those folders are in `imports`, found by pattern (importReader.ts). An import that several
  *   files match gives no edge and is listed in `ambiguous`.
  * - C4: `source-file` (every source file; mapped to a component by path prefix later).
@@ -65,7 +66,7 @@ export type Limit = ScanLimit;
 
 export interface Evidence {
   schemaVersion: 2;
-  /** The version of the patterns that found the imports (READER_VERSION). */
+  /** The version of the patterns and the component folder rule that made it (READER_VERSION). */
   reader: number;
   codeRoot: ".";
   facts: Fact[];
@@ -921,14 +922,33 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     const list = [...(languages.get(d) ?? [])].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
     return list.length === 1 ? list[0]![0] : list.map(([lang, n]) => `${n} ${lang}`).join(", "); // the length was checked
   };
+  /** How many source files lie directly in each folder, tests aside. */
+  const untested = new Map<string, number>();
+  for (const s of sources) if (!isTestFile(s.rel)) untested.set(dirOf(s.rel), (untested.get(dirOf(s.rel)) ?? 0) + 1);
+  /** The folders in each folder that hold such files at any depth: a folder of tests or of data alone is none of them. */
+  const within = new Map<string, Set<string>>();
+  for (let d of untested.keys())
+    for (; d; d = dirOf(d)) {
+      const up = within.get(dirOf(d)) ?? new Set<string>();
+      if (up.has(d)) break; // and so are the folders above it
+      within.set(dirOf(d), up.add(d));
+    }
+  /** A folder with no source file of its own that leads to one other folder only, such as `com` in `com/acme/shop`. */
+  const leadsOn = (d: string) => !untested.has(d) && within.get(d)?.size === 1;
   const comps = new Map<string, string>();
   const segs = (p: string) => (p ? p.split("/").length : 0);
+  /** How many folders `d` lies under the container root `r`, without those that only lead on to one other. */
+  const depthUnder = (d: string, r: string): number => {
+    let n = 0;
+    for (let at = d; segs(at) > segs(r); at = dirOf(at)) if (at === d || !leadsOn(at)) n++;
+    return n;
+  };
   for (const [d, n] of [...direct].sort((a, b) => cmp(a[0], b[0]))) {
     if (n < st.componentMinFiles || d === "") continue;
     for (const r of containerRoots) {
       const under = r === "" || d.startsWith(r + "/");
-      const rel = segs(d) - segs(r);
-      if (under && rel >= 1 && rel <= st.componentDepth && (!comps.has(d) || segs(r) > segs(comps.get(d)!))) comps.set(d, r);
+      if (!under || d === r || (comps.has(d) && segs(r) <= segs(comps.get(d)!))) continue;
+      if (depthUnder(d, r) <= st.componentDepth) comps.set(d, r);
     }
   }
   for (const [d, r] of comps) {
@@ -945,8 +965,6 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     return null;
   };
   // Folders that have enough source files, tests aside, lie too deep below every container root to be component candidates, and are in none.
-  const untested = new Map<string, number>();
-  for (const s of sources) if (!isTestFile(s.rel)) untested.set(dirOf(s.rel), (untested.get(dirOf(s.rel)) ?? 0) + 1);
   const tooDeep: string[] = [];
   const deepRoots = new Set<string>();
   for (const [d, n] of untested) {
@@ -955,7 +973,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     // The nearest container root that holds the folder.
     let root: string | null = null;
     for (const r of containerRoots) if ((r === "" || d === r || d.startsWith(r + "/")) && (root === null || segs(r) > segs(root))) root = r;
-    if (root === null || segs(d) - segs(root) <= st.componentDepth) continue;
+    if (root === null || depthUnder(d, root) <= st.componentDepth) continue;
     tooDeep.push(d);
     deepRoots.add(root);
   }
@@ -968,7 +986,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     limit(
       "component-depth",
       (deepRoots.size === 1 && [...deepRoots][0]) || undefined,
-      `${tooDeep.length} ${one ? "folder with source files lies" : "folders with source files lie"} deeper than ${depth} under ${under}, so no component candidate holds ${one ? "it" : "them"}.${advice}`,
+      `${tooDeep.length} ${one ? "folder with source files lies" : "folders with source files lie"} deeper than ${depth} under ${under}, so no component candidate holds ${one ? "it" : "them"}. A folder that only leads to one other folder is not counted.${advice}`,
     );
   }
   // Each importing file counts once for a file it leads to, and once for a folder it names, however many files that reaches.
@@ -1060,5 +1078,5 @@ export function readEvidence(projectDir: string): Evidence | null {
   }
 }
 
-/** Whether the evidence was written by an earlier dp or with an earlier table of code patterns: a new scan may find more. */
+/** Whether the evidence was written by an earlier dp, with earlier code patterns or an earlier component folder rule: a new scan may find more. */
 export const isStale = (ev: Evidence): boolean => ev.reader !== READER_VERSION;

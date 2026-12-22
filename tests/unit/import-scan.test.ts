@@ -208,6 +208,7 @@ describe("scan: containers", () => {
       "api/billing/__init__.py": "",
       "api/billing/charge.py": "x = 1\n",
       "api/tiny/one.py": "x = 1\n",
+      "api/orders/deep/one.py": "x = 1\n", // deep counts: er lies three folders down
       "api/orders/deep/er/a.py": "x = 1\nfrom api.billing import charge\n",
       "api/orders/deep/er/b.py": "x = 1\n",
     });
@@ -371,36 +372,64 @@ describe("scan: folders deeper than the component depth", () => {
     "src/test/java/com/acme/web/FormTest.java": cls("web", "FormTest"),
   };
   const depth = (ev: Evidence) => ev.limits.filter((l) => l.kind === "component-depth");
+  const c3 = (files: Record<string, string>, edit?: Parameters<typeof scan>[1]) =>
+    scan(repo(files), edit)
+      .facts.filter((f) => f.kind === "component-dir")
+      .map((f) => f.path);
+  /** Two source files in each folder. */
+  const two = (...dirs: string[]) => Object.fromEntries(dirs.flatMap((d) => ["A", "B"].map((n) => [`${d}/${n}.java`, `class ${n} {}\n`])));
+  it("does not count a folder that only leads to one other: long package paths give components", () => {
+    const ev = scan(repo({ ...tree, "src/main/resources/application.yml": "a: 1\n", "src/main/resources/db/V1.sql": "select 1;\n" }));
+    // `src` also holds tests and `main` also holds data: neither is another way on. The test folders are no candidates.
+    expect(ev.facts.filter((f) => f.kind === "component-dir").map((f) => f.path)).toEqual([`${at}/billing`, `${at}/web`]);
+    expect(ev.imports).toEqual([[`${at}/web`, `${at}/billing`, 1]]);
+    expect(depth(ev)).toEqual([]);
+  });
+  it("counts a folder with a source file of its own, a folder with two ways on, and the folder itself", () => {
+    // x (one file) 1, y 2, z 3.
+    expect(c3({ "x/Main.java": "class Main {}\n", ...two("x/y", "x/y/z") })).toEqual(["x/y"]);
+    // a leads to b and c: a 1, b 2, d 3. c and e only lead on: f 2.
+    expect(c3({ ...two("a/b/d", "a/c/e/f"), "a/b/One.java": "class One {}\n" })).toEqual(["a/c/e/f"]);
+    expect(c3(two("a/b", "a/c/e/f"))).toEqual(["a/b", "a/c/e/f"]);
+    expect(c3(two("a/b", "a/c/e/f"), (i) => void (i.settings.componentDepth = 1))).toEqual([]);
+    expect(c3(two("a/b/c"), (i) => void (i.settings.componentDepth = 1))).toEqual(["a/b/c"]);
+  });
+  it("counts from the nearest container", () => {
+    const files = { "svc/Dockerfile": "FROM x\n", ...two("svc/src/main/java/com/acme/shop/cart", "svc/src/main/java/com/acme/shop/pay", "tools/gen") };
+    expect(c3(files)).toEqual(["svc/src/main/java/com/acme/shop/cart", "svc/src/main/java/com/acme/shop/pay"]);
+  });
   it("says how many folders are left out, without the test folders", () => {
-    const ev = scan(repo(tree));
-    expect(ids(ev, "c3")).toEqual([]);
+    const ev = scan(repo({ ...two("a/b/c/d", "a/b/c/e", "a/x"), "src/test/java/com/acme/deep/web/PageTest.java": "x\n", "src/test/java/com/acme/deep/web/FormTest.java": "x\n" }));
+    expect(ev.facts.filter((f) => f.kind === "component-dir").map((f) => f.path)).toEqual(["a/x"]);
     expect(depth(ev)).toEqual([
       {
         kind: "component-depth",
         detail:
-          "2 folders with source files lie deeper than 2 folders under the code folder, so no component candidate holds them. To include them, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+          "2 folders with source files lie deeper than 2 folders under the code folder, so no component candidate holds them. A folder that only leads to one other folder is not counted. To include them, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
       },
     ]);
   });
   it("names the one container root, in the singular, and gives no advice at the deepest setting", () => {
-    const files = { "svc/Dockerfile": "FROM x\n", "svc/a/b/c/A.java": "class A {}\n", "svc/a/b/c/B.java": "class B {}\n" };
+    const files = { "svc/Dockerfile": "FROM x\n", "svc/a/One.java": "class One {}\n", "svc/a/b/One.java": "class One {}\n", ...two("svc/a/b/c") };
     expect(depth(scan(repo(files)))).toEqual([
       {
         kind: "component-depth",
         path: "svc",
         detail:
-          "1 folder with source files lies deeper than 2 folders under a container, so no component candidate holds it. To include it, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+          "1 folder with source files lies deeper than 2 folders under a container, so no component candidate holds it. A folder that only leads to one other folder is not counted. To include it, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
       },
     ]);
-    const deep = { "a/b/c/d/e/f/g/h/i/j/k/A.java": "class A {}\n", "a/b/c/d/e/f/g/h/i/j/k/B.java": "class B {}\n" };
+    const path11 = "a/b/c/d/e/f/g/h/i/j/k";
+    const deep = Object.fromEntries([...path11].flatMap((c, i) => (c === "/" ? [[`${path11.slice(0, i)}/One.java`, "class One {}\n"]] : [])));
+    Object.assign(deep, two(path11));
     expect(depth(scan(repo(deep), (i) => void (i.settings.componentDepth = 10)))[0]?.detail).toBe(
-      "1 folder with source files lies deeper than 10 folders under the code folder, so no component candidate holds it.",
+      "1 folder with source files lies deeper than 10 folders under the code folder, so no component candidate holds it. A folder that only leads to one other folder is not counted.",
     );
   });
-  it("has components and edges, and no such limit, when the depth reaches them", () => {
-    const ev = scan(repo(tree), (i) => void (i.settings.componentDepth = 10));
-    expect(ev.imports).toEqual([[`${at}/web`, `${at}/billing`, 1]]);
-    expect(depth(ev)).toEqual([]);
+  it("has no such limit when the depth reaches them", () => {
+    const deep = two("a/b/c/d", "a/b/c/e", "a/x");
+    expect(c3(deep, (i) => void (i.settings.componentDepth = 10))).toEqual(["a/b/c/d", "a/b/c/e", "a/x"]);
+    expect(depth(scan(repo(deep), (i) => void (i.settings.componentDepth = 10)))).toEqual([]);
     expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n" })))).toEqual([]);
     // A deeper folder inside a component is part of it.
     expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n", "api/v1/orders/a.py": "x\n", "api/v1/orders/b.py": "x\n" })))).toEqual([]);

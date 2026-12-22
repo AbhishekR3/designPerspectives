@@ -14,8 +14,11 @@
  * pattern's source; a test runs it on every pack, and nothing is checked when code is read.
  */
 
-/** Goes up when a pack or the engine changes what is found, so that a stored result can say it is older. */
-export const READER_VERSION = 1;
+/**
+ * Goes up when a pack, the engine or the scan's component folder rule (scan.ts) changes what is found, so that a stored
+ * result can say it is older. 2: a folder that only leads to one other folder does not count toward the depth.
+ */
+export const READER_VERSION = 2;
 
 /** One language of a pack: a row of the file type table (fileTypes.ts). */
 export interface Language {

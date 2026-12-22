@@ -2170,7 +2170,7 @@ export interface IntakeSettings {
   maxFileBytes: number;
   /** Folder depth below the code root. */
   maxDepth: number;
-  /** Component candidates are folders up to this depth below a container's source root. */
+  /** Component candidates are folders up to this depth below a container's source root. A folder that only leads to one other folder (tests and data aside) is not counted. */
   componentDepth: number;
   /** A folder is a component candidate when it holds at least this many source files directly. */
   componentMinFiles: number;
