@@ -79,6 +79,9 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 // ------------------------------------------------------------------ the query
 
 /** The query as searched: trimmed. A ModelError (a 422 at a route) when it is empty or longer than CODE_SEARCH_QUERY_MAX. */
+/** Why a search scoped to an element with no code paths is refused: nothing would be searched, and "no file holds it" would mislead. */
+export const noCodeToSearch = (name: string): string => `"${name}" has no code paths, so it has no code to search: map its code first.`;
+
 export function searchQuery(query: string): string {
   const q = query.trim();
   if (!q) throw new ModelError("Type a name to search the code for.");

@@ -1,4 +1,4 @@
-/** Key code of an element (Wave 5a, COD-15): the section lists the stored entries with their checks, search then Pin adds one and Remove takes it away, a chip opens the file at the line, a draft that removes a name shows the warning, BMO's proposals pin only when verified, a read-only server shows no change controls, /where gives file chips, and the static export reads no code. */
+/** Key code of an element (Wave 5a, COD-15): the section lists the stored entries with their checks, search then Pin adds one and Remove takes it away, a chip opens the file at the line, dp's suggestions only when asked, an element with no code paths has no search, a draft that removes a name shows the warning, BMO's proposals pin only when verified, a read-only server shows no change controls, /where gives file chips, and the static export reads no code. */
 
 import type { Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
@@ -33,14 +33,27 @@ test("the section lists the stored entries with their checks; a chip opens the f
   await expect(rows.nth(0).getByTestId("key-code-open")).toHaveText("sample_code/api/sign_in.py: sign_in (line 6)");
   await expect(rows.nth(0).getByTestId("key-code-check")).toContainText("Found at line 6");
   await expect(rows.nth(1).getByTestId("key-code-open")).toHaveText("sample_code/api/security.py: authenticate (line 13)");
+  // dp's own suggestion, a file the element holds that is not pinned yet: only once asked for.
+  await expect(section.getByTestId("key-code-hint")).toHaveCount(0);
+  await section.getByTestId("key-code-suggest").click();
+  await expect(section.getByTestId("key-code-hint")).toHaveCount(1);
   await rows.nth(1).getByTestId("key-code-open").click();
   await expect(page.getByTestId("code-version-label")).toBeVisible();
   const editor = page.getByTestId("code-editor");
   await expect(editor).toBeVisible();
   // The cited line is selected: line 13 starts after 12 line breaks.
   await waitUntil(async () => (await editor.evaluate((el: HTMLTextAreaElement) => el.value.slice(0, el.selectionStart).split("\n").length - 1)) === 12);
-  // dp's own suggestion, a file the element holds that is not pinned yet.
-  await expect(section.getByTestId("key-code-hint")).toHaveCount(1);
+});
+
+test("an element with no code paths has no search, only a line that says to add its code paths", async ({ page, server }) => {
+  const r = await fetch(server.url + `api/elements/${SIGN_IN}`, { method: "PATCH", headers: json, body: JSON.stringify({ codePaths: [] }) });
+  expect(r.status, await r.clone().text()).toBe(200);
+  const section = await openPanelOf(page, API_KEY, SIGN_IN);
+  await expect(section.getByTestId("key-code-no-paths")).toContainText("has no code paths");
+  await expect(section.getByTestId("key-code-query")).toHaveCount(0);
+  await expect(section.getByTestId("key-code-suggest")).toHaveCount(0);
+  // The stored rows are still listed and checked.
+  await expect(section.getByTestId("key-code-row")).toHaveCount(2);
 });
 
 test("a note is shown as text", async ({ page }) => {
@@ -67,7 +80,7 @@ test("search then Pin adds an entry; Remove takes it away", async ({ page, serve
   await expect(section.getByTestId("key-code-row")).toHaveCount(2);
 });
 
-test("the key code is checked again when the element's key code changes, never after another edit", async ({ page, server }) => {
+test("the key code is checked again when the element's key code changes, never after another edit; suggestions only when asked", async ({ page, server }) => {
   const asked: string[] = [];
   page.on("request", (r) => {
     if (new URL(r.url()).pathname.endsWith("/api/code/key")) asked.push(r.url());
@@ -85,13 +98,20 @@ test("the key code is checked again when the element's key code changes, never a
   await reloaded;
   await page.waitForTimeout(400);
   expect(asked.length).toBe(before);
+  // Opening the element and editing it never asked for the suggestions, which read the element's files.
+  expect(asked.filter((u) => new URL(u).searchParams.get("hints") === "1")).toEqual([]);
+  await section.getByTestId("key-code-suggest").click();
+  await expect(section.getByTestId("key-code-hint")).toHaveCount(1);
+  expect(asked.filter((u) => new URL(u).searchParams.get("hints") === "1")).toHaveLength(1);
+  const suggested = asked.length;
   // Pinning a file changes the key code: it is checked again.
   await section.getByTestId("key-code-pin-hint").click();
-  await waitUntil(async () => asked.length > before);
+  await waitUntil(async () => asked.length > suggested);
 });
 
 test("Pin file from dp's suggestion adds a main file", async ({ page, server }) => {
   const section = await openPanelOf(page, API_KEY, SIGN_IN);
+  await section.getByTestId("key-code-suggest").click();
   await section.getByTestId("key-code-pin-hint").click();
   await waitUntil(async () => (await keyCodeOf(server, SIGN_IN)).some((k) => k.path === "sample_code/api/store.py" && !k.name));
   await expect(section.getByTestId("key-code-hint")).toHaveCount(0);
@@ -124,6 +144,7 @@ test.describe("read-only server", () => {
     await expect(section.getByTestId("key-code-remove")).toHaveCount(0);
     await expect(section.getByTestId("key-code-query")).toHaveCount(0);
     await expect(section.getByTestId("key-code-pin-hint")).toHaveCount(0);
+    await expect(section.getByTestId("key-code-suggest")).toHaveCount(0);
   });
 });
 

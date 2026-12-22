@@ -3096,7 +3096,10 @@ export interface KeyCodeHint {
   why: string;
 }
 
-/** `GET /api/code/key?owner=`: an element's key code, each entry checked, and up to 5 hints. */
+/**
+ * `GET /api/code/key?owner=`: an element's key code, each entry checked; with `&hints=1` also up to 5 hints (they read the
+ * element's code up to the search caps, so they are made only when asked; without it `hints` is empty and `hintsCut` null).
+ */
 export interface KeyCodeResponse {
   owner: string;
   entries: KeyCodeCheck[];

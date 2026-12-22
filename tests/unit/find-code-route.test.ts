@@ -70,7 +70,7 @@ describe("the checks", () => {
 });
 
 describe("the scope", () => {
-  it("an element's code paths bound the search; an element with none gives an empty result, not the whole folder", async () => {
+  it("an element's code paths bound the search; an element with none is refused with the reason, not searched as the whole folder", async () => {
     const c = client(project());
     const inScope = await ok(search(c, { q: "def", scope: "api-application" }));
     expect(inScope.scope).toBe("api-application");
@@ -78,8 +78,9 @@ describe("the scope", () => {
     const state = await ok(c.get("/api/state"));
     const bare = state.elements.find((e: { id: string; codePaths?: string[] }) => e.id !== "api-application" && !(e.codePaths ?? []).length);
     expect(bare).toBeTruthy();
-    const none = await ok(search(c, { q: "def", scope: bare.id }));
-    expect(none).toMatchObject({ scope: bare.id, files: [], more: false });
+    // Nothing would be searched, and "no file holds it" would mislead: the refusal says why.
+    const none = await search(c, { q: "def", scope: bare.id });
+    expect([none.status, none.json().detail]).toEqual([422, `"${bare.name}" has no code paths, so it has no code to search: map its code first.`]);
   });
 });
 

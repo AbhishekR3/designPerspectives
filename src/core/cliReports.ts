@@ -10,7 +10,7 @@ import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { expandPaths } from "./codeMap.js";
 import type { CodeGate, CodeSource } from "./codeFiles.js";
-import { checkKeyCode, keyCodeEntriesOf } from "./keyCode.js";
+import { checkKeyCode, keyCodeEntriesOf, keyCodeListText } from "./keyCode.js";
 import { decisionWarnings } from "./decisions.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
@@ -29,7 +29,7 @@ import { conditionText } from "../shared/conditions.js";
 import { accessCheck, accessListText, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
-import type { AttachmentRef, ChangeSet, CommentCounts, CommentDiffCounts, CommentThread, Condition, DataAccess, FieldChange, KeyCodeEntry, ObjectChange } from "../shared/types.js";
+import type { AttachmentRef, ChangeSet, CommentCounts, CommentDiffCounts, CommentThread, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
 
 export interface CheckResult {
   errors: string[];
@@ -457,24 +457,10 @@ function fields(c: ObjectChange): string {
   return c.fields.map((f) => f.label).join(", ");
 }
 
-/**
- * Key code for one table cell: each entry as "path" or "path: name (line N)", with the person's note in quotes, joined by
- * "; " (a cell turns line breaks into spaces). Text from the model, so each entry is checked before it is read.
- */
-function keyCodeText(v: readonly unknown[]): string {
-  return v
-    .filter((e): e is KeyCodeEntry => isObj(e) && typeof e.path === "string")
-    .map(
-      (e) =>
-        `${e.path}${typeof e.name === "string" && e.name ? `: ${e.name}` : ""}${typeof e.line === "number" ? ` (line ${e.line})` : ""}${typeof e.note === "string" && e.note ? ` "${e.note}"` : ""}`,
-    )
-    .join("; ");
-}
-
 /** A field's value for a table cell: attachments by their names. */
 function fieldValue(f: FieldChange, v: unknown): unknown {
   if (f.field === "condition") return v ? conditionText(v as Condition) : "none";
-  if (f.field === "keyCode") return Array.isArray(v) && v.length ? keyCodeText(v) : "none";
+  if (f.field === "keyCode") return Array.isArray(v) && v.length ? keyCodeListText(v) : "none";
   if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
   if (f.field !== "attachments" || !Array.isArray(v)) return v;
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";

@@ -1,7 +1,8 @@
 /**
  * Key code of an element (Wave 5a, COD-15): the main files and named things in its code, each checked against the version shown,
- * with a search to pin more, dp's suggestions and "Propose with BMO". Everything the code says (a line of text, a name) is shown
- * as plain text. In a static export the stored rows are text only: the export reads no code, so nothing is requested.
+ * with a search to pin more, dp's suggestions when asked for (they read the element's code, so never on a click) and "Propose
+ * with BMO". An element with no code paths has no code to search: it says so. Everything the code says (a line of text, a name)
+ * is shown as plain text. In a static export the stored rows are text only: the export reads no code, so nothing is requested.
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -9,7 +10,7 @@ import { api } from "../api";
 import { isExport } from "../exportMode";
 import { KEY_CODE_MAX, type CodeSearchLine, type CodeSearchMatch, type ElementSummary, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeResponse, type CodeSearchResult } from "../types";
 import { Section } from "./formParts";
-import { keyCodeLabel, nameAt, sameEntry } from "./keyCodeText";
+import { checkLine, keyCodeLabel, linePin, sameEntry } from "./keyCodeText";
 
 const MATCH_WORDS: Record<CodeSearchMatch, string> = { whole: "whole name", style: "another naming style", part: "part of a longer name" };
 
@@ -23,8 +24,9 @@ interface Props {
   /** Absent in a static export (no BMO). */
   onPropose?(id: string, name: string): void;
   /**
-   * The model shown (`state.model.ref`). The checks and dp's suggestions are made again when it changes, or when this
-   * element's name, code paths or key code do: never on other edits, so moving a box does not read the element's code again.
+   * The model shown (`state.model.ref`). The checks are made again when it changes, or when this element's name, code paths or
+   * key code do: never on other edits, so moving a box does not read the element's files again. dp's suggestions are asked for
+   * by the person, and forgotten when the element, its code paths or the model shown change.
    */
   modelRef: string;
 }
@@ -62,6 +64,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
 
   const entries = element.keyCode;
   const full = entries.length >= KEY_CODE_MAX;
+  const mapped = element.codePaths.length > 0;
   const checkOf = (e: KeyCodeEntry): KeyCodeCheck | undefined => (checked && checked.owner === element.id ? checked.entries.find((c) => sameEntry(c.entry, e) && c.entry.line === e.line) : undefined);
   // One change at a time: each sends the whole list, so a second click before the reload would drop the first change.
   const saving = useRef(false);
@@ -101,7 +104,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
       <p ref={statusRef} tabIndex={-1} role="status" className="muted small key-code-said" data-testid="key-code-said">
         {said}
       </p>
-      {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable ? " Search for a name or pick a file below." : ""}</p>}
+      {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable && mapped ? " Search for a name or pick a file below." : ""}</p>}
       {entries.length > 0 && (
         <ul className="key-code-list" aria-label="Key code of this element">
           {entries.map((e, i) => {
@@ -154,13 +157,19 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
           The most is {KEY_CODE_MAX} entries. Remove one to add another.
         </p>
       )}
-      {!exported && editable && !full && (
+      {!exported && editable && !mapped && (
+        <p className="muted small" data-testid="key-code-no-paths">
+          This element has no code paths, so it has no code to search: add its code paths in the Code section first.
+        </p>
+      )}
+      {!exported && editable && !full && mapped && (
         <>
           <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} busy={busy} />
           <PinFile element={element} onPin={pin} pinned={entries} modelRef={modelRef} busy={busy} />
+          {/* A new element, other code paths or another model shown starts it afresh (a late answer for the old one is dropped). */}
+          <SuggestFiles key={`${element.id}\n${paths}\n${modelRef}`} element={element} pinned={entries} onPin={pin} onOpenFile={onOpenFile} busy={busy} />
         </>
       )}
-      {!exported && editable && !full && checked && checked.hints.length > 0 && <Hints checked={checked} pinned={entries} onPin={pin} onOpenFile={onOpenFile} busy={busy} />}
       {!exported && onPropose && element.codePaths.length > 0 && (
         <div>
           <button
@@ -178,29 +187,12 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
   );
 }
 
-/** What the check found, in words (never colour alone). ok and moved are quiet; a missing file or name is a warning. */
+/** What the check found, in words (never colour alone, `checkLine`). ok, moved and not checked are quiet; a missing file or name is a warning. */
 function CheckText({ check }: { check: KeyCodeCheck }) {
-  if (check.status === "ok")
-    return (
-      <span className="muted small key-code-check" data-testid="key-code-check" data-status="ok">
-        Found{check.line ? ` at line ${check.line}` : ""}.
-      </span>
-    );
-  if (check.status === "moved")
-    return (
-      <span className="muted small key-code-check" data-testid="key-code-check" data-status="moved">
-        {check.text}
-      </span>
-    );
-  if (check.status === "not-checked")
-    return (
-      <span className="muted small key-code-check" data-testid="key-code-check" data-status="not-checked">
-        Not checked: {check.text}
-      </span>
-    );
+  const { text, warn } = checkLine(check);
   return (
-    <span className="small key-code-check key-code-warn" data-testid="key-code-check" data-status={check.status}>
-      Warning: {check.text}
+    <span className={warn ? "small key-code-check key-code-warn" : "muted small key-code-check"} data-testid="key-code-check" data-status={check.status}>
+      {text}
     </span>
   );
 }
@@ -306,15 +298,15 @@ function KeyCodeSearch({
               </p>
               <ul className="key-code-lines">
                 {f.lines.map((l) => {
-                  const name = nameAt(l);
-                  const entry: KeyCodeEntry = name ? { path: f.path, name, line: l.line } : { path: f.path, line: l.line };
+                  // No name can be taken from this line: nothing to pin here but the file, which has its own Pin above.
+                  const entry = linePin(f.path, l);
                   return (
                     <li key={l.line} className="key-code-line">
                       <span className="muted small key-code-lineno">{l.line}</span>
                       <code className="key-code-linetext">
                         <Highlighted line={l} />
                       </code>
-                      {isPinned(entry) ? (
+                      {entry === null ? null : isPinned(entry) ? (
                         <span className="muted small">Pinned</span>
                       ) : (
                         <button type="button" className="ghost tiny" onClick={() => void onPin(entry)} aria-label={`Pin line ${l.line} of ${f.path}`} disabled={saving} data-testid="key-code-pin-line">
@@ -379,47 +371,90 @@ function PinFile({ element, onPin, pinned, modelRef, busy }: { busy: boolean; el
   );
 }
 
-function Hints({
-  checked,
+/**
+ * dp's suggestions, made when the person asks: they read the element's files up to the search caps, which on a large folder
+ * holds the server for up to the search's time budget, so opening an element never makes them. Keyed by the element, its code
+ * paths and the model shown, so a change of any of them starts afresh.
+ */
+function SuggestFiles({
+  element,
   pinned,
   onPin,
   onOpenFile,
   busy,
 }: {
   busy: boolean;
-  checked: KeyCodeResponse;
+  element: ElementSummary;
   pinned: KeyCodeEntry[];
   onPin(e: KeyCodeEntry): Promise<boolean>;
   onOpenFile: Props["onOpenFile"];
 }) {
-  const open = checked.hints.filter((h) => !pinned.some((k) => k.path === h.path && !k.name));
-  if (open.length === 0) return null;
+  const [got, setGot] = useState<KeyCodeResponse | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const ask = async () => {
+    setAsking(true);
+    setFailed(null);
+    try {
+      setGot(await api.codeKey(element.id, { hints: true }));
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : "dp could not look at the files.");
+    } finally {
+      setAsking(false);
+    }
+  };
+  const open = got ? got.hints.filter((h) => !pinned.some((k) => k.path === h.path && !k.name)) : [];
   return (
     <div data-testid="key-code-hints">
-      <h4 className="small">dp suggests these files</h4>
-      <ul className="key-code-list" aria-label="Files dp suggests as key code">
-        {open.map((h) => (
-          <li key={h.path} className="key-code-row" data-testid="key-code-hint">
-            <div className="key-code-main">
-              <button type="button" className="chip key-code-chip" onClick={() => onOpenFile(h.path)} title={`Open ${h.path}`}>
-                {h.path}
-              </button>
-              <button
-                type="button"
-                className="ghost tiny"
-                onClick={() => void onPin({ path: h.path })}
-                aria-label={`Pin file ${h.path}, suggested by dp`}
-                disabled={busy}
-                data-testid="key-code-pin-hint"
-              >
-                Pin file
-              </button>
-            </div>
-            <p className="muted small">{h.why}</p>
-          </li>
-        ))}
-      </ul>
-      {checked.hintsCut && <p className="muted small">{checked.hintsCut}</p>}
+      <button
+        type="button"
+        className="ghost tiny"
+        onClick={() => void ask()}
+        disabled={asking}
+        title="dp looks at this element's files and suggests main files; nothing is sent anywhere"
+        data-testid="key-code-suggest"
+      >
+        {got ? "Suggest files again" : "Suggest files"}
+      </button>
+      <div role="status" aria-live="polite">
+        {asking && <p className="muted small">Looking at the files…</p>}
+        {failed && (
+          <p className="small key-code-warn" data-testid="key-code-suggest-failed">
+            dp could not suggest files: {failed}
+          </p>
+        )}
+        {got && !asking && open.length === 0 && (
+          <p className="muted small" data-testid="key-code-no-hints">
+            dp has no other file to suggest.
+          </p>
+        )}
+      </div>
+      {open.length > 0 && <h4 className="small">dp suggests these files</h4>}
+      {open.length > 0 && (
+        <ul className="key-code-list" aria-label="Files dp suggests as key code">
+          {open.map((h) => (
+            <li key={h.path} className="key-code-row" data-testid="key-code-hint">
+              <div className="key-code-main">
+                <button type="button" className="chip key-code-chip" onClick={() => onOpenFile(h.path)} title={`Open ${h.path}`}>
+                  {h.path}
+                </button>
+                <button
+                  type="button"
+                  className="ghost tiny"
+                  onClick={() => void onPin({ path: h.path })}
+                  aria-label={`Pin file ${h.path}, suggested by dp`}
+                  disabled={busy}
+                  data-testid="key-code-pin-hint"
+                >
+                  Pin file
+                </button>
+              </div>
+              <p className="muted small">{h.why}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {got?.hintsCut && <p className="muted small">{got.hintsCut}</p>}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 /**
- * Key code as text (Wave 5a, COD-15), pure: an entry's label, the name a search line pins, and when two entries are the same.
- * Used by the Key code section and the BMO sheet's proposed rows.
+ * Key code as text (Wave 5a, COD-15), pure: an entry's label, the name a search line pins, what a line's Pin keeps, an entry's
+ * check in words, and when two entries are the same. Used by the Key code section and the BMO sheet's proposed rows.
  */
 
-import { CODE_SEARCH_LINE_CHARS, type CodeSearchLine, type KeyCodeEntry } from "../../../src/shared/types.js";
+import { CODE_SEARCH_LINE_CHARS, type CodeSearchLine, type KeyCodeCheck, type KeyCodeEntry } from "../../../src/shared/types.js";
 
 /** The rule the server applies to a pinned name (`isKeyCodeName`): identifier characters joined by ".", "::" or "#", at most 120. */
 const NAME_RULE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;
@@ -38,4 +38,23 @@ export function nameAt(line: CodeSearchLine): string | undefined {
   if (t.length >= CODE_SEARCH_LINE_CHARS - 2 && (from === 0 || to === t.length)) return undefined;
   const name = t.slice(from, to);
   return name.length <= NAME_MAX && NAME_RULE.test(name) ? name : undefined;
+}
+
+/**
+ * What a search line's Pin keeps: the name around the match, at that line. None when no name can be taken there (`nameAt`): a
+ * line without a name would be kept as the file with a line nobody sees or checks, and the file's own Pin covers the file.
+ */
+export function linePin(path: string, line: CodeSearchLine): KeyCodeEntry | null {
+  const name = nameAt(line);
+  return name ? { path, name, line: line.line } : null;
+}
+
+/**
+ * An entry's check as the Key code section shows it: a problem with "Warning: " before it; a moved line and a file dp did not
+ * check in the server's own words (which say "Not checked: ..." themselves); a found entry as "Found" with its line.
+ */
+export function checkLine(check: KeyCodeCheck): { text: string; warn: boolean } {
+  if (check.status === "ok") return { text: `Found${check.line ? ` at line ${check.line}` : ""}.`, warn: false };
+  if (check.status === "moved" || check.status === "not-checked") return { text: check.text, warn: false };
+  return { text: `Warning: ${check.text}`, warn: true };
 }

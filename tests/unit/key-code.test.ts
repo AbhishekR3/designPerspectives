@@ -77,6 +77,27 @@ describe("cleaning", () => {
     expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
   });
 
+  it("a name of only spaces is no name, and a long note is cut without cutting a character in two", async () => {
+    const { c } = await withPaths();
+    const emoji = "\u{1F600}"; // two UTF-16 units
+    // 199 units, then an emoji over the 200th and 201st: the cut keeps 199 rather than half the emoji.
+    const note = `${"n".repeat(199)}${emoji}${"m".repeat(10)}`;
+    await ok(
+      c.patch(`/api/elements/${PAYMENTS}`, {
+        keyCode: [
+          { path: "payments/a.ts", name: "   " },
+          { path: "payments/b.ts", note },
+        ],
+      }),
+    );
+    const stored = await keyCodeOf(c, PAYMENTS);
+    expect(stored[0]).toEqual({ path: "payments/a.ts" });
+    expect(stored[1].note).toBe("n".repeat(199));
+    // A note that ends on a whole emoji at the cap keeps it.
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ path: "payments/b.ts", note: `${"n".repeat(198)}${emoji}${"m".repeat(10)}` }] }));
+    expect((await keyCodeOf(c, PAYMENTS))[0].note).toBe(`${"n".repeat(198)}${emoji}`);
+  });
+
   it('a code path "." covers every file of the code folder, and only that', async () => {
     const dir = demoDir();
     const c = client(dir);
@@ -175,6 +196,16 @@ describe("changes", () => {
     expect(md).toContain("Key code");
     expect(md).toContain("payments/controller.ts");
     expect(md).toContain("payments/convert.ts: Converter.convert (line 42)");
+  });
+
+  it("the coding plan names key code in words, as dp diff does, never as JSON", async () => {
+    const { c } = await withPaths();
+    const { id } = await ok(c.post("/api/drafts", { title: "Pin" }));
+    await ok(c.at(`draft:${id}`).patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const plan = await ok(c.get(`/api/drafts/${id}/plan`));
+    const details: string[] = plan.items.flatMap((i: { details: string[] }) => i.details);
+    const line = details.find((d) => d.startsWith("Key code:"));
+    expect(line).toBe('Key code: — → payments/controller.ts; payments/convert.ts: Converter.convert (line 42) "where the currency is chosen"');
   });
 
   it("a draft edits it, applies it with a main edit elsewhere merged, and undo takes it back", async () => {

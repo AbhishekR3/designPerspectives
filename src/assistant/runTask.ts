@@ -29,7 +29,7 @@ import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
-import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
+import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
 import { LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
@@ -515,9 +515,10 @@ function extrasFor(
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
       const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
-      // Hint paths come from the file listing, but a stored key code path may be hand-edited: each is made a clean relative
-      // path first, and one outside the code folder is left out.
-      const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p);
+      // Hint paths come from the file listing, but a stored key code path may be hand-edited, or left from code paths that
+      // have changed since: each is made a clean relative path first, and only a file under the element's code paths is kept
+      // (a path outside the code folder or the code paths, or a folder, is left out).
+      const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p && pathsCover(o.codePaths, p) && env.view.code.kind(p) === "file");
       const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
       out.code = ex.entries.map(fileItem);
       out.codeCapTokens = cap;

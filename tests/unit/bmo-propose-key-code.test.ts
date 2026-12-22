@@ -169,6 +169,21 @@ describe("the prompt", () => {
     expect(stale.status).toBe(409);
   });
 
+  it("only the element's own files go first: a pinned path that its code paths no longer cover is not sent", async () => {
+    const dir = demoDir();
+    const c = client(dir, { bmoBackend: fake(answerOf([{ text: "x", cites: [] }])) });
+    // Pinned while the code paths held the whole folder; then they were narrowed, and the pin stays (dp never removes one).
+    await ok(c.patch(`/api/elements/${ID}`, { codePaths: [DIR] }));
+    await ok(c.patch(`/api/elements/${ID}`, { keyCode: [{ path: `${DIR}/controller.ts` }, { path: TYPES, name: "PaymentRequest" }] }));
+    await ok(c.patch(`/api/elements/${ID}`, { codePaths: CODE_PATHS }));
+    const pv = await ok(c.post("/api/bmo/preview", BODY));
+    const at = pv.user.indexOf('<<<DATA name="code"');
+    expect(at).toBeGreaterThan(-1);
+    const code: string = pv.user.slice(at);
+    expect(code).toContain(TYPES);
+    expect(code).not.toContain(`${DIR}/controller.ts`);
+  });
+
   it("saves nothing and needs only the permission to run BMO", async () => {
     const dir = demoDir();
     const before = fs.readFileSync(path.join(dir, "architecture", "workspace.json"));

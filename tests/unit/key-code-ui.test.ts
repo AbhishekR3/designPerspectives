@@ -1,7 +1,7 @@
-/** The Key code section's text rules (Wave 5a, COD-15, ui/src/panels/keyCodeText.ts): the name a search line pins is the whole name around the match, never a part of it or a name that may be cut off, and an entry's label. */
+/** The Key code section's text rules (Wave 5a, COD-15, ui/src/panels/keyCodeText.ts): the name a search line pins is the whole name around the match, never a part of it or a name that may be cut off; a line with no name has no Pin of its own; an entry's label and its check in words. */
 
 import { describe, expect, it } from "vitest";
-import { keyCodeLabel, nameAt, sameEntry } from "../../ui/src/panels/keyCodeText.js";
+import { checkLine, keyCodeLabel, linePin, nameAt, sameEntry } from "../../ui/src/panels/keyCodeText.js";
 import type { CodeGate, CodeSource } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { CODE_SEARCH_LINE_CHARS } from "../../src/shared/types.js";
@@ -63,5 +63,31 @@ describe("labels and sameness", () => {
     expect(keyCodeLabel({ path: "a/b.ts", name: "run" })).toBe("a/b.ts: run");
     expect(sameEntry({ path: "a", name: "x", line: 1 }, { path: "a", name: "x", line: 9 })).toBe(true);
     expect(sameEntry({ path: "a" }, { path: "a", name: "x" })).toBe(false);
+  });
+});
+
+describe("linePin: what a search line's Pin keeps", () => {
+  it("the name around the match at that line, or nothing when no name can be taken there", () => {
+    expect(linePin("src/a.ts", { ...at("export function convertAll(txs) {", "conv"), line: 42 })).toEqual({ path: "src/a.ts", name: "convertAll", line: 42 });
+    // A kebab-case match is not a name: the line has no Pin, and the file's own Pin covers the file.
+    expect(linePin("src/a.css", { ...at(".parse-order { color: red }", "parse-order"), line: 3 })).toBeNull();
+    expect(linePin("src/a.ts", { line: 1, text: "abc", at: [2, 9] })).toBeNull();
+  });
+});
+
+describe("checkLine: an entry's check in words", () => {
+  const entry = { path: "src/a.ts", name: "f" };
+  it("says Not checked once, in the server's words, and puts Warning before a problem", () => {
+    expect(checkLine({ entry, status: "not-checked", text: "Not checked: it is in the intake's must-not-open list." })).toEqual({
+      text: "Not checked: it is in the intake's must-not-open list.",
+      warn: false,
+    });
+    expect(checkLine({ entry, status: "ok", line: 6, text: "Found at line 6." })).toEqual({ text: "Found at line 6.", warn: false });
+    expect(checkLine({ entry: { path: "src/a.ts" }, status: "ok", text: "The file is there." })).toEqual({ text: "Found.", warn: false });
+    expect(checkLine({ entry, status: "moved", line: 9, text: "Moved to line 9 (pinned at line 6)." })).toEqual({ text: "Moved to line 9 (pinned at line 6).", warn: false });
+    expect(checkLine({ entry, status: "name-missing", text: '"f" is not in the file any more.', rule: "key-code/name-missing" })).toEqual({
+      text: 'Warning: "f" is not in the file any more.',
+      warn: true,
+    });
   });
 });

@@ -9,7 +9,7 @@ import { serve } from "@hono/node-server";
 import { Command, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
-import { searchCode } from "./core/codeSearch.js";
+import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
 import { hideFolders } from "./core/codeView.js";
 import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
@@ -1978,6 +1978,7 @@ function contextCommands(p: Command): void {
           const el = buildIndex(project.workspace).elements.get(o.scope);
           if (!el) return refuse(`No element "${o.scope}" in this model (--scope takes an element ID).`);
           scope = { id: o.scope, paths: getJson<string>(el, CODE_KEY) };
+          if (!scope.paths.length) return refuse(noCodeToSearch(el.name));
         }
         const gate = searchGate({ project, view: { code } });
         if ("problem" in gate) return refuse(`The code cannot be searched: ${gate.problem}`);

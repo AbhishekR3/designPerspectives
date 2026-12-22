@@ -817,8 +817,9 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     // A line break would make fake lines in dp check's output, and a terminal acts on other control characters.
     if (ONE_LINE_BAD.test(rel)) throw new ModelError("A key code path cannot hold a line break, another control character or a character that changes the direction of text.");
     let name: string | undefined;
-    if (x.name !== undefined && x.name !== null && x.name !== "") {
-      if (typeof x.name !== "string") throw new ModelError("A key code name must be text.");
+    if (x.name !== undefined && x.name !== null && typeof x.name !== "string") throw new ModelError("A key code name must be text.");
+    // A name of only spaces is no name, as an empty one is: the entry is the file.
+    if (typeof x.name === "string" && x.name.trim() !== "") {
       name = x.name.trim();
       if (name.length > KEY_CODE_NAME_MAX) throw new ModelError(`A key code name is at most ${KEY_CODE_NAME_MAX} characters.`);
       if (!KEY_CODE_NAME_RE.test(name)) throw new ModelError(`"${name}" is not a name dp can find in code: use letters, digits, _ and $, joined by ".", "::" or "#".`);
@@ -839,7 +840,11 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     const note = typeof x.note === "string" ? x.note.trim() : "";
     if (x.note !== undefined && x.note !== null && typeof x.note !== "string") throw new ModelError("A key code note must be text.");
     if (ONE_LINE_BAD.test(note)) throw new ModelError("A key code note is one line: it cannot hold a line break, another control character or a character that changes the direction of text.");
-    if (note) row.note = note.slice(0, KEY_CODE_NOTE_MAX);
+    if (note) {
+      // Cut to the cap without leaving half of a character outside the BMP (a high surrogate at the end).
+      const cut = note.length > KEY_CODE_NOTE_MAX && /[\uD800-\uDBFF]/.test(note[KEY_CODE_NOTE_MAX - 1]!) ? KEY_CODE_NOTE_MAX - 1 : KEY_CODE_NOTE_MAX;
+      row.note = note.slice(0, cut);
+    }
     const id = `${rel}\u0000${name ?? ""}`;
     if (seen.has(id)) throw new ModelError(`"${rel}${name ? ` ${name}` : ""}" is listed twice in the key code.`);
     seen.add(id);

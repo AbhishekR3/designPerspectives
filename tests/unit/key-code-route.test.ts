@@ -1,4 +1,4 @@
-/** GET /api/code/key (Wave 5a, COD-15): an element's key code checked against the version shown (main, a draft) with dp's hints, a closed file not checked and given no hint, the gate's problem in words, 404 for an unknown element, a Viewer, a read-only server and a project of a hub. */
+/** GET /api/code/key (Wave 5a, COD-15): an element's key code checked against the version shown (main, a draft), dp's hints only when asked (hints=1), a closed file not checked and given no hint, the gate's problem in words, 404 for an unknown element, a Viewer, a read-only server and a project of a hub. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +13,7 @@ const put = (dir: string, rel: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), text);
 };
-const key = async (c: Client, owner: string): Promise<KeyCodeResponse> => ok(c.get("/api/code/key", { owner }));
+const key = async (c: Client, owner: string, hints = false): Promise<KeyCodeResponse> => ok(c.get("/api/code/key", hints ? { owner, hints: "1" } : { owner }));
 
 /** The demo with a small code folder `kc/` mapped to the ATM, a closed folder in it, and key code on the ATM. */
 async function project(): Promise<{ dir: string; c: Client }> {
@@ -28,9 +28,9 @@ async function project(): Promise<{ dir: string; c: Client }> {
 }
 
 describe("GET /api/code/key", () => {
-  it("checks each entry and gives the hints; a closed file is not checked and gets no hint", async () => {
+  it("checks each entry and gives the hints when asked; a closed file is not checked and gets no hint", async () => {
     const { c } = await project();
-    const r = await key(c, "atm");
+    const r = await key(c, "atm", true);
     expect(r.owner).toBe("atm");
     expect(r.entries.map((e) => [e.entry.path, e.status, e.line ?? null])).toEqual([
       ["kc/convert.ts", "ok", 3],
@@ -41,7 +41,16 @@ describe("GET /api/code/key", () => {
     expect(r.hints.map((h) => [h.path, h.signal])).toContainEqual(["kc/atm.ts", "name"]);
     expect(r.hints.map((h) => h.path)).not.toContain("kc/private/keys.ts");
     expect(r.hintsCut).toBeNull();
-    expect(await key(c, "atm")).toEqual(r); // the same answer twice
+    expect(await key(c, "atm", true)).toEqual(r); // the same answer twice
+  });
+
+  it("gives no hints unless asked: the checks alone read only the pinned files", async () => {
+    const { c } = await project();
+    const asked = await key(c, "atm", true);
+    expect(asked.hints.length).toBeGreaterThan(0);
+    const plain = await key(c, "atm");
+    expect(plain).toEqual({ ...asked, hints: [], hintsCut: null });
+    for (const hints of ["0", "true", ""]) expect((await ok(c.get("/api/code/key", { owner: "atm", hints }))).hints, hints).toEqual([]);
   });
 
   it("answers for the version shown: a draft that removes the name reads name-missing, main is unchanged", async () => {
@@ -62,7 +71,7 @@ describe("GET /api/code/key", () => {
   it("with an intake that cannot be read, every entry is not checked with the reason, and there are no hints", async () => {
     const { dir, c } = await project();
     fs.writeFileSync(path.join(dir, "architecture", "import", "intake.json"), "{ not json");
-    const r = await key(c, "atm");
+    const r = await key(c, "atm", true);
     expect(r.entries.every((e) => e.status === "not-checked" && /cannot tell which files are closed/.test(e.text))).toBe(true);
     expect(r.hints).toEqual([]);
   });

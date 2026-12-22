@@ -78,10 +78,13 @@ describe("dp find --code", () => {
     expect([l.files.length, l.more]).toEqual([1, true]);
   });
 
-  it("refuses an unknown scope, a bad limit, a long query and a closed intake with a reason on standard error and exit 1", () => {
+  it("refuses an unknown scope, a scope with no code paths, a bad limit, a long query and a closed intake with a reason on standard error and exit 1", () => {
     const dir = project();
     const scope = dp("find", "def", "--code", "--scope", "no-such", "--path", dir);
     expect([scope.status, scope.stdout, scope.stderr]).toEqual([1, "", 'No element "no-such" in this model (--scope takes an element ID).\n']);
+    // An element with no code paths has no code to search: refused, never "no file holds it".
+    const bare = dp("find", "def", "--code", "--scope", "personal-banking-customer", "--path", dir);
+    expect([bare.status, bare.stdout, bare.stderr]).toEqual([1, "", '"Personal Banking Customer" has no code paths, so it has no code to search: map its code first.\n']);
     for (const limit of ["0", "x", "1.5", String(CODE_SEARCH_LIMIT_MAX + 1)]) {
       const r = dp("find", "def", "--code", "--limit", limit, "--path", dir);
       expect([limit, r.status, r.stdout, r.stderr]).toEqual([limit, 1, "", `--limit must be a whole number from 1 to ${CODE_SEARCH_LIMIT_MAX}.\n`]);

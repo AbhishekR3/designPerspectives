@@ -9,10 +9,11 @@
  *
  *   GET  /api/code/search      q, scope?, limit?: the files that hold a name (code search, Wave 5a): see src/core/codeSearch.ts. Reads the
  *                                      version shown (main, a draft's planned code, a git version) through BMO's file gate, so what
- *                                      BMO may not open is not searched. 422 for an empty or long query, a bad limit or a gate
- *                                      problem; 404 for an unknown scope element.
- *   GET  /api/code/key         owner: an element's key code (`dp.code.key`, COD-15) checked against the version shown, and dp's
- *                                      hints (src/core/keyCode.ts), through the same gate: a closed file is "not checked" and
+ *                                      BMO may not open is not searched. 422 for an empty or long query, a bad limit, a gate
+ *                                      problem or a scope element with no code paths; 404 for an unknown scope element.
+ *   GET  /api/code/key         owner, hints?: an element's key code (`dp.code.key`, COD-15) checked against the version shown,
+ *                                      and with `hints=1` dp's hints (src/core/keyCode.ts), which read the element's code up to the
+ *                                      search caps, so only when asked. Through the same gate: a closed file is "not checked" and
  *                                      gets no hint. 404 for an unknown element. Code reads stay out of /api/state.
  *
  * The project's own folders (its `architecture/` and the handoff folder) are not code: the tree, the files, the code diagram and
@@ -30,7 +31,7 @@ import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
 import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
-import { searchCode, searchQuery } from "../../core/codeSearch.js";
+import { noCodeToSearch, searchCode, searchQuery } from "../../core/codeSearch.js";
 import { keyCodeEntriesOf, keyCodeResponse } from "../../core/keyCode.js";
 import { ownFolderTest, searchGate } from "../../assistant/fileGate.js";
 import { isHidden, str } from "../../core/util.js";
@@ -98,6 +99,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       const el = buildIndex(s.src.workspace).elements.get(scopeId);
       if (!el) throw new HttpError(404, `No element ${scopeId}`);
       scope = { id: scopeId, paths: getJson<string>(el, CODE_KEY) };
+      if (!scope.paths.length) throw new HttpError(422, noCodeToSearch(el.name));
     }
     const gate = searchGate({ project, view: { code: s.code } });
     if ("problem" in gate) throw new HttpError(422, `The code cannot be searched: ${gate.problem}`);
@@ -127,7 +129,8 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       return rel === null || isHidden(rel) || s.code.kind(rel) === null;
     });
     const gate = searchGate({ project, view: { code: s.code } });
-    const response = keyCodeResponse(s.code, gate, id, { name: el.name, codePaths, keyCode: keyCodeEntriesOf(el) }, { missingPaths });
+    const hints = c.req.query("hints") === "1";
+    const response = keyCodeResponse(s.code, gate, id, { name: el.name, codePaths, keyCode: keyCodeEntriesOf(el) }, { missingPaths, hints });
     return c.json(response satisfies KeyCodeResponse);
   });
 

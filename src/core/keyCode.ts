@@ -9,7 +9,9 @@
  *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget), and read in rounds as a
  *   search is (`readGated`); a cut look says how many files it looked at of how many ("of at least" when the time ran out
  *   before every file was counted).
- * - `keyCodeResponse`: both, in the shape of `GET /api/code/key`.
+ * - `keyCodeResponse`: the checks, and the hints only when asked (`hints`), in the shape of `GET /api/code/key`: the hints read
+ *   the element's code up to the search caps, so they are never made just because the element was opened.
+ * - `keyCodeListText`: a key code list in words, for `dp diff`'s table and the coding plan.
  *
  * Each runs in `withRealpathMemo`, so the real paths the listing and the gate ask for are asked of the disk once per call.
  */
@@ -17,7 +19,7 @@
 import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { BINARY_PROBE, pathsOf, readGated, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
 import { pathsCover, storedKeyCode } from "./modelEdits.js";
-import { withRealpathMemo } from "./util.js";
+import { isObj, withRealpathMemo } from "./util.js";
 import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse } from "../shared/types.js";
 
 /** The most hints given. */
@@ -270,19 +272,36 @@ function pick(el: KeyCodeElement & { name: string }, files: readonly HintFile[],
 
 // ------------------------------------------------------------------ the response
 
-/** `GET /api/code/key`: the entries checked and the hints; with a `problem` (the gate cannot be built) every entry is not-checked and there are no hints. */
+/**
+ * `GET /api/code/key`: the entries checked, and the hints when `opts.hints` asks for them (none otherwise); with a `problem`
+ * (the gate cannot be built) every entry is not-checked and there are no hints.
+ */
 export function keyCodeResponse(
   source: CodeSource,
   gate: CodeGate | { problem: string },
   owner: string,
   el: KeyCodeElement & { name: string },
-  opts: { missingPaths?: readonly string[]; now?: () => number; budgetMs?: number } = {},
+  opts: { missingPaths?: readonly string[]; hints?: boolean; now?: () => number; budgetMs?: number } = {},
 ): KeyCodeResponse {
   if ("problem" in gate) {
     return { owner, entries: el.keyCode.map((entry) => ({ entry, status: "not-checked", text: `Not checked: ${gate.problem}` })), hints: [], hintsCut: null };
   }
   return withRealpathMemo(() => {
-    const { hints, cut } = keyCodeHints(source, gate, el, opts);
+    const { hints, cut } = opts.hints ? keyCodeHints(source, gate, el, opts) : { hints: [], cut: null };
     return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut };
   });
+}
+
+/**
+ * A key code list for one line or table cell: each entry as "path" or "path: name (line N)", with the person's note in quotes,
+ * joined by "; " (a cell turns line breaks into spaces). Text from the model, so each entry is checked before it is read.
+ */
+export function keyCodeListText(v: readonly unknown[]): string {
+  return v
+    .filter((e): e is KeyCodeEntry => isObj(e) && typeof e.path === "string")
+    .map(
+      (e) =>
+        `${e.path}${typeof e.name === "string" && e.name ? `: ${e.name}` : ""}${typeof e.line === "number" ? ` (line ${e.line})` : ""}${typeof e.note === "string" && e.note ? ` "${e.note}"` : ""}`,
+    )
+    .join("; ");
 }
