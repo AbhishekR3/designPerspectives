@@ -747,7 +747,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       const r = read(rel, true);
       if (!r) continue;
       const bytes = "big" in r ? r.big : r.bytes;
-      sources.push({ rel, bytes, lang, parsed: !("big" in r), build: manifest !== null });
+      sources.push({ rel, bytes, lang, parsed: !("big" in r), build: /\.gradle\.kts$/.test(lower) });
       if (!packOf(name)?.imports) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
       if ("text" in r) {
         for (const w of webhookRoutes(r.text)) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });

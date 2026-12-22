@@ -404,10 +404,10 @@ describe("scan: folders deeper than the component depth", () => {
     };
     const specs = { [`src/test/scala/${pkg}/orders/ASpec.scala`]: "class ASpec\n", [`src/test/scala/${pkg}/orders/BSpec.scala`]: "class BSpec\n" };
     expect(c3({ ...scala, ...specs })).toEqual([`src/main/scala/${pkg}/orders`, `src/main/scala/${pkg}/pay`]);
-    expect(c3({ "app/build.gradle.kts": "plugins {}\n", ...two(`app/src/main/java/${pkg}/orders`, `app/src/main/java/${pkg}/pay`) })).toEqual([
-      `app/src/main/java/${pkg}/orders`,
-      `app/src/main/java/${pkg}/pay`,
-    ]);
+    const app = [`app/src/main/java/${pkg}/orders`, `app/src/main/java/${pkg}/pay`];
+    // Below the root too: `settings.gradle.kts` and a script plugin.
+    for (const build of ["build.gradle.kts", "settings.gradle.kts", "jacoco.gradle.kts"]) expect(c3({ [`app/${build}`]: "plugins {}\n", ...two(...app) }), build).toEqual(app);
+    for (const tests of ["test", "it", "integrationTest"]) expect(c3(two(...app, `app/src/${tests}/java/${pkg}/flows`)), tests).toEqual(app);
   });
   it("brings in no folder of tests alone that was too deep before", () => {
     const py = (d: string, ...names: string[]) => Object.fromEntries(names.map((n) => [`${d}/${n}.py`, "x = 1\n"]));

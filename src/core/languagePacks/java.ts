@@ -44,6 +44,6 @@ export const JAVA = {
     { pattern: /@SpringBootApplication(?!\w)/, reason: "is a Spring Boot application class" },
     { pattern: /(?:public +static|static +public) +(?:final +)?void +main *\(/, reason: "has a main method" },
   ],
-  testFolders: ["src/test"],
+  testFolders: ["src/test", "src/it", "src/integrationTest"],
   testFiles: ["*Test", "*Tests", "*IT"],
 } satisfies LanguagePack;
