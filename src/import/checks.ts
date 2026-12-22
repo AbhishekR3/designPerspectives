@@ -400,7 +400,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
     if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target)) continue;
-    if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) !== undefined) {
+    if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) === null) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }
   }

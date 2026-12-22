@@ -1,8 +1,9 @@
-/** Imports that dp cannot settle (Wave 5b, COD-06): what the code diagram, the comparison of two versions, the coding plan, the import check and the review say when several files match an import, or when a file could not be read in full. */
+/** Imports that dp cannot settle (Wave 5b, COD-06): what the code diagram, the comparison of two versions, the coding plan, the import check and the review say when several files match an import, when a file could not be read in full, or when a limit left files out. */
 import { describe, expect, it } from "vitest";
 import type { CodeSource } from "../../src/core/codeFiles.js";
 import { codeDiagram } from "../../src/core/codeMap.js";
 import { LINE_MAX } from "../../src/core/codeReader.js";
+import { FOLDER_FILES_MAX } from "../../src/core/codeResolve.js";
 import { buildPlanItems, codingPlan, planMarkdown } from "../../src/core/codingPlan.js";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { parseKey } from "../../src/core/diagrams.js";
@@ -59,6 +60,13 @@ const NONE: Texts = { "a/main.py": "\n", "b/k/m.py": "", "c/k/m.py": "" };
 /** `a` has code on a line that is not read. */
 const LONG: Texts = { "a/main.py": `x = [${"1, ".repeat(LINE_MAX / 2)}]\n`, "b/k/m.py": "", "c/k/m.py": "" };
 const PATHS = { a: ["a"], b: ["b"], c: ["c"] };
+
+/** `a` imports the folder `b`, which has the files `names` and more files than an import of a folder gives lines. */
+const folder = (...names: string[]): Texts => ({
+  "go.mod": "module m\n",
+  "a/main.go": 'package a\nimport "m/b"\n',
+  ...Object.fromEntries([...Array.from({ length: FOLDER_FILES_MAX }, (_, i) => `f${i + 10}.go`), ...names].map((name) => [`b/${name}`, "package b\n"])),
+});
 
 describe("the code diagram", () => {
   const draw = (s: Snapshot, id: string, code: CodeSource) => {
@@ -142,6 +150,17 @@ describe("the comparison of two versions", () => {
     }
   });
 
+  it("an import of a folder that a new file pushed out of the drawn ones is no difference", () => {
+    // `b/z.go` has a line in the first version. In the second, `b/a.go` takes its place.
+    const before = folder("z.go");
+    delete before["b/f10.go"];
+    const after = { ...before, "b/a.go": "package b\n" };
+    expect(imports(before, after)).toEqual(["added a/main.go b/a.go"]);
+    expect(imports(after, before)).toEqual(["removed a/main.go b/a.go"]);
+    expect(lines(before, after).filter((l) => / /.test(l))).toEqual(["file:a/main.go->b/a.go added"]);
+    expect(lines(after, before).filter((l) => / /.test(l))).toEqual(["file:a/main.go->b/a.go removed (ghost)"]);
+  });
+
   it("the imports of a file that only one version has are reported with the file", () => {
     const without: Texts = { "b/k/m.py": "", "c/other.py": "" };
     expect(imports(without, ONE)).toEqual(["added a/main.py b/k/m.py"]);
@@ -166,7 +185,7 @@ describe("the coding plan", () => {
     expect(connection(apart, linked, ONE)).toEqual(["done", "a/main.py imports b/k/m.py"]);
     expect(connection(apart, linked, NONE)).toEqual(["open", "No import from the source's files to the destination's files yet"]);
     expect(connection(apart, linked, SEVERAL)).toEqual(byHand("an import in a/main.py, line 1, matches 2 files"));
-    expect(connection(apart, linked, LONG)).toEqual(byHand("not every import could be read"));
+    expect(connection(apart, linked, LONG)).toEqual(byHand("a/main.py: it has more imports than dp reads, or code on a very long line"));
     expect(connection(apart, linked, { "a/main.swift": "import B", "b/k/m.py": "" })?.[0]).toBe("manual");
     // No code at one end yet: there is nothing that could be unclear.
     expect(connection(apart, linked, { "a/main.py": "import k.m" })?.[0]).toBe("open");
@@ -176,8 +195,52 @@ describe("the coding plan", () => {
     expect(connection(linked, apart, NONE)).toEqual(["done", "No imports left"]);
     expect(connection(linked, apart, ONE)).toEqual(["open", "Still imported: a/main.py → b/k/m.py"]);
     expect(connection(linked, apart, SEVERAL)).toEqual(byHand("an import in a/main.py, line 1, matches 2 files"));
-    expect(connection(linked, apart, LONG)).toEqual(byHand("not every import could be read"));
+    expect(connection(linked, apart, LONG)).toEqual(byHand("a/main.py: it has more imports than dp reads, or code on a very long line"));
     expect(connection(linked, apart, { "b/k/m.py": "" })?.[0]).toBe("done");
+  });
+
+  it("an import of a folder counts for each of its files, whatever number it has", () => {
+    const ends = { a: ["a"], b: ["b/z.go"], c: ["c"] };
+    const texts = folder("z.go");
+    expect(connection(model(ends), model(ends, [["a", "b"]]), texts)).toEqual(["done", "a/main.go imports b/z.go"]);
+    expect(connection(model(ends, [["a", "b"]]), model(ends), texts)).toEqual(["open", "Still imported: a/main.go → b/z.go"]);
+    expect(connection(model(ends, [["a", "c"]]), model(ends), { ...texts, "c/one.go": "package c\n" })).toEqual(["done", "No imports left"]);
+  });
+
+  it("looks at every file of an end, not only at those a diagram shows", () => {
+    const pad: Texts = {};
+    for (let i = 100; i < 200; i++) for (const top of ["a", "b"]) pad[`${top}/f${i}.py`] = "";
+    const texts: Texts = { ...pad, "a/z.py": "import b.z\n", "b/z.py": "" };
+    expect(connection(apart, linked, texts)).toEqual(["done", "a/z.py imports b/z.py"]);
+    expect(connection(linked, apart, texts)).toEqual(["open", "Still imported: a/z.py → b/z.py"]);
+    expect(connection(linked, apart, { ...texts, "a/z.py": "" })).toEqual(["done", "No imports left"]);
+  });
+
+  it("says so when an end has more files than are looked at and none was found", () => {
+    const many = (top: string, n = 5000): Texts => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${top}/f${10_000 + i}.py`, ""]));
+    const ends: [string, Texts][] = [
+      ["source", { ...many("a"), "a/z.py": "import b.z\n", "b/z.py": "" }],
+      ["destination", { "a/z.py": "import b.z\n", ...many("b"), "b/z.py": "" }],
+    ];
+    for (const [end, texts] of ends) {
+      const why = `only the first 5,000 files of the ${end} were looked at`;
+      expect(connection(apart, linked, texts)).toEqual(byHand(why));
+      expect(connection(linked, apart, texts)).toEqual(byHand(why));
+      // An import that was found settles it.
+      expect(connection(apart, linked, { ...texts, "a/a.py": "import b.b\n", "b/b.py": "" })).toEqual(["done", "a/a.py imports b/b.py"]);
+    }
+    expect(connection(linked, apart, { ...many("a"), "b/z.py": "" })).toEqual(["done", "No imports left"]);
+  });
+
+  it("the code of the source can be inside the code of the destination", () => {
+    const inside = { a: ["b/in"], b: ["b"], c: ["c"] };
+    const to = (text: string): Texts => ({ "b/in/main.py": text, "b/k.py": "", "c/k.py": "" });
+    const made = (text: string) => connection(model(inside), model(inside, [["a", "b"]]), to(text));
+    const removed = (text: string) => connection(model(inside, [["a", "b"]]), model(inside), to(text));
+    expect(made("import b.k\n")).toEqual(["done", "b/in/main.py imports b/k.py"]);
+    expect(removed("import b.k\n")).toEqual(["open", "Still imported: b/in/main.py → b/k.py"]);
+    expect(made("import c.k\n")).toEqual(["open", "No import from the source's files to the destination's files yet"]);
+    expect(removed("import c.k\n")).toEqual(["done", "No imports left"]);
   });
 
   it("says once how imports are found, prints the reason, and lists the code once", () => {
@@ -214,6 +277,12 @@ describe("the check of an import file", () => {
     for (const unclear of [SEVERAL, LONG]) expect(warnings(file([["a", "b"]]), memory(unclear))).toEqual([]);
   });
 
+  it("an import of a folder counts for a file of it that has no line", () => {
+    const f = file([["a", "b"]], ["a", "b"]);
+    f.objects = f.objects?.map((o) => (o.id === "new-b" ? { ...o, codePaths: ["b/z.go"] } : o));
+    expect(warnings(f, memory(folder("z.go")))).toEqual([]);
+  });
+
   it("an import that names a folder is one import, whatever number of files the folder has", () => {
     const code = memory({ "go.mod": "module m\n", "a/main.go": 'package a\nimport "m/b"\n', "b/one.go": "package b\n", "b/two.go": "package b\n", "b/three.go": "package b\n" });
     expect(warnings(file([], ["a", "b"]), code)).toEqual(['The code of "New a" imports the code of "New b" (1 import), but there is no relationship from "New a" to "New b".']);
@@ -231,5 +300,11 @@ describe("the review level", () => {
     expect(checks(ONE)).toEqual([true]);
     expect(checks(NONE)).toEqual([false]);
     for (const unclear of [SEVERAL, LONG]) expect(checks(unclear)).toEqual([]);
+  });
+
+  it("counts an import of a folder for a file of it that has no line", () => {
+    const edge = { source: "a", target: "b", sourcePaths: ["a"], targetPaths: ["b/z.go"] };
+    const { checks } = reviewLevel({ kind: "relationship", name: "Uses", evidence: [], codePaths: [], edge }, null, memory(folder("z.go")));
+    expect(checks.find((c) => c.rule === "import-edge")?.ok).toBe(true);
   });
 });

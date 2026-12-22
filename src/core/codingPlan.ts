@@ -13,7 +13,7 @@
  * Everything else (technology changes, flows, unmapped elements) is listed to check by hand.
  */
 
-import { expandPaths } from "./codeMap.js";
+import { expandPaths, filesBehind } from "./codeMap.js";
 import { sha1, type CodePlan, type CodeSource } from "./codeFiles.js";
 import type { Snapshot } from "./diff.js";
 import { ImportReader } from "./importReader.js";
@@ -216,15 +216,18 @@ function show(v: unknown): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+/** For a connection, at most this many files of each end are looked at. */
+const END_FILES_MAX = 5000;
+
 /** Why the imports of the files `from` do not settle whether one of them leads to a file of `to`, in a few words. No text of the code is in it. */
 function whyUnsettled(reader: ImportReader, from: string[], to: string[]): string {
-  const { ambiguous, notRead, read } = reader.scan(from);
+  const { ambiguous, notRead, partly, read } = reader.scan(from);
   const targets = new Set(to);
   const several = ambiguous.find((a) => a.candidates.some((c) => targets.has(c)) || a.matches > a.candidates.length);
   if (several) return `an import in ${several.file}, line ${several.line}, matches ${several.matches} files`;
-  const closed = notRead[0];
+  const closed = notRead[0] ?? partly[0];
   if (closed) return `${closed.file}: ${closed.why}`;
-  return read.size ? "not every import could be read" : "the source has no file whose imports dp reads";
+  return read.size ? "not every file could be read" : "the source has no file whose imports dp reads";
 }
 
 /** Evaluate one check against the code. `reader`: over `src`. */
@@ -244,15 +247,16 @@ function evaluate(check: Check, src: CodeSource, reader: ImportReader): Pick<Pla
       return left.length ? { status: "open", evidence: `Still there: ${left.join(", ")}` } : { status: "done", evidence: "Removed" };
     }
     case "imports": {
-      const [from] = expandPaths(src, check.from);
-      const [to] = expandPaths(src, check.to);
+      const from = filesBehind(src, check.from, END_FILES_MAX);
+      const to = filesBehind(src, check.to, END_FILES_MAX);
       // With no files at an end there is nothing to import yet, or any more.
-      if (from.length && to.length) {
-        const targets = new Set(to);
-        const edge = reader.scan(from).edges.find((e) => targets.has(e.to));
+      if (from.files.length && to.files.length) {
+        // A file that both ends have counts for both: the code of one can be inside the code of the other.
+        const edge = reader.between(from.files, to.files, true);
         if (edge) return check.want ? { status: "done", evidence: `${edge.from} imports ${edge.to}` } : { status: "open", evidence: `Still imported: ${edge.from} → ${edge.to}` };
-        if (reader.between(from, to) === undefined)
-          return { status: "manual", evidence: `Check by hand: dp cannot tell whether the source's files import the destination's files (${whyUnsettled(reader, from, to)}).` };
+        const cut = from.more ? "source" : to.more ? "destination" : null;
+        const why = edge === undefined ? whyUnsettled(reader, from.files, to.files) : cut && `only the first ${END_FILES_MAX.toLocaleString("en-US")} files of the ${cut} were looked at`;
+        if (why) return { status: "manual", evidence: `Check by hand: dp cannot tell whether the source's files import the destination's files (${why}).` };
       }
       return check.want ? { status: "open", evidence: "No import from the source's files to the destination's files yet" } : { status: "done", evidence: "No imports left" };
     }

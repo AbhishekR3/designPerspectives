@@ -6,7 +6,8 @@
  * How a file is read:
  * - the text is masked first (codeMask.ts), so comments and strings are never read as code;
  * - a pattern runs only at an anchor: where a line starts, or behind one of the pack's separators, blanks skipped. A line
- *   longer than LINE_MAX characters (generated code) has none. Only a call that imports is looked for everywhere in a line;
+ *   longer than LINE_MAX characters (generated code) has none, and one that only joining made so long has the first alone.
+ *   Only a call that imports is looked for everywhere in a line;
  * - brackets are jumped, not joined into one line: a pattern stops before an opening bracket and goes on at its partner, so
  *   what is inside keeps its own anchors. An opening bracket with no partner ends the attempt;
  * - behind what was found the reading goes on, so no text is read twice.
@@ -15,7 +16,7 @@
  * original text; lines are counted there too, so a joined line keeps its own number.
  */
 
-import { bracketPairs, isNameCode, maskCode, STRING_CHAR, type MaskedCode } from "./codeMask.js";
+import { bracketPairs, firstLineStart, isNameCode, maskCode, STRING_CHAR, type MaskedCode } from "./codeMask.js";
 import type { DefinitionKind, DefinitionPattern, ImportPattern, LanguagePack } from "./codePatterns.js";
 import { languageName, languageOf, packOf } from "./fileTypes.js";
 
@@ -176,6 +177,13 @@ function needsMore(text: string, at: number): boolean {
   const c = text.charCodeAt(at);
   return c === EQUALS || c === 63 || c === 38 || c === 124 || (c === GREATER && text.charCodeAt(at - 1) === EQUALS); // = ? & | =>
 }
+/** Whether what starts at `at` needs a value before it: a call on it, or an operator that starts no value itself. */
+function operates(text: string, at: number): boolean {
+  const c = text.charCodeAt(at);
+  return (c === DOT && isNameCode(text.charCodeAt(at + 1))) || c === 63 || c === 58 || c === 38 || c === 124; // ? : & |
+}
+/** Whether the bracket that opens at `at` holds a value, not a body: it stands right behind a name or its type parameters. */
+const isValue = (text: string, at: number): boolean => at > 0 && (isNameCode(text.charCodeAt(at - 1)) || text.charCodeAt(at - 1) === GREATER);
 /** What ends a statement that no bracket holds. */
 const endsStatement = (c: number): boolean => c === LF || c === SEMICOLON || isClosing(c);
 /** An operator that adds to a string. */
@@ -202,11 +210,11 @@ function lineCounter(raw: string): (at: number) => number {
   };
 }
 
-/** Whether a masked text has code on a line that is not read. One that holds only a comment (a source map) hides nothing. */
-function hasLongLine(text: string): boolean {
-  for (let line = 0; line < text.length;) {
-    const end = lineEnd(text, line);
-    if (end - line > LINE_MAX && skipSpaces(text, line) < end) return true;
+/** Whether a text has code on a line, as written, that is not read. One that holds only a comment (a source map) hides nothing. */
+function hasLongLine({ raw, text }: Code): boolean {
+  for (let line = 0; line < raw.length;) {
+    const end = lineEnd(raw, line);
+    if (end - line > LINE_MAX) for (let i = line; i < end; i++) if (text.charCodeAt(i) !== SPACE) return true;
     line = end + 1;
   }
   return false;
@@ -223,13 +231,21 @@ interface Anchor {
 /** Whether an anchor has the indent a pattern asks for (`indented` of the format). */
 const atIndent = (indented: boolean | undefined, anchor: Anchor): boolean => indented === undefined || (anchor.startsLine && anchor.column > 0 === indented);
 
+/** Whether what ends at `end` has a separator as its last character that is no blank: a statement can start right behind it. */
+function endsWith(text: string, end: number, separators: Uint8Array): boolean {
+  let i = end - 1;
+  while (i > 0 && text.charCodeAt(i) === SPACE) i--;
+  return separators[text.charCodeAt(i)] === 1;
+}
+
 /** Calls `read` at each anchor of the text, in order. `read` gives where the reading goes on, or 0 when it found nothing. */
-function eachAnchor(text: string, separators: Uint8Array, read: (anchor: Anchor) => number): void {
+function eachAnchor({ raw, text }: Code, separators: Uint8Array, read: (anchor: Anchor) => number): void {
   const n = text.length;
-  for (let line = 0; line < n;) {
+  for (let line = firstLineStart(raw); line < n;) {
     let end = lineEnd(text, line);
     let startsLine = true;
-    for (let i = line; end - line <= LINE_MAX;) {
+    // Of a long line made of joined ones only the start is read: an attempt can take as long as the line.
+    for (let i = line; end - line <= LINE_MAX || (startsLine && lineEnd(raw, line) - line <= LINE_MAX);) {
       const at = skipSpaces(text, i);
       if (at >= end) break;
       const next = read({ at, column: at - line, startsLine });
@@ -242,6 +258,7 @@ function eachAnchor(text: string, separators: Uint8Array, read: (anchor: Anchor)
         startsLine = skipSpaces(text, line) >= i;
         if (startsLine) continue;
       }
+      if (next > at && endsWith(text, next, separators)) continue;
       while (i < end && separators[text.charCodeAt(i)] !== 1) i++;
       if (i >= end) break;
       i++;
@@ -256,6 +273,14 @@ interface ImportAt {
   at: number;
   spec: string;
   rule: string;
+}
+
+/**
+ * Keeps an import, unless its text is too long to be one, or enough are kept: one more than IMPORTS_MAX, which says that there
+ * are more. Everything that is found goes through here, so what a file holds never decides how much is kept.
+ */
+function keep(out: ImportAt[], at: number, spec: string, rule: string): void {
+  if (spec.length <= IMPORT_CHARS_MAX && out.length <= IMPORTS_MAX) out.push({ at, spec, rule });
 }
 
 /** The content of the string whose opening mark is at `at`, as [start, end); null when there is none, or it is empty, holds code or is added to. */
@@ -273,7 +298,7 @@ function readStrings(code: Code, p: ReadyImport, at: number, out: ImportAt[]): n
   if (!isOpening(text.charCodeAt(at))) {
     const s = stringAt(text, at);
     if (!s) return 0;
-    out.push({ at, spec: raw.slice(...s), rule: p.rule });
+    keep(out, at, raw.slice(...s), p.rule);
     return s[1] + 1;
   }
   const close = code.partner(at);
@@ -282,7 +307,7 @@ function readStrings(code: Code, p: ReadyImport, at: number, out: ImportAt[]): n
     // The mark is the character before the content.
     if (text.charCodeAt(i) !== MASKED) continue;
     const s = stringAt(text, i - 1);
-    if (s) out.push({ at: i - 1, spec: raw.slice(...s), rule: p.rule });
+    if (s) keep(out, i - 1, raw.slice(...s), p.rule);
     while (i < close && text.charCodeAt(i) === MASKED) i++;
   }
   return close + 1;
@@ -297,7 +322,8 @@ interface NameList {
 /**
  * Reads the name at `at`, or a list of names: see `ImportPattern`. A list without a bracket ends at a line end that no comma
  * comes before, at a `;` or at a closing bracket. The first name must be there: what is read is then an import, and the
- * reading goes on behind it whatever else the list holds, so no text is read twice.
+ * reading goes on behind it whatever else the list holds, so no text is read twice. A list whose start is longer than
+ * IMPORT_CHARS_MAX is jumped: all of its names would be.
  */
 function readNames(code: Code, p: ReadyImport, name: RegExp, base: string, at: number, out: ImportAt[]): number {
   const { text } = code;
@@ -326,13 +352,13 @@ function readNames(code: Code, p: ReadyImport, name: RegExp, base: string, at: n
         const behind = i + found.length;
         const inner = code.partner(behind);
         if (!inner && isOpening(text.charCodeAt(behind))) return behind;
-        if (inner && lists.length < LIST_DEPTH_MAX) {
+        if (inner && lists.length < LIST_DEPTH_MAX && spec.length <= IMPORT_CHARS_MAX) {
           lists.push({ start: spec, close: inner });
           named = false;
           i = behind + 1;
           continue;
         }
-        if (!inner && !(whole(start) && p.wildcards.includes(found))) out.push({ at: i, spec, rule: p.rule });
+        if (!inner && !(whole(start) && p.wildcards.includes(found))) keep(out, i, spec, p.rule);
         i = behind;
       }
     }
@@ -365,8 +391,8 @@ function readImport(code: Code, p: ReadyImport, at: number, out: ImportAt[]): nu
   const names: ImportAt[] = [];
   const next = readNames(code, p, p.name, base, i, names);
   if (!next) return 0;
-  if (base && !base.endsWith(p.separator)) out.push({ at, spec: base, rule: p.rule });
-  for (const x of names) out.push(x);
+  if (base && !base.endsWith(p.separator)) keep(out, at, base, p.rule);
+  for (const x of names) keep(out, x.at, x.spec, x.rule);
   return next;
 }
 
@@ -400,7 +426,7 @@ export function readImports(pack: LanguagePack, raw: string): Extract<ImportsRea
   const { separators, statements, calls } = readyOf(pack);
   const found: ImportAt[] = [];
   if (statements.length) {
-    eachAnchor(code.text, separators, (anchor) => {
+    eachAnchor(code, separators, (anchor) => {
       if (found.length > IMPORTS_MAX) return 0;
       for (const p of statements) {
         const next = atIndent(p.indented, anchor) ? readImport(code, p, anchor.at, found) : 0;
@@ -416,8 +442,7 @@ export function readImports(pack: LanguagePack, raw: string): Extract<ImportsRea
   }
   found.sort((a, b) => a.at - b.at);
   const lineOf = lineCounter(raw);
-  const kept = found.filter((x) => x.spec.length <= IMPORT_CHARS_MAX).slice(0, IMPORTS_MAX);
-  return { imports: kept.map((x) => ({ line: lineOf(x.at), spec: x.spec, rule: x.rule })), cut: found.length > IMPORTS_MAX || hasLongLine(code.text) };
+  return { imports: found.slice(0, IMPORTS_MAX).map((x) => ({ line: lineOf(x.at), spec: x.spec, rule: x.rule })), cut: found.length > IMPORTS_MAX || hasLongLine(code) };
 }
 
 /** The imports of a file (see `ImportsRead`); its language is told by its name. */
@@ -471,7 +496,7 @@ export function readDefinitions(pack: LanguagePack, raw: string): FoundDefinitio
   const { text } = code;
   const { separators, modifier, notNames, definitions, closing, goesOn } = readyOf(pack);
   const found: Found[] = [];
-  eachAnchor(text, separators, (anchor) => {
+  eachAnchor(code, separators, (anchor) => {
     const from = modifier ? skipModifiers(code, modifier, anchor.at) : anchor.at;
     for (const p of definitions) {
       const m = atIndent(p.indented, anchor) ? matchAt(p.start, text, from) : null;
@@ -517,7 +542,7 @@ interface OpenDefinition {
   holdsMethods: boolean;
   /** The indent of the line it starts on. */
   indent: number;
-  /** Where its statement ended; -1 while it is read. */
+  /** Where its statement ended, at the end of a line; -1 while it is read. The next line can take that back (`lineStarts`). */
   headEnd: number;
   /** What its statement has had so far. */
   has: typeof NOTHING | typeof BLOCK | typeof UNPAIRED;
@@ -531,9 +556,10 @@ const UNPAIRED = 2;
 
 /**
  * Gives each definition its last line, and makes a function that is directly inside a class a method. A definition ends
- * - by its block: its statement is read to the end of the line, brackets jumped. When it had a `{`, the definition ends there.
- *   A `{` that starts the next line, or a later line at the definition's indent, is still read, and so is the line behind one
- *   that `needsMore`. A `;` ends it too. A language with `closing` has no blocks: its bodies end with that word;
+ * - by its block: its statement is read to the end of the line, brackets jumped. When it had a `{`, the definition ends there,
+ *   unless the next line belongs to the statement too (`goesOnBehind`). When it had none, a `{` that starts the next line, or a
+ *   later line at the definition's indent, is still read. So is the line behind one that `needsMore`. A `;` ends it too. A
+ *   language with `closing` has no blocks: its bodies end with that word;
  * - by its indent, when there was no `{` or a bracket has no partner: before the next line that starts at its indent or before
  *   it. Lines in a string or in a bracket that opened in it do not count, nor do those that go on with what is before them
  *   (`continues`, and `goesOn` of the pack). Blank lines and comments at the end are left out;
@@ -553,6 +579,8 @@ function withRanges(code: Code, found: readonly Found[], closing: RegExp | null,
   const brackets: { at: number; close: number }[] = [];
   /** The last character so far that is no blank. */
   let last = 0;
+  /** Where the bracket opened that closed last, of those with a partner. */
+  let lastOpen = 0;
 
   /** Ends the innermost definition on the line of `last`. */
   const end = (): void => {
@@ -578,9 +606,19 @@ function withRanges(code: Code, found: readonly Found[], closing: RegExp | null,
     for (let k = open.length - 1; k >= 0; k--) {
       const d = open[k];
       if (!inStatement(d) || (d.has === BLOCK && needsMore(text, last))) break;
-      if (d.has !== BLOCK) d.headEnd = at;
-      else while (open.length > k) end();
+      d.headEnd = at;
     }
+  };
+  /**
+   * Whether the line that starts at `at` goes on with the statement of `d`, though that had a block: `= a.map { b }` and then
+   * `.filter { c }`, deeper than the definition; or, where the block is a value (`: a_{b}`), more of them and the `{` of the body.
+   */
+  const goesOnBehind = (d: OpenDefinition, at: number, indent: number): boolean => {
+    const value = isValue(text, lastOpen);
+    if (text.charCodeAt(at) === CURLY) return value || !isClosing(text.charCodeAt(last));
+    if (indent >= d.indent && text.charCodeAt(at) === GREATER) return true; // the end of type parameters
+    if (indent < d.indent || (indent === d.indent && !value)) return false;
+    return text.charCodeAt(last) === COMMA || text.charCodeAt(at) === COMMA || (indent > d.indent && operates(text, at));
   };
   const lineStarts = (at: number, indent: number): void => {
     if (closing && matchAt(closing, text, at)) {
@@ -592,6 +630,14 @@ function withRanges(code: Code, found: readonly Found[], closing: RegExp | null,
     }
     const c = text.charCodeAt(at);
     for (let d = innermost(); d && d.headEnd >= 0 && isOutside(d); d = innermost()) {
+      if (d.has === BLOCK) {
+        if (goesOnBehind(d, at, indent)) {
+          d.headEnd = -1;
+          return;
+        }
+        end();
+        continue;
+      }
       if (c === CURLY && !closing && (indent <= d.indent || last < d.headEnd)) {
         d.headEnd = -1;
         d.has = NOTHING;
@@ -606,6 +652,7 @@ function withRanges(code: Code, found: readonly Found[], closing: RegExp | null,
     // One of another kind that is closed too late ends with the one around it.
     for (let b = brackets[brackets.length - 1]; b && b.close <= at; b = brackets[brackets.length - 1]) {
       for (let d = innermost(); d && d.start > b.at; d = innermost()) end();
+      if (b.close === at) lastOpen = b.at;
       brackets.pop();
     }
   };
@@ -619,14 +666,16 @@ function withRanges(code: Code, found: readonly Found[], closing: RegExp | null,
   };
 
   let next = 0; // of `found`
-  let string = 0; // of `strings`: the first that does not end before this line
-  let line = 0; // where it starts
+  let string = 0; // of `strings`: the first that does not end before this line, or before the line end that is read
+  let line = firstLineStart(raw); // where it starts
   let indent = -1; // until its first character that is no blank
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c === SPACE) continue;
     if (c === LF) {
-      lineEnds(i);
+      // A line end in a string ends no statement.
+      while ((strings[string]?.to ?? Infinity) <= i) string++;
+      if ((strings[string]?.from ?? Infinity) > i) lineEnds(i);
       line = i + 1;
       indent = -1;
       continue;
@@ -670,7 +719,7 @@ export function entryPointIn(path: string, text: string): string | null {
   if (!pack || !code) return null;
   const { separators, entryPoints } = readyOf(pack);
   let best = entryPoints.length;
-  eachAnchor(code.text, separators, ({ at }) => {
+  eachAnchor(code, separators, ({ at }) => {
     for (const [i, p] of entryPoints.entries()) if (i < best && matchAt(p.pattern, code.text, at)) best = i;
     return 0;
   });

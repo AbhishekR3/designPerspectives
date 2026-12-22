@@ -363,6 +363,27 @@ describe("the imports and the definitions of a file", () => {
     expect(definitions(file, all)).toEqual([]);
   });
 
+  it("a byte order mark is no indent", () => {
+    // Both have a form that counts only on a line without an indent, or only on one with it.
+    const forms: [string, string][] = [
+      ["a.rs", "use super::a;"],
+      ["a.ts", "a() {\n  b();\n}\nfunction c() {\n}"],
+      ["a.rb", "=begin\ndef no\nend\n=end\ndef a\nend"],
+      ["a.py", "class A:\n  def b(self):\n    pass\nc = 1"],
+    ];
+    for (const [file, text] of forms) {
+      expect(importsIn(file, `\ufeff${text}`), file).toEqual(importsIn(file, text));
+      expect(definitionsIn(file, `\ufeff${text}`), file).toEqual(definitionsIn(file, text));
+    }
+    expect(imports("a.rs", "\ufeffuse super::a;")).toEqual(["1 super::a"]);
+  });
+
+  it("a statement can start right behind the separator that ends what was found before it", () => {
+    expect(definitions("A.java", "interface A { void b(); void c(); int d(int e); }")).toEqual(["1 class A", "1 method b", "1 method c", "1 method d"]);
+    expect(definitions("a.cs", "interface A { void B(); void C(); }")).toEqual(["1 class A", "1 method B", "1 method C"]);
+    expect(definitions("A.java", "class A { void b(\n) { } void c() { if (d) { e(); } } }")).toEqual(["1 class A", "1 method b", "2 method c"]);
+  });
+
   it("carriage returns, tabs and a byte order mark change nothing", () => {
     for (const [file, text] of [["b.ts", TS_CODE] as const, ["b.py", PYTHON_CODE] as const, ["B.java", JAVA_CODE] as const]) {
       const windows = "\ufeff" + text.replaceAll("\n", "\r\n").replaceAll("  ", "\t");
@@ -450,6 +471,26 @@ class H<
 i();
 `;
     expect(ranges("a.ts", text)).toEqual(["a 1-3", "b 4-8", "c 9-12", "d 13-16", "e 17-19", "f 20-23", "class H 25-30", "method h 28-29"]);
+  });
+
+  it("a line behind a block can still belong to the statement: more of a value, a call on it, or the body", () => {
+    // Values in braces before the body, with the comma last, first, and at the margin.
+    for (const inits of ["    : b_{x},\n      c_{x}", "    : b_{x}\n    , c_{x}", "    : b_{x},\n      c_(x)", ": b_{x}\n, c_{x}", ": B<int>{x},\nc_{x}"]) {
+      expect(ranges("a.cpp", `A::A(int x)\n${inits}\n{\n    run();\n}\nint z;\nvoid A::b() {\n}\n`), inits).toEqual(["A 1-6", "b 8-9"]);
+    }
+    expect(ranges("a.kt", "fun f(xs: List<Int>) = xs.map { it + 1 }\n    .filter { it > 2 }\n\n    .sum()\n\nfun g() = xs.find { it > 1 }\n    ?: 0\nval z = 1")).toEqual(["f 1-4", "g 6-7"]);
+    expect(ranges("a.scala", "def f(xs: List[Int]) = xs.map { _ + 1 }\n  .filter { _ > 2 }\ndef g = 1")).toEqual(["f 1-2", "g 3-3"]);
+    expect(ranges("a.ts", "const a = (b) => b ? { c: 1 }\n  : { c: 2 }\ntype D = { a: 1 }\n  | { b: 2 };\nconst z = 1;")).toEqual(["a 1-2", "type D 3-4"]);
+    expect(ranges("a.ts", 'function a(): B<\n  { c: 1 },\n  D["e"]\n>;\nfunction a() {\n}')).toEqual(["a 1-4", "a 5-6"]);
+    // A line end in a string is none of the statement's.
+    expect(ranges("a.ts", ["const a = (b) => `${b}", "  c${b}", "`;", "d();"].join("\n"))).toEqual(["a 1-3"]);
+  });
+
+  it("a line behind a body does not: another member, a block on its own, the next element of a list", () => {
+    expect(ranges("A.java", "class A {\n  void a() { b(); }\n  {\n    c();\n  }\n  void d() { }\n    int e;\n}")).toEqual(["class A 1-8", "method a 2-2", "method d 6-6"]);
+    expect(ranges("a.ts", "const o = {\n  a() {\n  },\n  b: 2,\n  c() {},\n  d: 3,\n};")).toEqual(["method a 2-3", "method c 5-5"]);
+    expect(ranges("a.ts", "const o = {\n    a() {\n    }\n  , b: 2\n  , c: 3\n};\nfunction d() {}\n[1].map(e)")).toEqual(["method a 2-3", "d 7-7"]);
+    expect(ranges("a.kt", "class A {\n    fun a() { b() }\n    private val c = 1\n}\nfun d() { }\n.e()")).toEqual(["class A 1-4", "method a 2-2", "d 5-5"]);
   });
 
   it("the brace may be on the next line, or below more lines of the head", () => {
@@ -945,6 +986,17 @@ describe("limits", () => {
     expect(cut("a.js", `/* ${long}\n${long}; */ import "a";`)).toBe(true);
   });
 
+  it("a line that only joining made too long is read where it starts, and hides nothing", () => {
+    const names = Array.from({ length: 400 }, (_, i) => `n${i}`);
+    const joined = importsIn("a.py", `from a import ${names.join(", \\\n  ")}\nimport z`);
+    if (!("imports" in joined)) throw new Error("not read");
+    expect(joined.imports.map((x) => x.spec)).toEqual(["a", ...names.map((n) => `a.${n}`), "z"]);
+    expect([joined.cut, joined.imports.at(-1)?.line]).toEqual([false, 401]);
+    expect(importsIn("a.c", `#include "b.h"\n#define X ${"a(); \\\n".repeat(LINE_MAX)}\n#include "c.h"`)).toMatchObject({ imports: [{ spec: "b.h" }, { spec: "c.h" }], cut: false });
+    // One of the joined lines is too long itself.
+    expect(importsIn("a.py", `x = 1 + \\\n${"1 + ".repeat(LINE_MAX)}1\nimport z`)).toMatchObject({ imports: [{ spec: "z" }], cut: true });
+  });
+
   it(`at most ${IMPORTS_MAX} imports of a file are given, in the order of the text, and "cut" says so`, () => {
     const many = (n: number) => importsIn("a.js", Array.from({ length: n }, (_, i) => (i % 2 ? `import "./m${i}";` : `require("./m${i}");`)).join("\n"));
     const all = many(IMPORTS_MAX);
@@ -960,6 +1012,14 @@ describe("limits", () => {
     const spec = (n: number) => "./" + "a".repeat(n - 2);
     expect(imports("a.js", `import "${spec(IMPORT_CHARS_MAX)}";\nimport "${spec(IMPORT_CHARS_MAX + 1)}";`)).toEqual([`1 ${spec(IMPORT_CHARS_MAX)}`]);
     expect(imports("a.py", `import ${"a".repeat(IMPORT_CHARS_MAX)}\nimport ${"a".repeat(IMPORT_CHARS_MAX + 1)}`)).toEqual([`1 ${"a".repeat(IMPORT_CHARS_MAX)}`]);
+  });
+
+  it("a list whose names would all be too long is jumped, with no word about it, and the reading goes on behind it", () => {
+    const long = "n".repeat(IMPORT_CHARS_MAX - 2);
+    expect(importsIn("a.rs", `use a::{${long}::{b, c::{d}}, e::{f}};\nuse g::h;`)).toEqual({ imports: ["a::e::f", "g::h"].map((spec, i) => ({ line: i + 1, spec, rule: "path" })), cut: false });
+    // The start is not too long itself: each name is judged.
+    const start = "n".repeat(IMPORT_CHARS_MAX - 6);
+    expect(imports("a.rs", `use ${start}::{b, ccccc, dddd, e};`)).toEqual(["b", "dddd", "e"].map((x) => `1 ${start}::${x}`));
   });
 
   it("a file with no patterns says so in words", () => {

@@ -9,7 +9,8 @@
  * - A text is looked for by its end in a sorted list of the paths turned round, and what was found is kept for the next text
  *   with that end; step 4 then only asks which of the importing file's folders stands before one of the matches.
  * - What is read of the project files has a limit (PROJECT_FILES_MAX, PREFIXES_MAX), and so has the number of folders tried for
- *   one text (PREFIX_FOLDERS_MAX, TAIL_FOLDERS_MAX), and the length and depth of a path that counts at all.
+ *   one text (PREFIX_FOLDERS_MAX, TAIL_FOLDERS_MAX), and the length and depth of a path that counts at all. A text that leads
+ *   nowhere because of such a number is told as unknown, not as a library.
  * - The files of a folder are listed once; the importing file is left out of a list when it is looked at, not by a list of its own.
  */
 
@@ -22,7 +23,7 @@ import { isHidden } from "./util.js";
 
 const posix = path.posix;
 
-/** An import that names a folder gives at most this many of its files. */
+/** Of the files of a folder that an import names, at most this many are given one by one. */
 export const FOLDER_FILES_MAX = 20;
 /** At most this many project files are read for one rule, those nearest to the code folder first. */
 export const PROJECT_FILES_MAX = 200;
@@ -46,10 +47,18 @@ export const canBeNamed = (file: string): boolean => file.length <= PATH_CHARS_M
 /** Where an import leads. */
 export type Target =
   | { kind: "one"; file: string }
-  /** The files of a folder that count for the importing file, in path order, at most FOLDER_FILES_MAX. The code folder is "". */
-  | { kind: "folder"; folder: string; files: readonly string[] }
-  /** Several files match, in one or more lists. The importing file may be in a list, and is not counted. `text`: what matched them. */
-  | { kind: "several"; text: string; lists: readonly (readonly string[])[]; matches: number };
+  /**
+   * The files of a folder that count for the importing file, in path order, at most FOLDER_FILES_MAX. The code folder is "".
+   * `all`: given when there are more: every one of them, and the importing file if it is in the folder.
+   */
+  | { kind: "folder"; folder: string; files: readonly string[]; all?: readonly string[] }
+  /**
+   * Several files match, in one or more lists. The importing file may be in a list, and is not counted. `text`: what matched them.
+   * `more`: a limit left places out, so there may be others.
+   */
+  | { kind: "several"; text: string; lists: readonly (readonly string[])[]; matches: number; more?: true }
+  /** Nothing matches, but a limit left places out: it is a library, or any file. */
+  | { kind: "unknown" };
 
 /** The names a file defines. A method is in a class, so a name of its own comes first. */
 export interface DefinedNames {
@@ -155,6 +164,8 @@ interface Projects {
   prefixes: ReadonlyMap<string, readonly PrefixFolder[]>;
   /** The most segments of a prefix. */
   longest: number;
+  /** A limit left some out, or one could not be read: there may be other prefixes. */
+  cut: boolean;
 }
 
 // ------------------------------------------------------------------ the resolver
@@ -186,6 +197,8 @@ interface Folders {
   near: readonly string[];
   far: readonly string[];
   more?: boolean;
+  /** A limit left places out: `more`, or of the prefixes. */
+  cut: boolean;
 }
 
 /** Finds the files of imports among a fixed list of paths. One serves many importing files, one after the other. */
@@ -289,11 +302,16 @@ export class Resolver {
     const roots = new Map<string, string>();
     const prefixes = new Map<string, PrefixFolder[]>();
     let longest = 0;
+    let cut = false;
     const left = { prefixes: PREFIXES_MAX };
     const add = (prefix: string, folder: string | null, project: string): void => {
       const text = prefix.replaceAll("\\\\", "\\");
       const clean = text.endsWith(rule.separator) ? text.slice(0, -rule.separator.length) : text;
-      if (!clean || folder === null || left.prefixes-- <= 0) return;
+      if (!clean || folder === null) return;
+      if (left.prefixes-- <= 0) {
+        cut = true;
+        return;
+      }
       for (const p of new Set([clean, clean.replaceAll("-", "_")])) {
         const there = prefixes.get(p);
         if (there) there.push({ folder, project });
@@ -314,6 +332,7 @@ export class Resolver {
     }
     const depth = (file: string): number => file.split("/").length;
     const files = [...found.keys()].sort((a, b) => depth(a) - depth(b) || byText(a, b)).slice(0, PROJECT_FILES_MAX);
+    if (found.size > files.length) cut = true;
     const read = files.filter((f) => found.get(f)?.some((e) => e.pattern));
     const texts = new Map(read.length ? this.source.texts(read) : []);
     for (const file of files) {
@@ -326,13 +345,15 @@ export class Resolver {
           add(star < 0 ? name : name.slice(star, name.length - (entry.file.length - star - 1)), cleanRel(join(project, own)), project);
           continue;
         }
-        for (const m of (texts.get(file) ?? "").matchAll(new RegExp(entry.pattern.source, "gm"))) {
-          if (left.prefixes <= 0) break;
+        const text = texts.get(file) ?? null;
+        if (text === null) cut = true;
+        for (const m of (text ?? "").matchAll(new RegExp(entry.pattern.source, "gm"))) {
+          if (cut && left.prefixes <= 0) break;
           add(m.groups?.prefix ?? "", cleanRel(join(project, m.groups?.dir ?? own)), project);
         }
       }
     }
-    return { roots, prefixes, longest };
+    return { roots, prefixes, longest, cut };
   }
 
   /** The files with a name like that of a project file (one `*` for any text). */
@@ -381,6 +402,8 @@ class Site {
   private readonly prefixFolders = new Map<string, readonly string[]>();
   private readonly folders = new Map<string, Folders>();
   private readonly answers = new Map<string, Target | null>();
+  /** Set when a limit left out a place where the text being looked for could be. */
+  private cut = false;
 
   constructor(
     private readonly all: Resolver,
@@ -399,11 +422,20 @@ class Site {
 
   target(spec: string): Target | null {
     let answer = this.answers.get(spec);
-    if (answer === undefined) this.answers.set(spec, (answer = this.find(spec)));
+    if (answer === undefined) this.answers.set(spec, (answer = this.answer(spec)));
     return answer;
   }
 
-  private find(spec: string): Target | null {
+  private answer(spec: string): Target | null {
+    this.cut = false;
+    const found = this.find(spec);
+    if (found === ITSELF) return null;
+    if (!this.cut) return found;
+    if (!found) return { kind: "unknown" };
+    return found.kind === "several" ? { ...found, more: true } : found;
+  }
+
+  private find(spec: string): Target | typeof ITSELF | null {
     const { rule } = this;
     const asked = this.take(spec);
     if (!asked) return null;
@@ -414,7 +446,7 @@ class Site {
     const named: Asked = all ? { ...asked, segments: segments.slice(0, -1) } : asked;
     if (!named.segments.length && !named.starts) return null;
     const whole = this.fileOf(named);
-    if (whole) return whole === ITSELF ? null : whole;
+    if (whole) return whole;
     if (all && !rule.endings.some((e) => e.startsWith("/"))) {
       const folder = this.folderTarget(this.foldersOf(named), named.segments);
       if (folder) return folder;
@@ -425,11 +457,11 @@ class Site {
       if (member === undefined) return null;
       const rest: Asked = { ...named, segments: named.segments.slice(0, -depth), inside: false };
       const holder = this.fileOf(rest);
-      if (holder) return holder === ITSELF ? null : holder;
+      if (holder) return holder;
       if (rule.member !== "folder") continue;
       const folders = this.foldersOf(rest, named.segments.length);
       const definer = this.memberTarget(folders, member, named.segments);
-      if (definer) return definer === ITSELF ? null : definer;
+      if (definer) return definer;
       // Nothing but its name speaks for the folder: a single common one would be there by chance.
       const folder = depth === 1 && (rest.starts || rest.segments.length >= this.shortest) ? this.folderTarget(folders, named.segments) : null;
       if (folder) return folder;
@@ -545,6 +577,7 @@ class Site {
     }
     if (!asked.elsewhere || !segments.length) return null;
     const fromProject = this.eachPrefix(segments, stem, (folder, rest) => this.fileFrom(folder, rest, inside));
+    if (fromProject.cut) this.cut = true;
     if (fromProject.found || fromProject.library) return fromProject.found;
 
     const ends = this.ends(stem, inside).flatMap((end) => {
@@ -571,10 +604,10 @@ class Site {
   /**
    * Tries `look` with each folder that a prefix of the text stands for, and the path behind the prefix, the longest prefix first,
    * until it finds something. `stem`: the segments as a path.
-   * `library`: the text has no prefix, and where the importing file is that makes it a library.
+   * `library`: the text has no prefix, and where the importing file is that makes it a library. `cut`: a limit left folders out.
    */
-  private eachPrefix<T>(segments: readonly string[], stem: string, look: (folder: string, rest: string) => T | null): { found: T | null; library: boolean } {
-    if (!this.rule.projectFiles) return { found: null, library: false };
+  private eachPrefix<T>(segments: readonly string[], stem: string, look: (folder: string, rest: string) => T | null): { found: T | null; library: boolean; cut: boolean } {
+    if (!this.rule.projectFiles) return { found: null, library: false, cut: false };
     const projects = this.all.projectsOf(this.rule);
     let known = false;
     let left = PREFIX_FOLDERS_MAX;
@@ -592,10 +625,11 @@ class Site {
         known = true;
         left--;
         const found = look(folder, rest);
-        if (found) return { found, library: false };
+        if (found) return { found, library: false, cut: false };
       }
     }
-    return { found: null, library: !known && this.rule.projectsOnly === true && this.above.some((folder) => projects.roots.has(folder)) };
+    const library = !known && this.rule.projectsOnly === true && this.above.some((folder) => projects.roots.has(folder));
+    return { found: null, library, cut: projects.cut || left <= 0 };
   }
 
   /** The folders of a prefix: first those that a project file above the importing file gives, the nearest first. */
@@ -637,11 +671,12 @@ class Site {
 
   /** The folders a text names, with files that count. `length`: the segments of all that speaks for them. */
   private foldersOf(asked: Asked, length = asked.segments.length): Folders {
-    if (asked.starts) return this.findFolders(asked, length);
     // Many imports of a file are from one folder.
-    const key = `${length >= this.shortest ? "" : "/"}${asked.segments.join("/")}`;
-    let folders = this.folders.get(key);
-    if (!folders) this.folders.set(key, (folders = this.findFolders(asked, length)));
+    const key = asked.starts ? null : `${length >= this.shortest ? "" : "/"}${asked.segments.join("/")}`;
+    const kept = key === null ? undefined : this.folders.get(key);
+    const folders = kept ?? this.findFolders(asked, length);
+    if (key !== null && !kept) this.folders.set(key, folders);
+    if (folders.cut) this.cut = true;
     return folders;
   }
 
@@ -653,13 +688,14 @@ class Site {
     };
     const name = segments.join("/");
     for (const start of starts ?? []) add(join(start, name));
-    if (!elsewhere || !segments.length) return { near, far: [] };
-    const { library } = this.eachPrefix(segments, name, (folder, rest) => (add(join(folder, rest)), null));
+    if (!elsewhere || !segments.length) return { near, far: [], cut: false };
+    const { library, cut } = this.eachPrefix(segments, name, (folder, rest) => (add(join(folder, rest)), null));
     const tail = library ? null : this.all.foldersEndingIn(name);
-    if (!tail) return { near, far: [] };
+    if (!tail) return { near, far: [], cut };
     for (const place of this.placesOf()) if (tail.before.has(place)) add(join(place, name));
-    if (length < this.shortest) return { near, far: [] };
-    return { near, far: tail.paths.slice(0, TAIL_FOLDERS_MAX).filter((f) => this.others(this.filesOf(f)) > 0), more: tail.paths.length > TAIL_FOLDERS_MAX };
+    if (length < this.shortest) return { near, far: [], cut };
+    const more = tail.paths.length > TAIL_FOLDERS_MAX;
+    return { near, far: tail.paths.slice(0, TAIL_FOLDERS_MAX).filter((f) => this.others(this.filesOf(f)) > 0), more, cut: cut || more };
   }
 
   /** The import of a folder: the first one near, or the only one that ends in the text. */
@@ -667,8 +703,9 @@ class Site {
     const only = !more && far.length === 1 ? far[0] : undefined;
     const folder = near[0] ?? only;
     if (folder !== undefined) {
-      const files = this.filesOf(folder).slice(0, FOLDER_FILES_MAX + 1);
-      return { kind: "folder", folder, files: files.filter((f) => f !== this.file).slice(0, FOLDER_FILES_MAX) };
+      const all = this.filesOf(folder);
+      const files = all.slice(0, FOLDER_FILES_MAX + 1).filter((f) => f !== this.file);
+      return { kind: "folder", folder, files: files.slice(0, FOLDER_FILES_MAX), ...(this.others(all) > FOLDER_FILES_MAX ? { all } : {}) };
     }
     const lists = far.map((f) => this.filesOf(f));
     const matches = lists.reduce((n, l) => n + this.others(l), 0);

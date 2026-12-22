@@ -166,6 +166,9 @@ function planOf(rules: MaskRules): Plan {
   return plan;
 }
 
+/** Where the first line of a text starts: behind a byte order mark, which is no indent. */
+export const firstLineStart = (text: string): number => (text.charCodeAt(0) === 0xfeff ? 1 : 0);
+
 /** Whether a character code can be part of a name: a letter (any that is not ASCII counts), a digit, `_` or `$`. */
 export const isNameCode = (c: number): boolean => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36 || c >= 0xc0;
 
@@ -233,9 +236,10 @@ class Masking {
   /** What only the start of the text can have: what is before the first code mark, or a comment whose mark needs a line start. */
   private firstLine(): number {
     if (this.plan.codeOpen) return this.outside(0);
+    const from = firstLineStart(this.text);
     for (const b of this.plan.onFirstLine) {
-      if (!this.text.startsWith(b.rule.open.slice(1))) continue;
-      const end = this.blockEnd(b, b.rule.open.length - 1);
+      if (!this.text.startsWith(b.rule.open.slice(1), from)) continue;
+      const end = this.blockEnd(b, from + b.rule.open.length - 1);
       if (end) return this.fill(0, end, SPACE);
     }
     return 0;
@@ -442,6 +446,8 @@ class Masking {
     let next = at;
     let from = at;
     for (const id of ids) {
+      // Each search may go to the end of the text, and a line can open thousands: past the limit, `run` gives the text up.
+      if (this.steps > this.stepsMax) break;
       const line = this.heredocEnd(id, from);
       if (line < 0) continue; // no such line: the mark was something else
       this.fill(from, line, MASKED);

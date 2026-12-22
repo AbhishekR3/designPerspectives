@@ -416,9 +416,10 @@ function lazy<T>(f: () => T): () => T {
 
 /**
  * Whether an import that only one version of the code shows is a difference. It is not when the other version, which has the
- * importing file too, may have it as well: several files match it there, or not all imports of the file could be read.
+ * importing file too, has or may have it as well: as an import of a folder with more files than are shown, or because several
+ * files match it there, or not all imports of the file could be read.
  */
-const isDifference = (other: ImportReader, from: string, to: string): boolean => other.between([from], [to]) !== undefined;
+const isDifference = (other: ImportReader, from: string, to: string): boolean => other.between([from], [to]) === null;
 
 /** Files and imports that differ, per element or relationship mapped to code (in either version). */
 export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {

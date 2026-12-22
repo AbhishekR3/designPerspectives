@@ -54,6 +54,8 @@ function lead(rule: Omit<ResolveRule, "separator"> & { separator?: string }, fil
       return { folder: target.folder, files: target.files };
     case "several":
       return { several: target.lists.flat().filter((f) => f !== from), matches: target.matches };
+    case "unknown":
+      return "unknown";
     default: {
       const never: never = target;
       return never;
@@ -624,9 +626,65 @@ describe("between two sets of files", () => {
     expect(new ImportReader(memory(comment)).between(["a.js"], ["b.js"])).toBe(null);
   });
 
+  it("a file on both sides counts for both when it is asked so", () => {
+    expect(between(["a/one.py"], ["a/one.py", "b/two.py"])).toBe(undefined);
+    const shared = (from: string[], to: string[]): unknown => new ImportReader(memory(texts)).between(from, to, true);
+    expect(shared(["a/one.py"], ["a/one.py", "b/two.py"])).toEqual({ from: "a/one.py", to: "b/two.py", line: 2 });
+    expect(shared(["b/two.py"], ["a/one.py", "b/two.py"])).toBe(null);
+  });
+
   it("a file on both sides counts for neither", () => {
     expect(between(["a/one.py", "b/two.py"], ["b/two.py", "d/four.py"])).toBe(null);
     expect(between(["a/one.py"], ["a/one.py"])).toBe(undefined);
+  });
+});
+
+describe("what a limit leaves out is never told as none", () => {
+  const between = (texts: Texts, from: string[], to: string[], shared?: boolean): unknown => new ImportReader(memory(texts)).between(from, to, shared);
+  const pad = (i: number): string => String(i).padStart(3, "0");
+
+  it(`the files of an imported folder behind the first ${FOLDER_FILES_MAX}`, () => {
+    const texts: Texts = { "go.mod": "module m", "a.go": 'package a\nimport "fmt"\nimport "m/b"', "b/x_test.go": "", "b/in/c.go": "", "c/d.go": "" };
+    for (let i = 0; i < FOLDER_FILES_MAX + 5; i++) texts[`b/f${pad(i)}.go`] = 'package b\nimport "m/b"';
+    const last = `b/f${pad(FOLDER_FILES_MAX + 4)}.go`;
+    expect(scan(texts, ["a.go"]).edges).toHaveLength(FOLDER_FILES_MAX);
+    expect(between(texts, ["a.go"], ["c/d.go", last])).toEqual({ from: "a.go", to: last, line: 3, folder: "b" });
+    // What the folder import does not mean is still none: another folder, a folder in it, a test file.
+    for (const none of ["c/d.go", "b/in/c.go", "b/x_test.go"]) expect(between(texts, ["a.go"], [none])).toBe(null);
+    // The importing file is in the folder: it does not import itself.
+    expect(between(texts, [last], [last], true)).toBe(null);
+    expect(between(texts, [last], [last, `b/f${pad(FOLDER_FILES_MAX + 3)}.go`], true)).toMatchObject({ from: last, folder: "b" });
+  });
+
+  it("a project file that was not read, and a folder that was not looked in", () => {
+    const projects = (n: number): Texts =>
+      Object.fromEntries([
+        ["a.go", `package a\nimport "m${n - 1}/x"`],
+        ...Array.from({ length: n }, (_, i) => [`k${pad(i)}/go.mod`, `module m${i}`]),
+        ...Array.from({ length: n }, (_, i) => [`k${pad(i)}/x/x.go`, ""]),
+      ]);
+    expect(between(projects(PROJECT_FILES_MAX), ["a.go"], [`k${pad(PROJECT_FILES_MAX - 1)}/x/x.go`])).toMatchObject({ from: "a.go", line: 2 });
+    expect(between(projects(PROJECT_FILES_MAX), ["a.go"], ["k000/x/x.go"])).toBe(null);
+    const many = projects(PROJECT_FILES_MAX + 1);
+    expect(between(many, ["a.go"], [`k${pad(PROJECT_FILES_MAX)}/x/x.go`])).toBe(undefined);
+    expect(scan(many, ["a.go"])).toMatchObject({ edges: [], ambiguous: [], partly: [{ file: "a.go", why: "the import in line 2 could lead to more places than dp looks in" }] });
+
+    const folders = (n: number): Texts => Object.fromEntries([["a.kt", "import u.v.One"], ...Array.from({ length: n }, (_, i) => [`k${pad(i)}/u/v/f.kt`, i === n - 1 ? "class One" : ""])]);
+    expect(between(folders(TAIL_FOLDERS_MAX), ["a.kt"], [`k${pad(TAIL_FOLDERS_MAX - 1)}/u/v/f.kt`])).toMatchObject({ from: "a.kt", line: 1 });
+    expect(between(folders(TAIL_FOLDERS_MAX), ["a.kt"], ["k000/u/v/f.kt"])).toBe(null);
+    const more = folders(TAIL_FOLDERS_MAX + 1);
+    expect(between(more, ["a.kt"], [`k${pad(TAIL_FOLDERS_MAX)}/u/v/f.kt`])).toBe(undefined);
+    expect(scan(more, ["a.kt"]).ambiguous).toMatchObject([{ file: "a.kt", spec: "u.v.One" }]);
+  });
+
+  it("an import that starts at the importing file is settled whatever the project files say", () => {
+    const texts: Texts = {
+      "r/src/main.rs": "use super::x::y;",
+      ...Object.fromEntries(Array.from({ length: PROJECT_FILES_MAX + 1 }, (_, i) => [`k${pad(i)}/Cargo.toml`, `name = "p${i}"`])),
+      "z.rs": "",
+    };
+    expect(scan(texts, ["r/src/main.rs"]).partly).toEqual([]);
+    expect(between(texts, ["r/src/main.rs"], ["z.rs"])).toBe(null);
   });
 });
 
@@ -674,7 +732,8 @@ describe("limits on hostile input", () => {
     const to = resolver.from("m.go", pack);
     expect(to("n0.a", "r")).toEqual({ kind: "one", file: "d/a.go" });
     expect(to(`n${PREFIXES_MAX - 1}.a`, "r")).toEqual({ kind: "one", file: "d/a.go" });
-    expect(to(`n${PREFIXES_MAX}.a`, "r")).toBe(null);
+    // It may be one of the prefixes that were not taken, so it is not told as a library.
+    expect(to(`n${PREFIXES_MAX}.a`, "r")).toEqual({ kind: "unknown" });
     // The nearest to the code folder first, each once.
     expect(read[0]).toBe("p.txt");
     expect(read).toHaveLength(PROJECT_FILES_MAX);
@@ -685,7 +744,8 @@ describe("limits on hostile input", () => {
     const folders = (n: number): string[] => Array.from({ length: n }, (_, i) => `k${String(i).padStart(3, "0")}/u/f.go`);
     const names = { "k000/u/f.go": ["One"] };
     expect(lead(rule, folders(TAIL_FOLDERS_MAX), "m.go", "u.One", names)).toBe("k000/u/f.go");
-    expect(lead(rule, folders(TAIL_FOLDERS_MAX + 1), "m.go", "u.One", names)).toBe(null);
+    expect(lead(rule, folders(TAIL_FOLDERS_MAX + 1), "m.go", "u.One", names)).toBe("unknown");
+    expect(lead(rule, folders(TAIL_FOLDERS_MAX), "m.go", "u.Two", names)).toBe(null);
     const texts: Texts = Object.fromEntries(Array.from({ length: 4000 }, (_, i) => [`a${i % TAIL_FOLDERS_MAX}/u/f${i}.kt`, `class N${i}`]));
     texts["m.kt"] = lines(IMPORTS_MAX, (i) => `import u.N${i}`);
     expect(timed(texts, ["m.kt"], 3000).edges).toHaveLength(IMPORTS_MAX);

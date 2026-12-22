@@ -1,8 +1,8 @@
-/** The pattern reader on hostile code (Wave 5b, COD-06): every pattern of every language pack takes time linear in a line made to slow it down, and so does the whole reader on texts that repeat the start of each pattern at every place where a statement can start; masking and bracket pairing stay linear on texts made of a pack's own marks and on 1 MB of the worst ones known. */
+/** The pattern reader on hostile code (Wave 5b, COD-06): every pattern of every language pack takes time linear in a line made to slow it down, and so does the whole reader on texts that repeat the start of each pattern at every place where a statement can start; masking and bracket pairing stay linear on texts made of a pack's own marks and on 1 MB of the worst ones known; what a list of names or of heredocs holds never decides how long a file takes or how much is kept. */
 import { describe, expect, it } from "vitest";
 import { bracketPairs, maskCode } from "../../src/core/codeMask.js";
 import { patternsOf, readPattern, validatePack, type LanguagePack, type MaskRules, type PatternAtom } from "../../src/core/codePatterns.js";
-import { entryPointIn, LINE_MAX, readDefinitions, readImports } from "../../src/core/codeReader.js";
+import { entryPointIn, IMPORTS_MAX, LINE_MAX, readDefinitions, readImports } from "../../src/core/codeReader.js";
 import { LANGUAGE_PACKS } from "../../src/core/languagePacks/index.js";
 import { scaleFactor } from "./largeModel.js";
 
@@ -40,6 +40,28 @@ function runsOf(pattern: RegExp): { run: PatternAtom; head: string }[] {
     for (const next of atom.next) if (!heads.has(next)) heads.set(next, behind);
   }
   return [...heads].filter(([atom]) => atom.max > 1).map(([run, head]) => ({ run, head }));
+}
+
+/** A short text that a pattern matches from its start, with what a lookahead at its end asks for. Each atom is reached in up to six ways. */
+function exampleOf(pattern: RegExp): string {
+  const re = new RegExp(pattern.source, "y");
+  const matches = (text: string): boolean => {
+    re.lastIndex = 0;
+    return re.test(text);
+  };
+  const ways = new Map<PatternAtom, number>();
+  const queue = readPattern(pattern.source).first.map((atom) => ({ atom, head: "" }));
+  // What is added here is visited in its turn.
+  for (const { atom, head } of queue) {
+    const text = head + (pick(atom.chars) ?? "").repeat(Math.max(1, atom.min));
+    if (matches(text)) return text;
+    for (const next of atom.next) {
+      const n = ways.get(next) ?? 0;
+      if (n < 6) queue.push({ atom: next, head: text });
+      ways.set(next, n + 1);
+    }
+  }
+  throw new Error(`no text for ${pattern.source}`);
 }
 
 /** What to repeat on a line: blanks, masked text, the words of the pattern, and a character for every two runs that share one. */
@@ -162,6 +184,25 @@ describe("masking and bracket pairing", () => {
     }
   });
 
+  const withHeredocs = packs.filter(([, p]) => p.mask?.quotes?.some((q) => q.kind === "heredoc"));
+  it.each(withHeredocs)("%s: thousands of heredocs that open on one line and never end, with many lines behind it", (_, pack) => {
+    const { mask = {} } = pack;
+    const start = mask.codeBetween ? `${exampleOf(mask.codeBetween.open)} ` : "";
+    for (const q of mask.quotes ?? []) {
+      if (q.kind !== "heredoc") continue;
+      const example = exampleOf(q.open);
+      const id = new RegExp(q.open.source).exec(example)?.groups?.id ?? "";
+      const opened = (i: number): string => example.replace(id, `${id}${i}`);
+      expect(new RegExp(q.open.source).exec(opened(7))?.groups?.id).toBe(`${id}7`);
+      // One name is found, so the marks do open heredocs.
+      expect(maskCode(mask, `${start}${opened(1)} ${opened(2)}\ntext\n${id}2\nmore\n${id}1\n`)?.text).not.toContain("text");
+      for (const line of ["\n", "a\n", `${id}\n`]) {
+        const text = `${start}${Array.from({ length: 8000 }, (_, i) => opened(i)).join(" ")}\n${fill(line, 100_000)}`;
+        quick(show(text), 150, () => read(mask, text));
+      }
+    }
+  });
+
   // Every kind of mark in one set of rules.
   const EVERY: MaskRules = {
     lineComments: ["//"],
@@ -212,6 +253,49 @@ describe("masking and bracket pairing", () => {
   });
 });
 
+describe("lists of names", () => {
+  /** What stands before the names of a list, by each way of a pack to start one: a bracket behind the statement's start, and one behind a name. */
+  const listsOf = (pack: LanguagePack): string[] =>
+    (pack.imports ?? []).flatMap((p) => {
+      if (p.reads === "string") return [];
+      const example = exampleOf(p.start);
+      const start = new RegExp(p.start.source, "y").exec(example)?.[0] ?? "";
+      const name = exampleOf(p.reads);
+      const separator = pack.resolve?.[p.rule]?.separator ?? "";
+      const before = pack.mask?.codeBetween ? `${exampleOf(pack.mask.codeBetween.open)}\n` : "";
+      return [`${start}{`, `${start}${name}${separator}{`, `${start} ${name}{`]
+        .map((head) => before + head)
+        .filter((head) => readImports(pack, `${head}\nb{c{d}, e}, f};`)?.imports.some((x) => x.spec.endsWith("d")));
+    });
+  const withLists = packs.flatMap(([name, pack]) => listsOf(pack).map((head) => [`${name}, ${JSON.stringify(head)}`, pack, head] as const));
+  /** Megabytes that `f` leaves on the heap: what is garbage counts too, when it was not collected yet. */
+  const heap = (f: () => unknown): number => {
+    const before = process.memoryUsage().heapUsed;
+    f();
+    return (process.memoryUsage().heapUsed - before) / 1e6;
+  };
+
+  it("are read in at least four languages", () => {
+    expect(new Set(withLists.map(([, pack]) => pack)).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it.each(withLists)("%s: thousands of lists behind one very long name", (_, pack, head) => {
+    const text = `${head}\n${"n".repeat(40_000)}{${"b{c},".repeat(20_000)}}, e};`;
+    quick(show(text), 100, () => readImports(pack, text));
+    expect(heap(() => readImports(pack, text))).toBeLessThan(50);
+    // The reading goes on behind the list that was jumped.
+    expect(readImports(pack, text)?.imports.map((x) => x.spec.slice(-1))).toContain("e");
+  });
+
+  it.each(withLists)("%s: more names than are given", (_, pack, head) => {
+    const text = `${head}\n${"b,\n".repeat(200_000)}c};`;
+    quick(show(text), 300, () => readImports(pack, text));
+    const read = readImports(pack, text);
+    expect([read?.imports.length, read?.cut]).toEqual([IMPORTS_MAX, true]);
+    expect(heap(() => readImports(pack, text))).toBeLessThan(50);
+  });
+});
+
 describe("the whole reader", () => {
   const SMALL: LanguagePack = {
     languages: [{ id: "small", name: "Small", extensions: [".small"] }],
@@ -247,6 +331,8 @@ describe("the whole reader", () => {
     ["the same, all ended by one line", fill("fn a(\n", N) + fill(")", N / 7) + fill(" {}", N)],
     ["many definitions on a line, then lines that go on", fill(inLines(fill("fn a:", N)), N) + fill("{} =\n=\n", N)],
     ["many definitions on a line, then braces on the line where a bracket closes", `${fill("fn a:", LINE_MAX - 100)}(\n)${fill("{}", 2 * N)}`],
+    ["many definitions on a line, then lines that go on behind their block", `${fill("fn a:", LINE_MAX - 100)}{}\n${fill(" .a\n", 2 * N)}`],
+    ["a block and a line that goes on, over and over", fill("fn a {}\n .a {}\n , {}\n", 2 * N)],
     ["many definitions on a line, then lines that belong to them", `${fill("fn a:", LINE_MAX - 100)}\n${fill("where\n", 2 * N)}`],
     ["a brace on each line", fill("fn a\n{\n", 2 * N)],
     ["the end of a body on each line", fill("fn a\nend\n", 2 * N)],
@@ -275,6 +361,7 @@ describe("the whole reader", () => {
     ["definitions that open and never go on", fill("fn a(", N)],
     ["definitions that go on for long behind each bracket", fill(";fn a(", N / 2) + fill(")", N / 2)],
     ["a separator at every character", fill(":", N)],
+    ["a separator at the end of what was found", fill("use a:", N)],
     ["lines of the greatest length", fill(`${":a".repeat(LINE_MAX / 2 - 1)}\n`, N)],
   ])("is quick on %s", (what, text) => {
     expect(validatePack(SMALL)).toEqual([]);

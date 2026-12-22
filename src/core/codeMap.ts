@@ -47,14 +47,14 @@ export type CodeInput = CodeSource | string | null;
 export const asSource = (c: CodeInput): CodeSource => (c === null || typeof c === "string" ? new DiskCode(c) : c);
 
 /** All files under a folder of the source, as paths relative to the code root, without the dot names in it (`.github/` sorts first and would fill a diagram). */
-function walkFiles(src: CodeSource, dir: string, out: string[], depth = 0): void {
+function walkFiles(src: CodeSource, dir: string, out: string[], most: number, depth = 0): void {
   // Depth and size limits also stop symlink loops inside the code folder.
-  if (depth > 25 || out.length > MAX_FILES * 50) return;
+  if (depth > 25 || out.length > most) return;
   for (const e of src.list(dir)) {
     if (e.name.startsWith(".")) continue;
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.type === "dir") {
-      if (!SKIP_DIRS.has(e.name)) walkFiles(src, rel, out, depth + 1);
+      if (!SKIP_DIRS.has(e.name)) walkFiles(src, rel, out, most, depth + 1);
     } else out.push(rel);
   }
 }
@@ -77,19 +77,29 @@ function byParts(a: string, b: string): number {
   return pa.length - pb.length;
 }
 
-/** Files for a list of paths (folders expanded). Returns [files, missing paths]. */
+/** Files for a list of paths (folders expanded), at most MAX_FILES. Returns [files, missing paths]. */
 export function expandPaths(code: CodeInput, paths: string[]): [string[], string[]] {
+  const { files, missing } = filesBehind(code, paths, MAX_FILES);
+  return [files, missing];
+}
+
+/** The files for a list of paths (folders expanded), at most `max`, and the paths that are missing. `more`: there are more files than that. */
+export function filesBehind(code: CodeInput, paths: readonly string[], max: number): { files: string[]; missing: string[]; more: boolean } {
   const src = asSource(code);
   const files: string[] = [];
   const missing: string[] = [];
-  if (!src.hasRoot) return [files, [...paths]];
+  if (!src.hasRoot) return { files, missing: [...paths], more: false };
+  /** Of a folder at most this many files of any kind are listed. */
+  const listed = max * 50;
+  let more = false;
   for (const p of paths) {
     const rel = cleanRel(p);
     const kind = rel === null ? null : src.kind(rel);
     if (rel !== null && rel !== "" && kind === "file") files.push(rel);
     else if (rel !== null && kind === "dir") {
       const found: string[] = [];
-      walkFiles(src, rel, found);
+      walkFiles(src, rel, found, listed);
+      if (found.length > listed) more = true;
       found.sort(byParts);
       for (const f of found) {
         if (f.split("/").some((part) => SKIP_DIRS.has(part))) continue;
@@ -97,7 +107,8 @@ export function expandPaths(code: CodeInput, paths: string[]): [string[], string
       }
     } else missing.push(p);
   }
-  return [[...new Set(files)].slice(0, MAX_FILES), missing];
+  const all = [...new Set(files)];
+  return { files: all.slice(0, max), missing, more: more || all.length > max };
 }
 
 // --------------------------------------------------------------------------- imports

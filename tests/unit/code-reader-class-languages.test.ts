@@ -196,7 +196,27 @@ namespace N
         public int P { get; set; }
     }
     public struct St { }                      // @d class St
-    interface IThing { void Do(); }           // @d class IThing | method Do
+    interface IThing { void Do(); int Undo(); }  // @d class IThing | method Do | method Undo
+    sealed class Arms                         // @d class Arms
+    {
+        double Area(Shape s) => s switch      // @d method Area
+        {
+            Circle(var r) => r * r,
+            Square(var a) =>
+                a * a,
+            Oblong(var a, var b) => a
+                * b,
+            Other(var o) => o
+        };
+        double Short(Shape s) => s switch {   // @d method Short
+            Circle(var r) => r, Other(var o) => o };
+        Arms(int x) => (_x, _y) = (x, 1);     // @d method Arms
+        Arms(int x, int y) =>                 // @d method Arms
+            (_x, _y) = (x, y);
+        public Arms(Id id) =>                 // @d method Arms
+            Query
+                .Where(a => a.Id == id);
+    }
     public enum En : byte { One }             // @d class En
     public record R1(int X);                  // @d class R1
     public record struct R2(int X);           // @d class R2

@@ -88,11 +88,11 @@ export const CSHARP = {
           /(?!(?:return|new|else|throw|await|yield|using|case|var|goto|lock|fixed|select|where|orderby|group|join|let|from|in|is|and|or|not|if|while|switch|typeof|sizeof|delegate)(?![\w\u00c0-\uffff]))[\w.:\u00c0-\uffff]+(?:<[^\n={};]{1,200}>)?[[\]?* ]{1,100}(?:[\w.\u00c0-\uffff]+(?:<[^\n(){};=<>]{1,100}>)?\.)?(?<name>[\w\u00c0-\uffff]+) *(?:<[^\n(){};=<>]{1,100}> *)?(?=\()/,
         afterBracket: /\)[ \n]{0,200}(?:where [^{};=]{0,300})?(?:\{|=>|;)/,
       },
-      // A(int b) : base(b) {: a constructor
+      // A(int b) : base(b) {: a constructor. A(int b) => c = b;: an arm of a switch looks the same, but ends in a comma or before a }
       {
         kind: "method",
         start: /(?<name>[A-Z\u00c0-\uffff][\w\u00c0-\uffff]*) *(?=\()/,
-        afterBracket: /\)[ \n]{0,200}(?:\{|=>|:[ \n]{0,50}(?:base|this) *\()/,
+        afterBracket: /\)[ \n]{0,200}(?:\{|=>(?=[^\n;}]{0,400};| {0,200}\n[^\n;}]{0,400};|[^;{},]{0,400};)|:[ \n]{0,50}(?:base|this) *\()/,
       },
     ],
   },

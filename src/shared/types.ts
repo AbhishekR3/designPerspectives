@@ -1512,7 +1512,7 @@ export interface FunctionInfo {
  * - `pinned`: key code of the step's element: a named entry covers the function it names, else the line the name is on (a main
  *   file has no name, so nothing is highlighted for it);
  * - `changed`: lines changed inside the window, or not committed yet;
- * - `imported`: a function whose name is used in a file of another step that imports this file.
+ * - `imported`: a function or class whose name is used in a file of another step that imports this file.
  */
 export interface CodeHighlight {
   kind: "pinned" | "changed" | "imported";

@@ -38,6 +38,8 @@ export interface ImportScan {
   read: ReadonlySet<string>;
   /** The files of a code language whose imports could not be read, and why, in words. A file that is no code is in neither. */
   notRead: { file: string; why: string }[];
+  /** The files of `read` that may import more than is told here, and why, in words. */
+  partly: { file: string; why: string }[];
 }
 
 /** Whether dp has patterns for the imports of a file's language. */
@@ -57,8 +59,10 @@ interface Several {
 interface FileLinks {
   edges: readonly ImportEdge[];
   several: readonly Several[];
-  /** The file may have more imports than were read (see `ImportsRead`), or leads to more than IMPORTS_MAX files. */
-  cut: boolean;
+  /** The imports of a folder with more files than have a line, with all of its files (see `Target`). */
+  folders: readonly { line: number; folder: string; files: readonly string[] }[];
+  /** Why the file may import more than this, in words; null when it does not. */
+  cut: string | null;
 }
 
 export class ImportReader {
@@ -94,13 +98,15 @@ export class ImportReader {
   scan(importers: readonly string[]): ImportScan {
     return withRealpathMemo(() => {
       const files = this.prepare(importers);
-      const out: { edges: ImportEdge[]; ambiguous: AmbiguousImport[]; read: Set<string>; notRead: { file: string; why: string }[] } = { edges: [], ambiguous: [], read: new Set(), notRead: [] };
+      const read = new Set<string>();
+      const out: ImportScan = { edges: [], ambiguous: [], read, notRead: [], partly: [] };
       for (const file of files) {
         const imports = this.imports.get(file);
         const links = this.links.get(file);
         if (imports && "notRead" in imports) out.notRead.push({ file, why: imports.notRead });
         if (!links) continue;
-        out.read.add(file);
+        read.add(file);
+        if (links.cut !== null) out.partly.push({ file, why: links.cut });
         for (const edge of links.edges) out.edges.push(edge);
         for (const { line, spec, target } of links.several) out.ambiguous.push({ file, line, spec, candidates: candidatesOf(target, file), matches: target.matches });
       }
@@ -109,26 +115,45 @@ export class ImportReader {
   }
 
   /**
-   * The first import from a file of `from` to a file of `to`; null when there is none. Undefined when dp cannot know: it found
-   * none, and an import that several files match may mean one of `to`, or not every file, or not every import, could be read.
-   * A file in both lists counts for neither.
+   * The first import from a file of `from` to a file of `to`; null when there is none. An import of a folder counts for each of
+   * its files, also those that have no line. Undefined when dp cannot know: it found none, and an import that several files match
+   * may mean one of `to`, or not every file, or not every import, could be read or followed.
+   * A file in both lists counts for neither, or with `shared` for both.
    */
-  between(from: readonly string[], to: readonly string[]): ImportEdge | null | undefined {
+  between(from: readonly string[], to: readonly string[], shared = false): ImportEdge | null | undefined {
     return withRealpathMemo(() => {
       const sides = [new Set(from), new Set(to)] as const;
-      const importers = from.filter((f) => !sides[1].has(f));
-      const wanted = to.filter((f) => !sides[0].has(f));
+      const importers = shared ? from : from.filter((f) => !sides[1].has(f));
+      const wanted = shared ? to : to.filter((f) => !sides[0].has(f));
       const targets = new Set(wanted);
-      const read = this.prepare(importers).flatMap((f) => this.links.get(f) ?? []);
+      const files = this.prepare(importers);
+      const read = files.flatMap((f) => this.links.get(f) ?? []);
       for (const { edges } of read) for (const edge of edges) if (targets.has(edge.to)) return edge;
+      const inFolder = this.inFolder(files, targets);
+      if (inFolder) return inFolder;
       const code = [...importers, ...wanted].filter((f) => packOf(f));
       const closed = code.some((f) => !this.allows(f)) || importers.some((f) => readFailed(this.imports.get(f)));
-      if (!read.length || closed || this.partial || read.some((l) => l.cut)) return undefined;
+      if (!read.length || closed || this.partial || read.some((l) => l.cut !== null)) return undefined;
       // The same list can stand for many imports: it is looked through once.
       const lists = new Set(read.flatMap((l) => l.several.flatMap((s) => s.target.lists)));
       for (const list of lists) if (list.some((f) => targets.has(f))) return undefined;
       return null;
     });
+  }
+
+  /** The first import of a folder that has one of `targets` among the files without a line. */
+  private inFolder(importers: readonly string[], targets: ReadonlySet<string>): ImportEdge | null {
+    // Many imports can name the same folder: its list is looked through once. One of the two may be the importing file.
+    const kept = new Map<readonly string[], readonly string[]>();
+    for (const from of importers) {
+      for (const { line, folder, files } of this.links.get(from)?.folders ?? []) {
+        let found = kept.get(files);
+        if (!found) kept.set(files, (found = files.filter((f) => targets.has(f)).slice(0, 2)));
+        const to = found.find((f) => f !== from);
+        if (to !== undefined) return { from, to, line, folder };
+      }
+    }
+    return null;
   }
 
   /** Reads and resolves what is asked for the first time; gives the files that may be read, each once. */
@@ -220,8 +245,9 @@ export class ImportReader {
   private linksOf(resolver: Resolver, file: string): FileLinks {
     const edges = new Map<string, ImportEdge>();
     const several = new Map<string, Several>();
+    const folders = new Map<string, FileLinks["folders"][number]>();
     const imports = this.imports.get(file);
-    let cut = imports !== undefined && "cut" in imports && imports.cut;
+    let cut = imports !== undefined && "cut" in imports && imports.cut ? "it has more imports than dp reads, or code on a very long line" : null;
     for (const { found, target } of this.targets(resolver, file)) {
       const { line } = found;
       switch (target.kind) {
@@ -230,10 +256,15 @@ export class ImportReader {
           break;
         case "folder":
           for (const to of target.files) if (!edges.has(to)) edges.set(to, { from: file, to, line, folder: target.folder });
+          if (target.all && !folders.has(target.folder)) folders.set(target.folder, { line, folder: target.folder, files: target.all });
           break;
         case "several":
           // A name and what it is taken from can be matched by the same files: that is told once.
           if (!several.has(target.text)) several.set(target.text, { line, spec: found.spec, target });
+          if (target.more) cut ??= placesLeft(line);
+          break;
+        case "unknown":
+          cut ??= placesLeft(line);
           break;
         default: {
           const never: never = target;
@@ -241,13 +272,15 @@ export class ImportReader {
         }
       }
       if (edges.size > IMPORTS_MAX) {
-        cut = true;
+        cut ??= `it imports more than ${IMPORTS_MAX} files`;
         break;
       }
     }
-    return { edges: [...edges.values()].slice(0, IMPORTS_MAX), several: [...several.values()], cut };
+    return { edges: [...edges.values()].slice(0, IMPORTS_MAX), several: [...several.values()], folders: [...folders.values()], cut };
   }
 }
+
+const placesLeft = (line: number): string => `the import in line ${line} could lead to more places than dp looks in`;
 
 const readFailed = (imports: FileImports | undefined): boolean => imports !== undefined && "notRead" in imports;
 

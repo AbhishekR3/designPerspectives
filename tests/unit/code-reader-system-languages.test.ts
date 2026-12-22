@@ -381,6 +381,7 @@ function lead(files: Record<string, string>, from: string, spec: string, rule: s
   const target = pack ? resolver.from(from, pack)(spec, rule) : null;
   if (!target) return null;
   if (target.kind === "several") return target.lists.flat().sort();
+  if (target.kind === "unknown") return "unknown";
   return target.kind === "one" ? target.file : `${target.folder}/`;
 }
 const empty = (...files: string[]): Record<string, string> => Object.fromEntries(files.map((f) => [f, ""]));
