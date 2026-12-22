@@ -1,6 +1,6 @@
 {
   "name": "Big Bank plc",
-  "description": "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in docs/demo-tour.md. Names, numbers, ratings, costs, and links are made-up examples.",
+  "description": "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in demo/README.md. Names, numbers, ratings, costs, and links are made-up examples.",
   "model": {
     "people": [
       {
@@ -344,6 +344,7 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/api/sign_in.py\", \"sample_code/api/security.py\", \"sample_code/api/store.py\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/api/sign_in.py\", \"name\": \"sign_in\", \"line\": 6}, {\"path\": \"sample_code/api/security.py\", \"name\": \"authenticate\", \"line\": 13}]",
                   "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}]"
                 },
                 "relationships": [
@@ -571,6 +572,7 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/payments/controller.ts\", \"sample_code/payments/session.ts\", \"sample_code/payments/types.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/payments/controller.ts\", \"name\": \"payments\", \"line\": 8, \"note\": \"The router: every payment request arrives here.\"}]",
                   "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Security\", \"rating\": 4, \"driving\": true}]"
                 },
                 "relationships": [
@@ -945,7 +947,8 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/convert_currency.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/convert_currency.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"convert\", \"line\": 7, \"note\": \"Rounds each converted amount to cents: where the closing balance's missing cent starts.\"}, {\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"roundCents\", \"line\": 19}]"
                 },
                 "technology": "TypeScript"
               },
