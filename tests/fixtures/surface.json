@@ -68,7 +68,7 @@
           "value": "none"
         },
         {
-          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help", "propose-key-code"],
+          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help", "propose-key-code", "resolve-imports"],
           "flags": "--task <task>",
           "value": "required"
         },
@@ -1337,6 +1337,16 @@
       "method": "POST",
       "path": "/api/checklist/starters/:id",
       "permission": "checklist"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code/dot-paths",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/code/dot-paths",
+      "permission": "people.manage"
     },
     {
       "method": "DELETE",

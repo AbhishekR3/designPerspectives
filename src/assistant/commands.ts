@@ -448,7 +448,7 @@ function runWhere(c: CommandContext, name: string): BmoCommandResult {
   for (const f of r.files) {
     const first = f.lines[0]?.line ?? 1;
     out.push({
-      text: `${f.path}: ${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${MATCH_WORDS[f.match]}`,
+      text: `${f.path}: ${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${MATCH_WORDS[f.match]}${f.def ? ", looks like a definition" : ""}`,
       chip: { label: f.path, target: { to: "file", path: f.path, from: first, to_: first } },
     });
     for (const l of f.lines) out.push({ text: `  ${l.line}: ${l.text}` });

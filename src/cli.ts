@@ -11,6 +11,8 @@ import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
 import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
 import { hideFolders } from "./core/codeView.js";
+import type { DotRule } from "./core/dotPaths.js";
+import { DotPathList } from "./core/dotPathList.js";
 import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
@@ -46,7 +48,7 @@ import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } 
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
-import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type KeyCodeEntry } from "./shared/types.js";
+import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -115,6 +117,13 @@ import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
 import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
+
+/**
+ * The dot paths dp reads for what a person is shown on this computer (SEC-02): the built-in list and what the project adds here.
+ * For `dp find --code`, `dp context` and `dp bmo run`; the other commands keep to the built-in list, so they answer the same
+ * on every computer.
+ */
+const dotsHere = (project: Project): DotRule => new DotPathList({ projectRoot: project.root, codeRoot: project.codeRoot, usersFiles: [usersPath(project.root)] }).rule();
 
 /** Give a new demo folder its made-up git history (skipped inside an existing repository, or without git). */
 function demoHistory(dir: string): void {
@@ -648,9 +657,10 @@ export function program(): Command {
       }
       // The code as every reader of code sees it: without the project's own folders.
       const plan = drafts.plan(id, target ? hideFolders(target, ownFolderTest(project, target)) : null);
-      const text = o.format === "json" ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
+      const json = o.format === "json";
+      const text = json ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
-      else process.stdout.write(text);
+      else process.stdout.write(json ? text : terminalSafe(text));
       if ((o.check || o.against) && plan.summary.open > 0) process.exit(1);
     });
 
@@ -683,7 +693,9 @@ export function program(): Command {
           requireLlmOn(project.root);
         } catch (e) {
           if (!(e instanceof ModelError)) throw e;
-          console.error(e.message === LLM_OFF ? `${LLM_OFF} dp scan --prompt writes a prompt for an LLM; dp bmo set --enabled turns LLM use on. dp scan without --prompt still works.` : e.message);
+          console.error(
+            e.message === LLM_OFF ? `${LLM_OFF} dp scan --prompt writes a prompt for an LLM; dp bmo set --enabled turns LLM use on. dp scan without --prompt still works.` : terminalLine(e.message),
+          );
           process.exit(1);
         }
       }
@@ -712,8 +724,11 @@ export function program(): Command {
           }).`,
         );
         console.log(`Found: C1 ${summary.facts.c1}, C2 ${summary.facts.c2}, C3 ${summary.facts.c3} facts, ${summary.facts.c4} source files, ${summary.imports} folder imports.`);
-        for (const l of summary.limits) console.log(`! Scan limit: ${l.detail}${l.path ? ` (${l.path})` : ""}`);
-        for (const n of summary.notParsed) console.log(`! Not parsed: ${n.path}: ${n.reason}`);
+        const unclear = summary.ambiguousImports;
+        if (unclear)
+          console.log(`${unclear} ${unclear === 1 ? "import matches several files, so it is" : "imports match several files, so they are"} not counted (evidence.json lists the first ones).`);
+        for (const l of summary.limits) console.log(terminalLine(`! Scan limit: ${l.detail}${l.path ? ` (${l.path})` : ""}`));
+        for (const n of summary.notParsed) console.log(terminalLine(`! Not parsed: ${n.path}: ${n.reason}`));
         console.log(`Wrote ${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json.`);
         if (o.plan) process.stdout.write(`\n${analysisTable(analysis)}`);
         if (offer) {
@@ -724,7 +739,7 @@ export function program(): Command {
         }
       } catch (e) {
         if (e instanceof ModelError) {
-          console.error(e.message);
+          console.error(terminalLine(e.message));
           process.exit(1);
         }
         throw e;
@@ -768,7 +783,7 @@ export function program(): Command {
       const code = new DiskCode(project.codeRoot);
       const { file: parsed, errors: parseErrors } = parseImportFile(text);
       const show = (list: { pointer: string; message: string }[], mark: string) => {
-        for (const e of list) console.log(`${mark} ${e.pointer ? `${e.pointer}: ` : ""}${e.message}`);
+        for (const e of list) console.log(terminalLine(`${mark} ${e.pointer ? `${e.pointer}: ` : ""}${e.message}`));
       };
       if (!parsed) {
         show(parseErrors, "-");
@@ -795,7 +810,7 @@ export function program(): Command {
       try {
         const r = importToDraft(drafts, parsed, { title, code });
         const rp = r.report;
-        console.log(`Created draft "${title}" (${r.draftId}).`);
+        console.log(terminalLine(`Created draft "${title}" (${r.draftId}).`));
         console.log(
           `  created ${rp.created.length}, updated ${rp.updated.length}, kept your edit ${rp.kept.filter((k) => k.reason === "your-edit").length}, kept the model's value ${rp.kept.filter((k) => k.reason !== "your-edit").length}, not in this import ${rp.notInImport.length}, unchanged ${rp.unchanged}`,
         );
@@ -806,7 +821,7 @@ export function program(): Command {
         console.log("Review and accept the items in dp serve (open the draft), then apply it.");
       } catch (e) {
         if (e instanceof ImportRejected) {
-          console.log(e.message);
+          console.log(terminalSafe(e.message));
           show(e.errors, "-");
           show(e.warnings, "!");
           process.exit(1);
@@ -1154,7 +1169,7 @@ function bmoCommands(p: Command): void {
     .addOption(new Option("--level <level>", "import-level: the level.").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "import-level at c3: the container's ID.")
     .option("--diagram <key>", "explain, challenge: the diagram key (for example context-internet-banking-system).")
-    .option("--element <id>", "explain: an element ID.")
+    .option("--element <id>", "explain, propose-key-code, resolve-imports: an element ID.")
     .option("--relationship <id>", "explain: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft (and the version diagrams are read from).")
@@ -1228,9 +1243,10 @@ function bmoCommands(p: Command): void {
             text = fs.readFileSync(o.textFile, "utf-8");
           }
           if (o.draft) drafts.info(o.draft); // NotFound for an unknown draft
+          const dots = dotsHere(project);
           const env: BmoEnv = o.draft
-            ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft) } }
-            : { project, drafts, disk, view: { src: project, ref: "main", code: disk } };
+            ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
+            : { project, drafts, disk, view: { src: project, ref: "main", code: new DiskCode(project.codeRoot, dots) } };
           if (o.question !== undefined) text = o.question;
           // ask refers to objects through "refs" (it takes no "element" or "relationship").
           const refs = task === "ask" ? [o.element, o.relationship].filter((x): x is string => !!x) : [];
@@ -1259,14 +1275,14 @@ function bmoCommands(p: Command): void {
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
-          for (const f of pv.files) err(`  ${f.path}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
+          for (const f of pv.files) err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
           err(
             `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
           );
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
-          for (const m of pv.notMasked) err(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`);
+          for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
           if (pv.notSecretProblem) err(pv.notSecretProblem);
-          if (o.showPrompt) err(`\n--- system ---\n${pv.system}\n--- user ---\n${pv.user}\n--- end ---`);
+          if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
           err(`Preview hash: ${pv.hash}`);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
@@ -1376,6 +1392,21 @@ function bmoCommands(p: Command): void {
               }
               if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
             }
+            if (result.imports?.length) {
+              // resolve-imports: the same two outputs. The file, the line, the import and the file it means are the code's own text, the reason is the answer's.
+              const row = (r: ImportChoice) => `${r.file}:${r.line} imports "${r.spec}"`;
+              const checked = result.imports.filter((r) => r.verified);
+              const not = result.imports.filter((r) => !r.verified);
+              if (checked.length)
+                process.stdout.write(
+                  `\nWhich file each import means (checked by dp against the code that was sent):\n${checked.map((r) => terminalLine(`- ${row(r)}: ${r.target ?? "?"} (${r.why})`)).join("\n")}\n`,
+                );
+              if (not.length) {
+                err(`${not.length} answer${not.length === 1 ? "" : "s"} about an import dp could not check:`);
+                for (const r of not) err(terminalLine(`  ${row(r)} (${r.problem ?? "not verified"})`));
+              }
+              if (checked.length) err("This is only shown: dp draws no line from it and saves nothing.");
+            }
           } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
             for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
@@ -1386,15 +1417,15 @@ function bmoCommands(p: Command): void {
           }
         } catch (e) {
           if (e instanceof BmoInvalid) {
-            err(e.message);
-            for (const x of e.errors) err(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`);
-            err(`\nTo ask again, give BMO this:\n${e.pasteBack}`);
+            err(terminalSafe(e.message));
+            for (const x of e.errors) err(terminalLine(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`));
+            err(`\nTo ask again, give BMO this:\n${terminalSafe(e.pasteBack)}`);
             process.exit(1);
           }
           if (e instanceof BmoError && e.programSaid) {
             // The command backend: the first line of the program's standard error, masked and cut short (never in an HTTP answer).
             err(e.message);
-            die(`The program said: ${e.programSaid}`);
+            die(`The program said: ${terminalLine(e.programSaid)}`);
           }
           if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(e.message);
           throw e;
@@ -1897,8 +1928,14 @@ function contextCommands(p: Command): void {
     }
   };
   const envOf = (project: Project): BmoEnv => {
-    const disk = new DiskCode(project.codeRoot);
-    return { project, drafts: new Drafts(project, gitUserName(project.dir)), disk, view: { src: project, ref: "main", code: disk }, authors: authorLookupFromFiles(project.root) };
+    const code = new DiskCode(project.codeRoot, dotsHere(project));
+    return {
+      project,
+      drafts: new Drafts(project, gitUserName(project.dir)),
+      disk: new DiskCode(project.codeRoot),
+      view: { src: project, ref: "main", code },
+      authors: authorLookupFromFiles(project.root),
+    };
   };
   // The lines hold the model's text, notes and comments, which anyone who may write them chose: a terminal acts on none of it.
   const print = (r: { lines: { text: string }[] }) => process.stdout.write(terminalSafe(r.lines.map((l) => l.text).join("\n")) + "\n");
@@ -1971,8 +2008,8 @@ function contextCommands(p: Command): void {
       const query = words.join(" ");
       if (o.code) {
         // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
-        const disk = new DiskCode(project.codeRoot);
-        const code = hideFolders(disk, ownFolderTest(project, disk));
+        const folder = new DiskCode(project.codeRoot, dotsHere(project));
+        const code = hideFolders(folder, ownFolderTest(project, folder));
         let scope: { id: string; paths: string[] } | null = null;
         if (o.scope !== undefined) {
           const el = buildIndex(project.workspace).elements.get(o.scope);
@@ -2026,13 +2063,15 @@ function contextCommands(p: Command): void {
     });
 }
 
-/** `dp find --code` as text: one block per file (the path, the lines that matched and how, then the lines with their numbers), then what cut or limited it. */
+/** `dp find --code` as text: one block per file (the path, the lines that matched and how, where the name looks defined, then the lines with their numbers), then what cut or limited it. */
 function codeBlocks(r: CodeSearchResult): string {
   const tier = { whole: "whole name", style: "other naming style", part: "part of a longer name" } as const;
   const out: string[] = [];
   // Paths and lines are the code's own text: printed so a terminal acts on none of it (JSON output escapes them already).
   for (const f of r.files) {
-    out.push(`${terminalLine(f.path)}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]})`);
+    const defs = f.lines.filter((l) => l.def).map((l) => l.line);
+    const defined = defs.length ? `, looks like a definition at line ${defs.join(" and ")}` : "";
+    out.push(`${terminalLine(f.path)}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]}${defined})`);
     for (const l of f.lines) out.push(`  ${l.line}: ${terminalLine(l.text)}`);
   }
   if (!r.files.length) out.push(`No file of the code holds "${terminalLine(r.query)}".`);

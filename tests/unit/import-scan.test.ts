@@ -3,13 +3,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkProject } from "../../src/core/cliReports.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
+import { Drafts } from "../../src/core/drafts.js";
 import { ModelError } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
 import { analyse, canFinalize, readState, snapshotModel, writeAnalysis, writeState, type ModelSnapshot } from "../../src/import/analysis.js";
+import { analysisTable, scanProject } from "../../src/import/importStatus.js";
 import { defaultIntake, parseIntake, readIntake, writeIntake, type Intake } from "../../src/import/intake.js";
 import { KNOWN_SERVICES, matchService } from "../../src/import/knownServices.js";
-import { compileGlob, globMatches, readCompose, readEvidence, scanRepo, writeEvidence, type Evidence } from "../../src/import/scan.js";
-import { demoDir, demoWs, tmpDir } from "./helpers.js";
+import { compileGlob, globMatches } from "../../src/import/globs.js";
+import { readCompose, readEvidence, scanRepo, writeEvidence, type Evidence } from "../../src/import/scan.js";
+import { scaleFactor } from "./largeModel.js";
+import { client, demoDir, demoWs, ok, tmpDir } from "./helpers.js";
 
 /** A temporary code folder with the given files. */
 function repo(files: Record<string, string>): string {
@@ -48,6 +54,28 @@ describe("known services", () => {
     const extra = [{ match: { npm: ["stripe"] }, system: "Our payment gateway", category: "payments" }];
     expect(matchService("npm", "stripe", extra)?.system).toBe("Our payment gateway");
     expect(matchService("npm", "twilio", extra)?.system).toBe("Twilio");
+  });
+  it("matches Maven by coordinate or whole group, and Cargo, gem, Composer and NuGet by exact name", () => {
+    expect(matchService("maven", "com.stripe:stripe-java")?.system).toBe("Stripe");
+    expect(matchService("maven", "io.sentry:sentry-spring-boot")?.system).toBe("Sentry");
+    expect(matchService("maven", "io.sentry.other:thing")).toBeNull();
+    expect(matchService("maven", "com.auth0:java-jwt")).toBeNull();
+    expect(matchService("maven", "com.squareup:okhttp")).toBeNull();
+    expect(matchService("cargo", "sentry")?.system).toBe("Sentry");
+    expect(matchService("cargo", "sentry-core")).toBeNull();
+    expect(matchService("gem", "mailchimpmarketing")?.system).toBe("Mailchimp");
+    expect(matchService("composer", "Stripe/Stripe-PHP")?.system).toBe("Stripe");
+    expect(matchService("composer", "stripe")).toBeNull();
+    expect(matchService("nuget", "stripe.NET")?.system).toBe("Stripe");
+    expect(matchService("nuget", "Stripe")).toBeNull();
+    const extra = [{ match: { maven: ["com.acme"] }, system: "Our library", category: "payments" }];
+    expect(matchService("maven", "com.acme:pay", extra)?.system).toBe("Our library");
+  });
+  it("accepts the five new match keys in the intake and keeps them", () => {
+    const match = { maven: ["com.acme"], cargo: ["acme"], gem: ["acme"], composer: ["acme/pay"], nuget: ["Acme.Pay"] };
+    const { intake, errors } = parseIntake({ services: [{ match, system: "Acme", category: "payments" }] });
+    expect(errors).toEqual([]);
+    expect(intake.services[0]!.match).toEqual(match);
   });
 });
 
@@ -107,7 +135,7 @@ describe("scan: manifests", () => {
   });
   it("lists a package.json that is not JSON and dynamic dependencies as not parsed", () => {
     const ev = scan(repo({ "package.json": "{ nope", "pyproject.toml": '[project]\ndynamic = ["dependencies", "version"]\n' }));
-    expect(ev.notParsed.map((n) => n.path)).toEqual([".github/CODEOWNERS", "package.json", "pyproject.toml"]);
+    expect(ev.notParsed.map((n) => n.path)).toEqual(["package.json", "pyproject.toml"]);
   });
 });
 
@@ -221,7 +249,7 @@ describe("scan: C1 evidence", () => {
     expect(names("webhook-route")).toEqual(["src/routes.ts:/webhooks/stripe", "src/routes.ts:/internal/webhook-retry"]);
     expect(names("codeowner")).toEqual(["docs/CODEOWNERS:@acme/platform", "docs/CODEOWNERS:dev@acme.io", "docs/CODEOWNERS:@acme/api"]);
     expect(ev.facts.find((f) => f.name === "DB_PASSWORD")?.detail).toBe("secret-like name, value not kept");
-    expect(ev.notParsed.find((n) => n.path === ".github/CODEOWNERS")?.reason).toMatch(/hidden path/);
+    expect(ev.notParsed).toEqual([]);
     const text = JSON.stringify(ev);
     for (const secret of ["sk-live", "hunter2", "pw-planted", "tok-planted", "sk-proj", "planted-secret", "compose-planted", "abc@"]) expect(text).not.toContain(secret);
     // and what is written to disk
@@ -229,6 +257,197 @@ describe("scan: C1 evidence", () => {
     const disk = fs.readFileSync(path.join(dir, "architecture", "import", "evidence.json"), "utf-8");
     for (const secret of ["sk-live", "hunter2", "pw-planted", "tok-planted", "sk-proj"]) expect(disk).not.toContain(secret);
     expect(readEvidence(dir)).toEqual(ev);
+  });
+});
+
+describe("scan: the JVM and the other manifests", () => {
+  it("gives a container for a Maven module with a main method, a war and a named main class, none for a library or a parent", () => {
+    const pom = (artifact: string, more = "") => `<project><artifactId>${artifact}</artifactId>${more}</project>`;
+    const main = "package shop;\npublic class App {\n  public static void main(String[] args) {}\n}\n";
+    const ev = scan(
+      repo({
+        "pom.xml": pom("parent", "<packaging>pom</packaging><modules><module>app</module><module>lib</module></modules>"),
+        "app/pom.xml": pom("shop-app", "<dependencies><dependency><groupId>com.stripe</groupId><artifactId>stripe-java</artifactId></dependency></dependencies>"),
+        "app/src/main/java/shop/App.java": main,
+        "lib/pom.xml": pom("shop-lib"),
+        "lib/src/main/java/shop/Money.java": "package shop;\nclass Money {}\n",
+        "lib/src/test/java/shop/MoneyTest.java": main,
+        "web/build.gradle": "plugins {\n  id 'war'\n}\n",
+        "job/build.gradle.kts": 'application {\n  mainClass.set("shop.Job")\n}\ndependencies {\n  implementation(libs.sentry)\n  implementation(libs.gone)\n}\n',
+        "gradle/libs.versions.toml": '[libraries]\nsentry = "io.sentry:sentry:1"\n',
+      }),
+    );
+    expect(ev.facts.filter((f) => f.kind === "package-entry").map((f) => [f.name, f.path, f.detail])).toEqual([
+      ["shop-app", "app/pom.xml", "maven module; app/src/main/java/shop/App.java has a main method"],
+      ["job", "job/build.gradle.kts", "gradle module; main class shop.Job"],
+      ["web", "web/build.gradle", "gradle module; packaging war"],
+    ]);
+    expect(ids(ev, "c1")).toEqual(["service-dependency:app/pom.xml:com.stripe:stripe-java", "service-dependency:job/build.gradle.kts:io.sentry:sentry"]);
+    expect(ev.notParsed).toEqual([{ path: "job/build.gradle.kts", reason: "not read: 1 library the version catalog does not give (libs.gone)" }]);
+  });
+  it("reads the dependencies of Cargo, Bundler, Composer and .NET, and says what is not JSON", () => {
+    const ev = scan(
+      repo({
+        "rs/Cargo.toml": '[dependencies]\nsentry = "1"\n',
+        "rb/Gemfile": 'gem "stripe"\n',
+        "php/composer.json": '{ "require": { "twilio/sdk": "1" } }',
+        "bad/composer.json": "{",
+        "net/App.csproj": '<Project><ItemGroup><PackageReference Include="SendGrid" /></ItemGroup></Project>',
+      }),
+    );
+    expect(ev.facts.filter((f) => f.kind === "service-dependency").map((f) => f.system)).toEqual(["SendGrid", "Twilio", "Stripe", "Sentry"]);
+    expect(ev.notParsed).toEqual([{ path: "bad/composer.json", reason: "not valid JSON" }]);
+  });
+  it("says the languages of a component folder, most first", () => {
+    const ev = scan(repo({ "svc/A.java": "class A {}\n", "svc/B.java": "class B {}\n", "svc/C.kt": "class C\n", "web/a.ts": "x\n", "web/b.ts": "x\n", "web/c.ts": "x\n" }));
+    expect(ev.facts.filter((f) => f.kind === "component-dir").map((f) => f.detail)).toEqual([
+      "3 source files (2 java, 1 kotlin); no container found, code root used",
+      "3 source files (typescript); no container found, code root used",
+    ]);
+  });
+});
+
+describe("scan: imports of every language", () => {
+  const go = (name: string, imports = "") => `package ${name}\n${imports}\nfunc F${name}() {}\n`;
+  /** Two Go files of `cart` import the package `pay`, which has three files. */
+  const shop = (under: string) =>
+    Object.fromEntries(
+      Object.entries({
+        "go.mod": "module example.com/shop\n",
+        "cart/add.go": go("cart", 'import "example.com/shop/pay"\n'),
+        "cart/remove.go": go("cart", 'import (\n  "fmt"\n  "example.com/shop/pay"\n)\n'),
+        "pay/card.go": go("pay"),
+        "pay/cash.go": go("pay"),
+        "pay/refund.go": go("pay"),
+      }).map(([rel, text]) => [`${under}${rel}`, text]),
+    );
+  it("counts an import of a Go package once for each importing file", () => {
+    const ev = scan(repo(shop("")));
+    expect(ev.imports).toEqual([["cart", "pay", 2]]);
+    expect(ev.files.notAnalysable).toEqual({});
+  });
+  it("draws the edges between Java component folders", () => {
+    const ev = scan(
+      repo({
+        "web/Page.java": "package web;\nimport billing.Invoice;\nclass Page {}\n",
+        "web/Form.java": "package web;\nimport billing.*;\nclass Form {}\n",
+        "billing/Invoice.java": "package billing;\nclass Invoice {}\n",
+        "billing/Total.java": "package billing;\nclass Total {}\n",
+      }),
+    );
+    expect(ev.imports).toEqual([["web", "billing", 2]]);
+  });
+  it("says which file's imports could not be read", () => {
+    const heredocs = Array.from({ length: 3000 }, (_, i) => `<<A${i}\n`).join(""); // none of them ends
+    const ev = scan(repo({ "a/x.rb": heredocs, "a/y.rb": "x\n" }));
+    expect(ev.files.notAnalysable).toEqual({ ruby: 1 });
+    expect(ev.notParsed).toEqual([{ path: "a/x.rb", reason: "imports not read: it has too many quotes that never close" }]);
+  });
+  it("draws the edges of a Go container and warns about its unmapped code in dp check", async () => {
+    const dir = demoDir();
+    for (const [rel, text] of Object.entries(shop("sample_code/shop/"))) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    }
+    const c = client(dir);
+    await ok(c.patch("/api/elements/payments-service", { codePaths: ["sample_code/shop"] }));
+    await ok(c.post("/api/import/scan"));
+    expect(readEvidence(dir)!.imports).toContainEqual(["sample_code/shop/cart", "sample_code/shop/pay", 2]);
+    const warnings = checkProject(new Project(dir)).warnings.filter((w) => /unmapped/.test(w));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/Payments Service.*5 source files.*cart\/add\.go/);
+  });
+});
+
+describe("scan: folders deeper than the component depth", () => {
+  const at = "src/main/java/com/acme";
+  const cls = (pkg: string, name: string, imports = "") => `package com.acme.${pkg};\n${imports}class ${name} {}\n`;
+  const tree = {
+    [`${at}/web/Page.java`]: cls("web", "Page", "import com.acme.billing.Invoice;\n"),
+    [`${at}/web/Form.java`]: cls("web", "Form"),
+    [`${at}/billing/Invoice.java`]: cls("billing", "Invoice"),
+    [`${at}/billing/Total.java`]: cls("billing", "Total"),
+    "src/test/java/com/acme/web/PageTest.java": cls("web", "PageTest"),
+    "src/test/java/com/acme/web/FormTest.java": cls("web", "FormTest"),
+  };
+  const depth = (ev: Evidence) => ev.limits.filter((l) => l.kind === "component-depth");
+  it("says how many folders are left out, without the test folders", () => {
+    const ev = scan(repo(tree));
+    expect(ids(ev, "c3")).toEqual([]);
+    expect(depth(ev)).toEqual([
+      {
+        kind: "component-depth",
+        detail:
+          "2 folders with source files lie deeper than 2 folders under the code folder, so no component candidate holds them. To include them, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+      },
+    ]);
+  });
+  it("names the one container root, in the singular, and gives no advice at the deepest setting", () => {
+    const files = { "svc/Dockerfile": "FROM x\n", "svc/a/b/c/A.java": "class A {}\n", "svc/a/b/c/B.java": "class B {}\n" };
+    expect(depth(scan(repo(files)))).toEqual([
+      {
+        kind: "component-depth",
+        path: "svc",
+        detail:
+          "1 folder with source files lies deeper than 2 folders under a container, so no component candidate holds it. To include it, raise settings.componentDepth (at most 10) in architecture/import/intake.json.",
+      },
+    ]);
+    const deep = { "a/b/c/d/e/f/g/h/i/j/k/A.java": "class A {}\n", "a/b/c/d/e/f/g/h/i/j/k/B.java": "class B {}\n" };
+    expect(depth(scan(repo(deep), (i) => void (i.settings.componentDepth = 10)))[0]?.detail).toBe(
+      "1 folder with source files lies deeper than 10 folders under the code folder, so no component candidate holds it.",
+    );
+  });
+  it("has components and edges, and no such limit, when the depth reaches them", () => {
+    const ev = scan(repo(tree), (i) => void (i.settings.componentDepth = 10));
+    expect(ev.imports).toEqual([[`${at}/web`, `${at}/billing`, 1]]);
+    expect(depth(ev)).toEqual([]);
+    expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n" })))).toEqual([]);
+    // A deeper folder inside a component is part of it.
+    expect(depth(scan(repo({ "api/a.py": "x\n", "api/b.py": "x\n", "api/v1/orders/a.py": "x\n", "api/v1/orders/b.py": "x\n" })))).toEqual([]);
+  });
+  it("gives the same bytes for two scans", () => {
+    const dir = repo(tree);
+    expect(JSON.stringify(scan(dir))).toBe(JSON.stringify(scan(dir)));
+  });
+});
+
+describe("scan: text made to be slow or to write to the terminal", () => {
+  /** A scan of one hostile file is done within its limit. */
+  const quick = (files: Record<string, string>): Evidence => {
+    const dir = repo(files);
+    const t = performance.now();
+    const ev = scan(dir);
+    expect(performance.now() - t).toBeLessThan(1500 * scaleFactor);
+    return ev;
+  };
+  it("a long line of webhook with no closing quote", () => {
+    const ev = quick({ "a.py": `x = "${"webhook".repeat(70_000)}\ny = "/hooks/webhook?${"a".repeat(250)}"\n` });
+    expect(ev.facts.filter((f) => f.kind === "webhook-route").map((f) => f.name)).toEqual(["/hooks/webhook"]);
+  });
+  it("a long line of opening braces in a pyproject.toml", () => {
+    const ev = quick({ "pyproject.toml": `[project]\ndependencies = [\n${"{".repeat(500_000)}\n  "stripe", { a = "b" },\n]\n` });
+    expect(ids(ev, "c1")).toEqual(["service-dependency:pyproject.toml:stripe"]);
+  });
+  it("a package.json with very many dependencies", () => {
+    const deps = Array.from({ length: 25_000 }, (_, i) => `"p${i}": "1"`).join(",\n");
+    const ev = quick({ "package.json": `{"dependencies": {\n${deps},\n"stripe": "1"}}` });
+    expect(ev.facts.find((f) => f.name === "stripe")?.line).toBe(25_002);
+  });
+  it("control characters of an intake file do not reach the terminal", () => {
+    const dir = demoDir();
+    const project = new Project(dir);
+    const drafts = new Drafts(project);
+    const write = (data: unknown) => {
+      fs.mkdirSync(path.join(dir, "architecture", "import"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "architecture", "import", "intake.json"), JSON.stringify(data));
+    };
+    const run = () => scanProject(project, drafts, new DiskCode(dir));
+    write({ scope: { otherRepos: ["shop\u001b]0;x\u0007\nmore"] } });
+    const table = analysisTable(run().analysis);
+    expect(table).toContain("other repositories (shop ]0;x  more)");
+    for (const c of ["\u0007", "\u001b"]) expect(table).not.toContain(c);
+    write({ "bad\u001b[2J": 1 });
+    expect(run).toThrow(/bad \[2J unknown field/);
   });
 });
 
@@ -249,7 +468,7 @@ describe("scan: caps and confinement", () => {
     expect(ids(ev, "c4")).toContain("source-file:big.py:big.py");
     expect(ids(ev, "c4")).not.toContain("source-file:bin.py:bin.py");
   });
-  it("does not follow a link that leaves the code folder, and never reads hidden paths", () => {
+  it("does not follow a link that leaves the code folder, and of the hidden paths reads only .github/CODEOWNERS and a sample environment file", () => {
     const outside = repo({ "package.json": JSON.stringify({ dependencies: { stripe: "1" } }), "secret.py": "x = 1\n" });
     const dir = repo({
       "ok/main.py": "x = 1\n",
@@ -260,9 +479,9 @@ describe("scan: caps and confinement", () => {
     fs.symlinkSync(outside, path.join(dir, "linked"));
     fs.symlinkSync(path.join(outside, "secret.py"), path.join(dir, "link.py"));
     const ev = scan(dir);
-    expect(ids(ev)).toEqual(["source-file:ok/main.py:main.py"]);
-    expect(ev.notParsed.map((n) => n.path)).toEqual([".github/CODEOWNERS", "link.py", "linked"]);
-    expect(JSON.stringify(ev)).not.toMatch(/stripe|twilio|HIDDEN_VAR|hidden\/team/);
+    expect(ids(ev)).toEqual(["codeowner:.github/CODEOWNERS:@hidden/team", "env-var:.env.example:HIDDEN_VAR", "source-file:ok/main.py:main.py"]);
+    expect(ev.notParsed.map((n) => n.path)).toEqual(["link.py", "linked"]);
+    expect(JSON.stringify(ev)).not.toMatch(/stripe|twilio/);
   });
   it("skips build folders, the intake's exclude and mustNotOpen globs, and narrows to include", () => {
     const dir = repo({
@@ -296,9 +515,9 @@ describe("scan: caps and confinement", () => {
     expect(ids(only, "c4")).toEqual(["source-file:src/a.py:a.py", "source-file:src/gen/g.py:g.py", "source-file:src/keep.py:keep.py"]);
   });
   it("counts languages whose imports are not read", () => {
-    const ev = scan(repo({ "A.java": "class A {}\n", "b.go": "package b\n", "c.py": "x\n", "README.md": "# hi\n" }));
-    expect(ev.files.notAnalysable).toEqual({ go: 1, java: 1 });
-    expect(ev.files.byLanguage).toEqual({ go: 1, java: 1, markdown: 1, python: 1 });
+    const ev = scan(repo({ "A.java": "class A {}\n", "b.swift": "import B\n", "c.py": "x\n", "README.md": "# hi\n" }));
+    expect(ev.files.notAnalysable).toEqual({ swift: 1 });
+    expect(ev.files.byLanguage).toEqual({ java: 1, markdown: 1, python: 1, swift: 1 });
     expect(ev.files.sizes).toEqual([["README.md", 5]]);
   });
 });
@@ -393,7 +612,8 @@ const fact = (kind: string, level: "c1" | "c2" | "c3" | "c4", name: string, p: s
 function crafted(): Evidence {
   const c4 = ["api/a.py", "api/b.py", "web/x.ts", "web/y.ts", "misc/z.py"].map((p) => fact("source-file", "c4", path.basename(p), p, { detail: "400 bytes; python" }));
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    reader: 1,
     codeRoot: ".",
     facts: [
       fact("service-dependency", "c1", "stripe", "package.json", { system: "Stripe" }),
@@ -421,6 +641,7 @@ function crafted(): Evidence {
       ],
     },
     imports: [],
+    ambiguous: { count: 0, imports: [] },
     notParsed: [],
     limits: [],
   };
@@ -649,7 +870,7 @@ describe("intake", () => {
       depth: "c5",
       scope: { include: ["ok", "", "../x", "/abs"], exclude: "no" },
       glossary: [{ term: "a" }],
-      services: [{ system: "X", category: "c", match: { npm: [], cargo: ["x"] } }],
+      services: [{ system: "X", category: "c", match: { npm: [], hex: ["x"] } }],
       settings: { maxFiles: 0, secondsPerItem: 1.5, stepByStep: { files: "many", extra: 1 } },
       mustNotOpen: [3],
     });
@@ -664,7 +885,7 @@ describe("intake", () => {
       "depth: must be one of c1, c2, c3, c4",
       "glossary[0].means: is required",
       "mustNotOpen[0]: must be a non-empty glob",
-      "services[0].match.cargo: unknown field",
+      "services[0].match.hex: unknown field",
       "services[0].match: needs at least one name to match",
       "settings.maxFiles: must be between 1 and 1000000",
       "settings.secondsPerItem: must be a whole number",

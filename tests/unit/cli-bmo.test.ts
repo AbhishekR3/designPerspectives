@@ -276,6 +276,50 @@ describe("dp bmo run", () => {
     expect(r.stderr).toContain("Pin a row in the element's Key code section in dp serve.");
     expect(modelFiles(dir)).toEqual(before);
   });
+
+  it("the preview prints file names and the prompt with what a terminal acts on as spaces", async () => {
+    const dir = demoDir();
+    const model = path.join(dir, "architecture/workspace.json");
+    const paths = '[\\"sample_code/pipeline/mask_pii.py\\"]';
+    const text = fs.readFileSync(model, "utf-8");
+    expect(text).toContain(paths);
+    fs.writeFileSync(model, text.replaceAll(paths, '[\\"sample_code/pipeline\\"]'));
+    fs.writeFileSync(path.join(dir, "sample_code/pipeline/\u001b[1A\u001b[2Khidden.py"), "COLOUR = '\u001b[31mred'\n");
+    const r = await dp("bmo", "run", "propose-key-code", dir, "--element", "pii-masker", "--show-prompt");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^ {2}sample_code\/pipeline\/ \[1A \[2Khidden\.py {2}\d+ bytes/m);
+    expect(r.stderr).toContain("COLOUR = ' [31mred'");
+    expect(r.stderr).not.toContain("\u001b");
+  });
+
+  it("resolve-imports prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is saved (Wave 5b)", async () => {
+    const dir = demoDir();
+    const importer = "sample_code/pipeline/mask_pii.py";
+    const [events, logs] = ["sample_code/libs_events/common/masking.py", "sample_code/libs_logs/common/masking.py"];
+    fs.writeFileSync(path.join(dir, importer), "import common.masking\nimport common.tools\n");
+    for (const f of [events, logs, events.replace("masking", "tools"), logs.replace("masking", "tools")]) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), "def redact(value):\n    return value\n");
+    }
+    const two = (text: string, line: string, target: string) => ({
+      text,
+      cites: [
+        { kind: "file" as const, ref: importer, lines: line },
+        { kind: "file" as const, ref: target, lines: "1-2" },
+      ],
+    });
+    const stand = await ollama(() => citedAnswer([two("It redacts an event.", "1", events), two("A file that was never sent.", "2", "sample_code/nope.py")]));
+    await enable(dir, stand.endpoint);
+    const before = modelFiles(dir);
+    const r = await dp("bmo", "run", "resolve-imports", dir, "--element", "pii-masker", "--yes-send");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`\nWhich file each import means (checked by dp against the code that was sent):\n- ${importer}:1 imports "common.masking": ${events} (It redacts an event.)\n`);
+    expect(r.stdout).not.toContain("nope.py");
+    expect(r.stderr).toContain("1 answer about an import dp could not check:");
+    expect(r.stderr).toMatch(/ {2}sample_code\/pipeline\/mask_pii\.py:2 imports "common\.tools" \(A cite does not hold: .+\)/);
+    expect(r.stderr).toContain("This is only shown: dp draws no line from it and saves nothing.");
+    expect(modelFiles(dir)).toEqual(before);
+  });
 });
 
 describe("dp bmo eval", () => {

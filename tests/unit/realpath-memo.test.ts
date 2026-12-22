@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CodePlan, DiskCode, filesOf, GitCode, OverlayCode, type CodeEntry, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
+import { CodePlan, DiskCode, filesOf, GitCode, inFolders, OverlayCode, type CodeEntry, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { hideFolders } from "../../src/core/codeView.js";
 import { realFresh, realLoose, withRealpathMemo } from "../../src/core/util.js";
@@ -119,6 +119,23 @@ describe("withRealpathMemo", () => {
     expect(code.read("src/a.ts")).toBe("OTHER\n");
   });
 
+  it("a file read inside the call asks the disk for its real path once, and the answer serves the checks made after it", () => {
+    const dir = folder({ "src/a.ts": "fine\n", "other/a.ts": "OTHER\n" });
+    const code = new DiskCode(dir);
+    withRealpathMemo(() => {
+      code.kind("other"); // the code folder's own real path is kept from here on
+      const n = countRealpaths();
+      expect(code.read("src/a.ts")).toBe("fine\n");
+      expect(n.calls()).toBe(1);
+      expect(code.resolved("src/a.ts")).toBe("src/a.ts");
+      expect(n.calls()).toBe(1);
+      // A path swapped after its first read is still caught: the next read asks the disk again and compares.
+      fs.renameSync(path.join(dir, "src"), path.join(dir, "src-old"));
+      fs.symlinkSync("other", path.join(dir, "src"));
+      expect(code.read("src/a.ts")).toBeNull();
+    });
+  });
+
   it("a search on disk through the own-folder test asks a few real paths a file, not one for every reader", () => {
     const files: Record<string, string> = { "architecture/notes.md": "parseOrder\n" };
     for (let i = 0; i < 60; i++) files[`src/m${i % 6}/f${i}.ts`] = i % 3 ? "x\n" : "parseOrder\n";
@@ -177,6 +194,33 @@ describe("the listings' skip test", () => {
     expect(w.listed.some(hidden)).toBe(false);
     for (const listing of [disk.files({ skip: hidden, max: 2 }), filesOf(walked(disk).source, { skip: hidden, max: 2 })]) expect(listing).toHaveLength(2);
     expect(disk.files({ skip: hidden, under: "own" })).toEqual([]);
+  });
+
+  it("a listing on disk asks for no real path of a file or folder that is no link, however many there are", () => {
+    const files: Record<string, string> = { "own/x.ts": "x\n" };
+    for (let i = 0; i < 60; i++) files[`src/m${i % 6}/f${i}.ts`] = "x\n";
+    const dir = folder(files);
+    fs.symlinkSync(path.join("..", "own"), path.join(dir, "src", "linked"));
+    fs.symlinkSync(path.join("..", "own", "x.ts"), path.join(dir, "src", "linked.ts"));
+    const disk = new DiskCode(dir);
+    const code = hideFolders(disk, inFolders(disk, ["own"]));
+    const n = countRealpaths();
+    const got = code.files?.() ?? [];
+    expect(got).toHaveLength(60);
+    expect(got.every((f) => f.startsWith("src/m"))).toBe(true); // and neither link into the hidden folder is listed
+    expect(n.calls()).toBeLessThan(15);
+  });
+
+  it("a hidden folder is left out where it is reached through a link: as the start, or below a linked folder", () => {
+    const dir = folder({ "node_modules/project/own/x.ts": "x\n", "node_modules/project/src/a.ts": "a\n" });
+    fs.symlinkSync(path.join("node_modules", "project"), path.join(dir, "linked"));
+    const disk = new DiskCode(dir);
+    const code = hideFolders(disk, inFolders(disk, ["node_modules/project/own"]));
+    // The walk leaves node_modules/ out, so the project's files are met through the link only.
+    expect(disk.files()).toEqual(["linked/own/x.ts", "linked/src/a.ts"]);
+    expect(code.files?.()).toEqual(["linked/src/a.ts"]);
+    expect(code.files?.({ under: "linked" })).toEqual(["linked/src/a.ts"]);
+    expect(code.files?.({ under: "linked/own" })).toEqual([]);
   });
 
   it("hideFolders lists once, never asks about what is below a hidden folder, and still gives max shown files", () => {

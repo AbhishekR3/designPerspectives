@@ -169,7 +169,7 @@ const fileTarget = (path: string, from: number, to: number): BmoCiteTarget => ({
 function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
   const ref = parseFileRef(c.ref);
   let excerpts = idx.files.filter((f) => f.path === ref.path);
-  // A path that was not sent (a hidden path never is) fails here, whatever the lines or quote say.
+  // A path that was not sent (one the file gate closes never is) fails here, whatever the lines or quote say.
   if (excerpts.length === 0) return bad(c, NOT_SENT);
   if (c.kind === "doc" && excerpts.some((f) => f.doc)) excerpts = excerpts.filter((f) => f.doc);
   if (ref.heading) {

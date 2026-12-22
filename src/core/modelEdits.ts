@@ -84,7 +84,8 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
+import { BUILT_IN_DOTS, closedInModel, hiddenInModel } from "./dotPaths.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -745,9 +746,10 @@ export function normpath(p: string): string {
 }
 
 /**
- * A clean list of code paths. A hidden path (a segment starting with ".", e.g. `.github/workflows`) is
- * refused: hidden files are never read (SEC-02), so it would map nothing. `existing`: the object's
- * current paths; a hidden one already there (from an older model) may stay, so other edits still work.
+ * A clean list of code paths. A hidden path (a segment starting with ".") is refused unless dp's built-in
+ * list covers it (`.github/workflows`, `.env.example`; dotPaths.ts, SEC-02): it would map nothing. What a
+ * project adds on one computer does not count here, so a model means the same everywhere. `existing`: the
+ * object's current paths; a hidden one already there (from an older model) may stay, so other edits still work.
  */
 export function cleanPaths(paths: unknown, existing: readonly string[] = []): string[] {
   const out: string[] = [];
@@ -759,9 +761,7 @@ export function cleanPaths(paths: unknown, existing: readonly string[] = []): st
     if (norm.startsWith("/") || norm === ".." || norm.startsWith("../") || /^[A-Za-z]:/.test(norm)) {
       throw new ModelError(`Code paths must be inside the code folder: "${p}".`);
     }
-    if (isHidden(norm) && !existing.some((x) => normpath(String(x).replace(/\\/g, "/")) === norm)) {
-      throw new ModelError(`"${p}" is a hidden path (a name starting with a dot). Hidden files and folders are never read, so it would map nothing.`);
-    }
+    if (closedInModel(norm) && !existing.some((x) => normpath(String(x).replace(/\\/g, "/")) === norm)) throw new ModelError(hiddenInModel(p));
     if (!out.includes(norm)) out.push(norm);
   }
   return out;
@@ -799,8 +799,9 @@ export function storedKeyCode(el: HasProps | undefined | null): KeyCodeEntry[] {
 }
 
 /**
- * An element's key code (`dp.code.key`, COD-15), cleaned: a list of at most KEY_CODE_MAX entries, each a safe relative,
- * non-hidden path (inside one of the element's `codePaths` when it has any), an optional name, an optional line (a whole
+ * An element's key code (`dp.code.key`, COD-15), cleaned: a list of at most KEY_CODE_MAX entries, each a safe relative
+ * path (hidden only where dp's built-in list covers it, as for `cleanPaths`; inside one of the element's `codePaths` when it
+ * has any), an optional name, an optional line (a whole
  * number from 1) and an optional note. No file is read: code changes under the model, so existence is a check's job.
  * `existing`: the stored rows; one of them kept as it was (same path and name) passes even if the paths changed since
  * (the check reports it as outside the paths), as `cleanPaths` keeps a stored hidden path.
@@ -832,7 +833,7 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     }
     const stored = existing.some((e) => e.path === rel && e.name === name);
     if (!stored) {
-      if (isHidden(rel)) throw new ModelError(`"${given}" is a hidden path (a name starting with a dot). Hidden files are never read.`);
+      if (!BUILT_IN_DOTS.file(rel)) throw new ModelError(hiddenInModel(given));
       if (codePaths.length && !pathsCover(codePaths, rel)) {
         throw new ModelError(`"${rel}" is not inside this element's code paths. Add its folder to the code paths first.`);
       }

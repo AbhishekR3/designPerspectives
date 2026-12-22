@@ -1,0 +1,1507 @@
+{
+ "about": "What dp's readers of before Wave 5b found (import specifiers, import edges, functions) in the demo's source files and the fixtures of their tests. Never regenerate it: the old readers are gone; tests/unit/code-reader-baseline.test.ts compares the current reader with it.",
+ "cases": [
+  {
+   "edges": [
+    [
+     "sample_code/api/accounts.py",
+     "sample_code/api/mainframe_facade.py"
+    ],
+    [
+     "sample_code/api/accounts.py",
+     "sample_code/api/store.py"
+    ],
+    [
+     "sample_code/api/reset_password.py",
+     "sample_code/api/email_sender.py"
+    ],
+    [
+     "sample_code/api/reset_password.py",
+     "sample_code/api/security.py"
+    ],
+    [
+     "sample_code/api/reset_password.py",
+     "sample_code/api/store.py"
+    ],
+    [
+     "sample_code/api/security.py",
+     "sample_code/api/store.py"
+    ],
+    [
+     "sample_code/api/sign_in.py",
+     "sample_code/api/security.py"
+    ],
+    [
+     "sample_code/notifications/listener.ts",
+     "sample_code/notifications/router.ts"
+    ],
+    [
+     "sample_code/notifications/router.ts",
+     "sample_code/notifications/channels.ts"
+    ],
+    [
+     "sample_code/notifications/router.ts",
+     "sample_code/notifications/templates.ts"
+    ],
+    [
+     "sample_code/payments/controller.ts",
+     "sample_code/payments/orchestrator.ts"
+    ],
+    [
+     "sample_code/payments/controller.ts",
+     "sample_code/payments/session.ts"
+    ],
+    [
+     "sample_code/payments/controller.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/payments/fraud-client.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/payments/mainframe.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/payments/orchestrator.ts",
+     "sample_code/payments/fraud-client.ts"
+    ],
+    [
+     "sample_code/payments/orchestrator.ts",
+     "sample_code/payments/mainframe.ts"
+    ],
+    [
+     "sample_code/payments/orchestrator.ts",
+     "sample_code/payments/publisher.ts"
+    ],
+    [
+     "sample_code/payments/orchestrator.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/payments/orchestrator.ts",
+     "sample_code/payments/validator.ts"
+    ],
+    [
+     "sample_code/payments/publisher.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/payments/validator.ts",
+     "sample_code/payments/mainframe.ts"
+    ],
+    [
+     "sample_code/payments/validator.ts",
+     "sample_code/payments/types.ts"
+    ],
+    [
+     "sample_code/pipeline/dag.py",
+     "sample_code/pipeline/consume.py"
+    ],
+    [
+     "sample_code/pipeline/dag.py",
+     "sample_code/pipeline/load_warehouse.py"
+    ],
+    [
+     "sample_code/pipeline/dag.py",
+     "sample_code/pipeline/mask_pii.py"
+    ],
+    [
+     "sample_code/statements/apply_fees.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/balances.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/convert_currency.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/enrich.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/fetch_batch.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/parse_records.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/render_pdf.ts",
+     "sample_code/statements/types.ts"
+    ],
+    [
+     "sample_code/statements/validate.ts",
+     "sample_code/statements/types.ts"
+    ]
+   ],
+   "files": {
+    "sample_code/api/__init__.py": "\"\"\"Sample API application code for the designPerspectives demo.\"\"\"\n",
+    "sample_code/api/accounts.py": "\"\"\"Accounts Summary Controller.\"\"\"\n\nfrom .mainframe_facade import balances\nfrom .store import find_user\n\n\ndef summary(username: str) -> dict:\n    user = find_user(username) or {\"accounts\": []}\n    return balances(user[\"accounts\"])\n",
+    "sample_code/api/email_sender.py": "\"\"\"Sends e-mails through the E-mail System.\"\"\"\n\n\ndef send(to: str, subject: str, body: str) -> None:\n    print(f\"mail to {to}: {subject}\\n{body}\")\n",
+    "sample_code/api/mainframe_facade.py": "\"\"\"Facade onto the mainframe banking system (XML/HTTPS in production).\"\"\"\n\n\ndef balances(account_ids: list[str]) -> dict[str, float]:\n    return {a: 100.0 for a in account_ids}\n",
+    "sample_code/api/reset_password.py": "\"\"\"Reset Password Controller.\"\"\"\n\nimport secrets\n\nfrom .email_sender import send\nfrom .security import hash_password\nfrom .store import find_user\n\n\ndef request_reset(username: str, email: str) -> str:\n    if find_user(username) is None:\n        return \"\"\n    token = secrets.token_urlsafe(12)\n    send(email, \"Reset your password\", f\"Use https://bigbank.example/reset/{token}\")\n    return token\n\n\ndef apply_reset(username: str, new_password: str) -> str:\n    return hash_password(new_password)\n",
+    "sample_code/api/security.py": "\"\"\"Signing in and password changes.\"\"\"\n\nimport hashlib\nimport secrets\n\nfrom .store import find_user, save_session\n\n\ndef hash_password(password: str) -> str:\n    return hashlib.sha256(password.encode()).hexdigest()[:10]\n\n\ndef authenticate(username: str, password: str) -> str | None:\n    user = find_user(username)\n    if user is None or user[\"password_hash\"] != hash_password(password):\n        return None\n    token = secrets.token_hex(8)\n    save_session(token, username)\n    return token\n",
+    "sample_code/api/sign_in.py": "\"\"\"Sign In Controller.\"\"\"\n\nfrom .security import authenticate\n\n\ndef sign_in(username: str, password: str) -> dict:\n    token = authenticate(username, password)\n    return {\"ok\": token is not None, \"token\": token}\n",
+    "sample_code/api/store.py": "\"\"\"User and session storage (stand-in for the Oracle schema).\"\"\"\n\nUSERS = {\"alice\": {\"password_hash\": \"5e884898da\", \"accounts\": [\"ACC-1\", \"ACC-2\"]}}\nSESSIONS: dict[str, str] = {}\n\n\ndef find_user(username: str) -> dict | None:\n    return USERS.get(username)\n\n\ndef save_session(token: str, username: str) -> None:\n    SESSIONS[token] = username\n",
+    "sample_code/notifications/channels.ts": "/** Delivery through the E-mail System, the SMS Gateway and the Push Notification Service. */\n\nexport async function sendEmail(customerId: string, text: string): Promise<void> {\n  await post(process.env.SMTP_RELAY_URL, { customerId, text });\n}\n\nexport async function sendSms(customerId: string, text: string): Promise<void> {\n  await post(process.env.SMS_GATEWAY_URL, { customerId, text });\n}\n\nexport async function sendPush(customerId: string, text: string): Promise<void> {\n  await post(process.env.PUSH_URL, { customerId, text });\n}\n\nasync function post(url: string | undefined, body: object): Promise<void> {\n  if (!url) throw new Error(\"Delivery URL is not configured.\");\n  const res = await fetch(url, { method: \"POST\", body: JSON.stringify(body) });\n  if (!res.ok) throw new Error(`Delivery failed with ${res.status}.`);\n}\n",
+    "sample_code/notifications/listener.ts": "/** Event Listener: consumes payment outcomes and hands each one to the router. */\n\nimport { Kafka } from \"kafkajs\";\nimport { deliver } from \"./router\";\n\nconst consumer = new Kafka({ brokers: (process.env.KAFKA_BROKERS ?? \"\").split(\",\") }).consumer({ groupId: \"notification-service\" });\n\nexport async function start(): Promise<void> {\n  await consumer.subscribe({ topic: \"payments.outcomes.v1\" });\n  await consumer.run({\n    eachMessage: async ({ message }) => {\n      if (message.value) await deliver(JSON.parse(message.value.toString()));\n    },\n  });\n}\n",
+    "sample_code/notifications/router.ts": "/** Channel Router: picks e-mail, SMS or push from the customer's preferences. */\n\nimport { sendEmail, sendPush, sendSms } from \"./channels\";\nimport { render } from \"./templates\";\n\nexport interface BankingEvent {\n  type: string;\n  paymentId: string;\n  customerId?: string;\n}\n\ntype Channel = \"email\" | \"sms\" | \"push\";\n\nexport async function deliver(event: BankingEvent): Promise<void> {\n  const channel = await preferredChannel(event.customerId);\n  const message = render(event.type, event);\n  if (channel === \"push\") return sendPush(event.customerId!, message);\n  if (channel === \"sms\") return sendSms(event.customerId!, message);\n  return sendEmail(event.customerId!, message);\n}\n\nasync function preferredChannel(customerId: string | undefined): Promise<Channel> {\n  return customerId ? \"push\" : \"email\";\n}\n",
+    "sample_code/notifications/templates.ts": "/** Template Renderer: fills message templates in the customer's language. */\n\nconst TEMPLATES: Record<string, string> = {\n  \"payment.completed\": \"Your payment {paymentId} has been sent.\",\n  \"payment.rejected\": \"Your payment {paymentId} could not be made.\",\n  \"payment.held-for-review\": \"We are checking payment {paymentId}. We will contact you shortly.\",\n};\n\nexport function render(type: string, values: object): string {\n  const template = TEMPLATES[type] ?? \"There is an update on your account.\";\n  return template.replace(/\\{(\\w+)\\}/g, (_, k: string) => String((values as Record<string, unknown>)[k] ?? \"\"));\n}\n",
+    "sample_code/payments/controller.ts": "/** Payments Controller: HTTP entry point for payment requests. */\n\nimport { Router } from \"express\";\nimport { runPayment } from \"./orchestrator\";\nimport { sessionUser } from \"./session\";\nimport type { PaymentRequest } from \"./types\";\n\nexport const payments = Router();\n\npayments.post(\"/api/payments\", async (req, res) => {\n  const user = await sessionUser(req.header(\"Authorization\"));\n  if (!user) return res.status(401).json({ error: \"Session expired. Sign in again.\" });\n  const outcome = await runPayment(user, req.body as PaymentRequest);\n  res.status(outcome.status === \"rejected\" ? 422 : 202).json(outcome);\n});\n",
+    "sample_code/payments/fraud-client.ts": "/** Fraud Check Client: asks the Fraud Detection System for a risk score. */\n\nimport type { PaymentRequest } from \"./types\";\n\nconst TIMEOUT_MS = 300;\nconst FALLBACK_SCORE = 0.5; // used when the fraud system does not answer in time\n\nexport async function fraudScore(p: PaymentRequest): Promise<number> {\n  try {\n    const res = await fetch(`${process.env.FRAUD_URL}/v1/score`, {\n      method: \"POST\",\n      body: JSON.stringify({ account: p.accountId, amountPence: p.amountPence, payee: `${p.payeeSortCode}-${p.payeeAccount}` }),\n      signal: AbortSignal.timeout(TIMEOUT_MS),\n    });\n    return ((await res.json()) as { score: number }).score;\n  } catch {\n    return FALLBACK_SCORE;\n  }\n}\n",
+    "sample_code/payments/mainframe.ts": "/** Calls to the Mainframe Banking System over MQ. */\n\nimport type { PaymentRequest } from \"./types\";\n\nexport async function availableBalance(user: string, accountId: string): Promise<number> {\n  const reply = await mq(\"BALANCE.REQ\", { user, accountId });\n  return Number(reply.availablePence);\n}\n\nexport async function submitToMainframe(p: PaymentRequest): Promise<string> {\n  const reply = await mq(\"PAYMENT.REQ\", p);\n  return String(reply.reference);\n}\n\nasync function mq(queue: string, body: object): Promise<Record<string, unknown>> {\n  // The MQ client is configured by the platform team; see the Payments Service runbook.\n  throw new Error(`Not connected to ${queue}: ${JSON.stringify(body)}`);\n}\n",
+    "sample_code/payments/orchestrator.ts": "/** Payment Orchestrator: validate, fraud-check, submit, publish. */\n\nimport { fraudScore } from \"./fraud-client\";\nimport { submitToMainframe } from \"./mainframe\";\nimport { publishOutcome } from \"./publisher\";\nimport type { PaymentOutcome, PaymentRequest } from \"./types\";\nimport { validate } from \"./validator\";\n\nconst HOLD_THRESHOLD = 0.8;\n\nexport async function runPayment(user: string, payment: PaymentRequest): Promise<PaymentOutcome> {\n  const paymentId = payment.idempotencyKey;\n  const problem = await validate(user, payment);\n  if (problem) return publishOutcome({ paymentId, status: \"rejected\", reason: problem });\n\n  const score = await fraudScore(payment);\n  if (score >= HOLD_THRESHOLD) return publishOutcome({ paymentId, status: \"held-for-review\" });\n\n  const mainframeReference = await submitToMainframe(payment);\n  return publishOutcome({ paymentId, status: \"completed\", mainframeReference });\n}\n",
+    "sample_code/payments/publisher.ts": "/** Event Publisher: writes payment outcomes to the Payment Events topic. */\n\nimport { Kafka } from \"kafkajs\";\nimport type { PaymentOutcome } from \"./types\";\n\nconst producer = new Kafka({ brokers: (process.env.KAFKA_BROKERS ?? \"\").split(\",\") }).producer();\n\nexport async function publishOutcome(outcome: PaymentOutcome): Promise<PaymentOutcome> {\n  await producer.send({\n    topic: \"payments.outcomes.v1\",\n    messages: [{ key: outcome.paymentId, value: JSON.stringify({ type: `payment.${outcome.status}`, ...outcome }) }],\n  });\n  return outcome;\n}\n",
+    "sample_code/payments/session.ts": "/** Session look-up against the Session Cache (Redis). */\n\nimport { createClient } from \"redis\";\n\nconst cache = createClient({ url: process.env.SESSION_CACHE_URL });\n\nexport async function sessionUser(authorization: string | undefined): Promise<string | null> {\n  const token = authorization?.replace(/^Bearer /, \"\");\n  if (!token) return null;\n  return cache.get(`session:${token}`);\n}\n",
+    "sample_code/payments/types.ts": "/** Shared types for the Payments Service. */\n\nexport interface PaymentRequest {\n  accountId: string;\n  payeeSortCode: string;\n  payeeAccount: string;\n  amountPence: number;\n  reference: string;\n  idempotencyKey: string;\n}\n\nexport type PaymentStatus = \"completed\" | \"rejected\" | \"held-for-review\";\n\nexport interface PaymentOutcome {\n  paymentId: string;\n  status: PaymentStatus;\n  reason?: string;\n  mainframeReference?: string;\n}\n",
+    "sample_code/payments/validator.ts": "/** Payment Validator: limits, payee details and available balance. */\n\nimport { availableBalance } from \"./mainframe\";\nimport type { PaymentRequest } from \"./types\";\n\nconst DAILY_LIMIT_PENCE = 25_000_00;\n\nexport async function validate(user: string, p: PaymentRequest): Promise<string | null> {\n  if (p.amountPence <= 0) return \"The amount must be more than zero.\";\n  if (p.amountPence > DAILY_LIMIT_PENCE) return \"The amount is over the daily limit.\";\n  if (!/^\\d{6}$/.test(p.payeeSortCode) || !/^\\d{8}$/.test(p.payeeAccount)) return \"The payee details are not valid.\";\n  if ((await availableBalance(user, p.accountId)) < p.amountPence) return \"Not enough money in the account.\";\n  return null;\n}\n",
+    "sample_code/pipeline/__init__.py": "\"\"\"Sample event pipeline code for the designPerspectives demo.\"\"\"\n",
+    "sample_code/pipeline/consume.py": "\"\"\"Stage 1: read events from the Kafka topic.\"\"\"\n\n\ndef read_batch(limit: int = 500) -> list[dict]:\n    return [{\"user\": \"alice\", \"email\": \"alice@example.com\", \"event\": \"sign_in\"}][:limit]\n",
+    "sample_code/pipeline/dag.py": "\"\"\"The Airflow DAG that chains the three stages.\"\"\"\n\nfrom .consume import read_batch\nfrom .load_warehouse import load\nfrom .mask_pii import mask\n\n\ndef run() -> int:\n    return load(mask(read_batch()))\n",
+    "sample_code/pipeline/load_warehouse.py": "\"\"\"Stage 3: load masked events into the data warehouse.\"\"\"\n\n\ndef load(events: list[dict]) -> int:\n    return len(events)\n",
+    "sample_code/pipeline/mask_pii.py": "\"\"\"Stage 2: remove personal data before it reaches the warehouse.\"\"\"\n\nPII_FIELDS = (\"user\", \"email\")\n\n\ndef mask(events: list[dict]) -> list[dict]:\n    return [{k: (\"***\" if k in PII_FIELDS else v) for k, v in e.items()} for e in events]\n",
+    "sample_code/statements/apply_fees.ts": "// Stage 7: monthly account fee and interest, added to the totals before rendering.\n\nimport type { StatementTotals } from \"./types\";\n\nexport interface Tariff {\n  monthlyFee: number;\n  annualInterestRate: number; // e.g. 0.004 for 0.4 %\n}\n\nexport function applyFees(t: StatementTotals, tariff: Tariff): StatementTotals & { fees: number; interest: number } {\n  const fees = -tariff.monthlyFee;\n  const interest = monthlyInterest(t.closingBalance, tariff.annualInterestRate);\n  return { ...t, fees, interest, closingBalance: Math.round((t.closingBalance + fees + interest) * 100) / 100 };\n}\n\nexport function monthlyInterest(balance: number, annualRate: number): number {\n  return balance > 0 ? Math.round(((balance * annualRate) / 12) * 100) / 100 : 0;\n}\n",
+    "sample_code/statements/balances.ts": "// Stage 6: opening balance, totals and closing balance per account.\n\nimport type { ConvertedTransaction, StatementTotals } from \"./types\";\n\nexport function totals(account: string, period: string, openingBalance: number, txs: ConvertedTransaction[]): StatementTotals {\n  const totalDebits = sum(txs.filter((t) => t.amount < 0).map((t) => t.amount));\n  const totalCredits = sum(txs.filter((t) => t.amount > 0).map((t) => t.amount));\n  return {\n    account,\n    period,\n    openingBalance,\n    totalDebits,\n    totalCredits,\n    closingBalance: toCents(openingBalance + totalDebits + totalCredits),\n    transactions: txs,\n  };\n}\n\nexport function sum(xs: number[]): number {\n  return xs.reduce((a, b) => a + b, 0);\n}\n\nfunction toCents(x: number): number {\n  return Math.round(x * 100) / 100;\n}\n",
+    "sample_code/statements/convert_currency.ts": "// Stage 5: convert each transaction into the statement currency.\n\nimport type { ConvertedTransaction, EnrichedTransaction } from \"./types\";\n\nexport type Rates = (from: string, to: string, date: string) => number;\n\nexport function convert(tx: EnrichedTransaction, rates: Rates): ConvertedTransaction {\n  const fxRate = tx.currency === tx.statementCurrency ? 1 : rates(tx.currency, tx.statementCurrency, tx.date);\n  const signed = (tx.type === \"DEBIT\" ? -1 : 1) * tx.amountMinor;\n  // Round each converted amount to cents so the lines on the statement add up to what is printed.\n  const amount = roundCents((signed / 100) * fxRate);\n  return { ...tx, amount, fxRate };\n}\n\nexport function convertAll(txs: EnrichedTransaction[], rates: Rates): ConvertedTransaction[] {\n  return txs.map((tx) => convert(tx, rates));\n}\n\nexport function roundCents(x: number): number {\n  return Math.round(x * 100) / 100;\n}\n",
+    "sample_code/statements/encrypt.ts": "// Stage 9: encrypt each statement with the statements key before it leaves the job.\n\nexport interface Kms {\n  encrypt(keyId: string, data: Uint8Array): Promise<Uint8Array>;\n}\n\nexport const STATEMENTS_KEY = \"kms:statements-2026\";\n\nexport async function encryptStatement(file: string, bytes: Uint8Array, kms: Kms): Promise<{ object: string; keyId: string; bytes: Uint8Array }> {\n  return { object: `${file}.enc`, keyId: STATEMENTS_KEY, bytes: await kms.encrypt(STATEMENTS_KEY, bytes) };\n}\n",
+    "sample_code/statements/enrich.ts": "// Stage 4: add the customer and statement details each statement needs.\n\nimport type { EnrichedTransaction, Transaction } from \"./types\";\n\nexport interface AccountInfo {\n  customerName: string;\n  statementCurrency: string;\n  addressRef: string;\n}\n\nexport function enrich(tx: Transaction, accounts: Map<string, AccountInfo>): EnrichedTransaction {\n  const info = accounts.get(tx.account);\n  if (!info) throw new Error(`No account details for ${tx.account}`);\n  return { ...tx, ...info };\n}\n\nexport function enrichAll(txs: Transaction[], accounts: Map<string, AccountInfo>): EnrichedTransaction[] {\n  return txs.map((tx) => enrich(tx, accounts));\n}\n",
+    "sample_code/statements/fetch_batch.ts": "// Stage 1: fetch the month-end transaction file the mainframe drops on the SFTP server.\n\nimport type { RawRecord } from \"./types\";\n\nexport interface BatchFile {\n  name: string;\n  records: RawRecord[];\n}\n\nexport async function fetchBatch(sftp: { get(path: string): Promise<string> }, period: string): Promise<BatchFile> {\n  const name = batchFileName(period);\n  const text = await sftp.get(`/outbound/statements/${name}`);\n  return { name, records: splitLines(text) };\n}\n\nexport function batchFileName(period: string): string {\n  return `TXN_${period.replace(\"-\", \"\")}31.dat`;\n}\n\nfunction splitLines(text: string): RawRecord[] {\n  return text\n    .split(\"\\n\")\n    .filter((l) => l.trim() && !l.startsWith(\"HDR\") && !l.startsWith(\"TRL\"))\n    .map((l, i) => ({ line: i + 1, text: l }));\n}\n",
+    "sample_code/statements/parse_records.ts": "// Stage 2: turn fixed-width lines into transactions.\n\nimport type { RawRecord, Transaction } from \"./types\";\n\nconst FIELDS = { account: [0, 7], date: [8, 16], type: [17, 18], amount: [19, 28], currency: [29, 32], description: [33, 80] } as const;\n\nexport function parseRecord(r: RawRecord): Transaction {\n  const f = (k: keyof typeof FIELDS) => r.text.slice(FIELDS[k][0], FIELDS[k][1]).trim();\n  return {\n    account: f(\"account\"),\n    date: isoDate(f(\"date\")),\n    type: f(\"type\") === \"D\" ? \"DEBIT\" : \"CREDIT\",\n    amountMinor: Number(f(\"amount\")),\n    currency: f(\"currency\"),\n    description: f(\"description\"),\n  };\n}\n\nexport function parseAll(records: RawRecord[]): Transaction[] {\n  return records.map(parseRecord);\n}\n\nfunction isoDate(yyyymmdd: string): string {\n  return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;\n}\n",
+    "sample_code/statements/render_pdf.ts": "// Stage 8: lay out the statement and render it to PDF.\n\nimport type { StatementTotals } from \"./types\";\n\nexport interface RenderedStatement {\n  file: string;\n  pages: number;\n  printedClosingBalance: string;\n  bytes: Uint8Array;\n}\n\nexport async function renderStatement(t: StatementTotals, pdf: { render(html: string): Promise<Uint8Array> }): Promise<RenderedStatement> {\n  const html = layout(t);\n  const bytes = await pdf.render(html);\n  return { file: `stmt-${t.account}-${t.period}.pdf`, pages: Math.ceil(t.transactions.length / 30) + 1, printedClosingBalance: money(t.closingBalance), bytes };\n}\n\nexport function layout(t: StatementTotals): string {\n  const rows = t.transactions.map((x) => `<tr><td>${x.date}</td><td>${x.description}</td><td>${money(x.amount)}</td></tr>`).join(\"\");\n  return `<h1>Statement ${t.period}</h1><p>Opening balance ${money(t.openingBalance)}</p><table>${rows}</table><p>Closing balance ${money(t.closingBalance)}</p>`;\n}\n\nexport function money(x: number): string {\n  return new Intl.NumberFormat(\"en-IE\", { style: \"currency\", currency: \"EUR\" }).format(x);\n}\n",
+    "sample_code/statements/types.ts": "// Records passed between the stages of the month-end statement job.\n\nexport interface RawRecord {\n  line: number;\n  text: string; // one fixed-width line from the mainframe batch file\n}\n\nexport interface Transaction {\n  account: string;\n  date: string; // YYYY-MM-DD\n  type: \"DEBIT\" | \"CREDIT\";\n  amountMinor: number; // in the original currency, minor units\n  currency: string;\n  description: string;\n}\n\nexport interface EnrichedTransaction extends Transaction {\n  customerName: string;\n  statementCurrency: string;\n  addressRef: string;\n}\n\nexport interface ConvertedTransaction extends EnrichedTransaction {\n  amount: number; // in the statement currency\n  fxRate: number;\n}\n\nexport interface StatementTotals {\n  account: string;\n  period: string; // YYYY-MM\n  openingBalance: number;\n  totalDebits: number;\n  totalCredits: number;\n  closingBalance: number;\n  transactions: ConvertedTransaction[];\n}\n",
+    "sample_code/statements/upload.ts": "// Stage 10: store the encrypted statement, one object per account per month.\n\nexport interface Bucket {\n  put(key: string, body: Uint8Array): Promise<{ versionId: string }>;\n}\n\nexport async function uploadStatement(bucket: Bucket, account: string, period: string, body: Uint8Array): Promise<{ key: string; versionId: string }> {\n  const key = objectKey(account, period);\n  const { versionId } = await bucket.put(key, body);\n  return { key, versionId };\n}\n\nexport function objectKey(account: string, period: string): string {\n  return `${account}/${period}.pdf.enc`;\n}\n",
+    "sample_code/statements/validate.ts": "// Stage 3: drop records that cannot be put on a statement.\n\nimport type { Transaction } from \"./types\";\n\nexport interface Checked {\n  ok: Transaction[];\n  rejected: { tx: Transaction; reason: string }[];\n}\n\nexport function validateAll(txs: Transaction[], period: string, knownAccounts: Set<string>): Checked {\n  const out: Checked = { ok: [], rejected: [] };\n  for (const tx of txs) {\n    const reason = check(tx, period, knownAccounts);\n    if (reason) out.rejected.push({ tx, reason });\n    else out.ok.push(tx);\n  }\n  return out;\n}\n\nexport function check(tx: Transaction, period: string, knownAccounts: Set<string>): string | null {\n  if (!knownAccounts.has(tx.account)) return \"unknown account\";\n  if (!Number.isInteger(tx.amountMinor) || tx.amountMinor <= 0) return \"bad amount\";\n  if (!tx.date.startsWith(period)) return \"dated outside the statement period\";\n  return null;\n}\n",
+    "web-app/app.js": "// The demo banking page: plain browser JavaScript. Before every call it asks /config.json where to send it,\n// so an intercept point opened a second ago is used at once.\n\"use strict\";\nconst out = document.getElementById(\"out\");\nconst note = document.getElementById(\"note\");\n\nasync function call(service, method, path, body) {\n  let base;\n  try {\n    const config = await (await fetch(\"/config.json\", { cache: \"no-store\" })).json();\n    base = config[service];\n  } catch (e) {\n    note.textContent = \"The page could not read /config.json.\";\n    return;\n  }\n  const url = base + path;\n  note.textContent = `Called ${base} (${service}).`;\n  out.textContent = `${method} ${url}\\n...`;\n  try {\n    const res = await fetch(url, { method, headers: body ? { \"Content-Type\": \"application/json\" } : {}, body: body ? JSON.stringify(body) : undefined });\n    const data = await res.json().catch(() => ({}));\n    out.textContent = `${method} ${url}\\nStatus ${res.status}\\n${JSON.stringify(data, null, 2)}`;\n  } catch (e) {\n    out.textContent = `${method} ${url}\\nThe call failed: ${e.message}`;\n  }\n}\n\nconst payment = (amount) => ({ fromAccount: \"0001029\", toIban: \"DE89370400440532013000\", amount, currency: \"EUR\", reference: \"Invoice 2026-118\" });\n\ndocument.getElementById(\"signin\").addEventListener(\"click\", () => call(\"api\", \"POST\", \"/api/session\", { user: \"alice\", password: \"correct horse\" }));\ndocument.getElementById(\"accounts\").addEventListener(\"click\", () => call(\"api\", \"GET\", \"/api/accounts\"));\ndocument.getElementById(\"pay\").addEventListener(\"click\", () => call(\"payments\", \"POST\", \"/api/payments\", payment(document.getElementById(\"amount\").value)));\ndocument.getElementById(\"pay-large\").addEventListener(\"click\", () => call(\"payments\", \"POST\", \"/api/payments\", payment(\"9000\")));\n"
+   },
+   "functions": {
+    "sample_code/api/__init__.py": [],
+    "sample_code/api/accounts.py": [
+     [
+      "summary",
+      "function",
+      7,
+      10
+     ]
+    ],
+    "sample_code/api/email_sender.py": [
+     [
+      "send",
+      "function",
+      4,
+      6
+     ]
+    ],
+    "sample_code/api/mainframe_facade.py": [
+     [
+      "balances",
+      "function",
+      4,
+      6
+     ]
+    ],
+    "sample_code/api/reset_password.py": [
+     [
+      "request_reset",
+      "function",
+      10,
+      17
+     ],
+     [
+      "apply_reset",
+      "function",
+      18,
+      20
+     ]
+    ],
+    "sample_code/api/security.py": [
+     [
+      "hash_password",
+      "function",
+      9,
+      12
+     ],
+     [
+      "authenticate",
+      "function",
+      13,
+      20
+     ]
+    ],
+    "sample_code/api/sign_in.py": [
+     [
+      "sign_in",
+      "function",
+      6,
+      9
+     ]
+    ],
+    "sample_code/api/store.py": [
+     [
+      "find_user",
+      "function",
+      7,
+      10
+     ],
+     [
+      "save_session",
+      "function",
+      11,
+      13
+     ]
+    ],
+    "sample_code/notifications/channels.ts": [
+     [
+      "sendEmail",
+      "function",
+      3,
+      6
+     ],
+     [
+      "sendSms",
+      "function",
+      7,
+      10
+     ],
+     [
+      "sendPush",
+      "function",
+      11,
+      14
+     ],
+     [
+      "post",
+      "function",
+      15,
+      20
+     ]
+    ],
+    "sample_code/notifications/listener.ts": [
+     [
+      "start",
+      "function",
+      8,
+      16
+     ]
+    ],
+    "sample_code/notifications/router.ts": [
+     [
+      "deliver",
+      "function",
+      14,
+      21
+     ],
+     [
+      "preferredChannel",
+      "function",
+      22,
+      25
+     ]
+    ],
+    "sample_code/notifications/templates.ts": [
+     [
+      "render",
+      "function",
+      9,
+      13
+     ]
+    ],
+    "sample_code/payments/controller.ts": [],
+    "sample_code/payments/fraud-client.ts": [
+     [
+      "fraudScore",
+      "function",
+      8,
+      20
+     ]
+    ],
+    "sample_code/payments/mainframe.ts": [
+     [
+      "availableBalance",
+      "function",
+      5,
+      9
+     ],
+     [
+      "submitToMainframe",
+      "function",
+      10,
+      14
+     ],
+     [
+      "mq",
+      "function",
+      15,
+      19
+     ]
+    ],
+    "sample_code/payments/orchestrator.ts": [
+     [
+      "runPayment",
+      "function",
+      11,
+      22
+     ]
+    ],
+    "sample_code/payments/publisher.ts": [
+     [
+      "publishOutcome",
+      "function",
+      8,
+      15
+     ]
+    ],
+    "sample_code/payments/session.ts": [
+     [
+      "sessionUser",
+      "function",
+      7,
+      12
+     ]
+    ],
+    "sample_code/payments/types.ts": [],
+    "sample_code/payments/validator.ts": [
+     [
+      "validate",
+      "function",
+      8,
+      15
+     ]
+    ],
+    "sample_code/pipeline/__init__.py": [],
+    "sample_code/pipeline/consume.py": [
+     [
+      "read_batch",
+      "function",
+      4,
+      6
+     ]
+    ],
+    "sample_code/pipeline/dag.py": [
+     [
+      "run",
+      "function",
+      8,
+      10
+     ]
+    ],
+    "sample_code/pipeline/load_warehouse.py": [
+     [
+      "load",
+      "function",
+      4,
+      6
+     ]
+    ],
+    "sample_code/pipeline/mask_pii.py": [
+     [
+      "mask",
+      "function",
+      6,
+      8
+     ]
+    ],
+    "sample_code/statements/apply_fees.ts": [
+     [
+      "applyFees",
+      "function",
+      10,
+      15
+     ],
+     [
+      "monthlyInterest",
+      "function",
+      16,
+      19
+     ]
+    ],
+    "sample_code/statements/balances.ts": [
+     [
+      "totals",
+      "function",
+      5,
+      18
+     ],
+     [
+      "sum",
+      "function",
+      19,
+      22
+     ],
+     [
+      "toCents",
+      "function",
+      23,
+      26
+     ]
+    ],
+    "sample_code/statements/convert_currency.ts": [
+     [
+      "convert",
+      "function",
+      7,
+      14
+     ],
+     [
+      "convertAll",
+      "function",
+      15,
+      18
+     ],
+     [
+      "roundCents",
+      "function",
+      19,
+      22
+     ]
+    ],
+    "sample_code/statements/encrypt.ts": [
+     [
+      "encryptStatement",
+      "function",
+      9,
+      12
+     ]
+    ],
+    "sample_code/statements/enrich.ts": [
+     [
+      "enrich",
+      "function",
+      11,
+      16
+     ],
+     [
+      "enrichAll",
+      "function",
+      17,
+      20
+     ]
+    ],
+    "sample_code/statements/fetch_batch.ts": [
+     [
+      "fetchBatch",
+      "function",
+      10,
+      15
+     ],
+     [
+      "batchFileName",
+      "function",
+      16,
+      19
+     ],
+     [
+      "splitLines",
+      "function",
+      20,
+      26
+     ]
+    ],
+    "sample_code/statements/parse_records.ts": [
+     [
+      "parseRecord",
+      "function",
+      7,
+      7
+     ],
+     [
+      "f",
+      "function",
+      8,
+      18
+     ],
+     [
+      "parseAll",
+      "function",
+      19,
+      22
+     ],
+     [
+      "isoDate",
+      "function",
+      23,
+      26
+     ]
+    ],
+    "sample_code/statements/render_pdf.ts": [
+     [
+      "renderStatement",
+      "function",
+      12,
+      17
+     ],
+     [
+      "layout",
+      "function",
+      18,
+      22
+     ],
+     [
+      "money",
+      "function",
+      23,
+      26
+     ]
+    ],
+    "sample_code/statements/types.ts": [],
+    "sample_code/statements/upload.ts": [
+     [
+      "uploadStatement",
+      "function",
+      7,
+      12
+     ],
+     [
+      "objectKey",
+      "function",
+      13,
+      16
+     ]
+    ],
+    "sample_code/statements/validate.ts": [
+     [
+      "validateAll",
+      "function",
+      10,
+      19
+     ],
+     [
+      "check",
+      "function",
+      20,
+      26
+     ]
+    ],
+    "web-app/app.js": [
+     [
+      "call",
+      "function",
+      7,
+      27
+     ],
+     [
+      "payment",
+      "function",
+      28,
+      34
+     ]
+    ]
+   },
+   "id": "demo",
+   "specs": {
+    "sample_code/api/__init__.py": [],
+    "sample_code/api/accounts.py": [
+     [
+      "mainframe_facade",
+      1
+     ],
+     [
+      "mainframe_facade.balances",
+      1
+     ],
+     [
+      "store",
+      1
+     ],
+     [
+      "store.find_user",
+      1
+     ]
+    ],
+    "sample_code/api/email_sender.py": [],
+    "sample_code/api/mainframe_facade.py": [],
+    "sample_code/api/reset_password.py": [
+     [
+      "secrets",
+      0
+     ],
+     [
+      "email_sender",
+      1
+     ],
+     [
+      "email_sender.send",
+      1
+     ],
+     [
+      "security",
+      1
+     ],
+     [
+      "security.hash_password",
+      1
+     ],
+     [
+      "store",
+      1
+     ],
+     [
+      "store.find_user",
+      1
+     ]
+    ],
+    "sample_code/api/security.py": [
+     [
+      "hashlib",
+      0
+     ],
+     [
+      "secrets",
+      0
+     ],
+     [
+      "store",
+      1
+     ],
+     [
+      "store.find_user",
+      1
+     ],
+     [
+      "store.save_session",
+      1
+     ]
+    ],
+    "sample_code/api/sign_in.py": [
+     [
+      "security",
+      1
+     ],
+     [
+      "security.authenticate",
+      1
+     ]
+    ],
+    "sample_code/api/store.py": [],
+    "sample_code/notifications/channels.ts": [],
+    "sample_code/notifications/listener.ts": [
+     "kafkajs",
+     "./router"
+    ],
+    "sample_code/notifications/router.ts": [
+     "./channels",
+     "./templates"
+    ],
+    "sample_code/notifications/templates.ts": [],
+    "sample_code/payments/controller.ts": [
+     "express",
+     "./orchestrator",
+     "./session",
+     "./types"
+    ],
+    "sample_code/payments/fraud-client.ts": [
+     "./types"
+    ],
+    "sample_code/payments/mainframe.ts": [
+     "./types"
+    ],
+    "sample_code/payments/orchestrator.ts": [
+     "./fraud-client",
+     "./mainframe",
+     "./publisher",
+     "./types",
+     "./validator"
+    ],
+    "sample_code/payments/publisher.ts": [
+     "kafkajs",
+     "./types"
+    ],
+    "sample_code/payments/session.ts": [
+     "redis"
+    ],
+    "sample_code/payments/types.ts": [],
+    "sample_code/payments/validator.ts": [
+     "./mainframe",
+     "./types"
+    ],
+    "sample_code/pipeline/__init__.py": [],
+    "sample_code/pipeline/consume.py": [],
+    "sample_code/pipeline/dag.py": [
+     [
+      "consume",
+      1
+     ],
+     [
+      "consume.read_batch",
+      1
+     ],
+     [
+      "load_warehouse",
+      1
+     ],
+     [
+      "load_warehouse.load",
+      1
+     ],
+     [
+      "mask_pii",
+      1
+     ],
+     [
+      "mask_pii.mask",
+      1
+     ]
+    ],
+    "sample_code/pipeline/load_warehouse.py": [],
+    "sample_code/pipeline/mask_pii.py": [],
+    "sample_code/statements/apply_fees.ts": [
+     "./types"
+    ],
+    "sample_code/statements/balances.ts": [
+     "./types"
+    ],
+    "sample_code/statements/convert_currency.ts": [
+     "./types"
+    ],
+    "sample_code/statements/encrypt.ts": [],
+    "sample_code/statements/enrich.ts": [
+     "./types"
+    ],
+    "sample_code/statements/fetch_batch.ts": [
+     "./types"
+    ],
+    "sample_code/statements/parse_records.ts": [
+     "./types"
+    ],
+    "sample_code/statements/render_pdf.ts": [
+     "./types"
+    ],
+    "sample_code/statements/types.ts": [],
+    "sample_code/statements/upload.ts": [],
+    "sample_code/statements/validate.ts": [
+     "./types"
+    ],
+    "web-app/app.js": []
+   }
+  },
+  {
+   "edges": [
+    [
+     "a.ts",
+     "b.ts"
+    ],
+    [
+     "a.ts",
+     "lib/c.js"
+    ],
+    [
+     "p.py",
+     "q.py"
+    ],
+    [
+     "p.py",
+     "q2.py"
+    ]
+   ],
+   "files": {
+    "a.ts": "import { b } from './b';\nconst c = require('./lib/c');\nimport x from 'react';",
+    "b.ts": "export const b = 1;",
+    "lib/c.js": "module.exports = 1",
+    "p.py": "from . import q\nimport q2",
+    "q.py": "",
+    "q2.py": ""
+   },
+   "functions": {
+    "a.ts": [],
+    "b.ts": [],
+    "lib/c.js": [],
+    "p.py": [],
+    "q.py": [],
+    "q2.py": []
+   },
+   "id": "features: scanner resolves JS and relative imports",
+   "specs": {
+    "a.ts": [
+     "./b",
+     "./lib/c",
+     "react"
+    ],
+    "b.ts": [],
+    "lib/c.js": [],
+    "p.py": [
+     [
+      "q",
+      1
+     ],
+     [
+      "q2",
+      0
+     ]
+    ],
+    "q.py": [],
+    "q2.py": []
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "m.py": "\"\"\"Docstring mentioning\nimport fake\n\"\"\"\n# import commented\nimport os, pkg.mod as m\nfrom ..up import (a,\n    b as c)\ns = 'import notreal'\ndef f():\n    from pkg import sub; import lazy"
+   },
+   "functions": {
+    "m.py": [
+     [
+      "f",
+      "function",
+      9,
+      10
+     ]
+    ]
+   },
+   "id": "features: Python import scanner skips comments and strings",
+   "specs": {
+    "m.py": [
+     [
+      "os",
+      0
+     ],
+     [
+      "pkg.mod",
+      0
+     ],
+     [
+      "up",
+      2
+     ],
+     [
+      "up.a",
+      2
+     ],
+     [
+      "up.b",
+      2
+     ],
+     [
+      "pkg",
+      0
+     ],
+     [
+      "pkg.sub",
+      0
+     ],
+     [
+      "lazy",
+      0
+     ]
+    ]
+   }
+  },
+  {
+   "edges": [
+    [
+     "main.py",
+     "pkg/__init__.py"
+    ],
+    [
+     "main.py",
+     "pkg/sub.py"
+    ],
+    [
+     "pkg/sub.py",
+     "pkg/helper.py"
+    ]
+   ],
+   "files": {
+    "main.py": "from pkg import sub",
+    "pkg/__init__.py": "",
+    "pkg/helper.py": "",
+    "pkg/sub.py": "from . import helper"
+   },
+   "functions": {
+    "main.py": [],
+    "pkg/__init__.py": [],
+    "pkg/helper.py": [],
+    "pkg/sub.py": []
+   },
+   "id": "features: Python import scanner handles packages",
+   "specs": {
+    "main.py": [
+     [
+      "pkg",
+      0
+     ],
+     [
+      "pkg.sub",
+      0
+     ]
+    ],
+    "pkg/__init__.py": [],
+    "pkg/helper.py": [],
+    "pkg/sub.py": [
+     [
+      "helper",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "m.py": "def f():\n    pass\n\nclass K:\n    async def g(self):\n        pass\n",
+    "notes.md": "function x() {}",
+    "x.ts": "export function a(x: number) {\n  return x;\n}\nconst b = async (y: string): Promise<void> => {};\nexport class C {\n  private d(z: number): number {\n    if (z) {\n      return 1;\n    }\n  }\n}"
+   },
+   "functions": {
+    "m.py": [
+     [
+      "f",
+      "function",
+      1,
+      3
+     ],
+     [
+      "K",
+      "class",
+      4,
+      4
+     ],
+     [
+      "g",
+      "method",
+      5,
+      7
+     ]
+    ],
+    "x.ts": [
+     [
+      "a",
+      "function",
+      1,
+      3
+     ],
+     [
+      "b",
+      "function",
+      4,
+      4
+     ],
+     [
+      "C",
+      "class",
+      5,
+      5
+     ],
+     [
+      "d",
+      "method",
+      6,
+      11
+     ]
+    ]
+   },
+   "id": "backtrack: findFunctions",
+   "specs": {
+    "m.py": [],
+    "x.ts": []
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "001.py": "import os",
+    "002.py": "import os, sys",
+    "003.py": "import os as o, sys as s",
+    "004.py": "import a.b.c",
+    "005.py": "import  a   as   b",
+    "006.py": "from . import x",
+    "007.py": "from .. import x, y",
+    "008.py": "from .a import b",
+    "009.py": "from ..a.b import c as d, e",
+    "010.py": "from a import (b, c)",
+    "011.py": "from a import *",
+    "012.py": "from . import (x as y)",
+    "013.py": "from  .  a  import  b",
+    "014.py": "from a.b import c",
+    "015.py": "from import x",
+    "016.py": "from a import",
+    "017.py": "import",
+    "018.py": "from  import  import",
+    "019.py": "from import import",
+    "020.py": "from . import import",
+    "021.py": "import import",
+    "022.py": "from a import b as",
+    "023.py": "from a import b"
+   },
+   "functions": {
+    "001.py": [],
+    "002.py": [],
+    "003.py": [],
+    "004.py": [],
+    "005.py": [],
+    "006.py": [],
+    "007.py": [],
+    "008.py": [],
+    "009.py": [],
+    "010.py": [],
+    "011.py": [],
+    "012.py": [],
+    "013.py": [],
+    "014.py": [],
+    "015.py": [],
+    "016.py": [],
+    "017.py": [],
+    "018.py": [],
+    "019.py": [],
+    "020.py": [],
+    "021.py": [],
+    "022.py": [],
+    "023.py": []
+   },
+   "id": "whitespace-rewrites: on the shapes of real statements",
+   "specs": {
+    "001.py": [
+     [
+      "os",
+      0
+     ]
+    ],
+    "002.py": [
+     [
+      "os",
+      0
+     ],
+     [
+      "sys",
+      0
+     ]
+    ],
+    "003.py": [
+     [
+      "os",
+      0
+     ],
+     [
+      "sys",
+      0
+     ]
+    ],
+    "004.py": [
+     [
+      "a.b.c",
+      0
+     ]
+    ],
+    "005.py": [
+     [
+      "a",
+      0
+     ]
+    ],
+    "006.py": [
+     [
+      "x",
+      1
+     ]
+    ],
+    "007.py": [
+     [
+      "x",
+      2
+     ],
+     [
+      "y",
+      2
+     ]
+    ],
+    "008.py": [
+     [
+      "a",
+      1
+     ],
+     [
+      "a.b",
+      1
+     ]
+    ],
+    "009.py": [
+     [
+      "a.b",
+      2
+     ],
+     [
+      "a.b.c",
+      2
+     ],
+     [
+      "a.b.e",
+      2
+     ]
+    ],
+    "010.py": [
+     [
+      "a",
+      0
+     ],
+     [
+      "a.b",
+      0
+     ],
+     [
+      "a.c",
+      0
+     ]
+    ],
+    "011.py": [
+     [
+      "a",
+      0
+     ],
+     [
+      "a.*",
+      0
+     ]
+    ],
+    "012.py": [
+     [
+      "x",
+      1
+     ]
+    ],
+    "013.py": [
+     [
+      "a",
+      1
+     ],
+     [
+      "a.b",
+      1
+     ]
+    ],
+    "014.py": [
+     [
+      "a.b",
+      0
+     ],
+     [
+      "a.b.c",
+      0
+     ]
+    ],
+    "015.py": [],
+    "016.py": [],
+    "017.py": [],
+    "018.py": [
+     [
+      "",
+      0
+     ],
+     [
+      "import",
+      0
+     ]
+    ],
+    "019.py": [],
+    "020.py": [
+     [
+      "import",
+      1
+     ]
+    ],
+    "021.py": [
+     [
+      "import",
+      0
+     ]
+    ],
+    "022.py": [
+     [
+      "a",
+      0
+     ]
+    ],
+    "023.py": [
+     [
+      "a",
+      0
+     ],
+     [
+      "a.b",
+      0
+     ]
+    ]
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "001.ts": "import a from \"./a\";",
+    "002.ts": "import { b, c } from './b'",
+    "003.ts": "import \"./side\";",
+    "004.ts": "import './side'",
+    "005.ts": "const x = require('./x');",
+    "006.ts": "const y = require( \"./y\" )",
+    "007.ts": "export * from \"./z\";",
+    "008.ts": "export { q } from './q'",
+    "009.ts": "import type { T } from \"./t\"",
+    "010.ts": "import * as ns from \"./ns\"; export const k = 1; import z from \"./z\"",
+    "011.ts": "import\n  a\n  from\n  './multi'",
+    "012.ts": "import x from './a' import y from './b'",
+    "013.ts": "export const a = 'import from \"x\"'",
+    "014.ts": "import from \"x\"",
+    "015.ts": "import  from  'x'",
+    "016.ts": "import''",
+    "017.ts": "import\"x\"",
+    "018.ts": "importfrom\"x\"",
+    "019.ts": "export  from \"x\"",
+    "020.ts": "exportfrom \"x\"",
+    "021.ts": "import {a} fromm \"x\"",
+    "022.ts": "import a from 'x' from 'y'",
+    "023.ts": "require(",
+    "024.ts": "require(\"\")",
+    "025.ts": "require('a\"b')"
+   },
+   "functions": {
+    "001.ts": [],
+    "002.ts": [],
+    "003.ts": [],
+    "004.ts": [],
+    "005.ts": [],
+    "006.ts": [],
+    "007.ts": [],
+    "008.ts": [],
+    "009.ts": [],
+    "010.ts": [],
+    "011.ts": [],
+    "012.ts": [],
+    "013.ts": [],
+    "014.ts": [],
+    "015.ts": [],
+    "016.ts": [],
+    "017.ts": [],
+    "018.ts": [],
+    "019.ts": [],
+    "020.ts": [],
+    "021.ts": [],
+    "022.ts": [],
+    "023.ts": [],
+    "024.ts": [],
+    "025.ts": []
+   },
+   "id": "whitespace-rewrites: on the shapes of real imports",
+   "specs": {
+    "001.ts": [
+     "./a"
+    ],
+    "002.ts": [
+     "./b"
+    ],
+    "003.ts": [
+     "./side"
+    ],
+    "004.ts": [
+     "./side"
+    ],
+    "005.ts": [
+     "./x"
+    ],
+    "006.ts": [
+     "./y"
+    ],
+    "007.ts": [
+     "./z"
+    ],
+    "008.ts": [
+     "./q"
+    ],
+    "009.ts": [
+     "./t"
+    ],
+    "010.ts": [
+     "./ns",
+     "./z"
+    ],
+    "011.ts": [
+     "./multi"
+    ],
+    "012.ts": [
+     "./a",
+     "./b"
+    ],
+    "013.ts": [
+     "x"
+    ],
+    "014.ts": [
+     "x"
+    ],
+    "015.ts": [
+     "x"
+    ],
+    "016.ts": [],
+    "017.ts": [
+     "x"
+    ],
+    "018.ts": [],
+    "019.ts": [
+     "x"
+    ],
+    "020.ts": [],
+    "021.ts": [],
+    "022.ts": [
+     "x"
+    ],
+    "023.ts": [],
+    "024.ts": [],
+    "025.ts": [
+     "a"
+    ]
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "001.ts": "function foo() {",
+    "002.ts": "function* gen() {",
+    "003.ts": "function *gen() {",
+    "004.ts": "function * gen<T>(a: T) {",
+    "005.ts": "export default async function   foo  (",
+    "006.ts": "const f = (a: number): string => a",
+    "007.ts": "const f = (a) :   string   => a",
+    "008.ts": "let g = async (x) => x",
+    "009.ts": "const h: Handler = async function () {",
+    "010.ts": "  public static async run(a: string): Promise<void> {",
+    "011.ts": "  get name():   string {",
+    "012.ts": "  if (x) {",
+    "013.ts": "  foo(a) : T ;"
+   },
+   "functions": {
+    "001.ts": [
+     [
+      "foo",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "002.ts": [
+     [
+      "gen",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "003.ts": [
+     [
+      "gen",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "004.ts": [
+     [
+      "gen",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "005.ts": [
+     [
+      "foo",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "006.ts": [
+     [
+      "f",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "007.ts": [
+     [
+      "f",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "008.ts": [
+     [
+      "g",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "009.ts": [
+     [
+      "h",
+      "function",
+      1,
+      1
+     ]
+    ],
+    "010.ts": [
+     [
+      "run",
+      "method",
+      1,
+      1
+     ]
+    ],
+    "011.ts": [
+     [
+      "name",
+      "method",
+      1,
+      1
+     ]
+    ],
+    "012.ts": [],
+    "013.ts": []
+   },
+   "id": "whitespace-rewrites: the JavaScript patterns find what the earlier patterns found",
+   "specs": {
+    "001.ts": [],
+    "002.ts": [],
+    "003.ts": [],
+    "004.ts": [],
+    "005.ts": [],
+    "006.ts": [],
+    "007.ts": [],
+    "008.ts": [],
+    "009.ts": [],
+    "010.ts": [],
+    "011.ts": [],
+    "012.ts": [],
+    "013.ts": []
+   }
+  },
+  {
+   "edges": [],
+   "files": {
+    "x.ts": "function a() {\n}\nexport function foo(                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 ) {\nfunction b() {\n}"
+   },
+   "functions": {
+    "x.ts": [
+     [
+      "a",
+      "function",
+      1,
+      3
+     ],
+     [
+      "b",
+      "function",
+      4,
+      5
+     ]
+    ]
+   },
+   "id": "whitespace-rewrites: a long line does not hide the lines around it",
+   "specs": {
+    "x.ts": []
+   }
+  }
+ ]
+}

@@ -12,23 +12,26 @@ help-corpus.json                  the frozen help sections the help cases search
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them
 ```
 
-Every one of the ten tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help` and `propose-key-code`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the eleven tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code` and `resolve-imports`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
 The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
+The `resolve-imports` cases are `two-copies` (one import that two folders hold; the importing code fits one) and `left-unknown` (two imports: one can be told, the other's copies are the same and a good answer leaves it in `unknowns`). The sample code has no import that matches several files, so both bring their own `files`.
+
 ## A case file
 
-Exactly these fields (anything else is refused; `id` must match the file name and `task` the folder):
+These fields (all required but `files`; anything else is refused; `id` must match the file name and `task` the folder):
 
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the ten task names.                                                                                                                                                 |
+| `task`      | One of the eleven task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
 | `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`. `help` takes only `text` (the question).                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
+| `files`     | Optional: an object of path to text, laid over the fixture's sample code for this case only; nothing is written to disk. At most 20 files of at most 20,000 characters, each a clean relative path under `sample_code/` with no dot name. Part of the combined hash. |
 
 An expected unknown counts as listed when any of its `terms` appears, as a whole term with letter case ignored, in one of the answer's unknowns (an import file's `questions`). This is approximate by design. `decision-from-draft` has no unknowns (its answer has no place for them).
 

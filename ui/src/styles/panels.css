@@ -309,6 +309,15 @@ button.key-code-chip:focus-visible {
   min-width: 3ch;
   text-align: right;
 }
+/* "looks like a definition" takes its own row under the line, so the code keeps its width. */
+.key-code-line {
+  flex-wrap: wrap;
+}
+.key-code-def {
+  order: 1;
+  flex-basis: 100%;
+  padding-left: calc(3ch + var(--space-2));
+}
 .key-code mark {
   background: var(--warn-bg);
   color: var(--text);
@@ -1055,4 +1064,37 @@ button.change-item:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
+}
+
+/* The code diagram's panel: the file toggle and the imports that match several files (Wave 5b). */
+.code-only-linked label,
+.code-ambiguous summary {
+  min-height: 24px;
+  align-content: center;
+}
+.code-only-linked label {
+  display: block;
+}
+.code-only-linked p {
+  margin: var(--space-1) 0 0;
+}
+.code-ambiguous ul {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.code-ambiguous li {
+  overflow-wrap: anywhere;
+}
+.code-ambiguous li p {
+  margin: 2px 0 0;
+}
+.code-ambiguous summary {
+  cursor: pointer;
+}
+.bmo-imports h4 {
+  margin-top: var(--space-4);
 }

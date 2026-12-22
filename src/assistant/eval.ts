@@ -12,6 +12,8 @@
  * built with a fixed budget (EVAL_BUDGET_TOKENS), so canned, handoff and provider answers are scored against the same
  * prompt bytes; only the destination in the confirm hash differs. Prompts hold paths relative to the fixture only.
  *
+ * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
+ *
  * Nothing is sent without the combined hash: one sha1 over every case's key and confirm hash (`combinedHash`), shown
  * by the preview; a send rebuilds every prompt in a new fixture and refuses unless the hash is the same. The evaluation
  * never carries an answer out (no draft, no decision: it calls `runTask`, never `runBmo`); a direct send writes one run
@@ -26,7 +28,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DiskCode } from "../core/codeFiles.js";
+import { cleanRel, DiskCode, filesOf, type CodeEntry, type CodeSource, type FileListOptions } from "../core/codeFiles.js";
 import { CommentStore, commentsPath } from "../core/comments.js";
 import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
@@ -109,6 +111,8 @@ export interface EvalCase {
    */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
+  /** Files laid over the fixture's sample code for this case only: path (under `sample_code/`) to text. Missing when there is none. */
+  files?: Record<string, string>;
 }
 
 /** A case file or a filter that cannot be used; the message says which and why. */
@@ -123,6 +127,9 @@ export class EvalError extends Error {
 
 const CASE_KEYS = ["id", "task", "about", "selectors", "draft", "expect", "canned"];
 const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
+/** The most files one case lays over the sample code, and the most characters of each. */
+const CASE_FILES_MAX = 20;
+const CASE_FILE_CHARS = 20_000;
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
 const REF = /^(model|note|file|doc|decision|fact|sticky|comment|attachment):\S.*$/;
 
@@ -142,7 +149,9 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  only(v, CASE_KEYS, "");
+  const { files: laid, ...required } = v;
+  only(required, CASE_KEYS, "");
+  const files = laid === undefined ? undefined : caseFiles(laid, bad);
   const parts = rel.split("/");
   const folder = parts.length === 2 ? parts[0]! : "";
   const file = parts.at(-1)!.replace(/\.json$/, "");
@@ -197,7 +206,73 @@ export function parseCase(text: string, rel: string): EvalCase {
     draft: v.draft as string | null,
     expect: { facts, unknowns, forbidden },
     canned: CANNED_KINDS.filter((k) => canned.includes(k)),
+    ...(files ? { files } : {}),
   };
+}
+
+/** A path a case may lay over the sample code: a clean relative path under `sample_code/`, no dot name, no control character. */
+const safeCasePath = (p: string): boolean =>
+  p.startsWith("sample_code/") && !p.endsWith("/") && cleanRel(p) === p && !p.split("/").some((part) => part.startsWith(".")) && !/[\\\p{Cc}\p{Cf}]/u.test(p);
+
+function caseFiles(v: unknown, bad: (m: string) => never): Record<string, string> {
+  if (!isObj(v)) return bad('"files" must be an object of path to text');
+  const entries = Object.entries(v);
+  if (!entries.length || entries.length > CASE_FILES_MAX) bad(`"files" must hold 1 to ${CASE_FILES_MAX} files`);
+  const out: Record<string, string> = {};
+  for (const [p, text] of entries) {
+    if (!safeCasePath(p)) bad(`"files": "${p}" is not a safe path under sample_code/`);
+    if (typeof text !== "string" || text.length > CASE_FILE_CHARS) return bad(`"files": "${p}" must be text of at most ${CASE_FILE_CHARS} characters`);
+    out[p] = text;
+  }
+  return out;
+}
+
+/** The sample code with a case's `files` laid over it: they are read and listed as files of the folder; nothing is written. */
+class CaseCode implements CodeSource {
+  readonly hasRoot: boolean;
+  readonly label: string;
+  private readonly laid: ReadonlyMap<string, string>;
+  constructor(
+    private readonly base: CodeSource,
+    files: Record<string, string>,
+  ) {
+    this.hasRoot = base.hasRoot;
+    this.label = base.label;
+    this.laid = new Map(Object.entries(files));
+  }
+  get dots() {
+    return this.base.dots;
+  }
+  private holds(dir: string): boolean {
+    const prefix = dir ? `${dir}/` : "";
+    return [...this.laid.keys()].some((f) => f.startsWith(prefix));
+  }
+  kind(rel: string): "file" | "dir" | null {
+    if (this.laid.has(rel)) return "file";
+    return this.base.kind(rel) ?? (this.holds(rel) ? "dir" : null);
+  }
+  list(rel: string): CodeEntry[] {
+    const out = new Map(this.base.list(rel).map((e) => [e.name, e]));
+    const prefix = rel ? `${rel}/` : "";
+    for (const f of this.laid.keys()) {
+      if (!f.startsWith(prefix)) continue;
+      const [name, ...more] = f.slice(prefix.length).split("/");
+      if (name) out.set(name, { name, type: more.length ? "dir" : "file" });
+    }
+    return [...out.values()];
+  }
+  read(rel: string): string | null {
+    return this.laid.get(rel) ?? this.base.read(rel);
+  }
+  resolved(rel: string): string | null {
+    if (this.laid.has(rel) || !this.base.resolved) return rel;
+    return this.base.resolved(rel);
+  }
+  files(opts: FileListOptions = {}): string[] {
+    const { under, skip, max } = opts;
+    const added = [...this.laid.keys()].filter((f) => (!under || f === under || f.startsWith(`${under}/`)) && !skip?.(f));
+    return [...new Set([...filesOf(this.base, opts), ...added])].sort().slice(0, max);
+  }
 }
 
 /**
@@ -288,10 +363,16 @@ export interface BuiltCase {
   confirmHash: string;
 }
 
-const envOf = (fx: EvalFixture, draft: string | null): BmoEnv =>
-  draft
-    ? { project: fx.project, drafts: fx.drafts, disk: fx.disk, view: { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: fx.drafts.code(draft) } }
-    : { project: fx.project, drafts: fx.drafts, disk: fx.disk, view: { src: fx.project, ref: "main", code: fx.disk } };
+function envOf(fx: EvalFixture, c: Pick<EvalCase, "draft" | "files">): BmoEnv {
+  const { draft } = c;
+  const over = (code: CodeSource): CodeSource => (c.files ? new CaseCode(code, c.files) : code);
+  return {
+    project: fx.project,
+    drafts: fx.drafts,
+    disk: fx.disk,
+    view: draft ? { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: over(fx.drafts.code(draft)) } : { src: fx.project, ref: "main", code: over(fx.disk) },
+  };
+}
 
 /** The ids a draft changes (the decision task's forbidden ids must not be among them). */
 const changedIds = (plan: Planned): Set<string> => {
@@ -375,7 +456,7 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
   for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
     try {
       if (c.draft !== null) fx.drafts.info(c.draft); // NotFound for an unknown draft
-      const env = envOf(fx, c.draft);
+      const env = envOf(fx, c);
       const src = env.view.src;
       const idx = buildIndex(src.workspace);
       const s = c.selectors;
@@ -412,7 +493,8 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
 
 /** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
 export function combinedHash(built: BuiltCase[]): string {
-  const rows = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0)).map((b) => [b.c.key, b.confirmHash]);
+  // A case's own files are hashed with it (a prompt holds only a part of them); a case without any keeps its two-part row.
+  const rows = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0)).map((b) => [b.c.key, b.confirmHash, ...(b.c.files ? [stableJson(b.c.files)] : [])]);
   return createHash("sha1")
     .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify(rows)}`, "utf-8")
     .digest("hex");

@@ -133,6 +133,9 @@ interface Props {
   /** The line filter ("Show lines"): lines it does not keep are not drawn, and a notice says how many. Not saved. */
   lineFilter: LineFilter;
   onShowAllLines(): void;
+  /** How many file boxes of a code diagram are not shown ("Only files on a line to another element"); a notice says so. */
+  hiddenFiles?: number;
+  onShowAllFiles?(): void;
   /** Flow steps (numbers from 1) that the variant compared with does not have: their lines are marked. Null: no comparison. */
   onlyHereSteps: number[] | null;
   /** The condition of each relationship in full words (`conditionText`), by relationship ID: the title of a chip. */
@@ -199,6 +202,8 @@ export function Canvas({
   version,
   lineFilter,
   onShowAllLines,
+  hiddenFiles = 0,
+  onShowAllFiles,
   onlyHereSteps,
   conditionTexts,
   children,
@@ -911,7 +916,7 @@ export function Canvas({
   );
 
   return (
-    <div className="canvas" ref={wrapper} data-testid="canvas" onPointerDownCapture={(e) => (addDown.current = addsToSelection(e))}>
+    <div className="canvas" ref={wrapper} tabIndex={-1} role="group" aria-label="Diagram" data-testid="canvas" onPointerDownCapture={(e) => (addDown.current = addsToSelection(e))}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -1034,12 +1039,41 @@ export function Canvas({
         <Controls showInteractive={false} position="bottom-right" onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))} />
         {children}
       </ReactFlow>
-      {hiddenByFilter > 0 && (
-        <div className="line-filter-notice float" role="status" data-testid="line-filter-notice">
-          <span>{plural(hiddenByFilter, "line")} hidden by the line filter</span>
-          <button className="ghost tiny" onClick={onShowAllLines} data-testid="line-filter-show-all">
-            Show all
-          </button>
+      {(hiddenByFilter > 0 || hiddenFiles > 0) && (
+        <div className="canvas-notices">
+          {hiddenByFilter > 0 && (
+            <div className="line-filter-notice float" role="status" data-testid="line-filter-notice">
+              <span>{plural(hiddenByFilter, "line")} hidden by the line filter</span>
+              <button
+                className="ghost tiny"
+                onClick={() => {
+                  wrapper.current?.focus({ preventScroll: true });
+                  onShowAllLines();
+                }}
+                data-testid="line-filter-show-all"
+              >
+                Show all
+              </button>
+            </div>
+          )}
+          {hiddenFiles > 0 && (
+            <div className="line-filter-notice float" role="status" data-testid="hidden-files-notice">
+              <span>
+                {plural(hiddenFiles, "file")} not on a line to another element {hiddenFiles === 1 ? "is" : "are"} hidden
+              </span>
+              <button
+                className="ghost tiny"
+                onClick={() => {
+                  // The notice goes away with its button: focus stays on the diagram.
+                  wrapper.current?.focus({ preventScroll: true });
+                  onShowAllFiles?.();
+                }}
+                data-testid="hidden-files-show-all"
+              >
+                Show all
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

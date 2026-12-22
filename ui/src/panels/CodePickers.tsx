@@ -229,7 +229,9 @@ export function FileEditor({
   const [saved, setSaved] = useState(false);
   const [planned, setPlanned] = useState<string | null>(null);
   const [serverReadOnly, setReadOnly] = useState(false);
-  const readOnly = forceReadOnly || serverReadOnly;
+  // The name of the file, or of a folder it is in, starts with a dot: dp shows it masked and never writes, plans or opens it.
+  const [masked, setMasked] = useState(false);
+  const readOnly = forceReadOnly || serverReadOnly || masked;
   const load = () =>
     api
       .codeFile(path)
@@ -239,6 +241,7 @@ export function FileEditor({
         setMtime(f.mtime);
         setPlanned(f.planned);
         setReadOnly(f.readOnly);
+        setMasked(!!f.masked);
         setOriginalFile(f.original);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -308,7 +311,7 @@ export function FileEditor({
   // The code folder holds this file (so "Open in your editor" has something to open).
   const inFolder = !atRef && (!inDraft || planned === null || planned === "deleted" || (planned === "changed" && originalFile !== null));
   const ext = extOf(path);
-  const canEditor = canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
+  const canEditor = !masked && canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
   const showTab = plannedEdit ? tab : "planned";
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "This file has changes that are not saved.", onDiscard: onClose });
   return (
@@ -331,7 +334,12 @@ export function FileEditor({
           ))}
         </div>
       )}
-      {readOnly && (
+      {masked && (
+        <div className="note small" data-testid="code-masked-note">
+          Read-only: the name of this file, or of a folder it is in, starts with a dot. Secret values are masked.
+        </div>
+      )}
+      {readOnly && !masked && (
         <div className="note small" data-testid="code-readonly-note">
           {readOnlyNote}
         </div>

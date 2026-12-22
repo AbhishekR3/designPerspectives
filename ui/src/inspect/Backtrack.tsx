@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type BacktrackQuery } from "../api";
+import { isExport } from "../exportMode";
+import { sameEntry } from "../panels/keyCodeText";
+import { CodeFileView, type PinControl } from "./CodeLines";
 import { asRecord, SamplePayload } from "./SamplePayload";
-import type { AppState, BacktrackResult, BacktrackStep, CommitInfo } from "../types";
+import type { AppState, BacktrackFile, BacktrackResult, BacktrackStep, CodeFile, CommitInfo, KeyCodeEntry } from "../types";
 
 const WINDOWS = [7, 14, 30];
 const DEFAULT_DAYS = 7;
@@ -36,6 +39,20 @@ const ago = (iso: string) => {
   const d = Math.round((Date.now() - Date.parse(iso)) / 86_400_000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
 };
+/** Each file is asked for once per backtracking answer, when it is first opened. */
+function textReader(_answer: BacktrackResult | null): (path: string) => Promise<CodeFile> {
+  const asked = new Map<string, Promise<CodeFile>>();
+  return (path) => {
+    let p = asked.get(path);
+    if (!p) {
+      p = api.codeFile(path);
+      asked.set(path, p);
+      p.catch(() => asked.delete(path));
+    }
+    return p;
+  };
+}
+
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 /**
@@ -44,7 +61,22 @@ const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
  * against the step before, one field's values through every step, the code behind it (functions
  * changed recently marked) and the commits that changed its code and its part of the model.
  */
-export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { state: AppState; query: BacktrackQuery; onClose(): void; onOpenFile(path: string): void; onReveal(id: string): void }) {
+export function Backtrack({
+  state,
+  query,
+  onClose,
+  onOpenFile,
+  onReveal,
+  mutate,
+}: {
+  state: AppState;
+  query: BacktrackQuery;
+  onClose(): void;
+  onOpenFile(path: string): void;
+  onReveal(id: string): void;
+  /** Save a change; absent while the model cannot be edited here. */
+  mutate?(fn: () => Promise<unknown>): Promise<boolean>;
+}) {
   const [days, setDays] = useState(DEFAULT_DAYS);
   // "Custom…" shows a number field; `typed` is its text, and `days` takes it on Enter or when the field loses focus, only if it is a whole number from 1 to 365.
   const [custom, setCustom] = useState(false);
@@ -96,10 +128,39 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
   const step = steps.find((s) => s.index === picked) ?? target;
   const before = step ? [...steps.slice(0, steps.indexOf(step))].reverse().find((s) => s.example) : undefined;
   const suspects = steps.filter((s) => s.recent);
+  const readText = useMemo(() => textReader(result), [result]);
+  // A git version: the recent window ends at its commit, and commits are told by date.
+  const until = result?.until;
+  const when = (iso: string) => (until ? new Date(iso).toLocaleDateString() : ago(iso));
+  const windowText = until ? `in the ${result?.recentDays} days before this version` : `in the last ${result?.recentDays} days`;
+  // One pin at a time: each sends the element's whole key code, so a second one before the reload would drop the first.
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const mayPin = !!mutate && !!state.can.editThis && !state.readOnly && !isExport();
+  const pinFor = (f: BacktrackFile): PinControl | undefined => {
+    const owner = mayPin && f.exists ? state.elements.find((e) => e.id === f.pinOwner) : undefined;
+    if (!owner) return undefined;
+    return {
+      keyCode: owner.keyCode,
+      busy,
+      toggle: async (entry: KeyCodeEntry, remove: boolean) => {
+        if (saving.current) return false;
+        saving.current = true;
+        setBusy(true);
+        try {
+          const keyCode = remove ? owner.keyCode.filter((k) => !sameEntry(k, entry)) : [...owner.keyCode, entry];
+          return await mutate!(() => api.updateElement(owner.id, { keyCode }));
+        } finally {
+          saving.current = false;
+          setBusy(false);
+        }
+      },
+    };
+  };
   const name = (id: string | null) => (id ? (state.elements.find((e) => e.id === id)?.name ?? id) : null);
 
   return (
-    <div className="overlay-page backtrack" role="dialog" aria-modal="true" aria-label="Backtrack" data-testid="backtrack">
+    <div className="overlay-page backtrack" role="dialog" aria-modal="true" aria-label="Backtrack" data-testid="backtrack" data-allows-undo={mutate ? true : undefined}>
       <div className="overlay-page-head">
         <div className="overlay-page-title">
           <span className="panel-kind">Backtrack</span> <strong className="truncate">{result?.title ?? "…"}</strong>
@@ -164,15 +225,20 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
       {result && (
         <div className="backtrack-body">
           <div className="backtrack-steps panel-body" data-testid="backtrack-steps">
+            {result.historyProblem && (
+              <div className="empty-note" data-testid="backtrack-history-problem">
+                Some history is missing. {result.historyProblem}
+              </div>
+            )}
             {suspects.length > 0 ? (
               <div className="backtrack-suspects" data-testid="backtrack-suspects">
-                <strong>Changed in the last {result.recentDays} days:</strong> {suspects.map((s) => `${s.index ? `${s.index}. ` : ""}${s.name}`).join(", ")}
+                <strong>Changed {windowText}:</strong> {suspects.map((s) => `${s.index ? `${s.index}. ` : ""}${s.name}`).join(", ")}
               </div>
             ) : (
               <div className="muted small">
-                Nothing on this path changed in the last {result.recentDays} days.
-                {!result.codeHistory && " The code folder is not in a git repository, so code history is not shown."}
-                {!result.modelHistory && " The model is not in a git repository, so model history is not shown."}
+                {result.historyProblem ? "dp cannot say what changed on this path." : `Nothing on this path changed ${windowText}.`}
+                {!result.historyProblem && !result.codeHistory && " The code folder is not in a git repository, so code history is not shown."}
+                {!result.historyProblem && !result.modelHistory && " The model is not in a git repository, so model history is not shown."}
               </div>
             )}
             <ol className="backtrack-list">
@@ -242,36 +308,28 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
               <h4>Code</h4>
               {step.files.length === 0 && <div className="empty-note">No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</div>}
               {step.files.map((f) => (
-                <div key={f.path} className="bt-file" data-testid="backtrack-file">
-                  <div className="pd-head">
-                    <button className="link" onClick={() => onOpenFile(f.path)} disabled={!f.exists}>
-                      {f.path}
-                    </button>
-                    {!f.exists && <span className="muted small">missing</span>}
-                    {f.uncommitted && <span className="bt-badge">not committed</span>}
-                  </div>
-                  {f.functions.length > 0 && (
-                    <div className="bt-functions">
-                      {f.functions.map((fn) => (
-                        <span key={`${fn.name}:${fn.line}`} className={`chip small${fn.changed ? " changed" : ""}`} title={`${fn.kind}, line ${fn.line}${fn.changed ? ", changed recently" : ""}`}>
-                          {fn.name}
-                          {fn.changed && " •"}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <Commits commits={f.commits} since={result.since} more={f.commitsInWindow - f.commits.length} />
-                </div>
+                <CodeFileView
+                  key={`${step.index}:${f.path}`}
+                  file={f}
+                  startsOpen={f === step.files.find((x) => x.exists && x.highlights.length > 0)}
+                  readText={readText}
+                  onOpenFile={onOpenFile}
+                  pin={pinFor(f)}
+                >
+                  <Commits commits={f.commits} since={result.since} more={f.commitsInWindow - f.commits.length} when={when} />
+                </CodeFileView>
               ))}
 
               <h4>Model history</h4>
               {step.modelChanges.length === 0 ? (
-                <div className="muted small">{result.modelHistory ? "No commit changed this step in the model." : "The model is not in a git repository."}</div>
+                <div className="muted small">
+                  {result.historyProblem ? "Not known: some history is missing." : result.modelHistory ? "No commit changed this step in the model." : "The model is not in a git repository."}
+                </div>
               ) : (
                 <ul className="bt-commits">
                   {step.modelChanges.map((m, i) => (
                     <li key={`${m.sha}-${i}`} className={Date.parse(m.date) >= Date.parse(result.since) ? "recent" : ""}>
-                      <span className="muted">{ago(m.date)}</span> {m.what}{" "}
+                      <span className="muted">{when(m.date)}</span> {m.what}{" "}
                       <span className="muted">
                         · {m.author}: “{m.subject}”
                       </span>
@@ -288,13 +346,13 @@ export function Backtrack({ state, query, onClose, onOpenFile, onReveal }: { sta
 }
 
 /** A code file's commits inside the window (at most 3, newest first); `more` is how many others are in the window. */
-function Commits({ commits, since, more }: { commits: CommitInfo[]; since: string; more: number }) {
+function Commits({ commits, since, more, when }: { commits: CommitInfo[]; since: string; more: number; when(iso: string): string }) {
   if (!commits.length) return null;
   return (
     <ul className="bt-commits">
       {commits.map((c) => (
         <li key={c.sha} className={Date.parse(c.date) >= Date.parse(since) ? "recent" : ""}>
-          <span className="muted">{ago(c.date)}</span> {c.subject}{" "}
+          <span className="muted">{when(c.date)}</span> {c.subject}{" "}
           <span className="muted">
             · {c.author} · {c.sha.slice(0, 7)}
           </span>

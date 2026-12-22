@@ -9,14 +9,15 @@ import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { expandPaths } from "./codeMap.js";
-import type { CodeGate, CodeSource } from "./codeFiles.js";
+import { cleanRel, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { checkKeyCode, keyCodeEntriesOf, keyCodeListText } from "./keyCode.js";
 import { decisionWarnings } from "./decisions.js";
+import { closedInModel } from "./dotPaths.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
 import { stepSamples } from "./flows.js";
 import { ACCESS_KEY, accessOf, buildIndex, CODE_KEY, elementSummary, EXAMPLE_KEY, getJson, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
-import { isHidden, isObj, str } from "./util.js";
+import { isObj, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCodeWarnings } from "../import/unmappedCode.js";
 import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
@@ -89,9 +90,10 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   if (idx) {
     /** Warns about hidden and missing code paths; gives those paths back. */
     const check = (label: string, all: string[]): string[] => {
-      // Hidden paths are never read (SEC-02): say so, rather than calling them missing.
-      const hidden = all.filter((p) => isHidden(String(p)));
-      for (const h of hidden) warnings.push(`${label} points to "${h}", a hidden path (a name starting with a dot); hidden files are never read, so it maps nothing.`);
+      // A hidden path is closed unless dp's built-in list covers it (SEC-02): say so, rather than calling it missing. What this
+      // computer adds to that list does not count, so the answer is the same everywhere.
+      const hidden = all.filter((p) => closedInModel(cleanRel(String(p)) ?? String(p)));
+      for (const h of hidden) warnings.push(`${label} points to "${h}", a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.`);
       const paths = all.filter((p) => !hidden.includes(p));
       if (!paths.length) return hidden;
       const [, missing] = expandPaths(main.codeRoot, paths);

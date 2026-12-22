@@ -104,6 +104,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
       <p ref={statusRef} tabIndex={-1} role="status" className="muted small key-code-said" data-testid="key-code-said">
         {said}
       </p>
+      {!exported && <Languages checked={checked && checked.owner === element.id ? checked : null} />}
       {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable && mapped ? " Search for a name or pick a file below." : ""}</p>}
       {entries.length > 0 && (
         <ul className="key-code-list" aria-label="Key code of this element">
@@ -184,6 +185,18 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
         </div>
       )}
     </div>
+  );
+}
+
+/** The element's code files per language, counted from their names. */
+function Languages({ checked }: { checked: KeyCodeResponse | null }) {
+  const languages = checked?.languages ?? [];
+  if (languages.length === 0) return null;
+  return (
+    <p className="muted small key-code-languages" data-testid="key-code-languages">
+      {languages.map((l) => `${l.language} ${l.files} file${l.files === 1 ? "" : "s"}`).join(", ")}
+      {checked?.languagesCut ? `. ${checked.languagesCut}` : ""}
+    </p>
   );
 }
 
@@ -271,7 +284,9 @@ function KeyCodeSearch({
         )}
         {result && !busy && (
           <p className="muted small" data-testid="key-code-search-summary">
-            {result.files.length === 0 ? `No file holds “${result.query}”.` : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? "" : "s"} hold “${result.query}”.`}
+            {result.files.length === 0
+              ? `No file holds “${result.query}”.`
+              : `${result.files.length}${result.more ? "+" : ""} file${result.files.length === 1 ? " holds" : "s hold"} “${result.query}”.`}
             {result.cut ? ` ${result.cut}` : ""}
           </p>
         )}
@@ -295,6 +310,7 @@ function KeyCodeSearch({
               <p className="muted small">
                 {MATCH_WORDS[f.match]}
                 {f.inPath ? ", also in the file's name" : ""} · {f.hits} line{f.hits === 1 ? "" : "s"}
+                {f.def ? " · looks like the definition" : ""}
               </p>
               <ul className="key-code-lines">
                 {f.lines.map((l) => {
@@ -303,6 +319,7 @@ function KeyCodeSearch({
                   return (
                     <li key={l.line} className="key-code-line">
                       <span className="muted small key-code-lineno">{l.line}</span>
+                      {l.def && <span className="muted small key-code-def">looks like a definition</span>}
                       <code className="key-code-linetext">
                         <Highlighted line={l} />
                       </code>

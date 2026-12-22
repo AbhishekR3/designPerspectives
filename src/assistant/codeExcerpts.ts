@@ -19,6 +19,7 @@
 import path from "node:path";
 import type { CodeSource } from "../core/codeFiles.js";
 import { trimSlashes } from "../core/util.js";
+import { MASK } from "../shared/secretFields.js";
 import type { Intake } from "../import/intake.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
@@ -247,6 +248,11 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
 export interface ObjectExcerpt {
   sent: Sent;
   block: string;
+  /**
+   * On one excerpt of a file of which lines are not sent: those lines, as runs, and the line its first part ends at (0: the
+   * first part did not fit).
+   */
+  unsent?: { after: number; ranges: [number, number][] };
 }
 
 export interface ObjectExcerpts {
@@ -263,10 +269,44 @@ export interface ObjectExcerptOptions {
   ignore?: string[];
   /** Whether a path lies in the project's own folders, which are never read (`ownFolderTest` in fileGate.ts). */
   own?: (rel: string) => boolean;
-  /** Bytes of one file that are included at most (default 16,000). */
-  maxFileBytes?: number;
+  /** Bytes of one file that are included at most from its start (default 16,000); a function gives each file its own. */
+  maxFileBytes?: number | ((rel: string) => number);
+  /**
+   * Lines of a file that are sent also where the file is cut before them, each with `KEEP_AROUND` lines around it, as
+   * further excerpts of the same file. `text` is the file as it may be sent (masked).
+   */
+  keep?: (rel: string, text: string) => readonly number[];
   /** Files read at most (default 24); folders are walked at most this many entries deep in total (8 × this). */
   maxFiles?: number;
+}
+
+/** The lines sent before and after each line of `ObjectExcerptOptions.keep`. */
+const KEEP_AROUND = 3;
+
+/** The runs of lines around `lines` that lie after line `after` of a file of `total` lines, in order, overlapping ones joined. */
+function windowsOf(lines: readonly number[], after: number, total: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (const n of [...lines].sort((a, b) => a - b)) {
+    if (n <= after || n > total) continue;
+    const from = Math.max(after + 1, n - KEEP_AROUND);
+    const to = Math.min(total, n + KEEP_AROUND);
+    const last = out[out.length - 1];
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
+/** The runs of lines of a file of `total` lines that are in none of `sent` (runs in order, not overlapping). */
+function gapsOf(sent: readonly [number, number][], total: number): [number, number][] {
+  const out: [number, number][] = [];
+  let next = 1;
+  for (const [from, to] of sent) {
+    if (from > next) out.push([next, from - 1]);
+    next = to + 1;
+  }
+  if (next <= total) out.push([next, total]);
+  return out;
 }
 
 /**
@@ -324,8 +364,20 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   const leftOut: LeftOut[] = [];
   let used = 0;
   const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
+  let files = 0;
+  /** One excerpt into `entries` when it fits: its lines, the first one's number (absent: 1) and the title's note. */
+  const add = (rel: string, lines: string[], note: string, redactions: number, first?: number): boolean => {
+    const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
+    const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""})`;
+    const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
+    const size = bytesOf(block) + 2;
+    if (used + size > budgetBytes) return false;
+    entries.push({ sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions }, block });
+    used += size;
+    return true;
+  };
   for (const rel of ranked) {
-    if (entries.length >= maxFiles) {
+    if (files >= maxFiles) {
       leftOut.push({ path: rel, reason: `only ${maxFiles} files are read for one question` });
       continue;
     }
@@ -334,18 +386,29 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
       leftOut.push({ path: rel, reason: `not opened: ${r.refused}` });
       continue;
     }
-    const { lines, total } = cutLines(r.text, maxFile);
+    const { lines, total } = cutLines(r.text, typeof maxFile === "number" ? maxFile : maxFile(rel));
     const cut = lines.length < total;
-    const body = lines.map((l, i) => `${i + 1}: ${l}`).join("\n");
-    const title = `### ${rel} (${cut ? `first ${lines.length} of ${total} lines` : `${total} lines`}${r.redactions ? `; ${r.redactions} value${r.redactions === 1 ? "" : "s"} hidden` : ""})`;
-    const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
-    const add = bytesOf(block) + 2;
-    if (used + add > budgetBytes) {
+    const windows = cut && opts.keep ? windowsOf(opts.keep(rel, r.text), lines.length, total) : [];
+    const note = windows.length ? `lines 1-${lines.length} of ${total}` : cut ? `first ${lines.length} of ${total} lines` : `${total} lines`;
+    const before = entries.length;
+    const after = add(rel, lines, note, r.redactions) ? lines.length : 0;
+    /** The runs of lines sent, in order. */
+    const sent: [number, number][] = after ? [[1, after]] : [];
+    if (windows.length) {
+      const all = cutLines(r.text, Infinity).lines;
+      for (const [from, to] of windows) {
+        const part = all.slice(from - 1, to);
+        if (add(rel, part, `lines ${from}-${to} of ${total}`, part.join("\n").split(MASK).length - 1, from)) sent.push([from, to]);
+      }
+    }
+    const first = entries[before];
+    if (!first) {
       leftOut.push({ path: rel, reason: budgetNote });
       continue;
     }
-    entries.push({ sent: { path: rel, bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions: r.redactions }, block });
-    used += add;
+    files++;
+    const ranges = gapsOf(sent, total);
+    if (ranges.length) first.unsent = { after, ranges };
   }
   if (walked > walkLimit) leftOut.push({ path: "(more files)", reason: `the folders hold more than ${walkLimit} entries; only the first were looked at` });
   return { entries, leftOut };

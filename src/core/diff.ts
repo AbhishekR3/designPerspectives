@@ -10,10 +10,11 @@
  * shapes and styles are counted as layout changes only.
  */
 
-import { expandPaths, scanImports, type CodeInput } from "./codeMap.js";
-import { sha1, type CodeSource } from "./codeFiles.js";
+import { asSource, expandPaths, importsAmong, type CodeInput } from "./codeMap.js";
+import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
+import { ImportReader } from "./importReader.js";
 import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, flatten, isLayoutUnit, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
@@ -413,8 +414,17 @@ function lazy<T>(f: () => T): () => T {
   };
 }
 
+/**
+ * Whether an import that only the version of `has` shows is a difference. It is not when the other version, which has the
+ * importing file too, has or may have it as well: as an import of a folder with more files than are shown, or because several
+ * files match it there, or because a limit left open where the same import leads, or the file could not be read.
+ */
+const isDifference = (has: ImportReader, other: ImportReader, from: string, to: string): boolean => !other.mayImport(from, to, has.textsTo(from, to));
+
 /** Files and imports that differ, per element or relationship mapped to code (in either version). */
 export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
+  const readA = new ImportReader(code.before);
+  const readB = new ImportReader(code.after);
   const owners: { id: string; type: "element" | "relationship"; a: string[]; b: string[]; name: string }[] = [];
   const pathsOf = (idx: Index, id: string, type: "element" | "relationship") => getJson<string>(type === "element" ? idx.elements.get(id) : idx.relationships.get(id), CODE_KEY);
   for (const id of new Set([...ia.elements.keys(), ...ib.elements.keys()])) {
@@ -439,11 +449,21 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     }
     return cache.get(f)!;
   };
+  const mapped = owners.map((o) => ({ o, fa: expandPaths(code.before, o.a)[0], fb: expandPaths(code.after, o.b)[0] }));
+  // The files both versions have, read in one batch each (one process at a git version, not one per file). A file it gives no text for is read alone.
+  const both = new Set<string>();
+  for (const { fa, fb } of mapped) {
+    const before = new Set(fa);
+    for (const f of fb) if (before.has(f)) both.add(f);
+  }
+  const fill = (src: CodeSource, cache: Map<string, string | null>) => {
+    for (const [f, t] of readFiles(src, [...both])) if (t !== null) cache.set(f, sha1(t));
+  };
+  fill(code.before, hashA);
+  fill(code.after, hashB);
   const out: CodeChange[] = [];
   const covered = new Set<string>();
-  for (const o of owners) {
-    const [fa] = expandPaths(code.before, o.a);
-    const [fb] = expandPaths(code.after, o.b);
+  for (const { o, fa, fb } of mapped) {
     const sa = new Set(fa);
     const sb = new Set(fb);
     for (const f of [...fa, ...fb]) covered.add(f);
@@ -454,11 +474,11 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     }
     for (const f of fa) if (!sb.has(f)) files.push({ path: f, change: "removed" });
     const key = (e: [string, string]) => `${e[0]}\u0000${e[1]}`;
-    const ea = new Map(scanImports(code.before, fa).map((e) => [key(e), e]));
-    const eb = new Map(scanImports(code.after, fb).map((e) => [key(e), e]));
+    const ea = new Map(importsAmong(readA, fa).map((e) => [key(e), e]));
+    const eb = new Map(importsAmong(readB, fb).map((e) => [key(e), e]));
     const imports: CodeChange["imports"] = [];
-    for (const [k, [from, to]] of eb) if (!ea.has(k)) imports.push({ from, to, change: "added" });
-    for (const [k, [from, to]] of ea) if (!eb.has(k)) imports.push({ from, to, change: "removed" });
+    for (const [k, [from, to]] of eb) if (!ea.has(k) && (!sa.has(from) || isDifference(readB, readA, from, to))) imports.push({ from, to, change: "added" });
+    for (const [k, [from, to]] of ea) if (!eb.has(k) && (!sb.has(from) || isDifference(readA, readB, from, to))) imports.push({ from, to, change: "removed" });
     if (files.length || imports.length) {
       out.push({ ownerId: o.id, ownerType: o.type, ownerName: o.name, homeKey: keyFor("code", o.id), files, imports });
     }
@@ -499,12 +519,26 @@ export function diagramOf(s: Snapshot, key: string, code: CodeInput): Diagram | 
   return staticDiagram(s.workspace, key, s.sidecar, code) ?? flowDiagram(s.workspace, key, s.sidecar);
 }
 
+/** The two files of an import line of a code diagram; null for any other line: that of a relationship has a file at one end at most. */
+function importOf(e: DiagramEdge): [string, string] | null {
+  const [from, to] = [e.source, e.target].map((id) => (id.startsWith("file:") ? id.slice("file:".length) : null));
+  return from && to ? [from, to] : null;
+}
+
 /** `code` / `otherCode`: where each version reads its source files (for code diagrams). */
 export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs: ChangeSet, code: CodeInput, otherCode: CodeInput = code): Diagram | null {
   const d = diagramOf(shown, key, code);
   const o = diagramOf(other, key, otherCode);
   if (!d && !o) return null;
   const changes = changeMap(cs);
+  // Used on a code diagram only; each lists its code when it is first asked.
+  const readShown = new ImportReader(asSource(code));
+  const readOther = new ImportReader(asSource(otherCode));
+  /** Whether a line of one version that the other version's diagram `lacks` does not show is one of an import that version may have too. */
+  const unclear = (e: DiagramEdge, lacks: Diagram, has: ImportReader, other: ImportReader): boolean => {
+    const ends = importOf(e);
+    return ends !== null && lacks.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(has, other, ...ends);
+  };
   // On a code diagram, files and imports are compared directly (by path and content).
   if (d?.level === "code" || o?.level === "code") {
     if (d && o) {
@@ -516,8 +550,9 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
       const oldEdges = new Set(o.edges.map((e) => e.id));
       const oldEnds = new Map(o.edges.map((e) => [e.id, `${e.source}\u0000${e.target}`]));
       for (const e of d.edges) {
-        if (!oldEdges.has(e.id)) e.change = "added";
-        else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
+        if (!oldEdges.has(e.id)) {
+          if (!unclear(e, o, readShown, readOther)) e.change = "added";
+        } else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
       }
     } else if (d) {
       for (const n of d.nodes) n.change = "added";
@@ -554,7 +589,7 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
     }
     const shownEdges = new Set(d.edges.map((e) => e.id));
     for (const e of o.edges) {
-      if (shownEdges.has(e.id)) continue;
+      if (shownEdges.has(e.id) || unclear(e, d, readOther, readShown)) continue;
       d.edges.push({ ...e, ghost: true, change: "removed", detailKey: null, drillTargets: [] });
     }
   }

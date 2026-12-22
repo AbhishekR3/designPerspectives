@@ -109,6 +109,16 @@ export function realLoose(p: string): string {
   return real;
 }
 
+/**
+ * `real`, which `realFresh` has just answered for the absolute path `abs`. Inside `withRealpathMemo` it is kept as the answer for
+ * `abs` when none is kept yet, so the disk is not asked a second time; an answer kept before stays, and a caller that compares
+ * the two still sees a path that changed in between.
+ */
+export function keepReal(abs: string, real: string): string {
+  if (realMemo && !realMemo.has(abs) && realMemo.size < REAL_MEMO_MAX) realMemo.set(abs, real);
+  return real;
+}
+
 /** True inside a `withRealpathMemo` call. */
 export const realpathsKept = (): boolean => realMemo !== null;
 
@@ -252,8 +262,8 @@ export function ordered(obj: Obj, keys: readonly string[], drop: (k: string, v: 
   return out;
 }
 
-/** True if any segment of a relative path starts with "." (.git, .env, a/.hidden/x): hidden files and
- *  folders are never read, written, listed or mapped (SEC-02). Used by codeFiles.ts and the model rules. */
+/** True if any segment of a relative path starts with "." (.git, .env, a/.hidden/x). dp never writes, plans or opens a
+ *  hidden file or folder, and reads, lists and maps only the few a `DotRule` covers (dotPaths.ts, SEC-02). */
 export function isHidden(rel: string): boolean {
   return rel.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
 }

@@ -25,10 +25,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { BUILT_IN_ENTRIES } from "../core/dotPaths.js";
 import { buildIndex, CODE_KEY, getJson, ModelError, slugify } from "../core/modelEdits.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import { atomicWrite, isObj, stableJson, trimEndSlashes } from "../core/util.js";
-import { compileGlob, globMatches, LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
+import { compileGlob, globMatches } from "./globs.js";
+import { LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, type Intake } from "./intake.js";
 
@@ -453,7 +455,7 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
   if (evidence.notParsed.length) cs.push(`${evidence.notParsed.length} file(s) could not be parsed or read (see notParsed in the evidence)`);
   if (evidence.limits.length) cs.push(`${evidence.limits.length} scan limit(s) were hit (see limits in the evidence): the evidence is incomplete`);
   if (intake.scope.otherRepos.length) cs.push(`other repositories (${intake.scope.otherRepos.join(", ")}) are not scanned; what they provide looks like an external system`);
-  cs.push("hidden files and folders (names that start with a dot) are never read");
+  cs.push(`hidden files and folders (names that start with a dot) are not read, except .github/CODEOWNERS and files named ${BUILT_IN_ENTRIES.filter((e) => !e.endsWith("/")).join(", ")}`);
   cs.push("people, manual steps, scheduled jobs set up in a console and systems outside the repository are not counted");
 
   // ---- final levels that rest on undecided earlier levels

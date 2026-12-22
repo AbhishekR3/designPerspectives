@@ -191,6 +191,9 @@ export function TextField({
 /** True while any modal dialog is open. The global keyboard shortcuts check this and do nothing. */
 export const dialogOpen = (): boolean => document.querySelector('[aria-modal="true"]') !== null;
 
+/** True while an open modal dialog keeps Undo and Redo off; one marked `data-allows-undo` (backtracking) does not. */
+export const undoBlocked = (): boolean => document.querySelector('[aria-modal="true"]:not([data-allows-undo])') !== null;
+
 /** True when the keyboard event is aimed at something the user types into (input, textarea, select, contenteditable, the code editor). */
 export const isTyping = (target: EventTarget | null): boolean => target instanceof Element && target.closest("input, textarea, select, [contenteditable], .cm-editor") !== null;
 

@@ -570,6 +570,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-19 | Amended by DRF-07 (DEC-091): dp may commit `architecture/`; reading stays read-only.                                           |
 | 2026-11-21 | Renumbered from DEC-018 to DRF-05 (commit 3038bbe).                                                                            |
 | 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
+| 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the advice to clone it in full, and a repository that takes over 20 seconds for one command is left alone for 60 seconds. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
 
 ## DRF-06 - History: what each commit changed in the models (git read-only)
 
@@ -612,6 +613,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
 | 2026-12-20 | Changed (Wave 27, built before Wave 5): the 1 MB refusal gives the file's size in bytes and says to edit it outside dp, when opening, when saving in a draft and for a file from a git version (which was shown cut off). The code level and BMO still read the first 1 MB. The allow-list stays with Wave 5. |
 | 2026-12-21 | Changed (Wave 5a): the project's own `architecture/` folder and BMO's hand-off folder are not code: the tree, the viewer, the code diagram, search, key code, BMO, the import digest, the import scan, open-local and the coding plan's progress check skip them, by real path, on disk, in a draft and at a git version (owner's answer). The read allow-list stays not built, now named Wave 5b; the entries a person adds will count on this machine only (owner's answer). |
+| 2026-12-22 | Changed (Wave 5b): the read allow-list is built. Built in: `.github/` at the top of the code folder and five file names (the CI file, two example settings files, `.dockerignore`, `.editorconfig`). A person with `people.manage` adds up to 50 entries per project, and they count only on the computer that saved them (owner's answer). What checks the model or writes a file for git goes by the built-in list alone (owner's answer). A hidden path is read only under its own real name, read-only and masked, in the code viewer too; a never-list no project can change. A hub's users file is never code. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -637,6 +639,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26a: 17 project permissions and three hub permissions (held per person); presets; `architecture/roles.json` with the accepted copy `.dp/roles-accepted.json`; the last-manager guard; people and roles routes, `dp roles`, `dp users hub`. Roles have a stable ID besides the name. A corrupt accepted copy fails closed. The page stays planned (Wave 26b). |
 | 2026-12-17 | Owner answers to OQ-SEC-1 to OQ-SEC-3: every account name is visible to anyone who holds `people.manage` in a project (roles only for projects they manage); a broken accepted roles copy fails closed; role definitions, `cannotSee` included, are readable by everyone who can open the project. |
 | 2026-12-17 | Built in Wave 26b: the People and permissions page (a People tab and a Roles tab, changes shown in words before they are sent, "What can I do here?", the accept panel, a bell notice for role definitions changed on disk); no new route or command. |
+| 2026-12-22 | Changed (Wave 5b): `people.manage` also covers the hidden paths dp may read (SEC-02): `PUT /api/code/dot-paths`. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -814,6 +817,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept: "built in 0.5.0", "Stage B", the format comparison and the history removed; review-level text moved to COD-03; Wave 15 items added as "Not built".                                                              |
 | 2026-12-15    | Changed: no Structurizr input in 1.0.0; BMO may propose component-to-file links, checked against the path; the readiness report keeps counts and drops minutes, and never says "100%"; one draft per container at C3. |
 | 2026-12-18    | Changed (owner's answer to OQ-COD-1, found by the Wave 30 evaluation): BMO's suggested labels replace a relationship's current description when a person accepts the item; every other import keeps the `not-empty` rule. Not built (Wave 2, part 2b). |
+| 2026-12-22 | Changed (Wave 5b): the scan reads imports with the one pattern table, so every language with import patterns gives lines between components; `evidence.json` is version 2 (the version of the patterns, the imports that match several files), and a version 1 file says to scan again; project files of Maven, Gradle, Cargo, Bundler, Composer and .NET are read; the scan says when source folders lie deeper than `componentDepth` allows. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -825,6 +829,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: a person may send a masked item as it is, per item or per run (the choice is in the hash), plus a per-project "not a secret" list; the code folder counts as inside dp. |
 | 2026-12-19 | Built (Wave 16b): the one-file pick. BMO reads one text file (.txt, .md, .csv, .json, at most 256 KB) that a local attachment names, for one run, only where dp runs on this computer and, with sign-in on, for a holder of `bmo.settings`; the text is masked and covered by the preview hash and read again for the run. |
 | 2026-12-21 | Changed (Wave 5a): text that dp prints to a terminal and that a model, the code or a hand-edited file can write is shown with control characters and direction marks as spaces (`terminalSafe`, `terminalLine`; `--json` exact); BMO's file gate refuses every file when the intake or the ignore file is there but cannot be read; the own folders are never read (SEC-02). |
+| 2026-12-22 | Changed (Wave 5b): "no import found" counts against a proposed relationship only when dp could have found one; a hidden path is opened only where the allow-list covers it (SEC-02); password values in CI files are masked in more forms. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -836,6 +841,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept: changes recorded as decided, not built (whole file with editable highlighting; 3 commits per file; window of 7, 14, 30 or n days, default 7).                                         |
 | 2026-12-15    | Changed: highlights are key-code pins, lines changed in the window and functions other steps import; the last 3 commits per code file and 15 for the model; windows of 7, 14, 30 or n days. |
 | 2026-12-21 | Changed (Wave 5a): the pins that the highlights show are key code, now COD-15 (they were cited as COD-06); the whole file with highlights stays not built, now named Wave 5b. |
+| 2026-12-22 | Changed (Wave 5b): the whole file with highlights is built: pinned, changed and used by another step, named in words beside the lines, with pin and unpin; changed lines are worked out against the text shown, in a draft and at a git version too. |
 
 ## COD-05 - The code level shows where a connection enters and leaves the code
 
@@ -846,6 +852,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and shortened.                                                                     |
 | 2026-12-15 | Changed: a code diagram can show only files that sit on a line to another element.      |
 | 2026-12-21 | Changed (Wave 5a): the code diagram skips the project's own `architecture/` folder and BMO's hand-off folder (SEC-02); the toggle stays not built, now named Wave 5b. |
+| 2026-12-22 | Changed (Wave 5b): the toggle "Only files on a line to another element" is built, kept per project, person and diagram in the browser; the panel lists the imports that match several files, for which no line is drawn. |
 
 ## COD-06 - dp finds code by search, and reads imports and definitions with one pattern table
 
@@ -856,6 +863,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: PRO-19 N2, N4, N5, N8 and PRO-20 P8 folded in; the metrics sentence moved to the new COD-12.                                                                                                                                                                                 |
 | 2026-12-15 | Changed: the regex reader is kept as one pattern table with line-start anchoring and a generic comment and string masking pass; BMO only for unresolved cases, checked against the file; data-only language packs for Python, JS/TS and Java; a small `pom.xml` and Gradle reader. |
 | 2026-12-21 | Changed (Wave 5a): search is built (`where`, `dp find --code`, `GET /api/code/search`): it reads only what BMO may read, shows masked lines and works out every number from the masked text; the code viewer stays unmasked (owner's answer). Title and decision no longer hold key code, which is COD-15. "Hits that look like a definition first" is not built (Wave 5b). The pattern table, the packs and the manifests stay not built, now named Wave 5b. |
+| 2026-12-22 | Changed (Wave 5b): the pattern table is built, with data-only packs for 13 languages (imports and definitions) and Swift (definitions only); it replaced the readers for Python and JavaScript/TypeScript, and each difference has a reason in `tests/fixtures/code-reader/accepted.json`; search puts a file that defines the name first. |
 
 ## COD-07 - Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]
 
@@ -901,6 +909,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Built (Wave 1): the result classes, `docs/determinism.md`, citation checks on text answers, one fixed template per situation, sampling in the run log. Evaluation and the commands are still not built. |
 | 2026-12-18 | Built (Wave 30): the evaluation: cases in `demo/bmo-eval/` over a temporary copy of the demo, `dp bmo eval` (`--canned`, `--preview` with one combined hash, `--yes-send HASH`), scored on ids and citations; expected unknowns by whole-term match (approximate). The commands are still not built. |
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands that need no LLM (`/where NAME` with an LLM on); `propose-key-code@1` is a BMO task whose rows dp verifies one by one before a person can pin them (COD-15). The template versions are corrected to the code: the text templates are `@6` and `help@4` since Wave 16b (the entry still said `@5` and `help@3`). |
+| 2026-12-22 | Changed (Wave 5b): BMO's task `resolve-imports@1` is built: which file an import means when it matches several; dp checks each row and only shows it. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1121,6 +1130,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-21 | Added as a new entry and built (Wave 5a): `dp.code.key` on an element (at most 12 `{path, name?, line?, note?}`), the checks (ok, moved, file-missing, name-missing, not-checked, outside-paths) with the stable rule IDs of Wave 6, `dp check` lines, `GET /api/code/key`, dp's hints, the Key code section of the element panel, BMO's `propose-key-code@1` with every row verified, and `--without keycode` in the export. It was part of COD-06 (key code, "not built (Wave 5)"). The definition cue and files per language stay not built (Wave 5b). |
+| 2026-12-22 | Changed (Wave 5b): the checks go by the definition of the name when the file has one; the hint signal `entry` (looks like an entry point) is new and test files are never suggested as the longest; the section counts the element's code files per language. |
 
 ## Answered questions and where they went
 

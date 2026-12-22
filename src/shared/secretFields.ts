@@ -1,8 +1,15 @@
+/** Secret names, except the ones that end in "pan". "ssn" also stands by chance where a word that ends in "ss" meets one that starts with "n" (`className`, `businessNumber`). */
+const FIELD = /pass(word|wd)?$|secret|token|authori[sz]ation|cookie|session|api[-_.]?key|(?<![a-z])ssn|ssn(?!ame|umber|ode|ote|o(?![a-z]))|cvv|cvc|card[-_.]?(number|no)|iban|pin$/i;
+/** Names that end in the word "span" (`span`, `col_span`, `colSpan`, `colspan`), which is no card number. In `posPan` and `customersPAN` the word is "pan", and `customerspan` can be either: those are hidden. */
+const SPAN = /(?:^|[^A-Za-z])(?:t?span|T?SPAN)$|Span$|(?:[Cc]ol|[Rr]ow|[Tt]ime|[Ll]ife|[Ww]ing|[Mm]ake)span$|(?:COL|ROW|TIME|LIFE|WING|MAKE)SPAN$/;
+
 /**
  * Field names whose values are hidden ("•••") wherever dp shows data observed in a running system:
  * secrets (passwords, tokens, keys, cookies) and personal financial data (card numbers, IBANs).
  */
-export const SECRET_FIELD = /pass(word|wd)?$|secret|token|authori[sz]ation|cookie|session|api[-_.]?key|ssn|cvv|cvc|card[-_.]?(number|no)|pan$|iban|pin$/i;
+export const SECRET_FIELD = {
+  test: (name: string): boolean => FIELD.test(name) || (/pan$/i.test(name) && !SPAN.test(name)),
+};
 
 export const MASK = "•••";
 

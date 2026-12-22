@@ -1,0 +1,120 @@
+{
+ "about": "Every difference between what the pattern reader finds and baseline.json, under the reason it is accepted for. tests/unit/code-reader-baseline.test.ts fails for one that is missing here and for one that no longer happens.",
+ "reasons": [
+  {
+   "reason": "A definition ends with its body: the blank lines behind it are not part of it.",
+   "differences": [
+    {"what":"function","where":"demo: sample_code/api/accounts.py","was":"function summary, lines 7 to 10","is":"function summary, lines 7 to 9"},
+    {"what":"function","where":"demo: sample_code/api/email_sender.py","was":"function send, lines 4 to 6","is":"function send, lines 4 to 5"},
+    {"what":"function","where":"demo: sample_code/api/mainframe_facade.py","was":"function balances, lines 4 to 6","is":"function balances, lines 4 to 5"},
+    {"what":"function","where":"demo: sample_code/api/reset_password.py","was":"function request_reset, lines 10 to 17","is":"function request_reset, lines 10 to 15"},
+    {"what":"function","where":"demo: sample_code/api/reset_password.py","was":"function apply_reset, lines 18 to 20","is":"function apply_reset, lines 18 to 19"},
+    {"what":"function","where":"demo: sample_code/api/security.py","was":"function hash_password, lines 9 to 12","is":"function hash_password, lines 9 to 10"},
+    {"what":"function","where":"demo: sample_code/api/security.py","was":"function authenticate, lines 13 to 20","is":"function authenticate, lines 13 to 19"},
+    {"what":"function","where":"demo: sample_code/api/sign_in.py","was":"function sign_in, lines 6 to 9","is":"function sign_in, lines 6 to 8"},
+    {"what":"function","where":"demo: sample_code/api/store.py","was":"function find_user, lines 7 to 10","is":"function find_user, lines 7 to 8"},
+    {"what":"function","where":"demo: sample_code/api/store.py","was":"function save_session, lines 11 to 13","is":"function save_session, lines 11 to 12"},
+    {"what":"function","where":"demo: sample_code/notifications/channels.ts","was":"function sendEmail, lines 3 to 6","is":"function sendEmail, lines 3 to 5"},
+    {"what":"function","where":"demo: sample_code/notifications/channels.ts","was":"function sendSms, lines 7 to 10","is":"function sendSms, lines 7 to 9"},
+    {"what":"function","where":"demo: sample_code/notifications/channels.ts","was":"function sendPush, lines 11 to 14","is":"function sendPush, lines 11 to 13"},
+    {"what":"function","where":"demo: sample_code/notifications/channels.ts","was":"function post, lines 15 to 20","is":"function post, lines 15 to 19"},
+    {"what":"function","where":"demo: sample_code/notifications/listener.ts","was":"function start, lines 8 to 16","is":"function start, lines 8 to 15"},
+    {"what":"function","where":"demo: sample_code/notifications/router.ts","was":"function deliver, lines 14 to 21","is":"function deliver, lines 14 to 20"},
+    {"what":"function","where":"demo: sample_code/notifications/router.ts","was":"function preferredChannel, lines 22 to 25","is":"function preferredChannel, lines 22 to 24"},
+    {"what":"function","where":"demo: sample_code/notifications/templates.ts","was":"function render, lines 9 to 13","is":"function render, lines 9 to 12"},
+    {"what":"function","where":"demo: sample_code/payments/fraud-client.ts","was":"function fraudScore, lines 8 to 20","is":"function fraudScore, lines 8 to 19"},
+    {"what":"function","where":"demo: sample_code/payments/mainframe.ts","was":"function availableBalance, lines 5 to 9","is":"function availableBalance, lines 5 to 8"},
+    {"what":"function","where":"demo: sample_code/payments/mainframe.ts","was":"function submitToMainframe, lines 10 to 14","is":"function submitToMainframe, lines 10 to 13"},
+    {"what":"function","where":"demo: sample_code/payments/mainframe.ts","was":"function mq, lines 15 to 19","is":"function mq, lines 15 to 18"},
+    {"what":"function","where":"demo: sample_code/payments/orchestrator.ts","was":"function runPayment, lines 11 to 22","is":"function runPayment, lines 11 to 21"},
+    {"what":"function","where":"demo: sample_code/payments/publisher.ts","was":"function publishOutcome, lines 8 to 15","is":"function publishOutcome, lines 8 to 14"},
+    {"what":"function","where":"demo: sample_code/payments/session.ts","was":"function sessionUser, lines 7 to 12","is":"function sessionUser, lines 7 to 11"},
+    {"what":"function","where":"demo: sample_code/payments/validator.ts","was":"function validate, lines 8 to 15","is":"function validate, lines 8 to 14"},
+    {"what":"function","where":"demo: sample_code/pipeline/consume.py","was":"function read_batch, lines 4 to 6","is":"function read_batch, lines 4 to 5"},
+    {"what":"function","where":"demo: sample_code/pipeline/dag.py","was":"function run, lines 8 to 10","is":"function run, lines 8 to 9"},
+    {"what":"function","where":"demo: sample_code/pipeline/load_warehouse.py","was":"function load, lines 4 to 6","is":"function load, lines 4 to 5"},
+    {"what":"function","where":"demo: sample_code/pipeline/mask_pii.py","was":"function mask, lines 6 to 8","is":"function mask, lines 6 to 7"},
+    {"what":"function","where":"demo: sample_code/statements/apply_fees.ts","was":"function applyFees, lines 10 to 15","is":"function applyFees, lines 10 to 14"},
+    {"what":"function","where":"demo: sample_code/statements/apply_fees.ts","was":"function monthlyInterest, lines 16 to 19","is":"function monthlyInterest, lines 16 to 18"},
+    {"what":"function","where":"demo: sample_code/statements/balances.ts","was":"function totals, lines 5 to 18","is":"function totals, lines 5 to 17"},
+    {"what":"function","where":"demo: sample_code/statements/balances.ts","was":"function sum, lines 19 to 22","is":"function sum, lines 19 to 21"},
+    {"what":"function","where":"demo: sample_code/statements/balances.ts","was":"function toCents, lines 23 to 26","is":"function toCents, lines 23 to 25"},
+    {"what":"function","where":"demo: sample_code/statements/convert_currency.ts","was":"function convert, lines 7 to 14","is":"function convert, lines 7 to 13"},
+    {"what":"function","where":"demo: sample_code/statements/convert_currency.ts","was":"function convertAll, lines 15 to 18","is":"function convertAll, lines 15 to 17"},
+    {"what":"function","where":"demo: sample_code/statements/convert_currency.ts","was":"function roundCents, lines 19 to 22","is":"function roundCents, lines 19 to 21"},
+    {"what":"function","where":"demo: sample_code/statements/encrypt.ts","was":"function encryptStatement, lines 9 to 12","is":"function encryptStatement, lines 9 to 11"},
+    {"what":"function","where":"demo: sample_code/statements/enrich.ts","was":"function enrich, lines 11 to 16","is":"function enrich, lines 11 to 15"},
+    {"what":"function","where":"demo: sample_code/statements/enrich.ts","was":"function enrichAll, lines 17 to 20","is":"function enrichAll, lines 17 to 19"},
+    {"what":"function","where":"demo: sample_code/statements/fetch_batch.ts","was":"function fetchBatch, lines 10 to 15","is":"function fetchBatch, lines 10 to 14"},
+    {"what":"function","where":"demo: sample_code/statements/fetch_batch.ts","was":"function batchFileName, lines 16 to 19","is":"function batchFileName, lines 16 to 18"},
+    {"what":"function","where":"demo: sample_code/statements/fetch_batch.ts","was":"function splitLines, lines 20 to 26","is":"function splitLines, lines 20 to 25"},
+    {"what":"function","where":"demo: sample_code/statements/parse_records.ts","was":"function parseAll, lines 19 to 22","is":"function parseAll, lines 19 to 21"},
+    {"what":"function","where":"demo: sample_code/statements/parse_records.ts","was":"function isoDate, lines 23 to 26","is":"function isoDate, lines 23 to 25"},
+    {"what":"function","where":"demo: sample_code/statements/render_pdf.ts","was":"function renderStatement, lines 12 to 17","is":"function renderStatement, lines 12 to 16"},
+    {"what":"function","where":"demo: sample_code/statements/render_pdf.ts","was":"function layout, lines 18 to 22","is":"function layout, lines 18 to 21"},
+    {"what":"function","where":"demo: sample_code/statements/render_pdf.ts","was":"function money, lines 23 to 26","is":"function money, lines 23 to 25"},
+    {"what":"function","where":"demo: sample_code/statements/upload.ts","was":"function uploadStatement, lines 7 to 12","is":"function uploadStatement, lines 7 to 11"},
+    {"what":"function","where":"demo: sample_code/statements/upload.ts","was":"function objectKey, lines 13 to 16","is":"function objectKey, lines 13 to 15"},
+    {"what":"function","where":"demo: sample_code/statements/validate.ts","was":"function validateAll, lines 10 to 19","is":"function validateAll, lines 10 to 18"},
+    {"what":"function","where":"demo: sample_code/statements/validate.ts","was":"function check, lines 20 to 26","is":"function check, lines 20 to 25"},
+    {"what":"function","where":"demo: web-app/app.js","was":"function call, lines 7 to 27","is":"function call, lines 7 to 26"},
+    {"what":"function","where":"backtrack: findFunctions: m.py","was":"function f, lines 1 to 3","is":"function f, lines 1 to 2"},
+    {"what":"function","where":"backtrack: findFunctions: m.py","was":"method g, lines 5 to 7","is":"method g, lines 5 to 6"}
+   ]
+  },
+  {
+   "reason": "A definition ends with its body: the code behind it belongs to what holds it, or to what comes next.",
+   "differences": [
+    {"what":"function","where":"demo: sample_code/statements/parse_records.ts","was":"function f, lines 8 to 18","is":"function f, lines 8 to 8"},
+    {"what":"function","where":"demo: web-app/app.js","was":"function payment, lines 28 to 34","is":"function payment, lines 28 to 28"},
+    {"what":"function","where":"backtrack: findFunctions: x.ts","was":"method d, lines 6 to 11","is":"method d, lines 6 to 10"},
+    {"what":"function","where":"whitespace-rewrites: a long line does not hide the lines around it: x.ts","was":"function a, lines 1 to 3","is":"function a, lines 1 to 2"}
+   ]
+  },
+  {
+   "reason": "What is defined inside a class or a function is part of it, so its lines are too.",
+   "differences": [
+    {"what":"function","where":"demo: sample_code/statements/parse_records.ts","was":"function parseRecord, lines 7 to 7","is":"function parseRecord, lines 7 to 17"},
+    {"what":"function","where":"backtrack: findFunctions: m.py","was":"class K, lines 4 to 4","is":"class K, lines 4 to 6"},
+    {"what":"function","where":"backtrack: findFunctions: x.ts","was":"class C, lines 5 to 5","is":"class C, lines 5 to 11"}
+   ]
+  },
+  {
+   "reason": "Code in a string is no code.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real imports: 013.ts","was":"x","is":null}
+   ]
+  },
+  {
+   "reason": "A text in quotes ends at the kind of quote it starts with.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real imports: 025.ts","was":"a","is":"a\"b"}
+   ]
+  },
+  {
+   "reason": "An import starts a line, or stands behind a semicolon: a second one without either is no valid code.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real imports: 012.ts","was":"./b","is":null}
+   ]
+  },
+  {
+   "reason": "A star stands for everything the module has, so it leads where the module leads.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real statements: 011.py","was":"a.*","is":null}
+   ]
+  },
+  {
+   "reason": "A statement that names no module imports nothing.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real statements: 018.py","was":"","is":null},
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real statements: 018.py","was":"import","is":null}
+   ]
+  },
+  {
+   "reason": "A line that is not finished still names what it imports.",
+   "differences": [
+    {"what":"import","where":"whitespace-rewrites: on the shapes of real statements: 022.py","was":null,"is":"a.b"}
+   ]
+  }
+ ]
+}

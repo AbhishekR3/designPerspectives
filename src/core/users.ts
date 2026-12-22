@@ -23,7 +23,6 @@
  * that would leave a project with nobody holding `people.manage`, or the hub with nobody holding `hub.admin`.
  */
 
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,6 +30,7 @@ import { promisify } from "node:util";
 import { HUB_PERMISSIONS, isHubPermission, isRoleId, PRESET_IDS, PRESETS, type HubPermission, type RoleDef } from "../shared/permissions.js";
 import { NO_ACCESS, roleIn } from "../shared/roleWords.js";
 import type { Role } from "../shared/types.js";
+import { gitText } from "./gitRun.js";
 import { atomicWrite } from "./util.js";
 
 export const USERS_DIR = ".dp";
@@ -660,7 +660,7 @@ export function ensureGitignored(root: string): "present" | "added" | "created" 
 /** True if `dir` (an existing folder) is inside a git working tree (false when git is missing). */
 export function inGitWorkTree(dir: string): boolean {
   try {
-    return execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim() === "true";
+    return gitText(dir, ["rev-parse", "--is-inside-work-tree"]).trim() === "true";
   } catch {
     return false;
   }

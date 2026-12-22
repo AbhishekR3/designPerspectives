@@ -1275,6 +1275,14 @@ button.cl-chip.target:hover {
 .tabbar .tab-note {
   margin-left: auto;
 }
+/* The computer's own lists on the Roles tab, set apart from what follows. */
+.open-types {
+  margin-bottom: var(--space-5);
+}
+.open-types .chip .icon {
+  min-width: 24px;
+  min-height: 24px;
+}
 .people-actions,
 .roles-actions {
   align-items: center;

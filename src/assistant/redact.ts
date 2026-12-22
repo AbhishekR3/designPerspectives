@@ -2,7 +2,7 @@
  * What BMO may read, and what is hidden before anything is sent (COD-02, plan section 5 "Defences").
  *
  * `selectFiles` decides which code files may be opened for BMO at all: only files the `CodeSource` reads
- * (it confines reads to the code root, resolves symlinks and refuses hidden paths, SEC-02), minus the
+ * (it confines reads to the code root, resolves symlinks and refuses the dot paths its rule closes, SEC-02), minus the
  * intake's `mustNotOpen` and `scope.exclude` globs and the import ignore list, minus a deny-list of names that
  * usually hold secrets even when they are not hidden (`*secret*`, `*.pem`, `id_rsa*`, `credentials*`, `npmrc`,
  * real `.env`-style files, ...), minus binary files. Every file it hands out is redacted.
@@ -17,9 +17,14 @@
  * - the same by name in XML (`<add key="ApiKey" value="…"/>`, `<password>…</password>`), in calls and index
  *   forms (`setRequestProperty("X-Api-Key", "…")`, `headers["x-api-key"] = "…"`, `put("password", "…")`);
  * - every value under `data:` / `stringData:` of a Kubernetes `kind: Secret` document;
- * - `_auth=`, `mysql -pXXXX`, `--password XXXX`, SQL `PASSWORD '…'` and `IDENTIFIED BY '…'`;
+ * - `_auth=`, `mysql -pXXXX`, SQL `PASSWORD '…'` and `IDENTIFIED BY '…'`;
+ * - in commands, such as those of CI files: an assignment inside a line or another value (`run: API_KEY=… make`), an option
+ *   named like a secret and its value (`--api-key …`, also as the next item of a list), `-p` after `login`, the password in
+ *   `curl -u user:…`, what follows the scheme in `Authorization: Bearer …`, and a Dockerfile's `ENV NAME …`;
+ * - the `value:` under a key named like a secret, or beside `name: API_KEY`;
  * - token-shaped strings (`TOKEN_SHAPES`: AWS keys, GitHub, Slack, `sk-` keys), JWTs, `Bearer` tokens, long hex
  *   strings that are assigned to a constant or sit next to a secret name, and long high-entropy runs.
+ * A reference is not a value and stays: `$X`, `${X}`, `${{ secrets.X }}`.
  * Every pattern is linear in the size of the text (no nested or overlapping repeats; scans that look back or
  * ahead are bounded), because the text comes from a repository.
  * Then every line is checked again with `secretLike`; a line that still looks like it holds a secret is
@@ -34,8 +39,8 @@
  * first (a code file read through the gate; an item of the pack, `redactItem`) attribute each value to its file and line,
  * or to the pack item, and let it through when the person chose to send it as it is (`sendAsIs`: those items, or "all")
  * or the project's "not a secret" list names its key (notSecret.ts). Later passes over the assembled text (`redactAgain`)
- * let through only what was let through already. A code path under `.dp/`, a hidden path or a deny-listed name is never
- * let through (`protectedPath`; such files are never opened either), and `redactText`, `secretIn` and the export's checks
+ * let through only what was let through already. A value in a hidden path (one of the few dot paths dp reads), under `.dp/`
+ * or in a deny-listed name is never let through (`protectedPath`), and `redactText`, `secretIn` and the export's checks
  * are never under a scope: an import file or a decision holding a secret is still refused.
  *
  * What it does not do: it cannot know that an ordinary word is a password (`password = "letmein"` is caught
@@ -43,9 +48,10 @@
  */
 
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { NO_DOTS } from "../core/dotPaths.js";
 import { isHidden } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
-import { compileGlob, globMatches } from "../import/scan.js";
+import { compileGlob, globMatches } from "../import/globs.js";
 import { ENTROPY_MIN, MASK, TOKEN_SHAPES, entropy, isColumnType, isSecretName, secretLike } from "../shared/secretFields.js";
 import type { BmoMaskedItem, BmoNotMaskedItem, BmoNotSecretEntry, BmoSendAsIs } from "../shared/types.js";
 import { entryMatches } from "./notSecret.js";
@@ -144,9 +150,10 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     ...ignore.filter((g) => !g.includes(":")).map((g) => ["it is in the import ignore list", g] as const),
   ].map(([why, g]) => ({ why, glob: g, re: compileGlob(g) }));
   const include = intake.scope.include.map((g) => compileGlob(g));
+  const dots = code.dots ?? NO_DOTS;
   /** The rules every path is held to: the path as given, and the path it really is once links are resolved. */
   const rulesFor = (rel: string): string | null => {
-    if (isHidden(rel)) return "hidden files and folders are never opened";
+    if (!dots.file(rel)) return "it is a hidden path (a name starting with a dot) that dp does not open";
     const hit = never.find((n) => globMatches(n.re, rel));
     if (hit) return `${hit.why} ("${hit.glob}")`;
     if (include.length && !include.some((g) => globMatches(g, rel))) return "it is outside the scope given in the intake";
@@ -255,7 +262,7 @@ interface Hit extends BmoMaskedItem {
   entry?: BmoNotSecretEntry;
 }
 
-/** Never let through, whatever the choice or the list says: a code path under `.dp/`, a hidden path, or a deny-listed name (they are never opened either). */
+/** Never let through, whatever the choice or the list says: a value in a hidden path (what dp reads of one is always masked), under `.dp/`, or in a deny-listed name. */
 export function protectedPath(rel: string): boolean {
   return rel === ".dp" || rel.startsWith(".dp/") || isHidden(rel) || deniedName(rel) !== null;
 }
@@ -373,9 +380,10 @@ export class RedactionScope {
    * place let through already goes out here too (the later passes over the assembled text must change nothing), so this
    * place is recorded with the status of the place that let it through (sent as it is, or not a secret, with that entry),
    * unless its own choice or entry lets it through anyway: every place a value goes out unmasked is listed. A protected code
-   * path is masked whatever another place let through.
+   * path is masked whatever another place let through, in the last check of its lines (`strip`) too.
    */
   policy(src: Source): RedactPolicy {
+    const closed = src.code && protectedPath(src.file);
     return {
       decide: (item, value) => {
         const at = src.lineOf ? src.lineOf(item.line) : { file: src.file, line: item.line, code: src.code };
@@ -389,7 +397,7 @@ export class RedactionScope {
         if (status !== "masked") this.#pass(value, entry ? { status, entry } : { status });
         return status === "masked";
       },
-      strip: (line) => this.#strip(line),
+      strip: (line) => (closed ? line : this.#strip(line)),
     };
   }
 
@@ -497,6 +505,9 @@ export function redactAgain(text: string): Redacted {
   return redactWith(text, active?.again());
 }
 
+/** A reference in a CI file: `${{ secrets.X }}`, also with a fallback (`${{ inputs.token || github.token }}`). One with a quoted text in it is a value. */
+const CI_REF_SRC = "\\$\\{\\{\\s{0,8}NAME(?:\\s{0,4}\\|\\|\\s{0,4}NAME){0,4}\\s{0,8}\\}\\}".replaceAll("NAME", "[A-Za-z_][\\w-]{0,60}(?:\\.[\\w-]{1,80}){1,6}");
+const CI_REF = new RegExp(`^${CI_REF_SRC}$`);
 /** A value that names no secret: empty, a placeholder, a reference to a variable, or a type name. */
 const SAFE_VALUE =
   /^(|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\{\{\s*[\w.]+\s*\}\}|\*+|x{3,}|•+|\.\.\.|changeme|example|redacted|none|null|nil|undefined|true|false|required|optional|string|str|number|int|integer|boolean|bool|bytes|any|unknown|secretstr|\[\]|\{\}|""|'')$/i;
@@ -517,8 +528,6 @@ const NPM_AUTH = /(?<![A-Za-z0-9])(_auth\s*=\s*)(\S+)/g;
 /** SQL: `PASSWORD '…'`, `PASSWORD = '…'`, `IDENTIFIED BY '…'`, `IDENTIFIED WITH plugin BY '…'`. */
 const SQL_PASSWORD =
   /(?<![\w"'`.])(PASSWORD|IDENTIFIED[ \t]{1,4}BY|IDENTIFIED[ \t]{1,4}WITH[ \t]{1,4}\w{1,40}[ \t]{1,4}(?:BY|AS))([ \t]{1,4}|[ \t]{0,4}=[ \t]{0,4})('(?:[^'\\\n]|\\.|''){1,200}'|"(?:[^"\\\n]|\\.){1,200}")/gi;
-/** A command line flag that takes a secret as the next word. */
-const FLAG_SECRET = /(--(?:password|passwd|pass|secret|token|api-key|apikey))[ \t]{1,4}(?!-)(\S{1,200})/gi;
 const MYSQL_P = /(^|[ \t])(-p)([^\s-]\S{0,200})/g;
 const MYSQL_WORD = /\bmysql(?:dump|admin|sh)?\b/i;
 /** `("password", "value")`, `.put("password", "value")`, `headers["x-api-key"] = "value"`. */
@@ -559,21 +568,35 @@ const HASHY = new Set([
 const LINE_ASSIGN = /^(\s*(?:-\s+)?(?:export\s+)?(?:(?:const|let|var|val|final|static|private|public|protected|readonly)\s+)*)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\2(\s*[:=]\s*)(.*)$/;
 /** A list entry that names a secret (`- name: DB_PASSWORD`); its `value:` line follows. */
 const NAMED_ENTRY = /^\s*(?:-\s+)?(?:name|key)\s*:\s*["']?([A-Za-z_][A-Za-z0-9_.-]*)["']?\s*$/;
-const VALUE_LINE = /^(\s*(?:-\s+)?value\s*:\s*)(\S.*)$/;
+const VALUE_LINE = /^\s*(?:-\s+)?(["']?)value\1\s*:\s*(\S)/;
+/** Dockerfile: `ENV NAME value`; the value is the rest of the line. */
+const DOCKER_ENV = /^(\s*(?:ONBUILD\s+)?(?:ENV|ARG)\s+([A-Za-z_]\w{0,80})\s+)([^\s=].*)$/i;
 /** Reading a variable from the environment by name: the name is useful and holds no secret. */
 const ENV_REF_SRC =
   "process\\.env\\.[A-Za-z_]\\w*|process\\.env\\[[\"'][A-Za-z_]\\w*[\"']\\]|os\\.environ\\[[\"'][A-Za-z_]\\w*[\"']\\]|os\\.environ\\.get\\([\"'][A-Za-z_]\\w*[\"']\\)|os\\.getenv\\([\"'][A-Za-z_]\\w*[\"']\\)|import\\.meta\\.env\\.[A-Za-z_]\\w*";
 const ENV_REF = new RegExp(`^(${ENV_REF_SRC})[,;]?$`);
-const ENV_REFS = new RegExp(ENV_REF_SRC, "g");
+/** What the last check does not look at: references. */
+const REFS = new RegExp(`${ENV_REF_SRC}|${CI_REF_SRC}`, "g");
 const ENV_REF_AT = new RegExp(`^(${ENV_REF_SRC})`);
 /** Inline `key=value`, `key: value`, `"key": "value"` anywhere in a line; the value is one quoted string or one run. */
 const INLINE_ASSIGN =
-  /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s*[:=]\s*)((?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|[^\s,;&)}\]"'`]+)/g;
+  /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s*[:=]\s*)(\$\{\{[^{}\n]{0,200}\}\}|(?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|[^\s,;&)}\]"'`]+)/g;
+
+/** `NAME=value` with no space around the `=`, wherever it is: INLINE_ASSIGN sees none inside the value of another key (`run: API_KEY=… make`). Its groups are those of INLINE_ASSIGN. */
+const TIGHT_ASSIGN =
+  /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)()([A-Za-z_][A-Za-z0-9_.-]{0,80})(=)(?![=>~])(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|(?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|\\"[^"\\\n]*\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s,;&)}\]"'`]+)/g;
+/** Code that puts a text together (`"?token=" + token + "&"`): the quote behind the `=` ends a string there. */
+const JOINED = /^["'](?:\s*\+\s|\s*,\s|\s*%\s|\s*\)|;)/;
+/** `Authorization: Bearer …`: a key named like a secret, an auth scheme, and what it carries. */
+const AUTH_SCHEME =
+  /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)([A-Za-z_][A-Za-z0-9_.-]{0,80})(\s{0,4}[:=]\s{0,4}(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4})(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`\\,;]+)/gi;
+/** A scheme whose credential AUTH_SCHEME has masked, or that a reference follows. */
+const SCHEME_DONE = /^(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4}(?:•••|\$)/i;
 
 const unquote = (v: string): string => v.replace(/^(["'`])([\s\S]*)\1$/, "$2");
 const isSafe = (v: string): boolean => {
   const bare = unquote(v.trim().replace(/[,;]$/, "").trim());
-  return SAFE_VALUE.test(bare) || isColumnType(bare) || ENV_REF.test(v.trim());
+  return SAFE_VALUE.test(bare) || CI_REF.test(bare) || isColumnType(bare) || ENV_REF.test(v.trim());
 };
 /** One MASK per line of `v` (an empty line after the first stays empty): a masked value keeps the number of lines it had. */
 const maskLines = (v: string): string =>
@@ -732,6 +755,185 @@ function closingLine(lines: string[], i: number, quote: string): number {
   return -1;
 }
 
+// ---- Options of commands. A line is walked word by word, so it is read once however many options it holds.
+
+/** A line that may hold an option, or start a command that has some on the next line. */
+const MAY_HOLD_OPTION = /-|curl|wget|hurl|login/;
+/** A word of a command, without its quotes; a `${{ … }}` holds spaces and is one word, unless an option can be in it. */
+const COMMAND_WORD = /(?:\$\{\{(?:(?!--)[^{}\n]){0,200}\}\}|[^\s"'`,()[\]])+/g;
+/** The value of an option: quoted (up to the end of the line when the quote does not close there; empty quotes in front of others say nothing), or one word. A quote is part of the word unless what stands behind it can follow a text that ends. */
+const OPTION_VALUE = /(?:(?:""|'')(?=["']))*(\\?["'`])((?:(?!\1).)*)|(?:\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`]|["'`](?=[^\s"'`,;:)\]}+.<>/\\]))+/uy;
+/** What a quoted value goes on with: `"ab"cd` is one word. */
+const BEHIND_QUOTE = /[^\s"'`,;)\]}]+/y;
+/** From an option to its value: spaces; or, in a list, the quote that ends the option, a comma, and the next item, which is quoted too (else it is a variable). */
+const TO_NEXT = /[ \t]+(?=\S)|\\?["'`]\s*,\s*(?=\\?["'`])/y;
+/** The same in a YAML list, from an option without quotes (`[--password, x]`); a quoted next item ends there or in front of a comma, else the quote ends the text that the option is in. */
+const TO_NEXT_PLAIN = /\s*,\s*(?=[^\s"']|(?:"(?:\\.|[^"\\])*"|'[^']*')\s*(?:[,\]]|$))/y;
+/** The same in a list of a shell (`("--password" "x")`). */
+const TO_NEXT_SHELL = /["'][ \t]+(?=["'])/y;
+const PLAIN_ITEM = /[^\s,\]]+/y;
+const LIST_ITEM = /^\s*-\s+(?=\S)/;
+/** In quotes behind an option: another option (`"--password", "-p"`), not a value. */
+const ONE_LETTER_OPTION = /^-[A-Za-z]$/;
+/** Behind an option, no value: the rest of the command or of the code (`--token = x` is an assignment, which the other rules mask). */
+const PUNCTUATION = /^[=:{}()[\]|&;<>\\+,]+$/;
+/** What stands before the text of a line: the indent, and the mark of a list item or of a comment. */
+const LINE_START = /^\s*(?:(?:-|\*|#+|\/\/)\s+)?/;
+const COMMAND_END = /^(?:&&|\|\|?|;)$/;
+const HTTP_TOOL = /(?:^|[/@])(?:curl|wget|curlie|hurl)(?:\.exe)?$/;
+/** `-u`, also behind other short options (`-sSu`), and its long forms. */
+const USER_OPTION = /^(?:--?(?:proxy-)?user(?==|$)|-[A-Za-z]{0,6}?[uU])/;
+/** `-p`, which can have its value attached (`-pX`), so not `-password X`. */
+const LOGIN_OPTION = /^-p(?!ass(?:word|wd|phrase)?(?:=|$))/;
+/** The option that ends a word: all of it, or a `--name` behind a character that is no part of a name or a written `\n` (`ARGS=--token x`, `"run\n--token x"`). */
+const OPTION_AT_END = /(?:^|(?:[^\w-]|\\[a-z])(?=--))(--?[A-Za-z][\w-]{1,80})$/;
+/** These names count behind anything, a letter too (`a--password x`). */
+const PLAIN_OPTION_AT_END = /--(?:password|passwd|pass|secret|token|api-?key)$/i;
+
+/** An option whose value is a secret: its name and the last word of it say so (not `--password-stdin`, `--secret-name` or `--no-password`). */
+function isSecretOption(option: string): boolean {
+  const name = option.replace(/^-+/, "");
+  const last = name.slice(Math.max(name.lastIndexOf("-"), name.lastIndexOf("_")) + 1);
+  return isSecretName(name) && (isSecretName(last) || /key$/i.test(last)) && !/^no-/i.test(name);
+}
+
+/** The option at the end of `word` whose value is a secret. Only the last characters are read, so a long word costs no more. */
+function secretOption(word: string): string | undefined {
+  const option = OPTION_AT_END.exec(word.slice(-100))?.[1];
+  return option !== undefined && isSecretOption(option) ? option : PLAIN_OPTION_AT_END.exec(word.slice(-12))?.[0];
+}
+
+/** Where an option stands: a word of a command, or a quoted item of a list or a call. */
+type Place = "word" | "item" | "first item of a call";
+
+/** What the command read so far says about the options that follow. */
+interface Command {
+  /** One of HTTP_TOOL was named, so `-u` takes `user:password`. */
+  http: boolean;
+  /** `login` was named, so `-p` takes a password. */
+  login: boolean;
+  /** An option at the end of the line, whose value is on the next one. */
+  waits: string | null;
+  /** Where that option stands. */
+  place: Place;
+  /** How the command goes on in the next line: behind a `\`, or with the next item of a list. */
+  goesOn: "no" | "line" | "quoted item" | "list item";
+}
+const NO_COMMAND: Command = { http: false, login: false, waits: null, place: "word", goesOn: "no" };
+
+/** Whether `line`, whose text starts at `start`, is what `goesOn` says comes next. */
+function isNext(goesOn: Command["goesOn"], line: string, start: number): boolean {
+  switch (goesOn) {
+    case "no":
+      return false;
+    case "line":
+      return true;
+    case "quoted item":
+      return /^["']/.test(line.slice(start, start + 1));
+    case "list item":
+      return LIST_ITEM.test(line);
+    default:
+      return goesOn satisfies never;
+  }
+}
+
+/** The place of the option from `from` to `end`. In front of the first item of a call is a "(", which can end the line before (`opened`) when the item starts this line, at `start`. */
+function placeOf(line: string, from: number, end: number, start: number, opened: boolean): Place {
+  const quote = line.charAt(end);
+  if (!/["'`]/.test(quote)) return "word";
+  if (line.charAt(from - 1) !== quote) return "item";
+  let i = from - 2;
+  while (i >= start && /\s/.test(line.charAt(i))) i--;
+  return (i < start ? opened : line.charAt(i) === "(") ? "first item of a call" : "item";
+}
+
+/** The line with the values of its options masked, and the command as it goes on in the next line. `opened`: the line before ends with a "(". */
+function maskOptions(line: string, n: number, hit: HitFn, before: Command, opened: boolean): [string, Command] {
+  let out = "";
+  let done = 0;
+  /**
+   * Masks the value at `at` and gives where it ends. Of a `user:password` only what follows the ":" is the secret.
+   * Behind the first item of a call, a quoted text of several words describes the option (`.option("--token", "The token to use")`) and stays; `curl("-u", …)` uses it.
+   */
+  const mask = (option: string, at: number, place: Place = "word", shape = OPTION_VALUE): number => {
+    shape.lastIndex = at;
+    const m = shape.exec(line);
+    if (!m) return at;
+    const quote = m[1] ?? "";
+    const value = m[2] ?? m[0];
+    const end = at + m[0].length;
+    const user = !isSecretOption(option) && USER_OPTION.test(option); // `-auth-token` starts like `-sSu`
+    const from = user ? value.indexOf(":") + 1 : 0;
+    const secret = value.slice(from);
+    if (quote ? place !== "word" && value.startsWith("--") : value.startsWith("-") || PUNCTUATION.test(value)) return at; // another option, or no value
+    BEHIND_QUOTE.lastIndex = end + quote.length;
+    const more = quote ? (BEHIND_QUOTE.exec(line)?.[0].length ?? 0) : 0;
+    const whole = quote !== "" && more === 0 && line.startsWith(quote, end);
+    if (whole && (ONE_LETTER_OPTION.test(value) || (place === "first item of a call" && isSecretOption(option) && /[ \t]/.test(value.trim())))) return at;
+    // `"$X"ab` is no reference; a `\` behind the quote starts something else.
+    const safe = isSafe(secret) && (more === 0 || line.charAt(end + quote.length) === "\\");
+    if ((user && from === 0) || safe || !hit(option.startsWith("--") ? "command flag" : "command password", secret, n, option)) return end;
+    out += `${line.slice(done, end - secret.length)}${MASK}${more ? quote : ""}`;
+    done = more ? end + quote.length + more : end;
+    return done;
+  };
+  const start = LINE_START.exec(line)?.[0].length ?? 0;
+  const next = isNext(before.goesOn, line, start);
+  let { http, login } = next ? before : NO_COMMAND;
+  let waits: string | null = null;
+  let waitsAt: Place = "word";
+  /** In a `${{ … }}` that is read word by word, where `||` ends no command. */
+  let inExpression = false;
+  // The end of the last word: behind it are quotes, commas and a "\", and an option there has its value on the next line.
+  let last = line.length;
+  while (last > 0 && /[\s\\,"'`]/.test(line.charAt(last - 1))) last--;
+  const bracket = line.indexOf("[");
+  let open = 0;
+  let counted = 0;
+  /** Whether a "(" or "[" is open at `to`. */
+  const inBrackets = (to: number): boolean => {
+    for (; counted < to; counted++) {
+      const c = line.charAt(counted);
+      if (c === "(" || c === "[") open++;
+      else if ((c === ")" || c === "]") && open > 0) open--;
+    }
+    return open > 0;
+  };
+  COMMAND_WORD.lastIndex = next && before.waits !== null ? mask(before.waits, start, before.place) : 0;
+  for (let m = COMMAND_WORD.exec(line); m; m = COMMAND_WORD.exec(line)) {
+    const word = m[0];
+    const wordEnd = m.index + word.length;
+    if (word.includes("${{") || word.includes("}}")) inExpression = word.lastIndexOf("${{") > word.lastIndexOf("}}");
+    if (COMMAND_END.test(word)) {
+      if (!inExpression) http = login = false;
+    } else if (HTTP_TOOL.test(word)) http = true;
+    else if (word === "login") login = true;
+    // `-u` of an HTTP tool and `-p` of a login, whose value can be attached to them; else an option named like a secret that ends the word (`--password=x` is an assignment, which the other rules mask).
+    const short = (http ? USER_OPTION.exec(word)?.[0] : undefined) ?? (login ? LOGIN_OPTION.exec(word)?.[0] : undefined);
+    const option = short ?? secretOption(word);
+    if (option === undefined) continue;
+    const from = short === undefined ? wordEnd - option.length : m.index;
+    const end = from + option.length;
+    const place = placeOf(line, from, end, start, opened);
+    let value = end;
+    if (end < wordEnd) value = mask(option, line[end] === "=" ? end + 1 : end);
+    else if (end === last) {
+      waits = option;
+      waitsAt = place === "word" && !line.trimEnd().endsWith("\\") ? "item" : place;
+    } else {
+      TO_NEXT.lastIndex = TO_NEXT_PLAIN.lastIndex = TO_NEXT_SHELL.lastIndex = end;
+      if (bracket >= 0 && bracket < end && TO_NEXT_PLAIN.test(line))
+        value = mask(option, TO_NEXT_PLAIN.lastIndex, "item", /["']/.test(line.charAt(TO_NEXT_PLAIN.lastIndex)) ? OPTION_VALUE : PLAIN_ITEM);
+      else if (TO_NEXT.test(line)) value = mask(option, TO_NEXT.lastIndex, place);
+      else if (line.charAt(from - 1) === line.charAt(end) && TO_NEXT_SHELL.test(line) && inBrackets(from)) value = mask(option, TO_NEXT_SHELL.lastIndex, "item");
+    }
+    COMMAND_WORD.lastIndex = Math.max(value, wordEnd);
+  }
+  const tail = line.trimEnd().at(-1);
+  const goesOn = tail === "\\" ? "line" : tail === "," ? "quoted item" : LIST_ITEM.test(line) ? "list item" : "no";
+  return [out + line.slice(done), { http, login, waits, place: waitsAt, goesOn }];
+}
+
 function redactLines(text: string, hit: HitFn): string {
   const lines = text.split("\n");
   const force = secretDocEntries(lines);
@@ -740,6 +942,9 @@ function redactLines(text: string, hit: HitFn): string {
   let blockKind = "key value";
   let namedSecret = 0;
   let namedKey = "";
+  let command = NO_COMMAND;
+  /** The keys named like a secret, with nothing or only a "{" behind them, that the line is under: a `value` among the keys of one (those at the first indent under it) is its secret. */
+  const parents: { key: string; indent: number; own: number | null; braces: boolean }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const indent = indentOf(line);
@@ -747,16 +952,22 @@ function redactLines(text: string, hit: HitFn): string {
     if (MYSQL_WORD.test(line) && line.includes("-p")) {
       lines[i] = line.replace(MYSQL_P, (m, lead: string, flag: string, value: string) => (hit("command password", value, n, "-p") ? `${lead}${flag}${MASK}` : m));
     }
-    if (line.includes("--")) {
-      lines[i] = lines[i]!.replace(FLAG_SECRET, (m, flag: string, value: string) => (isSafe(value) || !hit("command flag", value, n, flag) ? m : `${flag} ${MASK}`));
+    if (command.goesOn !== "no" || MAY_HOLD_OPTION.test(line)) [lines[i], command] = maskOptions(lines[i]!, n, hit, command, lines[i - 1]?.trimEnd().endsWith("(") ?? false);
+    /** The name of the secret that the `value` on this line holds. */
+    let valueOf = "";
+    if (line.trim() !== "") while (indent <= (parents.at(-1)?.indent ?? -1)) parents.pop();
+    const parent = line.trim() === "" ? undefined : parents.at(-1);
+    const valueLine = parent || namedSecret > 0 ? VALUE_LINE.exec(line) : null;
+    if (parent) {
+      parent.own ??= indent;
+      // In code, `password: { value: form.password }` holds no secret: in braces only a quoted text counts.
+      if (valueLine && indent === parent.own && (!parent.braces || /["']/.test(valueLine[2]!))) valueOf = parent.key;
     }
     if (namedSecret > 0) {
       namedSecret--;
-      const v = VALUE_LINE.exec(line);
-      if (v && !isSafe(v[2]!)) {
-        if (hit("key value", v[2]!, n, namedKey)) lines[i] = `${v[1]}${quotedMask(v[2]!)}`;
+      if (valueLine) {
+        valueOf = namedKey;
         namedSecret = 0;
-        continue;
       }
     }
     const named = NAMED_ENTRY.exec(line);
@@ -771,12 +982,19 @@ function redactLines(text: string, hit: HitFn): string {
       }
       blockIndent = -1;
     }
+    const env = DOCKER_ENV.exec(line);
+    if (env && isSecretName(env[2]!)) {
+      const value = env[3]!.replace(/\s\\$/, "");
+      if (!isSafe(value) && hit("key value", value, n, env[2]!)) lines[i] = `${env[1]}${quotedMask(value)}${env[3]!.slice(value.length)}`;
+      continue;
+    }
     const m = LINE_ASSIGN.exec(line);
-    if (!m || !(isSecretName(m[3]!) || force.has(i))) continue;
-    const key = m[3]!;
+    if (!m || !(isSecretName(m[3]!) || force.has(i) || valueOf)) continue;
+    const key = valueOf || m[3]!;
     const kind = isSecretName(key) ? "key value" : "k8s secret";
     const value = m[5]!;
     const v = value.trim();
+    if (v === "" || v === "{" || v.startsWith("#")) parents.push({ key, indent, own: null, braces: v === "{" });
     // A YAML block scalar: the secret is on the lines under it.
     if (/^[|>][+-]?\d*\s*(#.*)?$/.test(v)) {
       blockIndent = indent;
@@ -839,8 +1057,8 @@ function maskHex(text: string, hit: HitFn): string {
   const at = lineFinder(text);
   let t = text.replace(HEX_ASSIGN, (m, name: string, q1: string, sep: string, q2: string, hex: string, offset: number, all: string) => {
     if (hashy(name)) return m;
-    const lineStart = all.lastIndexOf("\n", offset) + 1;
-    const before = all.slice(lineStart, offset);
+    // Enough for the words of a declaration: a line can be very long and hold many of these.
+    const before = all.slice(Math.max(0, offset - 200), offset).replace(/^[^]*\n/, "");
     if (!isSecretName(name) && !/^[A-Z][A-Z0-9_]{2,}$/.test(name) && !CONSTANT_DECL.test(before)) return m;
     if (!hit("hex key", hex, at(offset + name.length + q1.length + sep.length + q2.length), name)) return m;
     return `${name}${q1}${sep}${q2}${MASK}${q2}`;
@@ -895,11 +1113,25 @@ function redactUnsafe(text: string, policy?: RedactPolicy): Redacted {
   const at4 = lineFinder(t);
   t = t.replace(NPM_AUTH, (m, lead: string, value: string, off: number) => (isSafe(value) || !hit("key value", value, at4(off + lead.length), "_auth") ? m : `${lead}${MASK}`));
   const at5 = lineFinder(t);
-  t = t.replace(INLINE_ASSIGN, (m, q: string, key: string, sep: string, value: string, offset: number, all: string) => {
-    if (!isSecretName(key) || isSafe(value) || ENV_REF_AT.test(all.slice(offset + m.length - value.length))) return m;
-    if (!hit("key value", value, at5(offset + m.length - value.length), key)) return m;
-    return `${q}${key}${q}${sep}${quotedMask(value)}`;
+  t = t.replace(AUTH_SCHEME, (m, key: string, sep: string, value: string, off: number) => {
+    if (!isSecretName(key) || isSafe(value) || !hit("bearer", value, at5(off + m.length - value.length), key)) return m;
+    return `${key}${sep}${MASK}`;
   });
+  const assigned = (m: string, q: string, key: string, sep: string, value: string, offset: number, all: string): string => {
+    if (!isSecretName(key) || isSafe(value)) return m;
+    const from = offset + m.length - value.length;
+    if (ENV_REF_AT.test(all.slice(from)) || SCHEME_DONE.test(all.slice(from, from + 24))) return m;
+    // A key on the next line is not the value of this one.
+    if (sep.includes("\n") && value.endsWith(":") && /^\s?$/.test(all.slice(from + value.length, from + value.length + 1))) return m;
+    if (!hit("key value", value, at5(from), key)) return m;
+    return `${q}${key}${q}${sep}${quotedMask(value)}`;
+  };
+  t = t.replace(TIGHT_ASSIGN, (m, q: string, key: string, sep: string, value: string, offset: number, all: string) => {
+    // A quote behind the `=` opens a value only where a word of a command can start; else it ends the string the name is in.
+    if (/^["']/.test(value) && (JOINED.test(value) || !/^[\s;|(&"']?$/.test(all.slice(Math.max(0, offset - 1), offset)))) return m;
+    return assigned(m, q, key, sep, value, offset, all);
+  });
+  t = t.replace(INLINE_ASSIGN, assigned);
   const at6 = lineFinder(t);
   t = t.replace(BEARER, (m, word: string, sep: string, off: number) =>
     hit("bearer", m.slice(word.length + sep.length), at6(off + word.length + sep.length)) ? `${word}${sep.includes("\n") ? sep : " "}${MASK}` : m,
@@ -917,9 +1149,9 @@ function redactUnsafe(text: string, policy?: RedactPolicy): Redacted {
   t = t
     .split("\n")
     .map((line, i) => {
-      if (!secretLike(line.replace(ENV_REFS, ""))) return line;
+      if (!secretLike(line.replace(REFS, ""))) return line;
       // Within a build, a line that looks secret only because of values let through already stays as it is.
-      if (policy && !secretLike(policy.strip(line).replace(ENV_REFS, ""))) return line;
+      if (policy && !secretLike(policy.strip(line).replace(REFS, ""))) return line;
       if (!hit("secret-looking line", line.trim(), i + 1)) return line;
       return `${line.slice(0, line.length - line.trimStart().length)}${MASK} (line hidden: it looked like it held a secret)`;
     })

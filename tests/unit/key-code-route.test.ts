@@ -44,6 +44,9 @@ describe("GET /api/code/key", () => {
     expect(r.hints.map((h) => [h.path, h.signal])).toContainEqual(["kc/atm.ts", "name"]);
     expect(r.hints.map((h) => h.path)).not.toContain("kc/private/keys.ts");
     expect(r.hintsCut).toBeNull();
+    // The closed file is not counted.
+    expect([r.languages, r.languagesCut]).toEqual([[{ language: "TypeScript", files: 2 }], null]);
+    expect(r.entries[0]!.def).toBe(true);
     expect(await key(c, "atm", true)).toEqual(r); // the same answer twice
   });
 

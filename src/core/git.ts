@@ -1,18 +1,18 @@
 /**
  * Read the model as it is in a git commit, so it can be shown or compared (Stage C2).
  *
- * Uses the `git` command line (no library): `rev-parse` to find the repository and resolve a
- * ref to a commit, `for-each-ref` to list branches and tags, `show <commit>:<path>` to read the
- * two model files. Commands run without a shell, and refs are checked before use, so a ref
- * cannot become an option or a path. A commit never changes, so its model is cached by hash.
+ * Uses the `git` command line (no library, started only through gitRun.ts): `rev-parse` to find the repository and resolve
+ * a ref to a commit, `for-each-ref` to list branches and tags, `ls-tree` and `cat-file` to read a commit's files. Refs are
+ * checked before use, so a ref cannot become an option or a path. A commit never changes, so its model is cached by hash.
  */
 
-import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { GitCode, NO_CODE, type CodeSource } from "./codeFiles.js";
+import { GitCode, MAX_BYTES, NO_CODE, type CodeSource } from "./codeFiles.js";
 import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
+import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
+import { blobBytes, blobSizes, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree, type TreeEntry } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
@@ -20,22 +20,12 @@ import type { RoleDef } from "../shared/permissions.js";
 import { emptyWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
 import type { CommentThread, Decision } from "../shared/types.js";
 
-export class GitError extends Error {}
+export { GitError };
 
 export interface Repo {
   /** The model folder relative to the repository root, with "/" and a trailing slash ("" at the root). */
   prefix: string;
   cwd: string;
-}
-
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 128 * 1024 * 1024,
-    timeout: 20_000,
-  });
 }
 
 /** The repository holding `modelDir`, or null (not a repository, or git is not installed). */
@@ -72,7 +62,8 @@ export function resolveRef(repo: Repo, ref: string): string {
   const r = checkRef(ref);
   try {
     return git(repo.cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{commit}`]).trim();
-  } catch {
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e; // not known, so not said to be missing
     throw new NotFound(`No git commit "${ref}".`);
   }
 }
@@ -101,123 +92,66 @@ export function currentBranch(repo: Repo): string | null {
   }
 }
 
-function readAt(repo: Repo, sha: string, file: string): string | null {
+/** A commit's hash as messages show it. */
+const short = (sha: string): string => sha.slice(0, 7);
+
+/** Names with a control character (git allows them in a tree) are never files dp wrote. */
+// eslint-disable-next-line no-control-regex -- control characters are exactly what this looks for
+const ODD_NAME = /[\x00-\x1f\x7f]/;
+
+/**
+ * Files under the model folder in a commit, by their path in it, sorted, with their bytes as committed. `paths`: what git is
+ * asked to list, relative to the model folder (a folder ends in "/" and gives what is directly in it; "" is the model folder
+ * itself); `keep` picks from that. Links, sub-folders and submodules are left out. One `ls-tree`, one `cat-file`.
+ *
+ * A GitError when git cannot list them, or lists a file whose content it does not have (a partial clone: dp downloads
+ * nothing), so a version is never shown, compared or exported with a part missing. It names no command to run there: the
+ * settings of a repository dp did not make can start programs from the command line too.
+ */
+function modelFolderFiles(repo: Repo, sha: string, paths: readonly string[], keep: (rel: string) => boolean): Map<string, Buffer> {
+  const missing = (what: string): GitError =>
+    new GitError(
+      `${what} in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+        "To see this version, clone the repository again in full from its original address.",
+    );
+  const failed = (e: unknown): GitError => (e instanceof GitTimeout ? e : missing("The model folder"));
+  let entries: TreeEntry[];
   try {
-    return git(repo.cwd, ["show", `${sha}:${repo.prefix}${file}`]);
-  } catch {
-    return null; // the file is not in that commit
+    entries = lsTree(repo.cwd, ["--full-tree", checkRef(sha), "--", ...paths.map((p) => `${repo.prefix}${p}` || ".")]);
+  } catch (e) {
+    throw failed(e);
   }
+  const wanted = new Map<string, string>();
+  for (const e of entries) {
+    const rel = e.path.slice(repo.prefix.length);
+    if (e.path.startsWith(repo.prefix) && isPlainFile(e) && !ODD_NAME.test(rel) && keep(rel)) wanted.set(rel, e.id);
+  }
+  let bytes: Map<string, Buffer>;
+  try {
+    bytes = blobBytes(repo.cwd, [...wanted.values()]);
+  } catch (e) {
+    throw failed(e);
+  }
+  const out = new Map<string, Buffer>();
+  for (const rel of [...wanted.keys()].sort()) {
+    const data = bytes.get(wanted.get(rel)!);
+    if (!data) throw missing(rel);
+    out.set(rel, data);
+  }
+  return out;
 }
 
-/** The decision records in a commit: one `ls-tree` for the names, one `cat-file --batch` for the texts. */
-function decisionsAt(repo: Repo, sha: string): Decision[] {
-  let names: string[];
-  try {
-    names = git(repo.cwd, ["ls-tree", "-z", "--full-tree", "--name-only", sha, "--", `${repo.prefix}${DECISIONS_DIR}/`])
-      .split("\0")
-      .filter((n) => /\/\d{4}-[^/]*\.md$/.test(n))
-      .sort();
-  } catch {
-    return [];
-  }
-  const decs: Decision[] = [];
-  blobsAt(repo, sha, names).forEach((b, i) => {
-    if (b) decs.push(parseDecision(path.posix.basename(names[i]!), b.toString("utf-8")));
-  });
-  return decs;
-}
-
-/** The contents of files in a commit (paths from the repository root), in one `cat-file --batch`; null for one
- *  that is not a file there. Empty when git fails. */
-function blobsAt(repo: Repo, sha: string, all: string[]): (Buffer | null)[] {
-  // One line per name on cat-file's input: a name with a line break or another control character (git allows them in a
-  // tree) would ask for a second object (the index, a stash, another branch) and shift every answer after it. Such a
-  // name is not asked for at all: its answer is null, as for a file that is not there.
-  // eslint-disable-next-line no-control-regex -- control characters are exactly what a name on cat-file's input must not contain
-  const asked = all.map((n, i) => ({ n, i })).filter(({ n }) => !/[\x00-\x1f\x7f]/.test(n));
-  const res: (Buffer | null)[] = all.map(() => null);
-  if (!asked.length) return all.length ? res : [];
-  const got = batchBlobs(
-    repo,
-    sha,
-    asked.map((a) => a.n),
-  );
-  if (!got.length) return [];
-  asked.forEach((a, k) => (res[a.i] = got[k] ?? null));
-  return res;
-}
-
-function batchBlobs(repo: Repo, sha: string, names: string[]): (Buffer | null)[] {
-  if (!names.length) return [];
-  let out: Buffer;
-  try {
-    out = execFileSync("git", ["cat-file", "--batch"], {
-      cwd: repo.cwd,
-      input: names.map((n) => `${sha}:${n}\n`).join(""),
-      stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: 128 * 1024 * 1024,
-      timeout: 20_000,
-    });
-  } catch {
-    return [];
-  }
-  // Each object: "<oid> blob <size>\n<content>\n"; a missing one: "<name> missing\n".
-  const blobs: (Buffer | null)[] = [];
-  let at = 0;
-  for (let i = 0; i < names.length; i++) {
-    const nl = out.indexOf(10, at);
-    if (nl < 0) break;
-    const header = out.subarray(at, nl).toString("utf-8").split(" ");
-    at = nl + 1;
-    if (header[1] !== "blob") {
-      blobs.push(null);
-      continue;
-    }
-    const size = Number(header[2]);
-    blobs.push(out.subarray(at, at + size));
-    at += size + 1;
-  }
-  return blobs;
-}
+const DECISION_PATH = new RegExp(`^${DECISIONS_DIR}/\\d{4}-[^/]*\\.md$`);
 
 /**
  * The plain files directly in a folder of the model folder in a commit (`relDir` "" for the model folder itself, else
- * e.g. "comments"), sorted by name, with their bytes as committed. Links (mode 120000), sub-folders, submodules and
- * names starting with "." are left out. Empty when the folder is not in that commit. One `ls-tree`, one `cat-file --batch`.
+ * e.g. "comments"), sorted by name, with their bytes as committed. Links, sub-folders, submodules and names starting with "."
+ * are left out. Empty when the folder is not in that commit; a GitError when it is and cannot be read whole.
  */
 export function recordFilesAt(repo: Repo, sha: string, relDir: string): { name: string; data: Buffer }[] {
-  return folderFilesAt(repo, sha, relDir) ?? [];
-}
-
-/** `recordFilesAt`, or null when git could not list the folder or read its files (a missing object, a time-out). */
-function folderFilesAt(repo: Repo, sha: string, relDir: string): { name: string; data: Buffer }[] | null {
-  const dir = relDir ? `${repo.prefix}${relDir.replace(/\/+$/, "")}/` : repo.prefix;
-  let entries: string[];
-  try {
-    entries = git(repo.cwd, ["ls-tree", "-z", "--full-tree", checkRef(sha), "--", dir || "."]).split("\0");
-  } catch {
-    return null;
-  }
-  // "<mode> <type> <oid>\t<path>"
-  const names: string[] = [];
-  for (const e of entries) {
-    const tab = e.indexOf("\t");
-    if (tab < 0) continue;
-    const [mode, type] = e.slice(0, tab).split(" ");
-    const name = e.slice(tab + 1);
-    if (type !== "blob" || (mode !== "100644" && mode !== "100755") || path.posix.basename(name).startsWith(".")) continue;
-    if (`${path.posix.dirname(name)}/` !== (dir || "./")) continue; // only the folder's own entries
-    names.push(name);
-  }
-  names.sort();
-  const blobs = blobsAt(repo, sha, names);
-  if (names.length && !blobs.length) return null; // cat-file failed: none could be read
-  const out: { name: string; data: Buffer }[] = [];
-  names.forEach((n, i) => {
-    const b = blobs[i];
-    if (b) out.push({ name: path.posix.basename(n), data: b });
-  });
-  return out;
+  const dir = relDir ? `${relDir.replace(/\/+$/, "")}/` : "";
+  const direct = (rel: string): boolean => rel.startsWith(dir) && !rel.slice(dir.length).includes("/") && !rel.slice(dir.length).startsWith(".");
+  return [...modelFolderFiles(repo, sha, [dir], direct)].map(([rel, data]) => ({ name: rel.slice(dir.length), data }));
 }
 
 /** The committer date of a commit as YYYY-MM-DD (the committer's own time zone), or null. */
@@ -249,20 +183,23 @@ export class GitSnapshot implements ModelSource {
     repo: Repo,
     readonly sha: string,
   ) {
-    const ws = readAt(repo, sha, WORKSPACE_FILE);
-    const sc = readAt(repo, sha, SIDECAR_FILE);
+    const files = modelFolderFiles(repo, sha, ["", `${DECISIONS_DIR}/`], (rel) => rel === WORKSPACE_FILE || rel === SIDECAR_FILE || rel === ROLES_FILE_NAME || DECISION_PATH.test(rel));
+    const text = (rel: string): string | null => files.get(rel)?.toString("utf-8") ?? null;
+    const ws = text(WORKSPACE_FILE);
+    const sc = text(SIDECAR_FILE);
     this.present = ws !== null;
     this.revision = `git:${sha}`;
     try {
       this.workspace = ws === null ? emptyWorkspace("(no model in this commit)") : parseWorkspace(ws);
       this.sidecar = sc === null ? emptySidecar() : parseSidecar(sc);
     } catch (e) {
-      throw new GitError(`The model in commit ${sha.slice(0, 7)} cannot be read: ${(e as Error).message}`);
+      throw new GitError(`The model in commit ${short(sha)} cannot be read: ${(e as Error).message}`);
     }
-    this.decisions = this.present ? decisionsAt(repo, sha) : [];
-    const roles = readAt(repo, sha, ROLES_FILE_NAME);
+    this.decisions = [];
+    if (this.present) for (const rel of files.keys()) if (DECISION_PATH.test(rel)) this.decisions.push(parseDecision(path.posix.basename(rel), text(rel)!));
+    const roles = text(ROLES_FILE_NAME);
     try {
-      this.roles = roles === null ? null : parseRolesText(roles, `roles.json in commit ${sha.slice(0, 7)}`);
+      this.roles = roles === null ? null : parseRolesText(roles, `roles.json in commit ${short(sha)}`);
     } catch {
       this.roles = undefined;
     }
@@ -293,6 +230,7 @@ export class GitModels {
 
   need(): Repo {
     const r = this.get();
+    if (!r) checkPaused(this.modelDir); // not found, or not asked for
     if (!r) throw new GitError(`${path.basename(this.modelDir)}/ is not in a git repository (or git is not installed).`);
     return r;
   }
@@ -322,11 +260,17 @@ export class GitModels {
 
 /** The comment threads in the model folder of a commit; files dp cannot read are left out; null when git could not read the folder. */
 export function commentsAtSha(repo: Repo, sha: string): CommentThread[] | null {
-  const files = folderFilesAt(repo, sha, COMMENTS_DIR);
-  if (files === null) return null;
-  // The old single file is asked for by its path alone (not every file at the top of the model folder).
-  const legacy = readAt(repo, checkRef(sha), `${COMMENTS_DIR}.json`);
-  return threadsFromFiles(files, legacy === null ? null : Buffer.from(legacy, "utf-8")).threads;
+  const legacy = `${COMMENTS_DIR}.json`;
+  let files: Map<string, Buffer>;
+  try {
+    // The old single file is asked for by its path alone (not every file at the top of the model folder).
+    files = modelFolderFiles(repo, sha, [`${COMMENTS_DIR}/`, legacy], (rel) => rel === legacy || /^[^/]+\/[^/.][^/]*$/.test(rel));
+  } catch {
+    return null;
+  }
+  const single = files.get(legacy) ?? null;
+  const threads = [...files].filter(([rel]) => rel !== legacy).map(([rel, data]) => ({ name: path.posix.basename(rel), data }));
+  return threadsFromFiles(threads, single).threads;
 }
 
 /** The code folder as it is at a ref (the code folder may be in another repository than the model). */
@@ -336,18 +280,36 @@ export class GitCodes {
 
   constructor(readonly codeRoot: string | null) {}
 
-  at(ref: string): CodeSource {
-    if (this.codeRoot === null) return NO_CODE;
-    if (!this.repo) this.repo = findRepo(this.codeRoot);
-    if (!this.repo) return NO_CODE;
-    const sha = resolveRef(this.repo, ref);
+  /** The code folder's repository, looked for until there is one (see `GitModels.get`). */
+  private get(): Repo | null {
+    if (!this.repo && this.codeRoot !== null) this.repo = findRepo(this.codeRoot);
+    return this.repo;
+  }
+
+  /** The commit `ref` names in the code folder's repository, or null: no code folder, no repository, or no such ref there. A `GitTimeout` when git did not say in time. */
+  commitOf(ref: string): string | null {
+    const repo = this.get();
+    if (!repo) return null;
+    try {
+      return resolveRef(repo, ref);
+    } catch (e) {
+      if (e instanceof GitTimeout) throw e;
+      return null;
+    }
+  }
+
+  /** The code at `ref`. `dots`: which dot paths it reads and lists; the sources of one commit share what git was asked (`GitCode.withDots`). */
+  at(ref: string, dots: DotRule = BUILT_IN_DOTS): CodeSource {
+    const repo = this.get();
+    if (!repo) return NO_CODE;
+    const sha = resolveRef(repo, ref);
     let c = this.cache.get(sha);
     if (!c) {
-      c = new GitCode(this.repo.cwd, this.repo.prefix, sha, `git ${ref} (${sha.slice(0, 7)})`);
+      c = new GitCode(repo.cwd, repo.prefix, sha, `git ${ref} (${sha.slice(0, 7)})`);
       this.cache.set(sha, c);
       if (this.cache.size > 20) this.cache.delete(this.cache.keys().next().value!);
     }
-    return c;
+    return c.withDots(dots);
   }
 }
 
@@ -362,15 +324,25 @@ export interface LogEntry {
   subject: string;
 }
 
+/** The commit the working folder is on, or null: no repository, or no commit made yet. */
+export function headCommit(cwd: string): string | null {
+  try {
+    return git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The newest commits (at most `limit`) that touch any of `paths` (relative to `cwd`), newest first.
- * Empty when `cwd` is not in a repository or the paths have no history.
+ * The newest commits (at most `limit`) that touch any of `paths` (relative to `cwd`), newest first; `from`: only that commit and
+ * the ones before it (default: the commit the working folder is on). Empty when `cwd` is not in a repository or the paths have
+ * no history.
  */
-export function logFor(cwd: string, paths: string[], limit = 20): LogEntry[] {
+export function logFor(cwd: string, paths: string[], limit = 20, from: string | null = null): LogEntry[] {
   if (!paths.length) return [];
   let out: string;
   try {
-    out = git(cwd, ["log", `-n${limit}`, "--format=%H%x1f%aI%x1f%an%x1f%s", "--", ...paths]);
+    out = git(cwd, ["log", `-n${limit}`, "--format=%H%x1f%aI%x1f%an%x1f%s", ...(from === null ? [] : [checkRef(from)]), "--", ...paths]);
   } catch {
     return [];
   }
@@ -383,42 +355,109 @@ export function logFor(cwd: string, paths: string[], limit = 20): LogEntry[] {
     });
 }
 
-/** True when the file differs from the last commit (changed, added or not yet committed). */
-export function uncommitted(cwd: string, file: string): boolean {
+/** The author date of a commit in milliseconds, or null. A `GitTimeout` when git did not say in time. */
+export function commitTime(cwd: string, sha: string): number | null {
   try {
-    return git(cwd, ["status", "--porcelain", "--", file]).trim() !== "";
+    const t = Date.parse(git(cwd, ["show", "-s", "--format=%aI", checkRef(sha)]).trim());
+    return Number.isFinite(t) ? t : null;
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e;
+    return null;
+  }
+}
+
+/** The parent of a commit, or null for a root commit. A `GitTimeout` when git did not say in time: not known is not "none". */
+export function parentOf(cwd: string, sha: string): string | null {
+  try {
+    return git(cwd, ["rev-parse", "--verify", "-q", `${checkRef(sha)}^`]).trim() || null;
+  } catch (e) {
+    if (e instanceof GitTimeout) throw e;
+    return null;
+  }
+}
+
+/** Why git is not asked in the repository `cwd` is in (it took too long a short while ago), in words; null when it is. */
+export function slowGit(cwd: string): string | null {
+  try {
+    checkPaused(cwd);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+// ---- Code files against a commit. dp compares the texts itself (changedLines.ts): `git status` and `git diff` can start the
+// programs a repository's settings name (gitRun.ts). Each takes paths relative to `cwd` and asks git once for all of them.
+
+/** The paths in groups whose text fits on one command line. */
+function groups(files: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let room = 0;
+  for (const f of files) {
+    if (room < f.length) {
+      out.push([]);
+      room = 100_000;
+    }
+    out.at(-1)!.push(f);
+    room -= f.length + 1;
+  }
+  return out;
+}
+
+/**
+ * The texts of code files in a commit: null for a file that is not there; no entry for one that is there and cannot be compared
+ * (a link, a file over MAX_BYTES, a content that is not in this clone, or git failed).
+ */
+export function textsAt(cwd: string, sha: string, files: readonly string[]): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  try {
+    const entries = new Map(groups(files).flatMap((g) => lsTree(cwd, [checkRef(sha), "--", ...g]).map((e) => [e.path, e] as const)));
+    const plain = files.flatMap((f) => {
+      const e = entries.get(f);
+      return e && isPlainFile(e) ? [[f, e.id] as const] : [];
+    });
+    const sizes = blobSizes(cwd, [...new Set(plain.map(([, id]) => id))]);
+    const bytes = blobBytes(
+      cwd,
+      [...sizes].filter(([, size]) => size <= MAX_BYTES).map(([id]) => id),
+    );
+    for (const f of files) if (!entries.has(f)) out.set(f, null);
+    for (const [f, id] of plain) {
+      const b = bytes.get(id);
+      if (b) out.set(f, b.toString("utf-8"));
+    }
+    return out;
   } catch {
-    return false;
+    return new Map();
+  }
+}
+
+/** Of `files`, those git tracks or would offer as new: not the ignored ones, nor those in a submodule or another repository. Empty when git fails. */
+export function trackedOrNew(cwd: string, files: readonly string[]): Set<string> {
+  try {
+    return new Set(
+      groups(files)
+        .flatMap((g) => git(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...g]).split("\0"))
+        .filter(Boolean),
+    );
+  } catch {
+    return new Set();
   }
 }
 
 /**
- * Lines of the file as it is now (1-based) that differ from the file at `base`; "all" when `base`
- * is null (the file is new since then). Deleted lines mark the line where they were.
+ * Of `files`, those git keeps in another form than the file on disk, as `.gitattributes` says: a filter (Git LFS and others),
+ * `ident`, another text encoding. The text of a commit cannot be compared with the file then. All of them when git fails.
  */
-export function changedLinesSince(cwd: string, base: string | null, file: string): number[] | "all" {
-  if (base === null) return "all";
-  let out: string;
+export function keptInAnotherForm(cwd: string, files: readonly string[]): Set<string> {
+  const out = new Set<string>();
   try {
-    out = git(cwd, ["diff", "-U0", "--no-color", base, "--", file]);
+    for (const g of groups(files)) {
+      const said = git(cwd, ["check-attr", "-z", "filter", "ident", "working-tree-encoding", "--", ...g]).split("\0"); // path, attribute, value, ...
+      for (let i = 0; i + 2 < said.length; i += 3) if (said[i + 2] !== "unspecified" && said[i + 2] !== "unset") out.add(said[i]!);
+    }
+    return out;
   } catch {
-    return [];
-  }
-  const lines: number[] = [];
-  for (const m of out.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
-    const start = Number(m[1]);
-    const count = m[2] === undefined ? 1 : Number(m[2]);
-    if (count === 0) lines.push(Math.max(1, start));
-    for (let i = 0; i < count; i++) lines.push(start + i);
-  }
-  return lines;
-}
-
-/** The parent of a commit, or null for a root commit. */
-export function parentOf(cwd: string, sha: string): string | null {
-  try {
-    return git(cwd, ["rev-parse", "--verify", "-q", `${checkRef(sha)}^`]).trim() || null;
-  } catch {
-    return null;
+    return new Set(files);
   }
 }

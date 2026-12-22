@@ -1,0 +1,22 @@
+{
+  "statements": [
+    {
+      "text": "In `sample_code/pipeline/load_warehouse.py` line 4, `common.rows` means the warehouse copy: the code passes each event to `to_row`, and only that copy takes an event.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/pipeline/load_warehouse.py",
+          "lines": "4",
+          "quote": "import common.rows"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/libs_warehouse/common/rows.py",
+          "lines": "4-5",
+          "quote": "def to_row(event: dict)"
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

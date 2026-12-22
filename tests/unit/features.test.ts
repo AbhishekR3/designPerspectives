@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import * as code from "../../src/core/codeMap.js";
+import { importsIn } from "../../src/core/codeReader.js";
 import * as diagrams from "../../src/core/diagrams.js";
 import { buildIndex } from "../../src/core/modelEdits.js";
 import { emptySidecar, sidecarData } from "../../src/core/designPerspectivesFile.js";
@@ -331,16 +332,7 @@ describe("features", () => {
       "def f():",
       "    from pkg import sub; import lazy",
     ].join("\n");
-    expect(code.pyModules(src)).toEqual([
-      ["os", 0],
-      ["pkg.mod", 0],
-      ["up", 2],
-      ["up.a", 2],
-      ["up.b", 2],
-      ["pkg", 0],
-      ["pkg.sub", 0],
-      ["lazy", 0],
-    ]);
+    expect(importsIn("m.py", src)).toMatchObject({ imports: ["os", "pkg.mod", "..up", "..up.a", "..up.b", "pkg", "pkg.sub", "lazy"].map((spec) => ({ spec })), cut: false });
     const d = tmpDir();
     fs.mkdirSync(path.join(d, "pkg"));
     fs.writeFileSync(path.join(d, "pkg/__init__.py"), "");

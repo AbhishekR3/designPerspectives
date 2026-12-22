@@ -232,7 +232,7 @@ describe("checkImport", () => {
     ["name taken in the same parent", (f) => (f.objects[1].name = "Database"), "/objects/1/name", /The name "Database" is already used here \(by "database"\)/],
     ["name twice in the file", (f) => (f.objects[1].name = "Ledger Service"), "/objects/0/name", /already used here \(by "ledger-events"\)/],
     ["name taken among people and systems", (f) => f.objects.push({ id: "cashpoint", type: "system", name: "ATM" }), "/objects/2/name", /already used here \(by "atm"\)/],
-    ["hidden code path", (f) => (f.objects[0].codePaths = [".github/workflows"]), "/objects/0/codePaths/0", /hidden path/],
+    ["hidden code path", (f) => (f.objects[0].codePaths = [".circleci/workflows"]), "/objects/0/codePaths/0", /hidden path/],
     ["code path outside", (f) => (f.objects[0].codePaths = ["../elsewhere"]), "/objects/0/codePaths/0", /inside the code folder/],
     ["code path missing", (f) => (f.relationships[0].codePaths = ["sample_code/nope"]), "/relationships/0/codePaths/0", /does not exist in the code folder/],
     ["relationship end missing", (f) => (f.relationships[0].source = "nobody"), "/relationships/0/source", /No element "nobody"/],

@@ -12,6 +12,7 @@ import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
 import {
   NEEDS_LLM,
   type BmoMaskedItem,
+  type ImportChoice,
   type KeyCodeEntry,
   type KeyCodeProposal,
   type BmoPickableLocalFile,
@@ -24,6 +25,7 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
+import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
@@ -438,6 +440,46 @@ function KeyCodeProposals({ proposals, onPin }: { proposals: KeyCodeProposal[]; 
   );
 }
 
+/** What BMO says each import with several matches means (resolve-imports): shown only, each row checked by dp. */
+function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpenFile?(path: string, lines?: { from: number; to: number }): void }) {
+  if (imports.length === 0) return null;
+  const link = (text: string, path: string, lines?: { from: number; to: number }) =>
+    onOpenFile ? (
+      <button type="button" className="link" onClick={() => onOpenFile(path, lines)}>
+        {text}
+      </button>
+    ) : (
+      <code>{text}</code>
+    );
+  return (
+    <div className="bmo-imports" data-testid="bmo-imports">
+      <h4 className="small">Which file is meant</h4>
+      <ul className="key-code-list" aria-label="Which file each import means">
+        {imports.map((r, i) => (
+          <li key={i} className="key-code-row" data-testid="bmo-import-row" data-verified={r.verified}>
+            <div className="key-code-main">
+              {link(`${r.file}:${r.line}`, r.file, { from: r.line, to: r.line })}
+              <code className="key-code-text">{r.spec}</code>
+              {r.target && (
+                <>
+                  <span aria-hidden="true">→</span>
+                  <span className="sr-only">means</span>
+                  {link(r.target, r.target)}
+                </>
+              )}
+            </div>
+            <p className="small">
+              <MarkdownInline text={r.why} links={false} />
+            </p>
+            {!r.verified && <p className="small key-code-warn">Not verified{r.problem ? `: ${r.problem}` : "."}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">This is only shown: dp draws no line from it and saves nothing.</p>
+    </div>
+  );
+}
+
 function ResultView({
   result,
   onClose,
@@ -494,6 +536,7 @@ function ResultView({
             {textActions?.(result.text, onClose)}
           </div>
           {result.proposals && <KeyCodeProposals proposals={result.proposals} onPin={onPin} />}
+          {result.imports && <ImportChoices imports={result.imports} onOpenFile={onOpenFile} />}
         </>
       )}
       {result.output === "import-file" && (
@@ -589,33 +632,44 @@ export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onCha
     const next = on ? [...sentAsIs, i] : sentAsIs.filter((x) => itemKey(x) !== itemKey(i));
     onChange(next.length ? next.map(({ file, line, key }) => ({ file, line, ...(key ? { key } : {}) })) : undefined);
   };
-  const rows = all ? sentAsIs : [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  // With "all", what is still masked is what stays hidden.
+  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  const choosable = rows.some((i) => !alwaysHidden(i.file));
+  const someNever = rows.some((i) => alwaysHidden(i.file));
   return (
     <div className="bmo-masked" data-testid="bmo-masked">
       <h4 data-testid="bmo-masked-title">Hidden values ({masked.length})</h4>
       {rows.length > 0 && (
         <>
-          <p className="muted small">Each is hidden in the prompt. The values are never listed here. Tick one to send it as it is; the preview is then built again.</p>
-          <label className="check">
-            <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
-            Send all as they are
-          </label>
+          <p className="muted small">Each is hidden in the prompt. The values are never listed here.{choosable ? " Tick one to send it as it is; the preview is then built again." : ""}</p>
+          {choosable && (
+            <label className="check">
+              <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
+              Send all as they are{someNever ? " (those always hidden stay hidden)" : ""}
+            </label>
+          )}
           <ul>
             {rows.map((i) => (
               <li key={itemKey(i)} data-testid="bmo-masked-item">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={all || chosen.has(itemKey(i))}
-                    disabled={all}
-                    onChange={(e) => toggle(i, e.target.checked)}
-                    data-testid="bmo-send-as-is"
-                    aria-label={`Send as it is: ${itemText(i)}`}
-                  />
-                  <span>
-                    <code>{itemText(i)}</code>
-                  </span>
-                </label>
+                {alwaysHidden(i.file) ? (
+                  <>
+                    <code>{itemText(i)}</code> <span className="muted small">{ALWAYS_HIDDEN_TEXT}</span>
+                  </>
+                ) : (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={chosen.has(itemKey(i))}
+                      disabled={all}
+                      onChange={(e) => toggle(i, e.target.checked)}
+                      data-testid="bmo-send-as-is"
+                      aria-label={`Send as it is: ${itemText(i)}`}
+                    />
+                    <span>
+                      <code>{itemText(i)}</code>
+                    </span>
+                  </label>
+                )}
               </li>
             ))}
           </ul>

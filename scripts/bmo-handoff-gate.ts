@@ -14,7 +14,7 @@
  * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
- * BMO's questions back; for propose-key-code also the verified and not verified key code rows. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  */
 
@@ -32,7 +32,8 @@ import { DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
 import { ModelError } from "../src/core/modelEdits.js";
 import { NotFound, Project } from "../src/core/project.js";
-import type { BmoCheckedCite, BmoStatement, KeyCodeProposal } from "../src/shared/types.js";
+import { terminalLine } from "../src/core/util.js";
+import type { BmoCheckedCite, BmoStatement, ImportChoice, KeyCodeProposal } from "../src/shared/types.js";
 
 const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]";
 
@@ -130,6 +131,17 @@ async function main(): Promise<void> {
     for (const p of ok) console.log(row(p));
     if (no.length) console.log("Not verified (cannot be pinned):");
     for (const p of no) console.log(row(p));
+  }
+  // resolve-imports: the rows dp checked (shown only; nothing is saved and no line is drawn).
+  if (result.imports) {
+    const row = (r: ImportChoice) => `- ${r.file}:${r.line} imports "${r.spec}"${r.target ? ` -> ${r.target}` : ""} · ${r.why.slice(0, 120)}${r.problem ? ` · ${r.problem}` : ""}`;
+    const ok = result.imports.filter((r) => r.verified);
+    const no = result.imports.filter((r) => !r.verified);
+    console.log("");
+    console.log(`Imports: ${ok.length} verified, ${no.length} not verified`);
+    for (const r of ok) console.log(terminalLine(row(r)));
+    if (no.length) console.log("Not verified:");
+    for (const r of no) console.log(terminalLine(row(r)));
   }
 }
 

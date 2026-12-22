@@ -1,11 +1,13 @@
 import { isExport } from "../exportMode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
 import { Fields, Section } from "./formParts";
 import { colourUpdates, commonValue, fieldPatches, resetColourUpdates, listChips, listPatches, symbolEditable, tagPatches, technologyEditable, type ElementPatch, type ListChip } from "./multiEdit";
 import { ColorField, StylePanel } from "./StylePanel";
-import type { AppState, DiagramNode, ElementSummary, Lens } from "../types";
+import { plural } from "../common/plural";
+import type { LinkedFilesOnly } from "../hooks/useLinkedFilesOnly";
+import { CODE_COVERAGE, type AmbiguousImport, type AppState, type DiagramNode, type ElementSummary, type Lens } from "../types";
 import type { Common } from "./panelProps";
 
 /** A text field for a value the selected elements may not share: empty with a "Mixed" hint, and saved only after the person typed in it. */
@@ -318,7 +320,60 @@ export function MultiPanel({
   );
 }
 
-export function CodeDiagramPanel(p: Common) {
+/** "Only files on a line to another element", and how many files that leaves. */
+function LinkedOnly({ linked }: { linked: LinkedFilesOnly }) {
+  const reason = useId();
+  const none = linked.linked === 0;
+  return (
+    <div className="code-only-linked">
+      <label>
+        <input type="checkbox" checked={linked.on} disabled={none} aria-describedby={none ? reason : undefined} onChange={(e) => linked.set(e.target.checked)} data-testid="code-only-linked" /> Only
+        files on a line to another element
+      </label>
+      <p className="muted small" role="status" data-testid="code-linked-count">
+        {linked.on ? linked.linked : linked.files} of {plural(linked.files, "file")} shown
+      </p>
+      {none && (
+        <p className="muted small" id={reason}>
+          No file here is on a line to another element.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The imports that match more than one file (Wave 5b): no line is drawn for them; BMO can be asked which file is meant. */
+function AmbiguousImports({ list, more, onOpenFile, onAsk }: { list: AmbiguousImport[]; more: number; onOpenFile: Common["onOpenFile"]; onAsk?(): void }) {
+  if (list.length + more === 0) return null;
+  return (
+    <details className="code-ambiguous" data-testid="code-ambiguous">
+      <summary>Imports that match several files ({list.length + more})</summary>
+      <p className="muted small">dp does not guess, so no line is drawn for these.</p>
+      <ul>
+        {list.map((a) => (
+          <li key={`${a.file}:${a.line}:${a.spec}`} data-testid="code-ambiguous-row">
+            <button type="button" className="link" onClick={() => onOpenFile(a.file, { from: a.line, to: a.line })}>
+              {a.file}:{a.line}
+            </button>{" "}
+            <code>{a.spec}</code>
+            <p className="muted small">
+              matches {plural(a.matches, "file")}: {a.candidates.join(", ")}
+              {a.matches > a.candidates.length ? `, and ${a.matches - a.candidates.length} more` : ""}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="muted small">{plural(more, "more import")} not listed.</p>}
+      {onAsk && (
+        <button type="button" className="small" onClick={onAsk} data-testid="code-ask-imports">
+          Ask BMO
+        </button>
+      )}
+    </details>
+  );
+}
+
+export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onResolveImports?(id: string, name: string): void }) {
   const { state, diagram, mutate } = p;
   const ownerId = diagram.scope!;
   const isRel = state.relationships.some((r) => r.id === ownerId);
@@ -336,12 +391,22 @@ export function CodeDiagramPanel(p: Common) {
           one is guessed from imports, a dotted one ends at this element's own box because no file is known. Click a line and choose "Leaves from file" or "Arrives at file" to set it.
         </p>
       )}
+      <p className="muted small" data-testid="code-coverage">
+        {CODE_COVERAGE}
+      </p>
+      {p.linkedOnly?.offered && <LinkedOnly linked={p.linkedOnly} />}
       {!diagram.code.hasRoot && (isExport() ? <p className="muted">Code files are not part of this snapshot.</p> : <p className="error">No code folder is set. Start with --code-root.</p>)}
       <Fields>
         <CodePaths paths={diagram.code.paths} onSave={save} />
       </Fields>
       {diagram.code.missing.length > 0 && !isExport() && <p className="warning">Not found in the code folder: {diagram.code.missing.join(", ")}</p>}
       {diagram.code.truncated && <p className="muted small">Only the first files are shown.</p>}
+      <AmbiguousImports
+        list={diagram.code.ambiguous ?? []}
+        more={diagram.code.ambiguousMore ?? 0}
+        onOpenFile={p.onOpenFile}
+        onAsk={!isRel && !isExport() && p.onResolveImports ? () => p.onResolveImports!(ownerId, diagram.code!.ownerName) : undefined}
+      />
       {state.model.ref.startsWith("draft:") && !state.readOnly && diagram.code.hasRoot && <NewPlannedFile ownerId={ownerId} paths={diagram.code.paths} mutate={mutate} onOpenFile={p.onOpenFile} />}
     </div>
   );

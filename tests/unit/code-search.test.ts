@@ -79,12 +79,12 @@ const STYLES: Record<string, string> = {
   "docs/notes.md": "Run parseorders nightly.\n",
 };
 
-/** The order and labels the STYLES fixture gives for "parseOrder": the name in the path first, then whole, other style and part, then more hits, then the shorter path. */
+/** The order and labels the STYLES fixture gives for "parseOrder": the files with a definition first, then the name in the path, then whole, other style and part, then more hits, then the shorter path. */
 const STYLES_ORDER = [
   ["src/orders/parseOrder.ts", "whole", "parseOrder"],
-  ["src/web/parse-order.css", "style", "parse-order"],
   ["src/orders/parse_order.py", "style", "parse_order"],
   ["src/orders/ParseOrder.java", "style", "ParseOrder"],
+  ["src/web/parse-order.css", "style", "parse-order"],
   ["src/api/handler.ts", "whole", "parseOrder"],
   ["src/api/legacy.js", "style", "PARSE_ORDER"],
   ["docs/notes.md", "part", "parseorder"],
@@ -136,8 +136,8 @@ describe("matching", () => {
     const dir = folder({ "a.ts": "const order = 1;\n", "b.ts": "class Order {}\n", "c.ts": "placeOrder(); reorder();\n", "d.ts": "or der\n", "e.ts": "const ORDER_ID = 1;\n" });
     const r = searchCode(new DiskCode(dir), OPEN, "order");
     expect(summary(r)).toEqual([
-      ["a.ts", "whole", "order"],
       ["b.ts", "style", "Order"],
+      ["a.ts", "whole", "order"],
       ["c.ts", "part", "Order"],
       ["e.ts", "part", "ORDER"],
     ]);
@@ -479,5 +479,46 @@ describe("versions", () => {
     expect(code.list("")).toEqual([{ name: "src", type: "dir" }]);
     expect(code.read("src/a.ts")).toBe("export const parseOrder = 1;\n");
     expect(searchCode(code, OPEN, "parseOrder").files.map((f) => f.path)).toEqual(["src/a.ts"]);
+  });
+});
+
+describe("definitions", () => {
+  const marks = (r: ReturnType<typeof searchCode>) => r.files.map((f) => [f.path, f.def ?? false, f.lines.filter((l) => l.def).map((l) => l.line)]);
+
+  it("marks the definition's line, shows it among the three lines and puts its file first", () => {
+    const code = memory({
+      "src/run.ts": "run();\nrun();\n",
+      "src/b.ts": "run();\nrun();\nrun();\nrun();\n\nexport function run() {}\n",
+    });
+    const r = searchCode(code, OPEN, "run");
+    expect(marks(r)).toEqual([
+      ["src/b.ts", true, [6]],
+      ["src/run.ts", false, []],
+    ]);
+    // Three lines, the marked one among them, printed in line order.
+    expect(r.files[0]!.lines.map((l) => l.line)).toEqual([1, 2, 6]);
+    expect(r.files[0]!.lines[0]).not.toHaveProperty("def");
+    expect(r.files[1]).not.toHaveProperty("def");
+    expect(JSON.stringify(searchCode(code, OPEN, "run"))).toBe(JSON.stringify(r));
+  });
+
+  it("marks a definition in another naming style, never a part of a longer name, a comment or a language without patterns", () => {
+    const code = memory({
+      "a.py": "def parse_order(x):\n    return x\n",
+      "b.ts": "// function parseOrder() {}\n/*\nfunction parseOrder() {}\n*/\nparseOrder();\n",
+      "c.ts": "function parseOrders() {}\n",
+      "d.md": "function parseOrder() {}\n",
+      "e.sql": "function parseOrder() {}\n",
+    });
+    const r = searchCode(code, OPEN, "parseOrder");
+    expect(marks(r).filter(([, def]) => def)).toEqual([["a.py", true, [1]]]);
+    expect(r.files.find((f) => f.path === "c.ts")?.match).toBe("part");
+    expect(r.files).toHaveLength(5);
+  });
+
+  it("gives no marks for a query that names a member", () => {
+    const code = memory({ "a.ts": "function run() {} // x\nconst a = Job.run;\nJob#run;\nJob::run;\n" });
+    expect(searchCode(code, OPEN, "run").files[0]?.def).toBe(true);
+    for (const q of ["Job.run", "Job::run", "Job#run"]) expect(searchCode(code, OPEN, q).files[0]).not.toHaveProperty("def");
   });
 });

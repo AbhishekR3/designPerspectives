@@ -8,20 +8,23 @@
  * The one rewrite is technology names: a name the project already has in another letter case is written
  * the project's way (`techNormaliser`), and a warning says so.
  *
- * Code is read only through a `CodeSource` (`DiskCode` confines reads to the code folder and refuses hidden
- * paths), never with raw file access.
+ * Code is read only through a `CodeSource` (`DiskCode` confines reads to the code folder and refuses the hidden
+ * paths dp's built-in list does not cover), never with raw file access.
  */
 
-import { expandPaths, scanImports } from "../core/codeMap.js";
+import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import { isHidden, trimEndSlashes } from "../core/util.js";
+import { BUILT_IN_DOTS } from "../core/dotPaths.js";
+import { ImportReader } from "../core/importReader.js";
+import { trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
 import { secretIn } from "../assistant/redact.js";
 import { pointer } from "./schema.js";
-import { compileGlob, globMatches, type Evidence, type Fact } from "./scan.js";
+import { compileGlob, globMatches } from "./globs.js";
+import { type Evidence, type Fact } from "./scan.js";
 
 /** The model's kind for each object type of the file. */
 export const KIND_OF: Record<ImportObjectType, Kind> = { person: "person", system: "softwareSystem", container: "container", component: "component" };
@@ -318,7 +321,7 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
       if (e.kind !== "file") return;
       const ep = pointer(pointer(at, "evidence"), j);
       const rel = cleanRel(e.path);
-      if (rel === null || rel === "" || isHidden(rel)) return warn(pointer(ep, "path"), `"${e.path}" is outside the code folder or hidden; it cannot be checked.`);
+      if (rel === null || rel === "" || !BUILT_IN_DOTS.file(rel)) return warn(pointer(ep, "path"), `"${e.path}" is outside the code folder or hidden; it cannot be checked.`);
       if (hasCode && code!.kind(rel) !== "file") warn(pointer(ep, "path"), `"${e.path}" is not a file in ${code!.label}.`);
       if (e.lines && e.lines[0] > e.lines[1]) warn(pointer(ep, "lines"), "The first line comes after the last.");
     });
@@ -342,12 +345,14 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
 
 /**
  * Claimed relationships between two components whose code is mapped, checked against the imports in that
- * code: a claimed one with no import is a warning (it may be a call that is not an import), and imports
- * between components of the file with no relationship either way are listed. Reads at most MAX_FILES
- * files per component (expandPaths).
+ * code: a claimed one with no import is a warning (it may be a call that is not an import), unless dp cannot
+ * tell whether there is one, and imports between components of the file with no relationship either way are
+ * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full.
  */
 function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, warn: (p: string, m: string) => void): void {
   const pathsOf = new Map<string, string[]>();
+  /** The components with more files than are read. */
+  const more = new Set<string>();
   const nameOf = (id: string) => {
     const i = fileObj.get(id);
     return i !== undefined ? file.objects[i]!.name : (idx.elements.get(id)?.name ?? id);
@@ -367,8 +372,9 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   for (const id of [...involved].sort()) {
     const paths = mapped(id);
     if (!paths.length) continue;
-    const [files] = expandPaths(code, paths);
-    if (files.length) pathsOf.set(id, files);
+    const found = filesBehind(code, paths, END_FILES_MAX);
+    if (found.files.length) pathsOf.set(id, found.files);
+    if (found.more) more.add(id);
   }
   if (pathsOf.size < 2) return;
   // A file belongs to the component with the longest matching path (a component inside another's folder).
@@ -383,28 +389,32 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
       }
     }
   }
-  const edges = new Map<string, number>();
-  for (const [a, b] of scanImports(code, [...owner.keys()].sort())) {
-    const ca = owner.get(a)?.id;
-    const cb = owner.get(b)?.id;
+  const reader = new ImportReader(code);
+  /** Per pair of components, the imports between them: one that names a folder is one, whatever number of files it leads to. */
+  const edges = new Map<string, Set<string>>();
+  for (const e of reader.scan([...owner.keys()].sort()).edges) {
+    const ca = owner.get(e.from)?.id;
+    const cb = owner.get(e.to)?.id;
     if (!ca || !cb || ca === cb) continue;
     const k = `${ca}\u0000${cb}`;
-    edges.set(k, (edges.get(k) ?? 0) + 1);
+    const found = edges.get(k) ?? new Set();
+    edges.set(k, found.add(`${e.from}\u0000${e.folder === undefined ? e.to : `${e.folder}/`}`));
   }
+  const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
-    if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target)) continue;
-    if (!edges.has(`${p.source}\u0000${p.target}`)) {
+    if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target) || more.has(p.source) || more.has(p.target)) continue;
+    if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) === null) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }
   }
   const claimed = new Set(planned.map((p) => `${p.source}\u0000${p.target}`));
   for (const r of idx.relationships.values()) claimed.add(`${r.sourceId}\u0000${r.destinationId}`);
-  for (const [k, n] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+  for (const [k, found] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (claimed.has(k)) continue;
     const [a, b] = k.split("\u0000") as [string, string];
     const at = fileObj.has(a) ? pointer("/objects", fileObj.get(a)!) : fileObj.has(b) ? pointer("/objects", fileObj.get(b)!) : null;
     if (!at) continue;
-    warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${n} import${n === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
+    warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${found.size} import${found.size === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
   }
 }
 

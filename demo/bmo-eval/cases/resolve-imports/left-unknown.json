@@ -1,0 +1,41 @@
+{
+  "id": "left-unknown",
+  "task": "resolve-imports",
+  "about": "Two imports each match two files: one can be told from the call, the other's two copies are the same, so a good answer leaves it in the unknowns.",
+  "selectors": {
+    "element": "warehouse-loader"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/pipeline/load_warehouse.py",
+      "file:sample_code/libs_warehouse/common/rows.py"
+    ],
+    "unknowns": [
+      {
+        "id": "retry-copy",
+        "terms": [
+          "common.retry"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/pipeline/consume.py"
+    ]
+  },
+  "files": {
+    "sample_code/pipeline/load_warehouse.py": "\"\"\"Stage 3: load masked events into the data warehouse.\"\"\"\n\nimport common.retry\nimport common.rows\n\n\ndef load(events: list[dict]) -> int:\n    rows = [common.rows.to_row(e) for e in events]\n    common.retry.with_retry(lambda: insert(rows), attempts=3)\n    return len(rows)\n\n\ndef insert(rows: list[tuple]) -> None:\n    pass\n",
+    "sample_code/libs_warehouse/common/rows.py": "\"\"\"Rows of the warehouse tables.\"\"\"\n\n\ndef to_row(event: dict) -> tuple:\n    return (event.get(\"id\"), event.get(\"amount\"))\n",
+    "sample_code/libs_report/common/rows.py": "\"\"\"Rows of a printed report.\"\"\"\n\n\ndef to_row(cells: list[str]) -> str:\n    return \" | \".join(cells)\n",
+    "sample_code/libs_warehouse/common/retry.py": "\"\"\"Call a function again when it fails.\"\"\"\n\n\ndef with_retry(fn, attempts: int):\n    for attempt in range(attempts):\n        try:\n            return fn()\n        except OSError:\n            if attempt == attempts - 1:\n                raise\n",
+    "sample_code/libs_report/common/retry.py": "\"\"\"Call a function again when it fails.\"\"\"\n\n\ndef with_retry(fn, attempts: int):\n    for attempt in range(attempts):\n        try:\n            return fn()\n        except OSError:\n            if attempt == attempts - 1:\n                raise\n"
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

@@ -8,8 +8,11 @@ import { diffModels } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { DiskCode, NO_CODE, type CodeSource } from "../core/codeFiles.js";
 import { hideFolders } from "../core/codeView.js";
+import type { DotRule } from "../core/dotPaths.js";
+import { DotPathList } from "../core/dotPathList.js";
 import { ownFolderTest } from "../assistant/fileGate.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
+import { GitTimeout } from "../core/gitRun.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore, type KeySource } from "../core/credentials.js";
@@ -21,10 +24,11 @@ import * as ops from "../core/modelEdits.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
 import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { Project, type ModelSource } from "../core/project.js";
+import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
-import { Auth, decide, defaultLensFor, heldPermissions, permissions, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { Auth, decide, defaultLensFor, heldPermissions, permissions, readableAsCode, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { TestSession } from "./testSession.js";
 import { canOpenHere, type Opener } from "./openLocal.js";
 import { TraceStore } from "../core/traces.js";
@@ -281,7 +285,11 @@ export interface Ctx {
   drafts: Drafts;
   gitModels: GitModels;
   gitCodes: GitCodes;
+  /** The code folder for what checks the model or writes a file (the scan, the import and its review, the coding plan, the
+   *  read before a write): of the dot paths, only dp's built-in list. What a person is shown is `sel().code`. */
   disk: DiskCode;
+  /** The dot paths this project adds on this computer (dotPathList.ts, SEC-02); the code a request shows follows them. */
+  dotPaths: DotPathList;
   ok: (c: Context) => Response;
   /** The model version and comparison the current request selected. */
   sel: () => Selection;
@@ -354,6 +362,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const readOnly = opts.readOnly ?? false;
   const project = new Project(root, opts.codeRoot);
   const auth = opts.auth ?? new Auth(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits });
+  // A single project's Auth refuses such a file itself; a hub's looks at the hub folder, not at each project's code folder.
+  if (opts.auth && readableAsCode(project.codeRoot, auth.file)) {
+    throw new HttpError(500, "This project cannot be opened: the hub's users file is inside its folder, where dp could show it as code. Someone with access to the server must move that file.");
+  }
   const now = opts.now ?? Date.now;
   // Each request selects a model version; handlers read it from here (requests interleave at
   // `await`, so this cannot be a plain variable).
@@ -365,6 +377,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const gitModels = new GitModels(project.dir);
   const gitCodes = new GitCodes(opts.noCode ? null : project.codeRoot);
   const disk = new DiskCode(opts.noCode ? null : project.codeRoot);
+  const dotPaths = new DotPathList({ projectRoot: project.root, codeRoot: project.codeRoot, usersFiles: [auth.file, usersPath(project.root)] });
   const ok = (c: Context) => c.json({ ok: true });
   let credentials = opts.credentials;
   if (!credentials) {
@@ -374,9 +387,22 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
 
   /** A version's code without the project's own folders (`hideFolders`): what every reader of the version's code sees. The test is made per call, so a folder made since still counts. */
   const shown = (code: CodeSource): CodeSource => hideFolders(code, ownFolderTest(project, code));
+  /** The code folder as a request shows it. `dots`: the dot paths that count now (`dotPaths.rule()`), asked once per request, so both sides of a comparison have the same. */
+  const shownDisk = (dots: DotRule): CodeSource => shown(new DiskCode(disk.root, dots));
 
   const sel = (): Selection =>
-    selection.getStore() ?? { src: project, ref: "main", title: "Main model", cmp: null, cmpRef: null, cmpTitle: null, code: shown(disk), cmpCode: null, planned: [], person: null };
+    selection.getStore() ?? {
+      src: project,
+      ref: "main",
+      title: "Main model",
+      cmp: null,
+      cmpRef: null,
+      cmpTitle: null,
+      code: shownDisk(dotPaths.rule()),
+      cmpCode: null,
+      planned: [],
+      person: null,
+    };
   const src = () => sel().src;
   const writable = (): Project => {
     const s = src();
@@ -387,48 +413,50 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
 
   const draftId = (ref: string) => ref.slice("draft:".length);
   /** A version's model, title and code. */
-  const resolve = (ref: string): [ModelSource, string, CodeSource] => {
-    if (ref === "main") return [project, "Main model", shown(disk)];
+  const resolve = (ref: string, dots: DotRule): [ModelSource, string, CodeSource] => {
+    if (ref === "main") return [project, "Main model", shownDisk(dots)];
     if (ref.startsWith("draft:")) {
       const id = draftId(ref);
-      return [drafts.get(id), `Draft: ${drafts.info(id).title}`, shown(drafts.code(id))];
+      return [drafts.get(id), `Draft: ${drafts.info(id).title}`, shown(drafts.code(id, dots))];
     }
     if (ref.startsWith("ref:")) {
       const name = ref.slice("ref:".length);
       const snap = gitModels.at(name);
       let code: CodeSource;
       try {
-        code = gitCodes.at(name);
-      } catch {
+        code = gitCodes.at(name, dots);
+      } catch (e) {
+        if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
         code = NO_CODE; // the code folder is in another repository without that ref
       }
       return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, shown(code)];
     }
     throw new HttpError(422, `Unknown model version "${ref}".`);
   };
-  const resolveCompare = (ref: string, against: string): [ModelSource, string, CodeSource] => {
+  const resolveCompare = (ref: string, against: string, dots: DotRule): [ModelSource, string, CodeSource] => {
     if (against === "base") {
       if (!ref.startsWith("draft:")) throw new HttpError(422, "Only a draft has a base to compare with.");
       // A draft's planned code edits are compared with the code folder as it is now.
-      return [drafts.base(draftId(ref)), "Main model when the draft was made", shown(disk)];
+      return [drafts.base(draftId(ref)), "Main model when the draft was made", shownDisk(dots)];
     }
     // A draft measured against main as it is now (not as it was when the draft was made).
-    if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", shown(disk)];
-    return resolve(against);
+    if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", shownDisk(dots)];
+    return resolve(against, dots);
   };
 
   const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
   // Runs after the sign-in and the project access check (app.ts), so `who` is the person as this project sees them.
   const selectVersion: MiddlewareHandler = async (c, next) => {
     const ref = c.req.header("x-dp-model")?.trim() || "main";
-    const [s, title, code] = resolve(ref);
+    const dots = dotPaths.rule();
+    const [s, title, code] = resolve(ref, dots);
     s.reloadIfChanged();
     const against = c.req.header("x-dp-compare")?.trim() || null;
     let cmp: ModelSource | null = null;
     let cmpTitle: string | null = null;
     let cmpCode: CodeSource | null = null;
     if (against) {
-      [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against);
+      [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against, dots);
       cmp.reloadIfChanged();
     }
     const planned = ref.startsWith("draft:") ? [...drafts.codePlan(draftId(ref)).files().keys()] : [];
@@ -479,6 +507,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     gitModels,
     gitCodes,
     disk,
+    dotPaths,
     ok,
     sel,
     writable,

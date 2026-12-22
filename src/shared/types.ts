@@ -225,7 +225,7 @@ export interface DiagramNode extends ElementSummary {
   linkedElementName?: string | null;
   filePath?: string;
   lineCount?: number | null;
-  /** Code files: hash of the content, to tell changed files apart when comparing versions. */
+  /** Code files: hash of the content, to tell changed files apart when comparing versions. The server's own: never in an answer (a short masked value could be guessed from it). */
   contentHash?: string;
   /** Code diagram: an element outside the code shown (a neighbour at the other end of a relationship), drawn faded. */
   outside?: boolean;
@@ -350,7 +350,17 @@ export interface Diagram {
     codeKey: string | null;
     archType?: string;
   };
-  code?: { ownerName: string; paths: string[]; missing: string[]; hasRoot: boolean; truncated: boolean };
+  code?: {
+    ownerName: string;
+    paths: string[];
+    missing: string[];
+    hasRoot: boolean;
+    truncated: boolean;
+    /** Imports of the files shown that match several files, so dp draws no line for them (at most AMBIGUOUS_MAX, in file and line order); missing when there is none. */
+    ambiguous?: AmbiguousImport[];
+    /** How many such imports there are beyond the ones listed; missing when all are. */
+    ambiguousMore?: number;
+  };
   /** Set when compared with another version; `removed`: this diagram exists only in that version. */
   compare?: { against: string; removed: boolean };
   /** The sticky notes stored on this diagram, in stored order; missing when it has none. */
@@ -1082,6 +1092,32 @@ export interface OpenTypesInput {
 }
 
 /**
+ * GET and PUT /api/code/dot-paths (Wave 5b, SEC-02): the files and folders whose name starts with a dot that dp may read as
+ * code. They are read only: their text is always shown masked, and dp never writes, plans or opens one. An entry that ends in
+ * "/" is a folder, any other is a file.
+ */
+export interface DotPaths {
+  /** Built in, the same on every computer: `.github/` at the top of the code folder, and file names that count in any folder. */
+  builtIn: string[];
+  /** Never readable, whatever a list says (`.git`, `.dp`, `.env`, credentials and shell histories). */
+  never: string[];
+  /** The entries the project's `.dp/dot-paths.json` adds (sorted), whether or not they count here. */
+  added: string[];
+  /** True when the added entries count on this computer: there are none, or dp saved this list here itself. */
+  accepted: boolean;
+  /** Why the added entries do not count, or why their file cannot be used; null when all is well. Never a path outside the project. */
+  problem: string | null;
+  /** True when this request may change the added entries (the right to manage people, on a server that is not read-only). */
+  canSave: boolean;
+}
+
+/** PUT /api/code/dot-paths (`people.manage`): the whole list of added entries, each relative to the code folder. A repeat or a
+ *  built-in entry is dropped; an entry on the never list, with a wildcard, or whose first name has no dot is refused. At most 50. */
+export interface DotPathsInput {
+  added: string[];
+}
+
+/**
  * POST /api/open-local (`open`, header `X-DP-Open: 1`): open a file a local reference names in its default app. `path` is
  * the path exactly as a reference stores it (a `{local}` attachment of an object, a view, a comment, a reply or a decision,
  * or a decision's `local:` link) in the version the request shows. POST /api/code/open-local takes the same body with
@@ -1099,7 +1135,7 @@ export interface OpenLocalInput {
 export interface CodeFile {
   path: string;
   content: string;
-  /** The version a save sends back: the file's modification time in seconds (0 at a git ref). */
+  /** The version a save sends back: the file's modification time in seconds (0 at a git ref, and for a `masked` file: neither can be saved). */
   mtime: number;
   /** In a draft: the planned edit of this file, if any. */
   planned: "added" | "changed" | "deleted" | null;
@@ -1111,6 +1147,38 @@ export interface CodeFile {
    * and at a git ref.
    */
   original?: { content: string; mtime: number } | null;
+  /** True for a file under a path that starts with a dot (Wave 5b, SEC-02): `content` has its secret values masked, and the file is read only in every version. Absent otherwise. */
+  masked?: true;
+}
+
+// ------------------------------------------------------------------ what dp finds in code by pattern (Wave 5b, COD-03, COD-06)
+
+/** Said wherever dp shows what its patterns found: the code diagram, a highlighted file, the Import page and the coding plan. */
+export const CODE_COVERAGE = "Found by pattern. Imports built at run time, injected dependencies and generated code are not seen.";
+
+/** The most imports with several matches a diagram or the scan's evidence lists. */
+export const AMBIGUOUS_MAX = 20;
+/** The most matching files listed for one such import. */
+export const AMBIGUOUS_CANDIDATES_MAX = 20;
+
+/** An import that matches more than one file of the code folder: dp does not guess, so it draws no line for it. */
+export interface AmbiguousImport {
+  /** The file the import is in, relative to the code root. */
+  file: string;
+  line: number;
+  /** What is imported, as the file has it, without quotes (at most 200 characters). */
+  spec: string;
+  /** The files it matches, sorted (at most AMBIGUOUS_CANDIDATES_MAX). */
+  candidates: string[];
+  /** How many files it matches in all. */
+  matches: number;
+}
+
+/** Files of one language, for the element's code (a file dp has no language for is not counted). */
+export interface LanguageCount {
+  /** The language's name as shown ("TypeScript"). */
+  language: string;
+  files: number;
 }
 
 // ------------------------------------------------------------------ the checklist (REC-05)
@@ -1439,10 +1507,32 @@ export interface FunctionInfo {
   changed: boolean;
 }
 
+/**
+ * Lines of a file that backtracking points at (Wave 5b, COD-04), from the text of the version shown:
+ * - `pinned`: key code of the step's element: a named entry covers the function it names, else the line the name is on (a main
+ *   file has no name, so nothing is highlighted for it);
+ * - `changed`: lines changed inside the window, or not committed yet;
+ * - `imported`: a function or class whose name is used in a file of another step that imports this file.
+ */
+export interface CodeHighlight {
+  kind: "pinned" | "changed" | "imported";
+  /** The first and last line, from 1. */
+  from: number;
+  to: number;
+  /** pinned and imported: the name. */
+  name?: string;
+  /** imported: the steps (their `index`) whose files use it, ascending. */
+  steps?: number[];
+}
+
 export interface BacktrackFile {
   path: string;
   exists: boolean;
   functions: FunctionInfo[];
+  /** In line order, then pinned, changed, imported; empty for a file that is not there. */
+  highlights: CodeHighlight[];
+  /** The element whose key code a pin on this file goes to: the step's element when its code paths cover the file, else null. */
+  pinOwner: string | null;
   /** Newest first. */
   commits: CommitInfo[];
   /** How many commits of the file are inside the window (more than the ones listed when above 3). */
@@ -1484,9 +1574,13 @@ export interface BacktrackResult {
   recentDays: number;
   /** ISO date: changes on or after it count as recent. */
   since: string;
-  /** False when the code folder or the model is not in a git repository. */
+  /** ISO date the recent window ends, for a git version: the time of its commit. Null: now. */
+  until: string | null;
+  /** False when the code folder or the model is not in a git repository, or its repository does not have the git version shown. */
   codeHistory: boolean;
   modelHistory: boolean;
+  /** Why some history is missing, in words (git took too long). Null: none is, as far as dp knows. */
+  historyProblem: string | null;
 }
 
 // ------------------------------------------------------------------ traces (GET /api/traces)
@@ -2060,7 +2154,7 @@ export type IntakeDepth = ScanLevel;
 
 /** A system in the shipped list of known services, or one the intake adds. */
 export interface KnownService {
-  match: { npm?: string[]; pypi?: string[]; go?: string[]; image?: string[]; host?: string[] };
+  match: { npm?: string[]; pypi?: string[]; go?: string[]; maven?: string[]; cargo?: string[]; gem?: string[]; composer?: string[]; nuget?: string[]; image?: string[]; host?: string[] };
   /** The external system's name, as it would appear on a diagram. */
   system: string;
   /** A short category: payments, identity, email, sms, analytics, search, maps, llm, feature-flags, monitoring, error-tracking, database, cache, queue, object-storage. */
@@ -2146,6 +2240,10 @@ export interface EvidenceSummary {
   };
   /** Folder-to-folder import edges found. */
   imports: number;
+  /** Imports that match several files, so no edge was counted for them (Wave 5b). */
+  ambiguousImports: number;
+  /** True when the file was written by an earlier dp or with an earlier table of code patterns (Wave 5b): it is still used, and a new scan may find more. */
+  stale: boolean;
   notParsed: { path: string; reason: string }[];
   limits: ScanLimit[];
 }
@@ -2238,7 +2336,8 @@ export interface Analysis {
   broken: string[];
 }
 
-export type BmoTaskId = "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help" | "propose-key-code";
+export type BmoTaskId =
+  "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help" | "propose-key-code" | "resolve-imports";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */
@@ -2695,6 +2794,8 @@ export type BmoRunResult = BmoRunInfo &
         answer: BmoCitedAnswer;
         /** propose-key-code (Wave 5a, COD-15): the rows made from the answer's verified file cites; only a verified row can be pinned. */
         proposals?: KeyCodeProposal[];
+        /** resolve-imports (Wave 5b, COD-10): the rows made from the answer, each checked by dp; shown only, nothing is saved and no line is drawn from them. */
+        imports?: ImportChoice[];
       }
     | ({ output: "import-file" } & ImportDraftResult)
     | { output: "decision"; decision: { id: string; file: string; title: string } }
@@ -3004,6 +3105,8 @@ export interface CodeSearchLine {
   text: string;
   /** The match in `text` as [start, end) character offsets, found again in the masked text. */
   at: [number, number];
+  /** The line looks like the definition of the name (Wave 5b): a pattern matched it, nothing was parsed. Absent otherwise, and for a language with no patterns. */
+  def?: true;
 }
 
 /** One file that holds the name. Every number is counted on the masked text. */
@@ -3018,8 +3121,10 @@ export interface CodeSearchFile {
   inPath: boolean;
   /** How many lines matched. */
   hits: number;
-  /** Up to `CODE_SEARCH_LINES` of them. */
+  /** Up to `CODE_SEARCH_LINES` of them, a line that looks like the definition first (Wave 5b). */
   lines: CodeSearchLine[];
+  /** One of its lines looks like the definition of the name; such files come first. */
+  def?: true;
 }
 
 /** `GET /api/code/search`, `dp find --code` and the chat's `where`: the files that hold a name. Computed: the same input gives the same bytes. */
@@ -3079,6 +3184,8 @@ export interface KeyCodeCheck {
   status: KeyCodeStatus;
   /** ok and moved: the line the name is on now. */
   line?: number;
+  /** ok and moved: the line looks like the definition of the name (Wave 5b, see `CodeSearchLine.def`). */
+  def?: true;
   /** The result in words ("moved to line 42", "the file is gone"). */
   text: string;
   /** file-missing, name-missing and outside-paths: the rule ID (KEY_CODE_RULES); none for ok, moved and not-checked. */
@@ -3086,7 +3193,7 @@ export interface KeyCodeCheck {
 }
 
 /** Why a file is suggested as key code (a heuristic, never saved without a click). */
-export type KeyCodeHintSignal = "name" | "folder" | "used" | "longest";
+export type KeyCodeHintSignal = "name" | "folder" | "entry" | "used" | "longest";
 
 /** A file dp suggests as a component's key code, with the signal that put it there. */
 export interface KeyCodeHint {
@@ -3106,6 +3213,10 @@ export interface KeyCodeResponse {
   hints: KeyCodeHint[];
   /** The hints were found within the search caps and a cap cut them ("searched N of M files"), or null. */
   hintsCut: string | null;
+  /** The element's code files per language, most files first (Wave 5b); counted from file names, only the files dp may open. */
+  languages: LanguageCount[];
+  /** The count stopped at its cap, in words, or null. */
+  languagesCut: string | null;
 }
 
 /** A row BMO proposed for an element's key code (propose-key-code), after dp checked it. */
@@ -3117,6 +3228,22 @@ export interface KeyCodeProposal {
   /** Only a verified row can be pinned. */
   verified: boolean;
   /** Why the row could not be verified, in words. */
+  problem?: string;
+}
+
+/** What BMO says an import with several matches means (resolve-imports, Wave 5b), after dp checked it. */
+export interface ImportChoice {
+  /** The import, one of those dp listed in the prompt. */
+  file: string;
+  line: number;
+  spec: string;
+  /** The file BMO says it means, always one of dp's candidates; null when the row does not hold. */
+  target: string | null;
+  /** BMO's reason, shown as plain text. */
+  why: string;
+  /** True when the cite covers the import's line and the file is one of dp's candidates. */
+  verified: boolean;
+  /** Why the row does not hold, in words. */
   problem?: string;
 }
 

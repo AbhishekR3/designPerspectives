@@ -20,6 +20,14 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   2. The secret check and the masking skip the `name` values of `dp.data` and the `asset` values of `dp.data.access`: they are names a person gave, like element names.
   3. Read a secret field's name followed by `,` or `}` in JSON as a name in a list, not as a key with a value. **Recommended** [Proposal]: it fixes the misread JSON for every field, not only data; text like `credentials: CU` is still flagged, because it reads as a key with a value.
 
+### OQ-COD-3: should a folder that holds only one other folder count toward the scan's depth limit?
+
+- **What was found (fact):** the scan proposes component folders at most `componentDepth` folders under a container's source root (default 2, at most 10; `src/import/intake.ts`). Java, Kotlin, Scala and C# projects keep their code under long package paths: `src/main/java/com/acme/shop/orders/` is seven folders deep. Such a project gives no component candidate until the setting is raised. Since Wave 5b the scan says how many folders it left out and which setting to raise (limit `component-depth`, `src/import/scan.ts`).
+- **Affects:** COD-02 (the scan's component rule), [Wave 15](waves/wave-15-guided-import-interview.md) (its component cards come from these candidates).
+- **Options:**
+  1. Keep the rule: a person raises the setting when the scan says so.
+  2. A folder that holds only one other folder and no source file does not count. **Recommended** [Proposal]: long package paths then give components without a setting. The cost: the candidates of a project scanned before can change, so the scan would have to say so.
+
 ### OQ-PRO-1: the purpose, measures, ground truth and repos of the benchmarks
 
 - **Affects:** [Wave 35](waves/wave-35-benchmarks.md) (all of it), the README and the 1.0.0 release notes (where the numbers appear), [release-1.0.0-checklist.md](release-1.0.0-checklist.md) (the Benchmarks item).

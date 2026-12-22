@@ -134,6 +134,7 @@ describe("on by default (no LLM connected), and the settings", () => {
       "help",
       "import-level",
       "propose-key-code",
+      "resolve-imports",
       "suggest-labels",
     ]);
     expect(st.tasks.find((t: any) => t.id === "explain")).toEqual({ id: "explain", title: "Explain", output: "text" });

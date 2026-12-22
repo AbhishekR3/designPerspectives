@@ -10,6 +10,10 @@ export const LENS_KEY = "dp.lens";
  */
 export const lensKey = (root: string, user?: string | null) => `${LENS_KEY}:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}`;
 
+/** The key of "Only files on a line to another element" for one code diagram (like `lensKey`: per project and signed-in name). */
+export const linkedFilesKey = (root: string, user: string | null | undefined, diagram: string) =>
+  `dp.codeLinkedOnly:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}:${diagram}`;
+
 /** The key of the recent model versions of the project in `root` (like `lensKey`: per project, and per signed-in name). */
 export const recentVersionsKey = (root: string, user?: string | null) =>
   `dp.recentVersions:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}`;

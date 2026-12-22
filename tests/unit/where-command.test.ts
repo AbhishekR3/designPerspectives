@@ -85,7 +85,7 @@ describe("the route", () => {
     expect(r).toMatchObject({ command: "where", query: "parseOrder", class: "computed", found: true, searchedInstead: false });
     expect(r.code?.files.map((f) => f.path)).toEqual(["sample_code/api/orders.py", "sample_code/api/more.py"]);
     const first = r.lines[0]!;
-    expect(first.text).toBe("sample_code/api/orders.py: 2 lines, other naming style");
+    expect(first.text).toBe("sample_code/api/orders.py: 2 lines, other naming style, looks like a definition");
     expect(first.chip).toEqual({ label: "sample_code/api/orders.py", target: { to: "file", path: "sample_code/api/orders.py", from: 1, to_: 1 } });
     expect(r.lines[1]?.text).toBe("  1: def parse_order(x):");
     const more = r.lines.find((l) => l.chip?.target.to === "file" && l.chip.target.path.endsWith("more.py"))!;

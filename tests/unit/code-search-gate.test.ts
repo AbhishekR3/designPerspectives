@@ -321,8 +321,8 @@ describe("the project's own folders", () => {
   it("are paths relative to the code root, worked out from the folders alone", () => {
     expect(HANDOFF_FOLDER).toBe("architecture/import/handoff");
     expect(PROMPTS_HANDOFF_FOLDER).toBe(HANDOFF_FOLDER);
-    expect(ownFolders("/p", "/p")).toEqual(["architecture", "architecture/import/handoff"]);
-    expect(ownFolders("/w/p", "/w")).toEqual(["p/architecture", "p/architecture/import/handoff"]);
+    expect(ownFolders("/p", "/p")).toEqual(["architecture", "architecture/import/handoff", ".dp"]);
+    expect(ownFolders("/w/p", "/w")).toEqual(["p/architecture", "p/architecture/import/handoff", "p/.dp"]);
     expect(ownFolders("/p", "/p/src")).toEqual([]);
     expect(ownFolders("/p", "/q")).toEqual([]);
     expect(ownFolders("/p", "/p/architecture")).toEqual(["", "import/handoff"]);
@@ -331,15 +331,15 @@ describe("the project's own folders", () => {
 
   it("a path is in them as given or once its links are resolved; a folder that is a link counts by its real path too", () => {
     const plain = inFolders({}, ["architecture"]);
-    expect(["architecture", "architecture/x.json", "./architecture/y"].map(plain)).toEqual([true, true, true]);
-    expect(["architectures/x", "src/architecture/x", "x"].map(plain)).toEqual([false, false, false]);
+    expect(["architecture", "architecture/x.json", "./architecture/y"].map((p) => plain(p))).toEqual([true, true, true]);
+    expect(["architectures/x", "src/architecture/x", "x"].map((p) => plain(p))).toEqual([false, false, false]);
     // A path that leaves the code root or is absolute is never code: no other spelling gets past the test.
-    expect(["../architecture/x", "/abs/architecture/x", "c:architecture/x"].map(plain)).toEqual([true, true, true]);
+    expect(["../architecture/x", "/abs/architecture/x", "c:architecture/x"].map((p) => plain(p))).toEqual([true, true, true]);
     expect(inFolders({}, [""])("anything")).toBe(true);
     expect(inFolders({}, ["../elsewhere"])("x")).toBe(false);
     const links = { resolved: (rel: string) => (rel === "model" ? "store/model" : rel.startsWith("alias/") ? `architecture/${rel.slice(6)}` : rel) };
     const viaLinks = inFolders(links, ["architecture", "model"]);
-    expect(["alias/workspace.json", "store/model/workspace.json", "model/x", "src/a.ts"].map(viaLinks)).toEqual([true, true, true, false]);
+    expect(["alias/workspace.json", "store/model/workspace.json", "model/x", "src/a.ts"].map((p) => viaLinks(p))).toEqual([true, true, true, false]);
     // A folder whose real path is the code root itself holds everything.
     expect(inFolders({ resolved: () => "" }, ["link-to-root"])("src/a.ts")).toBe(true);
   });

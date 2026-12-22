@@ -1,4 +1,4 @@
-/** The rest of the slow white-space (Wave 27, step 2c): each rewritten site gives the older pattern's output on random strings and stays fast on a 100,000-character run: the note and step trims, BMO's trailing line feeds, the cite line ranges and commas, the help and Markdown headings, list items and code spans, the Python and JavaScript import readers, the slash trim, and the function finder's patterns and line limit. */
+/** The rest of the slow white-space (Wave 27, step 2c): each rewritten site gives the older pattern's output on random strings and stays fast on a 100,000-character run: the note and step trims, BMO's trailing line feeds, the cite line ranges and commas, the help and Markdown headings, list items and code spans, and the slash trim; and the pattern reader on the inputs that were slow for the readers before it: Python and JavaScript imports, and functions, with the line limit. */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,8 @@ import { checkCite, refersTo, type CiteIndex } from "../../src/assistant/citatio
 import { headingOf } from "../../src/assistant/help.js";
 import { dataBlock } from "../../src/assistant/prompts.js";
 import { redactAgain } from "../../src/assistant/redact.js";
-import { findFunctions, FUNCTION_LINE_MAX, jsSpecifiers, pyModules } from "../../src/core/codeMap.js";
+import { findFunctions } from "../../src/core/codeMap.js";
+import { importsIn, LINE_MAX } from "../../src/core/codeReader.js";
 import { inlineMarkdown, markdownBlocks, type MdBlock } from "../../src/shared/markdown.js";
 import { trimNewlines, trimTrailingNewlines } from "../../src/shared/text.js";
 import { client, demoDir, ok } from "./helpers.js";
@@ -331,167 +332,154 @@ describe("the Markdown headings, list items and code spans (markdown.ts)", () =>
 
 // ---------------------------------------------------------------------------------------------------------- code readers
 
-describe("the Python import reader (codeMap.ts pyModules)", () => {
-  const IDENT = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$/;
-  /** The older reader for one statement with no quote, colon, comment, semicolon or line break (what the statement splitter then gives it, trimmed). */
-  function oldModules(line: string): [string, number][] {
-    const out: [string, number][] = [];
-    const stmt = line.trim();
-    if (!stmt) return out;
-    let m = /^import\s+(.+)$/.exec(stmt);
-    if (m) {
-      for (const part of m[1]!.split(",")) {
-        const name = part
-          .trim()
-          .split(/\s+as\s+/)[0]!
-          .trim();
-        if (IDENT.test(name)) out.push([name, 0]);
-      }
-      return out;
-    }
-    m = /^from\s+(\.*)\s*([\w.]*)\s+import\s+(.+)$/.exec(stmt);
-    if (m) {
-      const level = m[1]!.length;
-      const base = m[2]!;
-      if (base && !IDENT.test(base)) return out;
-      const names = m[3]!
-        .replace(/[()]/g, " ")
-        .split(",")
-        .map((p) =>
-          p
-            .trim()
-            .split(/\s+as\s+/)[0]!
-            .trim(),
-        )
-        .filter((x) => x === "*" || IDENT.test(x));
-      if (level && !base) for (const a of names) out.push([a, level]);
-      else {
-        out.push([base, level]);
-        for (const a of names) out.push([base ? `${base}.${a}` : a, level]);
-      }
-    }
-    return out;
-  }
+/** The imported texts of a file, each once for every time it stands there. */
+const specs = (file: string, text: string): string[] => {
+  const read = importsIn(file, text);
+  if (!("imports" in read)) throw new Error(read.notRead);
+  return read.imports.map((i) => i.spec);
+};
+
+describe("the Python imports (codeReader.ts importsIn)", () => {
   const tokens = ["import", "from", "as", "a", "b", "c.d", ".", "..", ",", "(", ")", "*", " ", " ", "  ", "\t", "\u00a0", "_", "importx", "as_", "fromage"];
 
-  it("gives the older result on random statements", () => {
-    for (const s of randomStrings(tokens, 60_000, 9, 23)) expect(pyModules(s), show(s)).toEqual(oldModules(s));
+  it("gives only names that stand in the statement, on random statements", () => {
+    let found = 0;
+    for (const s of randomStrings(tokens, 60_000, 9, 23)) {
+      for (const spec of specs("a.py", s)) {
+        found++;
+        // A name of a list has the common start in front; the blanks between dots and names are not kept.
+        expect(spec, show(s)).toMatch(/^[\w.\u00a0]+$|^\.+\*$/);
+        const last = /[^.]*$/.exec(spec)?.[0] ?? "";
+        expect(s.includes(last), show(s)).toBe(true);
+      }
+    }
+    expect(found).toBeGreaterThan(100);
   });
 
-  it("and on the shapes of real statements", () => {
-    for (const s of [
-      "import os",
-      "import os, sys",
-      "import os as o, sys as s",
-      "import a.b.c",
-      "import  a   as   b",
-      "from . import x",
-      "from .. import x, y",
-      "from .a import b",
-      "from ..a.b import c as d, e",
-      "from a import (b, c)",
-      "from a import *",
-      "from . import (x as y)",
-      "from  .  a  import  b",
-      "from a.b import c",
-      "from import x",
-      "from a import",
-      "import",
-      "from  import  import",
-      "from import import",
-      "from . import import",
-      "import import",
-      "from a import b as",
-      "from a\u00a0import\u00a0b",
-    ])
-      expect(pyModules(s), show(s)).toEqual(oldModules(s));
+  it.each<[string, string[]]>([
+    ["import os", ["os"]],
+    ["import os, sys", ["os", "sys"]],
+    ["import os as o, sys as s", ["os", "sys"]],
+    ["import a.b.c", ["a.b.c"]],
+    ["import  a   as   b", ["a"]],
+    ["from . import x", [".x"]],
+    ["from .. import x, y", ["..x", "..y"]],
+    ["from .a import b", [".a", ".a.b"]],
+    ["from ..a.b import c as d, e", ["..a.b", "..a.b.c", "..a.b.e"]],
+    ["from a import (b, c)", ["a", "a.b", "a.c"]],
+    ["from a import *", ["a"]],
+    ["from .. import *", ["..*"]],
+    ["from . import (x as y)", [".x"]],
+    ["from  .  a  import  b", [".a", ".a.b"]],
+    ["from a.b import c", ["a.b", "a.b.c"]],
+    ["from import x", []],
+    ["from a import", []],
+    ["import", []],
+    ["from  import  import", []],
+    ["from import import", []],
+    ["from . import import", [".import"]],
+    ["import import", ["import"]],
+    ["from a import b as", ["a", "a.b"]],
+    ["from a\u00a0import\u00a0b", ["a", "a.b"]],
+  ])("%s", (statement, expected) => {
+    expect(specs("a.py", statement)).toEqual(expected);
   });
 
-  it("a long run of white space in an import statement is quick", () => {
-    const sp = " ".repeat(RUN);
+  it("a long run of white space in an import statement is quick, on one line and on many", () => {
+    const statements = (sp: string, n: number) => [
+      `import${sp}a`,
+      `import ${sp}`,
+      `from${sp}a${sp}import${sp}b`,
+      `from${sp}import${sp}x`,
+      `from .${sp}a${sp}import b`,
+      `from ${sp}`,
+      `import a${sp}as${sp}b`,
+      `import a${sp}as${sp}`,
+      `from a import b${sp}as${sp}c`,
+      `from${"\t".repeat(n)}`,
+      `from .${sp}${sp}`,
+      `import ${", ".repeat(n / 2)}a`,
+      `import ${"a as ".repeat(n / 5)}`,
+    ];
+    const read = (s: string) => importsIn("a.py", s);
+    fast(statements(" ".repeat(RUN), RUN), read);
+    // Lines that are short enough to be read, again and again.
     fast(
-      [
-        `import${sp}a`,
-        `import ${sp}`,
-        `from${sp}a${sp}import${sp}b`,
-        `from${sp}import${sp}x`,
-        `from .${sp}a${sp}import b`,
-        `from ${sp}`,
-        `import a${sp}as${sp}b`,
-        `import a${sp}as${sp}`,
-        `from a import b${sp}as${sp}c`,
-        `from${"\t".repeat(RUN)}`,
-        `from .${sp}${sp}`,
-        `import ${", ".repeat(RUN / 2)}a`,
-        `import ${"a as ".repeat(RUN / 5)}`,
-      ],
-      pyModules,
+      statements(" ".repeat(600), 600).map((s) => `${s}\n`.repeat(Math.ceil(RUN / s.length))),
+      read,
     );
-    expect(pyModules(`from${sp}a${sp}import${sp}b`)).toEqual([
-      ["a", 0],
-      ["a.b", 0],
-    ]);
+    const sp = " ".repeat(600);
+    expect(specs("a.py", `from${sp}a${sp}import${sp}b`)).toEqual(["a", "a.b"]);
+    expect(importsIn("a.py", statements(" ".repeat(RUN), RUN)[2] ?? "")).toEqual({ imports: [], cut: true });
   });
 });
 
-describe("the JavaScript import reader (codeMap.ts jsSpecifiers)", () => {
-  const OLD = /(?:import\s[^'"]*?from\s*|import\s*|require\(\s*|export\s[^'"]*?from\s*)['"]([^'"]+)['"]/g;
-  const old = (s: string): string[] => [...s.matchAll(OLD)].map((m) => m[1]!);
+describe("the JavaScript imports (codeReader.ts importsIn)", () => {
   const tokens = ["import", "export", "require(", "from", "frommm", " ", " ", "  ", "\t", "\n", "'", '"', "a", "./x", "{", "}", "*", " as ", "default", "\u2028", "\u00a0", "(", ")", ";", "x'y"];
 
-  it("gives the older matches on random text", () => {
-    for (const s of randomStrings(tokens, 80_000, 10, 29)) expect(jsSpecifiers(s), show(s)).toEqual(old(s));
+  it("gives only what stands between two quotes, on random text", () => {
+    let found = 0;
+    for (const s of randomStrings(tokens, 80_000, 10, 29)) {
+      for (const spec of specs("a.ts", s)) {
+        found++;
+        expect(s.includes(`'${spec}'`) || s.includes(`"${spec}"`), show(s)).toBe(true);
+      }
+    }
+    expect(found).toBeGreaterThan(100);
   });
 
-  it("and on the shapes of real imports", () => {
-    for (const s of [
-      `import a from "./a";`,
-      `import { b, c } from './b'`,
-      `import "./side";`,
-      `import './side'`,
-      `const x = require('./x');`,
-      `const y = require( "./y" )`,
-      `export * from "./z";`,
-      `export { q } from './q'`,
-      `import type { T } from "./t"`,
-      `import * as ns from "./ns"; export const k = 1; import z from "./z"`,
-      `import\n  a\n  from\n  './multi'`,
-      `import x from './a' import y from './b'`,
-      `export const a = 'import from "x"'`,
-      `import from "x"`,
-      `import  from  'x'`,
-      `import''`,
-      `import"x"`,
-      `importfrom"x"`,
-      `export  from "x"`,
-      `exportfrom "x"`,
-      `import {a} fromm "x"`,
-      `import a from 'x' from 'y'`,
-      `require(`,
-      `require("")`,
-      `require('a"b')`,
-    ])
-      expect(jsSpecifiers(s), show(s)).toEqual(old(s));
+  it.each<[string, string[]]>([
+    [`import a from "./a";`, ["./a"]],
+    [`import { b, c } from './b'`, ["./b"]],
+    [`import "./side";`, ["./side"]],
+    [`import './side'`, ["./side"]],
+    [`const x = require('./x');`, ["./x"]],
+    [`const y = require( "./y" )`, ["./y"]],
+    [`export * from "./z";`, ["./z"]],
+    [`export { q } from './q'`, ["./q"]],
+    [`import type { T } from "./t"`, ["./t"]],
+    [`import * as ns from "./ns"; export const k = 1; import z from "./z"`, ["./ns", "./z"]],
+    [`import\n  a\n  from\n  './multi'`, ["./multi"]],
+    [`import x from './a' import y from './b'`, ["./a"]],
+    [`export const a = 'import from "x"'`, []],
+    [`import from "x"`, ["x"]],
+    [`import  from  'x'`, ["x"]],
+    [`import''`, []],
+    [`import"x"`, ["x"]],
+    [`importfrom"x"`, []],
+    [`export  from "x"`, ["x"]],
+    [`exportfrom "x"`, []],
+    [`import {a} fromm "x"`, []],
+    [`import a from 'x' from 'y'`, ["x"]],
+    [`require(`, []],
+    [`require("")`, []],
+    [`require('a"b')`, ['a"b']],
+  ])("%s", (statement, expected) => {
+    expect(specs("a.ts", statement)).toEqual(expected);
   });
 
-  it("a file with many imports and exports and few quotes, and long runs of white space, is quick", () => {
-    const sp = " ".repeat(RUN);
+  it("a file with many imports and exports and few quotes, and long runs of white space, is quick, on one line and on many", () => {
+    const files = (sp: string, n: number) => [
+      "import ".repeat(n / 7),
+      "export ".repeat(n / 7) + ' from "x"',
+      "import x ".repeat(n / 9) + "'a'",
+      `import${sp}from${sp}'x'`,
+      `import${sp}x${sp}from${sp}'x'`,
+      `export${sp}`,
+      `require(${sp}'x'`,
+      `import ${"{a} ".repeat(n / 4)} from "x"`,
+      "import a from 'x'\n".repeat(n / 18),
+    ];
+    const read = (s: string) => importsIn("a.ts", s);
+    fast(files(" ".repeat(RUN), RUN), read, 1000);
     fast(
-      [
-        "import ".repeat(RUN / 7),
-        "export ".repeat(RUN / 7) + ' from "x"',
-        "import x ".repeat(RUN / 9) + "'a'",
-        `import${sp}from${sp}'x'`,
-        `import${sp}x${sp}from${sp}'x'`,
-        `export${sp}`,
-        `require(${sp}'x'`,
-        `import ${"{a} ".repeat(RUN / 4)} from "x"`,
-        "import a from 'x'\n".repeat(RUN / 18),
-      ],
-      jsSpecifiers,
+      files(" ".repeat(600), 600).map((s) => `${s}\n`.repeat(Math.ceil(RUN / s.length))),
+      read,
       1000,
     );
-    expect(jsSpecifiers(`import${sp}x${sp}from${sp}'./x'`)).toEqual(["./x"]);
+    // The JavaScript table reads at most 200 blanks between two words of a statement.
+    const sp = " ".repeat(150);
+    expect(specs("a.ts", `import${sp}x${sp}from${sp}'./x'`)).toEqual(["./x"]);
   });
 });
 
@@ -529,7 +517,7 @@ describe("the slash trim of a relationship's code file (codeMap.ts, through the 
   });
 });
 
-describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
+describe("the function finder and its line limit (codeMap.ts findFunctions)", () => {
   /** A TypeScript function line of exactly `n` characters: the name's parentheses padded with spaces. */
   const jsLine = (n: number) => {
     const head = "export function foo(";
@@ -543,7 +531,7 @@ describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
   };
 
   it("the limit is 2,000 characters", () => {
-    expect(FUNCTION_LINE_MAX).toBe(2000);
+    expect(LINE_MAX).toBe(2000);
   });
 
   it("a line of 1,999 or 2,000 characters is still read; 2,001 and longer are skipped", () => {
@@ -558,10 +546,10 @@ describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
     }
   });
 
-  it("a long line does not hide the lines around it, and their ranges run to the next found function", () => {
+  it("a long line does not hide the lines around it, and is in none of their ranges", () => {
     const src = ["function a() {", "}", jsLine(5000), "function b() {", "}"].join("\n");
     expect(findFunctions("x.ts", src).map((f) => [f.name, f.line, f.end])).toEqual([
-      ["a", 1, 3],
+      ["a", 1, 2],
       ["b", 4, 5],
     ]);
   });
@@ -574,30 +562,6 @@ describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
     ]);
   });
 
-  // The JavaScript patterns before the security review's rewrite (`function\s*\*?\s*`, `:\s*[^=]+`, `:\s*[^{;]+`), and the
-  // finder as it was, to compare with: the rewrite must find exactly what they found.
-  const OLD_JS: [RegExp, "function" | "method" | "class"][] = [
-    [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/, "function"],
-    [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/, "function"],
-    [/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, "class"],
-    [/^\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{;]+)?\{\s*$/, "method"],
-  ];
-  const OLD_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "else", "do", "try", "with"]);
-  const oldFind = (text: string) => {
-    const lines = text.split("\n");
-    const found: { name: string; kind: string; line: number; end: number }[] = [];
-    lines.forEach((l, i) => {
-      if (l.length > FUNCTION_LINE_MAX) return;
-      for (const [re, kind] of OLD_JS) {
-        const m = re.exec(l);
-        if (!m || OLD_KEYWORDS.has(m[1]!)) continue;
-        found.push({ name: m[1]!, kind, line: i + 1, end: lines.length });
-        break;
-      }
-    });
-    for (let i = 0; i < found.length - 1; i++) found[i]!.end = Math.max(found[i]!.line, found[i + 1]!.line - 1);
-    return found;
-  };
   const headTokens = [
     "function",
     "function*",
@@ -631,31 +595,48 @@ describe("the function finder's line limit (codeMap.ts findFunctions)", () => {
     "class ",
     "x",
     "1",
+    "function foo(",
+    "const f = (",
+    ") => ",
+    ") {",
   ];
 
-  it("the JavaScript patterns find what the earlier patterns found, on random text", () => {
-    for (const s of randomStrings(headTokens, 80_000, 12, 37)) expect(findFunctions("a.ts", s), show(s)).toEqual(oldFind(s));
-    for (const s of [
-      "function foo() {",
-      "function* gen() {",
-      "function *gen() {",
-      "function * gen<T>(a: T) {",
-      "export default async function   foo  (",
-      "const f = (a: number): string => a",
-      "const f = (a) :   string   => a",
-      "let g = async (x) => x",
-      "const h: Handler = async function () {",
-      "  public static async run(a: string): Promise<void> {",
-      "  get name():   string {",
-      "  if (x) {",
-      "  foo(a) : T ;",
-    ])
-      expect(findFunctions("a.ts", s), show(s)).toEqual(oldFind(s));
+  it("gives only names that stand in the line, and no word of the language, on random text", () => {
+    const words = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "else", "do", "try", "with"]);
+    let found = 0;
+    for (const s of randomStrings(headTokens, 80_000, 12, 37)) {
+      const lines = s.split("\n");
+      for (const f of findFunctions("a.ts", s)) {
+        found++;
+        expect(lines[f.line - 1], show(s)).toContain(f.name);
+        expect(words.has(f.name), show(s)).toBe(false);
+        expect(f.end >= f.line && f.end <= lines.length, show(s)).toBe(true);
+      }
+    }
+    expect(found).toBeGreaterThan(500);
+  });
+
+  it.each<[string, string[]]>([
+    ["function foo() {", ["function foo"]],
+    ["function* gen() {", ["function gen"]],
+    ["function *gen() {", ["function gen"]],
+    ["function * gen<T>(a: T) {", ["function gen"]],
+    ["export default async function   foo  (", ["function foo"]],
+    ["const f = (a: number): string => a", ["function f"]],
+    ["const f = (a) :   string   => a", ["function f"]],
+    ["let g = async (x) => x", ["function g"]],
+    ["const h: Handler = async function () {", ["function h"]],
+    ["  public static async run(a: string): Promise<void> {", ["method run"]],
+    ["  get name():   string {", ["method name"]],
+    ["  if (x) {", []],
+    ["  foo(a) : T ;", []],
+  ])("%s", (line, expected) => {
+    expect(findFunctions("a.ts", line).map((f) => `${f.kind} ${f.name}`)).toEqual(expected);
   });
 
   it("a file of 1 MB of 2,000-character lines built to be slow is quick", () => {
-    // Each line puts a run of spaces where an earlier pattern read it in many ways: about a second for this file before.
-    const line = (head: string) => head + " ".repeat(FUNCTION_LINE_MAX - head.length - 1) + "!";
+    // Each line puts a run of spaces where a pattern could read it in many ways.
+    const line = (head: string) => head + " ".repeat(LINE_MAX - head.length - 1) + "!";
     const file = Array.from({ length: 170 }, () => [line("function"), line("const x = (a):"), line("  foo():")].join("\n")).join("\n");
     expect(file.length).toBeGreaterThan(1_000_000);
     fast([file], (s) => findFunctions("a.ts", s), 250);

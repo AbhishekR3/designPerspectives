@@ -430,6 +430,23 @@ export function proposeKeyCodeSystem(variant: Variant): string {
   );
 }
 
+/** The resolve-imports task (Wave 5b, COD-10): BMO says which file each import with several matches means; dp checks each and only shows it. */
+export function resolveImportsSystem(variant: Variant): string {
+  return textSystem(
+    variant,
+    [
+      "Task: dp reads imports by pattern, and each import in the imports block matches several files of the code. For each one, say which of its candidate files it means, for a person who will read the answer.",
+      "The code block holds excerpts of the importing files and of the candidate files, with their line numbers.",
+    ].join("\n"),
+    [
+      "- One statement per import you can tell, about that import only. Say in plain words which file it means and why.",
+      '- Cite exactly two places, both with kind "file": first the import\'s own line in the importing file (never a range that holds another listed import), then lines of the file you say it means that show it (its package or module line, or the definition of the imported name). At most 20 lines each, with the path as written after "### " in the code block.',
+      "- Choose only among the candidate files listed for that import.",
+      '- When the code shown does not tell, leave the import out and say so in "unknowns". Never guess from names alone when two candidates fit equally.',
+    ],
+  );
+}
+
 export const DECISION_FIELDS = ["title", "context", "decision", "alternatives", "affects"] as const;
 
 /** The JSON Schema of the `decision-from-draft` answer (the import file's decision, without status and evidence). */
@@ -484,6 +501,7 @@ export const BLOCK_ORDER = [
   "relationships",
   "subject",
   "key-code",
+  "imports",
   "ends",
   "objects",
   "context",
@@ -517,7 +535,8 @@ export type TemplateId =
   | "import-level"
   | "describe-to-model"
   | "suggest-labels"
-  | "propose-key-code";
+  | "propose-key-code"
+  | "resolve-imports";
 
 /**
  * One prompt template: the fixed system text of one situation, the blocks its pack may hold (in order), the share of the
@@ -615,6 +634,8 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
   ),
   // propose-key-code@1 (Wave 5a, COD-15): the element's code, the pinned and hinted files first; the key-code block (dp's own text) is a core block.
   "propose-key-code": text("propose-key-code", "propose-key-code", proposeKeyCodeSystem, ["subject", "key-code", "code"], { code: 0.8 }, 1),
+  // resolve-imports@1 (Wave 5b, COD-10): the list of imports (dp's own text) is a core block; the code is that of the importing and the candidate files.
+  "resolve-imports": text("resolve-imports", "resolve-imports", resolveImportsSystem, ["subject", "imports", "code"], { code: 0.8 }, 1),
   // help@1 (Wave 2b): "Ask about dp": sections of dp's own help, the question last. 2: the handoff variant names BMO_HANDOFF_FOLDER (Wave 25a).
   // 3: the shared CITE_RULES and the rule about text written by people name attached files (Wave 16a). 4: that rule says a
   // file on the person's computer is read when the person picked it (Wave 16b).

@@ -13,7 +13,7 @@ everywhere.
 - **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
 - **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
 - **Files on your computer.** Reference a file on this computer from a box, a line, a diagram, a comment or a decision: dp keeps only the path. Where dp runs on your computer, one click opens it in its default app, within fixed limits (documents and images only, never programs or scripts). BMO can read one picked text file for one run.
-- **Code search and key code.** Find a function, class or file name in the code (`dp find NAME --code`, or `where NAME` in the BMO chat): the files and lines that hold it, in three labelled tiers, with secret-looking values masked, no LLM and nothing sent. A component keeps **Key code**: the main files and named things in them that you pin (at most 12), checked against the code each time, with a warning in `dp check` when one is gone. **Suggest files** lists files dp thinks may matter, and BMO can propose rows that dp checks before you pin them.
+- **Code search and key code.** Find a function, class or file name in the code (`dp find NAME --code`, or `where NAME` in the BMO chat): the files and lines that hold it, in three labelled tiers, the lines that look like its definition marked and their files first, with secret-looking values masked, no LLM and nothing sent. A component keeps **Key code**: the main files and named things in them that you pin (at most 12), checked against the code each time, with a warning in `dp check` when one is gone. **Suggest files** lists files dp thinks may matter, and BMO can propose rows that dp checks before you pin them.
 - **Code files** open in dp labelled as the original or as a planned change, with a compare view in a draft, and **Open in your editor** opens a source file in your own editor. dp changes code files only when a draft is applied.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
@@ -85,8 +85,11 @@ To start your own model, run `dp serve` in your project folder. It starts empty 
 
 ## Bring in an existing codebase
 
-`dp scan` reads a code folder and records what it can see: dependencies, Dockerfiles, compose services,
-folders and imports. It uses no network and no model. Then:
+`dp scan` reads a code folder and records what it can see: dependencies (from the build and package files of
+JavaScript, Python, Go, Java, Kotlin, Rust, Ruby, PHP and .NET), Dockerfiles, compose services, code owners,
+folders and imports. It uses no network and no model. Folders more than two deep under a container are not
+proposed as components unless you raise `settings.componentDepth` in the intake; the scan says when that
+happens. Then:
 
 1. **Scan.** Run `dp scan`, or **Run scan** on the Import code page. A readiness table shows, per C4
    level, the candidates, what is decided, what is left and the order to go in.
@@ -125,13 +128,14 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
 
 BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
-summarise a draft for a pull request, and suggest labels for relationships that say only "Uses". The chat
+summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
+file is meant when an import matches several. The chat
 (**Ask BMO...**) answers questions about named objects; each message is previewed too.
 
 With **Use an LLM** off in the BMO settings, BMO builds no prompt, sends nothing and writes no handoff file. Its commands need no LLM: `find` searches the model, notes, comments, roles, decisions and dp's own docs, `help` searches the docs, and `show`, `notes` and `decisions about` read one object. `where NAME` lists the files of the code that hold a name, with their lines. With no LLM the chat answers by search. The help card has a search box over the same docs.
 
 Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were
-hidden, and the full prompt. Each hidden value is listed by file, line and key name (never the value); you can send one as it is, or add a key name to a "not a secret" list. You send it or cancel. Code excerpts leave the machine only in direct mode, and
+hidden, and the full prompt. Each hidden value is listed by file, line and key name (never the value); you can send one as it is, or add a key name to a "not a secret" list (a value from a hidden file is always hidden). You send it or cancel. Code excerpts leave the machine only in direct mode, and
 only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](docs/determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored; an import file or a
 decision goes into a draft that you review and apply.
 
@@ -159,7 +163,7 @@ write starts (this can create `architecture/roles.json`).
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
 | `dp bmo status [PATH]`                | Show the BMO settings and whether a run is possible. Never prints a key.                                                                                                                                                                                                                                                  |                                                                                                                                                                                                                                                                                                                      |
 | `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`                                               |
-| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels` or `propose-key-code` (with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned). Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID`; `--text-file FILE` (at most 60 KB); `--code-root DIR`                                                                                                      |
+| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved). Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID`; `--text-file FILE` (at most 60 KB); `--code-root DIR`                                                                                                      |
 | `dp find WORDS... [PATH]`             | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs. Computed, no LLM. Exit 1 when nothing matches. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
 | `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
 | `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. |
@@ -205,7 +209,10 @@ of these holds:
 - `--insecure` is given, which says that anyone who can reach the server can change everything.
 
 Even with sign-in, the server speaks plain HTTP. Put a TLS proxy in front before you use a network.
-Hidden files and folders (names starting with a dot) in the code folder cannot be opened.
+Of the hidden files and folders (names starting with a dot) in the code folder, dp opens only a short list, read
+only with secret values masked: `.github/` and files such as `.env.example` and `.gitlab-ci.yml`, plus what
+someone adds under **Dot files dp may read** on the Roles tab, for that computer only. `.env`, `.git`, `.dp`
+and files that hold keys are never opened, and dp never writes a hidden file.
 
 File format promise: the `workspace.json` and `designperspectives.json` files written from 0.6.0 on keep opening in later versions.
 dp's own files (comments, checklist, decision records and `architecture/roles.json`) keep opening from the
@@ -492,14 +499,17 @@ The decision behind these rules is MOD-17 in [docs/decisions.md](docs/decisions.
 ### Code level
 
 - Map a component or connector to files or folders. The C4 code diagram shows the files as boxes and the
-  imports between them (Python and JS/TS scanned).
+  imports between them. Imports are found by pattern, with no parser (Python, JavaScript, TypeScript, Java,
+  Kotlin, Scala, C#, Go, Rust, C, C++, Ruby, PHP), so some are missed. An import that matches several files
+  draws no line and is listed, with **Ask BMO**. Tick **Only files on a line to another element** to hide the
+  rest.
 - **Key code** (element panel): pin an element's main files and named things in them (at most 12), by searching
-  for a name or picking a file. dp checks each pin against the code on every look and says when the file or name
+  for a name or picking a file. The section also counts the element's files per language. dp checks each pin against the code on every look and says when the file or name
   is gone or has moved; it never removes a pin. Pinned rows are shown as text in a static export.
-- The code viewer, the tree and search skip the project's own `architecture/` folder and BMO's hand-off folder.
-- Double-click a file to edit it in the browser. It saves to the file on disk, only inside the code folder,
-  keeping its permissions and line endings.
-- In a draft, the same editor saves to the draft (`code/`), not to your code folder.
+- The code viewer, the tree and search skip the project's own `architecture/`, `.dp/` and BMO hand-off folders.
+- Double-click a file to open it. On the main model it is read only, with **Open in your editor** for a source file
+  where dp runs on your computer.
+- In a draft, you can edit it; it saves to the draft (`code/`), not to your code folder.
 
 ### System Testing mode
 
@@ -532,7 +542,9 @@ hub, and not against a draft.
   them, in `PATH/traces` by default, or `--traces DIR`). Pick one in System Testing mode to see the path a
   request really took through the model, element by element, marking steps and services the model does not have.
 - **Backtrack**: from any pipeline stage or flow step, go back through the earlier steps: each step's
-  sample data, one field's value through every step, the code behind each step with its functions, and
+  sample data, one field's value through every step, the code behind each step with its functions, each
+  file shown whole with the lines that are **Pinned**, **Changed** or **Used by step N** marked (pin or unpin
+  there; **Used by** is found by pattern), and
   the git commits that changed that code (the last 3 within the window: 7, 14, 30 or a chosen number of
   days, 7 by default) or that part of the model. Recent changes are marked.
 
@@ -553,7 +565,8 @@ hub, and not against a draft.
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
   code edits"); it starts unticked when the draft has a branch. Discard deletes the draft.
 - **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
-  change, connect, disconnect, flow, file). Paths and imports are checked automatically. Set the branch
+  change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
+  whether an import exists, the step is listed to check by hand). Set the branch
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
 - **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
@@ -642,7 +655,7 @@ Layout:
 | Path                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `src/shared/types.ts` | API types and constants used by both the server and the UI                                                                                                                                                                                                                                                                                                                                                                     |
-| `src/core/`           | The model: `workspace.ts` file format, `designPerspectivesFile.ts` (designperspectives.json), `modelEdits.ts` all edits and rules, `diagrams.ts` what each level shows, `connectors.ts`, `flows.ts`, `validate.ts`, `project.ts` files and undo, `drafts.ts`, `merge.ts`, `diff.ts`, `codeMap.ts` code mapping, `codeFiles.ts`, `decisions.ts`, `catalog.ts`, `credentials.ts`, `users.ts`, `history.ts`, `git.ts` (read-only) |
+| `src/core/`           | The model: `workspace.ts` file format, `designPerspectivesFile.ts` (designperspectives.json), `modelEdits.ts` all edits and rules, `diagrams.ts` what each level shows, `connectors.ts`, `flows.ts`, `validate.ts`, `project.ts` files and undo, `drafts.ts`, `merge.ts`, `diff.ts`, `codeMap.ts` code mapping, `codeReader.ts`, `importReader.ts`, `languagePacks/` imports and definitions by pattern, `codeFiles.ts`, `decisions.ts`, `catalog.ts`, `credentials.ts`, `users.ts`, `history.ts`, `git.ts` (read-only) |
 | `src/server/`         | `app.ts` the HTTP app (Hono), `routeContext.ts` the shared context, `requestProtection.ts` request checks, `auth.ts` sign-in and roles, `hub.ts` the hub of projects, `interceptProxy.ts` and `testSession.ts` System Testing, `routes/` one module per area (readModel, drafts, model, sidecar, code, decisions, traces, testing, comments, checklist, hub, import, bmo, ui)                                                  |
 | `src/import/`         | Codebase import (COD-02): `scan.ts`, `knownServices.ts`, `intake.ts`, `analysis.ts`, `schema.ts`, `checks.ts`, `importer.ts`, `lastImport.ts`, `review.ts`, `importStatus.ts`, `unmappedCode.ts`                                                                                                                                                                                                                               |
 | `src/assistant/`      | BMO, the optional assistant: `tasks.ts`, `prompts.ts`, `runTask.ts`, `backend.ts`, `handoffBackend.ts`, `providerBackend.ts` (Claude API, OpenAI API, Ollama), `settings.ts`, `redact.ts`, `codeExcerpts.ts`, `modelText.ts`, `importTasks.ts`, `fakeBackend.ts` (tests)                                                                                                                                                       |

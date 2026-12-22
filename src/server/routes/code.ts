@@ -7,6 +7,15 @@
  * A file over 1 MB is refused (422, `tooLargeMessage`: its size in bytes, "Edit it outside dp."), to open in any version
  * (the code folder, a draft's planned file, a git version) and to save (SEC-02).
  *
+ * Dot paths (SEC-02, src/core/dotPaths.ts): the tree, the files, the search and the key code show the few hidden paths the rule
+ * of the version shown covers: dp's built-in list and what the project adds on this computer. A file at one is answered only
+ * through BMO's file gate, with its secret values masked (`masked: true`), read only in every version; one that cannot be
+ * masked is refused. No route writes, plans, reverts or opens a dot path.
+ *
+ *   GET  /api/code/dot-paths    open           DotPaths: the two lists, the added entries and whether they count here
+ *   PUT  /api/code/dot-paths    people.manage  {added} (DotPathsInput) -> DotPaths: the whole list of added entries, kept in
+ *                                      `.dp/dot-paths.json` and counted on this computer only (src/core/dotPathList.ts)
+ *
  *   GET  /api/code/search      q, scope?, limit?: the files that hold a name (code search, Wave 5a): see src/core/codeSearch.ts. Reads the
  *                                      version shown (main, a draft's planned code, a git version) through BMO's file gate, so what
  *                                      BMO may not open is not searched. 422 for an empty or long query, a bad limit, a gate
@@ -30,14 +39,17 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
+import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, readPath, safePath, shownRel, tooLargeMessage, type CodeSource } from "../../core/codeFiles.js";
 import { noCodeToSearch, searchCode, searchQuery } from "../../core/codeSearch.js";
+import { parseAddedDots } from "../../core/dotPathList.js";
+import { NO_DOTS } from "../../core/dotPaths.js";
 import { keyCodeEntriesOf, keyCodeResponse } from "../../core/keyCode.js";
 import { ownFolderTest, searchGate } from "../../assistant/fileGate.js";
 import { isHidden, str } from "../../core/util.js";
 import { addCodePath, buildIndex, codePathCovered, ModelError, storedCodePaths } from "../../core/modelEdits.js";
 import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
-import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult, type KeyCodeResponse } from "../../shared/types.js";
+import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult, type DotPaths, type KeyCodeResponse } from "../../shared/types.js";
+import { decide } from "../auth.js";
 import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
 
@@ -53,12 +65,15 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const s = sel();
     return { draft: s.ref.startsWith("draft:") ? draftId(s.ref) : null, git: s.ref.startsWith("ref:"), code: s.code };
   };
-  const relOf = (p: unknown): string => {
-    const rel = codeRel(str(p));
+  const inRoot = (rel: string): string => {
     if (!rel) throw new ModelError("That path is outside the code folder.");
     if (project.codeRoot === null) throw new ModelError("No code folder is set. Start the app with --code-root <folder>.");
     return rel;
   };
+  /** The path of a request that writes, plans, reverts or opens a file: never a hidden one. */
+  const relOf = (p: unknown): string => inRoot(codeRel(str(p)));
+  /** The path of a request that only shows a file of `code`: a dot path its rule covers passes too. */
+  const shownRelOf = (p: unknown, code: CodeSource): string => inRoot(shownRel(str(p), code));
   /** A path that a code edit (planned or direct) may write: not in the project's own folders. */
   const writeRel = (p: unknown): string => {
     const rel = relOf(p);
@@ -72,16 +87,28 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     return v.draft;
   };
 
-  /** Whether a path lies in the project's own folders (on its real path too): not code, so it is not there for a reader. */
-  const own = (rel: string): boolean => ownFolderTest(project, disk)(rel);
+  /** Whether a path lies in the project's own folders (on its real path too): not code, so it is not there for a reader. `shown`: the source it is read from, asked as well as the code folder. */
+  const own = (rel: string, shown?: CodeSource): boolean => ownFolderTest(project, disk)(rel) || (shown !== undefined && ownFolderTest(project, shown)(rel));
 
   app.get("/api/code/tree", (c) => {
     const v = view();
     const at = c.req.query("path") ?? "";
-    if (own(at)) throw new HttpError(404, "No such folder.");
+    if (own(at, v.code)) throw new HttpError(404, "No such folder.");
     // On main the code folder's path is checked first, for its messages (no code folder, a path outside it); the listing is of the shown source.
-    if (!v.draft && !v.git) safePath(project.codeRoot, at);
+    if (!v.draft && !v.git) readPath(project.codeRoot, at, v.code.dots ?? NO_DOTS);
     return c.json({ entries: codemod.listTree(v.code, at) });
+  });
+
+  app.get("/api/code/dot-paths", (c) => {
+    const canSave = decide("people.manage", ctx.who(c), sel().ref) === null;
+    return c.json({ ...ctx.dotPaths.state(), canSave } satisfies DotPaths);
+  });
+
+  app.put("/api/code/dot-paths", async (c) => {
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "added");
+    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of the dot paths: send "added", the whole list of added entries.`);
+    return c.json({ ...ctx.dotPaths.save(parseAddedDots(b.added)), canSave: true } satisfies DotPaths);
   });
 
   app.get("/api/code/search", (c) => {
@@ -123,10 +150,11 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const el = buildIndex(s.src.workspace).elements.get(id);
     if (!el) throw new HttpError(404, `No element ${id}`);
     const codePaths = storedCodePaths(el);
-    // The element's code paths that are hidden or not there: dp check warns about those, so their key code is not checked again.
+    // The element's code paths that are not there, or closed (a source gives no kind for a dot path its rule closes): dp check
+    // warns about those, so their key code is not checked again.
     const missingPaths = codePaths.filter((p) => {
       const rel = cleanRel(p);
-      return rel === null || isHidden(rel) || s.code.kind(rel) === null;
+      return rel === null || s.code.kind(rel) === null;
     });
     const gate = searchGate({ project, view: { code: s.code } });
     const hints = c.req.query("hints") === "1";
@@ -144,19 +172,39 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     }
   };
 
+  // A file over MAX_BYTES is refused with its size in every version, as readCodeFile refuses the code folder's: never
+  // shown cut (SEC-02). The size is found without reading the file (`git cat-file -s`, the planned file's length).
+  const refuseLarge = (size: number | null) => {
+    if (size !== null && size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
+  };
+
+  /**
+   * A file at a dot path the rule covers, in any version: opened only where BMO's file gate opens it, and always with its
+   * secret values masked. It is never saved from here, so it has no planned edit, no original and no file time.
+   */
+  const dotFile = (rel: string, code: CodeSource): CodeFile => {
+    const gate = searchGate({ project, view: { code } });
+    if ("problem" in gate) throw new HttpError(422, `This file cannot be shown: ${gate.problem}`);
+    const closed = gate.closed(rel);
+    if (closed !== null) throw new ModelError(`This file is not shown: ${closed}.`);
+    refuseLarge(code.sizeOf?.(rel) ?? null);
+    const text = gate.allows(rel) ? code.read(rel) : null;
+    if (text === null) throw new ModelError("No such file.");
+    if (text.includes("\u0000")) throw new ModelError("This looks like a binary file.");
+    const content = gate.mask(rel, text);
+    if (content === null) throw new ModelError("This file is not shown: dp could not hide the secret values in it.");
+    return { path: rel, content, mtime: 0, planned: null, readOnly: true, masked: true };
+  };
+
   app.get("/api/code/file", (c) => {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
-    // The path is made clean first (inside the code root, no hidden part, never absolute), so the own-folder test sees the
-    // path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
-    const rel = relOf(p);
-    if (own(rel)) throw new HttpError(404, "No such file.");
     const v = view();
-    // A file over MAX_BYTES is refused with its size in every version, as readCodeFile refuses the code folder's: never
-    // shown cut (SEC-02). The size is found without reading the file (`git cat-file -s`, the planned file's length).
-    const refuseLarge = (size: number | null) => {
-      if (size !== null && size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
-    };
+    // The path is made clean first (inside the code root, no hidden part the rule closes, never absolute), so the own-folder
+    // test sees the path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
+    const rel = shownRelOf(p, v.code);
+    if (own(rel, v.code)) throw new HttpError(404, "No such file.");
+    if (isHidden(rel)) return c.json(dotFile(rel, v.code) satisfies CodeFile);
     if (v.git) {
       refuseLarge(v.code.sizeOf?.(rel) ?? null);
       const content = v.code.read(rel);

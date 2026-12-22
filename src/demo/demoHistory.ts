@@ -8,8 +8,8 @@
  * also takes every other file in the folder. Commits are dated `daysAgo` days before now. After the
  * last commit the folder holds exactly the shipped files.
  *
- * Nothing happens when the folder is already inside a git repository or git is not installed: the
- * user's own history is never touched.
+ * Nothing happens when the folder is already inside a git repository, has a `.git` of any form, or git is
+ * not installed: the user's own history is never touched.
  */
 
 import { execFileSync } from "node:child_process";
@@ -45,6 +45,16 @@ export function insideRepo(dir: string): boolean {
   }
 }
 
+/** True when `dir` has a `.git`: a folder, a file or a link, also a broken one. Git calls a repository whose settings put its work tree elsewhere "not inside a work tree", and committing here would still write to it. */
+function hasDotGit(dir: string): boolean {
+  try {
+    fs.lstatSync(path.join(dir, ".git"));
+    return true;
+  } catch (e) {
+    return !(e instanceof Error && "code" in e && e.code === "ENOENT"); // not known: then it is left alone
+  }
+}
+
 export function gitAvailable(): boolean {
   try {
     execFileSync("git", ["--version"], { stdio: "ignore" });
@@ -59,7 +69,7 @@ export function gitAvailable(): boolean {
  * skipped (already a repository, or no git). `now` is the time the newest commit is measured from.
  */
 export function writeDemoHistory(root: string, history: DemoHistory, now = Date.now()): number {
-  if (!gitAvailable() || insideRepo(root)) return 0;
+  if (!gitAvailable() || hasDotGit(root) || insideRepo(root)) return 0;
   const abs = (rel: string) => {
     const p = path.resolve(root, rel);
     if (!p.startsWith(path.resolve(root) + path.sep)) throw new Error(`Demo history names a file outside the folder: ${rel}`);

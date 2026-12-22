@@ -10,9 +10,9 @@
  * name (a token shape, a high-entropy run, a private key) cannot be listed; it can still be sent as it is for one run.
  *
  * The list is applied by the redaction (`RedactionScope` in redact.ts) and is part of what builds the prompt, so it changes
- * the prompt and the preview's hash. It never applies to a code path under `.dp/`, a hidden path or a name of the deny-list
- * (those are never opened for BMO), and the credential store is never part of a prompt. A file that cannot be read is not
- * applied (everything stays masked) and the preview says why.
+ * the prompt and the preview's hash. It never applies to a hidden path (a value in one dp reads is always masked), a code path
+ * under `.dp/` or a name of the deny-list (those are never opened for BMO), and the credential store is never part of a prompt.
+ * A file that cannot be read is not applied (everything stays masked) and the preview says why.
  */
 
 import fs from "node:fs";

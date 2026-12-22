@@ -10,7 +10,8 @@ import { trimEndSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { readState } from "./analysis.js";
 import { readIntake } from "./intake.js";
-import { compileGlob, globMatches, readEvidence } from "./scan.js";
+import { compileGlob, globMatches } from "./globs.js";
+import { readEvidence } from "./scan.js";
 
 const covers = (codePath: string, rel: string): boolean => {
   const c = trimEndSlashes(codePath.replace(/^\.\/+/, ""));

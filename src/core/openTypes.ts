@@ -18,26 +18,20 @@
  * Added types are kept on this machine, outside git, so that a repository from someone else can never widen what opens
  * here:
  *
- *   <project>/.dp/open-types.json                {"added": ["drawio", ...]}   mode 0600, `.dp/` made 0700 when missing
- *   <key folder>/open-types-accepted.json        next to dp's key file (`keyDir()`), outside every project; mode 0600 in
- *                                                a 0700 folder, written atomically, never through a link
- *     {"version": 1, "accepted": {"<real path of the project folder>": {"hash": "<sha256 of open-types.json>", "at": "<ISO time>"}}}
+ *   <project>/.dp/open-types.json                {"added": ["drawio", ...]}
+ *   <key folder>/open-types-accepted.json        the sha256 of the open-types file dp saved here, per project folder
  *
- * A `.dp/` folder can still arrive in a clone, a copy or a zip, so dp records the sha256 of the open-types file it wrote
- * itself, per project folder (its real path, so a copy elsewhere needs its own save). The added types count only while
- * the file's bytes match that record; otherwise they are ignored and the answer says so (`NOT_SET_HERE`). Saving the
- * list through dp writes the file and records it. A record file that cannot be used (a link, not a plain file, readable
- * by other accounts, another owner, damaged) accepts nothing and is never written over (the precedent: BMO's accepted
- * commands, assistant/commandAccept.ts).
+ * The added types count only while the file's bytes match that record; otherwise they are ignored and the answer says so
+ * (`NOT_SET_HERE`). Saving the list through dp writes the file and records it. Both files, and why there are two:
+ * acceptedHere.ts.
  */
 
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { keyDir } from "./credentials.js";
+import { cannotUse, listText, readListFile, recordedHash, saveHere, sha256, type HereList } from "./acceptedHere.js";
 import { ModelError } from "./modelEdits.js";
-import { atomicWrite, isHidden, isObj, localPathProblem } from "./util.js";
+import { isHidden, localPathProblem } from "./util.js";
 import type { OpenTypes } from "../shared/types.js";
 
 // ------------------------------------------------------------------ the lists
@@ -243,17 +237,12 @@ export const hiddenPath = (abs: string): boolean => isHidden(abs.replace(/^[\\/]
 
 export const OPEN_TYPES_FILE = "open-types.json";
 export const OPEN_TYPES_REL = `.dp/${OPEN_TYPES_FILE}`;
-export const OPEN_TYPES_ACCEPTED_FILE = "open-types-accepted.json";
+const LIST: HereList = { file: OPEN_TYPES_FILE, record: "open-types-accepted.json", what: "the added open types", showPath: true };
 /** Most added types a project keeps. */
 export const MAX_ADDED_TYPES = 50;
-/** Largest open-types file dp reads (it writes far less). */
-const MAX_FILE_BYTES = 64 * 1024;
 
 /** What the answer says when the added types in the file were not set on this computer. */
 export const NOT_SET_HERE = `The added open types in ${OPEN_TYPES_REL} were not set on this computer, so dp ignores them. Save the list here to use them.`;
-
-const openTypesPath = (projectRoot: string): string => path.join(path.resolve(projectRoot), ".dp", OPEN_TYPES_FILE);
-const sha256 = (data: string | Buffer): string => crypto.createHash("sha256").update(data).digest("hex");
 
 /** Why `ext` cannot be added (a sentence), or null. `ext` is as given: it must already be lower case. */
 function addedProblem(ext: string): string | null {
@@ -280,126 +269,25 @@ export function parseAddedTypes(v: unknown): string[] {
   return [...out].sort();
 }
 
-/** The open-types file as dp writes it: `{"added": [...]}`, sorted, 2-space JSON. */
-export const openTypesText = (added: readonly string[]): string => JSON.stringify({ added: [...added].sort() }, null, 2) + "\n";
+/** The open-types file as dp writes it. */
+export const openTypesText = listText;
 
 /** The project's open-types file: its added types (built-in ones left out) and the sha256 of its bytes; `hash` null when there
  *  is no file; `problem` when it cannot be used (then nothing is added). */
 function readAddedFile(projectRoot: string): { added: string[]; hash: string | null; problem: string | null } {
-  const file = openTypesPath(projectRoot);
-  const unusable = (why: string) => ({ added: [], hash: null, problem: `${OPEN_TYPES_REL} cannot be used (${why}), so dp ignores it. Save the list here to replace it.` });
-  let st: fs.Stats;
-  try {
-    st = fs.lstatSync(file);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { added: [], hash: null, problem: null };
-    return unusable("it cannot be read");
-  }
-  if (!st.isFile()) return unusable("it is not a plain file: a link or a folder");
-  if (st.size > MAX_FILE_BYTES) return unusable("it is too large");
-  let bytes: Buffer;
-  try {
-    bytes = fs.readFileSync(file);
-  } catch {
-    return unusable("it cannot be read");
-  }
-  let doc: unknown;
-  try {
-    doc = JSON.parse(bytes.toString("utf-8"));
-  } catch {
-    return unusable("it is not valid JSON");
-  }
-  if (!isObj(doc) || !Array.isArray(doc.added) || Object.keys(doc).some((k) => k !== "added")) return unusable('it must be {"added": [...]}');
+  const file = readListFile(projectRoot, LIST);
+  if (file === null) return { added: [], hash: null, problem: null };
+  if ("problem" in file) return { added: [], hash: null, problem: file.problem };
+  const unusable = (why: string) => ({ added: [], hash: null, problem: cannotUse(LIST, why) });
   const added = new Set<string>();
-  for (const x of doc.added) {
+  for (const x of file.added) {
     if (typeof x !== "string") return unusable("an entry is not text");
     const why = addedProblem(x);
     if (why) return unusable(why.replace(/\.$/, ""));
     if (!OPEN_BUILT_IN.includes(x)) added.add(x);
   }
   if (added.size > MAX_ADDED_TYPES) return unusable(`it lists more than ${MAX_ADDED_TYPES} types`);
-  return { added: [...added].sort(), hash: sha256(bytes), problem: null };
-}
-
-interface Accepted {
-  hash: string;
-  at: string;
-}
-interface AcceptedDoc {
-  version: 1;
-  accepted: Record<string, Accepted>;
-}
-
-const HASH_RE = /^[0-9a-f]{64}$/;
-
-/** The record's path (`dir`: the key folder, default `keyDir()` read from the environment now). */
-export const openTypesAcceptedFile = (dir: string = keyDir()): string => path.join(path.resolve(dir), OPEN_TYPES_ACCEPTED_FILE);
-
-/** The key of a project in the record: the real path of its folder (the folder must exist). */
-const projectKey = (projectRoot: string): string => fs.realpathSync(path.resolve(projectRoot));
-
-/** The record, strictly: ModelError when it cannot be used; an empty record when there is none. */
-function readAccepted(file: string): AcceptedDoc {
-  let st: fs.Stats;
-  try {
-    st = fs.lstatSync(file);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, accepted: {} };
-    throw new ModelError(`dp cannot read ${file}: ${(e as NodeJS.ErrnoException).code ?? "error"}.`);
-  }
-  if (st.isSymbolicLink()) throw new ModelError(`${file} is a symbolic link; dp only uses a plain file it made.`);
-  if (!st.isFile()) throw new ModelError(`${file} is not a plain file.`);
-  if (st.mode & 0o077) throw new ModelError(`${file} can be read or written by other accounts; dp will not use it. Run \`chmod 600 ${file}\`.`);
-  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  if (typeof uid === "number" && st.uid !== uid) throw new ModelError(`${file} belongs to another account; dp will not use it.`);
-  if (st.size > 4 * 1024 * 1024) throw new ModelError(`${file} is damaged.`);
-  let doc: unknown;
-  try {
-    doc = JSON.parse(fs.readFileSync(file, "utf-8"));
-  } catch {
-    throw new ModelError(`${file} is damaged (not JSON).`);
-  }
-  const damaged = () => new ModelError(`${file} is damaged; remove it and save the added open types again.`);
-  if (!isObj(doc) || doc.version !== 1 || !isObj(doc.accepted) || Object.keys(doc).some((k) => k !== "version" && k !== "accepted")) throw damaged();
-  const accepted: Record<string, Accepted> = {};
-  for (const [root, e] of Object.entries(doc.accepted)) {
-    if (!path.isAbsolute(root) || !isObj(e) || Object.keys(e).some((k) => k !== "hash" && k !== "at")) throw damaged();
-    if (typeof e.hash !== "string" || !HASH_RE.test(e.hash) || typeof e.at !== "string") throw damaged();
-    accepted[root] = { hash: e.hash, at: e.at };
-  }
-  return { version: 1, accepted };
-}
-
-/** Write the record: projects in sorted order, `hash` before `at`; mode 0600 in a 0700 folder; never over a link. */
-function writeAccepted(file: string, doc: AcceptedDoc): void {
-  const dir = path.dirname(file);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.chmodSync(dir, 0o700); // this one folder only, never its parents
-  readAccepted(file); // a record that cannot be used (a link included) is never written over
-  const accepted: Record<string, Accepted> = {};
-  for (const root of Object.keys(doc.accepted).sort()) accepted[root] = { hash: doc.accepted[root]!.hash, at: doc.accepted[root]!.at };
-  atomicWrite(file, JSON.stringify({ version: 1, accepted }, null, 2) + "\n", 0o600);
-}
-
-/** Write the project's open-types file, mode 0600; `.dp/` is made (0700) when missing; never through a link. */
-function writeOpenTypesFile(projectRoot: string, text: string): void {
-  const dir = path.join(path.resolve(projectRoot), ".dp");
-  let st: fs.Stats | null = null;
-  try {
-    st = fs.lstatSync(dir);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new ModelError(".dp must be a plain folder (not a link or a file).");
-  if (!st) fs.mkdirSync(dir, { mode: 0o700 });
-  const file = openTypesPath(projectRoot);
-  try {
-    const f = fs.lstatSync(file);
-    if (f.isSymbolicLink() || !f.isFile()) throw new ModelError(`${OPEN_TYPES_REL} is a link or a folder; dp does not write through it.`);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  atomicWrite(file, text, 0o600);
+  return { added: [...added].sort(), hash: sha256(file.bytes), problem: null };
 }
 
 /**
@@ -417,7 +305,7 @@ export function openTypesState(projectRoot: string, dir?: string): OpenTypesList
   if (f.hash === null) return { ...base, added: [], accepted: true, problem: null };
   let recorded: string | undefined;
   try {
-    recorded = readAccepted(openTypesAcceptedFile(dir)).accepted[projectKey(projectRoot)]?.hash;
+    recorded = recordedHash(projectRoot, LIST, dir);
   } catch (e) {
     return { ...base, added: f.added, accepted: false, problem: `dp ignores the added open types: ${(e as Error).message}` };
   }
@@ -436,12 +324,8 @@ export function acceptedAddedTypes(projectRoot: string, dir?: string): string[] 
  * `.dp/open-types.json`, then record its sha256 for the project's real path. A record that cannot be used refuses the save
  * before anything is written. Returns the state as `openTypesState` gives it.
  */
-export function saveOpenTypes(projectRoot: string, added: readonly string[], dir?: string, now: () => Date = () => new Date()): OpenTypesList {
-  const file = openTypesAcceptedFile(dir);
-  const doc = readAccepted(file);
+export function saveOpenTypes(projectRoot: string, added: readonly string[], dir?: string, now?: () => Date): OpenTypesList {
   const text = openTypesText(added);
-  writeOpenTypesFile(projectRoot, text);
-  doc.accepted[projectKey(projectRoot)] = { hash: sha256(text), at: now().toISOString() };
-  writeAccepted(file, doc);
+  saveHere(projectRoot, LIST, text, sha256(text), dir, now);
   return openTypesState(projectRoot, dir);
 }

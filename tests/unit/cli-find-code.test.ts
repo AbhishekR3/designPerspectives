@@ -32,7 +32,7 @@ describe("dp find --code", () => {
     const dir = project();
     const a = dp("find", "zebraMarker", "--code", "--path", dir);
     expect(a.status, a.stderr).toBe(FIND_EXIT.found);
-    expect(a.stdout).toBe("sample_code/api/zebra.py  (2 lines, other naming style)\n  1: def zebra_marker():\n  4: x = zebra_marker()\n");
+    expect(a.stdout).toBe("sample_code/api/zebra.py  (2 lines, other naming style, looks like a definition at line 1)\n  1: def zebra_marker():\n  4: x = zebra_marker()\n");
     expect(dp("find", "zebraMarker", "--code", "--path", dir).stdout).toBe(a.stdout);
   });
 

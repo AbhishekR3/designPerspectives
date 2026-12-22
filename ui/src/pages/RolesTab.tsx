@@ -13,6 +13,7 @@ import { Modal } from "../panels/formParts";
 import { PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
 import { peopleLink } from "./PeoplePage";
 import { Words } from "./PeopleTab";
+import { DotPathsSection } from "./DotPaths";
 import { OpenTypesSection } from "./OpenTypes";
 
 const sameRoles = (a: readonly RoleDef[], b: readonly RoleDef[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -173,6 +174,7 @@ function RolesEditor({
         </p>
       )}
       <OpenTypesSection />
+      <DotPathsSection project={projectId} />
       <div className="row roles-actions">
         <span className="muted grow">
           {info.source === "presets" ? "These are the preset roles: nothing has been saved for this project yet." : "The roles this project uses."} A change takes effect on the person's next request.
