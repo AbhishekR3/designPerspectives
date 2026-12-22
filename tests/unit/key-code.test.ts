@@ -65,7 +65,19 @@ describe("cleaning", () => {
     await refuse([{ path: "payments/a.ts", extra: 1 }], /has no field/);
     await refuse([{ path: "billing/a.ts" }], /not inside this element's code paths/);
     await refuse("payments/a.ts", /must be a list/);
+    // A line break or other control character in a path would make fake lines in dp check's output.
+    for (const bad of ["payments/a.ts\nOK", "payments/a\u0000.ts", "payments/a\u007f.ts", "payments/a\t.ts"]) await refuse([{ path: bad }], /cannot hold a line break or other control character/);
     expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
+  });
+
+  it('a code path "." covers every file of the code folder, and only that', async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { codePaths: ["."] }));
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ path: "payments/controller.ts" }, { path: "README.md" }] }));
+    expect((await keyCodeOf(c, PAYMENTS)).map((e: { path: string }) => e.path)).toEqual(["payments/controller.ts", "README.md"]);
+    const outside = await c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ path: "../elsewhere.ts" }] });
+    expect([outside.status, outside.text]).toEqual([422, expect.stringMatching(/inside the code folder/)]);
   });
 
   it("accepts the limit, and the paths of the same request count", async () => {
