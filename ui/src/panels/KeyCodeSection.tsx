@@ -22,8 +22,11 @@ interface Props {
   onOpenFile(path: string, lines?: { from: number; to: number }): void;
   /** Absent in a static export (no BMO). */
   onPropose?(id: string, name: string): void;
-  /** Changes whenever the shown model or its code may have changed: the checks are made again. */
-  version: string;
+  /**
+   * The model shown (`state.model.ref`). The checks and dp's suggestions are made again when it changes, or when this
+   * element's name, code paths or key code do: never on other edits, so moving a box does not read the element's code again.
+   */
+  modelRef: string;
 }
 
 export function KeyCodeSection(p: Props) {
@@ -35,7 +38,7 @@ export function KeyCodeSection(p: Props) {
   );
 }
 
-function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }: Props) {
+function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef }: Props) {
   const exported = isExport();
   const [checked, setChecked] = useState<KeyCodeResponse | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -55,7 +58,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }
     return () => {
       live = false;
     };
-  }, [exported, element.id, stored, paths, version]);
+  }, [exported, element.id, element.name, stored, paths, modelRef]);
 
   const entries = element.keyCode;
   const full = entries.length >= KEY_CODE_MAX;
@@ -154,7 +157,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, version }
       {!exported && editable && !full && (
         <>
           <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} busy={busy} />
-          <PinFile element={element} onPin={pin} pinned={entries} version={version} busy={busy} />
+          <PinFile element={element} onPin={pin} pinned={entries} modelRef={modelRef} busy={busy} />
         </>
       )}
       {!exported && editable && !full && checked && checked.hints.length > 0 && <Hints checked={checked} pinned={entries} onPin={pin} onOpenFile={onOpenFile} busy={busy} />}
@@ -331,7 +334,7 @@ function KeyCodeSearch({
 }
 
 /** Add one of the element's own files as a main file. */
-function PinFile({ element, onPin, pinned, version, busy }: { busy: boolean; element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; pinned: KeyCodeEntry[]; version: string }) {
+function PinFile({ element, onPin, pinned, modelRef, busy }: { busy: boolean; element: ElementSummary; onPin(e: KeyCodeEntry): Promise<boolean>; pinned: KeyCodeEntry[]; modelRef: string }) {
   const id = useId();
   const [files, setFiles] = useState<string[]>([]);
   const [pick, setPick] = useState("");
@@ -346,7 +349,7 @@ function PinFile({ element, onPin, pinned, version, busy }: { busy: boolean; ele
     return () => {
       live = false;
     };
-  }, [element.id, paths, version]);
+  }, [element.id, paths, modelRef]);
   const free = files.filter((f) => !pinned.some((k) => k.path === f && !k.name));
   if (free.length === 0) return null;
   return (

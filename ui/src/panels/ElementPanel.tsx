@@ -194,7 +194,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
           )}
         </Section>
       )}
-      {has("code") && <KeyCodeSection element={element} editable={editable} save={(patch) => save(patch)} onOpenFile={p.onOpenFile} onPropose={p.onProposeKeyCode} version={state.version} />}
+      {has("code") && <KeyCodeSection element={element} editable={editable} save={(patch) => save(patch)} onOpenFile={p.onOpenFile} onPropose={p.onProposeKeyCode} modelRef={state.model.ref} />}
       <Section title="Links" count={element.links.length + (element.url ? 1 : 0)}>
         <Fields>
           <TextField label="Main link (URL)" value={element.url} onCommit={(v) => save({ url: v })} placeholder="https://" />

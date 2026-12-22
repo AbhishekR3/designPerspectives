@@ -67,6 +67,29 @@ test("search then Pin adds an entry; Remove takes it away", async ({ page, serve
   await expect(section.getByTestId("key-code-row")).toHaveCount(2);
 });
 
+test("the key code is checked again when the element's key code changes, never after another edit", async ({ page, server }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.endsWith("/api/code/key")) asked.push(r.url());
+  });
+  const section = await openPanelOf(page, API_KEY, SIGN_IN);
+  await expect(section.getByTestId("key-code-check").first()).toContainText("Found at line 6");
+  const before = asked.length;
+  expect(before).toBeGreaterThan(0);
+  // A new description moves the model's version, but the code is not read again for it.
+  const reloaded = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/api/state"));
+  const field = page.getByTestId("field-description");
+  await field.fill("Signs people in.");
+  await field.press("Tab");
+  await waitUntil(async () => (await (await fetch(server.url + "api/state")).json()).elements.find((e: { id: string }) => e.id === SIGN_IN).description === "Signs people in.");
+  await reloaded;
+  await page.waitForTimeout(400);
+  expect(asked.length).toBe(before);
+  // Pinning a file changes the key code: it is checked again.
+  await section.getByTestId("key-code-pin-hint").click();
+  await waitUntil(async () => asked.length > before);
+});
+
 test("Pin file from dp's suggestion adds a main file", async ({ page, server }) => {
   const section = await openPanelOf(page, API_KEY, SIGN_IN);
   await section.getByTestId("key-code-pin-hint").click();
