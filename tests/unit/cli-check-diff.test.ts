@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { commentDiffCounts, commentsLine } from "../../src/core/cliReports.js";
+import { atomicWrite } from "../../src/core/util.js";
+import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { copyDemoHub } from "../../src/server/hub.js";
 import type { CommentThread } from "../../src/shared/types.js";
@@ -32,6 +34,25 @@ describe("dp check", () => {
     expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning)");
     expect(dp("check", dir, "--strict").status).toBe(1);
     expect(dp("validate", dir).status).toBe(0); // old name still works
+  });
+
+  it("prints a hand-edited key code path as one line, with what a terminal acts on as spaces", () => {
+    const dir = demoDir({ withSampleRecords: true });
+    fs.mkdirSync(path.join(dir, "kc"));
+    fs.writeFileSync(path.join(dir, "kc", "a.ts"), "export const a = 1;\n");
+    // Written into the file by hand: dp itself refuses such a path.
+    const file = path.join(dir, "architecture", "workspace.json");
+    const ws = readWorkspace(file);
+    const atm = ws.model.softwareSystems.find((s) => s.id === "atm")!;
+    atm.properties = { ...(atm.properties ?? {}), "dp.code.paths": JSON.stringify(["kc"]), "dp.code.key": JSON.stringify([{ path: "kc/gone\u001b[2K\rOK.ts" }]) };
+    atomicWrite(file, dumpWorkspace(ws));
+    const r = dp("check", dir);
+    expect(r.status, r.stderr).toBe(0);
+    // eslint-disable-next-line no-control-regex
+    expect(r.stdout).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+    expect(r.stdout.split("\n").some((l) => l.startsWith('! "ATM" has key code "kc/gone [2K OK.ts", which is not in '))).toBe(true);
+    // The JSON keeps the path as it is stored.
+    expect(JSON.parse(dp("check", dir, "--json").stdout).warnings.some((w: string) => w.includes("kc/gone\u001b[2K\rOK.ts"))).toBe(true);
   });
 
   it("checks key code through BMO's file gate: a missing file or name warns, a moved name is a note, a closed file is never named (COD-15)", async () => {

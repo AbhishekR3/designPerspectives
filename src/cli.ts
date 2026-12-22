@@ -15,7 +15,7 @@ import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
 import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
-import { joinLines } from "./core/util.js";
+import { terminalLine, terminalSafe } from "./core/util.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
@@ -551,10 +551,11 @@ export function program(): Command {
         if (errors.length || (o.strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
         return;
       }
-      for (const e of errors) console.log(`- ${e}`);
-      for (const w of warnings) console.log(`! ${w}`);
+      // Each line names what the model holds (a hand-edited path or name too): printed so a terminal acts on none of it.
+      for (const e of errors) console.log(`- ${terminalLine(e)}`);
+      for (const w of warnings) console.log(`! ${terminalLine(w)}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
-      for (const i of infos) console.log(`i ${i}`);
+      for (const i of infos) console.log(`i ${terminalLine(i)}`);
       if (errors.length || (o.strict && warnings.length)) {
         process.exitCode = CHECK_EXIT.problems;
         return;
@@ -1340,40 +1341,43 @@ function bmoCommands(p: Command): void {
             );
           if (result.output === "text") {
             // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
+            // Everything from the answer (and the model name the provider gives) is printed as one line each, so a
+            // terminal acts on none of it: an answer can carry escape sequences, from the model or from the code it read.
             const a = result.answer;
             err(
-              `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+              terminalLine(
+                `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+              ),
             );
             for (const st of a.shown) {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
-              process.stdout.write(`- ${joinLines(st.text)}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}\n`);
+              process.stdout.write(`${terminalLine(`- ${st.text}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`)}\n`);
             }
-            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => `- ${u}`).join("\n")}\n`);
+            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
             if (a.heldBack.length) {
               err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
               for (const st of a.heldBack) {
                 const why = st.cites.find((c) => !c.ok)?.problem;
-                err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${joinLines(st.text)}${why ? ` (${why})` : ""}`);
+                err(terminalLine(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text}${why ? ` (${why})` : ""}`));
               }
             }
             if (result.proposals?.length) {
               // propose-key-code: the rows dp checked go to standard output, the rest (with why) to standard error; nothing is pinned here.
-              // An unverified row's path is the answer's own text: control characters are shown as spaces.
-              // eslint-disable-next-line no-control-regex
-              const row = (e: KeyCodeEntry) => `${e.path.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
+              // An unverified row's path and its problem hold the answer's own text.
+              const row = (e: KeyCodeEntry) => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
               const checked = result.proposals.filter((p) => p.verified);
               const not = result.proposals.filter((p) => !p.verified);
-              if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => `- ${row(p.entry)}`).join("\n")}\n`);
+              if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
               if (not.length) {
                 err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
-                for (const p of not) err(`  ${row(p.entry)} (${p.problem ?? "not verified"})`);
+                for (const p of not) err(terminalLine(`  ${row(p.entry)} (${p.problem ?? "not verified"})`));
               }
               if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
             }
           } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
-            for (const w of result.warnings) err(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`);
+            for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
             console.log(result.draftId);
           } else {
             err(`Wrote the proposed decision ${result.decision.id} (${result.decision.file}) into draft ${o.draft}.`);
@@ -1895,7 +1899,8 @@ function contextCommands(p: Command): void {
     const disk = new DiskCode(project.codeRoot);
     return { project, drafts: new Drafts(project, gitUserName(project.dir)), disk, view: { src: project, ref: "main", code: disk }, authors: authorLookupFromFiles(project.root) };
   };
-  const print = (r: { lines: { text: string }[] }) => process.stdout.write(r.lines.map((l) => l.text).join("\n") + "\n");
+  // The lines hold the model's text, notes and comments, which anyone who may write them chose: a terminal acts on none of it.
+  const print = (r: { lines: { text: string }[] }) => process.stdout.write(terminalSafe(r.lines.map((l) => l.text).join("\n")) + "\n");
 
   p.command("context")
     .description(
@@ -1927,7 +1932,7 @@ function contextCommands(p: Command): void {
       }
       try {
         const out = contextOf(envOf(project), r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
-        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : out.markdown);
+        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : terminalSafe(out.markdown));
       } catch (e) {
         if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {
           console.error(e.message);
@@ -2023,11 +2028,12 @@ function contextCommands(p: Command): void {
 function codeBlocks(r: CodeSearchResult): string {
   const tier = { whole: "whole name", style: "other naming style", part: "part of a longer name" } as const;
   const out: string[] = [];
+  // Paths and lines are the code's own text: printed so a terminal acts on none of it (JSON output escapes them already).
   for (const f of r.files) {
-    out.push(`${f.path}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]})`);
-    for (const l of f.lines) out.push(`  ${l.line}: ${l.text}`);
+    out.push(`${terminalLine(f.path)}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]})`);
+    for (const l of f.lines) out.push(`  ${l.line}: ${terminalLine(l.text)}`);
   }
-  if (!r.files.length) out.push(`No file of the code holds "${r.query}".`);
+  if (!r.files.length) out.push(`No file of the code holds "${terminalLine(r.query)}".`);
   if (r.more) out.push("More files match than were given: raise --limit.");
   if (r.cut) out.push(r.cut);
   return out.join("\n") + "\n";

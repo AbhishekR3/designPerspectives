@@ -68,8 +68,12 @@ describe("cleaning", () => {
     await refuse([{ path: "payments/a.ts", extra: 1 }], /has no field/);
     await refuse([{ path: "billing/a.ts" }], /not inside this element's code paths/);
     await refuse("payments/a.ts", /must be a list/);
-    // A line break or other control character in a path would make fake lines in dp check's output.
-    for (const bad of ["payments/a.ts\nOK", "payments/a\u0000.ts", "payments/a\u007f.ts", "payments/a\t.ts"]) await refuse([{ path: bad }], /cannot hold a line break or other control character/);
+    // A line break in a path would make fake lines in dp check's output, and a terminal acts on other control characters.
+    for (const bad of ["payments/a.ts\nOK", "payments/a\u0000.ts", "payments/a\u007f.ts", "payments/a\t.ts", "payments/a\u009b.ts", "payments/a\u2028.ts", "payments/a\u202e.ts"]) {
+      await refuse([{ path: bad }], /cannot hold a line break, another control character or a character that changes the direction of text/);
+    }
+    // The note too: it is one line, shown in dp diff's table.
+    for (const bad of ["first\nsecond", "a \u001b[31mred", "rtl\u202eoverride"]) await refuse([{ path: "payments/a.ts", note: bad }], /A key code note is one line/);
     expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
   });
 

@@ -1,7 +1,7 @@
 /** Text cleaning in linear time: joinLines, trimSample, reference sections, decision one-line fields and the BMO answer text give the same results as the older patterns, and a long run of white space does not hold the server. */
 import { describe, expect, it } from "vitest";
 import { answerMarkdown } from "../../src/assistant/tasks.js";
-import { joinLines } from "../../src/core/util.js";
+import { joinLines, ONE_LINE_BAD, terminalLine, terminalSafe } from "../../src/core/util.js";
 import { trimSample } from "../../src/shared/text.js";
 import type { BmoCitedAnswer } from "../../src/assistant/citations.js";
 import { client, demoDir, demoWs } from "./helpers.js";
@@ -40,6 +40,22 @@ function randomStrings(): string[] {
 
 const SMALL = everyString([" ", "\n", "\r", "a", " "], 7);
 const RANDOM = randomStrings();
+
+describe("text printed to a terminal (terminalSafe, terminalLine)", () => {
+  it("what a terminal acts on becomes a space; tabs and line feeds stay; terminalLine keeps one line", () => {
+    const esc = "\u001b[31mred\u001b[0m \u001b]8;;https://x.example\u0007link\u001b]8;;\u0007";
+    expect(terminalSafe(esc)).toBe(" [31mred [0m  ]8;;https://x.example link ]8;; ");
+    expect(terminalSafe("a\tb\nc\rd\u0085e\u2028f\u202eg\u009bh")).toBe("a\tb\nc d e f g h");
+    expect(terminalLine("one\ntwo\r\nthree\u2029four")).toBe("one two three four");
+    expect(terminalSafe("plain text, café, 日本, emoji 🎉")).toBe("plain text, café, 日本, emoji 🎉");
+  });
+
+  it("ONE_LINE_BAD finds every control character, tab and line breaks too, and the direction marks", () => {
+    for (const bad of ["a\tb", "a\nb", "a\rb", "a\u0000b", "a\u007fb", "a\u009bb", "a\u2028b", "a\u2029b", "a\u202eb", "a\u2066b", "a\u200fb"])
+      expect(ONE_LINE_BAD.test(bad), JSON.stringify(bad)).toBe(true);
+    expect(ONE_LINE_BAD.test("payments/controller.ts: the router, café")).toBe(false);
+  });
+});
 
 describe("the same results as the older patterns", () => {
   it("joinLines equals the older replace", () => {

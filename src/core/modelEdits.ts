@@ -84,7 +84,7 @@
  */
 
 import path from "node:path";
-import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, round2, str, type Obj } from "./util.js";
+import { attachmentNameProblem, cleanAttacher, inlineJson, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, type Obj } from "./util.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -814,8 +814,8 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     const rel = normpath(given.replace(/\\/g, "/"));
     if (given === "" || rel === ".") throw new ModelError("Every key code entry needs a path to a file.");
     if (rel.startsWith("/") || rel === ".." || rel.startsWith("../") || /^[A-Za-z]:/.test(rel)) throw new ModelError(`Key code paths must be inside the code folder: "${given}".`);
-    // eslint-disable-next-line no-control-regex -- the point: a line break or other control character in a path is refused
-    if (/[\u0000-\u001f\u007f]/.test(rel)) throw new ModelError("A key code path cannot hold a line break or other control character.");
+    // A line break would make fake lines in dp check's output, and a terminal acts on other control characters.
+    if (ONE_LINE_BAD.test(rel)) throw new ModelError("A key code path cannot hold a line break, another control character or a character that changes the direction of text.");
     let name: string | undefined;
     if (x.name !== undefined && x.name !== null && x.name !== "") {
       if (typeof x.name !== "string") throw new ModelError("A key code name must be text.");
@@ -838,6 +838,7 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     }
     const note = typeof x.note === "string" ? x.note.trim() : "";
     if (x.note !== undefined && x.note !== null && typeof x.note !== "string") throw new ModelError("A key code note must be text.");
+    if (ONE_LINE_BAD.test(note)) throw new ModelError("A key code note is one line: it cannot hold a line break, another control character or a character that changes the direction of text.");
     if (note) row.note = note.slice(0, KEY_CODE_NOTE_MAX);
     const id = `${rel}\u0000${name ?? ""}`;
     if (seen.has(id)) throw new ModelError(`"${rel}${name ? ` ${name}` : ""}" is listed twice in the key code.`);

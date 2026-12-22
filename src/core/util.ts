@@ -318,6 +318,29 @@ export function attachmentNameProblem(name: string): string | null {
   return null;
 }
 
+// What a terminal acts on, or what changes how a printed line reads: control characters but the tab and the line feed
+// (escape sequences, a carriage return that writes over the line), the line and paragraph separators, and the characters
+// that change the direction of text.
+// eslint-disable-next-line no-control-regex
+const TERMINAL_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * `text` as it may be printed to a terminal: each character a terminal acts on or that changes how a line reads (see
+ * TERMINAL_UNSAFE) becomes a space; tabs and line feeds stay. For text dp did not write itself (an LLM's answer, a path or a
+ * line of code, a comment, a hand-edited model), in text output; JSON output escapes them already. Linear.
+ */
+export const terminalSafe = (text: string): string => text.replace(TERMINAL_UNSAFE, " ");
+
+/** `terminalSafe` for one line: line breaks become spaces too (`joinLines`). */
+export const terminalLine = (text: string): string => terminalSafe(joinLines(text));
+
+/**
+ * What no one-line value dp stores may hold (a key-code path or note): every control character, the tab and line breaks
+ * included, the line and paragraph separators and the characters that change the direction of text.
+ */
+// eslint-disable-next-line no-control-regex
+export const ONE_LINE_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
 /** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
 export const ATTACHER_MAX = 80;
 // eslint-disable-next-line no-control-regex

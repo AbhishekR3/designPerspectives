@@ -36,6 +36,18 @@ describe("dp find --code", () => {
     expect(dp("find", "zebraMarker", "--code", "--path", dir).stdout).toBe(a.stdout);
   });
 
+  it("prints what a terminal acts on in the code as spaces, and --json gives the text exactly", () => {
+    const dir = project();
+    fs.writeFileSync(path.join(dir, "sample_code/api/zebra.py"), "zebra_marker = '\u001b[31mred\u001b[0m'\r\n");
+    const t = dp("find", "zebraMarker", "--code", "--path", dir);
+    expect(t.status, t.stderr).toBe(FIND_EXIT.found);
+    // eslint-disable-next-line no-control-regex
+    expect(t.stdout).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+    expect(t.stdout).toContain("  1: zebra_marker = ' [31mred [0m'");
+    const j = JSON.parse(dp("find", "zebraMarker", "--code", "--json", "--path", dir).stdout) as CodeSearchResult;
+    expect(j.files[0]?.lines[0]?.text).toContain("\u001b[31mred");
+  });
+
   it("--json is the CodeSearchResult exactly, byte-stable over two runs", () => {
     const dir = project();
     const a = dp("find", "zebraMarker", "--code", "--json", "--path", dir);
