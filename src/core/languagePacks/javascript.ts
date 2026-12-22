@@ -59,11 +59,12 @@ export const JAVASCRIPT = {
       // interface A {; interface A<T> extends B {; const enum A {; type A = b; type A<T> = b
       { kind: "type", start: /(?:interface|(?:const +)?enum) +(?<name>[A-Za-z_$\u00c0-\uffff][\w$\u00c0-\uffff]*) *(?=[<{\n]|extends )/ },
       { kind: "type", start: /type +(?<name>[A-Za-z_$\u00c0-\uffff][\w$\u00c0-\uffff]*) *(?=[=<])/ },
-      // a(b) {; #a<T>(b: T): c {; *a() {; what ends in `=> {` is an arrow function
+      // a(b) {; #a<T>(b: T): c {; *a() {; a() {}; a() { return b; }. What ends in `=> {` is an arrow function, and text in
+      // markup may look the same but for what is in the brackets: Total (a) {b}.
       {
         kind: "method",
         start: /(?:\* *)?#?(?<name>[A-Za-z_$\u00c0-\uffff][\w$\u00c0-\uffff]*) *(?:<[^\n(){}]{0,200}> *)?(?=\()/,
-        afterBracket: /\) *(?::[^\n]{0,400}?(?:[^=\n]>|[^> \n]) *)?\{ *(?=\n|$)/,
+        afterBracket: /\) *(?::[^\n]{0,400}?(?:[^=\n]>|[^> \n]) *)?\{ *(?=\n|$|\}|[\w$\u00c0-\uffff]+[ (=;.])/,
         indented: true,
       },
     ],

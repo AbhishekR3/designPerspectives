@@ -33,6 +33,8 @@ const MASKED = STRING_CHAR.charCodeAt(0);
 
 export interface MaskedCode {
   text: string;
+  /** The strings over several lines, in the order of the text: a line that starts from `from` to `to` starts inside a string. */
+  strings: { from: number; to: number }[];
   /** The opening mark of the first string or comment that ran to the end of the text without its closing mark (or of a hole still open there); null when all closed. */
   open: string | null;
 }
@@ -46,6 +48,8 @@ interface StringStart {
   escape: number;
   lines: boolean;
   hole: Hole | null;
+  /** The opening mark of its hole, twice, is text. */
+  doubled: boolean;
   /** Set for a regular expression literal: what it may follow. */
   follows: { characters: ReadonlySet<number>; words: ReadonlySet<string> } | null;
   /** Its place in `Masking.searched`. */
@@ -56,7 +60,7 @@ interface StringStart {
 type Start =
   | { what: "join" }
   | { what: "codeEnd"; close: string }
-  | { what: "line"; mark: string }
+  | { what: "line"; mark: string; not: string | null }
   | { what: "block"; rule: BlockComment; index: number }
   | { what: "hole" }
   | { what: "raw"; open: RegExp; close: string }
@@ -88,11 +92,21 @@ function quoteStart(q: Quote, index: number): [number, Start] {
     case "string":
       return [
         q.open.charCodeAt(0),
-        { what: "string", open: q.open, close: q.close, escape: q.escape ? q.escape.charCodeAt(0) : -1, lines: q.lines ?? false, hole: q.hole ?? null, follows: null, index },
+        {
+          what: "string",
+          open: q.open,
+          close: q.close,
+          escape: q.escape ? q.escape.charCodeAt(0) : -1,
+          lines: q.lines ?? false,
+          hole: q.hole ?? null,
+          doubled: q.doubled ?? false,
+          follows: null,
+          index,
+        },
       ];
     case "regex": {
       const follows = { characters: new Set([...q.follows.characters].map((c) => c.charCodeAt(0))), words: new Set(q.follows.words) };
-      return [q.mark.charCodeAt(0), { what: "string", open: q.mark, close: q.mark, escape: q.escape.charCodeAt(0), lines: false, hole: q.hole ?? null, follows, index }];
+      return [q.mark.charCodeAt(0), { what: "string", open: q.mark, close: q.mark, escape: q.escape.charCodeAt(0), lines: false, hole: q.hole ?? null, doubled: false, follows, index }];
     }
     case "raw":
       return [firstOf(q.open), { what: "raw", open: sticky(q.open), close: q.close }];
@@ -121,7 +135,10 @@ function makePlan(rules: MaskRules): Plan {
   if (rules.codeBetween) add(rules.codeBetween.close.charCodeAt(0), { what: "codeEnd", close: rules.codeBetween.close });
   const blocks = [...(rules.blockComments ?? [])].sort((a, b) => longestFirst(a.open, b.open)).map((rule) => ({ what: "block" as const, rule, index: searches++ }));
   for (const b of blocks) add(b.rule.open.charCodeAt(0), b);
-  for (const mark of rules.lineComments ?? []) add(mark.charCodeAt(0), { what: "line", mark });
+  for (const c of rules.lineComments ?? []) {
+    const { mark, not } = typeof c === "string" ? { mark: c, not: null } : c;
+    add(mark.charCodeAt(0), { what: "line", mark, not });
+  }
   const quotes = (rules.quotes ?? []).map((q) => quoteStart(q, searches++));
   // The brackets of a hole count only while one is open, and are never the start of anything else then.
   const brackets = new Set<number>();
@@ -175,6 +192,7 @@ class Masking {
   /** The last search for a line end: there is none from `from` to `end`. */
   private readonly line = { from: 0, end: -1 };
   private open: string | null = null;
+  private readonly strings: MaskedCode["strings"] = [];
 
   constructor(
     private readonly plan: Plan,
@@ -209,7 +227,7 @@ class Masking {
     }
     const hole = this.holes[0];
     if (hole) this.open ??= hole.string.open;
-    return { text: this.bytes.toString("utf16le"), open: this.open };
+    return { text: this.bytes.toString("utf16le"), strings: this.strings, open: this.open };
   }
 
   /** What only the start of the text can have: what is before the first code mark, or a comment whose mark needs a line start. */
@@ -231,7 +249,7 @@ class Masking {
         if (!text.startsWith(start.open, i) || (start.follows && !this.follows(start.follows, i))) return 0;
         return this.string(start, i + start.open.length);
       case "line": {
-        if (!text.startsWith(start.mark, i)) return 0;
+        if (!text.startsWith(start.mark, i) || (start.not !== null && text.startsWith(start.not, i + start.mark.length))) return 0;
         return this.fill(i, this.lineCommentEnd(i), SPACE);
       }
       case "block": {
@@ -284,7 +302,12 @@ class Masking {
   /** Masks [from, to) with `code`, line ends kept, and gives `to`. */
   private fill(from: number, to: number, code: number): number {
     const { out } = this;
-    for (let k = from; k < to; k++) if (out[k] !== LF) out[k] = code;
+    let lines = false;
+    for (let k = from; k < to; k++) {
+      if (out[k] !== LF) out[k] = code;
+      else lines = true;
+    }
+    if (lines && code === MASKED) this.strings.push({ from, to });
     return to;
   }
 
@@ -354,6 +377,10 @@ class Masking {
     for (; k < n; k++) {
       const c = out[k]!; // k < n
       if (hole && c === holeStart && text.startsWith(hole[0], k)) {
+        if (s.doubled && text.startsWith(hole[0], k + hole[0].length)) {
+          k += 2 * hole[0].length - 1;
+          continue;
+        }
         this.steps += k - at;
         this.fill(at, k, MASKED);
         this.holes.push({ string: s, close: hole[1].charCodeAt(0), nest: hole[0].charCodeAt(hole[0].length - 1), depth: 0 });

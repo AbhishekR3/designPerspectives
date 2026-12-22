@@ -37,7 +37,11 @@ export const RUST = {
       { kind: "class", start: /(?:struct|enum|trait|union) +(?<name>[\w\u00c0-\uffff]+) *(?=[<({;:\n]|where(?![\w\u00c0-\uffff]))/ },
       // type A = b; type A<T> = b
       { kind: "type", start: /type +(?<name>[\w\u00c0-\uffff]+) *(?=[=<])/ },
+      // impl A {; impl<T> A for B<T> {: its functions are methods
+      { kind: "scope", start: /impl(?![\w\u00c0-\uffff])/ },
     ],
+    // `where` stands on a line of its own between the head and the body.
+    goesOn: /where(?![\w\u00c0-\uffff])/,
   },
   resolve: {
     path: {

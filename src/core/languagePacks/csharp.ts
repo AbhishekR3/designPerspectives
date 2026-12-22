@@ -14,9 +14,9 @@ export const CSHARP = {
       { kind: "raw", open: /\$(?<id>""""{0,20})/, close: "$id" },
       // @"a ""b"" c"
       { kind: "string", open: '@"', close: '"', escape: '"', lines: true },
-      { kind: "string", open: '$@"', close: '"', escape: '"', lines: true, hole: ["{", "}"] },
-      { kind: "string", open: '@$"', close: '"', escape: '"', lines: true, hole: ["{", "}"] },
-      { kind: "string", open: '$"', close: '"', escape: "\\", hole: ["{", "}"] },
+      { kind: "string", open: '$@"', close: '"', escape: '"', lines: true, hole: ["{", "}"], doubled: true },
+      { kind: "string", open: '@$"', close: '"', escape: '"', lines: true, hole: ["{", "}"], doubled: true },
+      { kind: "string", open: '$"', close: '"', escape: "\\", hole: ["{", "}"], doubled: true },
       { kind: "string", open: '"', close: '"', escape: "\\" },
       { kind: "whole", pattern: /'(?:\\[ux][\da-fA-F]{1,4}|\\[^ux\n]|[^'\\\n])'/ },
     ],

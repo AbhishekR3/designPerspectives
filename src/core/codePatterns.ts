@@ -51,13 +51,19 @@ export interface LanguagePack {
 /** What is masked before a pattern runs. At one place, comments go before quotes, patterns before fixed marks, longer marks before shorter ones. */
 export interface MaskRules {
   /** The marks of a comment that runs to the end of its line. */
-  lineComments?: readonly string[];
+  lineComments?: readonly (string | LineComment)[];
   blockComments?: readonly BlockComment[];
   quotes?: readonly Quote[];
   /** A character that, as the last one of a line, joins the line to the next: both become one line. */
   joinsLines?: string;
   /** Only what is between these marks is code; the rest is masked like a comment. `open` is searched for. */
   codeBetween?: { open: RegExp; close: string };
+}
+
+/** A mark that starts no comment when `not` is right behind it. */
+export interface LineComment {
+  mark: string;
+  not: string;
 }
 
 /** A comment between two marks. A mark that begins with a line end (`"\n…"`) counts only at the start of a line. */
@@ -84,6 +90,8 @@ export interface StringQuote {
   lines?: true;
   /** The marks around code inside the string. Brackets of the closing mark's kind may be nested in it. */
   hole?: Hole;
+  /** The opening mark of the hole twice in a row is text. */
+  doubled?: true;
 }
 
 /** The opening mark, whose last character is a bracket, and the closing mark, its partner. */
@@ -170,12 +178,16 @@ export interface DefinitionRules {
   notNames?: readonly string[];
   /** Tried in this order, behind the modifiers; the first that matches wins. */
   patterns: readonly DefinitionPattern[];
+  /** The word that ends a body, where brackets do not: a line that starts with it at the indent of a definition is its last one. */
+  closing?: RegExp;
+  /** What a line at the indent of a definition starts with when the definition goes on there: a part of its head before the body, or between two parts of the body. */
+  goesOn?: RegExp;
 }
 
 /** One way to write a definition. Its name is the group `name`, in either pattern. */
 export interface DefinitionPattern {
-  /** A `function` directly inside a class is given as a method. */
-  kind: DefinitionKind;
+  /** A `function` directly inside a class is given as a method. So is one inside a "scope", which is itself no definition: it is not given, and needs no name. */
+  kind: DefinitionKind | "scope";
   start: RegExp;
   /** `start` ends before an opening bracket: the definition goes on at its partner, with this pattern. */
   afterBracket?: RegExp;
@@ -193,28 +205,39 @@ export interface EntryPoint {
 // ------------------------------------------------------------------ where an import leads
 
 /**
- * How an imported text leads to files. The places are tried in this order, each with the endings in theirs:
+ * How an imported text leads to files (codeResolve.ts). The places are tried in this order, each with the endings in theirs:
  * 1. from the importing file, for a text that says so (`relative`): nowhere else, unless `relative` is "first";
  * 2. nowhere, for a text that `outside` matches: a library;
- * 3. from the project files (`projectFiles`), the longest prefix first, and all the folders of one prefix in the file's order;
+ * 3. from the project files (`projectFiles`), the longest prefix first, and all the folders of one prefix, those of the
+ *    nearest project file first and in the file's order;
  * 4. from the code folder, the importing file's folder and each folder above it, then the usual folders in each of those;
  * 5. every file whose path ends in the whole text: one is the import, several are ambiguous, none is a library.
+ *
+ * A file never imports itself. A text that ends in the separator, or that names only a folder (`..`), is a folder: only the
+ * endings that begin with `/` count, and nothing else does for a text with an empty segment, or with `.` or `..` in it.
  */
 export interface ResolveRule {
   /** What stands between the segments of the text. */
   separator: string;
+  /** Texts taken out of the imported text, wherever they stand in it, before it is looked for: marks around a segment, or a start that says nothing. */
+  drops?: readonly string[];
   /**
    * Which texts start at the importing file:
    * - "path": those that start with `./` or `../`;
    * - "dots": those that start with dots, one for the file's own folder and one more for each folder up;
    * - "always": all of them;
    * - "first": all of them, and the other places are tried after it;
-   * - words: those whose first segments are `here`, `up` (once for each folder) or `root` (the folder of the nearest project file).
+   * - words: those whose first segments are `here`, `up` (once for each folder) or `root`: the folder that the code of the
+   *   nearest project file starts in (`dir`). For a file of that project outside it: the topmost folder with a file of its
+   *   own (an ending that begins with `/`), and the folder directly in the project's.
    *
    * From the importing file, a text loses a separator it starts with: it is no path from the top of the disk.
    */
   relative?: "path" | "dots" | "always" | "first" | { here: string; up: string; root: string };
-  /** File names, without extension, that stand for their folder. With this, a file of any other name starts at the folder of its own name beside it. */
+  /**
+   * File names, without extension, that stand for their folder. With this, a file of any other name starts at the folder of its
+   * own name beside it (then at its own folder, for a text that goes no folder up), and a folder's own file may also be beside it.
+   */
   folderFiles?: readonly string[];
   /** What is put behind the segments to make a file's path, in the order tried: an extension, a file in the folder, or "" for the text as it is. */
   endings: readonly string[];
@@ -224,13 +247,17 @@ export interface ResolveRule {
   outside?: RegExp;
   /** The text names a folder: all of its files. */
   folder?: true;
-  /** Last segments that stand for all there is: the text then names what is before it, a file or else a folder (or what `member` says). */
+  /**
+   * Last segments that stand for all there is: the text then names what is before it, a file or else a folder (or what `member`
+   * says). A folder counts only where no ending begins with `/`: with one, that file says what the folder has.
+   */
   wildcards?: readonly string[];
   /**
-   * The last segment may be something inside a file: when nothing matches, the text is tried once more without it, for a file.
-   * With "folder" it may also be in any file of the folder that the rest names, whatever that file is called: the files there
-   * that define it (`definitions`) are the import, or all of the folder's files when none does; one file is the import,
-   * several are ambiguous.
+   * The last segment may be something inside a file, and the one before it a type there: when nothing matches, the text is tried
+   * again without the last segment, then without the last two, for a file. With "folder" what is left may also name a folder, and
+   * the segment behind it be in any of the folder's files, whatever that file is called: of those that define it
+   * (`definitions`; a method only when nothing else has the name) one is the import, several are ambiguous. When none defines the last segment, the
+   * text names the folder, unless the folder's name is shorter than `shortestTail`.
    */
   member?: true | "folder";
   projectFiles?: readonly ProjectFile[];
@@ -408,10 +435,12 @@ export function patternsOf(pack: LanguagePack): PackPattern[] {
   }
   add("definitions.modifier", pack.definitions?.modifier, { empty: true });
   for (const [i, p] of (pack.definitions?.patterns ?? []).entries()) {
-    const nameBehind = p.afterBracket?.source.includes("(?<name>");
-    add(`definitions.patterns[${i}].start`, p.start, nameBehind ? {} : { groups: ["name"] });
+    const named = p.kind === "scope" || p.afterBracket?.source.includes("(?<name>");
+    add(`definitions.patterns[${i}].start`, p.start, named ? {} : { groups: ["name"] });
     add(`definitions.patterns[${i}].afterBracket`, p.afterBracket, { startsWith: "bracket" });
   }
+  add("definitions.closing", pack.definitions?.closing);
+  add("definitions.goesOn", pack.definitions?.goesOn);
   for (const [i, p] of (pack.entryPoints ?? []).entries()) add(`entryPoints[${i}].pattern`, p.pattern);
   for (const [name, rule] of Object.entries(pack.resolve ?? {})) {
     add(`resolve.${name}.outside`, rule.outside);
@@ -467,7 +496,11 @@ export function validatePack(pack: LanguagePack): string[] {
     if (!rules.includes(p.rule)) say(`imports[${i}].rule`, `the pack has no resolve rule ${p.rule}`);
     if (p.anywhere && p.indented !== undefined) say(`imports[${i}].indented`, "a call is looked for anywhere in a line");
   }
-  for (const rule of rules) if (!pack.imports?.some((p) => p.rule === rule)) say(`resolve.${rule}`, "no import uses it");
+  for (const [name, rule] of Object.entries<ResolveRule>(pack.resolve ?? {})) {
+    if (!pack.imports?.some((p) => p.rule === name)) say(`resolve.${name}`, "no import uses it");
+    if (rule.separator === "") say(`resolve.${name}.separator`, "it is empty");
+    if (rule.drops?.includes("")) say(`resolve.${name}.drops`, "it holds an empty text");
+  }
   if ((pack.imports || pack.definitions || pack.entryPoints) && !pack.mask) say("mask", "patterns need it");
   for (const p of patternsOf(pack)) for (const what of patternProblems(p, pack.separators ?? "")) say(`${p.where} /${p.pattern.source}/`, what);
   return problems;

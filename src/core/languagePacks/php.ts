@@ -6,7 +6,8 @@ export const PHP = {
   languages: [{ id: "php", name: "PHP", extensions: [".php"] }],
   mask: {
     codeBetween: { open: /<\?(?:php(?!\w)|=)/, close: "?>" },
-    lineComments: ["//", "#"],
+    // #[…] is an attribute.
+    lineComments: ["//", { mark: "#", not: "[" }],
     blockComments: [{ open: "/*", close: "*/" }],
     quotes: [
       { kind: "heredoc", open: /<<< {0,20}(?<id>[A-Za-z_]\w*)/ },
@@ -30,7 +31,7 @@ export const PHP = {
     },
   ],
   definitions: {
-    modifier: /(?:public|protected|private|static|abstract|final|readonly)(?![\w\u00c0-\uffff])/,
+    modifier: /(?:public|protected|private|static|abstract|final|readonly)(?![\w\u00c0-\uffff])|#(?=\[)/,
     notNames: ["extends", "implements"],
     patterns: [
       // function a(; function &a(

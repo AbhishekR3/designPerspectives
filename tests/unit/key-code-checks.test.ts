@@ -50,11 +50,11 @@ const A = "export function convert() {}\n\nclass Converter {\n  convert() {}\n}\
 describe("checkKeyCode", () => {
   const entries: KeyCodeEntry[] = [
     { path: "kc/a.ts" }, // 0 a file, no name
-    { path: "kc/a.ts", name: "Converter.convert" }, // 1 no stored line: the first occurrence
-    { path: "kc/a.ts", name: "Converter::convert", line: 4 }, // 2 moved: the only definition is line 1 (a method on one line is not read as one)
+    { path: "kc/a.ts", name: "Converter.convert" }, // 1 no stored line: the definition in the class it names
+    { path: "kc/a.ts", name: "Converter::convert", line: 4 }, // 2 the second definition, where it is pinned
     { path: "kc/a.ts", name: "convert", line: 2 }, // 3 moved to the definition
-    { path: "kc/a.ts", name: "convert", line: 5 }, // 4 moved to the definition, though 4 is nearer
-    { path: "kc/a.ts", name: "Converter#convert", line: 6 }, // 5 moved to the definition
+    { path: "kc/a.ts", name: "convert", line: 5 }, // 4 moved to the nearest definition
+    { path: "kc/a.ts", name: "Converter#convert", line: 6 }, // 5 moved to the nearest definition, though the use on line 7 is nearer
     { path: "kc/a.ts", name: "Convert" }, // 6 letter case kept
     { path: "kc/a.ts", name: "conver" }, // 7 whole token only
     { path: "kc/gone.ts" }, // 8 file-missing
@@ -67,18 +67,18 @@ describe("checkKeyCode", () => {
     expect(got.map((g) => g.entry)).toEqual(entries);
     expect(got.map((g) => [g.status, g.line, g.rule])).toEqual([
       ["ok", undefined, undefined],
-      ["ok", 1, undefined],
+      ["ok", 4, undefined],
+      ["ok", 4, undefined],
       ["moved", 1, undefined],
-      ["moved", 1, undefined],
-      ["moved", 1, undefined],
-      ["moved", 1, undefined],
+      ["moved", 4, undefined],
+      ["moved", 4, undefined],
       ["name-missing", undefined, KEY_CODE_RULES.nameMissing],
       ["name-missing", undefined, KEY_CODE_RULES.nameMissing],
       ["file-missing", undefined, KEY_CODE_RULES.fileMissing],
       ["outside-paths", undefined, KEY_CODE_RULES.outsidePaths],
     ]);
     expect(Object.values(KEY_CODE_RULES)).toEqual(["key-code/file-missing", "key-code/name-missing", "key-code/outside-paths"]);
-    expect(got[1]?.text).toBe("Defined at line 1.");
+    expect(got[1]?.text).toBe("Defined at line 4.");
     expect(got[3]?.text).toBe("Defined at line 1 (pinned at line 2).");
     expect(got[6]?.text).toBe('"Convert" is not in the file any more.');
     expect(got[8]?.text).toBe("The file is not there any more.");
@@ -149,7 +149,7 @@ describe("checkKeyCode", () => {
       { path: "kc/a.ts", name: "Converter.convert" },
       { path: "kc/a.ts" },
       { path: "kc/b.ts", name: "convert" },
-      { path: "kc/b.ts", name: "convert", line: 4 },
+      { path: "kc/b.ts", name: "convert", line: 5 },
     ];
     expect(checkKeyCode(counting, w.gate, { codePaths: ["kc"], keyCode }).map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "moved"]);
     expect(reads.sort()).toEqual(["kc/a.ts", "kc/b.ts"]);
@@ -281,6 +281,7 @@ describe("dp check lines", () => {
       { path: "other/x.ts" },
       { path: "kc/a.ts", name: "convert", line: 2 },
       { path: "kc/a.ts", name: "convert", line: 4 },
+      { path: "kc/a.ts", name: "convert", line: 5 },
       { path: "kc/a.ts" },
     ];
     const w = world(FILES, ["kc"], keyCode);
@@ -292,7 +293,7 @@ describe("dp check lines", () => {
       `"${NAME}" has key code "vanished" in "kc/a.ts", which is not in the file any more.`,
       `"${NAME}" has key code "other/x.ts", which is not under its code paths any more.`,
     ]);
-    expect(mine(r.infos)).toEqual([2, 4].map((line) => `"${NAME}" key code "convert" in "kc/a.ts" moved from line ${line} to line 1.`));
+    expect(mine(r.infos)).toEqual([`"${NAME}" key code "convert" in "kc/a.ts" moved from line 2 to line 1.`, `"${NAME}" key code "convert" in "kc/a.ts" moved from line 5 to line 4.`]);
     // Without a gate: no key-code line at all.
     const bare = checkProject(w.project);
     expect([...bare.warnings, ...bare.infos].some((m) => m.includes("key code"))).toBe(false);

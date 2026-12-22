@@ -120,7 +120,10 @@ describe("masking and bracket pairing", () => {
         }
       }
     });
-    const comments = [...(rules.lineComments ?? []).map((mark) => [mark]), ...(rules.blockComments ?? []).map((b) => [b.open, b.close, b.open + b.close.slice(0, 1)])];
+    const comments = [
+      ...(rules.lineComments ?? []).map((c) => (typeof c === "string" ? [c] : [c.mark, c.mark + c.not])),
+      ...(rules.blockComments ?? []).map((b) => [b.open, b.close, b.open + b.close.slice(0, 1)]),
+    ];
     const between = rules.codeBetween ? [[...heads(rules.codeBetween.open), rules.codeBetween.close]] : [];
     return [...quotes, ...comments, ...between, [rules.joinsLines ?? ""], ["({[", ")}]"]].map((marks) => [...new Set(marks)].filter((m) => m !== "")).filter((marks) => marks.length);
   }
@@ -222,6 +225,43 @@ describe("the whole reader", () => {
     resolve: { r: { separator: ".", endings: [""] } },
   };
   const N = 500_000;
+
+  const deep = (unit: (indent: string, i: number) => string): string => {
+    const out: string[] = [];
+    // A step deeper on each line, and back to the start before a line gets too long to be read.
+    for (let i = 0, length = 0; length < 2 * N; i++) length += out[out.push(unit(" ".repeat(i % (LINE_MAX - 100)), i)) - 1]?.length ?? 0;
+    return out.join("");
+  };
+  const MARKUP = { separators: ":;{}", mask: { quotes: [{ kind: "string", open: '"', close: '"', lines: true }] } } as const;
+  const FN = [{ kind: "function", start: /fn +(?<name>\w+)/ }] as const;
+  const BLOCKS: LanguagePack = { ...SMALL, ...MARKUP, definitions: { patterns: FN, goesOn: /where(?!\w)/ } };
+  const WORDS: LanguagePack = { ...SMALL, ...MARKUP, definitions: { patterns: FN, closing: /end(?!\w)/ } };
+  it.each<[string, string]>([
+    ["definitions that are ever deeper", deep((indent) => `${indent}fn a\n`)],
+    ["the same with a bracket that opens in each", deep((indent) => `${indent}fn a(\n`)],
+    ["the same with a brace that never closes", deep((indent) => `${indent}fn a {\n`)],
+    ["definitions with no indent", fill("fn a\n", 2 * N)],
+    ["definitions with a body", fill("fn a() {\n}\n", 2 * N)],
+    ["definitions in each other", inLines(fill("fn a {", N)) + fill("}", N)],
+    ["definitions in each other, over lines", fill("fn a(\n", N) + fill(")\n", N)],
+    ["the same, all ended by one line", fill("fn a(\n", N) + fill(")", N / 7) + fill(" {}", N)],
+    ["many definitions on a line, then lines that go on", fill(inLines(fill("fn a:", N)), N) + fill("{} =\n=\n", N)],
+    ["many definitions on a line, then braces on the line where a bracket closes", `${fill("fn a:", LINE_MAX - 100)}(\n)${fill("{}", 2 * N)}`],
+    ["many definitions on a line, then lines that belong to them", `${fill("fn a:", LINE_MAX - 100)}\n${fill("where\n", 2 * N)}`],
+    ["a brace on each line", fill("fn a\n{\n", 2 * N)],
+    ["the end of a body on each line", fill("fn a\nend\n", 2 * N)],
+    ["bodies in each other", deep((indent, i) => `${indent}${i % 3 ? "fn a" : "end"}\n`)],
+    ["strings over lines", fill('fn a "\n";', 2 * N)],
+    ["brackets of different kinds that cross", fill("fn a ( { ) }\n", 2 * N)],
+  ])("the ranges are found quickly in 1 MB of %s", (what, text) => {
+    for (const pack of [BLOCKS, WORDS]) {
+      expect(validatePack(pack)).toEqual([]);
+      quick(what, 500, () => readDefinitions(pack, text));
+      const all = readDefinitions(pack, text);
+      expect(all.length).toBeGreaterThan(300);
+      expect(all.filter((d) => d.end < d.line)).toEqual([]);
+    }
+  });
 
   it.each<[string, string]>([
     ["lists whose names never come, over all lines", fill("use :,\n:", N)],

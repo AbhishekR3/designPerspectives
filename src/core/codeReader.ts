@@ -15,8 +15,8 @@
  * original text; lines are counted there too, so a joined line keeps its own number.
  */
 
-import { bracketPairs, isNameCode, maskCode, STRING_CHAR } from "./codeMask.js";
-import type { DefinitionKind, ImportPattern, LanguagePack } from "./codePatterns.js";
+import { bracketPairs, isNameCode, maskCode, STRING_CHAR, type MaskedCode } from "./codeMask.js";
+import type { DefinitionKind, DefinitionPattern, ImportPattern, LanguagePack } from "./codePatterns.js";
 import { languageName, languageOf, packOf } from "./fileTypes.js";
 
 /** A line longer than this is not read: it is generated code, not something a person looks at. */
@@ -34,13 +34,17 @@ const LF = 10;
 const SPACE = 32;
 const COMMA = 44;
 const DOT = 46;
+const SEMICOLON = 59;
 const LESS = 60;
+const EQUALS = 61;
+const GREATER = 62;
+const CURLY = 123;
 const MASKED = STRING_CHAR.charCodeAt(0);
 
 export interface FoundDefinition {
   name: string;
   kind: DefinitionKind;
-  /** The line its name is on (from 1), and the last line of its range: the line before the next definition at the same or a smaller indent, or the last line of the file. */
+  /** The line its name is on (from 1), and the last line of its body (see `withRanges`). */
   line: number;
   end: number;
 }
@@ -71,7 +75,7 @@ interface ReadyImport {
 }
 
 interface ReadyDefinition {
-  kind: DefinitionKind;
+  kind: DefinitionPattern["kind"];
   start: RegExp;
   afterBracket: RegExp | null;
   indented: boolean | undefined;
@@ -86,6 +90,8 @@ interface ReadyPack {
   modifier: RegExp | null;
   notNames: ReadonlySet<string>;
   definitions: ReadyDefinition[];
+  closing: RegExp | null;
+  goesOn: RegExp | null;
   entryPoints: { pattern: RegExp; reason: string }[];
 }
 
@@ -112,6 +118,8 @@ function readyPack(pack: LanguagePack): ReadyPack {
     modifier: maybeSticky(pack.definitions?.modifier),
     notNames: new Set(pack.definitions?.notNames),
     definitions: (pack.definitions?.patterns ?? []).map((p) => ({ kind: p.kind, start: sticky(p.start), afterBracket: maybeSticky(p.afterBracket), indented: p.indented })),
+    closing: maybeSticky(pack.definitions?.closing),
+    goesOn: maybeSticky(pack.definitions?.goesOn),
     entryPoints: (pack.entryPoints ?? []).map((p) => ({ pattern: sticky(p.pattern), reason: p.reason })),
   };
 }
@@ -132,6 +140,8 @@ interface Code {
   raw: string;
   /** Masked: the same length. */
   text: string;
+  /** Its strings over several lines (see `MaskedCode`). */
+  strings: MaskedCode["strings"];
   /** The offset of the bracket that closes the one at `at`; 0 when there is none, or no opening bracket. */
   partner(at: number): number;
 }
@@ -140,9 +150,9 @@ interface Code {
 function codeOf(pack: LanguagePack, raw: string): Code | null {
   const masked = pack.mask ? maskCode(pack.mask, raw) : null;
   if (!masked) return null;
-  const { text } = masked;
+  const { text, strings } = masked;
   let pairs: Int32Array | null = null; // made when the first bracket is jumped: many files need none
-  return { raw, text, partner: (at) => (pairs ??= bracketPairs(text))[at] ?? 0 };
+  return { raw, text, strings, partner: (at) => (pairs ??= bracketPairs(text))[at] ?? 0 };
 }
 
 /** The match of a sticky pattern at `at`. */
@@ -152,8 +162,19 @@ function matchAt(re: RegExp, text: string, at: number): RegExpExecArray | null {
 }
 
 const isOpening = (c: number): boolean => c === 40 || c === 91 || c === 123; // ( [ {
+const isClosing = (c: number): boolean => c === 41 || c === 93 || c === 125; // ) ] }
+/** Whether what starts at `at` can start no statement: a line that does belongs to the one before it. */
+function continues(text: string, at: number): boolean {
+  const c = text.charCodeAt(at);
+  return isClosing(c) || c === COMMA || c === GREATER || (c === DOT && isNameCode(text.charCodeAt(at + 1)));
+}
+/** Whether the character at `at` is the end of a mark that needs something behind it: a line that ends there is not the end of its statement. */
+function needsMore(text: string, at: number): boolean {
+  const c = text.charCodeAt(at);
+  return c === EQUALS || c === 63 || c === 38 || c === 124 || (c === GREATER && text.charCodeAt(at - 1) === EQUALS); // = ? & | =>
+}
 /** What ends a statement that no bracket holds. */
-const endsStatement = (c: number): boolean => c === LF || c === 59 || c === 41 || c === 93 || c === 125; // ; ) ] }
+const endsStatement = (c: number): boolean => c === LF || c === SEMICOLON || isClosing(c);
 /** An operator that adds to a string. */
 const addsTo = (c: number): boolean => c === 43 || c === DOT || c === 37; // + . %
 
@@ -435,8 +456,8 @@ export function readDefinitions(pack: LanguagePack, raw: string): FoundDefinitio
   const code = pack.definitions ? codeOf(pack, raw) : null;
   if (!code) return [];
   const { text } = code;
-  const { separators, modifier, notNames, definitions } = readyOf(pack);
-  const found: { at: number; column: number; name: string; kind: DefinitionKind }[] = [];
+  const { separators, modifier, notNames, definitions, closing, goesOn } = readyOf(pack);
+  const found: Found[] = [];
   eachAnchor(text, separators, (anchor) => {
     const from = modifier ? skipModifiers(code, modifier, anchor.at) : anchor.at;
     for (const p of definitions) {
@@ -455,38 +476,169 @@ export function readDefinitions(pack: LanguagePack, raw: string): FoundDefinitio
         }
         behind = close + after[0].length;
       }
-      if (!name || notNames.has(name)) continue;
-      found.push({ at, column: anchor.column, name, kind: p.kind });
+      if (p.kind !== "scope" && (!name || notNames.has(name))) continue;
+      found.push({ start: anchor.at, at, behind, name: name ?? "", kind: p.kind });
       return behind;
     }
     return 0;
   });
-  return withRanges(raw, found);
+  return withRanges(code, found, closing, goesOn);
 }
 
-/** Gives each definition its lines (see `FoundDefinition`), and makes a function that is directly inside a class a method. */
-function withRanges(raw: string, found: readonly { at: number; column: number; name: string; kind: DefinitionKind }[]): FoundDefinition[] {
-  const lineOf = lineCounter(raw);
+/** What a pattern found, as offsets: where it starts, its modifiers counted, where its name is, and what is behind the match. */
+interface Found {
+  start: number;
+  at: number;
+  behind: number;
+  name: string;
+  kind: DefinitionPattern["kind"];
+}
+
+/** A definition whose end is not reached yet. */
+interface OpenDefinition {
+  /** Null for a "scope", which is not given. */
+  def: FoundDefinition | null;
+  start: number;
+  behind: number;
+  /** A function directly inside it is a method. */
+  holdsMethods: boolean;
+  /** The indent of the line it starts on. */
+  indent: number;
+  /** Where its statement ended; -1 while it is read. */
+  headEnd: number;
+  /** What its statement has had so far. */
+  has: typeof NOTHING | typeof BLOCK | typeof UNPAIRED;
+}
+// In this order: what is set later is never less.
+const NOTHING = 0;
+/** A `{` with its partner. */
+const BLOCK = 1;
+/** An opening bracket with no partner: the brackets of the statement say nothing. */
+const UNPAIRED = 2;
+
+/**
+ * Gives each definition its last line, and makes a function that is directly inside a class a method. A definition ends
+ * - by its block: its statement is read to the end of the line, brackets jumped. When it had a `{`, the definition ends there.
+ *   A `{` that starts the next line, or a later line at the definition's indent, is still read, and so is the line behind one
+ *   that `needsMore`. A `;` ends it too. A language with `closing` has no blocks: its bodies end with that word;
+ * - by its indent, when there was no `{` or a bracket has no partner: before the next line that starts at its indent or before
+ *   it. Lines in a string or in a bracket that opened in it do not count, nor do those that go on with what is before them
+ *   (`continues`, and `goesOn` of the pack). Blank lines and comments at the end are left out;
+ * - never behind the bracket that holds it, nor before the line of its name.
+ *
+ * It is one pass over the text, with a list of the definitions that are open: what can end one is asked of the innermost first,
+ * and of those around it only when that one ends, so the time is linear however deep they are.
+ */
+function withRanges(code: Code, found: readonly Found[], closing: RegExp | null, goesOn: RegExp | null): FoundDefinition[] {
+  const { raw, text, strings } = code;
   const out: FoundDefinition[] = [];
-  /** The definitions the next one may still be inside of, outermost first. */
-  const open: { def: FoundDefinition; column: number }[] = [];
-  /** Ends the ranges of those a definition at this column is not inside of; gives the one it is directly inside of. */
-  const closeTo = (column: number, end: number): FoundDefinition | undefined => {
-    let last = open[open.length - 1];
-    for (; last && last.column >= column; last = open[open.length - 1]) {
-      last.def.end = Math.max(last.def.line, end);
-      open.pop();
-    }
-    return last?.def;
+  if (!found.length) return out;
+  const lineOfName = lineCounter(raw);
+  const lineOfEnd = lineCounter(raw);
+  /** The definitions that are open, and the brackets that are open and have a partner: outermost first. */
+  const open: OpenDefinition[] = [];
+  const brackets: { at: number; close: number }[] = [];
+  /** The last character so far that is no blank. */
+  let last = 0;
+
+  /** Ends the innermost definition on the line of `last`. */
+  const end = (): void => {
+    const def = open.pop()?.def;
+    if (def) def.end = Math.max(def.line, lineOfEnd(last));
   };
-  for (const { at, column, name, kind } of found) {
-    const line = lineOf(at);
-    const parent = closeTo(column, line - 1);
-    const def: FoundDefinition = { name, kind: kind === "function" && parent?.kind === "class" ? "method" : kind, line, end: line };
-    out.push(def);
-    open.push({ def, column });
+  /** Whether no bracket that opened in `d` is open. */
+  const isOutside = (d: OpenDefinition): boolean => (brackets[brackets.length - 1]?.at ?? -1) < d.start;
+  /** Whether what comes now is part of the statement of `d`, and not in a bracket of it. */
+  const inStatement = (d: OpenDefinition | undefined): d is OpenDefinition => d !== undefined && d.headEnd < 0 && isOutside(d);
+  const innermost = (): OpenDefinition | undefined => open[open.length - 1];
+
+  /** A bracket opens: `what` it says about the statements being read. */
+  const opens = (what: OpenDefinition["has"]): void => {
+    for (let k = open.length - 1; k >= 0; k--) {
+      const d = open[k];
+      if (!inStatement(d) || d.has >= what) break;
+      d.has = what;
+    }
+  };
+  const lineEnds = (at: number): void => {
+    if (at < (innermost()?.behind ?? 0)) return;
+    for (let k = open.length - 1; k >= 0; k--) {
+      const d = open[k];
+      if (!inStatement(d) || (d.has === BLOCK && needsMore(text, last))) break;
+      if (d.has !== BLOCK) d.headEnd = at;
+      else while (open.length > k) end();
+    }
+  };
+  const lineStarts = (at: number, indent: number): void => {
+    if (closing && matchAt(closing, text, at)) {
+      // The word counts inside a bracket too: one whose partner is missing would hide it.
+      while ((innermost()?.indent ?? 0) > indent) end();
+      if (innermost()?.indent !== indent) return;
+      last = at;
+      return end();
+    }
+    const c = text.charCodeAt(at);
+    for (let d = innermost(); d && d.headEnd >= 0 && isOutside(d); d = innermost()) {
+      if (c === CURLY && !closing && (indent <= d.indent || last < d.headEnd)) {
+        d.headEnd = -1;
+        d.has = NOTHING;
+        return;
+      }
+      if (indent > d.indent || continues(text, at)) return;
+      if (indent === d.indent && goesOn && matchAt(goesOn, text, at)) return;
+      end();
+    }
+  };
+  const bracketCloses = (at: number): void => {
+    // One of another kind that is closed too late ends with the one around it.
+    for (let b = brackets[brackets.length - 1]; b && b.close <= at; b = brackets[brackets.length - 1]) {
+      for (let d = innermost(); d && d.start > b.at; d = innermost()) end();
+      brackets.pop();
+    }
+  };
+  const starts = (f: Found, indent: number): void => {
+    for (let d = innermost(); inStatement(d) && d.has === BLOCK; d = innermost()) end();
+    const kind = f.kind === "function" && innermost()?.holdsMethods ? "method" : f.kind;
+    const line = lineOfName(f.at);
+    const def = kind === "scope" ? null : { name: f.name, kind, line, end: line };
+    if (def) out.push(def);
+    open.push({ def, start: f.start, behind: f.behind, holdsMethods: kind === "class" || kind === "scope", indent, headEnd: -1, has: NOTHING });
+  };
+
+  let next = 0; // of `found`
+  let string = 0; // of `strings`: the first that does not end before this line
+  let line = 0; // where it starts
+  let indent = -1; // until its first character that is no blank
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === SPACE) continue;
+    if (c === LF) {
+      lineEnds(i);
+      line = i + 1;
+      indent = -1;
+      continue;
+    }
+    if (indent < 0) {
+      indent = i - line;
+      while ((strings[string]?.to ?? line) < line) string++;
+      if ((strings[string]?.from ?? Infinity) > line) lineStarts(i, indent);
+    }
+    const f = found[next];
+    if (f?.start === i) {
+      starts(f, indent);
+      next++;
+    }
+    if (isClosing(c)) bracketCloses(i);
+    last = i;
+    if (isOpening(c)) {
+      const close = code.partner(i);
+      opens(!close ? UNPAIRED : c === CURLY && !closing ? BLOCK : NOTHING);
+      if (close) brackets.push({ at: i, close });
+    } else if (c === SEMICOLON && !closing) {
+      for (let d = innermost(); inStatement(d) && d.has !== UNPAIRED; d = innermost()) end();
+    }
   }
-  closeTo(0, lineOf(raw.length));
+  while (open.length) end();
   return out;
 }
 
@@ -525,7 +677,7 @@ export function isTestFile(path: string): boolean {
 }
 
 /** Whether `name` is `pattern`, whose one `*` stands for any text. */
-function matchesStar(pattern: string, name: string): boolean {
+export function matchesStar(pattern: string, name: string): boolean {
   const star = pattern.indexOf("*");
   if (star < 0) return pattern === name;
   const before = pattern.slice(0, star);

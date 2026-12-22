@@ -375,34 +375,224 @@ describe("the imports and the definitions of a file", () => {
     const r = importsIn("a.py", "import a");
     expect(r).toEqual({ imports: [{ line: 1, spec: "a", rule: "module" }], cut: false });
   });
+});
 
-  it("a definition runs to the line before the next one at the same or a smaller indent; a function directly in a class is a method", () => {
+// ------------------------------------------------------------------------------------------------ where a definition ends
+
+describe("the range of a definition", () => {
+  /** "name from-to", and the kind where it is no plain function. */
+  const ranges = (file: string, text: string): string[] => definitionsIn(file, text).map((d) => `${d.kind === "function" ? "" : `${d.kind} `}${d.name} ${d.line}-${d.end}`);
+
+  it("ends with its block: what stands between two definitions belongs to neither", () => {
     const text = code`
-      class A:
-          x = 1
+function one() {
+  return { a: 1 };
+}
 
-          def one(self):
-              def helper(): pass
-              return 1
+// What follows is about two.
+const LIMIT = 3;
+module.exports = {
+  inside(a) {
+    return a;
+  },
+  short() {},
+  async other(a,
+    b) {
+    return b;
+  },
+};
+run(() => {
+  one();
+});
+/** The last one. */
+@decorated
+export class Two extends one() {
+  a = 1;
+  get b() { return this.a; }
+}
+two();
+`;
+    expect(ranges("a.ts", text)).toEqual(["one 1-3", "method inside 8-10", "method short 11-11", "method other 12-15", "class Two 22-25", "method b 24-24"]);
+  });
 
-          def two(self): pass
+  it("the block is the last one of its statement: a type in brackets comes before it, and what is behind an arrow too", () => {
+    const text = code`
+function a(b: { c: string }): { b: string } {
+  return b;
+}
+function b(): Promise<{
+  a: string;
+}> {
+  return a;
+}
+const c = (a: string): { b: string; c: number } => ({
+  b: a,
+  c: 1,
+});
+const d = (): { b: string } =>
+  a(
+    1,
+  );
+const e = (a) => a.map((b) => {
+  return b;
+}).join();
+const f = (a) =>
+  a.map((b) => {
+    return b;
+  })
+const g = [];
+class H<
+  T,
+> extends G<T> {
+  h() {
+  }
+}
+i();
+`;
+    expect(ranges("a.ts", text)).toEqual(["a 1-3", "b 4-8", "c 9-12", "d 13-16", "e 17-19", "f 20-23", "class H 25-30", "method h 28-29"]);
+  });
 
-      def after():
-          pass
-
-    `.replace(/^ {6}/gm, "");
-    expect(definitionsIn("a.py", text)).toEqual([
-      { name: "A", kind: "class", line: 1, end: 9 },
-      { name: "one", kind: "method", line: 4, end: 7 },
-      { name: "helper", kind: "function", line: 5, end: 7 },
-      { name: "two", kind: "method", line: 8, end: 9 },
-      { name: "after", kind: "function", line: 10, end: 13 },
+  it("the brace may be on the next line, or below more lines of the head", () => {
+    expect(ranges("a.php", "<?php\nfunction a(): array\n{\n    return [];\n}\n\nclass B extends C\n    implements D\n{\n    function e() {}\n}\n$f = 1;")).toEqual([
+      "a 2-5",
+      "class B 7-11",
+      "method e 10-10",
     ]);
+    expect(ranges("A.java", "class A\n    extends B\n    implements C\n{\n  void a()\n      throws D\n  {\n  }\n  int b;\n}\nclass E\nextends F {\n  void e() { }\n}\nint g;")).toEqual([
+      "class A 1-10",
+      "method a 5-8",
+      "class E 11-14",
+      "method e 13-13",
+    ]);
+    expect(
+      ranges("a.rs", "impl<T> A for B<T>\nwhere\n    T: C,\n{\n    fn a<U>(u: U) -> [u8; 2]\n    where\n        U: C,\n    {\n        1\n    }\n\n    #[inline]\n    fn b();\n}\n\nfn c() {}"),
+    ).toEqual(["method a 5-10", "method b 13-13", "c 16-16"]);
+  });
+
+  it("a block with no name of its own is no parent, and ends what is before it", () => {
+    const text = code`
+class A {
+  fun a() {
+  }
+
+  companion object {
+    fun b() {
+    }
+    fun c() = 1
+  }
+
+  abstract fun d()
+}
+val e = 1
+fun f() = g {
+  h()
+}
+fun i() =
+  g {
+    h()
+  }
+    .j()
+val k = 1
+`;
+    expect(ranges("a.kt", text)).toEqual(["class A 1-12", "method a 2-3", "method b 6-7", "method c 8-8", "method d 11-11", "f 14-16", "i 17-21"]);
+  });
+
+  it("without a block it ends by its indent; blank lines, comments and decorators behind it are not in it", () => {
+    const text = code`
+class A:
+    """Text
+at the start of a line
+"""
+    x = 1
+
+    def one(self):
+        def helper(): pass
+        return """
+def no(): pass
+"""
+
+    # About two.
+    @property
+    def two(
+        self,
+b=1,
+    ):
+        y = [
+1,
+]
+
+        return y
+    # The end.
+
+LIMIT = 3
+
+@decorated(
+    1)
+def after():
+    if a:
+        pass
+
+    return 1
+
+
+if __name__ == "__main__":
+    after()
+`;
+    expect(ranges("a.py", text)).toEqual(["class A 1-23", "method one 7-11", "helper 8-8", "method two 15-23", "after 30-34"]);
+    // A joined line is one line.
+    expect(ranges("a.py", "def a():\n  b = 1 + \\\n2\n  return b\nc = 1")).toEqual(["a 1-4"]);
+  });
+
+  it("where a word ends the body, it is the last line, whatever the brackets say", () => {
+    const text = code`
+module A
+  class B < C
+    def a
+      { b: 1 }
+    rescue D
+      <<~E
+Text
+      E
+    ensure
+      f
+    end
+
+    attr_reader :g
+  private
+
+    def h(i) = i
+    def j; end
+    def k
+      l(/ [(] #{m} /
+        .n)
+      o(
+    end
+
+    def p
+    end
+  end
+end
+q = 1
+`;
+    expect(ranges("a.rb", text)).toEqual(["class A 1-27", "class B 2-26", "method a 3-11", "method h 16-16", "method j 17-17", "method k 18-22", "method p 24-25"]);
+  });
+
+  it("the last one ends with its code, with and without a line end behind it", () => {
+    for (const end of ["", "\n", "\n\n\n", "\r\n\t\r\n", "\n// the end\n"]) expect(ranges("a.ts", `const a = 1;\nfunction b() {\n}${end}`), JSON.stringify(end)).toEqual(["b 2-3"]);
+    for (const end of ["", "\n", "\n\n", "\n# the end\n"]) expect(ranges("a.py", `def a():\n    return 1${end}`), JSON.stringify(end)).toEqual(["a 1-2"]);
+  });
+
+  it("several on a line: one ends before the next, at its brace or a semicolon", () => {
+    expect(ranges("a.kt", "interface A { fun a(); fun b() { }; fun c() } fun d() {}")).toEqual(["class A 1-1", "method a 1-1", "method b 1-1", "method c 1-1", "d 1-1"]);
     // A name below its type: the range still has the line of the name.
-    expect(definitionsIn("A.java", "          int\none() { } int two() { }")).toEqual([
-      { name: "one", kind: "method", line: 2, end: 2 },
-      { name: "two", kind: "method", line: 2, end: 2 },
-    ]);
+    expect(ranges("A.java", "          int\none() { } int two() { }")).toEqual(["method one 2-2", "method two 2-2"]);
+    expect(ranges("a.ts", "function a(): void; function b() {\n}\nfunction c() { function d() {} } function e() {}")).toEqual(["a 1-1", "b 1-2", "c 3-3", "d 3-3", "e 3-3"]);
+  });
+
+  it("when a bracket has no partner the indent says where it ends, and nothing runs on behind the bracket around it", () => {
+    expect(ranges("a.ts", "function a() {\n  if (b) {\n    c();\n\n}\nfunction d() {\n}")).toEqual(["a 1-5", "d 6-7"]);
+    expect(ranges("a.ts", "function a() {\n  if (b {\n  }\n}\nc();\nfunction d() {\n}")).toEqual(["a 1-4", "d 6-7"]);
+    expect(ranges("a.ts", "f(function () {\n  const a = (b) =>\n    b\n}, function () {\n  c();\n});")).toEqual(["a 2-3"]);
   });
 });
 
@@ -432,9 +622,9 @@ describe("the masking pass", () => {
     const rules: MaskRules = { blockComments: [{ open: "/*", close: "*/" }], quotes: [string, apostrophe, template] };
     expect(mask(rules, "it's a \"b\"\n'c'")).toBe("it's a \"·\"\n'·'");
     expect(mask(rules, '"a\n"b" "c')).toBe('"a\n"·" "c');
-    expect(maskCode(rules, "a ` b\n'c'")).toEqual({ text: "a ` b\n'·'", open: "`" });
-    expect(maskCode(rules, "a /* b\n'c'")).toEqual({ text: "a /* b\n'·'", open: "/*" });
-    expect(maskCode(rules, "'c' /* b */")).toEqual({ text: "'·'        ", open: null });
+    expect(maskCode(rules, "a ` b\n'c'")).toEqual({ text: "a ` b\n'·'", strings: [], open: "`" });
+    expect(maskCode(rules, "a /* b\n'c'")).toEqual({ text: "a /* b\n'·'", strings: [], open: "/*" });
+    expect(maskCode(rules, "'c' /* b */")).toEqual({ text: "'·'        ", strings: [], open: null });
   });
 
   it("the longer mark is tried first; a string over several lines; a doubled mark as the escape", () => {
@@ -449,7 +639,7 @@ describe("the masking pass", () => {
     const rules: MaskRules = { quotes: [string, template] };
     expect(mask(rules, '`a${ {b: "}"} }c${`d${e}`}` f')).toBe('`·${ {b: "·"} }·${`·${e}`}` f');
     expect(mask(rules, "`\\${a}` b")).toBe("`·····` b");
-    expect(maskCode(rules, "`a${b")).toEqual({ text: "`·${b", open: "`" });
+    expect(maskCode(rules, "`a${b")).toEqual({ text: "`·${b", strings: [], open: "`" });
     // The mark of the 51st hole inside the others is part of its string.
     const nested = (n: number): string => mask(rules, "`${".repeat(n) + "x" + "}`".repeat(n));
     expect(nested(50)).toBe("`${".repeat(50) + "x" + "}`".repeat(50));
@@ -472,7 +662,7 @@ describe("the masking pass", () => {
     expect(mask(rules, 'R"x(a)" "b)x" c')).toBe('R"x(······)x" c');
     expect(mask(rules, 'r##"a"# b"## c r"\\" d')).toBe('r##"·····"## c r"·" d');
     // Without its closing mark it is none, and the quotes in it are those of a plain string.
-    expect(maskCode(rules, 'R"y(a" b')).toEqual({ text: 'R"···" b', open: 'R"y(' });
+    expect(maskCode(rules, 'R"y(a" b')).toEqual({ text: 'R"···" b', strings: [], open: 'R"y(' });
   });
 
   it("a heredoc ends before the line that starts with its name, and several on a line follow each other", () => {
@@ -481,6 +671,19 @@ describe("the masking pass", () => {
     expect(mask(rules, "x <<A\nAB\n A\ny")).toBe("x <<A\n··\n A\ny");
     // A shift: no line starts with the name, so nothing is text.
     expect(mask(rules, 'a <<b\nc "d"')).toBe('a <<b\nc "·"');
+  });
+
+  it("says which strings run over a line end: a line that starts in one is no line of code", () => {
+    const rules: MaskRules = { lineComments: ["//"], quotes: [template, { kind: "heredoc", open: /<<(?<id>[A-Z]+)/ }] };
+    const text = "a `b\nc${d}\n` // `\n`e` <<F\ng\nF\n";
+    const { strings } = maskCode(rules, text) ?? { strings: [] };
+    expect(strings.map(({ from, to }) => text.slice(from, to))).toEqual(["b\nc", "\n", "g\n"]);
+  });
+
+  it("a comment mark that is none before another mark, and a hole whose doubled mark is text", () => {
+    expect(mask({ lineComments: [{ mark: "#", not: "[" }, "//"] }, "a # b\n#[c] d // #[\n#")).toBe("a    \n#[c] d      \n ");
+    const doubled = { kind: "string", open: '$"', close: '"', escape: "\\", hole: ["{", "}"], doubled: true } as const;
+    expect(mask({ quotes: [doubled] }, '$"{{" + $"{{{a}}}" + $"{b}{{c}}{"')).toBe('$"··" + $"··{a}··" + $"{b}·····{"');
   });
 
   it("a short literal is matched as a whole, so the same mark can have other uses", () => {
@@ -685,6 +888,28 @@ describe("definition patterns", () => {
       "3 function main",
       "9 function static_name",
     ]);
+  });
+
+  it("a scope is not given, and a function directly inside it is a method", () => {
+    const { definitions } = reading({
+      patterns: [
+        { kind: "function", start: /fn +(?<name>\w+)/ },
+        { kind: "scope", start: /impl(?!\w)/ },
+      ],
+    });
+    expect(definitions("impl A {\n  fn a() {\n    fn b() {}\n  }\n  fn c() {}\n}\nfn d() {}\nfn impl() {}")).toEqual(["2 method a", "3 function b", "5 method c", "7 function d", "8 function impl"]);
+  });
+
+  it("an attribute is no comment, and stands before a definition", () => {
+    const text = "<?php\nclass A {\n  #[Test] public function a() {}\n  #[B(\n    1)] #[C] public function __construct(#[D] private E $e) {}\n  # public function no() {}\n}";
+    expect(definitions("a.php", text)).toEqual(["2 class A", "3 method a", "5 method __construct"]);
+  });
+
+  it("a method on one line is told from text in markup by what is in its braces", () => {
+    const yes = ["noop() {}", "get id() { return this.x; }", "a(b) { b.c(); }", "a<T>(b: T): T { this.b = b; }", "a() { b(); }", "async a() { x = 1 },"];
+    for (const line of yes) expect(definitions("a.ts", `const x = {\n  ${line}\n};`), line).toEqual([expect.stringMatching(/^2 method (?:noop|id|a)$/)]);
+    for (const line of ["Total (USD) {total}", 'Total (USD) {"text"}', "if (a) { b(); }", "a(b) { b.c();", "a(b, {c})"])
+      expect(definitions("a.tsx", `const x = <p>\n  ${line}\n</p>;`), line).toEqual(line.endsWith("c();") ? ["2 method a"] : []);
   });
 
   it("when what was found ends at the start of a line, that line still has its first anchor", () => {

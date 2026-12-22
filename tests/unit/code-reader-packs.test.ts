@@ -125,7 +125,7 @@ describe("the pack check", () => {
         ],
       },
       imports: [{ start: /a{1,9}a{1,9}/, afterBracket: /\)a{1,9}a{1,9}/, reads: /a{1,9}a{1,9}/, rule: "r" }],
-      definitions: { modifier: /a{1,9}a{1,9}/, patterns: [{ kind: "class", start: /(?<name>a{1,9}a{1,9})/, afterBracket: /\)a{1,9}a{1,9}/ }] },
+      definitions: { modifier: /a{1,9}a{1,9}/, patterns: [{ kind: "class", start: /(?<name>a{1,9}a{1,9})/, afterBracket: /\)a{1,9}a{1,9}/ }], closing: /a{1,9}a{1,9}/, goesOn: /a{1,9}a{1,9}/ },
       entryPoints: [{ pattern: /a{1,9}a{1,9}/, reason: "is one" }],
       resolve: { r: { ...resolve.r, outside: /a{1,9}a{1,9}/, projectFiles: [{ file: "x", pattern: /(?<prefix>a{1,9}a{1,9})/ }] } },
     };
@@ -141,6 +141,8 @@ describe("the pack check", () => {
       "definitions.modifier",
       "definitions.patterns[0].start",
       "definitions.patterns[0].afterBracket",
+      "definitions.closing",
+      "definitions.goesOn",
       "entryPoints[0].pattern",
       "resolve.r.outside",
       "resolve.r.projectFiles[0].pattern",
@@ -153,6 +155,7 @@ describe("the pack check", () => {
     const of = (pack: Partial<LanguagePack>): string[] => validatePack({ ...base, ...pack }).map((p) => p.replace(/ \/.*\/:/, ":"));
     expect(of({ definitions: { patterns: [{ kind: "class", start: /a/ }] } })).toEqual(["X, definitions.patterns[0].start: it needs a group name"]);
     expect(of({ definitions: { patterns: [{ kind: "class", start: /a/, afterBracket: /\)(?<name>b)/ }] } })).toEqual([]);
+    expect(of({ definitions: { patterns: [{ kind: "scope", start: /a/ }] } })).toEqual([]);
     expect(of({ mask: { quotes: [{ kind: "raw", open: /(?:R|r)"/, close: '"$id' }] } })).toEqual([
       "X, mask.quotes[0].open: it needs a group id",
       "X, mask.quotes[0].open: it must start with one plain character",
@@ -160,6 +163,8 @@ describe("the pack check", () => {
     expect(of({ imports: [{ ...imports[0], afterBracket: / *from/ }], resolve })).toEqual(["X, imports[0].afterBracket: it must start with the closing bracket"]);
     expect(of({ imports: [{ ...imports[0], rule: "other" }], resolve })).toEqual(["X, imports[0].rule: the pack has no resolve rule other", "X, resolve.r: no import uses it"]);
     expect(of({ imports: [{ ...imports[0], anywhere: true, indented: true }], resolve })).toEqual(["X, imports[0].indented: a call is looked for anywhere in a line"]);
+    expect(of({ imports, resolve: { r: { ...resolve.r, separator: "" } } })).toEqual(["X, resolve.r.separator: it is empty"]);
+    expect(of({ imports, resolve: { r: { ...resolve.r, drops: ["a", ""] } } })).toEqual(["X, resolve.r.drops: it holds an empty text"]);
     expect(of({ imports, resolve, mask: undefined })).toEqual(["X, mask: patterns need it"]);
     expect(of({ languages: [{ id: "x", name: "X", extensions: [".X", "x"] }] })).toEqual([
       "X, languages: .X is no extension (a dot and lower case letters)",
@@ -169,7 +174,7 @@ describe("the pack check", () => {
 });
 
 describe("the engine", () => {
-  const ENGINE = ["codePatterns.ts", "codeMask.ts", "codeReader.ts", "codeResolve.ts"].filter((f) => fs.existsSync(path.join(CORE, f)));
+  const ENGINE = ["codePatterns.ts", "codeMask.ts", "codeReader.ts", "codeResolve.ts", "importReader.ts"].filter((f) => fs.existsSync(path.join(CORE, f)));
   const languages = LANGUAGE_PACKS.flatMap((p) => p.languages);
   const rules = LANGUAGE_PACKS.flatMap((p) => Object.values(p.resolve ?? {}));
   const letters = (text: string): string[] => text.match(/[A-Za-z_]{3,}/g) ?? [];
@@ -181,6 +186,8 @@ describe("the engine", () => {
     ...rules.flatMap((r) => [...(r.usualFolders ?? []), ...(r.folderFiles ?? []), ...(typeof r.relative === "object" ? Object.values(r.relative) : []), ...r.endings.flatMap(letters)]),
     ...rules.flatMap((r) => (r.projectFiles ?? []).flatMap((f) => letters(f.file))),
   ]);
+  // Words of TypeScript itself, which the engine needs for its own checks (`typeof x === "object"`): no language is told by them.
+  for (const word of ["object"]) words.delete(word);
   for (const file of ENGINE) eachNode(parse(file), (node) => void (ts.isLiteralTypeNode(node) && ts.isStringLiteral(node.literal) && words.delete(node.literal.text)));
   const extension = new RegExp(`\\.(?:${languages.flatMap((l) => l.extensions.map((e) => e.slice(1))).join("|")})(?![A-Za-z])`);
 

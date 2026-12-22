@@ -69,6 +69,9 @@ export const RUBY = {
       // class A; class A < B; class A::B; module A
       { kind: "class", start: /(?:class|module) +(?:[\w:\u00c0-\uffff]{0,200}::)?(?<name>[A-Z][\w\u00c0-\uffff]*)(?![\w#\u00c0-\uffff])/ },
     ],
+    closing: /end(?![\w?!:\u00c0-\uffff])/,
+    // `private` and the like may stand at the indent of their class.
+    goesOn: /(?:rescue|ensure|else|private|protected|public|module_function)(?![\w?!:\u00c0-\uffff])/,
   },
   resolve: {
     library: { separator: "/", endings: [".rb", ""], usualOnly: true, usualFolders: ["lib"] },

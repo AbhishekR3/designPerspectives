@@ -18,12 +18,14 @@ export const PYTHON = {
   imports: [
     // import a.b, c as d
     { start: /import +/, reads: /[\w.\u00c0-\uffff]+/, rule: "module" },
-    // from a.b import c, d as e; from ..a import (b, c); from . import x; from a import *
+    // from a.b import c, d as e; from ..a import (b, c); from a import *
     {
-      start: /from *(?<base>\.{1,50}(?: *[\w\u00c0-\uffff][\w.\u00c0-\uffff]*(?= ))?|[\w\u00c0-\uffff][\w.\u00c0-\uffff]*(?= )) *import(?![\w\u00c0-\uffff])/,
+      start: /from *(?<base>(?:\.{1,50} *)?[\w\u00c0-\uffff][\w.\u00c0-\uffff]*(?= )) *import(?![\w\u00c0-\uffff])/,
       reads: /[\w\u00c0-\uffff]+|\*/,
       rule: "module",
     },
+    // from . import a; from .. import a, b
+    { start: /from *(?<base>\.{1,50}) *import(?![\w\u00c0-\uffff])/, reads: /[\w\u00c0-\uffff]+|\*/, rule: "package" },
   ],
   definitions: {
     patterns: [
@@ -32,7 +34,9 @@ export const PYTHON = {
     ],
   },
   resolve: {
-    module: { separator: ".", relative: "dots", endings: [".py", "/__init__.py"], wildcards: ["*"], member: true, usualFolders: ["src"] },
+    module: { separator: ".", relative: "dots", endings: [".py", "/__init__.py"], wildcards: ["*"], usualFolders: ["src"] },
+    // What is imported may also be a name in the package's own file, which the text does not name.
+    package: { separator: ".", relative: "dots", endings: [".py", "/__init__.py"], wildcards: ["*"], member: true },
   },
   entryPoints: [
     // if __name__ == "__main__": (eight characters in quotes: the text itself is masked)

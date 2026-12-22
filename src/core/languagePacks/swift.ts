@@ -29,5 +29,6 @@ export const SWIFT = {
       { kind: "class", start: /extension +(?:[\w.\u00c0-\uffff]{1,200}\.)?(?<name>[\w\u00c0-\uffff]+)/ },
       { kind: "type", start: /typealias +(?<name>[\w\u00c0-\uffff]+) *(?=[<=])/ },
     ],
+    goesOn: /where(?![\w\u00c0-\uffff])/,
   },
 } satisfies LanguagePack;

@@ -35,6 +35,7 @@ export const JAVA = {
       // A(int b) throws C {: a constructor
       { kind: "method", start: /(?<name>[A-Z\u00c0-\uffff][\w$\u00c0-\uffff]*) *(?=\()/, afterBracket: /\)[^(){};=]{0,400}\{/ },
     ],
+    goesOn: /(?:extends|implements|permits)(?![\w$\u00c0-\uffff])/,
   },
   resolve: {
     class: { separator: ".", endings: [".java", ".kt"], wildcards: ["*"], member: true, outside: /javax?\./, usualFolders: ["src/main/java", "src"] },

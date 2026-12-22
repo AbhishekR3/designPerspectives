@@ -34,6 +34,8 @@ export const KOTLIN = {
       // typealias A = B; typealias A<T> = B
       { kind: "type", start: /typealias +(?<name>[\w\u00c0-\uffff]+) *(?=[<=])/ },
     ],
+    // The head of a class may have its constructor on a line of its own.
+    goesOn: /(?:(?:public|private|protected|internal) +)?(?:(?:actual|expect) +)?constructor(?![\w\u00c0-\uffff])|where(?![\w\u00c0-\uffff])/,
   },
   resolve: {
     name: {
