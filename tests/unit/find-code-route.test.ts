@@ -69,6 +69,17 @@ describe("the checks", () => {
   });
 });
 
+describe("definitions", () => {
+  it("a marked line stays masked, through BMO's gate", async () => {
+    const dir = project();
+    const token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    fs.writeFileSync(path.join(dir, "sample_code/api/vault.ts"), `export function openVault(token = "${token}") {}\n`);
+    const r = (await ok(search(client(dir), { q: "openVault" }))) as CodeSearchResult;
+    expect(r.files[0]).toMatchObject({ path: "sample_code/api/vault.ts", def: true, lines: [{ line: 1, def: true }] });
+    expect(r.files[0]!.lines[0]!.text).not.toContain(token);
+  });
+});
+
 describe("the scope", () => {
   it("an element's code paths bound the search; an element with none is refused with the reason, not searched as the whole folder", async () => {
     const c = client(project());

@@ -4,28 +4,35 @@
  *
  * - `checkKeyCode`: one `KeyCodeCheck` per entry, in order. Each distinct file is read once per call, masked by the gate, and a
  *   name is looked for in the MASKED text, so a pinned secret value reads `name-missing`, never "found at line N". A closed
- *   file is `not-checked` and its text never says whether it exists.
+ *   file is `not-checked` and its text never says whether it exists. Where the pattern reader finds definitions of the name
+ *   (Wave 5b: named like its last part; for `A.b` those inside a definition named `A`, when there are some), the check follows
+ *   them, not other lines the name is on: `ok` on one, else `moved` to the nearest. Without one, any line of the name counts.
  * - `keyCodeHints`: up to 5 files of the element (gate-allowed only), each with the first signal that applies: name, folder,
- *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget), and read in rounds as a
+ *   entry point, used, longest (never a test file). Bounded by the search caps (paths listed, files and bytes read, the time budget), and read in rounds as a
  *   search is (`readGated`); a cut look says how many files it looked at of how many ("of at least" when the time ran out
  *   before every file was counted).
  * - `keyCodeResponse`: the checks, and the hints only when asked (`hints`), in the shape of `GET /api/code/key`: the hints read
- *   the element's code up to the search caps, so they are never made just because the element was opened.
+ *   the element's code up to the search caps, so they are never made just because the element was opened. Every answer counts
+ *   the element's code files per language, from their names (nothing is opened).
  * - `keyCodeListText`: a key code list in words, for `dp diff`'s table and the coding plan.
  *
  * Each runs in `withRealpathMemo`, so the real paths the listing and the gate ask for are asked of the disk once per call.
  */
 
+import { definitionsIn, entryPointIn, isTestFile, type FoundDefinition } from "./codeReader.js";
 import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { BINARY_PROBE, pathsOf, readGated, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
+import { isCodeFile, languageName, languageOf } from "./fileTypes.js";
 import { pathsCover, storedKeyCode } from "./modelEdits.js";
 import { isObj, withRealpathMemo } from "./util.js";
-import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse } from "../shared/types.js";
+import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse, type LanguageCount } from "../shared/types.js";
 
 /** The most hints given. */
 export const KEY_CODE_HINTS_MAX = 5;
 /** A file's name is "used" when it appears as a whole word in at least this many other files of the element. */
 export const KEY_CODE_USED_MIN = 3;
+/** The most files of an element counted by language. */
+export const LANGUAGE_FILES_MAX = 2_000;
 
 /** What the checks need of an element. */
 export interface KeyCodeElement {
@@ -69,7 +76,7 @@ export const partsOf = (name: string): string[] => name.split(/\.|::|#/).filter(
 export const wholePart = (part: string, flags = "u"): RegExp => new RegExp(`(?<!${TOKEN})${escapeRe(part)}(?!${TOKEN})`, flags);
 
 /** The lines the last part of a name is on (ascending, no repeats), or null when some part is not a whole token of the text. */
-function occurrences(text: string, name: string): number[] | null {
+export function occurrences(text: string, name: string): number[] | null {
   const parts = partsOf(name);
   const last = parts[parts.length - 1];
   if (last === undefined) return null;
@@ -82,6 +89,36 @@ function occurrences(text: string, name: string): number[] | null {
     if (lines[lines.length - 1] !== line) lines.push(line);
   }
   return lines;
+}
+
+/**
+ * The definitions a name means, of the definitions of one file in text order: those named like its last part; for `A.b`, when
+ * some of them are inside a definition named `A`, only those. One pass, whatever the file holds.
+ */
+export function definitionsNamed(all: readonly FoundDefinition[], name: string): FoundDefinition[] {
+  const parts = partsOf(name);
+  const last = parts.at(-1);
+  const outer = parts.at(-2);
+  const named: FoundDefinition[] = [];
+  const inside: FoundDefinition[] = [];
+  /** The last line of any definition named `outer` that starts no later than the one looked at. */
+  let reach = 0;
+  for (const d of all) {
+    if (d.name === last) {
+      named.push(d);
+      if (d.line <= reach) inside.push(d);
+    }
+    if (d.name === outer) reach = Math.max(reach, d.end);
+  }
+  return inside.length ? inside : named;
+}
+
+/** The line of `lines` (ascending) nearest to `stored`, the earlier one on a tie; the first without a stored line. */
+export function nearestLine(lines: readonly number[], stored: number | undefined): number | undefined {
+  let best = lines[0];
+  if (stored === undefined || best === undefined) return best;
+  for (const l of lines) if (Math.abs(l - stored) < Math.abs(best - stored)) best = l;
+  return best;
 }
 
 /** Each entry of the element checked against `source` (see the top of this file). `missingPaths`: its code paths that are missing or hidden (`dp check` says so already). */
@@ -136,6 +173,7 @@ function checkEntries(source: CodeSource, gate: CodeGate, el: KeyCodeElement, op
   const masked = new Map<string, string | null>();
   for (const [rel, raw] of readFiles(source, [...toRead])) masked.set(rel, raw === null || isBinary(raw) ? null : gate.mask(rel, raw));
   const found = new Map<string, number[] | null>();
+  const defined = new Map<string, FoundDefinition[]>();
   return el.keyCode.map((entry, i) => {
     const done = out[i];
     if (done) return done;
@@ -148,12 +186,20 @@ function checkEntries(source: CodeSource, gate: CodeGate, el: KeyCodeElement, op
     if (!found.has(key)) found.set(key, occurrences(text, name));
     const lines = found.get(key);
     if (!lines?.length) return { entry, status: "name-missing", text: `"${name}" is not in the file any more.`, rule: KEY_CODE_RULES.nameMissing };
+    let definitions = defined.get(rel);
+    if (!definitions) defined.set(rel, (definitions = definitionsIn(rel, text)));
+    const at = definitionsNamed(definitions, name).map((d) => d.line);
+    const isDef = at.length > 0;
     const stored = entry.line;
-    if (stored === undefined) return { entry, status: "ok", line: lines[0], text: `Found at line ${lines[0]}.` };
-    if (lines.includes(stored)) return { entry, status: "ok", line: stored, text: `Found at line ${stored}.` };
-    let nearest = lines[0] ?? stored;
-    for (const l of lines) if (Math.abs(l - stored) < Math.abs(nearest - stored)) nearest = l;
-    return { entry, status: "moved", line: nearest, text: `Moved to line ${nearest} (pinned at line ${stored}).` };
+    // `lines` is not empty, so there is a nearest one.
+    const line = nearestLine(isDef ? at : lines, stored) ?? 1;
+    const def = isDef ? { def: true as const } : {};
+    if (stored !== undefined && line !== stored) {
+      const where = isDef ? "Defined at" : "Moved to";
+      return { entry, status: "moved", line, ...def, text: `${where} line ${line} (pinned at line ${stored}).` };
+    }
+    // A pinned line that is still right reads "Found", a definition or not.
+    return { entry, status: "ok", line, ...def, text: `${isDef && stored === undefined ? "Defined" : "Found"} at line ${line}.` };
   });
 }
 
@@ -200,6 +246,8 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
   const listed = pathsOf(source, { id: "", paths: el.codePaths });
   const pinned = new Set(el.keyCode.map((k) => k.path));
   const files: HintFile[] = [];
+  /** Files that look like an entry point, with why, in the path order they are read: no more than can be given. */
+  const entries = new Map<string, string>();
   let looked = 0;
   const df = new Map<string, number>();
   const own = new Map<string, boolean>();
@@ -211,6 +259,8 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
     const text = gate.mask(rel, raw);
     if (text === null) return;
     looked++;
+    const why = entries.size < KEY_CODE_HINTS_MAX && !pinned.has(rel) ? entryPointIn(rel, text) : null;
+    if (why !== null) entries.set(rel, why);
     const words = new Set<string>();
     for (const m of text.matchAll(WORD)) {
       const w = m[0];
@@ -228,7 +278,7 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
   if (got.cuts.has("files")) cuts.push(CUT_WORDS.files);
   if (got.cuts.has("bytes")) cuts.push(CUT_WORDS.bytes);
   if (got.cuts.has("time")) cuts.push(CUT_WORDS.time(budgetMs));
-  return { hints: pick(el, files, pinned, df, own), cut: cutText(looked, got.total, got.counted, cuts) };
+  return { hints: pick(el, files, pinned, entries, df, own), cut: cutText(looked, got.total, got.counted, cuts) };
 }
 
 /** What a cut look says (see `cutText` in codeSearch.ts): "of at least" when `counted` is false, "no file" when the time ran out before one was read. */
@@ -239,8 +289,18 @@ function cutText(looked: number, total: number, counted: boolean, cuts: readonly
   return `${head}: ${said}.`;
 }
 
-/** The hints from the files read: name, folder, used (more files first, then path), longest (the longest file no earlier signal named); up to KEY_CODE_HINTS_MAX, each file once. */
-function pick(el: KeyCodeElement & { name: string }, files: readonly HintFile[], pinned: ReadonlySet<string>, df: ReadonlyMap<string, number>, own: ReadonlyMap<string, boolean>): KeyCodeHint[] {
+/**
+ * The hints from the files read: name, folder, entry point, used (more files first, then path), longest (the longest file that
+ * is no test and no earlier signal named); up to KEY_CODE_HINTS_MAX, each file once.
+ */
+function pick(
+  el: KeyCodeElement & { name: string },
+  files: readonly HintFile[],
+  pinned: ReadonlySet<string>,
+  entries: ReadonlyMap<string, string>,
+  df: ReadonlyMap<string, number>,
+  own: ReadonlyMap<string, boolean>,
+): KeyCodeHint[] {
   const free = files.filter((f) => !pinned.has(f.rel)).sort((a, b) => cmp(a.rel, b.rel));
   const taken = new Set<string>();
   const hints: KeyCodeHint[] = [];
@@ -260,15 +320,44 @@ function pick(el: KeyCodeElement & { name: string }, files: readonly HintFile[],
       .find((s) => squash(s) !== "" && squash(s) === squash(stemOf(f.rel)));
     if (seg !== undefined) add(f.rel, "folder", `Named like its folder "${seg}".`);
   }
+  for (const f of free) {
+    const why = entries.get(f.rel);
+    if (why !== undefined) add(f.rel, "entry", `It ${why}.`);
+  }
   const used = free
     .map((f) => ({ f, n: (df.get(stemOf(f.rel)) ?? 0) - (own.get(f.rel) ? 1 : 0) }))
     .filter((u) => u.n >= KEY_CODE_USED_MIN)
     .sort((a, b) => b.n - a.n || cmp(a.f.rel, b.f.rel));
   for (const u of used) add(u.f.rel, "used", `Its name appears in ${u.n} other files of this element.`);
   let longest: HintFile | undefined;
-  for (const f of free) if (!taken.has(f.rel) && (!longest || f.lines > longest.lines)) longest = f;
+  for (const f of free) if (!taken.has(f.rel) && !isTestFile(f.rel) && (!longest || f.lines > longest.lines)) longest = f;
   if (longest) add(longest.rel, "longest", `The longest file of this element (${count(longest.lines)} lines).`);
   return hints;
+}
+
+// ------------------------------------------------------------------ the languages
+
+interface Languages {
+  languages: LanguageCount[];
+  languagesCut: string | null;
+}
+
+/** The element's code files that dp may open, per language, told by their names: most files first, then by name. */
+function languagesOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement): Languages {
+  if (!source.hasRoot || !el.codePaths.length) return { languages: [], languagesCut: null };
+  const listed = pathsOf(source, { id: "", paths: el.codePaths }, LANGUAGE_FILES_MAX);
+  const counts = new Map<string, number>();
+  for (const rel of listed.paths) {
+    const id = languageOf(rel);
+    // As a search does: a name `cleanRel` would change is judged as another path, so it is not counted.
+    if (id === null || !isCodeFile(rel) || cleanRel(rel) !== rel || !gate.allows(rel)) continue;
+    const language = languageName(id);
+    counts.set(language, (counts.get(language) ?? 0) + 1);
+  }
+  return {
+    languages: [...counts].map(([language, files]) => ({ language, files })).sort((a, b) => b.files - a.files || cmp(a.language, b.language)),
+    languagesCut: listed.cut ? `Counted in the first ${count(LANGUAGE_FILES_MAX)} files.` : null,
+  };
 }
 
 // ------------------------------------------------------------------ the response
@@ -289,7 +378,7 @@ export function keyCodeResponse(
   }
   return withRealpathMemo(() => {
     const { hints, cut } = opts.hints ? keyCodeHints(source, gate, el, opts) : { hints: [], cut: null };
-    return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut, languages: [], languagesCut: null };
+    return { owner, entries: checkKeyCode(source, gate, el, opts), hints, hintsCut: cut, ...languagesOf(source, gate, el) };
   });
 }
 

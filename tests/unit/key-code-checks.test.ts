@@ -7,7 +7,7 @@ import { planTask, type BmoEnv } from "../../src/assistant/runTask.js";
 import { checkProject } from "../../src/core/cliReports.js";
 import { CodePlan, DiskCode, OverlayCode, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
-import { checkKeyCode, keyCodeHints, keyCodeResponse, KEY_CODE_HINTS_MAX } from "../../src/core/keyCode.js";
+import { checkKeyCode, keyCodeHints, keyCodeResponse, KEY_CODE_HINTS_MAX, LANGUAGE_FILES_MAX } from "../../src/core/keyCode.js";
 import { buildIndex, CODE_KEY, KEY_CODE_KEY, setJson } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { writeIntake, intakePath } from "../../src/import/intake.js";
@@ -51,10 +51,10 @@ describe("checkKeyCode", () => {
   const entries: KeyCodeEntry[] = [
     { path: "kc/a.ts" }, // 0 a file, no name
     { path: "kc/a.ts", name: "Converter.convert" }, // 1 no stored line: the first occurrence
-    { path: "kc/a.ts", name: "Converter::convert", line: 4 }, // 2 the stored line is one of them
-    { path: "kc/a.ts", name: "convert", line: 2 }, // 3 moved: 1 and 4 are 1 and 2 away -> 1
-    { path: "kc/a.ts", name: "convert", line: 5 }, // 4 moved: 4 is nearest
-    { path: "kc/a.ts", name: "Converter#convert", line: 6 }, // 5 moved (7 is nearest)
+    { path: "kc/a.ts", name: "Converter::convert", line: 4 }, // 2 moved: the only definition is line 1 (a method on one line is not read as one)
+    { path: "kc/a.ts", name: "convert", line: 2 }, // 3 moved to the definition
+    { path: "kc/a.ts", name: "convert", line: 5 }, // 4 moved to the definition, though 4 is nearer
+    { path: "kc/a.ts", name: "Converter#convert", line: 6 }, // 5 moved to the definition
     { path: "kc/a.ts", name: "Convert" }, // 6 letter case kept
     { path: "kc/a.ts", name: "conver" }, // 7 whole token only
     { path: "kc/gone.ts" }, // 8 file-missing
@@ -68,18 +68,18 @@ describe("checkKeyCode", () => {
     expect(got.map((g) => [g.status, g.line, g.rule])).toEqual([
       ["ok", undefined, undefined],
       ["ok", 1, undefined],
-      ["ok", 4, undefined],
       ["moved", 1, undefined],
-      ["moved", 4, undefined],
-      ["moved", 7, undefined],
+      ["moved", 1, undefined],
+      ["moved", 1, undefined],
+      ["moved", 1, undefined],
       ["name-missing", undefined, KEY_CODE_RULES.nameMissing],
       ["name-missing", undefined, KEY_CODE_RULES.nameMissing],
       ["file-missing", undefined, KEY_CODE_RULES.fileMissing],
       ["outside-paths", undefined, KEY_CODE_RULES.outsidePaths],
     ]);
     expect(Object.values(KEY_CODE_RULES)).toEqual(["key-code/file-missing", "key-code/name-missing", "key-code/outside-paths"]);
-    expect(got[1]?.text).toBe("Found at line 1.");
-    expect(got[3]?.text).toBe("Moved to line 1 (pinned at line 2).");
+    expect(got[1]?.text).toBe("Defined at line 1.");
+    expect(got[3]?.text).toBe("Defined at line 1 (pinned at line 2).");
     expect(got[6]?.text).toBe('"Convert" is not in the file any more.');
     expect(got[8]?.text).toBe("The file is not there any more.");
   });
@@ -151,7 +151,7 @@ describe("checkKeyCode", () => {
       { path: "kc/b.ts", name: "convert" },
       { path: "kc/b.ts", name: "convert", line: 4 },
     ];
-    expect(checkKeyCode(counting, w.gate, { codePaths: ["kc"], keyCode }).map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "ok"]);
+    expect(checkKeyCode(counting, w.gate, { codePaths: ["kc"], keyCode }).map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "moved"]);
     expect(reads.sort()).toEqual(["kc/a.ts", "kc/b.ts"]);
   });
 
@@ -292,7 +292,7 @@ describe("dp check lines", () => {
       `"${NAME}" has key code "vanished" in "kc/a.ts", which is not in the file any more.`,
       `"${NAME}" has key code "other/x.ts", which is not under its code paths any more.`,
     ]);
-    expect(mine(r.infos)).toEqual([`"${NAME}" key code "convert" in "kc/a.ts" moved from line 2 to line 1.`]);
+    expect(mine(r.infos)).toEqual([2, 4].map((line) => `"${NAME}" key code "convert" in "kc/a.ts" moved from line ${line} to line 1.`));
     // Without a gate: no key-code line at all.
     const bare = checkProject(w.project);
     expect([...bare.warnings, ...bare.infos].some((m) => m.includes("key code"))).toBe(false);
@@ -351,5 +351,99 @@ describe("the challenge task's lint lines", () => {
     const lints = typeof inputs === "object" && inputs !== null && "lints" in inputs && Array.isArray(inputs.lints) ? inputs.lints.map(String) : [];
     expect(lints.filter((l) => l.includes("key code"))).toEqual([`Warning: "${NAME}" has key code "kc/gone.ts", which is not in ${w.code.label}.`]);
     expect(lints.join("\n")).not.toContain("private");
+  });
+});
+
+describe("key code follows the definition", () => {
+  const FILES = {
+    "kc/moved.ts": "convert();\n\nexport function convert() {}\n",
+    "kc/two.ts": "function go() {}\n\ngo();\n\n\n\n\n\nfunction go() {}\n",
+    "kc/classes.py": "class A:\n    def run(self):\n        pass\n\n\nclass B:\n    def run(self):\n        pass\n\n\nB().run()\n",
+    "kc/plain.md": "function convert() {}\n\nconvert\n",
+  };
+  const check = (keyCode: KeyCodeEntry[]) => {
+    const w = world(FILES, ["kc"], []);
+    return checkKeyCode(w.code, w.gate, { codePaths: ["kc"], keyCode }).map((c) => [c.status, c.line, c.def ?? false, c.text]);
+  };
+
+  it("moves a pin on a call to the definition, and keeps one on the definition", () => {
+    expect(
+      check([
+        { path: "kc/moved.ts", name: "convert", line: 1 },
+        { path: "kc/moved.ts", name: "convert", line: 3 },
+        { path: "kc/moved.ts", name: "convert" },
+      ]),
+    ).toEqual([
+      ["moved", 3, true, "Defined at line 3 (pinned at line 1)."],
+      ["ok", 3, true, "Found at line 3."],
+      ["ok", 3, true, "Defined at line 3."],
+    ]);
+  });
+
+  it("takes the nearest of two definitions, and for Class.method the one inside the class", () => {
+    expect(
+      check([
+        { path: "kc/two.ts", name: "go", line: 3 },
+        { path: "kc/two.ts", name: "go", line: 7 },
+        { path: "kc/classes.py", name: "B.run" },
+        { path: "kc/classes.py", name: "A.run", line: 7 },
+        { path: "kc/classes.py", name: "run", line: 11 },
+      ]).map((c) => c.slice(0, 2)),
+    ).toEqual([
+      ["moved", 1],
+      ["moved", 9],
+      ["ok", 7],
+      ["moved", 2],
+      ["moved", 7],
+    ]);
+  });
+
+  it("is as before for a language without patterns", () => {
+    expect(
+      check([
+        { path: "kc/plain.md", name: "convert", line: 3 },
+        { path: "kc/plain.md", name: "convert", line: 2 },
+      ]),
+    ).toEqual([
+      ["ok", 3, false, "Found at line 3."],
+      ["moved", 1, false, "Moved to line 1 (pinned at line 2)."],
+    ]);
+  });
+});
+
+describe("entry points, tests and languages", () => {
+  const MAIN = "public class Start {\n  public static void main(String[] args) {}\n}\n";
+
+  it("suggests an entry point before a used file, and never a test file as the longest", () => {
+    const w = world({ "kc/Start.java": MAIN, "kc/tests/huge.ts": "const x = 1;\n".repeat(40), "kc/a.ts": "const x = 1;\n" }, ["kc"], []);
+    const hints = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: ["kc"], keyCode: [] }).hints;
+    expect(hints).toEqual([
+      { path: "kc/Start.java", signal: "entry", why: "It has a main method." },
+      { path: "kc/a.ts", signal: "longest", why: "The longest file of this element (1 lines)." },
+    ]);
+  });
+
+  const languages = (w: ReturnType<typeof world>, codePaths: string[]) => keyCodeResponse(w.code, w.gate, ID, { name: NAME, codePaths, keyCode: [] });
+
+  it("counts the code files per language, most first, and no closed file", () => {
+    const files = { "kc/a.ts": "", "kc/b.ts": "", "kc/c.py": "", "kc/d.java": "", "kc/e.md": "", "kc/f.sql": "", "kc/private/g.ts": "" };
+    const w = world(files, ["kc"], [], { mustNotOpen: ["kc/private/**"] });
+    expect(languages(w, ["kc"])).toMatchObject({
+      languages: [
+        { language: "TypeScript", files: 2 },
+        { language: "Java", files: 1 },
+        { language: "Python", files: 1 },
+      ],
+      languagesCut: null,
+    });
+    expect(languages(w, [])).toMatchObject({ languages: [], languagesCut: null });
+  });
+
+  it("counts in the first files only, and says so", () => {
+    const names = Array.from({ length: LANGUAGE_FILES_MAX + 1 }, (_, i) => `kc/f${String(i).padStart(4, "0")}.ts`);
+    const many: CodeSource = { hasRoot: true, label: "many", kind: () => "file", list: () => [], read: () => "", files: (o) => names.slice(0, o?.max) };
+    const open: CodeGate = { allows: () => true, closed: () => null, mask: (_r, t) => t };
+    const r = keyCodeResponse(many, open, ID, { name: NAME, codePaths: ["kc"], keyCode: [] });
+    expect([r.languages, r.languagesCut]).toEqual([[{ language: "TypeScript", files: LANGUAGE_FILES_MAX }], "Counted in the first 2,000 files."]);
   });
 });

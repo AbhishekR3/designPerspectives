@@ -10,10 +10,14 @@
  * Every pattern is built from escaped literals with lookaround boundaries: nothing in a query is pattern syntax, and each
  * pattern runs in one pass over a text.
  *
- * What is read: the files of the version shown (`filesOf`: no hidden name, nothing in a SKIP_DIRS folder), under the scope's
- * code paths when there is a scope, that the gate allows (`CodeGate.allows`: a hidden, closed, deny-listed or outside path,
- * and the project's own folders, are never counted or read). A file over MAX_BYTES, or with a NUL byte in its first 8 KB, is
+ * What is read: the files of the version shown (`filesOf`: of the dot paths, only those the source's rule covers; nothing in
+ * a SKIP_DIRS folder), under the scope's code paths when there is a scope, that the gate allows (`CodeGate.allows`: a closed,
+ * deny-listed or outside path, and the project's own folders, are never counted or read). A file over MAX_BYTES, or with a NUL byte in its first 8 KB, is
  * skipped.
+ *
+ * Definitions (Wave 5b): a `whole` or `style` line is marked `def` when a definition the pattern reader finds (codeReader.ts,
+ * on the masked text) starts on it and is named as the text matched. A `part` match is never marked, and a query with `.`,
+ * `::` or `#` in it gets no marks. The reader runs only for a file with a `whole` or `style` line.
  *
  * Masking (security): the raw text only picks the candidate files, by a cheap test that some variant could be there. A
  * candidate's text is then masked by the gate (`CodeGate.mask`); a file that cannot be masked is dropped and never named. The
@@ -30,10 +34,11 @@
  * out before a file was read (a slow listing). The real paths the listing and the gate ask for are asked of the disk once per
  * search (`withRealpathMemo`).
  *
- * Order: the name in the path first, then whole before style before part, then more hits, then the shorter path, then path
- * order. The same input gives the same bytes. Core only: the gate comes from the caller (`src/assistant/fileGate.ts`).
+ * Order: a file with a marked line first, then the name in the path, then whole before style before part, then more hits,
+ * then the shorter path, then path order. Of a file's lines the marked ones are shown first. The same input gives the same bytes. Core only: the gate comes from the caller (`src/assistant/fileGate.ts`).
  */
 
+import { definitionsIn } from "./codeReader.js";
 import { cleanRel, filesOf, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
 import { withRealpathMemo } from "./util.js";
@@ -156,6 +161,8 @@ interface Matcher {
   candidate: RegExp;
   /** The tiers, best first, each a global pattern. */
   tiers: { match: CodeSearchMatch; re: RegExp }[];
+  /** Whether lines are marked as definitions: not for a query that names a member (`a.b`, `a::b`, `a#b`). */
+  marks: boolean;
 }
 
 /** A query that is a name in some naming style: letters, digits and the styles' separators. Only such a query has a `style` tier. */
@@ -170,7 +177,7 @@ function matcherOf(q: string): Matcher {
   const tiers: Matcher["tiers"] = [{ match: "whole", re: new RegExp(`(?<!${TOKEN})${literal}(?!${TOKEN})`, "gu") }];
   if (styles.length) tiers.push({ match: "style", re: new RegExp(`(?<!${TOKEN})(?:${styles.join("|")})(?!${TOKEN})`, "giu") });
   if ([...q].length >= CODE_SEARCH_PART_MIN) tiers.push({ match: "part", re: new RegExp(`(?<=${TOKEN})${literal}|${literal}(?=${TOKEN})`, "giu") });
-  return { words, candidate: new RegExp([...new Set([literal, ...styles])].join("|"), "iu"), tiers };
+  return { words, candidate: new RegExp([...new Set([literal, ...styles])].join("|"), "iu"), tiers, marks: !/[.#]|::/.test(q) };
 }
 
 /** A line's hit: the tier and the first match of the best tier the line has, as [start, end) offsets in the line. */
@@ -252,6 +259,17 @@ function hasWords(all: readonly string[], words: readonly string[]): boolean {
   return false;
 }
 
+/** The lines (from 0) with a `whole` or `style` hit that a definition named as the matched text starts on. */
+function definitionLines(path: string, text: string, hits: ReadonlyMap<number, LineHit>): Set<number> {
+  const marked = new Set<number>();
+  if (![...hits.values()].some((h) => h.match !== "part")) return marked;
+  for (const d of definitionsIn(path, text)) {
+    const hit = hits.get(d.line - 1);
+    if (hit && hit.match !== "part" && hit.text === d.name) marked.add(d.line - 1);
+  }
+  return marked;
+}
+
 /** A file's result from its masked text, or null when no line of it matches. */
 function fileHit(m: Matcher, path: string, text: string): CodeSearchFile | null {
   const starts = lineStarts(text);
@@ -261,8 +279,9 @@ function fileHit(m: Matcher, path: string, text: string): CodeSearchFile | null 
   let top: LineHit | null = null;
   for (const [, h] of byLine) if (top === null || RANK[h.match] < RANK[top.match]) top = h;
   if (top === null) return null;
+  const marked = m.marks ? definitionLines(path, text, hits) : new Set<number>();
   const shown = [...byLine]
-    .sort(([la, a], [lb, b]) => RANK[a.match] - RANK[b.match] || la - lb)
+    .sort(([la, a], [lb, b]) => Number(marked.has(lb)) - Number(marked.has(la)) || RANK[a.match] - RANK[b.match] || la - lb)
     .slice(0, CODE_SEARCH_LINES)
     .sort(([a], [b]) => a - b);
   return {
@@ -271,7 +290,8 @@ function fileHit(m: Matcher, path: string, text: string): CodeSearchFile | null 
     matched: top.text,
     inPath: hasWords(nameWords(path), m.words),
     hits: hits.size,
-    lines: shown.map(([line, h]) => shownLine(text, starts, line, h)),
+    lines: shown.map(([line, h]) => ({ ...shownLine(text, starts, line, h), ...(marked.has(line) ? { def: true as const } : {}) })),
+    ...(marked.size ? { def: true as const } : {}),
   };
 }
 
@@ -284,11 +304,13 @@ function searchFile(m: Matcher, gate: CodeGate, rel: string, raw: string): CodeS
 }
 
 /**
- * The order of the result (COD-06), key by key: the name in the path, the tier, more hits, the shorter path, path order.
- * Wave 5b's "looks like a definition" mark goes first, before the name in the path.
+ * The order of the result (COD-06), key by key: a line that looks like the definition, the name in the path, the tier, more
+ * hits, the shorter path, path order.
  */
 function byRank(a: CodeSearchFile, b: CodeSearchFile): number {
-  return Number(b.inPath) - Number(a.inPath) || RANK[a.match] - RANK[b.match] || b.hits - a.hits || a.path.length - b.path.length || cmp(a.path, b.path);
+  return (
+    Number(b.def ?? false) - Number(a.def ?? false) || Number(b.inPath) - Number(a.inPath) || RANK[a.match] - RANK[b.match] || b.hits - a.hits || a.path.length - b.path.length || cmp(a.path, b.path)
+  );
 }
 
 // ------------------------------------------------------------------ what is read
@@ -301,12 +323,12 @@ function rootsOf(paths: readonly string[]): string[] {
   return out;
 }
 
-/** The paths to search, in path order, at most FILES_MAX; `cut` when there were more. */
-export function pathsOf(source: CodeSource, scope: CodeSearchScope | null): { paths: string[]; cut: boolean } {
+/** The paths to search, in path order, at most `most` (FILES_MAX); `cut` when there were more. */
+export function pathsOf(source: CodeSource, scope: CodeSearchScope | null, most: number = FILES_MAX): { paths: string[]; cut: boolean } {
   const paths: string[] = [];
   let cut = false;
   for (const under of scope ? rootsOf(scope.paths) : [""]) {
-    const room = FILES_MAX - paths.length;
+    const room = most - paths.length;
     const got = filesOf(source, { under, max: room + 1 });
     if (got.length > room) cut = true;
     for (const p of got.slice(0, room)) paths.push(p);

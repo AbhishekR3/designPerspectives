@@ -295,7 +295,12 @@ describe("what is not committed yet", () => {
     const f = r.steps[5].files[0];
     expect(f.uncommitted).toBe(true);
     const lines = fs.readFileSync(path.join(dir, f.path), "utf-8").trimEnd().split("\n").length;
-    expect(f.highlights).toEqual([{ kind: "changed", from: 1, to: lines }]);
+    // The demo pins two functions of the file.
+    expect(f.highlights).toEqual([
+      { kind: "changed", from: 1, to: lines },
+      { kind: "pinned", from: 7, to: 14, name: "convert" },
+      { kind: "pinned", from: 19, to: 21, name: "roundCents" },
+    ]);
   });
 });
 
@@ -340,7 +345,7 @@ describe("the version shown", () => {
     // The rounding change came four days later: it is not in this version's history, and the edit made today is not told.
     const convert = fileOf(r, 5, CONVERT);
     expect(convert.commits.map((x: any) => x.subject)).toEqual([]);
-    expect(convert).toMatchObject({ uncommitted: false, highlights: [] });
+    expect(convert).toMatchObject({ uncommitted: false, highlights: [{ kind: "pinned", from: 7, to: 13, name: "convert" }] });
     expect(r.steps.filter((s: any) => s.recent).map((s: any) => s.name)).toEqual(["Apply fees and interest"]);
     expect(r.steps[7].files.flatMap((f: any) => f.commits.map((x: any) => x.subject))).toEqual(["Add the fees and interest stage to the statement job"]);
     expect((await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8`))).until).toBeNull();
@@ -351,14 +356,67 @@ describe("the version shown", () => {
     const days = Math.ceil((Date.now() - NOW) / 86_400_000) + 14;
     const f = fileOf(await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8&days=${days}`)), 5, CONVERT);
     const rows = fs.readFileSync(path.join(dir, CONVERT), "utf-8").split("\n");
-    expect(f.highlights.length).toBeGreaterThan(0);
-    for (const h of f.highlights) {
-      expect(h.kind).toBe("changed");
+    const changed = f.highlights.filter((h: any) => h.kind === "changed");
+    expect(changed.length).toBeGreaterThan(0);
+    for (const h of changed) {
       expect(rows[h.from - 1]!.trim()).not.toBe("");
       expect(rows[h.to - 1]!.trim()).not.toBe("");
     }
-    const text = f.highlights.map((h: any) => rows.slice(h.from - 1, h.to).join("\n")).join("\n");
+    const text = changed.map((h: any) => rows.slice(h.from - 1, h.to).join("\n")).join("\n");
     expect(text).toContain("roundCents");
     expect(text).not.toContain("export function convertAll");
+  });
+});
+
+describe("what key code pins", () => {
+  const CONVERT = "sample_code/statements/convert_currency.ts";
+  const TYPES = "sample_code/statements/types.ts";
+  const url = `/api/backtrack?connector=${JOB}&stage=8`;
+  const fileOf = (r: any, step: number, file: string) => r.steps[step].files.find((f: any) => f.path === file);
+  const pinsOf = (r: any, step: number, file: string) => fileOf(r, step, file).highlights.filter((h: any) => h.kind === "pinned");
+  const pin = (c: ReturnType<typeof client>, keyCode: unknown[]) => ok(c.patch("/api/elements/currency-converter", { keyCode }));
+
+  test("a pin highlights its definition, or else the line its name is on, and leaves when it is removed", async () => {
+    const c = client();
+    await pin(c, [{ path: CONVERT, name: "convertAll" }, { path: CONVERT, name: "fxRate", line: 12 }, { path: CONVERT, name: "nowhere" }, { path: CONVERT }, { path: TYPES, name: "Transaction" }]);
+    const r = await ok(c.get(url));
+    expect(pinsOf(r, 5, CONVERT)).toEqual([
+      { kind: "pinned", from: 12, to: 12, name: "fxRate" },
+      { kind: "pinned", from: 15, to: 18, name: "convertAll" },
+    ]);
+    expect(pinsOf(r, 5, TYPES).map((h: any) => h.name)).toEqual(["Transaction"]);
+    expect(fileOf(r, 5, CONVERT).pinOwner).toBe("currency-converter");
+    await pin(c, []);
+    expect(pinsOf(await ok(c.get(url)), 5, CONVERT)).toEqual([]);
+  });
+
+  test("a pin is the step's element's own: another element that shows the file does not have it", async () => {
+    const c = client();
+    const before = await ok(c.get(url));
+    const fees = before.steps[7].elementId;
+    const paths = (await ok(c.get("/api/state"))).elements.find((e: any) => e.id === fees).codePaths;
+    await ok(c.patch(`/api/elements/${fees}`, { codePaths: [...paths, CONVERT] }));
+    const r = await ok(c.get(url));
+    expect(pinsOf(r, 5, CONVERT)).toHaveLength(2);
+    expect(pinsOf(r, 7, CONVERT)).toEqual([]);
+    expect(fileOf(r, 7, CONVERT).pinOwner).toBe(fees);
+    // A file behind a flow step's relationship only is nobody's to pin there.
+    const flow = "/api/backtrack?flow=flow-make-a-payment&step=1";
+    const rel = (await ok(c.get(flow))).steps[0].relationshipId;
+    await ok(c.patch(`/api/relationships/${rel}`, { codePaths: [CONVERT] }));
+    expect(fileOf(await ok(c.get(flow)), 0, CONVERT)).toMatchObject({ pinOwner: null, highlights: [] });
+  });
+
+  test("a draft shows the pins it adds, main does not; a git version uses the pins of that version", async () => {
+    const dir = demoWithHistory();
+    const c = client(dir);
+    const id = (await ok(c.post("/api/drafts", { title: "Pins" }))).id;
+    const names = (r: any) => pinsOf(r, 5, CONVERT).map((h: any) => h.name);
+    await pin(c.at(`draft:${id}`), [{ path: CONVERT, name: "convertAll" }]);
+    expect(names(await ok(c.at(`draft:${id}`).get(url)))).toEqual(["convertAll"]);
+    expect(names(await ok(c.get(url)))).toEqual(["convert", "roundCents"]);
+    await pin(c, []);
+    expect(names(await ok(c.get(url)))).toEqual([]);
+    expect(names(await ok(c.at("ref:HEAD").get(url)))).toEqual(["convert", "roundCents"]);
   });
 });

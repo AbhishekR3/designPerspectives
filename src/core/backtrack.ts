@@ -12,19 +12,26 @@
  * History comes from git (git.ts): the code folder's repository for files, the model folder's for
  * the model. Without a repository the step still lists its data, files and functions.
  *
+ * Highlights are put together for each step (Wave 5b), in line order. `pinned`: the step's element's key code names something in
+ * the file: the lines of its definition (chosen as the key code check chooses it, keyCode.ts), else the one line the name is on.
+ * `changed`: below. `pinOwner` is the step's element when its code paths cover the file, so a pin can be added from there.
+ *
  * Changed lines are the lines of the text shown that are not in the file as it was before the window (changedLines.ts), so a
  * draft's planned edit is marked too, and a git version is compared with its own past: its history ends at that commit, and
  * the files in the code folder today are not asked.
  */
 
-import { CODE_KEY, elementSummary, getJson, relationshipSummary, STAGES_KEY, ModelError, buildIndex, type Index } from "./modelEdits.js";
+import { CODE_KEY, elementSummary, getJson, pathsCover, relationshipSummary, STAGES_KEY, ModelError, buildIndex, storedKeyCode, type Index } from "./modelEdits.js";
+import { definitionsIn, type FoundDefinition } from "./codeReader.js";
+import { BINARY_PROBE } from "./codeSearch.js";
+import { definitionsNamed, nearestLine, occurrences } from "./keyCode.js";
 import { listFlows } from "./flows.js";
 import { allLines, changedLines, sameText, type LineRange } from "./changedLines.js";
 import { expandPaths, findFunctions } from "./codeMap.js";
-import type { CodeSource } from "./codeFiles.js";
+import { cleanRel, type CodeSource } from "./codeFiles.js";
 import { headCommit, keptInAnotherForm, logFor, parentOf, textsAt, trackedOrNew, type LogEntry } from "./git.js";
 import type { Workspace } from "./workspace.js";
-import type { BacktrackFile, BacktrackResult, BacktrackStep, ModelChange, Stage } from "../shared/types.js";
+import type { BacktrackFile, BacktrackResult, BacktrackStep, CodeHighlight, KeyCodeEntry, ModelChange, Stage } from "../shared/types.js";
 
 export const RECENT_DAYS = 7;
 /** Most commits read of the model file and, to mark changed lines, per code file. */
@@ -193,18 +200,70 @@ function fileHistories(shown: ReadonlyMap<string, string>, src: HistorySources, 
   return out;
 }
 
-function fileInfo(file: string, text: string | null, history: FileHistory): BacktrackFile {
+/** What is the same about a file in every step: one read, and at most one reading of its definitions. */
+interface FileFacts {
+  info: Omit<BacktrackFile, "highlights" | "pinOwner">;
+  text: string | null;
+  changed: CodeHighlight[];
+  definitions(): FoundDefinition[];
+}
+
+function fileFacts(file: string, text: string | null, history: FileHistory): FileFacts {
   const functions = text === null ? [] : findFunctions(file, text);
+  let definitions: FoundDefinition[] | undefined;
   return {
-    path: file,
-    exists: text !== null,
-    functions: functions.map((f) => ({ name: f.name, kind: f.kind, line: f.line, changed: history.changed.some((r) => r.from <= f.end && r.to >= f.line) })),
-    highlights: history.changed.map((r) => ({ kind: "changed", from: r.from, to: r.to })),
-    pinOwner: null,
-    commits: history.recent.slice(0, FILE_COMMITS),
-    commitsInWindow: history.recent.length,
-    uncommitted: history.uncommitted,
+    info: {
+      path: file,
+      exists: text !== null,
+      functions: functions.map((f) => ({ name: f.name, kind: f.kind, line: f.line, changed: history.changed.some((r) => r.from <= f.end && r.to >= f.line) })),
+      commits: history.recent.slice(0, FILE_COMMITS),
+      commitsInWindow: history.recent.length,
+      uncommitted: history.uncommitted,
+    },
+    text,
+    changed: history.changed.map((r) => ({ kind: "changed", from: r.from, to: r.to })),
+    definitions: () => (definitions ??= text === null || text.slice(0, BINARY_PROBE).includes("\u0000") ? [] : definitionsIn(file, text)),
   };
+}
+
+/** The lines of what each pin names in the file; a pin with no name, or whose name is not in the file, has none. */
+function pinned(facts: FileFacts, pins: readonly KeyCodeEntry[]): CodeHighlight[] {
+  const out: CodeHighlight[] = [];
+  const { text } = facts;
+  if (text === null) return out;
+  for (const { name, line } of pins) {
+    if (name === undefined) continue;
+    const lines = occurrences(text, name);
+    if (!lines?.length) continue;
+    const definitions = definitionsNamed(facts.definitions(), name);
+    const start = nearestLine(
+      definitions.map((d) => d.line),
+      line,
+    );
+    const definition = definitions.find((d) => d.line === start);
+    const from = definition?.line ?? nearestLine(lines, line)!; // `lines` is not empty, checked above
+    // The last definition's range may count the empty line behind the last line break.
+    const last = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    out.push({ kind: "pinned", from, to: definition ? Math.min(definition.end, last) : from, name });
+  }
+  return out;
+}
+
+const KIND_ORDER = { pinned: 0, changed: 1, imported: 2 } as const satisfies Record<CodeHighlight["kind"], number>;
+
+/** A file as one step shows it: what the element of the step (`elementId`) pins and may pin is its own. */
+function stepFile(idx: Index, elementId: string | null, facts: FileFacts): BacktrackFile {
+  const element = elementId === null ? undefined : idx.elements.get(elementId);
+  const file = facts.info.path;
+  const covers =
+    element !== undefined &&
+    pathsCover(
+      getJson<unknown>(element, CODE_KEY).filter((p) => typeof p === "string"),
+      file,
+    );
+  const pins = storedKeyCode(element).filter((e) => cleanRel(e.path) === file);
+  const highlights = [...pinned(facts, pins), ...facts.changed].sort((a, b) => a.from - b.from || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  return { ...facts.info, highlights, pinOwner: covers ? elementId : null };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -295,9 +354,9 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
   const filesOf = new Map(steps.map((s) => [s.index, expandPaths(code, s.paths)[0]]));
   const texts = new Map([...new Set([...filesOf.values()].flat())].map((f) => [f, code.read(f)]));
   const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), src, since);
-  const infos = new Map([...texts].map(([f, text]) => [f, fileInfo(f, text, histories.get(f) ?? NO_HISTORY)]));
+  const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY)]));
   const result: BacktrackStep[] = steps.map((s) => {
-    const files = filesOf.get(s.index)!.map((f) => infos.get(f)!);
+    const files = filesOf.get(s.index)!.map((f) => stepFile(idx, s.elementId, facts.get(f)!));
     const modelChanges = changes.get(s.index) ?? [];
     const recent = files.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
     const { paths: _p, ...rest } = s;
