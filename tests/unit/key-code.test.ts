@@ -1,0 +1,176 @@
+/** Key code (Wave 5a, COD-15, `dp.code.key`): cleaning through PATCH /api/elements, stored format, the diff label, a draft's edit, apply and undo, a three-way merge, and `--without keycode` in the export. */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { diffMarkdown } from "../../src/core/cliReports.js";
+import { diffModels, type Snapshot } from "../../src/core/diff.js";
+import { Project } from "../../src/core/project.js";
+import { KEY_CODE_KEY } from "../../src/core/modelEdits.js";
+import { readWorkspace } from "../../src/core/workspace.js";
+import { KEY_CODE_MAX } from "../../src/shared/types.js";
+import { client, demoDir, ok } from "./helpers.js";
+import { runExport, stateOf } from "./exportFixture.js";
+
+const PAYMENTS = "payments-service";
+const mainFile = (dir: string) => path.join(dir, "architecture", "workspace.json");
+const storedKey = (dir: string, id: string): string | undefined => {
+  const ws = readWorkspace(mainFile(dir));
+  const el = ws.model.softwareSystems.flatMap((s) => [s, ...(s.containers ?? []).flatMap((c) => [c, ...(c.components ?? [])])]).find((e) => e.id === id);
+  return el?.properties?.[KEY_CODE_KEY];
+};
+const keyCodeOf = async (c: ReturnType<typeof client>, id: string) => (await ok(c.get("/api/state"))).elements.find((e: { id: string }) => e.id === id).keyCode;
+const VALID = [{ path: "payments/controller.ts" }, { path: "payments/convert.ts", name: "Converter.convert", line: 42, note: "where the currency is chosen" }];
+
+async function withPaths() {
+  const dir = demoDir();
+  const c = client(dir);
+  await ok(c.patch(`/api/elements/${PAYMENTS}`, { codePaths: ["payments"] }));
+  return { dir, c };
+}
+
+describe("cleaning", () => {
+  it("saves a valid list and reads it back in the element summary", async () => {
+    const { c } = await withPaths();
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(VALID);
+  });
+
+  it("refuses each bad entry with 422 and a message", async () => {
+    const { c } = await withPaths();
+    const refuse = async (keyCode: unknown, message: RegExp) => {
+      const r = await c.patch(`/api/elements/${PAYMENTS}`, { keyCode });
+      expect(r.status, r.text).toBe(422);
+      expect(r.text).toMatch(message);
+    };
+    await refuse([{ path: "../secret.ts" }], /inside the code folder/);
+    await refuse([{ path: "/etc/passwd" }], /inside the code folder/);
+    await refuse([{ path: "" }], /needs a path/);
+    await refuse([{ path: "payments/.env" }], /hidden path/);
+    await refuse([{ path: "payments/a.ts" }, { path: "payments/a.ts" }], /listed twice/);
+    await refuse(
+      [
+        { path: "payments/a.ts", name: "f" },
+        { path: "payments/a.ts", name: "f" },
+      ],
+      /listed twice/,
+    );
+    await refuse(
+      Array.from({ length: KEY_CODE_MAX + 1 }, (_, i) => ({ path: `payments/f${i}.ts` })),
+      new RegExp(`at most ${KEY_CODE_MAX} key code entries`),
+    );
+    await refuse([{ path: "payments/a.ts", name: "not a name!" }], /not a name dp can find/);
+    await refuse([{ path: "payments/a.ts", name: "a".repeat(121) }], /at most 120/);
+    await refuse([{ path: "payments/a.ts", line: 0 }], /whole number from 1/);
+    await refuse([{ path: "payments/a.ts", line: 1.5 }], /whole number from 1/);
+    await refuse([{ path: "payments/a.ts", extra: 1 }], /has no field/);
+    await refuse([{ path: "billing/a.ts" }], /not inside this element's code paths/);
+    await refuse("payments/a.ts", /must be a list/);
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
+  });
+
+  it("accepts the limit, and the paths of the same request count", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const full = Array.from({ length: KEY_CODE_MAX }, (_, i) => ({ path: `src/f${i}.ts` }));
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { codePaths: ["src"], keyCode: full }));
+    expect(await keyCodeOf(c, PAYMENTS)).toHaveLength(KEY_CODE_MAX);
+  });
+
+  it("keeps a stored row that the paths no longer cover, and an empty list removes the property", async () => {
+    const { dir, c } = await withPaths();
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { codePaths: ["elsewhere"] }));
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID })); // the same rows sent back
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(VALID);
+    expect((await c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ path: "payments/new.ts" }] })).status).toBe(422);
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [] }));
+    expect(storedKey(dir, PAYMENTS)).toBeUndefined();
+  });
+
+  it("a duplicate does not take the key code", async () => {
+    const { c } = await withPaths();
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const { id } = await ok(c.post(`/api/elements/${PAYMENTS}/duplicate`));
+    expect(await keyCodeOf(c, id)).toEqual([]);
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(VALID);
+  });
+});
+
+describe("stored format", () => {
+  it("is a JSON list in a fixed key order and stays byte for byte after a second save", async () => {
+    const { dir, c } = await withPaths();
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ note: "n", line: 3, name: "f", path: "payments/a.ts" }] }));
+    expect(storedKey(dir, PAYMENTS)).toBe('[{"path": "payments/a.ts", "name": "f", "line": 3, "note": "n"}]');
+    const first = fs.readFileSync(mainFile(dir), "utf-8");
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: await keyCodeOf(c, PAYMENTS) }));
+    expect(fs.readFileSync(mainFile(dir), "utf-8")).toBe(first);
+  });
+});
+
+describe("changes", () => {
+  it("names the field Key code in the change list, and prints one line per entry in dp diff", async () => {
+    const { c } = await withPaths();
+    const { id } = await ok(c.post("/api/drafts", { title: "Pin" }));
+    await ok(c.at(`draft:${id}`).patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const changes = await ok(c.at(`draft:${id}`, "base").get("/api/changes"));
+    const el = changes.elements.find((e: { id: string }) => e.id === PAYMENTS);
+    expect(el.fields.map((f: { label: string }) => f.label)).toContain("Key code");
+    const preview = await ok(c.get(`/api/drafts/${id}/apply-preview`));
+    expect(preview.changes.elements.find((e: { id: string }) => e.id === PAYMENTS).fields.map((f: { label: string }) => f.label)).toContain("Key code");
+
+    const dir2 = demoDir();
+    const snap = (): Snapshot => {
+      const p = new Project(dir2);
+      return { workspace: structuredClone(p.workspace), sidecar: structuredClone(p.sidecar), decisions: structuredClone(p.decisions) };
+    };
+    const c2 = client(dir2);
+    await ok(c2.patch(`/api/elements/${PAYMENTS}`, { codePaths: ["payments"] }));
+    const before = snap();
+    await ok(c2.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const after = snap();
+    const md = diffMarkdown(diffModels(before, after, "main"), before, after, "before", "after");
+    expect(md).toContain("Key code");
+    expect(md).toContain("payments/controller.ts");
+    expect(md).toContain("payments/convert.ts: Converter.convert (line 42)");
+  });
+
+  it("a draft edits it, applies it with a main edit elsewhere merged, and undo takes it back", async () => {
+    const { c } = await withPaths();
+    const { id } = await ok(c.post("/api/drafts", { title: "Pin" }));
+    await ok(c.at(`draft:${id}`).patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
+    await ok(c.patch("/api/elements/e-mail-system", { description: "Main edit" }));
+    const preview = await ok(c.get(`/api/drafts/${id}/apply-preview`));
+    expect(preview.conflicts).toEqual([]);
+    await ok(c.post(`/api/drafts/${id}/apply`));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(VALID);
+    const st = await ok(c.get("/api/state"));
+    expect(st.elements.find((e: { id: string }) => e.id === "e-mail-system").description).toBe("Main edit");
+    await ok(c.post("/api/undo"));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual([]);
+  });
+
+  it("main changed the key code and the draft changed something else on the element: both are kept or the conflict is named", async () => {
+    const { c } = await withPaths();
+    const { id } = await ok(c.post("/api/drafts", { title: "Rename" }));
+    await ok(c.at(`draft:${id}`).patch("/api/elements/atm", { name: "Cash Machine" }));
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const preview = await ok(c.get(`/api/drafts/${id}/apply-preview`));
+    expect(preview.conflicts).toEqual([]);
+    await ok(c.post(`/api/drafts/${id}/apply`));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(VALID);
+  });
+});
+
+describe("static export", () => {
+  it("keeps key code by default and leaves it out with --without keycode", async () => {
+    const { dir, c } = await withPaths();
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: VALID }));
+    const kept = await runExport(dir);
+    expect(stateOf(kept.files).elements.find((e) => e.id === PAYMENTS)?.keyCode).toEqual(VALID);
+    const left = await runExport(dir, { without: ["keycode"] });
+    expect(stateOf(left.files).elements.find((e) => e.id === PAYMENTS)?.keyCode).toEqual([]);
+    expect(JSON.stringify(left.report)).not.toContain("exists yet");
+    expect(fs.readFileSync(mainFile(dir), "utf-8")).toContain("dp.code.key");
+  });
+});

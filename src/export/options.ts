@@ -10,7 +10,7 @@
  * applied to the decisions answer of the snapshot (snapshot.ts: each `local:` link keeps only its file name).
  */
 
-import { COST_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
+import { COST_KEY, KEY_CODE_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
 import { STICKIES_KEY } from "../core/stickyData.js";
 
 export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
@@ -22,8 +22,8 @@ export type WithName = (typeof EXPORT_WITH)[number];
 /** `--with` names that are accepted but refused for now (the data or its export comes in a later wave). */
 export const NOT_AVAILABLE_YET: readonly WithName[] = ["attachments", "code", "import-review", "bmo-runs"];
 
-/** `--without` names whose data exists today; the others (key code, findings, contracts) are no-ops until their wave. */
-export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library"];
+/** `--without` names whose data exists today; the others (findings, contracts) are no-ops until their wave. */
+export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode"];
 
 /** The `dp.*` property keys each `--without` name removes from elements, relationships and views. */
 export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>> = {
@@ -31,6 +31,7 @@ export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>>
   costs: [COST_KEY],
   links: [LINKS_KEY],
   owners: [OWNER_KEY],
+  keycode: [KEY_CODE_KEY],
   addresses: [RUN_URL_KEY, UI_URL_KEY],
 };
 

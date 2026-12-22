@@ -201,6 +201,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.catalog": { scopes: ["element"], pack: "always" },
   "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.code.key": { scopes: ["element"], pack: { section: "code" } },
   "dp.code.paths": { scopes: ["element", "relationship"], pack: { section: "code" } },
   "dp.code.to": { scopes: ["relationship"], pack: { section: "code" } },
   "dp.condition": { scopes: ["relationship"], pack: "always" },

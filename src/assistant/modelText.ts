@@ -11,7 +11,7 @@ import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionT
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import type { ChangeSet, Condition, Diagram, ObjectChange } from "../shared/types.js";
+import type { ChangeSet, Condition, Diagram, KeyCodeEntry, ObjectChange } from "../shared/types.js";
 
 const KIND_LABEL: Record<Kind, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
 const DEPTH_KINDS: Record<string, Kind[]> = {
@@ -113,6 +113,9 @@ function elementLine(idx: Index, id: string): string {
   return parts.join(" ") + (extra.length ? ` (${extra.join("; ")})` : "");
 }
 
+/** One key code entry on one line: "path" or "path: name (line N)", with the person's note in quotes. */
+const keyCodeText = (e: KeyCodeEntry): string => `${e.path}${e.name ? `: ${e.name}` : ""}${e.line ? ` (line ${e.line})` : ""}${e.note ? ` ${q(oneLine(e.note, 200))}` : ""}`;
+
 /**
  * One element in detail: its fields, what it contains and its relationships, for "explain this object". Its note is not
  * here: notes go in the pack's notes block, whole and whatever the lens (`packNotes.ts`, REC-03).
@@ -138,6 +141,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   if (show.has("cost") && s.cost.length)
     out.push(`Cost: ${s.costTotal} (with children ${s.costRollup})`, ...s.cost.map((c) => `- ${q(oneLine(c.item, 200))}: ${c.monthly} a month${c.note ? ` (${oneLine(c.note, 200)})` : ""}`));
   if (show.has("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
+  if (show.has("code") && s.keyCode.length) out.push(`Key code: ${s.keyCode.map(keyCodeText).join("; ")}`);
   if (show.has("code") && s.otelService) out.push(`Service name in trace files: ${s.otelService}`);
   if (s.data.length)
     out.push(

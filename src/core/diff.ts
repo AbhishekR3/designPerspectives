@@ -67,6 +67,7 @@ const ELEMENT_FIELDS: [string, string][] = [
   ["characteristics", "Characteristics"],
   ["cost", "Cost"],
   ["codePaths", "Code"],
+  ["keyCode", "Key code"],
   ["catalogId", "Shared catalog"],
   ["data", "Data"],
 ];

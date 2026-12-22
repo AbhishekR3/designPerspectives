@@ -30,6 +30,7 @@
  *   dp.characteristics JSON [{"name","rating","driving","note"}] elements; rating 1 to 5 in steps of 0.25 per characteristic
  *   dp.cost          JSON [{"item","monthly","note"}]            elements; monthly cost line items
  *   dp.code.paths    JSON ["path/relative/to/code/root", ...]    elements, relationships
+ *   dp.code.key      JSON [{"path","name"?,"line"?,"note"?}]       elements; key code: main files and named things in them (at most KEY_CODE_MAX)
  *   dp.code.from     a path in the SOURCE element's code paths: where the call leaves it    relationships (C4 code
  *   dp.code.to       a path in the DESTINATION element's code paths: where it arrives       diagrams draw the line to it)
  *   dp.kind          connector kind (data-pipeline, ...)         relationships
@@ -95,6 +96,7 @@ import {
   DATA_ACCESS_MAX,
   DATA_KINDS,
   DATA_NAME_MAX,
+  KEY_CODE_MAX,
   TAG_DESCRIPTION_MAX,
   type AttachmentChange,
   type AttachmentRef,
@@ -104,7 +106,21 @@ import {
   type DataAsset,
   type DataKind,
 } from "../shared/types.js";
-import type { CostItem, DetailTable, ElementSummary, Endpoint, Enums, Rating, Relationship as RelationshipSummary, SensitiveItem, Stage, Style, Tradeoff, Usage } from "../shared/types.js";
+import type {
+  CostItem,
+  DetailTable,
+  ElementSummary,
+  Endpoint,
+  Enums,
+  KeyCodeEntry,
+  Rating,
+  Relationship as RelationshipSummary,
+  SensitiveItem,
+  Stage,
+  Style,
+  Tradeoff,
+  Usage,
+} from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 import { SAMPLE_MAX, sampleTooLong } from "../shared/samples.js";
@@ -121,6 +137,8 @@ export const TRADEOFFS_KEY = "dp.tradeoffs";
 export const USAGE_KEY = "dp.usage";
 export const SENSITIVE_KEY = "dp.sensitive";
 export const CODE_KEY = "dp.code.paths";
+/** Key code (Wave 5a, COD-15): an element's main files and the named things in them, `[{path, name?, line?, note?}]`. */
+export const KEY_CODE_KEY = "dp.code.key";
 /** The file in the source element's code where a relationship leaves it, and the file in the destination's where it arrives. */
 export const CODE_FROM_KEY = "dp.code.from";
 export const CODE_TO_KEY = "dp.code.to";
@@ -149,6 +167,7 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.catalog",
   "dp.characteristics",
   "dp.code.from",
+  "dp.code.key",
   "dp.code.paths",
   "dp.code.to",
   "dp.condition",
@@ -745,6 +764,67 @@ export function cleanPaths(paths: unknown, existing: readonly string[] = []): st
   return out;
 }
 
+const KEY_CODE_FIELDS = ["path", "name", "line", "note"];
+const KEY_CODE_NAME_MAX = 120;
+const KEY_CODE_NOTE_MAX = 200;
+/** Identifier characters in parts joined by ".", "::" or "#" (Class.method, Class::method, file#name). */
+const KEY_CODE_NAME_RE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;
+
+/**
+ * An element's key code (`dp.code.key`, COD-15), cleaned: a list of at most KEY_CODE_MAX entries, each a safe relative,
+ * non-hidden path (inside one of the element's `codePaths` when it has any), an optional name, an optional line (a whole
+ * number from 1) and an optional note. No file is read: code changes under the model, so existence is a check's job.
+ * `existing`: the stored rows; one of them kept as it was (same path and name) passes even if the paths changed since
+ * (the check reports it as outside the paths), as `cleanPaths` keeps a stored hidden path.
+ */
+export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], codePaths: readonly string[]): KeyCodeEntry[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new ModelError("Key code must be a list.");
+  if (value.length > KEY_CODE_MAX) throw new ModelError(`An element holds at most ${KEY_CODE_MAX} key code entries.`);
+  const out: KeyCodeEntry[] = [];
+  const seen = new Set<string>();
+  for (const x of value) {
+    if (!isObj(x)) throw new ModelError("Every key code entry must be an object with a path.");
+    const unknown = Object.keys(x).find((k) => !KEY_CODE_FIELDS.includes(k));
+    if (unknown !== undefined) throw new ModelError(`A key code entry has no field "${unknown}". Use path, name, line and note.`);
+    if (typeof x.path !== "string") throw new ModelError("Every key code entry needs a path.");
+    const given = x.path.trim();
+    const rel = normpath(given.replace(/\\/g, "/"));
+    if (given === "" || rel === ".") throw new ModelError("Every key code entry needs a path to a file.");
+    if (rel.startsWith("/") || rel === ".." || rel.startsWith("../") || /^[A-Za-z]:/.test(rel)) throw new ModelError(`Key code paths must be inside the code folder: "${given}".`);
+    // eslint-disable-next-line no-control-regex -- the point: a line break or other control character in a path is refused
+    if (/[\u0000-\u001f\u007f]/.test(rel)) throw new ModelError("A key code path cannot hold a line break or other control character.");
+    let name: string | undefined;
+    if (x.name !== undefined && x.name !== null && x.name !== "") {
+      if (typeof x.name !== "string") throw new ModelError("A key code name must be text.");
+      name = x.name.trim();
+      if (name.length > KEY_CODE_NAME_MAX) throw new ModelError(`A key code name is at most ${KEY_CODE_NAME_MAX} characters.`);
+      if (!KEY_CODE_NAME_RE.test(name)) throw new ModelError(`"${name}" is not a name dp can find in code: use letters, digits, _ and $, joined by ".", "::" or "#".`);
+    }
+    const stored = existing.some((e) => e.path === rel && e.name === name);
+    if (!stored) {
+      if (isHidden(rel)) throw new ModelError(`"${given}" is a hidden path (a name starting with a dot). Hidden files are never read.`);
+      if (codePaths.length && !pathsCover(codePaths, rel)) {
+        throw new ModelError(`"${rel}" is not inside this element's code paths. Add its folder to the code paths first.`);
+      }
+    }
+    const row: KeyCodeEntry = { path: rel };
+    if (name) row.name = name;
+    if (x.line !== undefined && x.line !== null) {
+      if (typeof x.line !== "number" || !Number.isInteger(x.line) || x.line < 1) throw new ModelError("A key code line is a whole number from 1.");
+      row.line = x.line;
+    }
+    const note = typeof x.note === "string" ? x.note.trim() : "";
+    if (x.note !== undefined && x.note !== null && typeof x.note !== "string") throw new ModelError("A key code note must be text.");
+    if (note) row.note = note.slice(0, KEY_CODE_NOTE_MAX);
+    const id = `${rel}\u0000${name ?? ""}`;
+    if (seen.has(id)) throw new ModelError(`"${rel}${name ? ` ${name}` : ""}" is listed twice in the key code.`);
+    seen.add(id);
+    out.push(row);
+  }
+  return out;
+}
+
 export function maxSensitivity(items: SensitiveItem[]): string | null {
   let best: string | null = null;
   for (const x of items) {
@@ -1058,6 +1138,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
     codePaths: getJson<string>(el, CODE_KEY),
+    keyCode: getJson<KeyCodeEntry>(el, KEY_CODE_KEY),
     characteristics: getJson<Rating>(el, CHARS_KEY),
     cost: getJson<CostItem>(el, COST_KEY),
     costTotal: costTotal(el),
@@ -1229,7 +1310,12 @@ function codeOwner(ws: Workspace, ownerId: string): Element | Relationship {
 
 /** Is `rel` already one of the object's code paths, or inside one of its mapped folders? */
 export function codePathCovered(ws: Workspace, ownerId: string, rel: string): boolean {
-  return getJson<string>(codeOwner(ws, ownerId), CODE_KEY).some((x) => rel === x || rel.startsWith(x.replace(/\/$/, "") + "/"));
+  return pathsCover(getJson<string>(codeOwner(ws, ownerId), CODE_KEY), rel);
+}
+
+/** Whether a code-folder path lies in one of `paths`: a file, a folder, or "." (the whole code folder, as `expandPaths` reads it). */
+export function pathsCover(paths: readonly string[], rel: string): boolean {
+  return paths.some((x) => x === "." || rel === x || rel.startsWith(x.replace(/\/$/, "") + "/"));
 }
 
 /** Add a code path to an element or relationship. */
@@ -1291,6 +1377,8 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
   if ("usage" in patch) setJson(el, USAGE_KEY, cleanUsage(patch.usage));
   if ("sensitive" in patch) setJson(el, SENSITIVE_KEY, cleanSensitive(patch.sensitive));
   if ("codePaths" in patch) setJson(el, CODE_KEY, cleanPaths(patch.codePaths, getJson<string>(el, CODE_KEY)));
+  // after codePaths, so the new paths count
+  if ("keyCode" in patch) setJson(el, KEY_CODE_KEY, cleanKeyCode(patch.keyCode, getJson<KeyCodeEntry>(el, KEY_CODE_KEY), getJson<string>(el, CODE_KEY)));
   if ("characteristics" in patch) {
     const allowed = new Set(sidecar.characteristics.map((c) => c.name));
     setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed, getJson<Rating>(el, CHARS_KEY)));
@@ -1490,6 +1578,7 @@ export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: str
   setProp(copy, "dp.work", null); // linked work was removed; an old model's hidden dp.work is not copied
   setProp(copy, CATALOG_KEY, null); // a copy named "X copy" is not the catalog's "X"
   setJson(copy, CODE_KEY, []);
+  setJson(copy, KEY_CODE_KEY, []); // the copy maps no code, so it pins none (key code must lie inside the code paths)
   if (sidecar.styles[elementId]) sidecar.styles[newId] = structuredClone(sidecar.styles[elementId]!);
   return newId;
 }

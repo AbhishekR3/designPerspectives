@@ -192,6 +192,8 @@ export interface ElementSummary {
   sensitive: SensitiveItem[];
   sensitivityLevel: string | null;
   codePaths: string[];
+  /** Key code (Wave 5a, COD-15, `dp.code.key`): main files and named things in them, at most `KEY_CODE_MAX`. */
+  keyCode: KeyCodeEntry[];
   characteristics: Rating[];
   cost: CostItem[];
   costTotal: number;
@@ -2686,7 +2688,17 @@ export interface BmoPackInfo {
 /** `POST /api/bmo/run`: text goes to the caller only (not stored); an import file becomes a draft; a decision is written into the selected draft as proposed.
  *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
-  ({ output: "text"; text: string; answer: BmoCitedAnswer } | ({ output: "import-file" } & ImportDraftResult) | { output: "decision"; decision: { id: string; file: string; title: string } });
+  (
+    | {
+        output: "text";
+        text: string;
+        answer: BmoCitedAnswer;
+        /** propose-key-code (Wave 5a, COD-15): the rows made from the answer's verified file cites; only a verified row can be pinned. */
+        proposals?: KeyCodeProposal[];
+      }
+    | ({ output: "import-file" } & ImportDraftResult)
+    | { output: "decision"; decision: { id: string; file: string; title: string } }
+  );
 
 /** The 422 answer when the answer cannot be used: nothing was repaired; `pasteBack` is the text to send back to BMO. */
 export interface BmoRunFailure {
@@ -2942,7 +2954,7 @@ export interface BmoCommandLine {
  * The same input gives the same bytes.
  */
 export interface BmoCommandResult {
-  command: "find" | "help" | "show" | "notes" | "decisions" | "usage";
+  command: "find" | "help" | "show" | "notes" | "decisions" | "usage" | "where";
   /** What was asked, after the command word (find: the words searched; show: the object as typed). */
   query: string;
   class: "computed";
@@ -2953,6 +2965,8 @@ export interface BmoCommandResult {
   lines: BmoCommandLine[];
   /** find and help: the ranked results behind the lines. */
   hits: BmoFindHit[];
+  /** where (Wave 5a): the files that hold the name, as `GET /api/code/search` gives them; the lines carry file chips. */
+  code?: CodeSearchResult;
 }
 
 /** `GET /api/help/search`: the best sections of dp's own docs for a query. */
@@ -2977,6 +2991,127 @@ export interface ContextResponse {
   hash: string;
   blocks: { name: string; text: string }[];
   leftOut: { what: string; reason: string }[];
+}
+
+// ------------------------------------------------------------------ code search and key code (Wave 5a, COD-06, COD-15)
+
+/** How a search hit matched: the name as a whole token, the same words in another naming style, or as part of a longer token. */
+export type CodeSearchMatch = "whole" | "style" | "part";
+
+/** One line of a file that matched: its number (from 1), its text after masking (at most 200 characters), and where the match is in it. */
+export interface CodeSearchLine {
+  line: number;
+  text: string;
+  /** The match in `text` as [start, end) character offsets, found again in the masked text. */
+  at: [number, number];
+}
+
+/** One file that holds the name. Every number is counted on the masked text. */
+export interface CodeSearchFile {
+  /** Relative to the code root, with `/`. */
+  path: string;
+  /** The best way any line of the file matched. */
+  match: CodeSearchMatch;
+  /** The words as they were found, in the style that matched (`parse_order` for a search of `parseOrder`). */
+  matched: string;
+  /** The name is in the file's path too. */
+  inPath: boolean;
+  /** How many lines matched. */
+  hits: number;
+  /** Up to `CODE_SEARCH_LINES` of them. */
+  lines: CodeSearchLine[];
+}
+
+/** `GET /api/code/search`, `dp find --code` and the chat's `where`: the files that hold a name. Computed: the same input gives the same bytes. */
+export interface CodeSearchResult {
+  query: string;
+  /** The element whose code paths bounded the search, or null for the whole code folder. */
+  scope: string | null;
+  files: CodeSearchFile[];
+  /** More files matched than the limit let through. */
+  more: boolean;
+  /** Files read, and files the search could read; equal unless a cap or the time budget cut it ("searched N of M files"). */
+  searched: number;
+  total: number;
+  /** What cut the search, in words, or null. */
+  cut: string | null;
+}
+
+/** Search limits (COD-06): results by default and at most, lines per file, characters per line, query length. */
+export const CODE_SEARCH_LIMIT = 20;
+export const CODE_SEARCH_LIMIT_MAX = 100;
+export const CODE_SEARCH_LINES = 3;
+export const CODE_SEARCH_LINE_CHARS = 200;
+export const CODE_SEARCH_QUERY_MAX = 200;
+/** A partial match ("part of a longer name") needs at least this many characters. */
+export const CODE_SEARCH_PART_MIN = 3;
+
+/** The most key-code entries one element holds (`dp.code.key`, COD-15). */
+export const KEY_CODE_MAX = 12;
+
+/**
+ * One entry of an element's key code (`dp.code.key`, COD-15): a main file (no `name`), or something named in that file (a
+ * function, a class, a type). `line` is where the name was when it was pinned; `note` is the person's own words.
+ */
+export interface KeyCodeEntry {
+  path: string;
+  name?: string;
+  line?: number;
+  note?: string;
+}
+
+/**
+ * A key-code entry checked against the code shown: ok; moved (the name is on another line now); file-missing; name-missing;
+ * not-checked (no code folder, a closed file, or a code path that is itself missing); outside-paths (the file is not under the
+ * element's code paths any more).
+ */
+export type KeyCodeStatus = "ok" | "moved" | "file-missing" | "name-missing" | "not-checked" | "outside-paths";
+
+/** The rule IDs of the key-code checks, kept stable for Wave 6's findings. */
+export const KEY_CODE_RULES = { fileMissing: "key-code/file-missing", nameMissing: "key-code/name-missing" } as const;
+
+export interface KeyCodeCheck {
+  /** The entry as stored. */
+  entry: KeyCodeEntry;
+  status: KeyCodeStatus;
+  /** ok and moved: the line the name is on now. */
+  line?: number;
+  /** The result in words ("moved to line 42", "the file is gone"). */
+  text: string;
+  /** file-missing and name-missing: the rule ID. */
+  rule?: (typeof KEY_CODE_RULES)[keyof typeof KEY_CODE_RULES];
+}
+
+/** Why a file is suggested as key code (a heuristic, never saved without a click). */
+export type KeyCodeHintSignal = "name" | "folder" | "used" | "longest";
+
+/** A file dp suggests as a component's key code, with the signal that put it there. */
+export interface KeyCodeHint {
+  path: string;
+  signal: KeyCodeHintSignal;
+  /** The signal in words ("its name is the component's name"). */
+  why: string;
+}
+
+/** `GET /api/code/key?owner=`: an element's key code, each entry checked, and up to 5 hints. */
+export interface KeyCodeResponse {
+  owner: string;
+  entries: KeyCodeCheck[];
+  hints: KeyCodeHint[];
+  /** The hints were found within the search caps and a cap cut them ("searched N of M files"), or null. */
+  hintsCut: string | null;
+}
+
+/** A row BMO proposed for an element's key code (propose-key-code), after dp checked it. */
+export interface KeyCodeProposal {
+  /** The entry as it would be pinned: the path of the excerpt the cite names, never a path the answer wrote. */
+  entry: KeyCodeEntry;
+  /** BMO's reason, shown as plain text; never copied into the entry. */
+  why: string;
+  /** Only a verified row can be pinned. */
+  verified: boolean;
+  /** Why the row could not be verified, in words. */
+  problem?: string;
 }
 
 // ------------------------------------------------------------------ reference notes (Wave 3)
