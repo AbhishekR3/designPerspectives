@@ -1,4 +1,4 @@
-/** Code highlights in backtracking (Wave 5b, COD-04): a step's files whole with their pinned and changed lines named in words, moving between them, pinning from there by mouse and by keyboard, a read-only server, a long file that keeps only the lines in view, and a draft's planned lines. */
+/** Code highlights in backtracking (Wave 5b, COD-04): a step's files whole with their pinned, changed and used-by-another-step lines named in words, moving between them, pinning from there by mouse and by keyboard, a read-only server, a long file that keeps only the lines in view, and a draft's planned lines. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -141,6 +141,8 @@ test.describe("on the demo with its history", () => {
     await expect.poll(() => keyCodeNames(server)).toEqual(["convert", "roundCents"]);
     expect(await note()).toBe(before);
     await expect(line(view, 7).locator(".bt-words")).toHaveText("Pinned");
+    // The pin is back, so the words about unpinning it are gone.
+    await expect(view.getByTestId("bt-pin-said")).toHaveText("");
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect.poll(() => keyCodeNames(server)).toEqual(["roundCents"]);
     await expect(page.getByTestId("backtrack")).toBeVisible();
@@ -184,6 +186,33 @@ test.describe("on the demo with its history", () => {
     await expect(pin).toHaveText("Unpin roundCents");
     await expect(pin).toBeFocused();
     await expect.poll(() => keyCodeNames(server)).toEqual(["convert", "roundCents"]);
+  });
+
+  test("in a flow, the functions another step uses say which steps, one and several, and Next moves between them", async ({ page }) => {
+    await openDiagram(page, "flow-make-a-payment");
+    // Backtracking from the last step: the steps that use a function may come after the one looked at.
+    await page.getByTestId("step-counter").selectOption("15");
+    await page.getByTestId("flow-backtrack").click();
+    await expect(page.getByTestId("backtrack")).toBeVisible();
+    await page.getByTestId("backtrack-step-4").click();
+
+    const orchestrator = fileView(page, "sample_code/payments/orchestrator.ts");
+    await expect(orchestrator.getByTestId("bt-code-summary")).toContainText("1 used by another step");
+    await expect(line(orchestrator, 11).locator(".bt-words")).toContainText("Used by steps 1 and 3");
+    await expect(line(orchestrator, 21)).toHaveClass(/imported/);
+    await expect(line(orchestrator, 10)).not.toHaveClass(/imported/);
+
+    const mainframe = fileView(page, "sample_code/payments/mainframe.ts");
+    if ((await mainframe.getByTestId("bt-code-toggle").getAttribute("aria-expanded")) === "false") await mainframe.getByTestId("bt-code-toggle").click();
+    await expect(mainframe.getByTestId("bt-code-summary")).toHaveText("2 used by another step");
+    await expect(line(mainframe, 5).locator(".bt-words")).toHaveText("Used by steps 5 and 7");
+    await expect(line(mainframe, 10).locator(".bt-words")).toHaveText("Used by step 13");
+    const at = mainframe.getByTestId("bt-code-position");
+    await expect(at).toHaveText("1 of 2: Used by steps 5 and 7, lines 5 to 8");
+    await mainframe.getByTestId("bt-code-next").click();
+    await expect(at).toHaveText("2 of 2: Used by step 13, lines 10 to 13");
+    await mainframe.getByTestId("bt-code-previous").click();
+    await expect(at).toHaveText("1 of 2: Used by steps 5 and 7, lines 5 to 8");
   });
 
   test("in a draft with a planned edit of the file, the planned line is marked as changed", async ({ page, server }) => {

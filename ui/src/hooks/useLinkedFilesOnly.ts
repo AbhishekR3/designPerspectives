@@ -12,7 +12,7 @@ import type { AppState, Diagram } from "../types";
 const NONE: ReadonlySet<string> = new Set();
 
 export interface LinkedFilesOnly {
-  /** The box is offered: an element's code diagram, not in a static export. */
+  /** The box is offered: an element's code diagram with file boxes, not in a static export. */
   offered: boolean;
   files: number;
   linked: number;
@@ -26,8 +26,9 @@ export interface LinkedFilesOnly {
 export function useLinkedFilesOnly(state: AppState | null, diagram: Diagram | null): LinkedFilesOnly {
   // Storage holds the choice; this only makes a change show.
   const [, setChanges] = useState(0);
-  const offered = !!state && diagram?.level === "code" && !isExport() && !state.relationships.some((r) => r.id === diagram.scope);
-  const counts = useMemo(() => (offered && diagram ? linkedFiles(diagram) : null), [offered, diagram]);
+  const eligible = !!state && diagram?.level === "code" && !isExport() && !state.relationships.some((r) => r.id === diagram.scope);
+  const counts = useMemo(() => (eligible && diagram ? linkedFiles(diagram) : null), [eligible, diagram]);
+  const offered = !!counts && counts.files > 0;
   const key = offered && state && diagram ? linkedFilesKey(state.root, state.me?.name, diagram.key) : null;
   const on = !!key && !!counts && counts.linked > 0 && storage.get(key) === "1";
   const set = useCallback(

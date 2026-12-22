@@ -47,7 +47,8 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
   const [at, setAt] = useState(0);
   // The function last chosen by its chip; moving between highlights forgets it.
   const [chosen, setChosen] = useState<string | null>(null);
-  const [said, setSaid] = useState("");
+  // What a pin did, shown while the key code still says so: an undo (or another change) takes the words away.
+  const [said, setSaid] = useState<{ text: string; entry: KeyCodeEntry; pinned: boolean } | null>(null);
   const ids = { path: useId(), body: useId(), full: useId() };
 
   const index = Math.min(at, Math.max(0, highlights.length - 1));
@@ -91,8 +92,8 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
         aria-describedby={!stored && full ? ids.full : undefined}
         onClick={async () => {
           if (off) return;
-          setSaid("");
-          if (await pin!.toggle(entry, stored)) setSaid(stored ? `Unpinned ${name}${note ? " and its note" : ""}.` : `Pinned ${name}.`);
+          setSaid(null);
+          if (await pin!.toggle(entry, stored)) setSaid({ text: stored ? `Unpinned ${name}${note ? " and its note" : ""}.` : `Pinned ${name}.`, entry, pinned: !stored });
         }}
         data-testid={testId}
       >
@@ -161,7 +162,7 @@ export function CodeFileView({ file, startsOpen, readText, onOpenFile, pin, chil
                 </span>
               )}
               <span className="muted small" role="status" data-testid="bt-pin-said">
-                {said}
+                {said && pin.keyCode.some((k) => sameEntry(k, said.entry)) === said.pinned ? said.text : ""}
               </span>
             </div>
           )}
