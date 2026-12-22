@@ -11,6 +11,9 @@
  *                                      version shown (main, a draft's planned code, a git version) through BMO's file gate, so what
  *                                      BMO may not open is not searched. 422 for an empty or long query, a bad limit or a gate
  *                                      problem; 404 for an unknown scope element.
+ *   GET  /api/code/key         owner: an element's key code (`dp.code.key`, COD-15) checked against the version shown, and dp's
+ *                                      hints (src/core/keyCode.ts), through the same gate: a closed file is "not checked" and
+ *                                      gets no hint. 404 for an unknown element. Code reads stay out of /api/state.
  *
  * The project's own folders (its `architecture/` and the handoff folder) are not code: the tree, the files, the code diagram and
  * the search skip them in every version, and a read of a file in them is a 404 (`hideFolders`, src/core/codeView.ts).
@@ -26,13 +29,14 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
+import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
 import { searchCode, searchQuery } from "../../core/codeSearch.js";
+import { keyCodeEntriesOf, keyCodeResponse } from "../../core/keyCode.js";
 import { ownFolderTest, searchGate } from "../../assistant/fileGate.js";
-import { str } from "../../core/util.js";
+import { isHidden, str } from "../../core/util.js";
 import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
 import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
-import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult } from "../../shared/types.js";
+import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult, type KeyCodeResponse } from "../../shared/types.js";
 import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
 
@@ -108,6 +112,23 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     if (!el) throw new HttpError(404, `No element ${id}`);
     const [files] = codemod.expandPaths(v.code, getJson<string>(el, CODE_KEY));
     return c.json({ files });
+  });
+
+  // An element's key code checked against the version shown, with dp's hints (COD-15).
+  app.get("/api/code/key", (c) => {
+    const id = c.req.query("owner") ?? "";
+    const s = sel();
+    const el = buildIndex(s.src.workspace).elements.get(id);
+    if (!el) throw new HttpError(404, `No element ${id}`);
+    const codePaths = getJson<string>(el, CODE_KEY);
+    // The element's code paths that are hidden or not there: dp check warns about those, so their key code is not checked again.
+    const missingPaths = codePaths.filter((p) => {
+      const rel = cleanRel(p);
+      return rel === null || isHidden(rel) || s.code.kind(rel) === null;
+    });
+    const gate = searchGate({ project, view: { code: s.code } });
+    const response = keyCodeResponse(s.code, gate, id, { name: el.name, codePaths, keyCode: keyCodeEntriesOf(el) }, { missingPaths });
+    return c.json(response satisfies KeyCodeResponse);
   });
 
   /** The code folder's file as it is now, or null (not there, or not readable as text here). */
