@@ -231,6 +231,89 @@
   flex-direction: column;
   gap: 6px;
 }
+/* Key code of an element (Wave 5a): rows with a chip that opens the file at the line, a check in words, a note. */
+.key-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.key-code-list,
+.key-code-results,
+.key-code-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.key-code-row,
+.key-code-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.key-code-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+button.key-code-chip {
+  border: none;
+  padding: 1px 8px;
+  cursor: pointer;
+  text-align: left;
+  min-height: 0;
+}
+button.key-code-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.key-code-text,
+.key-code-linetext {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* Targets of at least 24px (WCAG 2.2, 2.5.8) for the small buttons and chips. */
+.key-code button.tiny,
+.key-code button.key-code-chip,
+.key-code button[type="submit"],
+.key-code-list button.tiny {
+  min-height: 24px;
+}
+.key-code-said:focus {
+  outline: none;
+}
+.key-code-said:empty {
+  margin: 0 0 calc(-1 * var(--space-3));
+}
+.key-code-warn {
+  color: var(--amber);
+}
+.key-code-note {
+  margin: 0;
+}
+.key-code-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.key-code-linetext {
+  flex: 1;
+  min-width: 0;
+}
+.key-code-lineno {
+  min-width: 3ch;
+  text-align: right;
+}
+.key-code mark {
+  background: var(--warn-bg);
+  color: var(--text);
+  outline: 1px solid var(--warn-line);
+}
 .rowed {
   display: flex;
   gap: 4px;

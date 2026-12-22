@@ -14,7 +14,7 @@
  * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
- * BMO's questions back. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * BMO's questions back; for propose-key-code also the verified and not verified key code rows. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  */
 
@@ -32,7 +32,7 @@ import { DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
 import { ModelError } from "../src/core/modelEdits.js";
 import { NotFound, Project } from "../src/core/project.js";
-import type { BmoCheckedCite, BmoStatement } from "../src/shared/types.js";
+import type { BmoCheckedCite, BmoStatement, KeyCodeProposal } from "../src/shared/types.js";
 
 const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]";
 
@@ -118,6 +118,18 @@ async function main(): Promise<void> {
     console.log("");
     console.log("BMO asks:");
     for (const u of a.unknowns) console.log(`- ${u}`);
+  }
+  // propose-key-code: the rows dp made from the verified file cites (a person pins them one by one; nothing is saved here).
+  if (result.proposals) {
+    const row = (p: KeyCodeProposal) =>
+      `- ${p.entry.path}${p.entry.name ? `: ${p.entry.name}${p.entry.line ? ` (line ${p.entry.line})` : ""}` : ""} · ${p.why.slice(0, 120)}${p.problem ? ` · ${p.problem}` : ""}`;
+    const ok = result.proposals.filter((p) => p.verified);
+    const no = result.proposals.filter((p) => !p.verified);
+    console.log("");
+    console.log(`Key code proposals: ${ok.length} verified, ${no.length} not verified`);
+    for (const p of ok) console.log(row(p));
+    if (no.length) console.log("Not verified (cannot be pinned):");
+    for (const p of no) console.log(row(p));
   }
 }
 

@@ -7,6 +7,18 @@
  * A file over 1 MB is refused (422, `tooLargeMessage`: its size in bytes, "Edit it outside dp."), to open in any version
  * (the code folder, a draft's planned file, a git version) and to save (SEC-02).
  *
+ *   GET  /api/code/search      q, scope?, limit?: the files that hold a name (code search, Wave 5a): see src/core/codeSearch.ts. Reads the
+ *                                      version shown (main, a draft's planned code, a git version) through BMO's file gate, so what
+ *                                      BMO may not open is not searched. 422 for an empty or long query, a bad limit, a gate
+ *                                      problem or a scope element with no code paths; 404 for an unknown scope element.
+ *   GET  /api/code/key         owner, hints?: an element's key code (`dp.code.key`, COD-15) checked against the version shown,
+ *                                      and with `hints=1` dp's hints (src/core/keyCode.ts), which read the element's code up to the
+ *                                      search caps, so only when asked. Through the same gate: a closed file is "not checked" and
+ *                                      gets no hint. 404 for an unknown element. Code reads stay out of /api/state.
+ *
+ * The project's own folders (its `architecture/` and the handoff folder) are not code: the tree, the files, the code diagram and
+ * the search skip them in every version, and a read of a file in them is a 404 (`hideFolders`, src/core/codeView.ts).
+ *
  *   POST /api/code/open-local   open   {path} relative to the code root, header X-DP-Open: 1: opens the code folder's file in
  *                                      the text editor of the computer that runs dp (macOS `open -t`; Linux `xdg-open`), only
  *                                      where opening a file is possible (openLocal.ts), whatever version is shown. The file must
@@ -18,11 +30,14 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
-import { str } from "../../core/util.js";
-import { addCodePath, buildIndex, CODE_KEY, codePathCovered, getJson, ModelError } from "../../core/modelEdits.js";
+import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, safePath, tooLargeMessage } from "../../core/codeFiles.js";
+import { noCodeToSearch, searchCode, searchQuery } from "../../core/codeSearch.js";
+import { keyCodeEntriesOf, keyCodeResponse } from "../../core/keyCode.js";
+import { ownFolderTest, searchGate } from "../../assistant/fileGate.js";
+import { isHidden, str } from "../../core/util.js";
+import { addCodePath, buildIndex, codePathCovered, ModelError, storedCodePaths } from "../../core/modelEdits.js";
 import { A_FOLDER, CHANGED_WHILE_CHECKED, NO_FILE, NOT_PLAIN, sourceOpenProblem, stillSameFile } from "../../core/openTypes.js";
-import type { CodeFile } from "../../shared/types.js";
+import { CODE_SEARCH_LIMIT, CODE_SEARCH_LIMIT_MAX, type CodeFile, type CodeSearchResult, type KeyCodeResponse } from "../../shared/types.js";
 import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
 
@@ -57,9 +72,38 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     return v.draft;
   };
 
+  /** Whether a path lies in the project's own folders (on its real path too): not code, so it is not there for a reader. */
+  const own = (rel: string): boolean => ownFolderTest(project, disk)(rel);
+
   app.get("/api/code/tree", (c) => {
     const v = view();
-    return c.json({ entries: codemod.listTree(v.draft || v.git ? v.code : project.codeRoot, c.req.query("path") ?? "") });
+    const at = c.req.query("path") ?? "";
+    if (own(at)) throw new HttpError(404, "No such folder.");
+    // On main the code folder's path is checked first, for its messages (no code folder, a path outside it); the listing is of the shown source.
+    if (!v.draft && !v.git) safePath(project.codeRoot, at);
+    return c.json({ entries: codemod.listTree(v.code, at) });
+  });
+
+  app.get("/api/code/search", (c) => {
+    const q = searchQuery(c.req.query("q") ?? "");
+    const rawLimit = c.req.query("limit");
+    let limit = CODE_SEARCH_LIMIT;
+    if (rawLimit !== undefined && rawLimit !== "") {
+      limit = /^\d{1,6}$/.test(rawLimit) ? Number(rawLimit) : 0;
+      if (limit < 1 || limit > CODE_SEARCH_LIMIT_MAX) throw new HttpError(422, `"limit" must be a whole number from 1 to ${CODE_SEARCH_LIMIT_MAX}.`);
+    }
+    const s = sel();
+    const scopeId = c.req.query("scope");
+    let scope: { id: string; paths: string[] } | null = null;
+    if (scopeId !== undefined && scopeId !== "") {
+      const el = buildIndex(s.src.workspace).elements.get(scopeId);
+      if (!el) throw new HttpError(404, `No element ${scopeId}`);
+      scope = { id: scopeId, paths: storedCodePaths(el) };
+      if (!scope.paths.length) throw new HttpError(422, noCodeToSearch(el.name));
+    }
+    const gate = searchGate({ project, view: { code: s.code } });
+    if ("problem" in gate) throw new HttpError(422, `The code cannot be searched: ${gate.problem}`);
+    return c.json(searchCode(s.code, gate, q, { scope, limit }) satisfies CodeSearchResult);
   });
 
   // The files behind an element's code paths (folders expanded), for the "leaves from / arrives at file" choices.
@@ -68,8 +112,26 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const v = view();
     const el = buildIndex(sel().src.workspace).elements.get(id);
     if (!el) throw new HttpError(404, `No element ${id}`);
-    const [files] = codemod.expandPaths(v.code, getJson<string>(el, CODE_KEY));
+    const [files] = codemod.expandPaths(v.code, storedCodePaths(el));
     return c.json({ files });
+  });
+
+  // An element's key code checked against the version shown, with dp's hints (COD-15).
+  app.get("/api/code/key", (c) => {
+    const id = c.req.query("owner") ?? "";
+    const s = sel();
+    const el = buildIndex(s.src.workspace).elements.get(id);
+    if (!el) throw new HttpError(404, `No element ${id}`);
+    const codePaths = storedCodePaths(el);
+    // The element's code paths that are hidden or not there: dp check warns about those, so their key code is not checked again.
+    const missingPaths = codePaths.filter((p) => {
+      const rel = cleanRel(p);
+      return rel === null || isHidden(rel) || s.code.kind(rel) === null;
+    });
+    const gate = searchGate({ project, view: { code: s.code } });
+    const hints = c.req.query("hints") === "1";
+    const response = keyCodeResponse(s.code, gate, id, { name: el.name, codePaths, keyCode: keyCodeEntriesOf(el) }, { missingPaths, hints });
+    return c.json(response satisfies KeyCodeResponse);
   });
 
   /** The code folder's file as it is now, or null (not there, or not readable as text here). */
@@ -85,6 +147,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   app.get("/api/code/file", (c) => {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
+    // The path is made clean first (inside the code root, no hidden part, never absolute), so the own-folder test sees the
+    // path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
+    const rel = relOf(p);
+    if (own(rel)) throw new HttpError(404, "No such file.");
     const v = view();
     // A file over MAX_BYTES is refused with its size in every version, as readCodeFile refuses the code folder's: never
     // shown cut (SEC-02). The size is found without reading the file (`git cat-file -s`, the planned file's length).
@@ -92,14 +158,12 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       if (size !== null && size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
     };
     if (v.git) {
-      const rel = relOf(p);
       refuseLarge(v.code.sizeOf?.(rel) ?? null);
       const content = v.code.read(rel);
       if (content === null) throw new ModelError("No such file in this version.");
       return c.json({ path: rel, content, mtime: 0, planned: null, readOnly: true } satisfies CodeFile);
     }
     if (v.draft) {
-      const rel = relOf(p);
       const plan = drafts.codePlan(v.draft);
       const planned = plan.files().get(rel);
       const readOnly = !ctx.access(c).can.editThis;
@@ -111,7 +175,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly, ...(planned ? { original: { content: onDisk.content, mtime: onDisk.mtime } } : {}) } satisfies CodeFile);
     }
     // Main: the code folder's file, never saved from here (CODE_ON_MAIN).
-    return c.json({ ...codemod.readCodeFile(project.codeRoot, p), planned: null, readOnly: true } satisfies CodeFile);
+    return c.json({ ...codemod.readCodeFile(project.codeRoot, rel), planned: null, readOnly: true } satisfies CodeFile);
   });
 
   app.put("/api/code/file", async (c) => {
@@ -189,6 +253,8 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of an open request: send "path" only.`);
     if (typeof b.path !== "string" || !b.path) throw new HttpError(422, '"path" is required: the file\'s path in the code folder.');
     const rel = relOf(b.path); // inside the code root, no hidden part
+    // The project's own folders are not code (owner answer 5): the viewer does not show their files, so none opens here either.
+    if (own(rel)) throw new ModelError(NO_FILE);
     const target = safePath(project.codeRoot, rel); // inside the code root with links followed, no hidden part there either
     let real: string;
     let stat: fs.Stats;

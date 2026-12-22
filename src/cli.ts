@@ -9,10 +9,13 @@ import { serve } from "@hono/node-server";
 import { Command, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
+import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
+import { hideFolders } from "./core/codeView.js";
+import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
 import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
-import { joinLines } from "./core/util.js";
+import { terminalLine, terminalSafe } from "./core/util.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
@@ -42,8 +45,8 @@ import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
-import { ModelError } from "./core/modelEdits.js";
-import { CREDENTIAL_PROVIDERS } from "./shared/types.js";
+import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
+import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type KeyCodeEntry } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -534,8 +537,12 @@ export function program(): Command {
     .option("--json", "Print the result as JSON: errors, warnings, infos and the comment counts. Exit codes stay the same.")
     .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean; json?: boolean }) => {
       const opts = { localLinks: true, comments: true };
-      // One project: its counts; a hub: the counts of each project by its ID.
-      const found = o.hub ? checkHubFolder(dir, opts) : checkProject(openProject(dir, o.codeRoot), opts);
+      // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
+      const single = () => {
+        const project = openProject(dir, o.codeRoot);
+        return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
+      };
+      const found = o.hub ? checkHubFolder(dir, opts) : single();
       const { errors, warnings, infos } = found;
       const comments = "commentsByProject" in found ? found.commentsByProject : found.comments;
       if (o.json) {
@@ -544,10 +551,11 @@ export function program(): Command {
         if (errors.length || (o.strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
         return;
       }
-      for (const e of errors) console.log(`- ${e}`);
-      for (const w of warnings) console.log(`! ${w}`);
+      // Each line names what the model holds (a hand-edited path or name too): printed so a terminal acts on none of it.
+      for (const e of errors) console.log(`- ${terminalLine(e)}`);
+      for (const w of warnings) console.log(`! ${terminalLine(w)}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
-      for (const i of infos) console.log(`i ${i}`);
+      for (const i of infos) console.log(`i ${terminalLine(i)}`);
       if (errors.length || (o.strict && warnings.length)) {
         process.exitCode = CHECK_EXIT.problems;
         return;
@@ -638,7 +646,8 @@ export function program(): Command {
         console.error(o.against ? `Cannot check against "${o.against}": the code folder is not in a git repository that has it.` : "Cannot check: there is no code folder.");
         process.exit(2);
       }
-      const plan = drafts.plan(id, target);
+      // The code as every reader of code sees it: without the project's own folders.
+      const plan = drafts.plan(id, target ? hideFolders(target, ownFolderTest(project, target)) : null);
       const text = o.format === "json" ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(text);
@@ -681,7 +690,7 @@ export function program(): Command {
       const drafts = new Drafts(project);
       const code = new DiskCode(project.codeRoot);
       try {
-        const { evidence, analysis } = scanProject(project, drafts, code);
+        const { evidence, analysis } = scanProject(project, drafts, code, ownFolderTest(project, code));
         const summary = evidenceSummary(evidence);
         let offer: Omit<HandoffOffer, "prompt"> | null = null;
         if (o.prompt) {
@@ -1333,26 +1342,43 @@ function bmoCommands(p: Command): void {
             );
           if (result.output === "text") {
             // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
+            // Everything from the answer (and the model name the provider gives) is printed as one line each, so a
+            // terminal acts on none of it: an answer can carry escape sequences, from the model or from the code it read.
             const a = result.answer;
             err(
-              `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+              terminalLine(
+                `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+              ),
             );
             for (const st of a.shown) {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
-              process.stdout.write(`- ${joinLines(st.text)}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}\n`);
+              process.stdout.write(`${terminalLine(`- ${st.text}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`)}\n`);
             }
-            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => `- ${u}`).join("\n")}\n`);
+            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
             if (a.heldBack.length) {
               err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
               for (const st of a.heldBack) {
                 const why = st.cites.find((c) => !c.ok)?.problem;
-                err(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${joinLines(st.text)}${why ? ` (${why})` : ""}`);
+                err(terminalLine(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text}${why ? ` (${why})` : ""}`));
               }
+            }
+            if (result.proposals?.length) {
+              // propose-key-code: the rows dp checked go to standard output, the rest (with why) to standard error; nothing is pinned here.
+              // An unverified row's path and its problem hold the answer's own text.
+              const row = (e: KeyCodeEntry) => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
+              const checked = result.proposals.filter((p) => p.verified);
+              const not = result.proposals.filter((p) => !p.verified);
+              if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
+              if (not.length) {
+                err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
+                for (const p of not) err(terminalLine(`  ${row(p.entry)} (${p.problem ?? "not verified"})`));
+              }
+              if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
             }
           } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
-            for (const w of result.warnings) err(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`);
+            for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
             console.log(result.draftId);
           } else {
             err(`Wrote the proposed decision ${result.decision.id} (${result.decision.file}) into draft ${o.draft}.`);
@@ -1874,7 +1900,8 @@ function contextCommands(p: Command): void {
     const disk = new DiskCode(project.codeRoot);
     return { project, drafts: new Drafts(project, gitUserName(project.dir)), disk, view: { src: project, ref: "main", code: disk }, authors: authorLookupFromFiles(project.root) };
   };
-  const print = (r: { lines: { text: string }[] }) => process.stdout.write(r.lines.map((l) => l.text).join("\n") + "\n");
+  // The lines hold the model's text, notes and comments, which anyone who may write them chose: a terminal acts on none of it.
+  const print = (r: { lines: { text: string }[] }) => process.stdout.write(terminalSafe(r.lines.map((l) => l.text).join("\n")) + "\n");
 
   p.command("context")
     .description(
@@ -1906,7 +1933,7 @@ function contextCommands(p: Command): void {
       }
       try {
         const out = contextOf(envOf(project), r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
-        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : out.markdown);
+        process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : terminalSafe(out.markdown));
       } catch (e) {
         if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {
           console.error(e.message);
@@ -1924,9 +1951,49 @@ function contextCommands(p: Command): void {
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
-    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string }) => {
+    .option("--code", "Search the code folder only (no model, notes or docs): the files that hold the name, with their lines. With --json: the code search result. Exit code 1 when no file holds it.")
+    .option("--scope <id>", "With --code: only the code paths of this element.")
+    .option("--limit <n>", `With --code: at most this many files (1 to ${CODE_SEARCH_LIMIT_MAX}; default 20).`)
+    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string; code?: boolean; scope?: string; limit?: string }) => {
+      const refuse = (message: string): void => {
+        console.error(message);
+        process.exitCode = FIND_EXIT.none;
+      };
+      if (!o.code) {
+        if (o.scope !== undefined || o.limit !== undefined) return refuse("--scope and --limit go with --code: dp find --code <name> [--scope ID] [--limit N].");
+      }
+      let limit: number | undefined;
+      if (o.limit !== undefined) {
+        limit = /^\d{1,6}$/.test(o.limit) ? Number(o.limit) : 0;
+        if (limit < 1 || limit > CODE_SEARCH_LIMIT_MAX) return refuse(`--limit must be a whole number from 1 to ${CODE_SEARCH_LIMIT_MAX}.`);
+      }
       const project = openProject(o.path, o.codeRoot);
       const query = words.join(" ");
+      if (o.code) {
+        // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
+        const disk = new DiskCode(project.codeRoot);
+        const code = hideFolders(disk, ownFolderTest(project, disk));
+        let scope: { id: string; paths: string[] } | null = null;
+        if (o.scope !== undefined) {
+          const el = buildIndex(project.workspace).elements.get(o.scope);
+          if (!el) return refuse(`No element "${o.scope}" in this model (--scope takes an element ID).`);
+          scope = { id: o.scope, paths: storedCodePaths(el) };
+          if (!scope.paths.length) return refuse(noCodeToSearch(el.name));
+        }
+        const gate = searchGate({ project, view: { code } });
+        if ("problem" in gate) return refuse(`The code cannot be searched: ${gate.problem}`);
+        let r: CodeSearchResult;
+        try {
+          r = searchCode(code, gate, query, { scope, ...(limit === undefined ? {} : { limit }) });
+        } catch (e) {
+          if (e instanceof ModelError) return refuse(e.message);
+          throw e;
+        }
+        if (o.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");
+        else process.stdout.write(codeBlocks(r));
+        if (!r.files.length) process.exitCode = FIND_EXIT.none;
+        return;
+      }
       const result = runCommand({ cmd: "find", args: query }, readCtx(project));
       if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
       else print(result);
@@ -1957,6 +2024,21 @@ function contextCommands(p: Command): void {
       else print(result);
       if (!result.found) process.exit(FIND_EXIT.none);
     });
+}
+
+/** `dp find --code` as text: one block per file (the path, the lines that matched and how, then the lines with their numbers), then what cut or limited it. */
+function codeBlocks(r: CodeSearchResult): string {
+  const tier = { whole: "whole name", style: "other naming style", part: "part of a longer name" } as const;
+  const out: string[] = [];
+  // Paths and lines are the code's own text: printed so a terminal acts on none of it (JSON output escapes them already).
+  for (const f of r.files) {
+    out.push(`${terminalLine(f.path)}  (${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${tier[f.match]})`);
+    for (const l of f.lines) out.push(`  ${l.line}: ${terminalLine(l.text)}`);
+  }
+  if (!r.files.length) out.push(`No file of the code holds "${terminalLine(r.query)}".`);
+  if (r.more) out.push("More files match than were given: raise --limit.");
+  if (r.cut) out.push(r.cut);
+  return out.join("\n") + "\n";
 }
 
 /** The code at a ref, or none when the code folder is not in that repository / has no such ref. */

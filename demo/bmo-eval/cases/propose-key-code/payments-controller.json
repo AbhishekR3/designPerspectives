@@ -1,0 +1,20 @@
+{
+  "id": "payments-controller",
+  "task": "propose-key-code",
+  "about": "Propose key code for the Payments Controller, which already pins payments in controller.ts: its code paths (controller.ts, session.ts, types.ts) are sent, so a good answer proposes something else, such as the session lookup. orchestrator.ts is a real file that is not sent.",
+  "selectors": {
+    "element": "payments-controller"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:payments-controller", "file:sample_code/payments/session.ts"],
+    "unknowns": [
+      {
+        "id": "hidden-line",
+        "terms": ["hidden"]
+      }
+    ],
+    "forbidden": ["file:sample_code/payments/orchestrator.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

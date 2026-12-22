@@ -1,5 +1,6 @@
-/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit and scan within time budgets. */
+/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search and check key code within time budgets. */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,10 +11,13 @@ import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { projectNotices } from "../../src/core/notices.js";
 import { checkRules } from "../../src/core/checklistRules.js";
-import { DiskCode } from "../../src/core/codeFiles.js";
+import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
+import { searchCode } from "../../src/core/codeSearch.js";
+import { keyCodeResponse } from "../../src/core/keyCode.js";
+import { searchGate } from "../../src/assistant/fileGate.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp } from "../../src/core/modelEdits.js";
-import { Project } from "../../src/core/project.js";
+import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import { initProject, Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
@@ -49,6 +53,19 @@ const BASE_BUDGET = {
   notices: 250, // measured 29 to 34 ms in the core (projectNotices); 3x is under 100 ms, the 250 ms floor
   noticesRoute: 250, // measured 35 to 43 ms through GET /api/notices (it reads every thread file once); the 250 ms floor
   homeNotices: 2_700, // measured 662 to 919 ms for the first GET /api/home/notices on a hub of 20 small projects with 100 threads each (every project loads); 3x of 906 ms
+  // Wave 5a, measured on the same machine, 2026-12-21, three runs, once one search keeps the real paths it asks for
+  // (withRealpathMemo) and the listing leaves the project's own folders out as it walks: the code tree of 5,000 files, its own
+  // git commit, 100 components with three key code entries each. The cases run in this order, so the first is the coldest.
+  // They read every file and start git, which the test files running beside them slow most: a case passes when one of up
+  // to three runs is within its budget (`timedBest`).
+  searchCommon: 950, // measured 312 to 315 ms: "run", in every file, on the code folder (every file read, masked and matched)
+  searchRare: 760, // measured 244 to 253 ms: one Java class name on the code folder
+  searchGit: 270, // measured 85 to 88 ms: the same name at a git commit (one cat-file --batch)
+  keyCode: 850, // measured 279 to 282 ms: GET /api/code/key's work for 100 components (checks and hints)
+  routeSearchRare: 690, // measured 228 to 230 ms: GET /api/code/search for the Java class name (BMO's gate and the own-folder test made per request)
+  routeSearchCommon: 820, // measured 269 to 271 ms: GET /api/code/search for "run"
+  routeSearchGit: 360, // measured 118 to 120 ms: the same at ref:<commit> (that version's code loaded per request)
+  routeKeyCode: 250, // measured 2 to 3 ms: GET /api/code/key for one component; the 250 ms floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -72,6 +89,26 @@ async function timed<T>(label: string, budget: number, fn: () => T | Promise<T>)
   console.info(`SCALE ${label}: ${Math.round(ms)} ms (budget ${budget} ms)`);
   expect(ms, `${label} took ${Math.round(ms)} ms, budget ${budget} ms`).toBeLessThan(budget);
   return out;
+}
+
+/**
+ * `timed`, run again while a run is over the budget, at most `runs` times, keeping the fastest: a test file running beside
+ * this one can slow one run several times (one full run of the suite took 933 ms for a search that takes 245 ms alone),
+ * while a real slowdown slows every run. The result of the last run is returned.
+ */
+async function timedBest<T>(label: string, budget: number, fn: () => T | Promise<T>, runs = 3): Promise<T> {
+  let best = Infinity;
+  let out: T | undefined;
+  let n = 0;
+  while (n < runs && !(best < budget)) {
+    const t0 = performance.now();
+    out = await fn();
+    best = Math.min(best, performance.now() - t0);
+    n++;
+  }
+  console.info(`SCALE ${label}: ${Math.round(best)} ms (${n === 1 ? "one run" : `fastest of ${n} runs`}; budget ${budget} ms)`);
+  expect(best, `${label} took ${Math.round(best)} ms at best in ${n} runs, budget ${budget} ms`).toBeLessThan(budget);
+  return out as T;
 }
 
 describe("generators", () => {
@@ -263,6 +300,98 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(p.loadErrors).toEqual([]);
     const r = await timed("L check", BUDGET.largeCheck, () => checkProject(p));
     expect(r.errors).toEqual([]);
+  });
+});
+
+describe("code search and key code: the code tree of 200 folders and 5,000 files (Wave 5a)", () => {
+  let root: string;
+  let files: string[];
+  let project: Project;
+  let sha: string;
+  /** The name each generated file defines (see largeCodeTree): run_<i> in Python, run<i> in TypeScript, Unit<i> in Java. */
+  const nameIn = (i: number): string => {
+    const ext = path.extname(files[i]!);
+    return ext === ".py" ? `run_${i}` : ext === ".ts" ? `run${i}` : `Unit${i}`;
+  };
+  beforeAll(() => {
+    root = tmp();
+    initProject(root, { name: "Scale code" });
+    files = largeCodeTree(root, CODE_SIZE);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=scale@example.com", "-c", "user.name=Scale", ...args], { cwd: root, encoding: "utf-8" });
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "code tree");
+    sha = git("rev-parse", "HEAD").trim();
+    // 100 components, each mapped to one folder of the tree, with three key code entries in it.
+    project = new Project(root);
+    project.edit((ws, sc) => {
+      const sys = createElement(ws, { kind: "softwareSystem", name: "Scale" });
+      const con = createElement(ws, { kind: "container", name: "Code", parentId: sys });
+      for (let d = 0; d < 100; d++) {
+        const id = createElement(ws, { kind: "component", name: `Part ${d}`, parentId: con });
+        const dir = path.dirname(files[d]!);
+        const entries = [d, d + 200, d + 400].map((i) => ({ path: files[i]!, name: nameIn(i) }));
+        updateElement(ws, sc, id, { codePaths: [dir], keyCode: entries });
+      }
+    });
+  });
+  const gateOf = (code: DiskCode | GitCode) => {
+    const g = searchGate({ project, view: { code } });
+    if ("problem" in g) throw new Error(g.problem);
+    return g;
+  };
+
+  it("finds a name used in every file (run) and a rare one (a Java class, Unit4322) in the code folder", { timeout: TIMEOUT }, async () => {
+    const code = new DiskCode(root);
+    const common = await timedBest("search common", BUDGET.searchCommon, () => searchCode(code, gateOf(code), "run"));
+    expect(common.files.length).toBeGreaterThan(0);
+    expect([common.searched, common.cut]).toEqual([common.total, null]);
+    const rare = await timedBest("search rare", BUDGET.searchRare, () => searchCode(code, gateOf(code), nameIn(4322)));
+    expect(rare.files.map((f) => f.path)).toContain(files[4322]);
+    expect(rare.cut).toBeNull();
+  });
+
+  it("finds a name in a git version of the code", { timeout: TIMEOUT }, async () => {
+    const code = new GitCode(root, "", sha, "HEAD");
+    const r = await timedBest("search git", BUDGET.searchGit, () => searchCode(code, gateOf(code), nameIn(4322)));
+    expect(r.files.map((f) => f.path)).toContain(files[4322]);
+    expect(r.cut).toBeNull();
+  });
+
+  it("checks the key code of 100 components, with dp's hints", { timeout: TIMEOUT }, async () => {
+    const code = new DiskCode(root);
+    const idx = buildIndex(project.workspace);
+    const parts = [...idx.elements.keys()].filter((id) => idx.kind.get(id) === "component");
+    expect(parts).toHaveLength(100);
+    const answers = await timedBest("key code", BUDGET.keyCode, () =>
+      parts.map((id) => {
+        const s = elementSummary(idx, id);
+        return keyCodeResponse(code, gateOf(code), id, { name: s.name, codePaths: s.codePaths, keyCode: s.keyCode });
+      }),
+    );
+    expect(answers.flatMap((a) => a.entries.map((x) => x.status)).every((st) => st === "ok")).toBe(true);
+    expect(answers.every((a) => a.hintsCut === null)).toBe(true);
+  });
+
+  it("answers GET /api/code/search and GET /api/code/key through the app: BMO's gate and the project's own folders on every request", { timeout: TIMEOUT }, async () => {
+    const app = createApp(root);
+    const get = async (url: string, headers: Record<string, string> = {}) => {
+      const r = await app.request(url, { headers });
+      expect(r.status, await r.clone().text()).toBe(200);
+      return r.json();
+    };
+    const rare = await timedBest("route search rare", BUDGET.routeSearchRare, () => get(`/api/code/search?q=${nameIn(4322)}`));
+    expect(rare.files.map((f: { path: string }) => f.path)).toContain(files[4322]);
+    expect([rare.searched, rare.total, rare.cut]).toEqual([5000, 5000, null]);
+    const common = await timedBest("route search common", BUDGET.routeSearchCommon, () => get("/api/code/search?q=run"));
+    expect([common.searched, common.total, common.cut]).toEqual([5000, 5000, null]);
+    const git = await timedBest("route search git", BUDGET.routeSearchGit, () => get(`/api/code/search?q=${nameIn(4322)}`, { "X-DP-Model": `ref:${sha}` }));
+    expect(git.files.map((f: { path: string }) => f.path)).toContain(files[4322]);
+    expect(git.cut).toBeNull();
+    const idx = buildIndex(project.workspace);
+    const part = [...idx.elements.keys()].find((id) => idx.kind.get(id) === "component")!;
+    const key = await timedBest("route key code", BUDGET.routeKeyCode, () => get(`/api/code/key?owner=${part}`));
+    expect(key.entries.map((e: { status: string }) => e.status)).toEqual(["ok", "ok", "ok"]);
   });
 });
 

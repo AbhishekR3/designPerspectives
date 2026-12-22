@@ -17,11 +17,13 @@ import type { Context, Hono } from "hono";
 import { BmoError } from "../../assistant/backend.js";
 import { findAll, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "../../assistant/contextText.js";
+import { searchGate } from "../../assistant/fileGate.js";
 import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { snippetOfSection } from "../../assistant/helpSnippet.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
+import { searchCode } from "../../core/codeSearch.js";
 import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
 import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
@@ -93,6 +95,11 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
       corpus: helpCorpus(),
       reference: mergedList(ctx.reference, ctx.hubReference),
       show: (t) => asHttp(() => contextOf(env(), t, { passBudgetTokens: budget() }).markdown),
+      // `where`: the code of the version shown, through BMO's file gate; nothing is built for an LLM and nothing is sent.
+      search: (name) => {
+        const gate = searchGate({ project, view: { code: s.code } });
+        return "problem" in gate ? gate : searchCode(s.code, gate, name);
+      },
     };
   };
 

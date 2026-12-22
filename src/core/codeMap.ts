@@ -23,17 +23,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { blankNode } from "./connectors.js";
 import { drillKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
-import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, tooLargeMessage, type CodeSource } from "./codeFiles.js";
+import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, SKIP_DIRS, tooLargeMessage, type CodeSource } from "./codeFiles.js";
 import { CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, getProps, ModelError, normpath, relationshipSummary, type Index } from "./modelEdits.js";
 import { edgeConditions } from "../shared/conditions.js";
 import { isLineEndCode, isSpaceCode } from "../shared/text.js";
 
-export { MAX_BYTES, safePath };
+// SKIP_DIRS lives in codeFiles.ts (Wave 5a: the file listings there skip it too); re-exported for the modules that import it from here.
+export { MAX_BYTES, safePath, SKIP_DIRS };
 
 const posix = path.posix;
 
 export const SOURCE_EXT = new Set([".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".java", ".kt", ".go", ".rs", ".cs", ".sql", ".yaml", ".yml", ".json", ".md"]);
-export const SKIP_DIRS = new Set(["__pycache__", "node_modules", ".git", ".venv", "venv", "dist", "build", ".idea"]);
 export const MAX_FILES = 60;
 
 /** A code folder path or a code source. */

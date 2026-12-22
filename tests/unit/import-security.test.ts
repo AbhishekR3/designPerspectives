@@ -192,6 +192,22 @@ describe("a symlink does not open what the rules close", () => {
     expect(files.filter((p) => p.startsWith("config/") || p.startsWith("docs/") || p.startsWith("secrets/"))).toEqual([]);
     expect(ev.files.total).toBe(1);
   });
+
+  it("the scan does not walk a link under another name into the project's own folders; the model folder is still an ignored folder", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const evidence = () => JSON.parse(fs.readFileSync(path.join(importDir(dir), "evidence.json"), "utf-8"));
+    await ok(c.post("/api/import/scan", {}));
+    const before = evidence();
+    fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+    fs.symlinkSync(path.join(dir, "architecture"), path.join(dir, "docs", "model"));
+    await ok(c.post("/api/import/scan", {}));
+    const ev = evidence();
+    expect(ev.files.skipped).toContainEqual({ path: "docs/model", reason: "the project's own folders" });
+    expect(ev.files.skipped).toContainEqual({ path: "architecture", reason: "ignored folder" });
+    // Nothing else changes: the evidence is the one from before the link, with the link's skipped entry.
+    expect(ev).toEqual({ ...before, files: { ...before.files, skipped: ev.files.skipped } });
+  });
 });
 
 // ------------------------------------------------------------------ the glob matcher

@@ -51,6 +51,7 @@ import { installProtection, isUpload } from "./requestProtection.js";
 import { logPerson, markForwarded, requestLog } from "./requestLog.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
+import { projectCodeGate } from "../assistant/fileGate.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
@@ -930,7 +931,8 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
-      const r = checkProject(new Project(root), opts);
+      const project = new Project(root);
+      const r = checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));

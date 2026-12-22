@@ -1,0 +1,20 @@
+{
+  "id": "currency-converter",
+  "task": "propose-key-code",
+  "about": "Propose key code for the Currency Converter, which already pins convert and roundCents: a good answer never proposes them again and proposes only what its code shows.",
+  "selectors": {
+    "element": "currency-converter"
+  },
+  "draft": null,
+  "expect": {
+    "facts": ["model:currency-converter", "file:sample_code/statements/types.ts"],
+    "unknowns": [
+      {
+        "id": "other-stages",
+        "terms": ["balances.ts"]
+      }
+    ],
+    "forbidden": ["file:sample_code/statements/enrich.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

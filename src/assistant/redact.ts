@@ -116,17 +116,28 @@ export interface Excerpt {
 export interface FileSelector {
   /** Why `rel` may not be opened for BMO, or null when it may. */
   refused(rel: string): string | null;
+  /**
+   * Why the rules close `rel` whether or not a file is there (outside the code folder, hidden, the intake, the ignore list, a
+   * deny-listed name, the project's own folders; for a link, its real path held to the same rules), or null. The answer never
+   * depends on whether the file exists, so it cannot be used to find out: a link whose target is not there is judged by where
+   * it points (`realFresh`), and the answer never names a link's real path.
+   */
+  closedBy(rel: string): string | null;
   /** The redacted text of an allowed file, or `{refused}` with the reason it is not given. */
   read(rel: string): Excerpt | { refused: string };
   /** The globs that must not be opened (intake `mustNotOpen`, `scope.exclude`, the ignore list), for the prompt. */
   readonly mustNotOpen: string[];
 }
 
+/** Why a file in the project's own folders is not opened (Wave 5a: one rule for every reader of code). */
+export const OWN_FOLDER_REASON = "it is in the project's own architecture/ folder (the model and BMO's hand-off), which no reader of code opens";
+
 /**
  * The files BMO may read, as a gate over `code`. `ignore`: the import ignore list (globs of paths "not part
- * of this system"). Candidate IDs in the list (they hold a ":") are not paths and are skipped.
+ * of this system"). Candidate IDs in the list (they hold a ":") are not paths and are skipped. `own`: whether a path lies in
+ * the project's own folders (`ownFolderTest` in fileGate.ts, which checks the real path too); such a file is never opened.
  */
-export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, ignore: string[] = []): FileSelector {
+export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, ignore: string[] = [], own?: (rel: string) => boolean): FileSelector {
   const never = [
     ...intake.mustNotOpen.map((g) => ["it is in the intake's must-not-open list", g] as const),
     ...intake.scope.exclude.map((g) => ["it is excluded from the scope in the intake", g] as const),
@@ -141,24 +152,41 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     if (include.length && !include.some((g) => globMatches(g, rel))) return "it is outside the scope given in the intake";
     return deniedName(rel);
   };
-  const refused = (rel0: string): string | null => {
-    const rel = cleanRel(rel0);
+  /** The rules on the path as given (outside, the rules, the own folders). */
+  const closedAsGiven = (rel: string | null): string | null => {
     if (rel === null || rel === "") return "it is outside the code folder";
     const why = rulesFor(rel);
     if (why) return why;
-    if (!code.hasRoot) return "there is no code folder";
-    if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
-    // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing).
+    return own?.(rel) ? OWN_FOLDER_REASON : null;
+  };
+  // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing). The
+  // reason never names where the link points: that would name a closed file.
+  const closedByLink = (rel: string): string | null => {
     const real = code.resolved?.(rel);
     if (real !== undefined && real !== null && real !== rel) {
       const viaLink = rulesFor(real);
-      if (viaLink) return `it is a link to "${real}": ${viaLink}`;
+      if (viaLink) return `it is a link, and the file it points to is closed: ${viaLink}`;
     }
     return null;
+  };
+  const refused = (rel0: string): string | null => {
+    const rel = cleanRel(rel0);
+    const why = closedAsGiven(rel);
+    if (why || rel === null) return why;
+    if (!code.hasRoot) return "there is no code folder";
+    if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
+    return closedByLink(rel);
+  };
+  const closedBy = (rel0: string): string | null => {
+    const rel = cleanRel(rel0);
+    const why = closedAsGiven(rel);
+    if (why || rel === null) return why;
+    return code.hasRoot ? closedByLink(rel) : null;
   };
   return {
     mustNotOpen: never.map((n) => n.glob),
     refused,
+    closedBy,
     read(rel0) {
       const why = refused(rel0);
       if (why) return { refused: why };

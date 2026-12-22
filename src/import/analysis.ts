@@ -27,7 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildIndex, CODE_KEY, getJson, ModelError, slugify } from "../core/modelEdits.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { atomicWrite, isObj, stableJson, trimEndSlashes } from "../core/util.js";
 import { compileGlob, globMatches, LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, type Intake } from "./intake.js";
@@ -139,11 +139,7 @@ function cleanIgnore(list: unknown[]): string[] {
 /** The ignore list and the final flags of a project folder; defaults when the files are missing. */
 export function readState(projectDir: string): ImportState {
   const state = defaultState();
-  const ig = readJsonFile(ignorePath(projectDir));
-  if (ig !== undefined) {
-    if (!isObj(ig) || !Array.isArray(ig.ignore)) throw new ModelError('ignore.json must look like {"ignore": ["path", ...]}.');
-    state.ignore = cleanIgnore(ig.ignore);
-  }
+  state.ignore = readIgnore(projectDir);
   const lv = readJsonFile(levelsPath(projectDir));
   if (lv !== undefined) {
     if (!isObj(lv)) throw new ModelError('levels.json must look like {"c1": false, "c2": false, ...}.');
@@ -154,6 +150,14 @@ export function readState(projectDir: string): ImportState {
     }
   }
   return state;
+}
+
+/** The import ignore list alone (`ignore.json`; empty when there is none). Throws a ModelError when the file is not of its shape. */
+export function readIgnore(projectDir: string): string[] {
+  const ig = readJsonFile(ignorePath(projectDir));
+  if (ig === undefined) return [];
+  if (!isObj(ig) || !Array.isArray(ig.ignore)) throw new ModelError('ignore.json must look like {"ignore": ["path", ...]}.');
+  return cleanIgnore(ig.ignore);
 }
 
 /** Write `ignore.json` and `levels.json` (atomic, stable order). */
@@ -174,7 +178,7 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A model code path covers `rel` (the same file, or a folder above it). */
 const covers = (codePath: string, rel: string): boolean => {
-  const c = codePath.replace(/\/+$/, "");
+  const c = trimEndSlashes(codePath);
   return c !== "" && (rel === c || rel.startsWith(c + "/"));
 };
 /** Two paths are the same, or one is inside the other. */

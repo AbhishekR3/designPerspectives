@@ -22,6 +22,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { HANDOFF_FOLDER } from "../core/project.js";
 import { stableJson } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import type { BmoCiteKind } from "../shared/types.js";
@@ -36,8 +37,9 @@ export const PROMPT_VERSION = "2.2.0";
 /** "direct": the backend gets only this prompt. "handoff": a person's own coding agent runs it and may read the repository. */
 export type Variant = "direct" | "handoff";
 
-/** The folder the handoff files are written to, relative to the project folder. */
-export const HANDOFF_FOLDER = "architecture/import/handoff";
+// The folder the handoff files are written to, relative to the project folder: defined in core (Wave 5a), where the rule
+// for the project's own folders (`ownFolders`) needs it and core may not import the assistant; kept here for its importers.
+export { HANDOFF_FOLDER };
 
 /** The folder of BMO's own handoff (Wave 25a: the text tasks, the chat, help and a decision from a draft), inside the import
  *  handoff's folder (so `architecture/import/.gitignore` keeps it out of git) but apart from it: writing one never touches
@@ -406,6 +408,28 @@ export function helpSystem(variant: Variant): string {
   );
 }
 
+/** The most statements propose-key-code asks for (an element holds at most KEY_CODE_MAX key code entries). */
+const KEY_CODE_STATEMENTS = 12;
+
+/** The propose-key-code task (Wave 5a, COD-15): BMO proposes an element's key code; dp checks each cited file and name, and a person pins the rows one by one. */
+export function proposeKeyCodeSystem(variant: Variant): string {
+  return textSystem(
+    variant,
+    [
+      "Task: propose the key code of the element in the subject block, for a person who will pin some of it to the element: its main files, and the main named things in them (functions, classes, types).",
+      "The key-code block lists what is pinned already, and dp's hints about files that may matter. The code block holds excerpts of the element's code, the pinned and hinted files first.",
+    ].join("\n"),
+    [
+      `- At most ${KEY_CODE_STATEMENTS} statements. Each statement proposes ONE file or ONE named thing in a file, and says in plain words why it matters to this element.`,
+      '- Cite it with kind "file": the path as written after "### " in the code block, and "lines", at most 20 lines, around where the thing is defined (for a main file, the lines that show what the file is for).',
+      '- For a named thing, the cite\'s "quote" is the name alone, exactly as the code writes it (such as OrderService or parse_order), never the line around it: "parse_order", not "def parse_order(order):" or "export function parse_order". Qualify it only when the code writes it that way. This replaces the general advice to quote a short phrase. For a main file, cite lines and give no quote.',
+      "- Propose only files that are in the code block. Never propose what the key-code block lists as pinned.",
+      "- The hints in the key-code block are heuristics from file names, how often a name is used and file sizes, not facts: a hinted file is a place to look, and is proposed only when its code shows it matters.",
+      '- dp checks each proposal against the code that was sent. When the code shown is not enough to say which files or things are the main ones, say so in "unknowns" and propose less.',
+    ],
+  );
+}
+
 export const DECISION_FIELDS = ["title", "context", "decision", "alternatives", "affects"] as const;
 
 /** The JSON Schema of the `decision-from-draft` answer (the import file's decision, without status and evidence). */
@@ -459,6 +483,7 @@ export const BLOCK_ORDER = [
   "description",
   "relationships",
   "subject",
+  "key-code",
   "ends",
   "objects",
   "context",
@@ -481,7 +506,18 @@ export const BLOCK_ORDER = [
 export type BlockName = (typeof BLOCK_ORDER)[number];
 
 export type TemplateId =
-  "explain-object" | "explain-relationship" | "explain-diagram" | "ask" | "help" | "challenge" | "draft-summary" | "decision-from-draft" | "import-level" | "describe-to-model" | "suggest-labels";
+  | "explain-object"
+  | "explain-relationship"
+  | "explain-diagram"
+  | "ask"
+  | "help"
+  | "challenge"
+  | "draft-summary"
+  | "decision-from-draft"
+  | "import-level"
+  | "describe-to-model"
+  | "suggest-labels"
+  | "propose-key-code";
 
 /**
  * One prompt template: the fixed system text of one situation, the blocks its pack may hold (in order), the share of the
@@ -577,6 +613,8 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
       roles: 0.05,
     },
   ),
+  // propose-key-code@1 (Wave 5a, COD-15): the element's code, the pinned and hinted files first; the key-code block (dp's own text) is a core block.
+  "propose-key-code": text("propose-key-code", "propose-key-code", proposeKeyCodeSystem, ["subject", "key-code", "code"], { code: 0.8 }, 1),
   // help@1 (Wave 2b): "Ask about dp": sections of dp's own help, the question last. 2: the handoff variant names BMO_HANDOFF_FOLDER (Wave 25a).
   // 3: the shared CITE_RULES and the rule about text written by people name attached files (Wave 16a). 4: that rule says a
   // file on the person's computer is read when the person picked it (Wave 16b).

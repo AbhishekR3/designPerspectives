@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SKIP_DIRS, scanImports } from "../core/codeMap.js";
 import type { CodeSource } from "../core/codeFiles.js";
-import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { atomicWrite, isObj, stableJson, trimEndSlashes, trimSlashes } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
 import type { ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
 import { importDir, type Intake } from "./intake.js";
@@ -60,6 +60,12 @@ export interface Evidence {
 export interface ScanOptions {
   /** Source roots of accepted containers (relative to the code root); used for the components instead of the roots the scan found. */
   containerRoots?: string[];
+  /**
+   * Whether a path is in the project's own folders (`ownFolderTest` in src/assistant/fileGate.ts: the model folder and BMO's
+   * hand-off, as given or once links are resolved). Such a path is skipped, after the folder names skipped anyway (so the
+   * model folder itself is still an "ignored folder"): a link under another name into them is not walked.
+   */
+  own?: (rel: string) => boolean;
 }
 
 // ---------------------------------------------------------------- languages
@@ -271,7 +277,7 @@ function segMatcher(seg: string): Test {
 
 /** A small glob: `*` (within a name), `**` (across folders) and `?`. A pattern without "/" matches names at any depth. */
 export function compileGlob(pattern: string): Glob {
-  let p = pattern.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  let p = trimEndSlashes(pattern.trim().replace(/\\/g, "/").replace(/^\.\//, ""));
   const anywhere = !p.includes("/");
   p = p || "*";
   return { re: matcher(tokens(p)), anywhere, segs: p.split("/") };
@@ -732,6 +738,10 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
         skipped.push({ path: rel, reason: "ignored folder" });
         continue;
       }
+      if (options.own?.(rel)) {
+        skipped.push({ path: rel, reason: "the project's own folders" });
+        continue;
+      }
       const hit = [...never, ...exclude].find(([, g]) => globMatches(g, rel));
       if (hit) {
         skipped.push({ path: rel, reason: hit[0] });
@@ -931,7 +941,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const parsedSources = sources.filter((s) => s.parsed);
   for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` });
 
-  const containerRoots = options.containerRoots?.length ? options.containerRoots.map((r) => r.replace(/^\.?\/+|\/+$/g, "")) : [...roots];
+  const containerRoots = options.containerRoots?.length ? options.containerRoots.map(trimSlashes) : [...roots];
   let fallback = false;
   if (!containerRoots.length) {
     containerRoots.push("");

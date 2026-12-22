@@ -14,6 +14,7 @@ import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import { ownFolderTest } from "../../assistant/fileGate.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
@@ -102,7 +103,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
   });
 
   app.post("/api/import/scan", (c) => {
-    scanProject(project, drafts, disk);
+    scanProject(project, drafts, disk, ownFolderTest(project, disk));
     return c.json(buildOverview(project, drafts));
   });
 

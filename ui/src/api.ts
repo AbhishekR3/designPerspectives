@@ -4,6 +4,8 @@ import type {
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
+  CodeSearchResult,
+  KeyCodeResponse,
   OpenTypes,
   AttachmentUsage,
   RemoveUnusedAnswer,
@@ -292,6 +294,12 @@ export const api = {
   /** The files behind an element's code paths (folders expanded). */
   codeFiles: (owner: string) => request<{ files: string[] }>("GET", `/code/files?owner=${enc(owner)}`),
   codeFile: (path: string) => request<CodeFile>("GET", `/code/file?path=${enc(path)}`),
+  /** An element's key code checked against the version shown, with dp's hints (Wave 5a). */
+  /** An element's key code checked; `hints` also asks for dp's suggestions, which read the element's code (never on a click). */
+  codeKey: (owner: string, o: { hints?: boolean } = {}) => request<KeyCodeResponse>("GET", `/code/key?owner=${enc(owner)}${o.hints ? "&hints=1" : ""}`),
+  /** The files of the code that hold a name; `scope` (an element id) keeps the search inside its code paths. */
+  codeSearch: (q: { q: string; scope?: string; limit?: number }) =>
+    request<CodeSearchResult>("GET", `/code/search?q=${enc(q.q)}${q.scope ? `&scope=${enc(q.scope)}` : ""}${q.limit ? `&limit=${q.limit}` : ""}`),
   /** Plan a new file in the draft; with `mapTo` (an element or relationship id) its path is added to that object's code paths in the same step. */
   newCodeFile: (path: string, content = "", mapTo?: string) => request<{ path: string }>("POST", "/code/file", { path, content, ...(mapTo ? { mapTo } : {}) }),
   deleteCodeFile: (path: string) => request("DELETE", `/code/file?path=${enc(path)}`),

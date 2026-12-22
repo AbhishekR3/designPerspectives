@@ -38,6 +38,7 @@ import { readEvidence, type Evidence } from "../import/scan.js";
 import type { ChangeSet } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
+import { ownFolderTest } from "./fileGate.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
@@ -267,7 +268,7 @@ export function makeFixture(): EvalFixture {
     const project = new Project(root, null);
     const drafts = new Drafts(project, null);
     const disk = new DiskCode(project.codeRoot);
-    scanProject(project, drafts, disk);
+    scanProject(project, drafts, disk, ownFolderTest(project, disk));
     return { root, project, drafts, disk, evidence: readEvidence(root), dispose: () => fs.rmSync(root, { recursive: true, force: true }) };
   } catch (e) {
     fs.rmSync(root, { recursive: true, force: true });

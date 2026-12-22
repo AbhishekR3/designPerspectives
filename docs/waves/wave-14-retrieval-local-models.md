@@ -81,7 +81,7 @@ Owner answers: "Make local runtimes first-class" (0.4) and "Do only the word ind
 3. **Stored** in `.dp/index/`, mode 0600, git-ignored, and rebuilt when content hashes change. A missing or stale index is rebuilt on demand.
 4. **Filtered at every query** by the current intake rules and file gate, so a file closed after indexing is never returned. Excerpts are redacted like all BMO context (`redact.ts`).
 5. **Using it.** `ask`, `explain` and `antipattern-review` add ranked excerpts within the code budget. The Wave 1 manifest lists each one as "found by search for …" with its rank and the terms that matched. Ties break by path, then line, so the order is stable.
-   - **Offline BMO too** (COD-10). With the LLM off, a free-text question runs as `find` (Wave 2). Once the index exists, `find` also returns matching code chunks, shown as file chips that open the viewer at the line. Wave 5's exact `where <name>` stays separate: it needs no index and always gives every match.
+   - **Offline BMO too** (COD-10). With the LLM off, a free-text question runs as `find` (Wave 2). Once the index exists, `find` also returns matching code chunks, shown as file chips that open the viewer at the line. Wave 5a's exact `where <name>` stays separate (built): it needs no index and reads the code on each call, within the search caps (paths listed, files and bytes read, a time budget, results), and its answer says when a cap cut it.
 6. **Measuring it** is a case set in [Wave 30](wave-30-review.md): with and without the index. The index ships in 14b; if the measurement shows it does not help, a next step (embeddings) is a separate plan.
 7. **Permission.** Building the index needs `bmo.run`; it makes no outbound call.
 

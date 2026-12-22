@@ -16,7 +16,7 @@ import { expandPaths, scanImports } from "../core/codeMap.js";
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import { isHidden } from "../core/util.js";
+import { isHidden, trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
 import { secretIn } from "../assistant/redact.js";
@@ -375,7 +375,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const owner = new Map<string, { id: string; len: number }>();
   for (const id of pathsOf.keys()) {
     for (const p of mapped(id)) {
-      const base = p.replace(/\/+$/, "");
+      const base = trimEndSlashes(p);
       for (const f of pathsOf.get(id)!) {
         if (f !== base && !f.startsWith(`${base}/`) && base !== ".") continue;
         const cur = owner.get(f);
@@ -420,7 +420,7 @@ export interface ExistingContainer {
 const slugKey = (name: string): string => (name === "." ? "root" : slugify(name));
 const folderOf = (rel: string): string => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
 const coversPath = (codePath: string, rel: string): boolean => {
-  const c = codePath.replace(/\/+$/, "");
+  const c = trimEndSlashes(codePath);
   return c !== "" && (rel === c || rel.startsWith(`${c}/`));
 };
 const relatedPaths = (a: string, b: string): boolean => coversPath(a, b) || coversPath(b, a);

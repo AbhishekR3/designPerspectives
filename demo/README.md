@@ -85,6 +85,8 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 
 Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes and sensitivity labels as well.
 
+Then double-click **Payments Service** to see its components, and click **Payments Controller**. Its **Key code** section holds what is pinned as the place to start reading: `controller.ts` and its `payments` router, with a note. dp checks each pin against the code, and the chip opens the file at the line; a pin whose file or name is gone shows a warning here and in `dp check`. Type `sessionUser` under **Find a name in this element's code** and press **Search**: the lines that hold it are listed, and **Pin** keeps one. Press **Suggest files**: dp lists files it thinks may matter, such as the longest one, and **Pin file** keeps one.
+
 ### 4. Play a flow
 
 Flows tell a story over the relationships in the model, one step at a time.
@@ -132,7 +134,7 @@ The statement pipeline has a known issue, written in the notes of its relationsh
 
 - The box at the top lists what changed in the last 7 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
 - The table follows `closingBalance` back through the steps: it appears at stage 6 and changes at stage 7. Click a field name above the table to follow another one.
-- Click step **5**. Its sample shows `amount` added as `-42.27`: the converted amount is already rounded to cents. Under Code, `convert_currency.ts` shows the commit from two days ago ("round each converted amount to cents"), and the functions it changed, `convert` and `roundCents`, are marked. Click the file name to read it.
+- Click step **5**. Its sample shows `amount` added as `-42.27`: the converted amount is already rounded to cents. Under Code, `convert_currency.ts` shows the commit from two days ago ("round each converted amount to cents"), and the functions it changed, `convert` and `roundCents`, are marked. Click the file name to read it. The **Currency Converter**, the component behind this stage, pins the same two functions as its key code.
 - Click step **7**. Its model history says the stage was added six days ago. It changes the balance on purpose (fees and interest), so step 5 is the better suspect: rounding each line before adding them up loses fractions of a cent.
 
 Backtrack also works from a flow step (the **Backtrack from this step** button in the flow panel) and from any stage panel.
@@ -156,6 +158,8 @@ To try a live pause on a service of your own: set its **Address it runs at**, op
 ### 10. Find anything
 
 Press **Ctrl/Cmd+K** and type `redis`, `fraud` or `kafka`. Search covers names, descriptions and technology; it opens as a dialog. Press **?** for every keyboard shortcut.
+
+To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••.
 
 To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over empty canvas. Then drag them, use the arrow keys, or press Delete to remove them together.
 
@@ -220,6 +224,7 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 - **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft.
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
+- **Propose with BMO** in a component's **Key code** section: BMO proposes main files and names, and dp checks every row against the code that was sent. Only a checked row has **Pin**; a row whose file, lines or name do not hold says why.
 - **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
 
 - **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@6`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.

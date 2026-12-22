@@ -6,13 +6,14 @@
  */
 
 import { buildIndex, CODE_KEY, getJson } from "../core/modelEdits.js";
+import { trimEndSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { readState } from "./analysis.js";
 import { readIntake } from "./intake.js";
 import { compileGlob, globMatches, readEvidence } from "./scan.js";
 
 const covers = (codePath: string, rel: string): boolean => {
-  const c = codePath.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  const c = trimEndSlashes(codePath.replace(/^\.\/+/, ""));
   return c !== "" && c !== "." && (rel === c || rel.startsWith(`${c}/`));
 };
 

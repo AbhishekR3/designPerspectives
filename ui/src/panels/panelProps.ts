@@ -24,7 +24,8 @@ export interface Common {
   /** The IDs of the elements that use this element (MOD-02): sorted, empty for none. */
   usedBy(id: string): readonly string[];
   onReveal(elementId: string): void;
-  onOpenFile(path: string): void;
+  /** Open a code file in the viewer, at the lines when given. */
+  onOpenFile(path: string, lines?: { from: number; to: number }): void;
   /** Backtrack from a connector stage (0 = the data entering it) or a flow step. */
   /** Absent in an exported page: there is no code or history to read. */
   onBacktrack?(q: BacktrackQuery): void;
@@ -33,6 +34,8 @@ export interface Common {
   /** Ask BMO to explain an element or a relationship (opens the BMO sheet). */
   /** Absent in a static export (no BMO). */
   onExplain?(target: { element?: string; relationship?: string }, name: string): void;
+  /** Ask BMO to propose key code for an element (opens the BMO sheet). Absent in a static export. */
+  onProposeKeyCode?(id: string, name: string): void;
   /** Open the BMO chat with this element or relationship referred to in its input. */
   onAsk?(target: { element?: string; relationship?: string }): void;
   /** The hub's shared catalog elements; null when this project is not in a hub with a catalog (or is the catalog). */

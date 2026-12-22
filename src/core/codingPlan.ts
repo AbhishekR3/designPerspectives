@@ -15,6 +15,7 @@
 import { expandPaths, scanImports } from "./codeMap.js";
 import { sha1, type CodePlan, type CodeSource } from "./codeFiles.js";
 import type { Snapshot } from "./diff.js";
+import { keyCodeListText } from "./keyCode.js";
 import { buildIndex, CODE_KEY, getJson, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
 import type { ChangeSet, CodingPlan, DraftInfo, PlanItem } from "../shared/types.js";
 
@@ -103,7 +104,7 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
     } else {
       const codeFields = c.fields.filter((f) => CODE_FIELDS.has(f.field));
       const el = ib.el(c.id);
-      const detail = c.fields.map((f) => `${f.label}: ${show(f.before)} → ${show(f.after)}`);
+      const detail = c.fields.map((f) => `${f.label}: ${valueText(f.field, f.before)} → ${valueText(f.field, f.after)}`);
       if (!codeFields.length) {
         items.push({
           id: `el:${c.id}:doc`,
@@ -203,6 +204,9 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
   }
   return items;
 }
+
+/** A changed field's value in a plan line: key code in words (as in `dp diff`), anything else as `show` gives it. */
+const valueText = (field: string, v: unknown): string => (field === "keyCode" && Array.isArray(v) && v.length ? keyCodeListText(v) : show(v));
 
 function show(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";

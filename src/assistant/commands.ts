@@ -20,21 +20,40 @@ import type { Workspace } from "../core/workspace.js";
 import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
 import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
 import { trimTrailingNewlines } from "../shared/text.js";
-import type { BmoCommandLine, BmoCommandResult, BmoFindHit, CommentThread, Decision, FindKind, ReferenceEntry } from "../shared/types.js";
+import {
+  CODE_SEARCH_QUERY_MAX,
+  type BmoCommandLine,
+  type BmoCommandResult,
+  type BmoFindHit,
+  type CodeSearchMatch,
+  type CodeSearchResult,
+  type CommentThread,
+  type Decision,
+  type FindKind,
+  type ReferenceEntry,
+} from "../shared/types.js";
 import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
 import type { HelpSection } from "./help.js";
 import { searchHelp } from "./help.js";
 
 // ------------------------------------------------------------------ parsing
 
-export const COMMANDS = ["find", "help", "show", "notes", "decisions"] as const;
+export const COMMANDS = ["find", "help", "show", "notes", "decisions", "where"] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
 export type ParsedCommand = { cmd: CommandName; args: string } | { freeText: string };
 
 /**
+ * One name as code spells it: letters, digits, underscore, dollar and hyphen, with a dot, `::` or `#` between parts (`parseOrder`,
+ * `Orders.create`, `Order::save`, `Order#total`). No space, so a sentence is not one. The parts and the separators use different
+ * characters, so the test is linear in the length of the text.
+ */
+export const nameToken = (text: string): boolean => /^[\p{L}\p{N}_$-]+(?:(?:\.|::|#)[\p{L}\p{N}_$-]+)*$/u.test(text);
+
+/**
  * A line that starts with a command word, with or without a leading `/` ("find payments", "/find payments"), is that command;
- * `decisions` is one only with `about` ("decisions on caching" is free text). Anything else is free text. The chat sends a
+ * `decisions` is one only with `about` ("decisions on caching" is free text), and `where` only with exactly one name-like token
+ * after it (`nameToken`: "where parseOrder", not "where parse order" or "where is the payments code?"). Anything else is free text. The chat sends a
  * line here with an LLM on only when it starts with `/`, so a question such as "Show me which containers..." reaches the LLM.
  */
 export function parseCommand(line: string): ParsedCommand {
@@ -44,6 +63,7 @@ export function parseCommand(line: string): ParsedCommand {
   if (m && word && (COMMANDS as readonly string[]).includes(word)) {
     const args = (m[2] ?? "").trim();
     if (word === "decisions" && !/^about(?: |$)/i.test(args)) return { freeText: text };
+    if (word === "where" && !nameToken(args)) return { freeText: text };
     // "notes" and "help" alone are commands; a sentence that merely starts with "find" ("find out why...") is still a find.
     return { cmd: word as CommandName, args };
   }
@@ -65,6 +85,8 @@ export interface CommandContext {
   hidden?: VisibilityRule;
   /** What `show` prints for an object or diagram (the context pack, Markdown); without it `show` says it is not available here. */
   show?: (target: ResolvedTarget) => string;
+  /** `where`: the code search of the version shown (no LLM, no prompt); `problem` says in words why no file may be searched. Without it `where` says it is not available here. */
+  search?: (name: string) => CodeSearchResult | { problem: string };
 }
 
 export interface ResolvedTarget {
@@ -142,6 +164,7 @@ const USAGE = [
   "show <object>: what dp context prints for it",
   "notes [object or diagram]: its notes, sticky notes and comment threads",
   "decisions about <object>: the decisions that name it",
+  "where <name>: the files of the code that hold a function, class or other name, with the lines (one name, no spaces)",
   "With an LLM on, start a command with / (/find payments) so the line is not sent to the LLM.",
 ];
 
@@ -410,6 +433,32 @@ function runDecisions(c: CommandContext, args: string): BmoCommandResult {
   return result("decisions", query, true, [head, ...ls]);
 }
 
+// ------------------------------------------------------------------ where
+
+const MATCH_WORDS = { whole: "whole name", style: "other naming style", part: "part of a longer name" } satisfies Record<CodeSearchMatch, string>;
+
+function runWhere(c: CommandContext, name: string): BmoCommandResult {
+  if (name.length > CODE_SEARCH_QUERY_MAX) {
+    return result("where", name.slice(0, 40), false, lines([`A code search can be at most ${CODE_SEARCH_QUERY_MAX} characters; this name has ${name.length}.`]));
+  }
+  if (!c.search) return result("where", name, false, lines(["where is not available here."]));
+  const r = c.search(name);
+  if ("problem" in r) return result("where", name, false, lines([`The code cannot be searched: ${r.problem}`]));
+  const out: BmoCommandLine[] = [];
+  for (const f of r.files) {
+    const first = f.lines[0]?.line ?? 1;
+    out.push({
+      text: `${f.path}: ${f.hits} ${f.hits === 1 ? "line" : "lines"}, ${MATCH_WORDS[f.match]}`,
+      chip: { label: f.path, target: { to: "file", path: f.path, from: first, to_: first } },
+    });
+    for (const l of f.lines) out.push({ text: `  ${l.line}: ${l.text}` });
+  }
+  if (!r.files.length) out.push({ text: `No file of the code holds "${r.query}".` });
+  if (r.more) out.push({ text: "More files match; this shows the best ones." });
+  if (r.cut) out.push({ text: r.cut });
+  return { ...result("where", name, r.files.length > 0, out), code: r };
+}
+
 // ------------------------------------------------------------------ run
 
 /** Run a parsed command. Free text is run as `find` and says so (`searchedInstead`). */
@@ -426,6 +475,12 @@ export function runCommand(p: ParsedCommand, c: CommandContext): BmoCommandResul
       return runNotes(c, p.args);
     case "decisions":
       return runDecisions(c, p.args);
+    case "where":
+      return runWhere(c, p.args);
+    default: {
+      const never: never = p.cmd; // a new command must be run here
+      return never;
+    }
   }
 }
 

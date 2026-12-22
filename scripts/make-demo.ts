@@ -40,7 +40,7 @@ import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Workspace } from ".
 export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   const ws = emptyWorkspace("Big Bank plc");
   ws.description =
-    "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in docs/demo-tour.md. Names, numbers, ratings, costs, and links are made-up examples.";
+    "Demo: the Internet Banking System example from the C4 model, grown into a bank as it runs in production: payments with fraud checks, notifications, sessions, statements, monitoring and on-call. It uses every designPerspectives feature (tag groups, lenses, characteristic ratings, cost, owners and links, notes, tradeoffs, usage, sensitive labels, details tables, symbols, pipeline connectors, flows with example data, and code mapped to components). A guided tour is in demo/README.md. Names, numbers, ratings, costs, and links are made-up examples.";
   const sc = emptySidecar();
 
   const E = (kind: string, name: string, parentId: string | null = null, description: string | null = null, technology: string | null = null, extra: Partial<ops.NewElement> = {}) =>
@@ -349,6 +349,13 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     [loadC, ["sample_code/pipeline/load_warehouse.py"]],
   ];
   for (const [el, paths] of codeMap) U(el, { codePaths: paths });
+  // Key code (COD-15): the main file and function of a component, pinned so a reader starts there; dp checks each against the code.
+  U(signin, {
+    keyCode: [
+      { path: "sample_code/api/sign_in.py", name: "sign_in", line: 6 },
+      { path: "sample_code/api/security.py", name: "authenticate", line: 13 },
+    ],
+  });
   // Where calls leave and arrive in the code (the C4 code diagrams draw the lines to these files). Two are set
   // by hand; the others (Accounts Summary Controller -> Mainframe Facade, Reset Password -> E-mail Component, ...)
   // are guessed from the imports, and a line from a box with no code stays on the element's own box.
@@ -527,6 +534,12 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     encrypt: S("Statement Encryptor", "Encrypts each statement with the statements key.", "encrypt.ts"),
     upload: S("Store Uploader", "Stores each encrypted statement in the statement store.", "upload.ts"),
   };
+  U(stmtParts.convert, {
+    keyCode: [
+      { path: "sample_code/statements/convert_currency.ts", name: "convert", line: 7, note: "Rounds each converted amount to cents: where the closing balance's missing cent starts." },
+      { path: "sample_code/statements/convert_currency.ts", name: "roundCents", line: 19 },
+    ],
+  });
   const j = (o: object) => JSON.stringify(o);
   const tx = { account: "0001029", date: "2026-10-31", type: "DEBIT", amountMinor: 4599, currency: "USD", description: "COFFEE ROASTERS NYC" };
   const enriched = { ...tx, customerName: "Alice Martin", statementCurrency: "EUR", addressRef: "addr-77310" };
@@ -843,6 +856,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     [templates, ["sample_code/notifications/templates.ts"]],
   ];
   for (const [el, paths] of tsCode) U(el, { codePaths: paths });
+  U(payCtl, { keyCode: [{ path: "sample_code/payments/controller.ts", name: "payments", line: 8, note: "The router: every payment request arrives here." }] });
 
   // Characteristics and cost (example values, not measurements)
   const ratings2: [string, ReturnType<typeof chars>, ReturnType<typeof cost>][] = [

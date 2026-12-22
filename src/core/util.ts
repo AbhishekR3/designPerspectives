@@ -65,23 +65,109 @@ export function createExclusive(file: string, text: string, mode = 0o600): void 
   }
 }
 
+/**
+ * What one `withRealpathMemo` call keeps (null outside one), and at most how many answers: `realLoose`'s real paths under the
+ * path asked, and answers made from them (`keptAnswer`) under a key that starts with a NUL character, which no path holds.
+ */
+let realMemo: Map<string, unknown> | null = null;
+const REAL_MEMO_MAX = 100_000;
+
+/**
+ * Runs `fn`, which must be synchronous, with `realLoose`'s answers kept until it returns (Wave 5a). A code search or a
+ * key-code check asks for the real path of the same files and folders many times (the listing, the test for the project's own
+ * folders and BMO's file gate each ask it of every file), and each answer is a system call; kept, each is asked once. Nothing
+ * outlives the call, so the next one sees the disk as it is then, and a read of a file's bytes resolves its path again
+ * (`realFresh`), as before. A call inside another one shares the outer call's answers.
+ */
+export function withRealpathMemo<T>(fn: () => T): T {
+  if (realMemo) return fn();
+  realMemo = new Map();
+  try {
+    const out = fn();
+    if (out instanceof Promise) throw new Error("withRealpathMemo needs a function that has done its work when it returns, not a promise.");
+    return out;
+  } finally {
+    realMemo = null;
+  }
+}
+
 /** `p` made absolute with every existing part resolved to its real name (symlinks, and letter case on
  *  case-insensitive disks: `realpathSync.native` asks the operating system, plain `realpathSync` keeps the
- *  case as typed); the parts that do not exist yet are kept as given. */
+ *  case as typed); the parts that do not exist yet are kept as given, except a link whose target is not there, which is
+ *  followed to where it points (see `realFresh`). Inside `withRealpathMemo` the disk is asked once per path and the answer
+ *  kept until that call returns. */
 export function realLoose(p: string): string {
+  const memo = realMemo;
+  if (!memo) return realFresh(p);
+  // Kept under the path as asked and as made absolute, so the next ask of either spelling needs no path arithmetic.
+  const asked = memo.get(p);
+  if (typeof asked === "string") return asked;
   const abs = path.resolve(p);
-  const rest: string[] = [];
-  let cur = abs;
-  for (;;) {
-    try {
-      const real = fs.realpathSync.native(cur);
-      return rest.length ? path.join(real, ...rest.reverse()) : real;
-    } catch {
-      const parent = path.dirname(cur);
-      if (parent === cur) return abs;
-      rest.push(path.basename(cur));
-      cur = parent;
+  const kept = memo.get(abs);
+  const real = typeof kept === "string" ? kept : realFresh(abs);
+  if (memo.size < REAL_MEMO_MAX) memo.set(abs, real).set(p, real);
+  return real;
+}
+
+/** True inside a `withRealpathMemo` call. */
+export const realpathsKept = (): boolean => realMemo !== null;
+
+/**
+ * Inside `withRealpathMemo`, the answer kept under `key`, made by `compute` the first time it is asked; outside one, `compute()`.
+ * Only for answers made from real paths and the paths asked, such as the code folder's check of a path (`safeTarget` in
+ * codeFiles.ts), so a kept answer is as fresh as the real paths it was made from.
+ */
+export function keptAnswer<T>(key: string, compute: () => T): T {
+  const memo = realMemo;
+  if (!memo) return compute();
+  const k = `\u0000${key}`;
+  if (memo.has(k)) return memo.get(k) as T;
+  const v = compute();
+  if (memo.size < REAL_MEMO_MAX) memo.set(k, v);
+  return v;
+}
+
+/** At most this many links are followed past a missing target, as the operating system follows at most about 40. */
+const DANGLING_HOPS = 40;
+
+/**
+ * `realLoose` asked of the disk now, never from what `withRealpathMemo` keeps: for a path whose bytes are read or written
+ * next, so a file or folder swapped for a link while dp checked it is resolved again just before it is used.
+ *
+ * A link whose target is not there is followed to where it points (its parts resolved the same way, at most DANGLING_HOPS
+ * links), so a link is judged by its target whether or not the target exists: a link into a closed folder is closed, and a
+ * link to `.git/hooks/x` or outside the code root is refused, before and after that file is made.
+ */
+export function realFresh(p: string): string {
+  let abs = path.resolve(p);
+  for (let hops = 0; ; hops++) {
+    const rest: string[] = [];
+    let cur = abs;
+    let real: string | null = null;
+    while (real === null) {
+      try {
+        real = fs.realpathSync.native(cur);
+      } catch {
+        const parent = path.dirname(cur);
+        if (parent === cur) return abs;
+        rest.push(path.basename(cur));
+        cur = parent;
+      }
     }
+    rest.reverse();
+    if (!rest.length) return real;
+    // `real` is there and `rest[0]` inside it is not: when that is a link, follow it.
+    let target: string | null = null;
+    if (hops < DANGLING_HOPS) {
+      try {
+        const link = path.join(real, rest[0]!);
+        if (fs.lstatSync(link).isSymbolicLink()) target = fs.readlinkSync(link);
+      } catch {
+        // Not there at all (or not readable): kept as given.
+      }
+    }
+    if (target === null) return path.join(real, ...rest);
+    abs = path.resolve(real, target, ...rest.slice(1));
   }
 }
 
@@ -182,6 +268,27 @@ export function joinLines(text: string): string {
   return text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run));
 }
 
+const SLASH = 47;
+
+/**
+ * `p` without a leading "/" run (or "./" and the run after it) and without the "/" run at its end: what
+ * `p.replace(/^\.?\/+|\/+$/g, "")` gives, in linear time (that pattern is quadratic on a long run of "/" that is not at
+ * the end, and a hand-edited code path can hold one).
+ */
+export function trimSlashes(p: string): string {
+  // A "." counts only when a "/" follows it, as `\.?\/+` needs one.
+  let start = p.charCodeAt(0) === 46 && p.charCodeAt(1) === SLASH ? 1 : 0;
+  while (p.charCodeAt(start) === SLASH) start++;
+  return trimEndSlashes(p.slice(start));
+}
+
+/** `p` without the "/" run at its end: what `p.replace(/\/+$/, "")` gives, in linear time (that pattern is quadratic too). */
+export function trimEndSlashes(p: string): string {
+  let end = p.length;
+  while (end > 0 && p.charCodeAt(end - 1) === SLASH) end--;
+  return end === p.length ? p : p.slice(0, end);
+}
+
 /**
  * `text` on one line, as dp reads a stored one-line value: each run of white space that holds a line break (CR or LF)
  * becomes one space, every other run stays as it is, and the ends are trimmed. Linear in the length of the text: `\s+`
@@ -231,6 +338,29 @@ export function attachmentNameProblem(name: string): string | null {
   if (/[/\\]/.test(name)) return 'A file name cannot hold "/" or "\\": send the name of the file only, without its folder.';
   return null;
 }
+
+// What a terminal acts on, or what changes how a printed line reads: control characters but the tab and the line feed
+// (escape sequences, a carriage return that writes over the line), the line and paragraph separators, and the characters
+// that change the direction of text.
+// eslint-disable-next-line no-control-regex
+const TERMINAL_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * `text` as it may be printed to a terminal: each character a terminal acts on or that changes how a line reads (see
+ * TERMINAL_UNSAFE) becomes a space; tabs and line feeds stay. For text dp did not write itself (an LLM's answer, a path or a
+ * line of code, a comment, a hand-edited model), in text output; JSON output escapes them already. Linear.
+ */
+export const terminalSafe = (text: string): string => text.replace(TERMINAL_UNSAFE, " ");
+
+/** `terminalSafe` for one line: line breaks become spaces too (`joinLines`). */
+export const terminalLine = (text: string): string => terminalSafe(joinLines(text));
+
+/**
+ * What no one-line value dp stores may hold (a key-code path or note): every control character, the tab and line breaks
+ * included, the line and paragraph separators and the characters that change the direction of text.
+ */
+// eslint-disable-next-line no-control-regex
+export const ONE_LINE_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
 /** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
 export const ATTACHER_MAX = 80;

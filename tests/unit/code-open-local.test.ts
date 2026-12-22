@@ -54,6 +54,13 @@ describe("POST /api/code/open-local", () => {
     expect(s.opener!.calls.map((x) => [x.command, x.args])).toEqual(Array(2).fill(["xdg-open", [fs.realpathSync.native(file)]]));
   });
 
+  it("never opens a file in the project's own folders (the model, BMO's hand-off), as the viewer does not show them (Wave 5a)", async () => {
+    const s = setup();
+    put(s.dir, "architecture/import/handoff/bmo/prompt.md", "# A question someone asked\n");
+    for (const p of ["architecture/workspace.json", "architecture/import/handoff/bmo/prompt.md", "./architecture//designperspectives.json"]) await refused(s.open(p), 422, NO_FILE);
+    expect(s.opener!.calls).toEqual([]);
+  });
+
   it("is refused before the path is looked at: no header, another address, no opener", async () => {
     const s = setup();
     put(s.dir, "src/app.ts", "x\n");

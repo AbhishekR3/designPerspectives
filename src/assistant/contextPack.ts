@@ -25,6 +25,7 @@
 
 import { createHash } from "node:crypto";
 import type { CodeSource } from "../core/codeFiles.js";
+import { trimEndSlashes, trimSlashes } from "../core/util.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
 import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section } from "../shared/types.js";
@@ -201,6 +202,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.catalog": { scopes: ["element"], pack: "always" },
   "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
+  "dp.code.key": { scopes: ["element"], pack: { section: "code" } },
   "dp.code.paths": { scopes: ["element", "relationship"], pack: { section: "code" } },
   "dp.code.to": { scopes: ["relationship"], pack: { section: "code" } },
   "dp.condition": { scopes: ["relationship"], pack: "always" },
@@ -433,7 +435,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
   const maxSections = opts.maxSections ?? 30;
   const selected = [...new Set((opts.selected ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "")))];
   const found: string[] = [];
-  const skip = new Set((opts.skip ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")));
+  const skip = new Set((opts.skip ?? []).map((p) => trimSlashes(p.replace(/\\/g, "/"))));
   if (opts.terms.length && !skip.has("") && !isModelFolder(code, "", "")) {
     const queue = [""];
     let walked = 0;
@@ -539,7 +541,7 @@ function expand(rule: VisibilityRule, ws: Workspace | undefined): Hidden {
 const isHiddenPath = (p: string | undefined, rule: VisibilityRule): boolean =>
   !!p &&
   rule.paths.some((h) => {
-    const x = h.replace(/\/+$/, "");
+    const x = trimEndSlashes(h);
     return x !== "" && (p === x || p.startsWith(`${x}/`));
   });
 

@@ -31,6 +31,25 @@ export const ARCH_DIR = "architecture";
 export const WORKSPACE_FILE = "workspace.json";
 export const SIDECAR_FILE = "designperspectives.json";
 
+/** The folder the handoff files are written to, relative to the project folder (inside ARCH_DIR). Re-exported by `assistant/prompts.ts`. */
+export const HANDOFF_FOLDER = `${ARCH_DIR}/import/handoff`;
+
+/**
+ * The project's own folders as paths relative to the code root, which no reader of code opens (Wave 5a: one rule for BMO's
+ * doc walk, code search and the code tree): its model folder (ARCH_DIR) and its handoff folder (HANDOFF_FOLDER). "" when the
+ * code root is inside one of them (then all of the code is the project's own); none when they lie outside the code root.
+ * Pure: path arithmetic only. `inFolders` (codeFiles.ts) tests a path against them, on its real path too.
+ */
+export function ownFolders(root: string, codeRoot: string): string[] {
+  const out: string[] = [];
+  for (const abs of [path.join(root, ARCH_DIR), path.join(root, HANDOFF_FOLDER)]) {
+    const rel = path.relative(codeRoot, abs).split(path.sep).join("/");
+    if (rel === "" || rel.split("/").every((s) => s === "..")) out.push("");
+    else if (rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) out.push(rel);
+  }
+  return [...new Set(out)];
+}
+
 /** The package's root folder (holds package.json, demo/ and static/), from src/ or dist/. */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 

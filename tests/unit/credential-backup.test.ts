@@ -135,11 +135,15 @@ describe("the bundle", () => {
     expect(mode(to)).toBe(0o600);
     const text = fs.readFileSync(to, "utf-8");
     const secret = fs.readFileSync(a.keyFile, "utf-8").trim();
-    for (const part of [V1, V2, V1.slice(-6), "claude", "gpt", "anthropic", "openai", "models", "for BMO", "claude-sonnet", "backend", secret, secret.slice(0, 20), PASS]) {
-      expect(text, part).not.toContain(part);
-    }
     const doc = JSON.parse(text);
     expect(Object.keys(doc).sort()).toEqual(["created", "format", "sealed", "version"]);
+    // The sealed fields are base64 only, so nothing can be in clear there; a short word such as "gpt" turns up in random
+    // base64 by chance (about one run in a hundred), so short words are looked for outside the sealed fields.
+    for (const k of ["salt", "iv", "tag", "data"]) expect(doc.sealed[k], k).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+    const clear = JSON.stringify({ ...doc, sealed: { ...doc.sealed, salt: "", iv: "", tag: "", data: "" } });
+    for (const part of [V1, V2, V1.slice(-6), "claude", "gpt", "anthropic", "openai", "models", "for BMO", "claude-sonnet", "backend", secret, secret.slice(0, 20), PASS]) {
+      expect(part.length >= 8 ? text : clear, part).not.toContain(part);
+    }
   });
 
   it("writes missing parent folders; two backups of one store are different files", () => {

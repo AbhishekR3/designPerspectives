@@ -68,7 +68,7 @@
           "value": "none"
         },
         {
-          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help"],
+          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help", "propose-key-code"],
           "flags": "--task <task>",
           "value": "required"
         },
@@ -530,6 +530,10 @@
       "name": "dp find",
       "options": [
         {
+          "flags": "--code",
+          "value": "none"
+        },
+        {
           "flags": "--code-root <folder>",
           "value": "required"
         },
@@ -538,8 +542,16 @@
           "value": "none"
         },
         {
+          "flags": "--limit <n>",
+          "value": "required"
+        },
+        {
           "default": ".",
           "flags": "--path <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--scope <id>",
           "value": "required"
         }
       ]
@@ -958,6 +970,7 @@
     "dp.catalog",
     "dp.characteristics",
     "dp.code.from",
+    "dp.code.key",
     "dp.code.paths",
     "dp.code.to",
     "dp.condition",
@@ -1351,6 +1364,11 @@
       "permission": "open"
     },
     {
+      "method": "GET",
+      "path": "/api/code/key",
+      "permission": "open"
+    },
+    {
       "method": "POST",
       "path": "/api/code/open-local",
       "permission": "open"
@@ -1359,6 +1377,11 @@
       "method": "POST",
       "path": "/api/code/revert",
       "permission": "code"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code/search",
+      "permission": "open"
     },
     {
       "method": "GET",

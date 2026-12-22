@@ -37,6 +37,7 @@ export function blankNode(): Omit<DiagramNode, "id" | "kind" | "name" | "style" 
     sensitive: [],
     sensitivityLevel: null,
     codePaths: [],
+    keyCode: [],
     characteristics: [],
     cost: [],
     costTotal: 0,

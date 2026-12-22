@@ -23,18 +23,17 @@
 
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { CodeSource } from "../core/codeFiles.js";
+import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
-import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
-import { LOCAL_PATH_MAX } from "../core/util.js";
-import { ARCH_DIR, NotFound, type ModelSource, type Project } from "../core/project.js";
+import { keyCodeHints } from "../core/keyCode.js";
+import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
+import { LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
+import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
-import { readState } from "../import/analysis.js";
-import { readIntake, type Intake } from "../import/intake.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
@@ -66,8 +65,10 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
-import { HANDOFF_FOLDER, templateFor, type Template, type Variant } from "./prompts.js";
-import { buildWithRedaction, canonicalSendAsIs, RedactionScope, selectFiles, withRedaction, type FileSelector, type MaskReport } from "./redact.js";
+import { fileGate, searchGate } from "./fileGate.js";
+import { keyCodeBlockText } from "./keyCodeProposals.js";
+import { templateFor, type Template, type Variant } from "./prompts.js";
+import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
 import {
@@ -83,6 +84,7 @@ import {
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
+  type ProposeKeyCodeInput,
   type HelpInput,
   type Task,
   type TaskContext,
@@ -102,7 +104,7 @@ export interface Selectors {
   text?: string;
   /** explain, challenge: a diagram key. */
   diagram?: string;
-  /** explain: an element ID. */
+  /** explain, propose-key-code: an element ID. */
   element?: string;
   /** explain: a relationship ID. */
   relationship?: string;
@@ -275,6 +277,8 @@ export const EFFECT: Record<TaskId, Effect> = {
   "decision-from-draft": "edit-draft",
   ask: "none",
   help: "none",
+  // Proposals only: nothing is saved by the task. A person pins a row with the normal edit (`edit`, or `draft.edit` in a draft).
+  "propose-key-code": "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -433,7 +437,14 @@ const MAX_LINTS = 60;
 /** The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks. */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
-  const check = env.view.ref === "main" ? checkProject(env.project) : { errors: [...env.view.src.loadErrors], warnings: [] as string[] };
+  let check: { errors: string[]; warnings: string[] };
+  if (env.view.ref === "main") {
+    // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
+    const gate = searchGate(env);
+    check = checkProject(env.project, { keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+  } else {
+    check = { errors: [...env.view.src.loadErrors], warnings: [] };
+  }
   const names = d.nodes.map((n) => `"${n.name}"`);
   const touches = (w: string) => names.some((n) => w.includes(n));
   const all = [...check.errors.map((e) => `Model problem: ${e}`), ...check.warnings.filter(touches).map((w) => `Warning: ${w}`), ...diagramLints(d)];
@@ -462,33 +473,6 @@ const MAX_PART_RELATIONSHIPS = 80;
 /** Docs are ranked by these many names of the subject at most. */
 const MAX_DOC_TERMS = 30;
 
-/** The file gate of a project (the same as the import digest's), or why there is none. */
-function fileGate(env: BmoEnv): { gate: FileSelector; intake: Intake; ignore: string[] } | { problem: string } {
-  const { intake, errors } = readIntake(env.project.root);
-  let ignore: string[] | null;
-  try {
-    ignore = readState(env.project.root).ignore;
-  } catch {
-    ignore = null;
-  }
-  if (errors.length || ignore === null) return { problem: "the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page." };
-  return { gate: selectFiles(env.view.code, intake, ignore), intake, ignore };
-}
-
-/**
- * The project's own model folder and its handoff folder, relative to the code root, for the doc walk to skip ("" when
- * the code root is inside one of them; none when they are outside the code root).
- */
-function ownFolders(env: BmoEnv): string[] {
-  const out: string[] = [];
-  for (const abs of [path.join(env.project.root, ARCH_DIR), path.join(env.project.root, HANDOFF_FOLDER)]) {
-    const rel = path.relative(env.project.codeRoot, abs).split(path.sep).join("/");
-    if (rel === "" || rel.split("/").every((s) => s === "..")) out.push("");
-    else if (rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) out.push(rel);
-  }
-  return [...new Set(out)];
-}
-
 /**
  * What a text prompt holds besides its core blocks, for some objects: the decisions about them, scan facts and code
  * excerpts under their code paths (when the lens shows code), and Markdown doc sections that mention them (not lens
@@ -509,6 +493,8 @@ function extrasFor(
     docs: boolean;
     selectedDocs?: string[];
     codeCap?: number;
+    /** Files to rank first among the code excerpts (propose-key-code: the pinned and the hinted files), before the code paths. */
+    firstFiles?: string[];
   },
 ): PackExtras {
   const src = env.view.src;
@@ -520,7 +506,7 @@ function extrasFor(
   for (const id of o.ids) for (const d of decisions.decisionsAbout(src.decisions, id)) if (!d.error && !seen.has(d.id) && seen.add(d.id)) decs.push(d);
   decs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (decs.length) out.decisions = decs.map(decisionItem);
-  const paths = [...new Set(o.codePaths.map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter((p) => p && p !== "."))];
+  const paths = [...new Set(o.codePaths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
   const showsCode = o.sections.includes("code");
   const gate = (o.code && paths.length && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
   if (o.code && paths.length) {
@@ -529,7 +515,11 @@ function extrasFor(
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
       const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
-      const ex = objectExcerpts(env.view.code, gate.intake, paths, { budgetTokens: cap, ignore: gate.ignore });
+      // Hint paths come from the file listing, but a stored key code path may be hand-edited, or left from code paths that
+      // have changed since: each is made a clean relative path first, and only a file under the element's code paths is kept
+      // (a path outside the code folder or the code paths, or a folder, is left out).
+      const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p && pathsCover(o.codePaths, p) && env.view.code.kind(p) === "file");
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
       out.code = ex.entries.map(fileItem);
       out.codeCapTokens = cap;
       for (const l of ex.leftOut)
@@ -555,7 +545,12 @@ function extrasFor(
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
     else if (env.view.code.hasRoot) {
-      const d = docItems(env.view.code, gate.gate, { terms: o.terms.slice(0, MAX_DOC_TERMS), skip: ownFolders(env), ...(o.selectedDocs ? { selected: o.selectedDocs } : {}) });
+      const d = docItems(env.view.code, gate.gate, {
+        terms: o.terms.slice(0, MAX_DOC_TERMS),
+        // The walk does not go into them; the gate refuses them anyway (a picked doc, a link), on the real path too.
+        skip: ownFolders(realLoose(env.project.root), realLoose(env.project.codeRoot)),
+        ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
+      });
       if (d.items.length) out.docs = d.items;
       leftOut.push(...d.leftOut);
     }
@@ -816,6 +811,40 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         };
       }
       return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
+    }
+    case "propose-key-code": {
+      for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "propose-key-code": say which element with "element".`);
+      if (!sel.element) throw new ModelError('Say which element to propose key code for ("element": its ID).');
+      const idx = buildIndex(src.workspace);
+      if (!idx.elements.has(sel.element)) throw new ModelError(`There is no element "${sel.element}" in this version of the model.`);
+      const s = elementSummary(idx, sel.element);
+      if (!s.codePaths.length) throw new ModelError(`"${s.name}" has no code paths, so there is no code to propose from: map its code first.`);
+      if (!env.view.code.hasRoot) throw new ModelError(`There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
+      // The code is the whole of this task: when dp cannot tell which files are closed (the import intake or ignore list
+      // cannot be read), it is refused before anything is built, rather than sending a prompt with no code.
+      const gate = searchGate(env);
+      if ("problem" in gate) throw new ModelError(`Key code cannot be proposed now: ${gate.problem}`);
+      // The pinned files first, then dp's hints: the code excerpts rank them before the rest, and the block says what they are.
+      const { hints, cut } = keyCodeHints(env.view.code, gate, { name: s.name, codePaths: s.codePaths, keyCode: s.keyCode });
+      const x = extrasFor(env, {
+        ids: [sel.element],
+        fieldsOf: [sel.element],
+        codePaths: s.codePaths,
+        firstFiles: [...new Set([...s.keyCode.map((k) => k.path), ...hints.map((h) => h.path)])],
+        terms: [],
+        sections: SECTIONS,
+        lensName: null,
+        code: true,
+        facts: false,
+        docs: false,
+      });
+      const inputs: ProposeKeyCodeInput = {
+        subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS),
+        ids: [sel.element],
+        keyCodeBlock: keyCodeBlockText(s.keyCode, hints, cut),
+        extras: x,
+      };
+      return done({ task, inputs, context: viewContext(), effect, scope: noScope });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
@@ -1297,7 +1326,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   }
   try {
     let result: BmoRunResult;
-    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...info };
+    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...info };
     else if (res.output === "import-file") result = { output: "import-file", ...makeImportDraft(deps, plan, res.file, info.model), ...info };
     else {
       const id = plan.draftId!;
