@@ -109,6 +109,12 @@ const COMMANDS: [string, string, string][] = [
   // An option named like a secret, and the next word or the next item of a list.
   ["an option and the next item", `args: ["--password", "${V}"]`, 'args: ["--password", "•••"]'],
   ["an option and the next item, plain", `args: [--password, ${V}]`, "args: [--password, •••]"],
+  ["a plain option and a quoted next item", `args: [--password, "${V}"]`, 'args: [--password, "•••"]'],
+  ["a plain option and a quoted next item, spaces", `args: [a, --password , 'my ${V}' , b]`, "args: [a, --password , '•••' , b]"],
+  ["a plain option and a quoted next item, on to the next line", `args: [--password, "${V}",\n  b]`, 'args: [--password, "•••",\n  b]'],
+  ["a list of a shell", `ARGS=("--password" "${V}")`, 'ARGS=("--password" "•••")'],
+  ["a list of a shell, several words", `ARGS=(a '--password' 'my ${V}' "--token"  "${V}")`, `ARGS=(a '--password' '•••' "--token"  "•••")`],
+  ["quoted words of a command in brackets", `X=$(tool "--password" "${V}")`, 'X=$(tool "--password" "•••")'],
   ["an option and the next item, one per line", `args:\n  - --password\n  - ${V}\n`, "args:\n  - --password\n  - •••\n"],
   ["an option and the next item, one per line, quoted", `args: [\n  "--api-key",\n  "${V}",\n]`, 'args: [\n  "--api-key",\n  "•••",\n]'],
   ["an option of any name that ends in a secret", `tool --client-secret ${V} x`, "tool --client-secret ••• x"],
@@ -117,6 +123,34 @@ const COMMANDS: [string, string, string][] = [
   ["an option with a value in two parts", `tool --password "my"${V} --token a"${V}"`, 'tool --password "•••" --token •••"'],
   ["an option with a value whose quote does not close", `tool --password "my ${V}`, 'tool --password "•••'],
   ["an option with its value on the next line", `# tool --password \\\n#   ${V} x`, "# tool --password \\\n#   ••• x"],
+  ["an option with one dash and a u", `tool -auth-token ${V} x`, "tool -auth-token ••• x"],
+  ["an option, a sign and a value", `--token = ${V}`, "--token = •••"],
+  ["an option with empty quotes before the value", `tool --password ""${V} --token ''"${V}"`, `tool --password "•••" --token ''"•••"`],
+  ["an option with a reference and more", `tool --password "$X"${V}`, 'tool --password "•••"'],
+  ["an option with a value quoted in part", `tool --password ab'$'${V}`, "tool --password •••"],
+  ["an option with a quoted value that starts with dashes", `tool --password "--${V}"`, 'tool --password "•••"'],
+  // An option behind other text in a word.
+  ["an option behind =", `MYSQL_ARGS=--password ${V}`, "MYSQL_ARGS=--password •••"],
+  ["an option behind the = of another", `tool --args=--client-secret ${V}`, "tool --args=--client-secret •••"],
+  ["an option in an element", `<commandlineArgs>--api-key ${V}</commandlineArgs>`, "<commandlineArgs>--api-key •••"],
+  ...["#", "//", "|", "{", "(", ":", ";", "&", "---", "\\n", "run\\n", "\\t", "a"].map((front): [string, string, string] => [
+    `an option behind ${front}`,
+    `x = "${front}--token ${V}"`,
+    `x = "${front}--token •••"`,
+  ]),
+  ["an option in an expression", "run: tool ${{ x || '--password " + V + "' }}", "run: tool ${{ x || '--password •••' }}"],
+  ["curl -u behind an expression with an option", "curl ${{ x || '--silent' }} -u me:" + V, "curl ${{ x || '--silent' }} -u me:•••"],
+  // The first item of a call: a next item of one word is a value, and so is every item behind another one.
+  ["the first item of a call and one word", `args("--password", "${V}")`, 'args("--password", "•••")'],
+  ["the first item of a call and one word, one per line", `args(\n  "--password",\n  "${V}",\n)`, 'args(\n  "--password",\n  "•••",\n)'],
+  ["a list and several words", `["--password", "my ${V}"]`, '["--password", "•••"]'],
+  ["a list and several words, one per line", `[\n  "--password",\n  "my ${V}",\n]`, '[\n  "--password",\n  "•••",\n]'],
+  ["a later item of a call", `exec("mysql", "--password", "my ${V}")`, 'exec("mysql", "--password", "•••")'],
+  ["a later item of a call, one per line", `exec(\n  "mysql",\n  "--password",\n  "my ${V}",\n)`, 'exec(\n  "mysql",\n  "--password",\n  "•••",\n)'],
+  ["a command in a call", `run("--password 'my ${V}'")`, `run("--password '•••'")`],
+  ["curl -u as the first item of a call", `curl("-u", "me:my ${V}")`, 'curl("-u", "me:•••")'],
+  ["an item that starts like a short option", `run("--password", "-p${V}")`, 'run("--password", "•••")'],
+  ["an item that starts like a short option, and more", `run("--password", "-p"${V})`, 'run("--password", "•••")'],
   // Dockerfile.
   ["ENV NAME value", `ENV API_KEY ${V}`, "ENV API_KEY •••"],
   ["ENV NAME value over the line", `ONBUILD ENV API_KEY my ${V} \\`, "ONBUILD ENV API_KEY ••• \\"],
@@ -205,6 +239,26 @@ describe("redactText: what is deliberately kept", () => {
     "tool --secret-name db --token-file ./t --password_file ./p --no-password db",
     'args: ["--password", "--verbose"]',
     'run("--password", password)',
+    "tool my-token x docs/--token-notes y a--client-secret z",
+    ".field--password {",
+    'use "--password" "carefully"',
+    'see (this) and [that]: use "--password" "carefully"',
+    'args: [--password, "--verbose"]',
+    'args: [\n  --password,\n  "--verbose",\n]',
+    'args: [--password, "${PW}"]',
+    'ARGS=("--password" "--verbose" "--token" "-t" "--secret" "$S")',
+    '["Use --password, ", "or --token, " + x]',
+    // Definitions of options.
+    'parser.add_argument("--password", "-p", help="The password to use")',
+    'parser.add_argument(\n    "--password",\n    "-p",\n    help="The password to use",\n)',
+    '@click.option("--token", "-t")',
+    '@click.option(\n    "--token",\n    "-t",\n)',
+    '.option("--api-key", "The API key for X")',
+    '.option( "--api-key" , "The API key for X")',
+    '.option("--api-key",\n  "The API key for X")',
+    '.option(\n  "--api-key",\n  "The API key for X",\n)',
+    '["--password", "-p"]',
+    '[\n  "--password",\n  "-p",\n]',
     "ENV PATH /usr/bin",
     "ARG API_KEY",
     "API_KEY:\n  description: The key\nPORT:\n  value: 8080",
@@ -223,13 +277,33 @@ describe("redactText: what is deliberately kept", () => {
 
 describe("SECRET_FIELD: social security and card numbers", () => {
   it("knows them however they are written", () => {
-    for (const n of ["ssn", "SSN", "user_ssn", "userSsn", "customerSSN", "ssnNumber", "ssn_last4", "ssnumber", "ssnNo", "userssn", "pan", "PAN", "cardPan", "card_pan", "cardpan"])
-      expect(SECRET_FIELD.test(n), n).toBe(true);
+    for (const n of ["ssn", "SSN", "user_ssn", "userSsn", "customerSSN", "ssnNumber", "ssn_last4", "ssnumber", "ssnNo", "userssn"]) expect(SECRET_FIELD.test(n), n).toBe(true);
+    for (const n of ["pan", "PAN", "cardPan", "card_pan", "cardpan", "posPan", "posPAN", "POSPAN", "pos_pan", "customersPan", "customerspan", "sPan"]) expect(SECRET_FIELD.test(n), n).toBe(true);
   });
   it("leaves out words that hold those letters by chance", () => {
-    for (const n of ["className", "CLASSNAME", "businessName", "addressNumber", "processNode", "accessNote", "businessNo", "span", "colSpan", "timespan"]) expect(SECRET_FIELD.test(n), n).toBe(false);
-    const jsx = '<td className="total-row" colSpan="2">';
-    expect(redactText(jsx)).toMatchObject({ text: jsx, count: 0 });
+    for (const n of ["className", "CLASSNAME", "businessName", "addressNumber", "processNode", "accessNote", "businessNo"]) expect(SECRET_FIELD.test(n), n).toBe(false);
+    for (const n of [
+      "span",
+      "Span",
+      "SPAN",
+      "colspan",
+      "colSpan",
+      "COLSPAN",
+      "col_span",
+      "COL_SPAN",
+      "col-span",
+      "tableColspan",
+      "rowspan",
+      "rowSpan",
+      "timespan",
+      "TimeSpan",
+      "lifespan",
+      "rootSpan",
+      "tspan",
+    ])
+      expect(SECRET_FIELD.test(n), n).toBe(false);
+    for (const code of ['<td className="total-row" colSpan="2">', '<td colspan="12" rowspan="34">', 'const span = "total-row-2";', 'span: "total-row-2"'])
+      expect(redactText(code)).toMatchObject({ text: code, count: 0 });
   });
 });
 
@@ -291,6 +365,7 @@ describe("no pattern is quadratic", () => {
     ["DSN with tcp", "a:" + "b@".repeat(N / 2) + "tcp("],
     ["mysql flags", "mysql -p".repeat(N / 8)],
     ["hex runs", "k = " + "0123456789abcdef".repeat(N / 16)],
+    ["short hex values on one line", "k = 0123456789abcdef0123456789abcdef ".repeat(Math.floor(N / 37))],
     ["webhooks", "https://hooks.slack.com/services/".repeat(Math.floor(N / 34))],
     ["lines", "k: v\n".repeat(N / 5)],
     ["CRs", "\r".repeat(N)],
@@ -300,10 +375,16 @@ describe("no pattern is quadratic", () => {
     ...["--token ", "--token a ", '"--token",', '--token "', "--token ${{ ", "--token $(", "--token a'", "--token" + " ".repeat(50), "- ", "login -p ", "curl -u a: ", "curl -uuuu "].map(line),
     ["options in a list, spaces", "[" + ('"--token"' + " ".repeat(30)).repeat(N / 40)],
     ["one option and spaces", `["--token"${" ".repeat(N)}x`],
+    ...['("--token", "a b", ', '("--token", "-t", ', "a=--token b ", "a--token ", "--token = ", "${{ --a }}", '--token ""', "--token ''\"a", "--token a'$"].map(line),
+    ...['[--token, "', "[--token, '", '[--token, "a" ', '[--token , "a",', '("--token" "a" ', '("--token" "', '"--token" ', "[--token, \"\\'"].map(line),
+    ["a plain option and spaces behind a quoted item", ('[--token, "a"' + " ".repeat(50)).repeat(N / 70)],
+    ["options in calls, spaces", `(${" ".repeat(50)}"--token", "a b"`.repeat(N / 70)],
+    ["one call and spaces", `(${" ".repeat(N)}"--token", "a b"`],
+    ["words that end in long options", ("--a".repeat(33) + " ").repeat(N / 200)],
     ["references", "token: " + "${{ a.b.c || ".repeat(Math.floor(N / 13))],
     ["one long option", "--" + "a-".repeat(N / 2)],
     ["one long list item", "- --token" + "a".repeat(N) + " x"],
-    ...["token:\n", "token:\n value:\n", "--token \\\n", "- --token\n", '"--token",\n', "ENV TOKEN a\n"].map(lines),
+    ...["token:\n", "token:\n value:\n", "--token \\\n", "- --token\n", '"--token",\n', '(\n"--token",\n"a b",\n', "ENV TOKEN a\n"].map(lines),
     ["ENV and spaces", "ENV" + " ".repeat(N) + "TOKEN x"],
   ];
   for (const [name, text] of inputs) {

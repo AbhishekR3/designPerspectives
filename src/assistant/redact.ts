@@ -759,18 +759,24 @@ function closingLine(lines: string[], i: number, quote: string): number {
 
 /** A line that may hold an option, or start a command that has some on the next line. */
 const MAY_HOLD_OPTION = /-|curl|wget|hurl|login/;
-/** A word of a command, without its quotes; a `${{ … }}` holds spaces and is one word. */
-const COMMAND_WORD = /(?:\$\{\{[^{}\n]{0,200}\}\}|[^\s"'`,()[\]])+/g;
-/** The value of an option: quoted (up to the end of the line when the quote does not close there), or one word. A quote with a letter behind it is part of the word. */
-const OPTION_VALUE = /(\\?["'`])((?:(?!\1).)*)|(?:\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`]|["'`](?=[\p{L}\p{N}]))+/uy;
+/** A word of a command, without its quotes; a `${{ … }}` holds spaces and is one word, unless an option can be in it. */
+const COMMAND_WORD = /(?:\$\{\{(?:(?!--)[^{}\n]){0,200}\}\}|[^\s"'`,()[\]])+/g;
+/** The value of an option: quoted (up to the end of the line when the quote does not close there; empty quotes in front of others say nothing), or one word. A quote is part of the word unless what stands behind it can follow a text that ends. */
+const OPTION_VALUE = /(?:(?:""|'')(?=["']))*(\\?["'`])((?:(?!\1).)*)|(?:\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`]|["'`](?=[^\s"'`,;:)\]}+.<>/\\]))+/uy;
 /** What a quoted value goes on with: `"ab"cd` is one word. */
 const BEHIND_QUOTE = /[^\s"'`,;)\]}]+/y;
 /** From an option to its value: spaces; or, in a list, the quote that ends the option, a comma, and the next item, which is quoted too (else it is a variable). */
 const TO_NEXT = /[ \t]+(?=\S)|\\?["'`]\s*,\s*(?=\\?["'`])/y;
-/** The same in a YAML list without quotes (`[--password, x]`). */
-const TO_NEXT_PLAIN = /\s*,\s*(?=[^\s"'])/y;
+/** The same in a YAML list, from an option without quotes (`[--password, x]`); a quoted next item ends there or in front of a comma, else the quote ends the text that the option is in. */
+const TO_NEXT_PLAIN = /\s*,\s*(?=[^\s"']|(?:"(?:\\.|[^"\\])*"|'[^']*')\s*(?:[,\]]|$))/y;
+/** The same in a list of a shell (`("--password" "x")`). */
+const TO_NEXT_SHELL = /["'][ \t]+(?=["'])/y;
 const PLAIN_ITEM = /[^\s,\]]+/y;
 const LIST_ITEM = /^\s*-\s+(?=\S)/;
+/** In quotes behind an option: another option (`"--password", "-p"`), not a value. */
+const ONE_LETTER_OPTION = /^-[A-Za-z]$/;
+/** Behind an option, no value: the rest of the command or of the code (`--token = x` is an assignment, which the other rules mask). */
+const PUNCTUATION = /^[=:{}()[\]|&;<>\\+,]+$/;
 /** What stands before the text of a line: the indent, and the mark of a list item or of a comment. */
 const LINE_START = /^\s*(?:(?:-|\*|#+|\/\/)\s+)?/;
 const COMMAND_END = /^(?:&&|\|\|?|;)$/;
@@ -779,7 +785,10 @@ const HTTP_TOOL = /(?:^|[/@])(?:curl|wget|curlie|hurl)(?:\.exe)?$/;
 const USER_OPTION = /^(?:--?(?:proxy-)?user(?==|$)|-[A-Za-z]{0,6}?[uU])/;
 /** `-p`, which can have its value attached (`-pX`), so not `-password X`. */
 const LOGIN_OPTION = /^-p(?!ass(?:word|wd|phrase)?(?:=|$))/;
-const OPTION_NAME = /^--?[A-Za-z][\w-]{1,80}/;
+/** The option that ends a word: all of it, or a `--name` behind a character that is no part of a name or a written `\n` (`ARGS=--token x`, `"run\n--token x"`). */
+const OPTION_AT_END = /(?:^|(?:[^\w-]|\\[a-z])(?=--))(--?[A-Za-z][\w-]{1,80})$/;
+/** These names count behind anything, a letter too (`a--password x`). */
+const PLAIN_OPTION_AT_END = /--(?:password|passwd|pass|secret|token|api-?key)$/i;
 
 /** An option whose value is a secret: its name and the last word of it say so (not `--password-stdin`, `--secret-name` or `--no-password`). */
 function isSecretOption(option: string): boolean {
@@ -787,6 +796,15 @@ function isSecretOption(option: string): boolean {
   const last = name.slice(Math.max(name.lastIndexOf("-"), name.lastIndexOf("_")) + 1);
   return isSecretName(name) && (isSecretName(last) || /key$/i.test(last)) && !/^no-/i.test(name);
 }
+
+/** The option at the end of `word` whose value is a secret. Only the last characters are read, so a long word costs no more. */
+function secretOption(word: string): string | undefined {
+  const option = OPTION_AT_END.exec(word.slice(-100))?.[1];
+  return option !== undefined && isSecretOption(option) ? option : PLAIN_OPTION_AT_END.exec(word.slice(-12))?.[0];
+}
+
+/** Where an option stands: a word of a command, or a quoted item of a list or a call. */
+type Place = "word" | "item" | "first item of a call";
 
 /** What the command read so far says about the options that follow. */
 interface Command {
@@ -796,10 +814,12 @@ interface Command {
   login: boolean;
   /** An option at the end of the line, whose value is on the next one. */
   waits: string | null;
+  /** Where that option stands. */
+  place: Place;
   /** How the command goes on in the next line: behind a `\`, or with the next item of a list. */
   goesOn: "no" | "line" | "quoted item" | "list item";
 }
-const NO_COMMAND: Command = { http: false, login: false, waits: null, goesOn: "no" };
+const NO_COMMAND: Command = { http: false, login: false, waits: null, place: "word", goesOn: "no" };
 
 /** Whether `line`, whose text starts at `start`, is what `goesOn` says comes next. */
 function isNext(goesOn: Command["goesOn"], line: string, start: number): boolean {
@@ -817,26 +837,43 @@ function isNext(goesOn: Command["goesOn"], line: string, start: number): boolean
   }
 }
 
-/** The line with the values of its options masked, and the command as it goes on in the next line. */
-function maskOptions(line: string, n: number, hit: HitFn, before: Command): [string, Command] {
+/** The place of the option from `from` to `end`. In front of the first item of a call is a "(", which can end the line before (`opened`) when the item starts this line, at `start`. */
+function placeOf(line: string, from: number, end: number, start: number, opened: boolean): Place {
+  const quote = line.charAt(end);
+  if (!/["'`]/.test(quote)) return "word";
+  if (line.charAt(from - 1) !== quote) return "item";
+  let i = from - 2;
+  while (i >= start && /\s/.test(line.charAt(i))) i--;
+  return (i < start ? opened : line.charAt(i) === "(") ? "first item of a call" : "item";
+}
+
+/** The line with the values of its options masked, and the command as it goes on in the next line. `opened`: the line before ends with a "(". */
+function maskOptions(line: string, n: number, hit: HitFn, before: Command, opened: boolean): [string, Command] {
   let out = "";
   let done = 0;
-  /** Masks the value at `at` and gives where it ends. Of a `user:password` only what follows the ":" is the secret. */
-  const mask = (option: string, at: number, shape = OPTION_VALUE): number => {
+  /**
+   * Masks the value at `at` and gives where it ends. Of a `user:password` only what follows the ":" is the secret.
+   * Behind the first item of a call, a quoted text of several words describes the option (`.option("--token", "The token to use")`) and stays; `curl("-u", …)` uses it.
+   */
+  const mask = (option: string, at: number, place: Place = "word", shape = OPTION_VALUE): number => {
     shape.lastIndex = at;
     const m = shape.exec(line);
     if (!m) return at;
     const quote = m[1] ?? "";
     const value = m[2] ?? m[0];
-    const end = at + quote.length + value.length;
-    const user = USER_OPTION.test(option);
+    const end = at + m[0].length;
+    const user = !isSecretOption(option) && USER_OPTION.test(option); // `-auth-token` starts like `-sSu`
     const from = user ? value.indexOf(":") + 1 : 0;
     const secret = value.slice(from);
-    if (value.startsWith(quote ? "--" : "-")) return at; // another option
-    if ((user && from === 0) || isSafe(secret) || !hit(option.startsWith("--") ? "command flag" : "command password", secret, n, option)) return end;
+    if (quote ? place !== "word" && value.startsWith("--") : value.startsWith("-") || PUNCTUATION.test(value)) return at; // another option, or no value
     BEHIND_QUOTE.lastIndex = end + quote.length;
     const more = quote ? (BEHIND_QUOTE.exec(line)?.[0].length ?? 0) : 0;
-    out += `${line.slice(done, at + quote.length + from)}${MASK}${more ? quote : ""}`;
+    const whole = quote !== "" && more === 0 && line.startsWith(quote, end);
+    if (whole && (ONE_LETTER_OPTION.test(value) || (place === "first item of a call" && isSecretOption(option) && /[ \t]/.test(value.trim())))) return at;
+    // `"$X"ab` is no reference; a `\` behind the quote starts something else.
+    const safe = isSafe(secret) && (more === 0 || line.charAt(end + quote.length) === "\\");
+    if ((user && from === 0) || safe || !hit(option.startsWith("--") ? "command flag" : "command password", secret, n, option)) return end;
+    out += `${line.slice(done, end - secret.length)}${MASK}${more ? quote : ""}`;
     done = more ? end + quote.length + more : end;
     return done;
   };
@@ -844,38 +881,57 @@ function maskOptions(line: string, n: number, hit: HitFn, before: Command): [str
   const next = isNext(before.goesOn, line, start);
   let { http, login } = next ? before : NO_COMMAND;
   let waits: string | null = null;
+  let waitsAt: Place = "word";
+  /** In a `${{ … }}` that is read word by word, where `||` ends no command. */
+  let inExpression = false;
   // The end of the last word: behind it are quotes, commas and a "\", and an option there has its value on the next line.
   let last = line.length;
   while (last > 0 && /[\s\\,"'`]/.test(line.charAt(last - 1))) last--;
   const bracket = line.indexOf("[");
-  COMMAND_WORD.lastIndex = next && before.waits !== null ? mask(before.waits, start) : 0;
+  let open = 0;
+  let counted = 0;
+  /** Whether a "(" or "[" is open at `to`. */
+  const inBrackets = (to: number): boolean => {
+    for (; counted < to; counted++) {
+      const c = line.charAt(counted);
+      if (c === "(" || c === "[") open++;
+      else if ((c === ")" || c === "]") && open > 0) open--;
+    }
+    return open > 0;
+  };
+  COMMAND_WORD.lastIndex = next && before.waits !== null ? mask(before.waits, start, before.place) : 0;
   for (let m = COMMAND_WORD.exec(line); m; m = COMMAND_WORD.exec(line)) {
     const word = m[0];
     const wordEnd = m.index + word.length;
-    if (COMMAND_END.test(word)) http = login = false;
-    else if (HTTP_TOOL.test(word)) http = true;
+    if (word.includes("${{") || word.includes("}}")) inExpression = word.lastIndexOf("${{") > word.lastIndexOf("}}");
+    if (COMMAND_END.test(word)) {
+      if (!inExpression) http = login = false;
+    } else if (HTTP_TOOL.test(word)) http = true;
     else if (word === "login") login = true;
-    if (!word.startsWith("-")) continue;
-    // `-u` of an HTTP tool and `-p` of a login, whose value can be attached to them; else any option named like a secret.
+    // `-u` of an HTTP tool and `-p` of a login, whose value can be attached to them; else an option named like a secret that ends the word (`--password=x` is an assignment, which the other rules mask).
     const short = (http ? USER_OPTION.exec(word)?.[0] : undefined) ?? (login ? LOGIN_OPTION.exec(word)?.[0] : undefined);
-    const option = short ?? OPTION_NAME.exec(word)?.[0] ?? "";
-    if (short === undefined && !isSecretOption(option)) continue;
-    const end = m.index + option.length;
+    const option = short ?? secretOption(word);
+    if (option === undefined) continue;
+    const from = short === undefined ? wordEnd - option.length : m.index;
+    const end = from + option.length;
+    const place = placeOf(line, from, end, start, opened);
     let value = end;
-    if (end < wordEnd || line[end] === "=") {
-      if (short === undefined) continue; // `--password=x`: an assignment, which the other rules mask
-      value = mask(option, line[end] === "=" ? end + 1 : end);
-    } else if (end === last) waits = option;
-    else {
-      TO_NEXT.lastIndex = TO_NEXT_PLAIN.lastIndex = end;
-      if (TO_NEXT.test(line)) value = mask(option, TO_NEXT.lastIndex);
-      else if (bracket >= 0 && bracket < end && TO_NEXT_PLAIN.test(line)) value = mask(option, TO_NEXT_PLAIN.lastIndex, PLAIN_ITEM);
+    if (end < wordEnd) value = mask(option, line[end] === "=" ? end + 1 : end);
+    else if (end === last) {
+      waits = option;
+      waitsAt = place === "word" && !line.trimEnd().endsWith("\\") ? "item" : place;
+    } else {
+      TO_NEXT.lastIndex = TO_NEXT_PLAIN.lastIndex = TO_NEXT_SHELL.lastIndex = end;
+      if (bracket >= 0 && bracket < end && TO_NEXT_PLAIN.test(line))
+        value = mask(option, TO_NEXT_PLAIN.lastIndex, "item", /["']/.test(line.charAt(TO_NEXT_PLAIN.lastIndex)) ? OPTION_VALUE : PLAIN_ITEM);
+      else if (TO_NEXT.test(line)) value = mask(option, TO_NEXT.lastIndex, place);
+      else if (line.charAt(from - 1) === line.charAt(end) && TO_NEXT_SHELL.test(line) && inBrackets(from)) value = mask(option, TO_NEXT_SHELL.lastIndex, "item");
     }
     COMMAND_WORD.lastIndex = Math.max(value, wordEnd);
   }
   const tail = line.trimEnd().at(-1);
   const goesOn = tail === "\\" ? "line" : tail === "," ? "quoted item" : LIST_ITEM.test(line) ? "list item" : "no";
-  return [out + line.slice(done), { http, login, waits, goesOn }];
+  return [out + line.slice(done), { http, login, waits, place: waitsAt, goesOn }];
 }
 
 function redactLines(text: string, hit: HitFn): string {
@@ -896,7 +952,7 @@ function redactLines(text: string, hit: HitFn): string {
     if (MYSQL_WORD.test(line) && line.includes("-p")) {
       lines[i] = line.replace(MYSQL_P, (m, lead: string, flag: string, value: string) => (hit("command password", value, n, "-p") ? `${lead}${flag}${MASK}` : m));
     }
-    if (command.goesOn !== "no" || MAY_HOLD_OPTION.test(line)) [lines[i], command] = maskOptions(lines[i]!, n, hit, command);
+    if (command.goesOn !== "no" || MAY_HOLD_OPTION.test(line)) [lines[i], command] = maskOptions(lines[i]!, n, hit, command, lines[i - 1]?.trimEnd().endsWith("(") ?? false);
     /** The name of the secret that the `value` on this line holds. */
     let valueOf = "";
     if (line.trim() !== "") while (indent <= (parents.at(-1)?.indent ?? -1)) parents.pop();
@@ -1001,8 +1057,8 @@ function maskHex(text: string, hit: HitFn): string {
   const at = lineFinder(text);
   let t = text.replace(HEX_ASSIGN, (m, name: string, q1: string, sep: string, q2: string, hex: string, offset: number, all: string) => {
     if (hashy(name)) return m;
-    const lineStart = all.lastIndexOf("\n", offset) + 1;
-    const before = all.slice(lineStart, offset);
+    // Enough for the words of a declaration: a line can be very long and hold many of these.
+    const before = all.slice(Math.max(0, offset - 200), offset).replace(/^[^]*\n/, "");
     if (!isSecretName(name) && !/^[A-Z][A-Z0-9_]{2,}$/.test(name) && !CONSTANT_DECL.test(before)) return m;
     if (!hit("hex key", hex, at(offset + name.length + q1.length + sep.length + q2.length), name)) return m;
     return `${name}${q1}${sep}${q2}${MASK}${q2}`;
