@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { hideFolders } from "../../src/core/codeView.js";
+import { ownFolderTest } from "../../src/assistant/fileGate.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
@@ -62,6 +63,13 @@ async function check(c: Client, link: string | null): Promise<void> {
   // Search finds the name in the code file only.
   const found = await ok(c.get("/api/code/search", { q: "zebraMarker" }));
   expect(found.files.map((f: { path: string }) => f.path)).toEqual([CODE]);
+  // Another spelling of a path in architecture/ is refused, never read: an absolute path, and a drive-letter name (a link could hold one).
+  const { codeRoot } = await ok(c.get("/api/state"));
+  for (const p of [path.join(codeRoot, HANDOFF), path.join(codeRoot, "architecture", "workspace.json"), `c:${HANDOFF}`]) {
+    const r = await c.get("/api/code/file", { path: p });
+    expect([p, r.status, r.text.includes("zebraMarker")]).toEqual([p, 422, false]);
+  }
+  expect((await c.get("/api/code/tree", { path: path.join(codeRoot, "architecture") })).status).toBe(404);
   if (link) {
     expect((await c.get("/api/code/file", { path: `${link}/workspace.json` })).status).toBe(404);
     expect((await c.get("/api/code/tree", { path: link })).status).toBe(404);
@@ -120,7 +128,26 @@ describe.skipIf(!hasGit)("at a git ref", () => {
   });
 });
 
+describe("a drive-letter name", () => {
+  it("a link named like a drive letter to architecture/ is refused as outside the code folder", async () => {
+    const dir = project();
+    fs.symlinkSync(path.join(dir, "architecture"), path.join(dir, "c:x"));
+    const c = client(dir);
+    const r = await c.get("/api/code/file", { path: "c:x/import/handoff/prompt.md" });
+    expect([r.status, r.text.includes("zebraMarker")]).toEqual([422, false]);
+  });
+});
+
 describe("hideFolders", () => {
+  it("a path that leaves the code root, or is absolute, is hidden when the project has own folders in the code root", () => {
+    const dir = project();
+    const disk = new DiskCode(dir);
+    const shown = hideFolders(disk, ownFolderTest({ root: dir, codeRoot: dir }, disk));
+    expect(shown.read(path.join(dir, HANDOFF))).toBeNull();
+    expect(shown.read(path.join(dir, CODE))).toBeNull();
+    expect(shown.read(CODE)).toContain("zebra_marker");
+  });
+
   it("takes a hidden path and everything below it out of every reader, and leaves the rest", () => {
     const dir = project();
     const shown = hideFolders(new DiskCode(dir), (rel) => rel === "architecture" || rel.startsWith("architecture/"));

@@ -350,7 +350,12 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   ];
   for (const [el, paths] of codeMap) U(el, { codePaths: paths });
   // Key code (COD-15): the main file and function of a component, pinned so a reader starts there; dp checks each against the code.
-  U(signin, { keyCode: [{ path: "sample_code/api/sign_in.py", name: "sign_in", line: 6 }, { path: "sample_code/api/security.py", name: "authenticate", line: 13 }] });
+  U(signin, {
+    keyCode: [
+      { path: "sample_code/api/sign_in.py", name: "sign_in", line: 6 },
+      { path: "sample_code/api/security.py", name: "authenticate", line: 13 },
+    ],
+  });
   // Where calls leave and arrive in the code (the C4 code diagrams draw the lines to these files). Two are set
   // by hand; the others (Accounts Summary Controller -> Mainframe Facade, Reset Password -> E-mail Component, ...)
   // are guessed from the imports, and a line from a box with no code stays on the element's own box.

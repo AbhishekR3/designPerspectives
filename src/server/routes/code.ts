@@ -144,7 +144,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   app.get("/api/code/file", (c) => {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
-    if (own(p)) throw new HttpError(404, "No such file.");
+    // The path is made clean first (inside the code root, no hidden part, never absolute), so the own-folder test sees the
+    // path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
+    const rel = relOf(p);
+    if (own(rel)) throw new HttpError(404, "No such file.");
     const v = view();
     // A file over MAX_BYTES is refused with its size in every version, as readCodeFile refuses the code folder's: never
     // shown cut (SEC-02). The size is found without reading the file (`git cat-file -s`, the planned file's length).
@@ -152,14 +155,12 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       if (size !== null && size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
     };
     if (v.git) {
-      const rel = relOf(p);
       refuseLarge(v.code.sizeOf?.(rel) ?? null);
       const content = v.code.read(rel);
       if (content === null) throw new ModelError("No such file in this version.");
       return c.json({ path: rel, content, mtime: 0, planned: null, readOnly: true } satisfies CodeFile);
     }
     if (v.draft) {
-      const rel = relOf(p);
       const plan = drafts.codePlan(v.draft);
       const planned = plan.files().get(rel);
       const readOnly = !ctx.access(c).can.editThis;
@@ -171,7 +172,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
       return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly, ...(planned ? { original: { content: onDisk.content, mtime: onDisk.mtime } } : {}) } satisfies CodeFile);
     }
     // Main: the code folder's file, never saved from here (CODE_ON_MAIN).
-    return c.json({ ...codemod.readCodeFile(project.codeRoot, p), planned: null, readOnly: true } satisfies CodeFile);
+    return c.json({ ...codemod.readCodeFile(project.codeRoot, rel), planned: null, readOnly: true } satisfies CodeFile);
   });
 
   app.put("/api/code/file", async (c) => {

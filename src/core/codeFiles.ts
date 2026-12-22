@@ -171,7 +171,8 @@ export function inFolders(source: Pick<CodeSource, "resolved">, folders: readonl
   };
   return (rel) => {
     const p = cleanRel(rel);
-    if (p === null) return false;
+    // A path that leaves the code root, or is absolute, is never shown as code: no other spelling gets past the test.
+    if (p === null) return true;
     if (within(p)) return true;
     const real = source.resolved?.(p);
     return real !== undefined && real !== null && real !== p && within(real);
