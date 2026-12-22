@@ -44,7 +44,7 @@ function committed(files: Record<string, string>, dir = tmpDir()): { dir: string
 }
 
 /** A gate that opens every file and masks nothing: these tests are about matching, order and caps (code-search-gate.test.ts tests the real gate). */
-const OPEN: CodeGate = { allows: () => true, mask: (_rel, text) => text };
+const OPEN: CodeGate = { allows: () => true, closed: () => null, mask: (_rel, text) => text };
 
 /** A code source held in memory with no listing or batch read of its own: the search walks it through `list` and reads it through `read`. */
 function memory(files: Record<string, string>): CodeSource {
@@ -214,6 +214,7 @@ describe("masking decides", () => {
     };
     const gate: CodeGate = {
       allows: () => true,
+      closed: () => null,
       mask: (rel, text) => (rel === "drop.ts" ? null : text.replace("'parseOrder-token-123'", "'•••'").replace("'longsecretvalue'", "'•••'").replace("'parseOrder99'", "'•••'")),
     };
     const r = searchCode(memory(files), gate, "parseOrder");

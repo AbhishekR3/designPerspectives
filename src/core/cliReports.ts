@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { expandPaths } from "./codeMap.js";
+import type { CodeGate, CodeSource } from "./codeFiles.js";
+import { checkKeyCode, keyCodeEntriesOf } from "./keyCode.js";
 import { decisionWarnings } from "./decisions.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
@@ -46,6 +48,13 @@ export interface CheckOptions {
   localLinks?: boolean;
   /** Count the comment threads (`CheckResult.comments`, and an info line when there are any or some could not be read). Only `dp check` asks. */
   comments?: boolean;
+  /**
+   * Check the key code of every element (`dp.code.key`, COD-15) against this code, through this gate (the caller builds it:
+   * `projectCodeGate` in src/assistant/fileGate.ts; core never imports the assistant). Absent: no key-code lines at all (the
+   * home page card and the import status call `checkProject` without one). `{problem}`: why there is no gate; one info line
+   * says key code was not checked (only when some element has key code).
+   */
+  keyCode?: { source: CodeSource; gate: CodeGate } | { problem: string };
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
@@ -78,16 +87,38 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     /* duplicate IDs: already an error */
   }
   if (idx) {
-    const check = (label: string, all: string[]) => {
+    /** Warns about hidden and missing code paths; gives those paths back. */
+    const check = (label: string, all: string[]): string[] => {
       // Hidden paths are never read (SEC-02): say so, rather than calling them missing.
       const hidden = all.filter((p) => isHidden(String(p)));
       for (const h of hidden) warnings.push(`${label} points to "${h}", a hidden path (a name starting with a dot); hidden files are never read, so it maps nothing.`);
       const paths = all.filter((p) => !hidden.includes(p));
-      if (!paths.length) return;
+      if (!paths.length) return hidden;
       const [, missing] = expandPaths(main.codeRoot, paths);
       for (const m of missing) warnings.push(`${label} points to "${m}", which does not exist in ${main.codeRoot}.`);
+      return [...hidden, ...missing];
     };
-    for (const el of idx.elements.values()) check(`"${el.name}"`, getJson<string>(el, CODE_KEY));
+    const unchecked: string[] = [];
+    const keyed = opts.keyCode;
+    for (const el of idx.elements.values()) {
+      const gone = check(`"${el.name}"`, getJson<string>(el, CODE_KEY));
+      const entries = keyed ? keyCodeEntriesOf(el) : [];
+      if (!keyed || !entries.length) continue;
+      if ("problem" in keyed) {
+        unchecked.push(keyed.problem);
+        continue;
+      }
+      const found = checkKeyCode(keyed.source, keyed.gate, { codePaths: getJson<string>(el, CODE_KEY), keyCode: entries }, { missingPaths: gone });
+      for (const c of found) {
+        const who = `"${el.name}"`;
+        const what = c.entry.name === undefined || c.entry.name === "" ? `key code "${c.entry.path}"` : `key code "${c.entry.name}" in "${c.entry.path}"`;
+        if (c.status === "file-missing") warnings.push(`${who} has key code "${c.entry.path}", which is not in ${keyed.source.label}.`);
+        else if (c.status === "name-missing") warnings.push(`${who} has ${what}, which is not in the file any more.`);
+        else if (c.status === "outside-paths") warnings.push(`${who} has key code "${c.entry.path}", which is not under its code paths any more.`);
+        else if (c.status === "moved") infos.push(`${who} ${what} moved from line ${c.entry.line ?? "?"} to line ${c.line ?? "?"}.`);
+      }
+    }
+    if (unchecked[0] !== undefined) infos.push(`Key code was not checked: ${unchecked[0]}`);
     for (const r of idx.relationships.values()) check(`Relationship "${lineName(idx, r)}"`, getJson<string>(r, CODE_KEY));
     const i = idx;
     warnings.push(...decisionWarnings(main.decisions, (id) => i.elements.has(id) || i.relationships.has(id)));

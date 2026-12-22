@@ -116,6 +116,12 @@ export interface Excerpt {
 export interface FileSelector {
   /** Why `rel` may not be opened for BMO, or null when it may. */
   refused(rel: string): string | null;
+  /**
+   * Why the rules close `rel` whether or not a file is there (outside the code folder, hidden, the intake, the ignore list, a
+   * deny-listed name, the project's own folders; for a link, its real path held to the same rules), or null. Never looks at
+   * whether the file exists, so it cannot be used to find out.
+   */
+  closedBy(rel: string): string | null;
   /** The redacted text of an allowed file, or `{refused}` with the reason it is not given. */
   read(rel: string): Excerpt | { refused: string };
   /** The globs that must not be opened (intake `mustNotOpen`, `scope.exclude`, the ignore list), for the prompt. */
@@ -145,15 +151,15 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     if (include.length && !include.some((g) => globMatches(g, rel))) return "it is outside the scope given in the intake";
     return deniedName(rel);
   };
-  const refused = (rel0: string): string | null => {
-    const rel = cleanRel(rel0);
+  /** The rules on the path as given (outside, the rules, the own folders). */
+  const closedAsGiven = (rel: string | null): string | null => {
     if (rel === null || rel === "") return "it is outside the code folder";
     const why = rulesFor(rel);
     if (why) return why;
-    if (own?.(rel)) return OWN_FOLDER_REASON;
-    if (!code.hasRoot) return "there is no code folder";
-    if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
-    // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing).
+    return own?.(rel) ? OWN_FOLDER_REASON : null;
+  };
+  // A link: the file it really is must pass the same rules (a link into a closed folder or to id_rsa opens nothing).
+  const closedByLink = (rel: string): string | null => {
     const real = code.resolved?.(rel);
     if (real !== undefined && real !== null && real !== rel) {
       const viaLink = rulesFor(real);
@@ -161,9 +167,24 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     }
     return null;
   };
+  const refused = (rel0: string): string | null => {
+    const rel = cleanRel(rel0);
+    const why = closedAsGiven(rel);
+    if (why || rel === null) return why;
+    if (!code.hasRoot) return "there is no code folder";
+    if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
+    return closedByLink(rel);
+  };
+  const closedBy = (rel0: string): string | null => {
+    const rel = cleanRel(rel0);
+    const why = closedAsGiven(rel);
+    if (why || rel === null) return why;
+    return code.hasRoot ? closedByLink(rel) : null;
+  };
   return {
     mustNotOpen: never.map((n) => n.glob),
     refused,
+    closedBy,
     read(rel0) {
       const why = refused(rel0);
       if (why) return { refused: why };

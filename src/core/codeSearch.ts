@@ -50,7 +50,7 @@ export const SEARCH_FILES_MAX = 10_000;
 /** A search stops after this long (milliseconds) and says it was cut. */
 export const SEARCH_BUDGET_MS = 2_000;
 /** A file with a NUL character among its first this many is binary, and skipped. */
-const BINARY_PROBE = 8192;
+export const BINARY_PROBE = 8192;
 
 /** The element whose code paths bound a search. */
 export interface CodeSearchScope {
@@ -136,7 +136,7 @@ export function styleVariants(words: readonly string[]): string[] {
 // ------------------------------------------------------------------ matching
 
 /** A token character: letters, digits, `_` and `$`. */
-const TOKEN = "[\\p{L}\\p{N}_$]";
+export const TOKEN = "[\\p{L}\\p{N}_$]";
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 /** The tiers, best first. `satisfies` makes a new member of CodeSearchMatch fail the build here until it has a rank. */
 const RANK = { whole: 0, style: 1, part: 2 } as const satisfies Record<CodeSearchMatch, number>;
@@ -294,7 +294,7 @@ function rootsOf(paths: readonly string[]): string[] {
 }
 
 /** The paths to search, in path order, at most FILES_MAX; `cut` when there were more. */
-function pathsOf(source: CodeSource, scope: CodeSearchScope | null): { paths: string[]; cut: boolean } {
+export function pathsOf(source: CodeSource, scope: CodeSearchScope | null): { paths: string[]; cut: boolean } {
   const paths: string[] = [];
   let cut = false;
   for (const under of scope ? rootsOf(scope.paths) : [""]) {

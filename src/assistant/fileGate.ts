@@ -17,7 +17,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { inFolders, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { DiskCode, inFolders, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { ownFolders } from "../core/project.js";
 import { realLoose } from "../core/util.js";
 import { readState } from "../import/analysis.js";
@@ -78,9 +78,19 @@ export function searchGate(env: GateEnv): CodeGate | { problem: string } {
   if ("problem" in files) return files;
   return {
     allows: (rel) => files.gate.refused(rel) === null,
+    closed: (rel) => files.gate.closedBy(rel),
     mask: (_rel, text) => {
       const r = redactText(text);
       return r.failed ? null : r.text;
     },
   };
+}
+
+/**
+ * The gate of `dp check` for a project: its code folder (or `code`, for a test) and the file gate over it, or why there is
+ * none. The result is `CheckOptions.keyCode` (src/core/cliReports.ts).
+ */
+export function projectCodeGate(project: GateEnv["project"], code: CodeSource = new DiskCode(project.codeRoot)): { source: CodeSource; gate: CodeGate } | { problem: string } {
+  const gate = searchGate({ project, view: { code } });
+  return "problem" in gate ? gate : { source: code, gate };
 }

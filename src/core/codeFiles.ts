@@ -86,6 +86,12 @@ export interface CodeSource {
 export interface CodeGate {
   /** True when the file may be read: not hidden, closed by the intake, denied by name or outside the code root (links checked). */
   allows(rel: string): boolean;
+  /**
+   * Why the gate's rules close the path whether or not a file is there (hidden, closed by the intake or the ignore list, a
+   * deny-listed name, the project's own folders, outside the code root; for a link, its real path held to the same rules), or
+   * null when they do not. Says nothing about whether the file exists.
+   */
+  closed(rel: string): string | null;
   /** The text as it may be shown, with secret values masked; null when it cannot be masked (then it is left out, never shown raw). */
   mask(rel: string, text: string): string | null;
 }

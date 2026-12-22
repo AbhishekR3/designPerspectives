@@ -3068,7 +3068,7 @@ export interface KeyCodeEntry {
 export type KeyCodeStatus = "ok" | "moved" | "file-missing" | "name-missing" | "not-checked" | "outside-paths";
 
 /** The rule IDs of the key-code checks, kept stable for Wave 6's findings. */
-export const KEY_CODE_RULES = { fileMissing: "key-code/file-missing", nameMissing: "key-code/name-missing" } as const;
+export const KEY_CODE_RULES = { fileMissing: "key-code/file-missing", nameMissing: "key-code/name-missing", outsidePaths: "key-code/outside-paths" } as const;
 
 export interface KeyCodeCheck {
   /** The entry as stored. */

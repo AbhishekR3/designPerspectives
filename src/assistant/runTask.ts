@@ -64,7 +64,7 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
-import { fileGate } from "./fileGate.js";
+import { fileGate, searchGate } from "./fileGate.js";
 import { templateFor, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
@@ -432,7 +432,14 @@ const MAX_LINTS = 60;
 /** The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks. */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
-  const check = env.view.ref === "main" ? checkProject(env.project) : { errors: [...env.view.src.loadErrors], warnings: [] as string[] };
+  let check: { errors: string[]; warnings: string[] };
+  if (env.view.ref === "main") {
+    // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
+    const gate = searchGate(env);
+    check = checkProject(env.project, { keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+  } else {
+    check = { errors: [...env.view.src.loadErrors], warnings: [] };
+  }
   const names = d.nodes.map((n) => `"${n.name}"`);
   const touches = (w: string) => names.some((n) => w.includes(n));
   const all = [...check.errors.map((e) => `Model problem: ${e}`), ...check.warnings.filter(touches).map((w) => `Warning: ${w}`), ...diagramLints(d)];
