@@ -33,7 +33,9 @@ export function nameAt(line: CodeSearchLine): string | undefined {
   let to = b;
   while (from > 0 && IDENT.test(before(from))) from -= before(from).length;
   while (to < t.length && IDENT.test(after(to))) to += after(to).length;
-  if (t.length >= CODE_SEARCH_LINE_CHARS && (from === 0 || to === t.length)) return undefined;
+  // A cut text is CODE_SEARCH_LINE_CHARS long, or one or two shorter: the cut keeps whole characters, so it may drop one
+  // UTF-16 unit at each edge (codeSearch.ts `cutAround`). A shorter text is a whole line.
+  if (t.length >= CODE_SEARCH_LINE_CHARS - 2 && (from === 0 || to === t.length)) return undefined;
   const name = t.slice(from, to);
   return name.length <= NAME_MAX && NAME_RULE.test(name) ? name : undefined;
 }

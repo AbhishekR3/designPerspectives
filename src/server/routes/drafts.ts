@@ -4,6 +4,8 @@
 import type { Context, Hono } from "hono";
 import { isObj } from "../../core/util.js";
 import type { CodeSource } from "../../core/codeFiles.js";
+import { hideFolders } from "../../core/codeView.js";
+import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
 import type { Workspace } from "../../core/workspace.js";
 import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread } from "../../shared/types.js";
@@ -53,12 +55,17 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     return ok(c);
   });
 
-  /** The draft's coding plan. ?against=disk (the code folder) or ref:<branch> checks progress. */
+  /**
+   * The draft's coding plan. ?against=disk (the code folder) or ref:<branch> checks progress, in the code as every reader of
+   * code sees it: without the project's own folders (`hideFolders`), so a code path into them reads as missing.
+   */
   const planTarget = (against: string | undefined): CodeSource | null => {
     if (!against || against === "none") return null;
-    if (against === "disk") return disk;
-    if (against.startsWith("ref:")) return gitCodes.at(against.slice(4));
-    throw new HttpError(422, 'Check against "disk" or "ref:<branch>".');
+    let code: CodeSource;
+    if (against === "disk") code = disk;
+    else if (against.startsWith("ref:")) code = gitCodes.at(against.slice(4));
+    else throw new HttpError(422, 'Check against "disk" or "ref:<branch>".');
+    return hideFolders(code, ownFolderTest(ctx.project, code));
   };
   app.get("/api/drafts/:id/plan", (c) => c.json(drafts.plan(c.req.param("id"), planTarget(c.req.query("against")))));
 

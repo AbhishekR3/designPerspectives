@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import { keyCodeLabel, nameAt, sameEntry } from "../../ui/src/panels/keyCodeText.js";
+import type { CodeGate, CodeSource } from "../../src/core/codeFiles.js";
+import { searchCode } from "../../src/core/codeSearch.js";
 import { CODE_SEARCH_LINE_CHARS } from "../../src/shared/types.js";
 
 const at = (text: string, part: string, from = 0) => {
@@ -31,6 +33,26 @@ describe("nameAt: the name a search line pins", () => {
     expect(nameAt(at(cut, "tail"))).toBeUndefined();
     expect(nameAt(at("y".repeat(40) + " tail_name", "tail"))).toBe("tail_name");
     expect(nameAt(at("q".repeat(121) + " ", "q"))).toBeUndefined(); // longer than 120
+  });
+
+  it("gives no name touching the edge of a line the search cut, also when the cut dropped a unit at each edge", () => {
+    // Letters outside the BMP on both sides: the cut keeps whole characters, so the text shown is two units short of the cap.
+    const line = "𝑥".repeat(150) + "  key_name_x" + "𝑦".repeat(150);
+    const one: CodeSource = {
+      hasRoot: true,
+      label: "one file",
+      kind: (rel) => (rel === "a.ts" ? "file" : rel === "" ? "dir" : null),
+      list: (rel) => (rel === "" ? [{ name: "a.ts", type: "file" }] : []),
+      read: (rel) => (rel === "a.ts" ? `${line}\n` : null),
+    };
+    const open: CodeGate = { allows: () => true, closed: () => null, mask: (_rel, text) => text };
+    const shown = searchCode(one, open, "key_name_x").files[0]?.lines[0];
+    expect(shown?.text.length).toBe(CODE_SEARCH_LINE_CHARS - 2);
+    // The name runs on past the end of what is shown: it is not given.
+    expect(shown && nameAt(shown)).toBeUndefined();
+    // A line that short which was not cut gives its name.
+    const whole = "y".repeat(CODE_SEARCH_LINE_CHARS - 13) + " tail_name";
+    expect(nameAt(at(whole, "tail"))).toBe("tail_name");
   });
 });
 

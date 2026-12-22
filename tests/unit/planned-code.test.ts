@@ -171,6 +171,26 @@ describe("coding plan", () => {
     }
   });
 
+  it("checks against the code without the project's own folders: a code path into them reads as missing, whatever is there", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/drafts", { title: "Look inside" }));
+    const d = c.at(`draft:${id}`);
+    const { id: peek } = await ok(d.post("/api/elements", { kind: "component", parentId: "api-application", name: "Peek" }));
+    await ok(d.patch(`/api/elements/${peek}`, { codePaths: ["architecture/import/handoff"] }));
+    const evidence = async () => (await ok(c.get(`/api/drafts/${id}/plan`, { against: "disk" }))).items.find((i: any) => i.id === `el:${peek}:add`).evidence;
+    fs.mkdirSync(file(dir, "architecture/import/handoff"), { recursive: true });
+    fs.writeFileSync(file(dir, "architecture/import/handoff/prompt.md"), "a question\n");
+    expect(await evidence()).toBe("Missing: architecture/import/handoff");
+    fs.rmSync(file(dir, "architecture/import/handoff"), { recursive: true });
+    expect(await evidence()).toBe("Missing: architecture/import/handoff");
+    // The command line reads the same.
+    fs.mkdirSync(file(dir, "architecture/import/handoff"), { recursive: true });
+    fs.writeFileSync(file(dir, "architecture/import/handoff/prompt.md"), "a question\n");
+    const cli = spawnSync(tsx, ["src/cli.ts", "plan", id, dir, "--check", "--format", "json"], { encoding: "utf-8" });
+    expect(JSON.parse(cli.stdout).items.find((i: any) => i.id === `el:${peek}:add`).evidence).toBe("Missing: architecture/import/handoff");
+  });
+
   it.skipIf(!hasGit)("checks progress on the draft's branch", async () => {
     const dir = demoDir();
     git(dir, "init", "-q", "-b", "main");

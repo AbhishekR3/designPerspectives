@@ -18,6 +18,7 @@
 
 import path from "node:path";
 import type { CodeSource } from "../core/codeFiles.js";
+import { trimSlashes } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
@@ -106,7 +107,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   const maxFile = opts.maxFileBytes ?? 24_000;
   const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
-  const roots = level === "c3" ? (opts.container?.codePaths ?? []).map((p) => p.replace(/^\.?\/+|\/+$/g, "")).map((p) => (p === "." ? "" : p)) : [];
+  const roots = level === "c3" ? (opts.container?.codePaths ?? []).map(trimSlashes).map((p) => (p === "." ? "" : p)) : [];
   const inScope = (rel: string) => level !== "c3" || roots.some((r) => r === "" || rel === r || rel.startsWith(`${r}/`));
 
   // ---- facts
@@ -281,7 +282,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   const maxFile = opts.maxFileBytes ?? 16_000;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   // In the order given (an object's code paths are in the order a person listed them).
-  const roots = [...new Set(paths.map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter((p) => p && p !== "."))];
+  const roots = [...new Set(paths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
   const named: string[] = [];
   const found: string[] = [];
   const dirs: string[] = [];

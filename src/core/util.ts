@@ -269,6 +269,21 @@ export function joinLines(text: string): string {
 }
 
 /**
+ * `p` without a leading "/" run (or "./" and the run after it) and without the "/" run at its end: what
+ * `p.replace(/^\.?\/+|\/+$/g, "")` gives, in linear time (that pattern is quadratic on a long run of "/" that is not at
+ * the end, and a hand-edited code path can hold one).
+ */
+export function trimSlashes(p: string): string {
+  const SLASH = 47;
+  // A "." counts only when a "/" follows it, as `\.?\/+` needs one.
+  let start = p.charCodeAt(0) === 46 && p.charCodeAt(1) === SLASH ? 1 : 0;
+  while (p.charCodeAt(start) === SLASH) start++;
+  let end = p.length;
+  while (end > start && p.charCodeAt(end - 1) === SLASH) end--;
+  return p.slice(start, end);
+}
+
+/**
  * `text` on one line, as dp reads a stored one-line value: each run of white space that holds a line break (CR or LF)
  * becomes one space, every other run stays as it is, and the ends are trimmed. Linear in the length of the text: `\s+`
  * matches each run once. The pattern `\s*[\r\n]+\s*` gives the same result but backtracks quadratically over a long run

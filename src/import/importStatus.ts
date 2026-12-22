@@ -9,6 +9,7 @@
  */
 
 import type { CodeSource } from "../core/codeFiles.js";
+import { trimSlashes } from "../core/util.js";
 import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
@@ -128,7 +129,7 @@ function containerRoots(project: Project): string[] {
   return snapshotModel(project.workspace)
     .elements.filter((e) => e.kind === "container")
     .flatMap((e) => e.codePaths)
-    .map((p) => p.replace(/^\.?\/+|\/+$/g, ""))
+    .map(trimSlashes)
     .filter((p) => p && p !== ".");
 }
 

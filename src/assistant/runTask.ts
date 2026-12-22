@@ -23,14 +23,14 @@
 
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { CodeSource } from "../core/codeFiles.js";
+import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
-import { LOCAL_PATH_MAX, realLoose } from "../core/util.js";
+import { LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
@@ -506,7 +506,7 @@ function extrasFor(
   for (const id of o.ids) for (const d of decisions.decisionsAbout(src.decisions, id)) if (!d.error && !seen.has(d.id) && seen.add(d.id)) decs.push(d);
   decs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (decs.length) out.decisions = decs.map(decisionItem);
-  const paths = [...new Set(o.codePaths.map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter((p) => p && p !== "."))];
+  const paths = [...new Set(o.codePaths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
   const showsCode = o.sections.includes("code");
   const gate = (o.code && paths.length && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
   if (o.code && paths.length) {
@@ -515,8 +515,10 @@ function extrasFor(
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
       const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
-      // Stored key code paths and hint paths are clean relative paths already (cleanKeyCode, the file listing).
-      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...(o.firstFiles ?? []), ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
+      // Hint paths come from the file listing, but a stored key code path may be hand-edited: each is made a clean relative
+      // path first, and one outside the code folder is left out.
+      const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p);
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
       out.code = ex.entries.map(fileItem);
       out.codeCapTokens = cap;
       for (const l of ex.leftOut)

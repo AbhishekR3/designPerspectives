@@ -3081,7 +3081,7 @@ export interface KeyCodeCheck {
   line?: number;
   /** The result in words ("moved to line 42", "the file is gone"). */
   text: string;
-  /** file-missing and name-missing: the rule ID. */
+  /** file-missing, name-missing and outside-paths: the rule ID (KEY_CODE_RULES); none for ok, moved and not-checked. */
   rule?: (typeof KEY_CODE_RULES)[keyof typeof KEY_CODE_RULES];
 }
 

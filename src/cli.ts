@@ -646,7 +646,8 @@ export function program(): Command {
         console.error(o.against ? `Cannot check against "${o.against}": the code folder is not in a git repository that has it.` : "Cannot check: there is no code folder.");
         process.exit(2);
       }
-      const plan = drafts.plan(id, target);
+      // The code as every reader of code sees it: without the project's own folders.
+      const plan = drafts.plan(id, target ? hideFolders(target, ownFolderTest(project, target)) : null);
       const text = o.format === "json" ? JSON.stringify(plan, null, 2) + "\n" : plan.markdown;
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(text);

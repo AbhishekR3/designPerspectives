@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SKIP_DIRS, scanImports } from "../core/codeMap.js";
 import type { CodeSource } from "../core/codeFiles.js";
-import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { atomicWrite, isObj, stableJson, trimSlashes } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
 import type { ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
 import { importDir, type Intake } from "./intake.js";
@@ -931,7 +931,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const parsedSources = sources.filter((s) => s.parsed);
   for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` });
 
-  const containerRoots = options.containerRoots?.length ? options.containerRoots.map((r) => r.replace(/^\.?\/+|\/+$/g, "")) : [...roots];
+  const containerRoots = options.containerRoots?.length ? options.containerRoots.map(trimSlashes) : [...roots];
   let fallback = false;
   if (!containerRoots.length) {
     containerRoots.push("");
