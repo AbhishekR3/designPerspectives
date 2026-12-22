@@ -7,12 +7,12 @@
  * cannot become an option or a path. A commit never changes, so its model is cached by hash.
  */
 
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { GitCode, NO_CODE, type CodeSource } from "./codeFiles.js";
 import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
+import { gitBytes, gitText as git } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
@@ -26,16 +26,6 @@ export interface Repo {
   /** The model folder relative to the repository root, with "/" and a trailing slash ("" at the root). */
   prefix: string;
   cwd: string;
-}
-
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 128 * 1024 * 1024,
-    timeout: 20_000,
-  });
 }
 
 /** The repository holding `modelDir`, or null (not a repository, or git is not installed). */
@@ -151,13 +141,7 @@ function batchBlobs(repo: Repo, sha: string, names: string[]): (Buffer | null)[]
   if (!names.length) return [];
   let out: Buffer;
   try {
-    out = execFileSync("git", ["cat-file", "--batch"], {
-      cwd: repo.cwd,
-      input: names.map((n) => `${sha}:${n}\n`).join(""),
-      stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: 128 * 1024 * 1024,
-      timeout: 20_000,
-    });
+    out = gitBytes(repo.cwd, ["cat-file", "--batch"], { input: names.map((n) => `${sha}:${n}\n`).join("") });
   } catch {
     return [];
   }
@@ -336,14 +320,30 @@ export class GitCodes {
 
   constructor(readonly codeRoot: string | null) {}
 
+  /** The code folder's repository, looked for until there is one (see `GitModels.get`). */
+  private get(): Repo | null {
+    if (!this.repo && this.codeRoot !== null) this.repo = findRepo(this.codeRoot);
+    return this.repo;
+  }
+
+  /** The commit `ref` names in the code folder's repository, or null: no code folder, no repository, or no such ref there. */
+  commitOf(ref: string): string | null {
+    const repo = this.get();
+    if (!repo) return null;
+    try {
+      return resolveRef(repo, ref);
+    } catch {
+      return null;
+    }
+  }
+
   at(ref: string): CodeSource {
-    if (this.codeRoot === null) return NO_CODE;
-    if (!this.repo) this.repo = findRepo(this.codeRoot);
-    if (!this.repo) return NO_CODE;
-    const sha = resolveRef(this.repo, ref);
+    const repo = this.get();
+    if (!repo) return NO_CODE;
+    const sha = resolveRef(repo, ref);
     let c = this.cache.get(sha);
     if (!c) {
-      c = new GitCode(this.repo.cwd, this.repo.prefix, sha, `git ${ref} (${sha.slice(0, 7)})`);
+      c = new GitCode(repo.cwd, repo.prefix, sha, `git ${ref} (${sha.slice(0, 7)})`);
       this.cache.set(sha, c);
       if (this.cache.size > 20) this.cache.delete(this.cache.keys().next().value!);
     }

@@ -9,9 +9,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { gitBytes, gitText as git } from "./gitRun.js";
 import { atomicWrite, isHidden, isObj, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
 import { ModelError, normpath } from "./modelEdits.js";
 
@@ -717,10 +717,6 @@ export class OverlayCode implements CodeSource {
 
 // ------------------------------------------------------------------ git
 
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 128 * 1024 * 1024, timeout: 20_000 });
-}
-
 /** A commit's tree under the code root, from one `ls-tree`. */
 interface GitIndex {
   /** Every path that is not a folder (files, links, submodules): what `kind` calls a file. */
@@ -738,7 +734,7 @@ const LINK_MODE = "120000";
 /** `git cat-file` with one object ID per line on its input, as bytes (null when git fails). */
 function catFile(cwd: string, mode: "--batch" | "--batch-check", ids: readonly string[], maxBuffer: number): Buffer | null {
   try {
-    return execFileSync("git", ["cat-file", mode], { cwd, input: ids.map((id) => `${id}\n`).join(""), stdio: ["pipe", "pipe", "pipe"], maxBuffer, timeout: 20_000 });
+    return gitBytes(cwd, ["cat-file", mode], { input: ids.map((id) => `${id}\n`).join(""), maxBuffer });
   } catch {
     return null;
   }
