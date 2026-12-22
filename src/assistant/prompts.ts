@@ -422,7 +422,7 @@ export function proposeKeyCodeSystem(variant: Variant): string {
     [
       `- At most ${KEY_CODE_STATEMENTS} statements. Each statement proposes ONE file or ONE named thing in a file, and says in plain words why it matters to this element.`,
       '- Cite it with kind "file": the path as written after "### " in the code block, and "lines", at most 20 lines, around where the thing is defined (for a main file, the lines that show what the file is for).',
-      '- For a named thing, give its name exactly as written in the code as the cite\'s "quote": the name alone (such as OrderService or parse_order), qualified only when the code writes it that way. For a main file, cite lines and give no quote.',
+      '- For a named thing, the cite\'s "quote" is the name alone, exactly as the code writes it (such as OrderService or parse_order), never the line around it: "parse_order", not "def parse_order(order):" or "export function parse_order". Qualify it only when the code writes it that way. This replaces the general advice to quote a short phrase. For a main file, cite lines and give no quote.',
       "- Propose only files that are in the code block. Never propose what the key-code block lists as pinned.",
       "- The hints in the key-code block are heuristics from file names, how often a name is used and file sizes, not facts: a hinted file is a place to look, and is proposed only when its code shows it matters.",
       '- dp checks each proposal against the code that was sent. When the code shown is not enough to say which files or things are the main ones, say so in "unknowns" and propose less.',

@@ -104,7 +104,7 @@ describe("proposals from a run", () => {
 
   it("a quote that is not a name is not verified", async () => {
     const res = await run(demoDir(), answerOf([{ text: "The return line.", cites: [file(ORCH, "11-14", "return publishOutcome")] }]));
-    expect(res.proposals[0]).toMatchObject({ verified: false, problem: expect.stringContaining("is not a name dp can find in code") });
+    expect(res.proposals[0]).toMatchObject({ verified: false, problem: expect.stringContaining("is more than a name: dp pins a name given alone") });
     // Its row is not pinnable and carries no name.
     expect(res.proposals[0].entry).toEqual({ path: ORCH });
   });

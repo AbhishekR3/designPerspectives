@@ -500,7 +500,7 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "import-level@3": "22eb4da096a357e134e40d8b90b540540b8d0ff1",
   "describe-to-model@3": "53f70c4805307bbabdc64a596823b382a430b967",
   "suggest-labels@3": "24496c9cfe26f2b8acb0afd024bab8394af1cf4b",
-  "propose-key-code@1": "1efee3a2a26e748006885a77832e357abdd3490a",
+  "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {

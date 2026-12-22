@@ -64,7 +64,7 @@ function rowOf(c: BmoCheckedCite, why: string, index: CiteIndex, el: KeyCodeSubj
   if (size > RANGE_MAX) return no(`The cite covers ${size} lines; cite at most ${RANGE_MAX} lines.`);
   if (!pathsCover(el.codePaths, t.path)) return no("The file is not under this element's code paths.");
   if (name === undefined) return { entry, why, verified: true };
-  if (!valid) return no(`"${name.slice(0, 80)}" is not a name dp can find in code: use letters, digits, _ and $, joined by ".", "::" or "#", at most 120 characters.`);
+  if (!valid) return no(`The quote "${name.slice(0, 80)}" is more than a name: dp pins a name given alone (letters, digits, _ and $, joined by ".", "::" or "#", at most 120 characters).`);
   // The lines as they were sent: the excerpt of this path that holds the whole range.
   const f = index.files.find((x) => !x.doc && x.path === t.path && x.first <= t.from && t.to_ <= lastLine(x));
   if (!f) return no("The cited lines were not in the code that was sent.");
