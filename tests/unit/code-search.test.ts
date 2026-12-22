@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CodePlan, DiskCode, GitCode, MAX_BYTES, OverlayCode, type CodeEntry, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
+import { CodePlan, DiskCode, GitCode, MAX_BYTES, OverlayCode, READ_MANY_MAX_BYTES, type CodeEntry, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { nameWords, searchCode, SEARCH_FILES_MAX, styleVariants } from "../../src/core/codeSearch.js";
 import { GitCodes } from "../../src/core/git.js";
 import { ModelError } from "../../src/core/modelEdits.js";
@@ -289,10 +289,9 @@ describe("caps and the time budget", () => {
       return searchCode(new DiskCode(dir), OPEN, "parseOrder", { now: () => t++, budgetMs: 10 });
     };
     const r = run();
-    expect(r.cut).toBe(`Searched ${r.searched} of 8 files: the search stopped at its time limit of 0.01 seconds.`);
-    expect(r.total).toBe(8);
-    expect(r.searched).toBeGreaterThan(0);
-    expect(r.searched).toBeLessThan(r.total);
+    // One tick per look at the clock: the first round gates 5 of the 8 files (half of the budget), and the time runs out
+    // after the fourth is read.
+    expect(r).toMatchObject({ searched: 4, total: 5, cut: "Searched 4 of at least 5 files: the search stopped at its time limit of 0.01 seconds." });
     // Only files that were searched are in the result: the first ones in path order.
     const searchedPaths = Object.keys(STYLES).sort().slice(0, r.searched);
     for (const f of r.files) expect(searchedPaths).toContain(f.path);
@@ -307,13 +306,36 @@ describe("caps and the time budget", () => {
     expect(r).toMatchObject({ files: [], searched: 0, total: 0, cut: "No file was searched: the search stopped at its time limit of 0.01 seconds." });
   });
 
+  it("a slow gate still leaves time to read: files are gated and read in rounds, each gating for at most half of the time left", () => {
+    const dir = folder(STYLES);
+    let t = 0;
+    // Each file the gate looks at takes 30 ms of a 100 ms budget: gating every file before reading one would read none.
+    const slow: CodeGate = {
+      ...OPEN,
+      allows: () => {
+        t += 30;
+        return true;
+      },
+    };
+    const r = searchCode(new DiskCode(dir), slow, "parseOrder", { now: () => t, budgetMs: 100 });
+    // Round one gates 2 files (to 60 ms) and reads them, round two 1 (to 90 ms); round three's file takes it to 120 ms.
+    expect(r).toMatchObject({ searched: 3, total: 4, cut: "Searched 3 of at least 4 files: the search stopped at its time limit of 0.1 seconds." });
+    // The three read are the first in path order, and each holds the name in some form.
+    expect(r.files.map((f) => f.path).sort()).toEqual(Object.keys(STYLES).sort().slice(0, 3));
+  });
+
   it("when the time runs out before every file is counted, the total is a lower bound and the cut says so", () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < SEARCH_FILES_MAX + 5; i++) files[`src/d${String(i % 40).padStart(2, "0")}/f${String(i).padStart(5, "0")}.ts`] = "parseOrder\n";
     let t = 0;
-    // One tick per look at the clock: 10,000 files are gated, 10 are read, and the 5 after the read cap are never counted.
-    const r = searchCode(memory(files), OPEN, "parseOrder", { now: () => t++, budgetMs: SEARCH_FILES_MAX + 10 });
-    expect(r).toMatchObject({ searched: 10, total: SEARCH_FILES_MAX, cut: "Searched 10 of at least 10,000 files: the search stopped at its time limit of 10.01 seconds." });
+    // One tick per look at the clock: the first round gates 10,000 files (within half of the budget) and reads them all,
+    // then the time runs out after 2 more are counted; the last 3 never are.
+    const r = searchCode(memory(files), OPEN, "parseOrder", { now: () => t++, budgetMs: 2 * SEARCH_FILES_MAX + 2 });
+    expect(r).toMatchObject({
+      searched: SEARCH_FILES_MAX,
+      total: SEARCH_FILES_MAX + 2,
+      cut: "Searched 10,000 of at least 10,002 files: a search reads at most 10,000 files; the search stopped at its time limit of 20.002 seconds.",
+    });
   });
 
   it("a search reads at most 10,000 files and counts the rest", () => {
@@ -338,6 +360,62 @@ describe("caps and the time budget", () => {
     const r = searchCode(memory(files), OPEN, "parseOrder", { budgetMs: 60_000 });
     // 67 files of 999,999 bytes fit in 64 MB (67,108,864 bytes); the 68th would not.
     expect(r).toMatchObject({ searched: 67, total: 70, cut: "Searched 67 of 70 files: a search reads at most 64 MB of text." });
+  });
+
+  it("the 64 MB counts over every round: a later round reads only what is left of it", () => {
+    const text = "a".repeat(MAX_BYTES - 1);
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 70; i++) files[`f${String(i).padStart(2, "0")}.txt`] = text;
+    const base = memory(files);
+    const budgets: number[] = [];
+    // The same files with a batch read of their own, which notes the byte budget each round gives it.
+    const batched: CodeSource = {
+      ...base,
+      *readMany(rels, maxBytes = READ_MANY_MAX_BYTES) {
+        budgets.push(maxBytes);
+        let used = 0;
+        for (const rel of rels) {
+          const got = base.read(rel) ?? "";
+          if (used + got.length > maxBytes) return;
+          used += got.length;
+          yield [rel, got];
+        }
+      },
+    };
+    for (const source of [base, batched]) {
+      let t = 0;
+      // Each file the gate looks at takes 1 ms of 120: round one gates 61 files (past half of the budget), round two the other 9.
+      const gate: CodeGate = {
+        ...OPEN,
+        allows: () => {
+          t++;
+          return true;
+        },
+      };
+      const r = searchCode(source, gate, "parseOrder", { now: () => t, budgetMs: 120 });
+      expect(r).toMatchObject({ searched: 67, total: 70, cut: "Searched 67 of 70 files: a search reads at most 64 MB of text." });
+    }
+    expect(budgets).toEqual([READ_MANY_MAX_BYTES, READ_MANY_MAX_BYTES - 61 * (MAX_BYTES - 1)]);
+  });
+
+  it("a batch read stops before the file that would take it past the byte budget it is given: on disk, at a git commit, in a draft", () => {
+    const rels = ["a.ts", "b.ts", "c.ts"];
+    const { dir, sha } = committed({ "a.ts": "1234\n", "b.ts": "5678\n", "c.ts": "9abc\n" });
+    const disk = new DiskCode(dir);
+    expect([...disk.readMany(rels, 10)]).toEqual([
+      ["a.ts", "1234\n"],
+      ["b.ts", "5678\n"],
+    ]);
+    expect([...new GitCode(dir, "", sha, "HEAD").readMany(rels, 10)]).toEqual([
+      ["a.ts", "1234\n"],
+      ["b.ts", "5678\n"],
+    ]);
+    // In a draft a planned text counts too: 5 + 8 bytes is past 10.
+    const plan = new CodePlan(tmpDir());
+    plan.write("b.ts", "planned\n", null);
+    expect([...new OverlayCode(disk, plan).readMany(rels, 10)]).toEqual([["a.ts", "1234\n"]]);
+    // With no budget given, the 64 MB cap.
+    expect([...disk.readMany(rels)]).toHaveLength(3);
   });
 });
 

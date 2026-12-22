@@ -248,13 +248,14 @@ describe("keyCodeHints", () => {
   it("says when the time limit cut the look, and how many files it looked at", () => {
     const w = world(FILES, PATHS, []);
     let t = 0;
-    // The second look at the clock is past the limit: no file was read, so it says so (never "0 of 0").
+    // The look at the clock after the first file is gated is past the limit: no file was read, so it says so (never "0 of 0").
     const r = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] }, { now: () => (t += 600), budgetMs: 1000 });
     expect(r.cut).toBe("Hints looked at no file: hints stopped at their time limit of 1 second.");
-    // One tick per look at the clock: the 8 files are counted, 2 are read, and the limit falls at the third.
+    // One tick per look at the clock: the first round gates 5 of the 8 files (half of the budget), and the limit falls after
+    // the fourth is read.
     let u = 0;
-    const r2 = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] }, { now: () => u++, budgetMs: Object.keys(FILES).length + 2 });
-    expect(r2.cut).toBe("Hints looked at 2 of 8 files: hints stopped at their time limit of 0.01 seconds.");
+    const r2 = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] }, { now: () => u++, budgetMs: 10 });
+    expect(r2.cut).toBe("Hints looked at 4 of at least 5 files: hints stopped at their time limit of 0.01 seconds.");
   });
 });
 

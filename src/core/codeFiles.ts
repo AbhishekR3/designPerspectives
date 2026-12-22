@@ -76,12 +76,13 @@ export interface CodeSource {
   /**
    * The texts of several files, in the order given (Wave 5a): null for a file that is not there, cannot be read, or is over
    * MAX_BYTES bytes (never read in part; `read` gives the first MAX_BYTES of one). The listing ends early, before the file
-   * that would take the texts past READ_MANY_MAX_BYTES, so a caller sees from the paths not given that the cap cut it.
+   * that would take the texts past `maxBytes` (default READ_MANY_MAX_BYTES), so a caller sees from the paths not given that
+   * the cap cut it (a caller that reads in rounds passes what is left of the cap).
    * Optional: `readFiles` reads a source without it through `read` by the same rules. A git version reads them with one
    * `git cat-file --batch` (and one `--batch-check` for the sizes it does not know yet) and keeps the texts out of its
    * cache, so a search starts a fixed number of processes whatever the number of files.
    */
-  readMany?(rels: readonly string[]): Iterable<[string, string | null]>;
+  readMany?(rels: readonly string[], maxBytes?: number): Iterable<[string, string | null]>;
 }
 
 /**
@@ -250,11 +251,11 @@ function walkList(source: CodeSource, opts: FileListOptions): string[] {
  * The texts of several files (see `CodeSource.readMany`): the source's own batch read when it has one, else `read` file by
  * file by the same rules (null for a file over MAX_BYTES; the listing ends before the file that would pass READ_MANY_MAX_BYTES).
  */
-export function readFiles(source: CodeSource, rels: readonly string[]): Iterable<[string, string | null]> {
-  return source.readMany ? source.readMany(rels) : readEach(source, rels);
+export function readFiles(source: CodeSource, rels: readonly string[], maxBytes = READ_MANY_MAX_BYTES): Iterable<[string, string | null]> {
+  return source.readMany ? source.readMany(rels, maxBytes) : readEach(source, rels, maxBytes);
 }
 
-function* readEach(source: CodeSource, rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+function* readEach(source: CodeSource, rels: readonly string[], maxBytes: number): Generator<[string, string | null], void, undefined> {
   let total = 0;
   for (const rel of rels) {
     const size = source.sizeOf ? source.sizeOf(rel) : undefined;
@@ -263,7 +264,7 @@ function* readEach(source: CodeSource, rels: readonly string[]): Generator<[stri
     // With no size to go by, the text's own bytes decide, and a text as long as the read limit may have been cut: both count as over the limit.
     if (text !== null && size === undefined && (bytes > MAX_BYTES || text.length >= MAX_BYTES)) text = null;
     if (text !== null) {
-      if (total + bytes > READ_MANY_MAX_BYTES) return;
+      if (total + bytes > maxBytes) return;
       total += bytes;
     }
     yield [rel, text];
@@ -442,14 +443,14 @@ export class DiskCode implements CodeSource {
     return out.sort(cmp);
   }
   /** Several files' texts (see `CodeSource.readMany`), one at a time as they are asked for: a caller that stops early reads no more. */
-  *readMany(rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+  *readMany(rels: readonly string[], maxBytes = READ_MANY_MAX_BYTES): Generator<[string, string | null], void, undefined> {
     let total = 0;
     for (const rel of rels) {
       const a = this.abs(rel, true);
       const size = a ? fileSize(a) : null;
       let text: string | null = null;
       if (a && size !== null && size <= MAX_BYTES) {
-        if (total + size > READ_MANY_MAX_BYTES) return;
+        if (total + size > maxBytes) return;
         try {
           text = fs.readFileSync(a, "utf-8").slice(0, MAX_BYTES);
           total += size;
@@ -681,10 +682,11 @@ export class OverlayCode implements CodeSource {
     return all.length > at.max ? all.slice(0, at.max) : all;
   }
   /** Several files' texts through the plan (see `CodeSource.readMany`): planned content from the draft, the rest from the base in one batch. */
-  *readMany(rels: readonly string[]): Generator<[string, string | null], void, undefined> {
+  *readMany(rels: readonly string[], maxBytes = READ_MANY_MAX_BYTES): Generator<[string, string | null], void, undefined> {
     const base = readFiles(
       this.base,
       rels.filter((r) => !isHidden(r) && !this.planned.has(r)),
+      maxBytes,
     )[Symbol.iterator]();
     let total = 0;
     try {
@@ -701,7 +703,7 @@ export class OverlayCode implements CodeSource {
         }
         if (text !== null) {
           const bytes = Buffer.byteLength(text, "utf-8");
-          if (total + bytes > READ_MANY_MAX_BYTES) return;
+          if (total + bytes > maxBytes) return;
           total += bytes;
         }
         yield [rel, text];
@@ -842,7 +844,7 @@ export class GitCode implements CodeSource {
    * Several files' texts (see `CodeSource.readMany`) with at most two git processes whatever their number: one
    * `--batch-check` for the sizes not known yet, one `--batch` for the texts. The texts are not kept in the cache.
    */
-  readMany(rels: readonly string[]): [string, string | null][] {
+  readMany(rels: readonly string[], maxBytes = READ_MANY_MAX_BYTES): [string, string | null][] {
     const ix = this.load();
     const asked = rels.map((rel) => ({ rel, id: ix.blobs.get(rel) ?? null }));
     const unknown = [...new Set(asked.flatMap((a) => (a.id !== null && !this.blobSize.has(a.id) ? [a.id] : [])))];
@@ -857,7 +859,7 @@ export class GitCode implements CodeSource {
     for (const [i, a] of asked.entries()) {
       const size = a.id === null ? null : (this.blobSize.get(a.id) ?? null);
       if (a.id === null || size === null || size > MAX_BYTES || wanted.has(a.id)) continue;
-      if (total + size > READ_MANY_MAX_BYTES) {
+      if (total + size > maxBytes) {
         end = i;
         break;
       }

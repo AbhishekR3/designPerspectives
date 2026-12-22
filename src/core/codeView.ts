@@ -37,11 +37,11 @@ export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean
   }
   const readMany = inner.readMany?.bind(inner);
   if (readMany) {
-    out.readMany = (rels) => {
+    out.readMany = (rels, maxBytes) => {
       const open = rels.filter((r) => !hidden(r));
       return (function* () {
         // Lazy, like the inner listing: it may end early (its size cap), and then no later path is given.
-        const it = readMany(open)[Symbol.iterator]();
+        const it = readMany(open, maxBytes)[Symbol.iterator]();
         for (const r of rels) {
           if (hidden(r)) {
             yield [r, null] as [string, string | null];

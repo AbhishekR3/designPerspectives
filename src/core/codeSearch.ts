@@ -22,11 +22,13 @@
  * hit, so a search for a secret value finds nothing.
  *
  * Caps: at most FILES_MAX paths listed, SEARCH_FILES_MAX files or READ_MANY_MAX_BYTES of text read, and a time budget. Files
- * are gated in path order until the read cap is full, then read, then the rest is counted with the time left, so a large
- * folder on disk (where the gate costs a few file-system calls a file) still has its first files read in time. A cut search
- * says what cut it and how many of the files it could read it read (`cut`, from `searched` and `total`): "of at least M" when
- * the time ran out before every file was counted, and "No file was searched" when it ran out before a file was read (a slow
- * listing). The real paths the listing and the gate ask for are asked of the disk once per search (`withRealpathMemo`).
+ * are gated and read in rounds (`readGated`): each round gates in path order for at most half of the time left, then reads
+ * what it gated in one batch, so a slow gate (a large folder on disk, where a file costs a few file-system calls) still has
+ * its first files read in time, and a fast one (a git version) reads in one batch. Once a cap is full, the rest is counted
+ * with the time left. A cut search says what cut it and how many of the files it could read it read (`cut`, from `searched`
+ * and `total`): "of at least M" when the time ran out before every file was counted, and "No file was searched" when it ran
+ * out before a file was read (a slow listing). The real paths the listing and the gate ask for are asked of the disk once per
+ * search (`withRealpathMemo`).
  *
  * Order: the name in the path first, then whole before style before part, then more hits, then the shorter path, then path
  * order. The same input gives the same bytes. Core only: the gate comes from the caller (`src/assistant/fileGate.ts`).
@@ -309,6 +311,106 @@ export function pathsOf(source: CodeSource, scope: CodeSearchScope | null): { pa
   return { paths: paths.sort(cmp), cut };
 }
 
+/** What cut a gated read (see `readGated`). */
+export type ReadCut = "files" | "bytes" | "time";
+
+/** What `readGated` did. */
+export interface GatedRead {
+  /** The files read: each was given to `onFile`. */
+  read: number;
+  /** The files the gate allowed: all of them when `counted`, else those gated before the time ran out. */
+  total: number;
+  /** Every path was gated, so `total` is exact. */
+  counted: boolean;
+  /** What cut the reading. */
+  cuts: Set<ReadCut>;
+}
+
+/**
+ * Gates `paths` in order and reads the files the gate allows, in rounds, so a slow gate cannot take the whole time budget
+ * before a file is read: each round gates until half of the time left is used (with at least one file to read), the files
+ * cap is reached or the paths run out, then reads what it gated in one batch with the part of the bytes cap that is left.
+ * The rounds stop at SEARCH_FILES_MAX files, READ_MANY_MAX_BYTES of text (over every round), the last path or the end of the
+ * budget; the paths left are then gated with the time left, only to count them. A fast gate (a git version) makes one round,
+ * so one batch. `onFile` gets each file read, its text null when it could not be read. The clock is looked at once at the
+ * start, once after each path gated and once after each file read; a file read after the budget ends is not given.
+ */
+export function readGated(
+  source: CodeSource,
+  gate: CodeGate,
+  paths: Iterable<string>,
+  clock: { elapsed: () => number; budgetMs: number },
+  onFile: (rel: string, text: string | null) => void,
+): GatedRead {
+  const { elapsed, budgetMs } = clock;
+  const cuts = new Set<ReadCut>();
+  const pending = paths[Symbol.iterator]();
+  let read = 0;
+  let total = 0;
+  let counted = false;
+  /** Files gated into a round: the files cap counts these. */
+  let queued = 0;
+  let bytes = 0;
+  let t = elapsed();
+  let timedOut = t > budgetMs;
+  while (!timedOut) {
+    const shareEnd = t + (budgetMs - t) / 2;
+    const batch: string[] = [];
+    while (queued + batch.length < SEARCH_FILES_MAX) {
+      const next = pending.next();
+      if (next.done) {
+        counted = true;
+        break;
+      }
+      if (gate.allows(next.value)) {
+        total++;
+        batch.push(next.value);
+      }
+      t = elapsed();
+      if (t > budgetMs) timedOut = true;
+      if (timedOut || (batch.length && t > shareEnd)) break;
+    }
+    if (timedOut) break;
+    queued += batch.length;
+    let given = 0;
+    for (const [rel, text] of readFiles(source, batch, READ_MANY_MAX_BYTES - bytes)) {
+      given++;
+      t = elapsed();
+      if (t > budgetMs) {
+        timedOut = true;
+        break;
+      }
+      read++;
+      if (text !== null) bytes += Buffer.byteLength(text, "utf-8");
+      onFile(rel, text);
+    }
+    if (timedOut) break;
+    if (given < batch.length) {
+      cuts.add("bytes");
+      break;
+    }
+    if (counted || queued >= SEARCH_FILES_MAX) break;
+  }
+  if (!timedOut && !counted) {
+    for (let next = pending.next(); ; next = pending.next()) {
+      if (next.done) {
+        counted = true;
+        break;
+      }
+      if (gate.allows(next.value)) {
+        total++;
+        if (queued >= SEARCH_FILES_MAX) cuts.add("files");
+      }
+      if (elapsed() > budgetMs) {
+        timedOut = true;
+        break;
+      }
+    }
+  }
+  if (timedOut) cuts.add("time");
+  return { read, total, counted, cuts };
+}
+
 const CUTS = ["list", "files", "bytes", "time"] as const;
 type Cut = (typeof CUTS)[number];
 const count = (n: number): string => n.toLocaleString("en-US");
@@ -349,68 +451,23 @@ function search(source: CodeSource, gate: CodeGate, query: string, opts: CodeSea
   const now = opts.now ?? (() => performance.now());
   const budgetMs = opts.budgetMs ?? SEARCH_BUDGET_MS;
   const started = now();
-  const timeUp = (): boolean => now() - started > budgetMs;
   const m = matcherOf(q);
-  const cuts = new Set<Cut>();
   const listed = source.hasRoot ? pathsOf(source, scope) : { paths: [], cut: false };
-  if (listed.cut) cuts.add("list");
-  let timedOut = false;
-  let total = 0;
-  /** Every listed path was gated, so `total` is exact. */
-  let counted = false;
-  // Gate in path order until the read cap is full...
-  const pending = listed.paths.values();
-  const toRead: string[] = [];
-  while (toRead.length < SEARCH_FILES_MAX) {
-    const next = pending.next();
-    if (next.done) {
-      counted = true;
-      break;
-    }
-    if (timeUp()) {
-      timedOut = true;
-      break;
-    }
-    if (gate.allows(next.value)) {
-      total++;
-      toRead.push(next.value);
-    }
-  }
-  // ...read and match those...
   const found: CodeSearchFile[] = [];
-  let searched = 0;
-  if (!timedOut) {
-    let given = 0;
-    for (const [rel, text] of readFiles(source, toRead)) {
-      given++;
-      if (timeUp()) {
-        timedOut = true;
-        break;
-      }
-      searched++;
-      const hit = text === null ? null : searchFile(m, gate, rel, text);
-      if (hit) found.push(hit);
-    }
-    if (!timedOut && given < toRead.length) cuts.add("bytes");
-  }
-  // ...then count the rest with the time left (never read).
-  if (!timedOut && !counted) {
-    for (let next = pending.next(); ; next = pending.next()) {
-      if (next.done) {
-        counted = true;
-        break;
-      }
-      if (timeUp()) {
-        timedOut = true;
-        break;
-      }
-      if (gate.allows(next.value)) {
-        total++;
-        cuts.add("files");
-      }
-    }
-  }
-  if (timedOut) cuts.add("time");
+  const got = readGated(source, gate, listed.paths, { elapsed: () => now() - started, budgetMs }, (rel, text) => {
+    const hit = text === null ? null : searchFile(m, gate, rel, text);
+    if (hit) found.push(hit);
+  });
+  const cuts = new Set<Cut>(got.cuts);
+  if (listed.cut) cuts.add("list");
   found.sort(byRank);
-  return { query: q, scope: scope?.id ?? null, files: found.slice(0, limit), more: found.length > limit, searched, total, cut: cutText(cuts, budgetMs, searched, total, counted) };
+  return {
+    query: q,
+    scope: scope?.id ?? null,
+    files: found.slice(0, limit),
+    more: found.length > limit,
+    searched: got.read,
+    total: got.total,
+    cut: cutText(cuts, budgetMs, got.read, got.total, got.counted),
+  };
 }

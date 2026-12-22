@@ -6,15 +6,16 @@
  *   name is looked for in the MASKED text, so a pinned secret value reads `name-missing`, never "found at line N". A closed
  *   file is `not-checked` and its text never says whether it exists.
  * - `keyCodeHints`: up to 5 files of the element (gate-allowed only), each with the first signal that applies: name, folder,
- *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget); a cut look says how many
- *   files it looked at of how many ("of at least" when the time ran out before every file was counted).
+ *   used, longest. Bounded by the search caps (paths listed, files and bytes read, the time budget), and read in rounds as a
+ *   search is (`readGated`); a cut look says how many files it looked at of how many ("of at least" when the time ran out
+ *   before every file was counted).
  * - `keyCodeResponse`: both, in the shape of `GET /api/code/key`.
  *
  * Each runs in `withRealpathMemo`, so the real paths the listing and the gate ask for are asked of the disk once per call.
  */
 
 import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
-import { BINARY_PROBE, pathsOf, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
+import { BINARY_PROBE, pathsOf, readGated, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
 import { pathsCover, storedKeyCode } from "./modelEdits.js";
 import { withRealpathMemo } from "./util.js";
 import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse } from "../shared/types.js";
@@ -193,67 +194,38 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
   const now = opts.now ?? (() => performance.now());
   const budgetMs = opts.budgetMs ?? SEARCH_BUDGET_MS;
   const started = now();
-  const timeUp = (): boolean => now() - started > budgetMs;
-  const cuts: string[] = [];
   const listed = pathsOf(source, { id: "", paths: el.codePaths });
-  if (listed.cut) cuts.push(CUT_WORDS.list);
-  let timedOut = false;
-  let total = 0;
-  /** Every listed path was gated, so `total` is exact. */
-  let counted = false;
-  const toRead: string[] = [];
-  const pending = listed.paths.values();
-  let filesCut = false;
-  for (let next = pending.next(); ; next = pending.next()) {
-    if (next.done) {
-      counted = true;
-      break;
-    }
-    if (timeUp()) {
-      timedOut = true;
-      break;
-    }
-    if (!gate.allows(next.value)) continue;
-    total++;
-    if (toRead.length < SEARCH_FILES_MAX) toRead.push(next.value);
-    else filesCut = true;
-  }
   const pinned = new Set(el.keyCode.map((k) => k.path));
   const files: HintFile[] = [];
   let looked = 0;
   const df = new Map<string, number>();
   const own = new Map<string, boolean>();
-  if (!timedOut) {
-    let given = 0;
-    // Words of the file stems only are counted, so memory follows the number of files, not the number of words.
-    const stems = new Set(toRead.map(stemOf));
-    for (const [rel, raw] of readFiles(source, toRead)) {
-      given++;
-      if (timeUp()) {
-        timedOut = true;
-        break;
-      }
-      if (raw === null || isBinary(raw)) continue;
-      const text = gate.mask(rel, raw);
-      if (text === null) continue;
-      looked++;
-      const words = new Set<string>();
-      for (const m of text.matchAll(WORD)) {
-        const w = m[0];
-        if (stems.has(w)) words.add(w);
-        if (w.includes("-")) for (const part of w.split("-")) if (stems.has(part)) words.add(part);
-      }
-      for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
-      own.set(rel, words.has(stemOf(rel)));
-      let lines = 0;
-      for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
-      files.push({ rel, lines: text.endsWith("\n") || text === "" ? lines : lines + 1 });
+  // Words of the file stems only are counted, so memory follows the number of files, not the number of words. The stems of
+  // every listed file, since a file read in one round may name one read in a later round; `pick` asks only of files read.
+  const stems = new Set(listed.paths.map(stemOf));
+  const got = readGated(source, gate, listed.paths, { elapsed: () => now() - started, budgetMs }, (rel, raw) => {
+    if (raw === null || isBinary(raw)) return;
+    const text = gate.mask(rel, raw);
+    if (text === null) return;
+    looked++;
+    const words = new Set<string>();
+    for (const m of text.matchAll(WORD)) {
+      const w = m[0];
+      if (stems.has(w)) words.add(w);
+      if (w.includes("-")) for (const part of w.split("-")) if (stems.has(part)) words.add(part);
     }
-    if (!timedOut && given < toRead.length) cuts.push(CUT_WORDS.bytes);
-    if (filesCut) cuts.push(CUT_WORDS.files);
-  }
-  if (timedOut) cuts.push(CUT_WORDS.time(budgetMs));
-  return { hints: pick(el, files, pinned, df, own), cut: cutText(looked, total, counted, cuts) };
+    for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
+    own.set(rel, words.has(stemOf(rel)));
+    let lines = 0;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
+    files.push({ rel, lines: text.endsWith("\n") || text === "" ? lines : lines + 1 });
+  });
+  const cuts: string[] = [];
+  if (listed.cut) cuts.push(CUT_WORDS.list);
+  if (got.cuts.has("files")) cuts.push(CUT_WORDS.files);
+  if (got.cuts.has("bytes")) cuts.push(CUT_WORDS.bytes);
+  if (got.cuts.has("time")) cuts.push(CUT_WORDS.time(budgetMs));
+  return { hints: pick(el, files, pinned, df, own), cut: cutText(looked, got.total, got.counted, cuts) };
 }
 
 /** What a cut look says (see `cutText` in codeSearch.ts): "of at least" when `counted` is false, "no file" when the time ran out before one was read. */
