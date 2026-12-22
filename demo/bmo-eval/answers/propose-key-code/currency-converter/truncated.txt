@@ -1,0 +1,36 @@
+{
+  "statements": [
+    {
+      "text": "The Currency Converter converts each transaction into the statement currency.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "currency-converter",
+          "quote": "Converts each transaction into the statement currency."
+        }
+      ]
+    },
+    {
+      "text": "`convertAll` runs the conversion over every transaction of a statement.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/convert_currency.ts",
+          "lines": "15-17",
+          "quote": "convertAll"
+        }
+      ]
+    },
+    {
+      "text": "`Rates` is the type of the rate look-up the converter depends on.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/convert_currency.ts",
+          "lines": "5",
+          "quote": "Rates"
+        }
+      ]
+    },
+    {
+      "text": "`Converte

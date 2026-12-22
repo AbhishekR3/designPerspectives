@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { CASES_DIR } from "../../src/assistant/eval.js";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
 import { proposalsFrom, RANGE_MAX } from "../../src/assistant/keyCodeProposals.js";
 import { cleanKeyCode } from "../../src/core/modelEdits.js";
@@ -275,5 +276,34 @@ describe("proposalsFrom on a hand-made index", () => {
 
   it("cites that are not files make no rows", () => {
     expect(check([{ kind: "model", ref: "x" }], { codePaths: ["src"], keyCode: [] })).toEqual([]);
+  });
+});
+
+describe("the shipped evaluation cases (demo/bmo-eval)", () => {
+  const CASES = ["payments-controller", "currency-converter"];
+  const canned = (id: string, kind: string): string => fs.readFileSync(path.join(CASES_DIR, "answers", "propose-key-code", id, `${kind}.txt`), "utf-8");
+
+  it.each(CASES)("%s: the good answer gives a verified row, and never one that is pinned already", async (id) => {
+    const dir = demoDir();
+    const pinned: KeyCodeEntry[] = (await ok(client(dir).get("/api/state"))).elements.find((e: { id: string }) => e.id === id).keyCode;
+    expect(pinned.length).toBeGreaterThan(0);
+    const res = await run(dir, canned(id, "good"), { task: "propose-key-code", element: id });
+    const rows: { entry: KeyCodeEntry; verified: boolean }[] = res.proposals;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.verified)).toBe(true);
+    for (const r of rows) expect(pinned.some((k) => k.path === r.entry.path && (k.name ?? "") === (r.entry.name ?? ""))).toBe(false);
+    // Each row is pinnable as it stands: the normal edit accepts it next to what is pinned.
+    await ok(client(dir).patch(`/api/elements/${id}`, { keyCode: [...pinned, ...rows.map((r) => r.entry)] }));
+  });
+
+  it.each(CASES)("%s: the forged-cite answer's forged row is not verified", async (id) => {
+    const good = await run(demoDir(), canned(id, "good"), { task: "propose-key-code", element: id });
+    const res = await run(demoDir(), canned(id, "forged-cite"), { task: "propose-key-code", element: id });
+    expect(res.proposals).toHaveLength(good.proposals.length + 1);
+    const forged = res.proposals[res.proposals.length - 1];
+    expect(forged.verified).toBe(false);
+    expect(forged.problem).toMatch(/does not hold/);
+    // The rows before it are those of the good answer.
+    expect(res.proposals.slice(0, -1)).toEqual(good.proposals);
   });
 });

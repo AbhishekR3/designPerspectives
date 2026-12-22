@@ -12,7 +12,9 @@ help-corpus.json                  the frozen help sections the help cases search
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them
 ```
 
-Every one of the nine tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` and `help`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the ten tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help` and `propose-key-code`. The case `explain/payments-service` is the real-run gate of Wave 1.
+
+The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
 ## A case file
 
@@ -21,7 +23,7 @@ Exactly these fields (anything else is refused; `id` must match the file name an
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the nine task names.                                                                                                                                                 |
+| `task`      | One of the ten task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
 | `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`. `help` takes only `text` (the question).                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |

@@ -1,0 +1,39 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Controller accepts payment requests and checks the session; its router is pinned already.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-controller",
+          "quote": "Accepts payment requests, checks the session and returns the payment's status."
+        }
+      ]
+    },
+    {
+      "text": "`PaymentRequest` is the shape of what a payment request holds.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/types.ts",
+          "lines": "3-10",
+          "quote": "PaymentRequest"
+        }
+      ]
+    },
+    {
+      "text": "`PaymentOutcome` is the shape of the answer the controller returns.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/types.ts",
+          "lines": "14-19",
+          "quote": "PaymentOutcome"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Line 10 of session.ts is hidden, so what the session look-up does after the token check is not shown."
+  ]
+}
