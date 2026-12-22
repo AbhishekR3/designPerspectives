@@ -110,4 +110,6 @@ export const CSHARP = {
       projectFiles: [{ file: "*.csproj", pattern: /<RootNamespace>(?<prefix>[^<\n]{1,200})<\/RootNamespace>/ }, { file: "*.csproj" }],
     },
   },
+  testFolders: ["test", "tests"],
+  testFiles: ["*Test", "*Tests"],
 } satisfies LanguagePack;

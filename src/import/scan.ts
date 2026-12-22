@@ -671,7 +671,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
 
   const byLanguage: Record<string, number> = {};
   const notAnalysable: Record<string, number> = {};
-  const sources: { rel: string; bytes: number; lang: string; parsed: boolean }[] = [];
+  const sources: { rel: string; bytes: number; lang: string; parsed: boolean; build: boolean }[] = [];
   const roots = new Set<string>();
 
   // ---- the manifests of the JVM, Rust, Ruby, PHP and .NET
@@ -747,7 +747,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       const r = read(rel, true);
       if (!r) continue;
       const bytes = "big" in r ? r.big : r.bytes;
-      sources.push({ rel, bytes, lang, parsed: !("big" in r) });
+      sources.push({ rel, bytes, lang, parsed: !("big" in r), build: manifest !== null });
       if (!packOf(name)?.imports) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
       if ("text" in r) {
         for (const w of webhookRoutes(r.text)) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
@@ -922,9 +922,9 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     const list = [...(languages.get(d) ?? [])].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
     return list.length === 1 ? list[0]![0] : list.map(([lang, n]) => `${n} ${lang}`).join(", "); // the length was checked
   };
-  /** How many source files lie directly in each folder, tests aside. */
+  /** How many source files lie directly in each folder, tests and build files (`build.gradle.kts`) aside. */
   const untested = new Map<string, number>();
-  for (const s of sources) if (!isTestFile(s.rel)) untested.set(dirOf(s.rel), (untested.get(dirOf(s.rel)) ?? 0) + 1);
+  for (const s of sources) if (!s.build && !isTestFile(s.rel)) untested.set(dirOf(s.rel), (untested.get(dirOf(s.rel)) ?? 0) + 1);
   /** The folders in each folder that hold such files at any depth: a folder of tests or of data alone is none of them. */
   const within = new Map<string, Set<string>>();
   for (let d of untested.keys())
@@ -937,8 +937,9 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const leadsOn = (d: string) => !untested.has(d) && within.get(d)?.size === 1;
   const comps = new Map<string, string>();
   const segs = (p: string) => (p ? p.split("/").length : 0);
-  /** How many folders `d` lies under the container root `r`, without those that only lead on to one other. */
+  /** How many folders `d` lies under the container root `r`, without those that only lead on to one other. A folder of tests alone: all of them, so that no deep one comes in. */
   const depthUnder = (d: string, r: string): number => {
+    if (!untested.has(d)) return segs(d) - segs(r);
     let n = 0;
     for (let at = d; segs(at) > segs(r); at = dirOf(at)) if (at === d || !leadsOn(at)) n++;
     return n;

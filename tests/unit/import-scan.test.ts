@@ -394,6 +394,31 @@ describe("scan: folders deeper than the component depth", () => {
     expect(c3(two("a/b", "a/c/e/f"), (i) => void (i.settings.componentDepth = 1))).toEqual([]);
     expect(c3(two("a/b/c"), (i) => void (i.settings.componentDepth = 1))).toEqual(["a/b/c"]);
   });
+  it("takes tests beside the source and Kotlin build files for no other way on", () => {
+    const pkg = "com/acme/shop";
+    const scala = {
+      [`src/main/scala/${pkg}/orders/A.scala`]: "class A\n",
+      [`src/main/scala/${pkg}/orders/B.scala`]: "class B\n",
+      [`src/main/scala/${pkg}/pay/A.scala`]: "class A\n",
+      [`src/main/scala/${pkg}/pay/B.scala`]: "class B\n",
+    };
+    const specs = { [`src/test/scala/${pkg}/orders/ASpec.scala`]: "class ASpec\n", [`src/test/scala/${pkg}/orders/BSpec.scala`]: "class BSpec\n" };
+    expect(c3({ ...scala, ...specs })).toEqual([`src/main/scala/${pkg}/orders`, `src/main/scala/${pkg}/pay`]);
+    expect(c3({ "app/build.gradle.kts": "plugins {}\n", ...two(`app/src/main/java/${pkg}/orders`, `app/src/main/java/${pkg}/pay`) })).toEqual([
+      `app/src/main/java/${pkg}/orders`,
+      `app/src/main/java/${pkg}/pay`,
+    ]);
+  });
+  it("brings in no folder of tests alone that was too deep before", () => {
+    const py = (d: string, ...names: string[]) => Object.fromEntries(names.map((n) => [`${d}/${n}.py`, "x = 1\n"]));
+    expect(c3({ ...py("src/acme/shop/orders", "a", "b"), ...py("src/acme/shop/pay", "a", "b"), ...py("src/acme/shop/tests", "test_a", "test_b") })).toEqual([
+      "src/acme/shop/orders",
+      "src/acme/shop/pay",
+    ]);
+    // One that is shallow enough is a candidate, as before.
+    expect(c3({ ...py("shop/orders", "a", "b"), ...py("shop/tests", "test_a", "test_b") })).toEqual(["shop/orders", "shop/tests"]);
+    expect(c3({ "tests/Acme.Shop.Tests/Orders/ATests.cs": "class ATests {}\n", "tests/Acme.Shop.Tests/Orders/BTests.cs": "class BTests {}\n" })).toEqual([]);
+  });
   it("counts from the nearest container", () => {
     const files = { "svc/Dockerfile": "FROM x\n", ...two("svc/src/main/java/com/acme/shop/cart", "svc/src/main/java/com/acme/shop/pay", "tools/gen") };
     expect(c3(files)).toEqual(["svc/src/main/java/com/acme/shop/cart", "svc/src/main/java/com/acme/shop/pay"]);

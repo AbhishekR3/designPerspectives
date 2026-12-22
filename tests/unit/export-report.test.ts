@@ -190,7 +190,7 @@ describe("the secret check", () => {
     await ok(c.patch(`/api/elements/${ids.db}`, { data }));
     await ok(c.patch(`/api/relationships/${ids.r3}`, { dataAccess: [{ asset: "credentials", ops: "CU" }] }));
     expect((await runExport(dir)).report.secrets.refused).toEqual([]);
-    await ok(c.patch(`/api/elements/${ids.web}`, { notes: '{"name": "DB_PASSWORD", "type": "string", "value": "quartz-pepper"}' }));
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: '{"name": "DB_PASSWORD", "description": "The app\'s {env} one", "value": "quartz-pepper"}' }));
     expect((await runExport(dir)).report.secrets.refused.map((h) => h.field)).toEqual(["element:web.dp.notes"]);
   });
 

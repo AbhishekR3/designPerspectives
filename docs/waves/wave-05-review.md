@@ -407,7 +407,7 @@ Contrast needed no change: 4.71:1 at the lowest, for muted text on a highlight.
 ## Questions
 
 - **OQ-COD-3:** should a folder that holds only one other folder count toward the scan's depth limit? Recommended: no, so that projects with long package paths (Java, Kotlin, Scala, C#) give components without raising a setting. Answered by the owner after the merge (2026-12-22): as recommended. Recorded in COD-02 and built in a change of its own, together with OQ-COD-2 (PR #63).
-  - For the release notes, **Changed:** the scan finds components in projects with long package paths without a setting. **Fixed:** a table or topic named like a secret (`credentials`) no longer stops the static export or garbles what BMO is sent, and the value of a JSON object that names a secret is masked wherever it stands in the object.
+  - For the release notes, **Changed:** the scan finds components in projects with long package paths without a setting. **Fixed:** a table or topic named like a secret (`credentials`) no longer stops the static export or garbles what BMO is sent, and the value of a JSON object that names a secret is masked wherever it stands in the object. An entry in a project's "not a secret" list for such a name now also lets the value beside it through: look at the list once.
 
 ## Feedback
 
