@@ -2238,7 +2238,7 @@ export interface Analysis {
   broken: string[];
 }
 
-export type BmoTaskId = "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help";
+export type BmoTaskId = "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help" | "propose-key-code";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */

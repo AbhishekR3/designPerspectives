@@ -770,6 +770,9 @@ const KEY_CODE_NOTE_MAX = 200;
 /** Identifier characters in parts joined by ".", "::" or "#" (Class.method, Class::method, file#name). */
 const KEY_CODE_NAME_RE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;
 
+/** Whether `name` is a key code name: identifier characters in parts joined by ".", "::" or "#", at most 120 characters (the rule `cleanKeyCode` applies; BMO's proposals use it too). */
+export const isKeyCodeName = (name: string): boolean => name.length <= KEY_CODE_NAME_MAX && KEY_CODE_NAME_RE.test(name);
+
 /**
  * An element's key code (`dp.code.key`, COD-15), cleaned: a list of at most KEY_CODE_MAX entries, each a safe relative,
  * non-hidden path (inside one of the element's `codePaths` when it has any), an optional name, an optional line (a whole

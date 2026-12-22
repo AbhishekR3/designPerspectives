@@ -18,17 +18,18 @@
  */
 
 import type { CodeSource } from "../core/codeFiles.js";
-import { buildIndex } from "../core/modelEdits.js";
+import { buildIndex, elementSummary } from "../core/modelEdits.js";
 import { intakeData, type Intake } from "../import/intake.js";
 import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
-import type { BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportFile, ImportObjectType } from "../shared/types.js";
+import type { BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
 import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
+import { proposalsFrom } from "./keyCodeProposals.js";
 import { changesText, type LabelCandidate } from "./modelText.js";
 import { ATTACHED_FILES_HEAD } from "./packAttachments.js";
 import {
@@ -106,7 +107,7 @@ export type TaskResult =
   | { ok: true; output: "import-file"; file: ImportFile; warnings: FieldError[] }
   | { ok: true; output: "decision"; decision: DecisionProposal; warnings: FieldError[] }
   /** `text`: the shown statements as Markdown bullets (for Copy); `answer`: every statement with its citation status. */
-  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer }
+  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer; proposals?: KeyCodeProposal[] }
   | { ok: false; output: TaskOutput; errors: FieldError[]; pasteBack: string };
 
 export interface Task<I> {
@@ -192,6 +193,17 @@ export interface ExplainInput {
   extras?: PackExtras;
 }
 
+/** propose-key-code (Wave 5a, COD-15): one element, the key-code block (what is pinned, dp's hints) and the pack extras (its code, the pinned and hinted files first). */
+export interface ProposeKeyCodeInput {
+  /** `objectText` of the element, every section. */
+  subject: string;
+  /** The element's ID: the visibility check, and what the proposals are checked against (its code paths, its pinned key code). */
+  ids: string[];
+  /** The key-code block's text: the pinned entries and dp's hints, written by dp. */
+  keyCodeBlock: string;
+  extras?: PackExtras;
+}
+
 export interface DraftChangesInput {
   draft: { title: string; description?: string };
   changes: ChangeSet;
@@ -264,6 +276,7 @@ export interface TaskInputs {
   "suggest-labels": SuggestLabelsInput;
   ask: AskInput;
   help: HelpInput;
+  "propose-key-code": ProposeKeyCodeInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -800,6 +813,34 @@ const help: Task<HelpInput> = {
   validate: (raw, ctx, inputs, b) => textValidate(help)(raw, ctx, inputs, b),
 };
 
+/**
+ * propose-key-code (Wave 5a, COD-15): BMO proposes the key code of one element. The answer is the usual cited text; dp also
+ * turns its verified file cites into rows a person can pin one by one (`proposalsFrom`). Nothing is saved by the task.
+ */
+const proposeKeyCode: Task<ProposeKeyCodeInput> = {
+  id: "propose-key-code",
+  title: "Propose key code",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  maxOutputTokens: 3_000,
+  templateOf: () => TEMPLATES["propose-key-code"],
+  build(i, ctx) {
+    const t = proposeKeyCode.templateOf(i);
+    const blocks: PackBlockInput[] = [one("subject", modelItem("subject", "the subject", i.subject, i.ids)), one("key-code", plainItem("key-code", "the key code block", i.keyCodeBlock))];
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
+  },
+  validate(raw, ctx, inputs, b) {
+    const sent = b ?? buildWithRedaction(ctx.redaction, () => proposeKeyCode.build(inputs, ctx));
+    const r = validateCited(proposeKeyCode.id, raw, ctx, sent);
+    const id = inputs.ids[0];
+    if (!r.ok || r.output !== "text" || id === undefined) return r;
+    const idx = buildIndex(ctx.model.workspace);
+    if (!idx.elements.has(id)) return r;
+    const el = elementSummary(idx, id);
+    return { ...r, proposals: proposalsFrom(r.answer, sent.pack.index, { codePaths: el.codePaths, keyCode: el.keyCode }) };
+  },
+};
+
 /** Every task, by ID. */
 export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "import-level": importLevel,
@@ -811,6 +852,7 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "suggest-labels": suggestLabels,
   ask,
   help,
+  "propose-key-code": proposeKeyCode,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 

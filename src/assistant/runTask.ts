@@ -28,6 +28,7 @@ import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
+import { keyCodeHints } from "../core/keyCode.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary } from "../core/modelEdits.js";
 import { LOCAL_PATH_MAX, realLoose } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
@@ -65,6 +66,7 @@ import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAtt
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
+import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { templateFor, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
@@ -82,6 +84,7 @@ import {
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
+  type ProposeKeyCodeInput,
   type HelpInput,
   type Task,
   type TaskContext,
@@ -101,7 +104,7 @@ export interface Selectors {
   text?: string;
   /** explain, challenge: a diagram key. */
   diagram?: string;
-  /** explain: an element ID. */
+  /** explain, propose-key-code: an element ID. */
   element?: string;
   /** explain: a relationship ID. */
   relationship?: string;
@@ -274,6 +277,8 @@ export const EFFECT: Record<TaskId, Effect> = {
   "decision-from-draft": "edit-draft",
   ask: "none",
   help: "none",
+  // Proposals only: nothing is saved by the task. A person pins a row with the normal edit (`edit`, or `draft.edit` in a draft).
+  "propose-key-code": "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -488,6 +493,8 @@ function extrasFor(
     docs: boolean;
     selectedDocs?: string[];
     codeCap?: number;
+    /** Files to rank first among the code excerpts (propose-key-code: the pinned and the hinted files), before the code paths. */
+    firstFiles?: string[];
   },
 ): PackExtras {
   const src = env.view.src;
@@ -508,7 +515,8 @@ function extrasFor(
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
       const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
-      const ex = objectExcerpts(env.view.code, gate.intake, paths, { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
+      // Stored key code paths and hint paths are clean relative paths already (cleanKeyCode, the file listing).
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...(o.firstFiles ?? []), ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own });
       out.code = ex.entries.map(fileItem);
       out.codeCapTokens = cap;
       for (const l of ex.leftOut)
@@ -800,6 +808,40 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         };
       }
       return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
+    }
+    case "propose-key-code": {
+      for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "propose-key-code": say which element with "element".`);
+      if (!sel.element) throw new ModelError('Say which element to propose key code for ("element": its ID).');
+      const idx = buildIndex(src.workspace);
+      if (!idx.elements.has(sel.element)) throw new ModelError(`There is no element "${sel.element}" in this version of the model.`);
+      const s = elementSummary(idx, sel.element);
+      if (!s.codePaths.length) throw new ModelError(`"${s.name}" has no code paths, so there is no code to propose from: map its code first.`);
+      if (!env.view.code.hasRoot) throw new ModelError(`There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
+      // The code is the whole of this task: when dp cannot tell which files are closed (the import intake or ignore list
+      // cannot be read), it is refused before anything is built, rather than sending a prompt with no code.
+      const gate = searchGate(env);
+      if ("problem" in gate) throw new ModelError(`Key code cannot be proposed now: ${gate.problem}`);
+      // The pinned files first, then dp's hints: the code excerpts rank them before the rest, and the block says what they are.
+      const { hints, cut } = keyCodeHints(env.view.code, gate, { name: s.name, codePaths: s.codePaths, keyCode: s.keyCode });
+      const x = extrasFor(env, {
+        ids: [sel.element],
+        fieldsOf: [sel.element],
+        codePaths: s.codePaths,
+        firstFiles: [...new Set([...s.keyCode.map((k) => k.path), ...hints.map((h) => h.path)])],
+        terms: [],
+        sections: SECTIONS,
+        lensName: null,
+        code: true,
+        facts: false,
+        docs: false,
+      });
+      const inputs: ProposeKeyCodeInput = {
+        subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS),
+        ids: [sel.element],
+        keyCodeBlock: keyCodeBlockText(s.keyCode, hints, cut),
+        extras: x,
+      };
+      return done({ task, inputs, context: viewContext(), effect, scope: noScope });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
@@ -1281,7 +1323,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   }
   try {
     let result: BmoRunResult;
-    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...info };
+    if (res.output === "text") result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...info };
     else if (res.output === "import-file") result = { output: "import-file", ...makeImportDraft(deps, plan, res.file, info.model), ...info };
     else {
       const id = plan.draftId!;
