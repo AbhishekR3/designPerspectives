@@ -8,13 +8,15 @@
  * - the cite holds (dp's citation check): the file and the lines were sent; a path the answer wrote is never used;
  * - the range is at most `RANGE_MAX` lines;
  * - the file lies under the element's code paths;
- * - with a quote: it is a key code name (`isKeyCodeName`) and its last part is a whole token in the cited lines as sent;
- *   `line` is the first of those lines that holds it; with no quote: a main file, no name and no line.
- * A row already pinned (same path and name) is left out. Rows are deduplicated by path and name (the first statement
- * wins) and at most `KEY_CODE_MAX` are kept.
+ * - with a quote: it is a key code name (`isKeyCodeName`), every part of it is a whole token (letter case kept) in the
+ *   lines of that file as sent, and its last part is in the cited lines; `line` is the first cited line that holds the last
+ *   part. These are the rules the key code check applies once it is pinned (`occurrences`, keyCode.ts), on the code sent.
+ *   With no quote: a main file, no name and no line.
+ * A row already pinned (same path and name) is left out. Rows are deduplicated by path and quote (the first statement
+ * wins, except that a verified row takes the place of an unverified one) and at most `KEY_CODE_MAX` are kept.
  */
 
-import { TOKEN } from "../core/codeSearch.js";
+import { partsOf, wholePart } from "../core/keyCode.js";
 import { isKeyCodeName, pathsCover } from "../core/modelEdits.js";
 import { joinLines } from "../core/util.js";
 import { KEY_CODE_MAX, type BmoCheckedCite, type BmoCitedAnswer, type KeyCodeEntry, type KeyCodeProposal } from "../shared/types.js";
@@ -31,13 +33,12 @@ export interface KeyCodeSubject {
   keyCode: readonly KeyCodeEntry[];
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const lastLine = (f: CiteFile): number => f.first + Math.max(f.lines.length, 1) - 1;
 const sameRow = (a: { path: string; name?: string | undefined }, b: { path: string; name?: string | undefined }): boolean => a.path === b.path && (a.name ?? "") === (b.name ?? "");
 
 /** The first line number (from `first`) of `lines` that holds `part` as a whole token (letter case kept), or null. */
 function lineOf(lines: readonly string[], first: number, part: string): number | null {
-  const whole = new RegExp(`(?<!${TOKEN})${escapeRe(part)}(?!${TOKEN})`, "u");
+  const whole = wholePart(part);
   for (let i = 0; i < lines.length; i++) if (whole.test(lines[i] ?? "")) return first + i;
   return null;
 }
@@ -68,8 +69,11 @@ function rowOf(c: BmoCheckedCite, why: string, index: CiteIndex, el: KeyCodeSubj
   // The lines as they were sent: the excerpt of this path that holds the whole range.
   const f = index.files.find((x) => !x.doc && x.path === t.path && x.first <= t.from && t.to_ <= lastLine(x));
   if (!f) return no("The cited lines were not in the code that was sent.");
-  const parts = name.split(/\.|::|#/).filter((p) => p !== "");
+  const parts = partsOf(name);
   const part = parts[parts.length - 1];
+  // Every part as a whole token, letter case kept, as the check reads it once pinned: "eta::method" or "beta::method" is not "Beta::method".
+  const qualifier = parts.slice(0, -1).find((p) => lineOf(f.lines, f.first, p) === null);
+  if (qualifier !== undefined) return no(`The name "${name}" is not in the code that was sent: "${qualifier}" is not a whole name there.`);
   const line = part === undefined ? null : lineOf(f.lines.slice(t.from - f.first, t.to_ - f.first + 1), t.from, part);
   if (line === null) return no(`The name "${name}" is not in the cited lines.`);
   return { entry: { path: t.path, name, line }, why, verified: true };
@@ -81,19 +85,25 @@ function rowOf(c: BmoCheckedCite, why: string, index: CiteIndex, el: KeyCodeSubj
  */
 export function proposalsFrom(answer: BmoCitedAnswer, index: CiteIndex, el: KeyCodeSubject): KeyCodeProposal[] {
   const out: KeyCodeProposal[] = [];
-  const seen = new Set<string>();
+  /** Where each row is in `out`, by file and quote. */
+  const at = new Map<string, number>();
   const statements = [...answer.shown, ...answer.heldBack].sort((a, b) => a.index - b.index);
   for (const s of statements) {
     const why = joinLines(s.text).trim();
     for (const c of s.cites) {
       if (c.kind !== "file") continue;
-      if (out.length >= KEY_CODE_MAX) return out;
       const row = rowOf(c, why, index, el);
       if (!row) continue;
-      // One row per file and quote (the quote as written, so a quote that is not a name does not hide the file's own row).
+      // One row per file and quote (the quote as written, so a quote that is not a name does not hide the file's own row);
+      // a later verified row takes the place of an unverified one, so a cite that cannot be pinned never hides one that can.
       const key = `${row.entry.path}\u0000${quotedName(c) ?? ""}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const i = at.get(key);
+      if (i !== undefined) {
+        if (row.verified && !out[i]?.verified) out[i] = row;
+        continue;
+      }
+      if (out.length >= KEY_CODE_MAX) continue;
+      at.set(key, out.length);
       out.push(row);
     }
   }

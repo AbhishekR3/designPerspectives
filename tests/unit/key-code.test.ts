@@ -6,7 +6,10 @@ import { diffMarkdown } from "../../src/core/cliReports.js";
 import { diffModels, type Snapshot } from "../../src/core/diff.js";
 import { Project } from "../../src/core/project.js";
 import { KEY_CODE_KEY } from "../../src/core/modelEdits.js";
-import { readWorkspace } from "../../src/core/workspace.js";
+import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
+import { atomicWrite } from "../../src/core/util.js";
+import { checkProject } from "../../src/core/cliReports.js";
+import { projectCodeGate } from "../../src/assistant/fileGate.js";
 import { KEY_CODE_MAX } from "../../src/shared/types.js";
 import { client, demoDir, ok } from "./helpers.js";
 import { runExport, stateOf } from "./exportFixture.js";
@@ -116,6 +119,30 @@ describe("stored format", () => {
     const first = fs.readFileSync(mainFile(dir), "utf-8");
     await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: await keyCodeOf(c, PAYMENTS) }));
     expect(fs.readFileSync(mainFile(dir), "utf-8")).toBe(first);
+  });
+});
+
+describe("a hand-edited key code", () => {
+  it("breaks no reader: entries with no text path are left out, and a name, line or note of the wrong kind is dropped", async () => {
+    const { dir, c } = await withPaths();
+    const file = mainFile(dir);
+    const ws = readWorkspace(file);
+    const el = ws.model.softwareSystems.flatMap((s) => [s, ...(s.containers ?? [])]).find((e) => e.id === PAYMENTS)!;
+    const stored = [null, "payments/a.ts", 7, { path: 3 }, { path: "payments/controller.ts", name: 42, line: "3", note: {} }, { path: "payments/convert.ts", name: "convert", line: 2.5, note: "n" }];
+    el.properties = { ...(el.properties ?? {}), [KEY_CODE_KEY]: JSON.stringify(stored) };
+    atomicWrite(file, dumpWorkspace(ws));
+    const want = [{ path: "payments/controller.ts" }, { path: "payments/convert.ts", name: "convert", note: "n" }];
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(want);
+    const key = await ok(c.get("/api/code/key", { owner: PAYMENTS }));
+    expect(key.entries.map((e: { entry: unknown }) => e.entry)).toEqual(want);
+    // dp check reads it through the same reader.
+    const project = new Project(dir);
+    const gate = projectCodeGate(project);
+    expect(() => checkProject(project, { keyCode: gate })).not.toThrow();
+    // An edit of the element is checked as usual (422 for a bad row, never a 500), and the stored rows it sends back are kept.
+    expect((await c.patch(`/api/elements/${PAYMENTS}`, { keyCode: [{ path: "payments/a.ts", name: 42 }] })).status).toBe(422);
+    await ok(c.patch(`/api/elements/${PAYMENTS}`, { keyCode: want }));
+    expect(await keyCodeOf(c, PAYMENTS)).toEqual(want);
   });
 });
 

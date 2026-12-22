@@ -774,6 +774,25 @@ const KEY_CODE_NAME_RE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;
 export const isKeyCodeName = (name: string): boolean => name.length <= KEY_CODE_NAME_MAX && KEY_CODE_NAME_RE.test(name);
 
 /**
+ * An element's stored key code (`dp.code.key`), read so that a hand-edited file or a pushed branch cannot break a reader:
+ * an entry with no text path is left out, and from an entry a name or note that is not text, and a line that is not a
+ * whole number from 1, are dropped. Fields come in a fixed order (path, name, line, note). Every reader of the stored key
+ * code goes through it: the element summary, the checks (`keyCodeEntriesOf`), BMO and the stored rows of `cleanKeyCode`.
+ */
+export function storedKeyCode(el: HasProps | undefined | null): KeyCodeEntry[] {
+  const out: KeyCodeEntry[] = [];
+  for (const x of getJson<unknown>(el, KEY_CODE_KEY)) {
+    if (!isObj(x) || typeof x.path !== "string") continue;
+    const row: KeyCodeEntry = { path: x.path };
+    if (typeof x.name === "string" && x.name !== "") row.name = x.name;
+    if (typeof x.line === "number" && Number.isInteger(x.line) && x.line >= 1) row.line = x.line;
+    if (typeof x.note === "string" && x.note !== "") row.note = x.note;
+    out.push(row);
+  }
+  return out;
+}
+
+/**
  * An element's key code (`dp.code.key`, COD-15), cleaned: a list of at most KEY_CODE_MAX entries, each a safe relative,
  * non-hidden path (inside one of the element's `codePaths` when it has any), an optional name, an optional line (a whole
  * number from 1) and an optional note. No file is read: code changes under the model, so existence is a check's job.
@@ -1141,7 +1160,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
     codePaths: getJson<string>(el, CODE_KEY),
-    keyCode: getJson<KeyCodeEntry>(el, KEY_CODE_KEY),
+    keyCode: storedKeyCode(el),
     characteristics: getJson<Rating>(el, CHARS_KEY),
     cost: getJson<CostItem>(el, COST_KEY),
     costTotal: costTotal(el),
@@ -1381,7 +1400,7 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
   if ("sensitive" in patch) setJson(el, SENSITIVE_KEY, cleanSensitive(patch.sensitive));
   if ("codePaths" in patch) setJson(el, CODE_KEY, cleanPaths(patch.codePaths, getJson<string>(el, CODE_KEY)));
   // after codePaths, so the new paths count
-  if ("keyCode" in patch) setJson(el, KEY_CODE_KEY, cleanKeyCode(patch.keyCode, getJson<KeyCodeEntry>(el, KEY_CODE_KEY), getJson<string>(el, CODE_KEY)));
+  if ("keyCode" in patch) setJson(el, KEY_CODE_KEY, cleanKeyCode(patch.keyCode, storedKeyCode(el), getJson<string>(el, CODE_KEY)));
   if ("characteristics" in patch) {
     const allowed = new Set(sidecar.characteristics.map((c) => c.name));
     setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed, getJson<Rating>(el, CHARS_KEY)));

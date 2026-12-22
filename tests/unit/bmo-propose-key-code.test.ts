@@ -267,6 +267,28 @@ describe("proposalsFrom on a hand-made index", () => {
     expect(rows[0]).toMatchObject({ entry: { path: "src/a.ts", name: "Beta::method", line: 3 }, verified: true });
   });
 
+  it("every part of a qualified name must be a whole name in the code sent, letter case kept, as the check reads it once pinned", () => {
+    // Both pass the citation check (it finds a quote in the cited lines whatever the letter case, as part of a longer text).
+    for (const quote of ["eta::method", "beta::method"]) {
+      const rows = check([file("src/a.ts", "2-3", quote)], { codePaths: ["src"], keyCode: [] });
+      const qualifier = quote.split("::")[0];
+      expect([quote, rows]).toEqual([
+        quote,
+        [{ entry: { path: "src/a.ts", name: quote }, why: "Why.", verified: false, problem: `The name "${quote}" is not in the code that was sent: "${qualifier}" is not a whole name there.` }],
+      ]);
+    }
+    // Written as the code writes it, the name holds.
+    expect(check([file("src/a.ts", "3", "Beta::method")], { codePaths: ["src"], keyCode: [] })[0]).toMatchObject({ entry: { line: 3 }, verified: true });
+  });
+
+  it("a verified row takes the place of an unverified one for the same file and name, in the first one's place", () => {
+    const rows = check([file("src/a.ts", "1-30", "alpha"), file("other/b.ts", "1", "gamma"), file("src/a.ts", "1", "alpha")], { codePaths: ["src", "other"], keyCode: [] });
+    expect(rows.map((r) => [r.entry.path, r.entry.name, r.verified])).toEqual([
+      ["src/a.ts", "alpha", true],
+      ["other/b.ts", "gamma", true],
+    ]);
+  });
+
   it("the path of a forged cite is the answer's text, shown only, and cannot be pinned", () => {
     const rows = check([file("../../etc/passwd", "1-2")], { codePaths: ["src"], keyCode: [] });
     expect(rows).toHaveLength(1);

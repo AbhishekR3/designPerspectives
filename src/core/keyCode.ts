@@ -15,7 +15,7 @@
 
 import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { BINARY_PROBE, pathsOf, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
-import { getJson, KEY_CODE_KEY, pathsCover } from "./modelEdits.js";
+import { pathsCover, storedKeyCode } from "./modelEdits.js";
 import { withRealpathMemo } from "./util.js";
 import { KEY_CODE_RULES, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeHint, type KeyCodeResponse } from "../shared/types.js";
 
@@ -30,9 +30,9 @@ export interface KeyCodeElement {
   keyCode: readonly KeyCodeEntry[];
 }
 
-/** The stored key code of an element, entries without a text path left out (a hand-edited file). */
-export function keyCodeEntriesOf(el: Parameters<typeof getJson>[0]): KeyCodeEntry[] {
-  return getJson<unknown>(el, KEY_CODE_KEY).filter((e): e is KeyCodeEntry => typeof e === "object" && e !== null && "path" in e && typeof e.path === "string");
+/** The stored key code of an element, read defensively (`storedKeyCode`: a hand-edited file cannot break the checks). */
+export function keyCodeEntriesOf(el: Parameters<typeof storedKeyCode>[0]): KeyCodeEntry[] {
+  return storedKeyCode(el);
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -60,14 +60,17 @@ function lineAt(starts: readonly number[], at: number): number {
 }
 
 /** A name's parts: split on ".", "::" and "#". */
-const partsOf = (name: string): string[] => name.split(/\.|::|#/).filter((p) => p !== "");
+export const partsOf = (name: string): string[] => name.split(/\.|::|#/).filter((p) => p !== "");
+
+/** One part of a name as a whole token, letter case kept (not inside a longer token). BMO's proposals check with it too. */
+export const wholePart = (part: string, flags = "u"): RegExp => new RegExp(`(?<!${TOKEN})${escapeRe(part)}(?!${TOKEN})`, flags);
 
 /** The lines the last part of a name is on (ascending, no repeats), or null when some part is not a whole token of the text. */
 function occurrences(text: string, name: string): number[] | null {
   const parts = partsOf(name);
   const last = parts[parts.length - 1];
   if (last === undefined) return null;
-  const whole = (p: string): RegExp => new RegExp(`(?<!${TOKEN})${escapeRe(p)}(?!${TOKEN})`, "gu");
+  const whole = (p: string): RegExp => wholePart(p, "gu");
   for (const p of parts) if (!whole(p).test(text)) return null;
   const starts = lineStarts(text);
   const lines: number[] = [];
