@@ -79,7 +79,11 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   { name: "testing", group: "System Testing", text: "Open intercept points; pause, change, answer or resend calls." },
   { name: "checklist", group: "Checklist", text: "Add, change, tick, answer and delete checklist items." },
   { name: "reference", group: "Reference notes", text: "Add, change and delete the project's reference notes." },
-  { name: "people.manage", group: "Manage", text: "Give people a role in this project; edit, copy and accept its roles; choose more file types that open on the computer that runs dp." },
+  {
+    name: "people.manage",
+    group: "Manage",
+    text: "Give people a role in this project; edit, copy and accept its roles; choose more file types that open on the computer that runs dp; choose which other dot paths dp may read on this computer.",
+  },
   { name: "hub.admin", group: "Hub", text: "Add and remove projects; add and remove accounts; reset passwords." },
   { name: "credentials", group: "Hub", text: "Add, change, test, back up and remove saved credentials." },
   { name: "bmo.settings", group: "Hub", text: "Change BMO's settings (backend, models, budgets); with sign-in on, let BMO read a picked file on the computer that runs dp." },

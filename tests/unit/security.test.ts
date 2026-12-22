@@ -198,13 +198,13 @@ describe("hidden code paths", () => {
   it("are refused when mapped to a component; a model that already has one still loads, finds no files and is warned about", async () => {
     const { dir, c } = setup();
     const target = "/api/elements/accounts-summary-controller";
-    for (const p of [".git", ".env", ".github/workflows", "a/.hidden", "./a/../.env"]) {
+    for (const p of [".git", ".env", ".circleci/workflows", "a/.hidden", "a/.github", "./a/../.env"]) {
       const r = await c.patch(target, { codePaths: ["a", p] });
       expect(r.status, p).toBe(422);
       expect(r.json().detail).toMatch(/is a hidden path \(a name starting with a dot\)/);
     }
     const rel = await ok(c.get("/api/state")).then((s) => s.relationships[0].id);
-    expect((await c.patch(`/api/relationships/${rel}`, { codePaths: [".github"] })).status).toBe(422);
+    expect((await c.patch(`/api/relationships/${rel}`, { codePaths: [".circleci"] })).status).toBe(422);
     await ok(c.patch(target, { codePaths: ["a", "./a"] })); // "." alone is not hidden
 
     // An older model that maps hidden paths (written before the rule) loads, and other edits still work.
@@ -223,7 +223,7 @@ describe("hidden code paths", () => {
     expect(d.nodes).toEqual([]);
     expect(d.code.missing).toEqual([".git"]);
     const report = checkProject(new Project(dir));
-    expect(report.warnings).toContain('"Accounts Summary Controller" points to ".git", a hidden path (a name starting with a dot); hidden files are never read, so it maps nothing.');
+    expect(report.warnings).toContain('"Accounts Summary Controller" points to ".git", a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.');
     expect(report.warnings.join(" ")).not.toMatch(/"\.git", which does not exist/);
   });
 });

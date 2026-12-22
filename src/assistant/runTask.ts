@@ -30,7 +30,7 @@ import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
 import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
-import { LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
+import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
@@ -133,7 +133,7 @@ export interface Selectors {
   /**
    * Wave 25a (COD-03): send masked values as they are in this run: "all", or items of the preview's `masked` list (file, line
    * and key name; never a value). Each must be one of this prompt's masked items, else the preview is refused; the hash covers
-   * the choice. Never applies to a code path under `.dp/`, a hidden path or a deny-listed name (they are never opened).
+   * the choice. Never applies to a value in a hidden path (`.env.example`), under `.dp/` or in a deny-listed name.
    */
   sendAsIs?: BmoSendAsIs;
 }
@@ -1132,7 +1132,7 @@ export const planHashOf = (plan: Planned, promptHash: string, dest: Destination)
 
 /**
  * What a built prompt of `plan` masked and let through (Wave 25a), from its redaction; refused (`BmoError` "refused", 422)
- * when an item of the "send as it is" choice is not a masked item of this prompt.
+ * when an item of the "send as it is" choice is not a masked item of this prompt, or is one of a hidden path.
  */
 export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments: readonly { path: string; first?: number; lines: number }[] }): MaskReport {
   const scope = plan.context.redaction;
@@ -1140,6 +1140,7 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
   const r = scope.report(new Set(p.pack.placed), p.attachments);
   if (r.unknown.length) {
     const u = r.unknown[0]!;
+    if (isHidden(u.file)) throw new BmoError("refused", `${u.file} is a hidden path (a name starting with a dot): its values are always masked, so none of them can be sent as it is.`);
     throw new BmoError(
       "refused",
       `"sendAsIs" names ${r.unknown.length === 1 ? "an item" : `${r.unknown.length} items`} that ${r.unknown.length === 1 ? "is" : "are"} not masked in this prompt (first: ${u.file} line ${u.line}${u.key ? ` key ${u.key}` : ""}). Pick from the preview's masked items.`,

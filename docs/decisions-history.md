@@ -570,6 +570,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-19 | Amended by DRF-07 (DEC-091): dp may commit `architecture/`; reading stays read-only.                                           |
 | 2026-11-21 | Renumbered from DEC-018 to DRF-05 (commit 3038bbe).                                                                            |
 | 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
+| 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the command to run. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
 
 ## DRF-06 - History: what each commit changed in the models (git read-only)
 
@@ -612,6 +613,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: nothing is written under a dot folder; dot paths are read only from a short list (CI files, `.env.example` and similar, plus entries a person who manages people adds per project) and always masked; `.env` is never read. The 1 MB limit stays, with a clearer message. |
 | 2026-12-20 | Changed (Wave 27, built before Wave 5): the 1 MB refusal gives the file's size in bytes and says to edit it outside dp, when opening, when saving in a draft and for a file from a git version (which was shown cut off). The code level and BMO still read the first 1 MB. The allow-list stays with Wave 5. |
 | 2026-12-21 | Changed (Wave 5a): the project's own `architecture/` folder and BMO's hand-off folder are not code: the tree, the viewer, the code diagram, search, key code, BMO, the import digest, the import scan, open-local and the coding plan's progress check skip them, by real path, on disk, in a draft and at a git version (owner's answer). The read allow-list stays not built, now named Wave 5b; the entries a person adds will count on this machine only (owner's answer). |
+| 2026-12-22 | Changed (Wave 5b): the read allow-list is built. Built in: `.github/` at the top of the code folder and five file names (the CI file, two example settings files, `.dockerignore`, `.editorconfig`). A person with `people.manage` adds up to 50 entries per project, and they count only on the computer that saved them (owner's answer). What checks the model or writes a file for git goes by the built-in list alone (owner's answer). A hidden path is read only under its own real name, read-only and masked, in the code viewer too; a never-list no project can change. A hub's users file is never code. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -637,6 +639,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26a: 17 project permissions and three hub permissions (held per person); presets; `architecture/roles.json` with the accepted copy `.dp/roles-accepted.json`; the last-manager guard; people and roles routes, `dp roles`, `dp users hub`. Roles have a stable ID besides the name. A corrupt accepted copy fails closed. The page stays planned (Wave 26b). |
 | 2026-12-17 | Owner answers to OQ-SEC-1 to OQ-SEC-3: every account name is visible to anyone who holds `people.manage` in a project (roles only for projects they manage); a broken accepted roles copy fails closed; role definitions, `cannotSee` included, are readable by everyone who can open the project. |
 | 2026-12-17 | Built in Wave 26b: the People and permissions page (a People tab and a Roles tab, changes shown in words before they are sent, "What can I do here?", the accept panel, a bell notice for role definitions changed on disk); no new route or command. |
+| 2026-12-22 | Changed (Wave 5b): `people.manage` also covers the hidden paths dp may read (SEC-02): `PUT /api/code/dot-paths`. |
 
 ## SEC-05 - "No access" to a hub project
 

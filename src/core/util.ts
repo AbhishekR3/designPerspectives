@@ -252,8 +252,8 @@ export function ordered(obj: Obj, keys: readonly string[], drop: (k: string, v: 
   return out;
 }
 
-/** True if any segment of a relative path starts with "." (.git, .env, a/.hidden/x): hidden files and
- *  folders are never read, written, listed or mapped (SEC-02). Used by codeFiles.ts and the model rules. */
+/** True if any segment of a relative path starts with "." (.git, .env, a/.hidden/x). dp never writes, plans or opens a
+ *  hidden file or folder, and reads, lists and maps only the few a `DotRule` covers (dotPaths.ts, SEC-02). */
 export function isHidden(rel: string): boolean {
   return rel.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
 }

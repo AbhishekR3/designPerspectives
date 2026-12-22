@@ -7,8 +7,8 @@
  *   which the readers take for no file), no file is opened: dp cannot tell which files are closed.
  * - `searchGate`: the same rules as a `CodeGate` (codeFiles.ts) for code search (`src/core/codeSearch.ts`) and the key-code
  *   checks, which core cannot build itself because it never imports the assistant. A file is allowed only when BMO's gate
- *   would open it (not hidden, not closed by the intake or the ignore list, no deny-listed name, inside the code root, not in
- *   the project's own folders; links checked on the path they lead to). Its text is masked by `redactText`, which is strict:
+ *   would open it (not a dot path the source's rule closes, not closed by the intake or the ignore list, no deny-listed name,
+ *   inside the code root, not in the project's own folders; links checked on the path they lead to). Its text is masked by `redactText`, which is strict:
  *   no "send as it is", no "not a secret" list. A text that cannot be masked is not shown at all.
  * - `ownFolderTest`: the project's own folders (`ownFolders`: its model folder and the handoff folder), tested on a path as
  *   given and on its real path, with the project folder and the code root resolved first, so two names for one folder (links)
@@ -56,7 +56,13 @@ function cannotRead(file: string): boolean {
 
 /** Whether a path of `code` (relative to the code root) lies in the project's own folders (see the top of this file). */
 export function ownFolderTest(project: GateEnv["project"], code: CodeSource): (rel: string) => boolean {
-  return hiddenBy(code) ?? inFolders(code, ownFolders(realLoose(project.root), realLoose(project.codeRoot)));
+  const hidden = hiddenBy(code);
+  if (hidden) return hidden;
+  const codeRoot = realLoose(project.codeRoot);
+  const folders = ownFolders(realLoose(project.root), codeRoot);
+  // Where a folder really is, asked of the disk too: a source says nothing about a link into a dot folder, which its rule may open.
+  const real = folders.map((f) => path.relative(codeRoot, realLoose(path.join(codeRoot, f))));
+  return inFolders(code, [...folders, ...real]);
 }
 
 /** The file gate of a project (the same as the import digest's), or why there is none. `own`: the gate's own-folder test, for the excerpt builders. */

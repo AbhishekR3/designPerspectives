@@ -3,7 +3,7 @@
 import type { Hono } from "hono";
 import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
-import { NO_CODE } from "../../core/codeFiles.js";
+import { DiskCode, NO_CODE } from "../../core/codeFiles.js";
 import { compareDiagram, diagramOf, diffModels } from "../../core/diff.js";
 import { commitTime } from "../../core/git.js";
 import { notesOf } from "../../core/notesList.js";
@@ -31,6 +31,8 @@ export function registerRead(app: Hono, ctx: Ctx): void {
     const { src: s, cmp, code, cmpCode } = sel();
     const d = cmp ? compareDiagram(s, cmp, key, changes(), code, cmpCode ?? code) : diagramOf(s, key, code);
     if (!d) throw new HttpError(404, `No diagram ${key}`);
+    // The hash of a file's raw text stays here: it only tells changed files apart, and a short value dp masks could be guessed from it.
+    for (const n of d.nodes) delete n.contentHash;
     return c.json(d);
   });
 
@@ -57,7 +59,10 @@ export function registerBacktrack(app: Hono, ctx: Ctx): void {
     const modelAt = gitModels.get() ? (sha: string) => gitModels.at(sha).workspace : null;
     const base = { modelDir: project.dir, modelAt };
     if (!ref.startsWith("ref:")) {
-      return { src: { ...base, codeDir: project.codeRoot, codeSha: null, working: ref === "main" ? code : disk, modelSha: null }, now: ctx.now() };
+      // A draft's planned edits are not in the code folder, so its working files are the folder's own, under the rule of the code
+      // shown: a dot path that rule covers would count as all new in a source that does not have it.
+      const working = ref === "main" ? code : new DiskCode(disk.root, code.dots);
+      return { src: { ...base, codeDir: project.codeRoot, codeSha: null, working, modelSha: null }, now: ctx.now() };
     }
     const name = ref.slice("ref:".length);
     const modelSha = gitModels.at(name).sha;

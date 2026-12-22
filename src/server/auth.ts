@@ -22,7 +22,8 @@
  *   folder when their draft is applied (`draft.apply`).
  * - Opening a file on this computer (Wave 16b, SEC-03: POST /api/open-local, POST /api/code/open-local) is `open`, on a
  *   read-only server too: it changes nothing here. The route allows it only where dp runs on this computer (openLocal.ts).
- *   The project's added open types are `people.manage` (PUT /api/attachments/open-types).
+ *   The project's added open types are `people.manage` (PUT /api/attachments/open-types), and so are the dot paths it adds to
+ *   what dp may read here (PUT /api/code/dot-paths, SEC-02).
  * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
  * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
@@ -42,7 +43,7 @@ import path from "node:path";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
-import { isHidden } from "../core/codeFiles.js";
+import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { logError } from "../core/logContext.js";
 import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj, realLoose } from "../core/util.js";
@@ -196,6 +197,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/code/revert": "code",
   // ... and opening a code folder's file in the text editor of the computer that runs dp (Wave 16b): changes nothing here
   "POST /api/code/open-local": "open",
+  // ... and the dot paths the project adds to what dp may read as code on this computer (SEC-02), changed by someone who manages the project
+  "PUT /api/code/dot-paths": "people.manage",
   // routes/comments.ts: a conversation about the model, kept in its own file, not part of it (REC-01)
   "POST /api/comments": "comment",
   "POST /api/comments/:id/replies": "comment",
@@ -509,18 +512,22 @@ function stampOf(file: string): string {
   }
 }
 
-/** True if `file` is inside `root` but not in a hidden folder, so the code routes could read it. */
+/**
+ * True if `file` is inside `root` where the code routes could read it: not at a hidden path, or at one dp's built-in list opens
+ * (`.github/`, dotPaths.ts; letter case is ignored, as some disks do). The dot paths a project adds are checked against the
+ * users file when they are used (dotPathList.ts).
+ */
 export function readableAsCode(root: string, file: string): boolean {
   const rel = path.relative(realLoose(root), realLoose(file));
   if (rel === "" || path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`)) return false;
-  return !isHidden(rel);
+  return BUILT_IN_DOTS.file(rel.split(path.sep).join("/").toLowerCase());
 }
 
 export interface AuthOptions {
   /** Users file (default `<root>/.dp/users.json`). A given file must exist. */
   usersFile?: string | null;
   readOnly?: boolean;
-  /** The code folder: a users file inside it must be in a hidden folder, or the code routes could read it. */
+  /** The code folder: a users file inside it must be in a hidden folder dp does not read, or the code routes could show it. */
   codeRoot: string;
   /** Clock in milliseconds (tests). */
   now?: () => number;

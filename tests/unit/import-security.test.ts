@@ -8,7 +8,8 @@ import { fakeBackend } from "../../src/assistant/fakeBackend.js";
 import { selectFiles } from "../../src/assistant/redact.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { defaultIntake } from "../../src/import/intake.js";
-import { compileGlob, globMatches, scanRepo } from "../../src/import/scan.js";
+import { compileGlob, globMatches } from "../../src/import/globs.js";
+import { scanRepo } from "../../src/import/scan.js";
 import { client, demoDir, ok, tmpDir, type Client } from "./helpers.js";
 import { sampleImport, typeIntake } from "./importFixture.js";
 

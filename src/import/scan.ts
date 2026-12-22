@@ -1,14 +1,16 @@
 /**
  * The deterministic scan behind the import (Stage B, COD-02): what a code folder shows about its own
  * architecture, with no model and no network. `scanRepo` walks the code through a `CodeSource` only
- * (so it stays inside the code root, resolves symlinks and never opens hidden paths, SEC-02) and writes
- * down facts, each with a file path, per C4 level:
+ * (so it stays inside the code root and resolves symlinks). Of the hidden paths (SEC-02) it reads
+ * `.github/CODEOWNERS` and the files whose name is on dp's built-in list, such as `.env.example`, and
+ * nothing else in a dot folder. It writes down facts, each with a file path, per C4 level:
  *
- * - C1: `service-dependency` (a dependency that is in the known-services list), `service-host` /
+ * - C1: `service-dependency` (a dependency in a manifest that is in the known-services list), `service-host` /
  *   `external-host` (a host in a URL of a configuration sample), `env-var` (a variable NAME in a sample or
  *   a compose `environment:`), `webhook-route` (a path string with "webhook"), `codeowner`.
  * - C2: `dockerfile`, `compose-service`, `datastore` and `queue` (compose services whose image is a known
- *   infrastructure product), `k8s-workload`, `package-entry`, `python-script`, `serverless-function`.
+ *   infrastructure product), `k8s-workload`, `package-entry` (a package.json with something to start, or a Java module that is a war, names a
+ *   main class or has an entry point: manifests.ts), `python-script`, `serverless-function`.
  * - C3: `component-dir` (a folder under a container's source root with enough source files); the import
  *   edges between those folders are in `imports`.
  * - C4: `source-file` (every source file; mapped to a component by path prefix later).
@@ -22,11 +24,35 @@ import fs from "node:fs";
 import path from "node:path";
 import { SKIP_DIRS, scanImports } from "../core/codeMap.js";
 import type { CodeSource } from "../core/codeFiles.js";
-import { atomicWrite, isObj, stableJson, trimEndSlashes, trimSlashes } from "../core/util.js";
+import { READER_VERSION } from "../core/codePatterns.js";
+import { entryPointIn, IMPORT_CHARS_MAX, isTestFile } from "../core/codeReader.js";
+import { isCodeFile, languageOf, packOf } from "../core/fileTypes.js";
+import { secretIn } from "../assistant/redact.js";
+import { atomicWrite, isHidden, isObj, stableJson, trimSlashes } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
-import type { ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
+import type { AmbiguousImport, ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
 import { importDir, type Intake } from "./intake.js";
-import { INFRA_CATEGORIES, matchService, type KnownService } from "./knownServices.js";
+import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
+import { INFRA_CATEGORIES, matchService, type KnownService, type ServiceKind } from "./knownServices.js";
+import {
+  catalogDeps,
+  containerDetail,
+  javaModules,
+  moduleEntries,
+  moduleName,
+  moduleOf,
+  readCargo,
+  readComposerJson,
+  readDotnetProject,
+  readGemfile,
+  readGradleBuild,
+  readGradleSettings,
+  readPom,
+  readVersionCatalog,
+  type CatalogRef,
+  type EntryHit,
+  type ManifestDep,
+} from "./manifests.js";
 
 const posix = path.posix;
 
@@ -37,7 +63,9 @@ export type Fact = ScanFact;
 export type Limit = ScanLimit;
 
 export interface Evidence {
-  schemaVersion: 1;
+  schemaVersion: 2;
+  /** The version of the patterns that found the imports (READER_VERSION). */
+  reader: number;
   codeRoot: ".";
   facts: Fact[];
   files: {
@@ -53,6 +81,8 @@ export interface Evidence {
   };
   /** [from folder, to folder, number of file imports] between component folders. */
   imports: [string, string, number][];
+  /** Imports in component folders that match several files, so no edge is counted: how many, and the first ones by file and line. */
+  ambiguous: { count: number; imports: AmbiguousImport[] };
   notParsed: { path: string; reason: string }[];
   limits: Limit[];
 }
@@ -70,46 +100,6 @@ export interface ScanOptions {
 
 // ---------------------------------------------------------------- languages
 
-const LANG_BY_EXT: Record<string, string> = {
-  ".py": "python",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".mjs": "javascript",
-  ".cjs": "javascript",
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".mts": "typescript",
-  ".cts": "typescript",
-  ".java": "java",
-  ".kt": "kotlin",
-  ".kts": "kotlin",
-  ".go": "go",
-  ".rs": "rust",
-  ".cs": "csharp",
-  ".php": "php",
-  ".rb": "ruby",
-  ".swift": "swift",
-  ".scala": "scala",
-  ".c": "c",
-  ".h": "c",
-  ".cc": "cpp",
-  ".cpp": "cpp",
-  ".hpp": "cpp",
-  ".json": "json",
-  ".yaml": "yaml",
-  ".yml": "yaml",
-  ".md": "markdown",
-  ".toml": "toml",
-  ".html": "html",
-  ".css": "css",
-  ".scss": "css",
-  ".sql": "sql",
-  ".sh": "shell",
-  ".txt": "text",
-};
-const CODE_LANGS = new Set(["python", "javascript", "typescript", "java", "kotlin", "go", "rust", "csharp", "php", "ruby", "swift", "scala", "c", "cpp"]);
-/** Languages whose imports `scanImports` reads. */
-const ANALYSABLE = new Set(["python", "javascript", "typescript"]);
 const BINARY_EXT = new Set([
   ".png",
   ".jpg",
@@ -151,160 +141,13 @@ const BINARY_EXT = new Set([
 
 const EXTRA_SKIP_DIRS = new Set(["architecture", "traces", "static", "coverage", "target", "vendor", "out"]);
 
-const langOf = (name: string): string => {
-  const ext = posix.extname(name).toLowerCase();
-  if (LANG_BY_EXT[ext]) return LANG_BY_EXT[ext]!;
-  if (/^dockerfile/i.test(name) || /\.dockerfile$/i.test(name)) return "dockerfile";
-  return "other";
-};
+/** A file's language by the one table (fileTypes.ts), "dockerfile" or "other". */
+const langOf = (name: string): string => languageOf(name) ?? (/^dockerfile/i.test(name) || /\.dockerfile$/i.test(name) ? "dockerfile" : "other");
+
+/** The languages whose source files can make a Java module a container. */
+const JVM_LANGS = new Set(["java", "kotlin", "scala"]);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-// ---------------------------------------------------------------- globs
-
-/** Something that says whether a whole string matches (a regular expression for simple globs, `Nfa` for the rest). */
-interface Test {
-  test(s: string): boolean;
-}
-
-interface Glob {
-  re: Test;
-  /** No slash in the pattern: it matches a file or folder name at any depth. */
-  anywhere: boolean;
-  segs: string[];
-}
-
-// The parts of a glob. s: a star (no slash), q: a question mark, a: a double star (anything), pre: a leading folder
-// double star and its slash (any folders, or nothing), suf: a closing slash and double star (anything below, or nothing).
-type Tok = { k: "c"; c: string } | { k: "q" } | { k: "s" } | { k: "a" } | { k: "pre" } | { k: "suf" };
-
-function tokens(p: string): Tok[] {
-  const out: Tok[] = [];
-  for (let i = 0; i < p.length;) {
-    if (p.startsWith("**/", i)) {
-      if (out[out.length - 1]?.k !== "pre") out.push({ k: "pre" });
-      i += 3;
-    } else if (p.startsWith("/**", i) && i + 3 === p.length) {
-      out.push({ k: "suf" });
-      i += 3;
-    } else if (p.startsWith("**", i)) {
-      if (out[out.length - 1]?.k !== "a") out.push({ k: "a" });
-      i += 2;
-    } else {
-      const ch = p[i]!;
-      if (ch === "*") {
-        if (out[out.length - 1]?.k !== "s") out.push({ k: "s" });
-      } else out.push(ch === "?" ? { k: "q" } : { k: "c", c: ch });
-      i++;
-    }
-  }
-  return out;
-}
-
-const WILD = new Set(["s", "q", "a", "pre", "suf"]);
-
-/**
- * A pattern with three or more wildcards is matched by a small automaton, not a regular expression: a
- * backtracking engine takes exponential time on `*a*a*a*a*…` against a long name, and both the pattern (the
- * intake) and the names (the repository) come from outside. The automaton does at most (characters × parts) steps.
- */
-class Nfa implements Test {
-  constructor(private readonly toks: Tok[]) {}
-  test(str: string): boolean {
-    const toks = this.toks;
-    const n = toks.length;
-    // `cur[i]`: before token i. `inner[i]`: inside the folders of a `pre` (or the rest of a `suf`) at token i.
-    let cur = new Uint8Array(n + 1);
-    let inner = new Uint8Array(n + 1);
-    const close = () => {
-      for (let i = 0; i < n; i++) {
-        const k = toks[i]!.k;
-        if (cur[i] && (k === "s" || k === "a" || k === "pre" || k === "suf")) cur[i + 1] = 1;
-        if (inner[i] && k === "suf") cur[i + 1] = 1;
-      }
-    };
-    cur[0] = 1;
-    close();
-    for (const ch of str) {
-      const next = new Uint8Array(n + 1);
-      const nextInner = new Uint8Array(n + 1);
-      for (let i = 0; i < n; i++) {
-        const t = toks[i]!;
-        if (cur[i]) {
-          if (t.k === "c") {
-            if (ch === t.c) next[i + 1] = 1;
-          } else if (t.k === "q") {
-            if (ch !== "/") next[i + 1] = 1;
-          } else if (t.k === "s") {
-            if (ch !== "/") next[i] = 1;
-          } else if (t.k === "a") next[i] = 1;
-          else if (t.k === "pre") {
-            nextInner[i] = 1;
-            if (ch === "/") next[i + 1] = 1;
-          } else if (ch === "/") nextInner[i] = 1;
-        }
-        if (inner[i]) {
-          if (t.k === "pre") {
-            nextInner[i] = 1;
-            if (ch === "/") next[i + 1] = 1;
-          } else nextInner[i] = 1;
-        }
-      }
-      cur = next;
-      inner = nextInner;
-      close();
-    }
-    return cur[n] === 1;
-  }
-}
-
-const regexOf = (toks: Tok[]): RegExp => {
-  let s = "";
-  for (const t of toks) {
-    if (t.k === "c") s += t.c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    else s += t.k === "q" ? "[^/]" : t.k === "s" ? "[^/]*" : t.k === "a" ? ".*" : t.k === "pre" ? "(?:.*/)?" : "(?:/.*)?";
-  }
-  return new RegExp(`^${s}$`);
-};
-
-function matcher(toks: Tok[]): Test {
-  return toks.filter((t) => WILD.has(t.k)).length >= 3 ? new Nfa(toks) : regexOf(toks);
-}
-
-function segMatcher(seg: string): Test {
-  return matcher(tokens(seg.replace(/\*\*/g, "*")).filter((t) => t.k !== "pre" && t.k !== "suf"));
-}
-
-/** A small glob: `*` (within a name), `**` (across folders) and `?`. A pattern without "/" matches names at any depth. */
-export function compileGlob(pattern: string): Glob {
-  let p = trimEndSlashes(pattern.trim().replace(/\\/g, "/").replace(/^\.\//, ""));
-  const anywhere = !p.includes("/");
-  p = p || "*";
-  return { re: matcher(tokens(p)), anywhere, segs: p.split("/") };
-}
-
-/** Whether the glob matches `rel` itself or any folder above it. */
-export function globMatches(g: Glob, rel: string): boolean {
-  const parts = rel.split("/");
-  for (let n = 1; n <= parts.length; n++) {
-    const sub = parts.slice(0, n).join("/");
-    if (g.anywhere ? g.re.test(parts[n - 1]!) : g.re.test(sub)) return true;
-  }
-  return false;
-}
-
-/** Whether something under folder `dir` could still match the glob (so the folder must be walked). */
-function globCouldMatchUnder(g: Glob, dir: string): boolean {
-  if (g.anywhere) return true;
-  const parts = dir.split("/");
-  for (let i = 0; i < parts.length; i++) {
-    const seg = g.segs[i];
-    if (seg === undefined) return false;
-    if (seg === "**") return true;
-    if (!segMatcher(seg).test(parts[i]!)) return false;
-  }
-  return true;
-}
 
 // ---------------------------------------------------------------- small text helpers
 
@@ -662,7 +505,7 @@ function webhookRoutes(text: string): { route: string; line: number }[] {
 
 // ---------------------------------------------------------------- the scan
 
-const isEnvSample = (name: string): boolean => /env/i.test(name) && /(example|sample|template)/i.test(name) && !CODE_LANGS.has(langOf(name)) && !["markdown", "json"].includes(langOf(name));
+const isEnvSample = (name: string): boolean => /env/i.test(name) && /(example|sample|template)/i.test(name) && !isCodeFile(name) && !["markdown", "json"].includes(langOf(name));
 const isDockerfile = (name: string): boolean => /^dockerfile(\.|$)/i.test(name) || /\.dockerfile$/i.test(name);
 const isCompose = (name: string): boolean => /^(docker-)?compose([.-][\w.-]+)?\.ya?ml$/i.test(name);
 const isRequirements = (rel: string): boolean => /^requirements[\w.-]*\.txt$/i.test(posix.basename(rel)) || (posix.basename(posix.dirname(rel)) === "requirements" && rel.endsWith(".txt"));
@@ -705,11 +548,13 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
 
   if (!code.hasRoot) {
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
+      reader: READER_VERSION,
       codeRoot: ".",
       facts: [],
       files: { total: 0, byLanguage: {}, notAnalysable: {}, binary: 0, skipped: [], sizes: [] },
       imports: [],
+      ambiguous: { count: 0, imports: [] },
       notParsed: [{ path: ".", reason: "there is no code folder to read" }],
       limits: [],
     };
@@ -734,6 +579,8 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     for (const e of list) {
       if (stopped) return;
       const rel = dir ? `${dir}/${e.name}` : e.name;
+      // Of a dot folder, only the owners file is read: nothing else in it is walked, counted or listed.
+      if (isHidden(e.type === "dir" ? rel : dir) && rel !== ".github" && rel !== ".github/CODEOWNERS") continue;
       if (e.type === "dir" && (SKIP_DIRS.has(e.name) || EXTRA_SKIP_DIRS.has(e.name))) {
         skipped.push({ path: rel, reason: "ignored folder" });
         continue;
@@ -794,7 +641,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     return { text, bytes };
   };
   const bad = (rel: string, reason: string) => notParsed.push({ path: rel, reason });
-  const service = (kind: "npm" | "pypi" | "go", d: Dep, rel: string) => {
+  const service = (kind: Exclude<ServiceKind, "image" | "host">, d: Dep, rel: string) => {
     const svc = matchService(kind, d.name, extra);
     if (svc) add({ level: "c1", kind: "service-dependency", name: d.name, path: rel, line: d.line, detail: `${svc.category}; ${kind} dependency`, system: svc.system });
   };
@@ -803,6 +650,63 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const notAnalysable: Record<string, number> = {};
   const sources: { rel: string; bytes: number; lang: string; parsed: boolean }[] = [];
   const roots = new Set<string>();
+
+  // ---- the manifests of the JVM, Rust, Ruby, PHP and .NET
+  const modules = javaModules(files);
+  /** What the build files that were read say, by path. */
+  const builds = new Map<string, { war: boolean; mainClass: string; artifactId: string }>();
+  /** The version catalogs, by the folder above their `gradle` folder. */
+  const catalogs = new Map<string, Map<string, string>>();
+  const fromCatalog: { rel: string; refs: CatalogRef[] }[] = [];
+  const entryHits: EntryHit[] = [];
+  let rootName = "";
+
+  const services = (kind: "maven" | "cargo" | "gem" | "composer" | "nuget", deps: ManifestDep[], rel: string) => {
+    for (const d of deps) service(kind, d, rel);
+  };
+  /** What reads the file, or null when it is none of these manifests. */
+  const manifestReader = (rel: string, name: string): ((text: string) => void) | null => {
+    const lower = name.toLowerCase();
+    if (name === "pom.xml")
+      return (text) => {
+        const pom = readPom(text);
+        if (!pom) return void bad(rel, "no <project> element: not read");
+        builds.set(rel, pom);
+        services("maven", pom.deps, rel);
+        for (const n of pom.notes) bad(rel, n);
+      };
+    if (name === "build.gradle" || name === "build.gradle.kts")
+      return (text) => {
+        const g = readGradleBuild(text);
+        builds.set(rel, { war: g.war, mainClass: g.mainClass, artifactId: "" });
+        services("maven", g.deps, rel);
+        if (g.catalogRefs.length) fromCatalog.push({ rel, refs: g.catalogRefs });
+        for (const n of g.notes) bad(rel, n);
+      };
+    if ((name === "settings.gradle" || name === "settings.gradle.kts") && dirOf(rel) === "")
+      return (text) => {
+        rootName = readGradleSettings(text).rootName;
+      };
+    if (name === "libs.versions.toml" && posix.basename(dirOf(rel)) === "gradle")
+      return (text) => {
+        catalogs.set(dirOf(dirOf(rel)), readVersionCatalog(text));
+      };
+    if (lower === "cargo.toml") return (text) => services("cargo", readCargo(text), rel);
+    if (lower === "gemfile") return (text) => services("gem", readGemfile(text), rel);
+    if (lower === "composer.json")
+      return (text) => {
+        const deps = readComposerJson(text);
+        if (deps) services("composer", deps, rel);
+        else bad(rel, "not valid JSON");
+      };
+    if (/\.(cs|fs|vb)proj$/.test(lower))
+      return (text) => {
+        const project = readDotnetProject(text);
+        services("nuget", project.deps, rel);
+        for (const n of project.notes) bad(rel, n);
+      };
+    return null;
+  };
 
   // ---- the files
   for (const rel of files) {
@@ -815,14 +719,23 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       continue;
     }
     const lower = name.toLowerCase();
+    const manifest = manifestReader(rel, name);
 
-    if (CODE_LANGS.has(lang)) {
+    if (isCodeFile(name)) {
       const r = read(rel, true);
       if (!r) continue;
       const bytes = "big" in r ? r.big : r.bytes;
       sources.push({ rel, bytes, lang, parsed: !("big" in r) });
-      if (!ANALYSABLE.has(lang)) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
-      if ("text" in r) for (const w of webhookRoutes(r.text)) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
+      if (!packOf(name)?.imports) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
+      if ("text" in r) {
+        for (const w of webhookRoutes(r.text)) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
+        if (JVM_LANGS.has(lang) && moduleOf(rel, modules)) {
+          const reason = entryPointIn(rel, r.text);
+          if (reason) entryHits.push({ path: rel, reason });
+        }
+        // A Gradle file in Kotlin is a source file and a build file.
+        manifest?.(r.text);
+      }
       continue;
     }
 
@@ -861,6 +774,11 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       if (!r || "big" in r) continue;
       sizes.push([rel, r.bytes]);
       for (const d of readGoMod(r.text)) service("go", d, rel);
+    } else if (manifest) {
+      const r = read(rel, true);
+      if (!r || "big" in r) continue;
+      sizes.push([rel, r.bytes]);
+      manifest(r.text);
     } else if (isDockerfile(name)) {
       const r = read(rel, true);
       if (!r || "big" in r) continue;
@@ -915,7 +833,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       if (!r || "big" in r) continue;
       sizes.push([rel, r.bytes]);
       for (const v of readEnvSample(r.text)) envFact(rel, v.name, v.host, v.line, "");
-    } else if (name === "CODEOWNERS" && (dirOf(rel) === "" || dirOf(rel) === "docs")) {
+    } else if (name === "CODEOWNERS" && [".github", "", "docs"].includes(dirOf(rel))) {
       const r = read(rel, true);
       if (!r || "big" in r) continue;
       sizes.push([rel, r.bytes]);
@@ -934,8 +852,29 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     }
   }
 
-  // CODEOWNERS in a hidden folder is never opened (SEC-02); the scan cannot tell whether it exists.
-  notParsed.push({ path: ".github/CODEOWNERS", reason: "hidden path, never read (SEC-02); if it exists, give the owners in the intake" });
+  // ---- libraries from a version catalog, and the Java containers
+  const catalogFor = (rel: string): ReadonlyMap<string, string> => {
+    let dir = dirOf(rel);
+    while (dir && !catalogs.has(dir)) dir = dirOf(dir);
+    return catalogs.get(dir) ?? new Map();
+  };
+  for (const { rel, refs } of fromCatalog) {
+    const { deps, missing } = catalogDeps(refs, catalogFor(rel));
+    services("maven", deps, rel);
+    if (missing.length) {
+      const shown = missing.slice(0, 5).map((m) => `libs.${m}`);
+      const what = missing.length === 1 ? "1 library" : `${missing.length} libraries`;
+      bad(rel, `not read: ${what} the version catalog does not give (${shown.join(", ")}${missing.length > shown.length ? ", ..." : ""})`);
+    }
+  }
+  const entries = moduleEntries(entryHits, modules, isTestFile);
+  for (const m of modules.values()) {
+    const build = builds.get(m.buildFile);
+    const detail = build && containerDetail(m.tool, build, entries.get(m.dir) ?? null);
+    if (!build || !detail) continue;
+    add({ level: "c2", kind: "package-entry", name: moduleName(m.dir, build.artifactId, rootName), path: m.buildFile, detail });
+    roots.add(m.dir);
+  }
 
   // ---- C4 and C3
   const parsedSources = sources.filter((s) => s.parsed);
@@ -948,8 +887,19 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     fallback = true;
   }
   containerRoots.sort((a, b) => cmp(a, b));
+  /** The source files directly in each folder, and how many of each language. */
   const direct = new Map<string, number>();
-  for (const s of sources) direct.set(dirOf(s.rel), (direct.get(dirOf(s.rel)) ?? 0) + 1);
+  const languages = new Map<string, Map<string, number>>();
+  for (const s of sources) {
+    const d = dirOf(s.rel);
+    direct.set(d, (direct.get(d) ?? 0) + 1);
+    const of = languages.get(d) ?? new Map<string, number>();
+    languages.set(d, of.set(s.lang, (of.get(s.lang) ?? 0) + 1));
+  }
+  const languagesOf = (d: string): string => {
+    const list = [...(languages.get(d) ?? [])].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
+    return list.length === 1 ? list[0]![0] : list.map(([lang, n]) => `${n} ${lang}`).join(", "); // the length was checked
+  };
   const comps = new Map<string, string>();
   const segs = (p: string) => (p ? p.split("/").length : 0);
   for (const [d, n] of [...direct].sort((a, b) => cmp(a[0], b[0]))) {
@@ -966,7 +916,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       kind: "component-dir",
       name: d,
       path: d,
-      detail: `${direct.get(d)} source files; ${r ? `container root ${r}` : fallback ? "no container found, code root used" : "container root ."}`,
+      detail: `${direct.get(d)} source files (${languagesOf(d)}); ${r ? `container root ${r}` : fallback ? "no container found, code root used" : "container root ."}`,
     });
   }
   const owner = (rel: string): string | null => {
@@ -974,7 +924,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     return null;
   };
   const edgeCounts = new Map<string, number>();
-  const analysable = parsedSources.filter((s) => ANALYSABLE.has(s.lang) && owner(s.rel)).map((s) => s.rel);
+  const analysable = parsedSources.filter((s) => owner(s.rel)).map((s) => s.rel);
   if (analysable.length) {
     for (const [a, b] of scanImports(code, analysable)) {
       const from = owner(a);
@@ -991,11 +941,13 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const sortRec = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).sort((a, b) => cmp(a[0], b[0])));
   const byPath = (a: { path: string; reason: string }, b: { path: string; reason: string }) => cmp(a.path, b.path) || cmp(a.reason, b.reason);
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    reader: READER_VERSION,
     codeRoot: ".",
     facts: sortedFacts,
     files: { total: files.length, byLanguage: sortRec(byLanguage), notAnalysable: sortRec(notAnalysable), binary, skipped: skipped.sort(byPath), sizes: sizes.sort((a, b) => cmp(a[0], b[0])) },
     imports,
+    ambiguous: { count: 0, imports: [] },
     notParsed: notParsed.sort(byPath),
     limits: limits.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.path ?? "", b.path ?? "") || cmp(a.detail, b.detail)),
   };
@@ -1010,12 +962,34 @@ export function writeEvidence(projectDir: string, ev: Evidence): void {
   atomicWrite(evidencePath(projectDir), stableJson(ev));
 }
 
-/** The stored evidence, or null if there is none (or it is not evidence of this version). */
+/**
+ * The text of an import statement as the evidence, a committed file, may keep it: "" when it is longer than
+ * IMPORT_CHARS_MAX, holds an address or an "@", or looks like it holds a secret.
+ */
+export function storedSpec(spec: string): string {
+  return spec.length > IMPORT_CHARS_MAX || spec.includes("://") || spec.includes("@") || secretIn(spec) !== null ? "" : spec;
+}
+
+/** The parts that evidence of both versions has. The facts and lists are dp's own and are not checked item by item. */
+type StoredParts = Omit<Evidence, "schemaVersion" | "reader" | "ambiguous"> & { schemaVersion: unknown; reader?: unknown; ambiguous?: unknown };
+
+const hasStoredParts = (data: unknown): data is StoredParts =>
+  isObj(data) && isObj(data.files) && Array.isArray(data.facts) && Array.isArray(data.imports) && Array.isArray(data.notParsed) && Array.isArray(data.limits);
+
+const isAmbiguous = (v: unknown): v is Evidence["ambiguous"] => isObj(v) && typeof v.count === "number" && Array.isArray(v.imports);
+
+/** The stored evidence, or null if there is none (or it is not evidence of version 1 or 2). Version 1 gets `reader: 0`, so it is stale. */
 export function readEvidence(projectDir: string): Evidence | null {
   try {
     const data: unknown = JSON.parse(fs.readFileSync(evidencePath(projectDir), "utf-8"));
-    return isObj(data) && data.schemaVersion === 1 && Array.isArray(data.facts) ? (data as unknown as Evidence) : null;
+    if (!hasStoredParts(data)) return null;
+    if (data.schemaVersion === 1) return { ...data, schemaVersion: 2, reader: 0, ambiguous: { count: 0, imports: [] } };
+    const { reader, ambiguous } = data;
+    return data.schemaVersion === 2 && typeof reader === "number" && isAmbiguous(ambiguous) ? { ...data, schemaVersion: 2, reader, ambiguous } : null;
   } catch {
     return null;
   }
 }
+
+/** Whether the evidence was written by an earlier dp or with an earlier table of code patterns: a new scan may find more. */
+export const isStale = (ev: Evidence): boolean => ev.reader !== READER_VERSION;

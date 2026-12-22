@@ -29,6 +29,9 @@ export function hideFolders(source: CodeSource, hidden: (rel: string) => boolean
     get label() {
       return inner.label;
     },
+    get dots() {
+      return inner.dots;
+    },
     kind: (rel) => (hidden(rel) ? null : inner.kind(rel)),
     list: (rel): CodeEntry[] => (hidden(rel) ? [] : inner.list(rel).filter((e) => !hidden(join(rel, e.name)))),
     read: (rel) => (hidden(rel) ? null : inner.read(rel)),

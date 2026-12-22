@@ -112,11 +112,13 @@ describe("reviewLevel", () => {
   }
   const fact = (f: Partial<Fact> & { id: string; kind: string; path: string }): Fact => ({ level: "c2", name: f.id, ...f });
   const evidence = (facts: Fact[]): Evidence => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
+    reader: 1,
     codeRoot: ".",
     facts,
     files: { total: 0, byLanguage: {}, notAnalysable: {}, binary: 0, skipped: [], sizes: [] },
     imports: [],
+    ambiguous: { count: 0, imports: [] },
     notParsed: [],
     limits: [],
   });
@@ -291,11 +293,13 @@ describe("review state", () => {
   it("levels come from evidence.json when there is one; verify again sees new code", () => {
     const s = setup();
     const evidence: Evidence = {
-      schemaVersion: 1,
+      schemaVersion: 2,
+      reader: 1,
       codeRoot: ".",
       facts: [{ id: "EVIDENCE-MARKER-SCAN", level: "c2", kind: "package-entry", name: "ledger-service", path: "sample_code/payments/controller.ts" }],
       files: { total: 0, byLanguage: {}, notAnalysable: {}, binary: 0, skipped: [], sizes: [] },
       imports: [],
+      ambiguous: { count: 0, imports: [] },
       notParsed: [],
       limits: [],
     };

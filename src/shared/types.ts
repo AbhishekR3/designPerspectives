@@ -225,7 +225,7 @@ export interface DiagramNode extends ElementSummary {
   linkedElementName?: string | null;
   filePath?: string;
   lineCount?: number | null;
-  /** Code files: hash of the content, to tell changed files apart when comparing versions. */
+  /** Code files: hash of the content, to tell changed files apart when comparing versions. The server's own: never in an answer (a short masked value could be guessed from it). */
   contentHash?: string;
   /** Code diagram: an element outside the code shown (a neighbour at the other end of a relationship), drawn faded. */
   outside?: boolean;
@@ -1135,7 +1135,7 @@ export interface OpenLocalInput {
 export interface CodeFile {
   path: string;
   content: string;
-  /** The version a save sends back: the file's modification time in seconds (0 at a git ref). */
+  /** The version a save sends back: the file's modification time in seconds (0 at a git ref, and for a `masked` file: neither can be saved). */
   mtime: number;
   /** In a draft: the planned edit of this file, if any. */
   planned: "added" | "changed" | "deleted" | null;
@@ -2152,7 +2152,7 @@ export type IntakeDepth = ScanLevel;
 
 /** A system in the shipped list of known services, or one the intake adds. */
 export interface KnownService {
-  match: { npm?: string[]; pypi?: string[]; go?: string[]; image?: string[]; host?: string[] };
+  match: { npm?: string[]; pypi?: string[]; go?: string[]; maven?: string[]; cargo?: string[]; gem?: string[]; composer?: string[]; nuget?: string[]; image?: string[]; host?: string[] };
   /** The external system's name, as it would appear on a diagram. */
   system: string;
   /** A short category: payments, identity, email, sms, analytics, search, maps, llm, feature-flags, monitoring, error-tracking, database, cache, queue, object-storage. */

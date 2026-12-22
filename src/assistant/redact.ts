@@ -2,7 +2,7 @@
  * What BMO may read, and what is hidden before anything is sent (COD-02, plan section 5 "Defences").
  *
  * `selectFiles` decides which code files may be opened for BMO at all: only files the `CodeSource` reads
- * (it confines reads to the code root, resolves symlinks and refuses hidden paths, SEC-02), minus the
+ * (it confines reads to the code root, resolves symlinks and refuses the dot paths its rule closes, SEC-02), minus the
  * intake's `mustNotOpen` and `scope.exclude` globs and the import ignore list, minus a deny-list of names that
  * usually hold secrets even when they are not hidden (`*secret*`, `*.pem`, `id_rsa*`, `credentials*`, `npmrc`,
  * real `.env`-style files, ...), minus binary files. Every file it hands out is redacted.
@@ -34,8 +34,8 @@
  * first (a code file read through the gate; an item of the pack, `redactItem`) attribute each value to its file and line,
  * or to the pack item, and let it through when the person chose to send it as it is (`sendAsIs`: those items, or "all")
  * or the project's "not a secret" list names its key (notSecret.ts). Later passes over the assembled text (`redactAgain`)
- * let through only what was let through already. A code path under `.dp/`, a hidden path or a deny-listed name is never
- * let through (`protectedPath`; such files are never opened either), and `redactText`, `secretIn` and the export's checks
+ * let through only what was let through already. A value in a hidden path (one of the few dot paths dp reads), under `.dp/`
+ * or in a deny-listed name is never let through (`protectedPath`), and `redactText`, `secretIn` and the export's checks
  * are never under a scope: an import file or a decision holding a secret is still refused.
  *
  * What it does not do: it cannot know that an ordinary word is a password (`password = "letmein"` is caught
@@ -43,9 +43,10 @@
  */
 
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { NO_DOTS } from "../core/dotPaths.js";
 import { isHidden } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
-import { compileGlob, globMatches } from "../import/scan.js";
+import { compileGlob, globMatches } from "../import/globs.js";
 import { ENTROPY_MIN, MASK, TOKEN_SHAPES, entropy, isColumnType, isSecretName, secretLike } from "../shared/secretFields.js";
 import type { BmoMaskedItem, BmoNotMaskedItem, BmoNotSecretEntry, BmoSendAsIs } from "../shared/types.js";
 import { entryMatches } from "./notSecret.js";
@@ -144,9 +145,10 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     ...ignore.filter((g) => !g.includes(":")).map((g) => ["it is in the import ignore list", g] as const),
   ].map(([why, g]) => ({ why, glob: g, re: compileGlob(g) }));
   const include = intake.scope.include.map((g) => compileGlob(g));
+  const dots = code.dots ?? NO_DOTS;
   /** The rules every path is held to: the path as given, and the path it really is once links are resolved. */
   const rulesFor = (rel: string): string | null => {
-    if (isHidden(rel)) return "hidden files and folders are never opened";
+    if (!dots.file(rel)) return "it is a hidden path (a name starting with a dot) that dp does not open";
     const hit = never.find((n) => globMatches(n.re, rel));
     if (hit) return `${hit.why} ("${hit.glob}")`;
     if (include.length && !include.some((g) => globMatches(g, rel))) return "it is outside the scope given in the intake";
@@ -255,7 +257,7 @@ interface Hit extends BmoMaskedItem {
   entry?: BmoNotSecretEntry;
 }
 
-/** Never let through, whatever the choice or the list says: a code path under `.dp/`, a hidden path, or a deny-listed name (they are never opened either). */
+/** Never let through, whatever the choice or the list says: a value in a hidden path (what dp reads of one is always masked), under `.dp/`, or in a deny-listed name. */
 export function protectedPath(rel: string): boolean {
   return rel === ".dp" || rel.startsWith(".dp/") || isHidden(rel) || deniedName(rel) !== null;
 }
@@ -373,9 +375,10 @@ export class RedactionScope {
    * place let through already goes out here too (the later passes over the assembled text must change nothing), so this
    * place is recorded with the status of the place that let it through (sent as it is, or not a secret, with that entry),
    * unless its own choice or entry lets it through anyway: every place a value goes out unmasked is listed. A protected code
-   * path is masked whatever another place let through.
+   * path is masked whatever another place let through, in the last check of its lines (`strip`) too.
    */
   policy(src: Source): RedactPolicy {
+    const closed = src.code && protectedPath(src.file);
     return {
       decide: (item, value) => {
         const at = src.lineOf ? src.lineOf(item.line) : { file: src.file, line: item.line, code: src.code };
@@ -389,7 +392,7 @@ export class RedactionScope {
         if (status !== "masked") this.#pass(value, entry ? { status, entry } : { status });
         return status === "masked";
       },
-      strip: (line) => this.#strip(line),
+      strip: (line) => (closed ? line : this.#strip(line)),
     };
   }
 

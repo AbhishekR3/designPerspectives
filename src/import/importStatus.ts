@@ -18,7 +18,7 @@ import type { Analysis, ImportDraftSummary, ImportOverview, EvidenceSummary, Rev
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState } from "./analysis.js";
 import { readIntake, type Intake } from "./intake.js";
 import { lowConfidence, readImportFile, readReview } from "./review.js";
-import { LEVELS, readEvidence, scanRepo, writeEvidence, type Evidence } from "./scan.js";
+import { isStale, LEVELS, readEvidence, scanRepo, writeEvidence, type Evidence } from "./scan.js";
 import { readManifest } from "../assistant/handoffBackend.js";
 
 export function evidenceSummary(ev: Evidence): EvidenceSummary {
@@ -28,8 +28,8 @@ export function evidenceSummary(ev: Evidence): EvidenceSummary {
     facts,
     files: { total: ev.files.total, byLanguage: ev.files.byLanguage, notAnalysable: ev.files.notAnalysable, binary: ev.files.binary, skipped: ev.files.skipped.length },
     imports: ev.imports.length,
-    ambiguousImports: 0,
-    stale: false,
+    ambiguousImports: ev.ambiguous.count,
+    stale: isStale(ev),
     notParsed: ev.notParsed,
     limits: ev.limits,
   };

@@ -72,7 +72,7 @@ export function ensureImportGitignore(dir: string): void {
 const MAX_TEXT = 5000;
 const MAX_LIST = 500;
 const MAX_GLOB = 300;
-const MATCH_KEYS = ["npm", "pypi", "go", "image", "host"] as const;
+const MATCH_KEYS = ["npm", "pypi", "go", "maven", "cargo", "gem", "composer", "nuget", "image", "host"] as const;
 
 class Parser {
   errors: IntakeError[] = [];

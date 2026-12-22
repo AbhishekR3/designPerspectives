@@ -10,6 +10,7 @@ import path from "node:path";
 import { GitCode, MAX_BYTES, NO_CODE, type CodeSource } from "./codeFiles.js";
 import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
+import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { blobBytes, blobSizes, gitText as git, isPlainFile, lsTree, type TreeEntry } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
@@ -292,7 +293,8 @@ export class GitCodes {
     }
   }
 
-  at(ref: string): CodeSource {
+  /** The code at `ref`. `dots`: which dot paths it reads and lists; the sources of one commit share what git was asked (`GitCode.withDots`). */
+  at(ref: string, dots: DotRule = BUILT_IN_DOTS): CodeSource {
     const repo = this.get();
     if (!repo) return NO_CODE;
     const sha = resolveRef(repo, ref);
@@ -302,7 +304,7 @@ export class GitCodes {
       this.cache.set(sha, c);
       if (this.cache.size > 20) this.cache.delete(this.cache.keys().next().value!);
     }
-    return c;
+    return c.withDots(dots);
   }
 }
 

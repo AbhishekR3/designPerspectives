@@ -8,20 +8,22 @@
  * The one rewrite is technology names: a name the project already has in another letter case is written
  * the project's way (`techNormaliser`), and a warning says so.
  *
- * Code is read only through a `CodeSource` (`DiskCode` confines reads to the code folder and refuses hidden
- * paths), never with raw file access.
+ * Code is read only through a `CodeSource` (`DiskCode` confines reads to the code folder and refuses the hidden
+ * paths dp's built-in list does not cover), never with raw file access.
  */
 
 import { expandPaths, scanImports } from "../core/codeMap.js";
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import { isHidden, trimEndSlashes } from "../core/util.js";
+import { BUILT_IN_DOTS } from "../core/dotPaths.js";
+import { trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
 import { secretIn } from "../assistant/redact.js";
 import { pointer } from "./schema.js";
-import { compileGlob, globMatches, type Evidence, type Fact } from "./scan.js";
+import { compileGlob, globMatches } from "./globs.js";
+import { type Evidence, type Fact } from "./scan.js";
 
 /** The model's kind for each object type of the file. */
 export const KIND_OF: Record<ImportObjectType, Kind> = { person: "person", system: "softwareSystem", container: "container", component: "component" };
@@ -318,7 +320,7 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
       if (e.kind !== "file") return;
       const ep = pointer(pointer(at, "evidence"), j);
       const rel = cleanRel(e.path);
-      if (rel === null || rel === "" || isHidden(rel)) return warn(pointer(ep, "path"), `"${e.path}" is outside the code folder or hidden; it cannot be checked.`);
+      if (rel === null || rel === "" || !BUILT_IN_DOTS.file(rel)) return warn(pointer(ep, "path"), `"${e.path}" is outside the code folder or hidden; it cannot be checked.`);
       if (hasCode && code!.kind(rel) !== "file") warn(pointer(ep, "path"), `"${e.path}" is not a file in ${code!.label}.`);
       if (e.lines && e.lines[0] > e.lines[1]) warn(pointer(ep, "lines"), "The first line comes after the last.");
     });

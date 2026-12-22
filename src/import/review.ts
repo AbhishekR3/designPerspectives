@@ -18,7 +18,8 @@
  * - unverified: nothing that passes is cited; or a cited file, its lines or a scan fact cannot be found; or a
  *   contradiction: a relationship between two components with mapped code whose code shows no import from
  *   one to the other. A failed citation or a contradiction makes the item unverified whatever else it cites.
- * Code is read only through a `CodeSource`. Imports are found by `scanImports` over at most `MAX_FILES` files
+ * Code is read only through a `CodeSource`, and a file at a dot path is searched with its secret values masked (SEC-02), so
+ * whether a quote is found never tells a value dp hides. Imports are found by `scanImports` over at most `MAX_FILES` files
  * per side (`expandPaths`), so a very large component can miss an import: the item then needs an explicit accept.
  *
  * State, outside the model (nothing here is written to it):
@@ -39,9 +40,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { redactText } from "../assistant/redact.js";
 import { typedAnswers } from "../core/checklist.js";
 import { expandPaths, scanImports } from "../core/codeMap.js";
 import { cleanRel, sha1, type CodeSource } from "../core/codeFiles.js";
+import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
@@ -157,6 +160,14 @@ export function findIn(lines: string[], first: number, needle: string): number |
   return squash(lines.join(" ")).includes(n) ? first : null;
 }
 
+/** The text of a file as a quote is looked for in it: a dot path's with its secret values masked (the same lines). Null: not a file, or it cannot be masked. */
+function searchable(code: CodeSource, rel: string): string | null {
+  const text = code.kind(rel) === "file" ? code.read(rel) : null;
+  if (text === null || !isHidden(rel)) return text;
+  const masked = redactText(text);
+  return masked.failed ? null : masked.text;
+}
+
 /** An import from the code of `sourcePaths` to the code of `targetPaths`: [importer, imported] or null; undefined when either has no readable file. */
 function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>): [string, string] | null | undefined {
   const [a] = expandPaths(code, edge.sourcePaths);
@@ -221,7 +232,7 @@ export function reviewLevel(item: ReviewSubject, evidence: Evidence | null, code
       }
     } else {
       const rel = cleanRel(e.path);
-      if (rel === null || rel === "" || isHidden(rel)) {
+      if (rel === null || rel === "" || !BUILT_IN_DOTS.file(rel)) {
         check({ rule: "file-exists", ok: false, path: e.path, note: "Outside the code folder or hidden: it cannot be checked." });
         failed = true;
         continue;
@@ -230,7 +241,7 @@ export function reviewLevel(item: ReviewSubject, evidence: Evidence | null, code
         check({ rule: "file-exists", ok: false, path: rel, note: "There is no code folder to check it in." });
         continue;
       }
-      const text = code.kind(rel) === "file" ? code.read(rel) : null;
+      const text = searchable(code, rel);
       if (text === null) {
         check({ rule: "file-exists", ok: false, path: rel, note: `Not a file in ${code.label}.` });
         failed = true;

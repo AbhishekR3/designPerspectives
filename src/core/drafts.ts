@@ -34,6 +34,7 @@ import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
 import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
+import type { DotRule } from "./dotPaths.js";
 import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { isObj, stableJson } from "./util.js";
@@ -256,9 +257,9 @@ export class Drafts {
     return new CodePlan(this.folder(id), () => this.noteChange(id));
   }
 
-  /** The code as the draft plans it: the code folder with the planned edits on top. */
-  code(id: string): OverlayCode {
-    return new OverlayCode(new DiskCode(this.main.codeRoot), this.codePlan(id));
+  /** The code as the draft plans it: the code folder with the planned edits on top. `dots`: which dot paths it reads and lists (default: the built-in list); a plan holds none. */
+  code(id: string, dots?: DotRule): OverlayCode {
+    return new OverlayCode(new DiskCode(this.main.codeRoot, dots), this.codePlan(id));
   }
 
   /** The draft as an editable project (its own undo history). */

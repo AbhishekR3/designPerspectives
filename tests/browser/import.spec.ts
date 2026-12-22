@@ -58,6 +58,9 @@ const mainIds = async (server: Server) => {
 /** The app without sign-in: the one local user is an architect, so every part of the page can be used. */
 test.describe("the import page", () => {
   test("scan, intake, paste, review, apply the accepted items, finish the rest", async ({ page, server }) => {
+    // A file the scan cannot parse, for the "not parsed" list.
+    fs.mkdirSync(path.join(server.root, "sample_code", "broken"));
+    fs.writeFileSync(path.join(server.root, "sample_code", "broken", "package.json"), "{ not json");
     await openImport(page);
     await expect(page.getByTestId("import-section-scan")).toContainText("The code has not been scanned yet.");
 

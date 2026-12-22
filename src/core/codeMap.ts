@@ -15,15 +15,17 @@
  *
  * Files are read through a `CodeSource` (codeFiles.ts): the code folder on disk, a draft's planned edits
  * over it, or a git commit. Disk read/write is restricted to the code root: paths are resolved
- * (symlinks included) and must stay inside it, and hidden paths (a segment starting with ".") are
- * refused everywhere (codeFiles.ts).
+ * (symlinks included) and must stay inside it. A hidden path (a segment starting with ".") is never
+ * written, and is read only where the source's rule covers it (dotPaths.ts). A dot name below a code path
+ * is not one of its files: a code path names it itself (`.github/workflows`, `.gitlab-ci.yml`).
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { blankNode } from "./connectors.js";
 import { drillKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
-import { checkSize, cleanRel, codeRel, DiskCode, MAX_BYTES, safePath, sha1, SKIP_DIRS, tooLargeMessage, type CodeSource } from "./codeFiles.js";
+import { checkSize, cleanRel, DiskCode, MAX_BYTES, readPath, safePath, sha1, shownRel, SKIP_DIRS, tooLargeMessage, type CodeSource } from "./codeFiles.js";
+import { NO_DOTS } from "./dotPaths.js";
 import { CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, elementSummary, getJson, getProps, ModelError, normpath, relationshipSummary, type Index } from "./modelEdits.js";
 import { edgeConditions } from "../shared/conditions.js";
 import { isLineEndCode, isSpaceCode } from "../shared/text.js";
@@ -40,11 +42,12 @@ export const MAX_FILES = 60;
 export type CodeInput = CodeSource | string | null;
 export const asSource = (c: CodeInput): CodeSource => (c === null || typeof c === "string" ? new DiskCode(c) : c);
 
-/** All files under a folder of the source, as paths relative to the code root. */
+/** All files under a folder of the source, as paths relative to the code root, without the dot names in it (`.github/` sorts first and would fill a diagram). */
 function walkFiles(src: CodeSource, dir: string, out: string[], depth = 0): void {
   // Depth and size limits also stop symlink loops inside the code folder.
   if (depth > 25 || out.length > MAX_FILES * 50) return;
   for (const e of src.list(dir)) {
+    if (e.name.startsWith(".")) continue;
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.type === "dir") {
       if (!SKIP_DIRS.has(e.name)) walkFiles(src, rel, out, depth + 1);
@@ -558,16 +561,18 @@ export interface TreeEntry {
   type: "dir" | "file";
 }
 
-/** Entries of one folder under the code root, for the path picker. */
+/** Entries of one folder under the code root, for the path picker: of its dot names, those the source's rule covers. */
 export function listTree(code: CodeInput, rel = ""): TreeEntry[] {
   const src = asSource(code);
-  if (typeof code === "string" || code === null) safePath(code, rel); // explain a missing code folder or an escape
-  const dir = codeRel(rel);
+  const dots = src.dots ?? NO_DOTS;
+  if (typeof code === "string" || code === null) readPath(code, rel, dots); // explain a missing code folder or an escape
+  const dir = shownRel(rel, src);
   if (src.kind(dir) !== "dir") throw new ModelError("That is not a folder.");
   const out: TreeEntry[] = [];
   for (const e of src.list(dir)) {
-    if (SKIP_DIRS.has(e.name) || e.name.startsWith(".")) continue;
-    out.push({ name: e.name, path: dir ? `${dir}/${e.name}` : e.name, type: e.type });
+    const at = dir ? `${dir}/${e.name}` : e.name;
+    if (SKIP_DIRS.has(e.name) || !(e.type === "dir" ? dots.folder(at) : dots.file(at))) continue;
+    out.push({ name: e.name, path: at, type: e.type });
   }
   out.sort((a, b) => (a.type === b.type ? (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0) : a.type === "dir" ? -1 : 1));
   return out;

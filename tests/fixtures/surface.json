@@ -1339,6 +1339,16 @@
       "permission": "checklist"
     },
     {
+      "method": "GET",
+      "path": "/api/code/dot-paths",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/code/dot-paths",
+      "permission": "people.manage"
+    },
+    {
       "method": "DELETE",
       "path": "/api/code/file",
       "permission": "code"
