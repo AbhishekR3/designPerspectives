@@ -29,6 +29,36 @@ async function settledHandle(page: Page) {
   return handle;
 }
 
+/** A point of the drawn line that the line itself gets, once the line has stopped changing: after a save it is drawn again
+ *  from the reloaded model, and a click aimed at the middle of a line's box can land beside a line with corners. */
+async function pointOnLine(page: Page, id: string): Promise<{ x: number; y: number }> {
+  const drawn = page.locator(`[data-testid="rf__edge-${id}"] path.react-flow__edge-path`);
+  let last = "";
+  return waitUntil(async () => {
+    const d = (await drawn.getAttribute("d")) ?? "";
+    const still = d !== "" && d === last;
+    last = d;
+    if (!still) {
+      await page.waitForTimeout(150);
+      return null;
+    }
+    return drawn.evaluate((el, edge) => {
+      const line = el as SVGPathElement;
+      const length = line.getTotalLength();
+      const m = line.getScreenCTM();
+      if (!m || !length) return null;
+      // away from the middle first: the label sits there
+      for (const f of [0.25, 0.75, 0.15, 0.85, 0.35, 0.65, 0.5]) {
+        const q = line.getPointAtLength(length * f);
+        const x = m.a * q.x + m.c * q.y + m.e;
+        const y = m.b * q.x + m.d * q.y + m.f;
+        if (document.elementFromPoint(x, y)?.closest(`[data-testid="rf__edge-${edge}"]`)) return { x, y };
+      }
+      return null;
+    }, id);
+  });
+}
+
 /** The drawn line's pieces are horizontal or vertical (the L commands of the path). */
 async function straightPieces(page: Page, id: string): Promise<boolean> {
   const d = await page.locator(`[data-testid="rf__edge-${id}"] path.react-flow__edge-path`).getAttribute("d");
@@ -74,7 +104,8 @@ test("drag a piece of a line, then go back to the automatic shape", async ({ pag
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points === undefined);
 
   // drag again, then double-click a piece handle: back to automatic
-  await page.getByTestId(`edge-${id}`).click({ force: true });
+  const p2 = await pointOnLine(page, id!);
+  await page.mouse.click(p2.x, p2.y);
   // the line is drawn again once the change is loaded: take a handle that stays
   const b2 = await waitUntil(async () => page.locator('[data-testid^="grip-seg-"]').first().boundingBox());
   await dragBy(page, b2.x + b2.width / 2, b2.y + b2.height / 2, dx, dy);
@@ -83,12 +114,14 @@ test("drag a piece of a line, then go back to the automatic shape", async ({ pag
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points === undefined);
 
   // drag again, then "Reset line shape" in the line's menu
-  await page.getByTestId(`edge-${id}`).click({ force: true });
+  const p3 = await pointOnLine(page, id!);
+  await page.mouse.click(p3.x, p3.y);
   // the line is drawn again once the change is loaded: take a handle that stays
   const b3 = await waitUntil(async () => page.locator('[data-testid^="grip-seg-"]').first().boundingBox());
   await dragBy(page, b3.x + b3.width / 2, b3.y + b3.height / 2, dx, dy);
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points);
-  await page.getByTestId(`edge-${id}`).click({ button: "right", force: true });
+  const p4 = await pointOnLine(page, id!);
+  await page.mouse.click(p4.x, p4.y, { button: "right" });
   await page.getByTestId("ctx-reset-line-shape").click();
   await waitUntil(async () => (await edgeOf(server, id!)).layout.points === undefined);
 });
