@@ -12,11 +12,12 @@
  * paths dp's built-in list does not cover), never with raw file access.
  */
 
-import { expandPaths, scanImports } from "../core/codeMap.js";
+import { expandPaths } from "../core/codeMap.js";
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
+import { ImportReader } from "../core/importReader.js";
 import { trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
@@ -344,9 +345,9 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
 
 /**
  * Claimed relationships between two components whose code is mapped, checked against the imports in that
- * code: a claimed one with no import is a warning (it may be a call that is not an import), and imports
- * between components of the file with no relationship either way are listed. Reads at most MAX_FILES
- * files per component (expandPaths).
+ * code: a claimed one with no import is a warning (it may be a call that is not an import), unless dp cannot
+ * tell whether there is one, and imports between components of the file with no relationship either way are
+ * listed. Reads at most MAX_FILES files per component (expandPaths).
  */
 function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, warn: (p: string, m: string) => void): void {
   const pathsOf = new Map<string, string[]>();
@@ -385,28 +386,32 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
       }
     }
   }
-  const edges = new Map<string, number>();
-  for (const [a, b] of scanImports(code, [...owner.keys()].sort())) {
-    const ca = owner.get(a)?.id;
-    const cb = owner.get(b)?.id;
+  const reader = new ImportReader(code);
+  /** Per pair of components, the imports between them: one that names a folder is one, whatever number of files it leads to. */
+  const edges = new Map<string, Set<string>>();
+  for (const e of reader.scan([...owner.keys()].sort()).edges) {
+    const ca = owner.get(e.from)?.id;
+    const cb = owner.get(e.to)?.id;
     if (!ca || !cb || ca === cb) continue;
     const k = `${ca}\u0000${cb}`;
-    edges.set(k, (edges.get(k) ?? 0) + 1);
+    const found = edges.get(k) ?? new Set();
+    edges.set(k, found.add(`${e.from}\u0000${e.folder === undefined ? e.to : `${e.folder}/`}`));
   }
+  const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
     if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target)) continue;
-    if (!edges.has(`${p.source}\u0000${p.target}`)) {
+    if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) !== undefined) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }
   }
   const claimed = new Set(planned.map((p) => `${p.source}\u0000${p.target}`));
   for (const r of idx.relationships.values()) claimed.add(`${r.sourceId}\u0000${r.destinationId}`);
-  for (const [k, n] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+  for (const [k, found] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (claimed.has(k)) continue;
     const [a, b] = k.split("\u0000") as [string, string];
     const at = fileObj.has(a) ? pointer("/objects", fileObj.get(a)!) : fileObj.has(b) ? pointer("/objects", fileObj.get(b)!) : null;
     if (!at) continue;
-    warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${n} import${n === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
+    warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${found.size} import${found.size === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
   }
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CodeSource } from "../../src/core/codeFiles.js";
 import type { LanguagePack, ResolveRule } from "../../src/core/codePatterns.js";
 import { canBeNamed, FOLDER_FILES_MAX, PREFIXES_MAX, PROJECT_FILES_MAX, Resolver, TAIL_FOLDERS_MAX } from "../../src/core/codeResolve.js";
-import { IMPORTS_MAX } from "../../src/core/codeReader.js";
+import { IMPORTS_MAX, LINE_MAX } from "../../src/core/codeReader.js";
 import { packOf } from "../../src/core/fileTypes.js";
 import { ImportReader, readsImports, type ImportScan } from "../../src/core/importReader.js";
 import { AMBIGUOUS_CANDIDATES_MAX } from "../../src/shared/types.js";
@@ -614,6 +614,14 @@ describe("between two sets of files", () => {
     const long: Texts = { "a.py": Array.from({ length: IMPORTS_MAX + 1 }, (_, i) => `import n${i}`).join("\n"), "n0.py": "", "b.py": "" };
     expect(new ImportReader(memory(long)).between(["a.py"], ["b.py"])).toBe(undefined);
     expect(new ImportReader(memory(long)).between(["a.py"], ["n0.py"])).toEqual({ from: "a.py", to: "n0.py", line: 1 });
+  });
+
+  it("undefined when a file has code on a line that is not read, but not when one was found", () => {
+    const long: Texts = { "a.js": `import "./b"; import "./c"; ${"x".repeat(LINE_MAX)}\nimport "./d"`, "b.js": "", "c.js": "", "d.js": "" };
+    expect(new ImportReader(memory(long)).between(["a.js"], ["b.js"])).toBe(undefined);
+    expect(new ImportReader(memory(long)).between(["a.js"], ["b.js", "d.js"])).toEqual({ from: "a.js", to: "d.js", line: 2 });
+    const comment = { ...long, "a.js": `import "./d"\n// ${"x".repeat(LINE_MAX)}` };
+    expect(new ImportReader(memory(comment)).between(["a.js"], ["b.js"])).toBe(null);
   });
 
   it("a file on both sides counts for neither", () => {

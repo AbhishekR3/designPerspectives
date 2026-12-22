@@ -17,9 +17,10 @@
  * - partly: a cited file exists (with the cited lines) and the item's name or the quoted text is in it.
  * - unverified: nothing that passes is cited; or a cited file, its lines or a scan fact cannot be found; or a
  *   contradiction: a relationship between two components with mapped code whose code shows no import from
- *   one to the other. A failed citation or a contradiction makes the item unverified whatever else it cites.
+ *   one to the other (where dp cannot tell, no check is made). A failed citation or a contradiction makes the
+ *   item unverified whatever else it cites.
  * Code is read only through a `CodeSource`, and a file at a dot path is searched with its secret values masked (SEC-02), so
- * whether a quote is found never tells a value dp hides. Imports are found by `scanImports` over at most `MAX_FILES` files
+ * whether a quote is found never tells a value dp hides. Imports are found by `ImportReader` over at most `MAX_FILES` files
  * per side (`expandPaths`), so a very large component can miss an import: the item then needs an explicit accept.
  *
  * State, outside the model (nothing here is written to it):
@@ -42,10 +43,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { redactText } from "../assistant/redact.js";
 import { typedAnswers } from "../core/checklist.js";
-import { expandPaths, scanImports } from "../core/codeMap.js";
+import { expandPaths } from "../core/codeMap.js";
 import { cleanRel, sha1, type CodeSource } from "../core/codeFiles.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
+import { ImportReader, type ImportEdge } from "../core/importReader.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { flatten, sameUnit, type Units } from "../core/modelUnits.js";
@@ -168,23 +170,27 @@ function searchable(code: CodeSource, rel: string): string | null {
   return masked.failed ? null : masked.text;
 }
 
-/** An import from the code of `sourcePaths` to the code of `targetPaths`: [importer, imported] or null; undefined when either has no readable file. */
-function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>): [string, string] | null | undefined {
+/** An import from the code of `sourcePaths` to the code of `targetPaths`, or null; undefined when either has no file of its own, or when dp cannot tell. */
+function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>, imports: ImportReader): ImportEdge | null | undefined {
   const [a] = expandPaths(code, edge.sourcePaths);
   const [b] = expandPaths(code, edge.targetPaths);
-  const A = new Set(a.filter((f) => !b.includes(f)));
-  const B = new Set(b.filter((f) => !a.includes(f)));
-  if (!A.size || !B.size) return undefined;
-  return scanImports(code, [...A, ...B].sort()).find(([x, y]) => A.has(x) && B.has(y)) ?? null;
+  if (b.every((f) => a.includes(f))) return undefined;
+  return imports.between([...a].sort(), b);
 }
 
 /**
  * The review level of one item, and every check made for it (see the header for the rules). `evidence`: the
  * scan results (null: none yet, so cited scan facts cannot be checked, which does not count against the item).
  * `typed`: text a person really typed and the server holds (intake, feedback, the description); a `user` note
- * counts only when it is found in it.
+ * counts only when it is found in it. `imports`: a reader over `code`, shared by the items of one review.
  */
-export function reviewLevel(item: ReviewSubject, evidence: Evidence | null, code: CodeSource, typed: string[] = []): { level: ReviewLevel; checks: ReviewCheck[] } {
+export function reviewLevel(
+  item: ReviewSubject,
+  evidence: Evidence | null,
+  code: CodeSource,
+  typed: string[] = [],
+  imports: ImportReader = new ImportReader(code),
+): { level: ReviewLevel; checks: ReviewCheck[] } {
   const checks: ReviewCheck[] = [];
   const check = (c: ReviewCheck) => checks.push(c);
 
@@ -297,9 +303,9 @@ export function reviewLevel(item: ReviewSubject, evidence: Evidence | null, code
   }
 
   if (item.edge && code.hasRoot) {
-    const found = importEdge(code, item.edge);
+    const found = importEdge(code, item.edge, imports);
     if (found) {
-      check({ rule: "import-edge", ok: true, path: found[0], note: `${found[0]} imports ${found[1]}` });
+      check({ rule: "import-edge", ok: true, path: found.from, note: `${found.from} imports ${found.to}` });
       verified = true;
     } else if (found === null) {
       check({ rule: "import-edge", ok: false, note: `No import from the code of "${item.edge.source}" to the code of "${item.edge.target}" was found.` });
@@ -577,6 +583,7 @@ function viewOf(drafts: Drafts, draftId: string): DraftView {
 /** Compute the level and checks of `keys` (all items when null), relationships before the flows that use them. */
 function recheck(l: Loaded, keys: string[] | null): void {
   const cache = new Map<string, ReviewLevel | null>();
+  const imports = new ImportReader(l.code);
   const levelOf = (key: string): ReviewLevel | null => {
     if (cache.has(key)) return cache.get(key)!;
     const item = l.state.items[key];
@@ -586,7 +593,7 @@ function recheck(l: Loaded, keys: string[] | null): void {
       cache.set(key, item.level);
       return item.level;
     }
-    const { level, checks } = reviewLevel(subject, l.evidence, l.code, item.feedback ? [...l.typed, item.feedback] : l.typed);
+    const { level, checks } = reviewLevel(subject, l.evidence, l.code, item.feedback ? [...l.typed, item.feedback] : l.typed, imports);
     if (keys === null || keys.includes(key)) Object.assign(item, { name: subject.name, level, checks });
     cache.set(key, level);
     return level;

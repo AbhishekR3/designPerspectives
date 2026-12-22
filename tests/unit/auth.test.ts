@@ -627,10 +627,13 @@ describe("roles", () => {
     const a = s.as.architect;
     const p = ".dp/users.json";
     const before = fs.readFileSync(usersPath(s.dir), "utf-8");
-    for (const res of [await a.get("/api/code/file", { path: p }), await a.get("/api/code/file", { path: "sample_code/../.dp/users.json" }), await a.get("/api/code/tree", { path: ".dp" })]) {
+    for (const res of [await a.get("/api/code/file", { path: p }), await a.get("/api/code/file", { path: "sample_code/../.dp/users.json" })]) {
       expect(res.status, res.text).toBe(422);
       expect(res.json().detail).toMatch(/Hidden files and folders/);
     }
+    // One of the project's own folders: it reads as not there, as `architecture/` does.
+    const listed = await a.get("/api/code/tree", { path: ".dp" });
+    expect([listed.status, listed.json()]).toEqual([404, { detail: "No such folder." }]);
     // Main changes no code file at all (Wave 16b): refused before the path is looked at.
     expect((await a.put("/api/code/file", { path: p, content: '{"users": []}' })).json().detail).toBe(CODE_ON_MAIN);
     const id = await s.draft();

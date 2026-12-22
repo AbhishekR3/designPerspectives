@@ -5,7 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { insideRepo, readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
+import { IMPORTED_MAX } from "../../src/core/backtrack.js";
 import { findFunctions } from "../../src/core/codeMap.js";
+import { writeIntake } from "../../src/import/intake.js";
 import { DEMO_DIR } from "../../src/core/project.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
@@ -37,8 +39,8 @@ describe("findFunctions", () => {
     expect(findFunctions("x.ts", src).map((f) => [f.name, f.kind, f.line, f.end])).toEqual([
       ["a", "function", 1, 3],
       ["b", "function", 4, 4],
-      ["C", "class", 5, 5],
-      ["d", "method", 6, 11],
+      ["C", "class", 5, 11],
+      ["d", "method", 6, 10],
     ]);
   });
 
@@ -77,6 +79,32 @@ describe("demo history", () => {
     expect(insideRepo(inner)).toBe(true);
     expect(writeDemoHistory(inner, readDemoHistory(DEMO_DIR)!, NOW)).toBe(0);
     expect(fs.existsSync(path.join(inner, ".gitignore"))).toBe(false);
+  });
+
+  test("is not written beside a .git of any form: a repository whose work tree is elsewhere, a file, a link, a broken link", () => {
+    const history = readDemoHistory(DEMO_DIR)!;
+    const repo = tmpDir();
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["config", "core.worktree", tmpDir()], { cwd: repo });
+    const dotGit = path.join(repo, ".git");
+    const seen = (): string[] => (fs.readdirSync(dotGit, { recursive: true }) as string[]).sort();
+    const before = seen();
+    const make: Record<string, (at: string) => void> = {
+      "a file": (at) => fs.writeFileSync(at, `gitdir: ${dotGit}\n`),
+      "a link": (at) => fs.symlinkSync(dotGit, at),
+      "a broken link": (at) => fs.symlinkSync(path.join(repo, "gone"), at),
+    };
+    const dirs = [["a folder", repo]];
+    for (const [what, put] of Object.entries(make)) {
+      const dir = tmpDir();
+      put(path.join(dir, ".git"));
+      dirs.push([what, dir]);
+    }
+    for (const [what, dir] of dirs as [string, string][]) {
+      expect([what, insideRepo(dir), writeDemoHistory(dir, history, NOW), fs.readdirSync(dir)]).toEqual([what, false, 0, [".git"]]);
+    }
+    expect(seen()).toEqual(before);
+    expect(fs.existsSync(path.join(repo, "gone"))).toBe(false);
   });
 });
 
@@ -298,7 +326,7 @@ describe("what is not committed yet", () => {
     // The demo pins two functions of the file.
     expect(f.highlights).toEqual([
       { kind: "changed", from: 1, to: lines },
-      { kind: "pinned", from: 7, to: 14, name: "convert" },
+      { kind: "pinned", from: 7, to: 13, name: "convert" },
       { kind: "pinned", from: 19, to: 21, name: "roundCents" },
     ]);
   });
@@ -345,7 +373,7 @@ describe("the version shown", () => {
     // The rounding change came four days later: it is not in this version's history, and the edit made today is not told.
     const convert = fileOf(r, 5, CONVERT);
     expect(convert.commits.map((x: any) => x.subject)).toEqual([]);
-    expect(convert).toMatchObject({ uncommitted: false, highlights: [{ kind: "pinned", from: 7, to: 13, name: "convert" }] });
+    expect(convert).toMatchObject({ uncommitted: false, highlights: [{ kind: "pinned", from: 7, to: 12, name: "convert" }] });
     expect(r.steps.filter((s: any) => s.recent).map((s: any) => s.name)).toEqual(["Apply fees and interest"]);
     expect(r.steps[7].files.flatMap((f: any) => f.commits.map((x: any) => x.subject))).toEqual(["Add the fees and interest stage to the statement job"]);
     expect((await ok(client(dir).get(`/api/backtrack?connector=${JOB}&stage=8`))).until).toBeNull();
@@ -382,7 +410,7 @@ describe("what key code pins", () => {
     const r = await ok(c.get(url));
     expect(pinsOf(r, 5, CONVERT)).toEqual([
       { kind: "pinned", from: 12, to: 12, name: "fxRate" },
-      { kind: "pinned", from: 15, to: 18, name: "convertAll" },
+      { kind: "pinned", from: 15, to: 17, name: "convertAll" },
     ]);
     expect(pinsOf(r, 5, TYPES).map((h: any) => h.name)).toEqual(["Transaction"]);
     expect(fileOf(r, 5, CONVERT).pinOwner).toBe("currency-converter");
@@ -418,5 +446,287 @@ describe("what key code pins", () => {
     await pin(c, []);
     expect(names(await ok(c.get(url)))).toEqual([]);
     expect(names(await ok(c.at("ref:HEAD").get(url)))).toEqual(["convert", "roundCents"]);
+  });
+});
+
+describe("what a file is asked by name tells no more than the file viewer shows (SEC-02)", () => {
+  const url = `/api/backtrack?connector=${JOB}&stage=8`;
+  const RIGHT = "Zx9quartzpepper41"; // the masked value, as a name
+  const WRONG = "Zx9quartzpepper42";
+  const DOT = ".github/scripts/deploy.ts";
+  const ORDINARY = "sample_code/statements/deploy.ts";
+  const text = ["export function deploy() {", "  return send();", "}", `export const API_KEY = "${RIGHT}";`, ""].join("\n");
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const commit = (dir: string) => {
+    git(dir, "add", "-A", "-f");
+    git(dir, "commit", "-q", "-m", "work");
+    return git(dir, "rev-parse", "HEAD");
+  };
+  const put = (dir: string, rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  };
+  const fileOf = (r: any, file: string) => r.steps[5].files.find((f: any) => f.path === file);
+  const kinds = (f: any) => f.highlights.map((h: any) => [h.kind, h.name ?? null, h.from, h.to]);
+
+  /** The demo in a repository, with the two files as the code of the Currency converter (step 5). */
+  function project(extra: Record<string, string> = {}): string {
+    const dir = demoDir();
+    git(dir, "init", "-q", "-b", "main");
+    for (const [rel, body] of Object.entries({ [DOT]: text, [ORDINARY]: text, ...extra })) put(dir, rel, body);
+    return dir;
+  }
+  const pins = (c: ReturnType<typeof client>, name: string, files = [DOT, ORDINARY]) =>
+    ok(
+      c.patch("/api/elements/currency-converter", {
+        codePaths: files,
+        keyCode: files.flatMap((p) => [
+          { path: p, name },
+          { path: p, name: "deploy" },
+        ]),
+      }),
+    );
+  /** Main, a draft and a git version, each with a pin by that name. The files are committed, so that all three have the same history. */
+  async function versions(name: string, make = project): Promise<[string, ReturnType<typeof client>][]> {
+    const dir = make();
+    const c = client(dir);
+    await pins(c, name);
+    const sha = commit(dir);
+    const { id } = await ok(c.post("/api/drafts", { title: "Pins" }));
+    return [
+      ["main", c],
+      ["a draft", c.at(`draft:${id}`)],
+      ["a git version", c.at(`ref:${sha}`)],
+    ];
+  }
+  /** A file's answer without what differs between two repositories (the hashes and times of commits). */
+  const told = async (c: ReturnType<typeof client>, file: string) => {
+    const { commits, ...rest } = fileOf(await ok(c.get(url)), file);
+    return { ...rest, commits: commits.length };
+  };
+
+  test("a right guess of a masked value and a wrong one give the same answer, at a dot path and in an ordinary file", async () => {
+    const [right, wrong] = [await versions(RIGHT), await versions(WRONG)];
+    for (const [i, [version, c]] of right.entries())
+      for (const file of [DOT, ORDINARY]) {
+        const answer = await told(c, file);
+        expect([version, file, answer]).toEqual([version, file, await told(wrong[i]![1], file)]);
+        // What the masked text does hold is still shown.
+        expect(kinds(answer)).toEqual(expect.arrayContaining([["pinned", "deploy", 1, 3]]));
+        expect(answer.functions).toMatchObject([{ name: "deploy", line: 1, changed: true }]);
+        expect(answer.highlights.some((h: any) => h.kind === "changed")).toBe(true);
+        // The highlight agrees with the key code check.
+        const { entries } = await ok(c.get("/api/code/key?owner=currency-converter"));
+        expect(entries.filter((e: any) => e.entry.path === file).map((e: any) => e.status)).toEqual(["name-missing", "ok"]);
+      }
+  });
+
+  test("the functions of a file at a dot path come from its masked text", async () => {
+    const token = `ghp_${"a1B2".repeat(9)}`; // masked by its shape, wherever it is
+    for (const [version, c] of await versions(token, () => project({ [DOT]: `function ${token}() {}\nexport function deploy() {}\n` }))) {
+      const r = await ok(c.get(url));
+      expect([version, fileOf(r, DOT).functions.map((f: any) => f.name)]).toEqual([version, expect.arrayContaining(["deploy"])]);
+      expect([version, JSON.stringify(r).includes(token)]).toEqual([version, false]);
+    }
+  });
+
+  test("a dot file the gate does not open is listed with its commits, and with no function, line or pin; an ordinary one keeps its functions and changed lines", async () => {
+    const closed: [string, (dir: string) => void][] = [
+      ["must not open", (dir) => writeIntake(dir, { mustNotOpen: ["**/deploy.ts"] })],
+      ["out of scope", (dir) => writeIntake(dir, { scope: { exclude: [DOT, ORDINARY] } })],
+      ["an intake dp cannot read", (dir) => put(dir, "architecture/import/intake.json", "{ not json")],
+    ];
+    for (const [why, close] of closed) {
+      const make = () => {
+        const dir = project();
+        close(dir);
+        return dir;
+      };
+      for (const [version, c] of await versions("API_KEY", make)) {
+        const r = await ok(c.get(url));
+        const at = [why, version];
+        const dot = fileOf(r, DOT);
+        expect([...at, dot]).toEqual([...at, expect.objectContaining({ exists: true, functions: [], highlights: [], commitsInWindow: 1, uncommitted: false })]);
+        const ordinary = fileOf(r, ORDINARY);
+        expect([...at, ordinary.functions.length, [...new Set(ordinary.highlights.map((h: any) => h.kind))]]).toEqual([...at, 1, ["changed"]]);
+      }
+    }
+  });
+
+  test("a dot file with a name on the deny-list, or that is binary, is the same: nothing about its text", async () => {
+    const files = [".github/scripts/secrets.ts", ".github/scripts/binary.ts"];
+    const dir = project({ [files[0]!]: text, [files[1]!]: `${text}\u0000` });
+    const c = client(dir);
+    await pins(c, "API_KEY", files);
+    // Not committed: a changed file would have every line marked.
+    commit(dir);
+    for (const f of files) put(dir, f, `${fs.readFileSync(path.join(dir, f), "utf-8")}export function more() {}\n`);
+    const r = await ok(c.get(url));
+    for (const f of files) expect(fileOf(r, f)).toMatchObject({ exists: true, functions: [], highlights: [], uncommitted: true });
+  });
+});
+
+describe("what another step imports and uses", () => {
+  const url = `/api/backtrack?connector=${JOB}&stage=8`;
+  const CONVERT = "sample_code/statements/convert_currency.ts";
+  const BALANCES = "sample_code/statements/balances.ts";
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const put = (dir: string, rel: string, lines: string[]) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), [...lines, ""].join("\n"));
+  };
+  /** The imported highlights of each file of a step that has any: [name, from, to, steps]. */
+  const used = (r: any, step: number): Record<string, unknown[]> =>
+    Object.fromEntries(
+      r.steps[step].files
+        .map((f: any) => [f.path, f.highlights.filter((h: any) => h.kind === "imported").map((h: any) => [h.name, h.from, h.to, h.steps])])
+        .filter(([, hs]: [string, unknown[]]) => hs.length),
+    );
+  /** Makes these files the code of the elements behind the steps (step number → files). */
+  async function give(c: ReturnType<typeof client>, files: Record<number, string[]>): Promise<void> {
+    const { steps } = await ok(c.get(url));
+    for (const [step, codePaths] of Object.entries(files)) await ok(c.patch(`/api/elements/${steps[Number(step)].elementId}`, { codePaths }));
+  }
+
+  const LIB = [
+    "export function convert() {", // 1
+    "  return 1;",
+    "}",
+    "export class Rates {", // 4
+    "  today() {",
+    "    return 2;",
+    "  }",
+    "}",
+    "export interface Rate {", // 9
+    "  value: number;",
+    "}",
+    "export function unused() {}", // 12
+  ];
+  const USE = ['import { convert, Rates, type Rate } from "./lib";', "export const run = (r: Rate) => [convert(), new Rates().today(), r];"];
+
+  test("the demo's stages import only types from each other, so step 5 shows its pins and changes alone", async () => {
+    const dir = demoWithHistory();
+    const days = Math.ceil((Date.now() - NOW) / 86_400_000) + 14;
+    const r = await ok(client(dir).get(`${url}&days=${days}`));
+    expect(r.steps[5].files.find((f: any) => f.path === CONVERT).highlights.map((h: any) => [h.kind, h.from, h.to])).toEqual([
+      ["pinned", 7, 13],
+      ["changed", 10, 11],
+      ["pinned", 19, 21],
+      ["changed", 19, 21],
+    ]);
+    expect(r.steps.flatMap((_: unknown, i: number) => Object.keys(used(r, i)))).toEqual([]);
+  });
+
+  test("marks a function's lines and a class's first line, with the steps that use them; not a method, a type or an unnamed function", async () => {
+    const dir = demoDir();
+    fs.appendFileSync(path.join(dir, BALANCES), 'import { convertAll } from "./convert_currency";\nexport const all = convertAll;\n');
+    const c = client(dir);
+    // The demo's own files: step 6 now imports from step 5.
+    expect(used(await ok(c.get(url)), 5)).toEqual({ [CONVERT]: [["convertAll", 15, 17, [6]]] });
+
+    put(dir, "work/lib.ts", LIB);
+    put(dir, "work/use.ts", USE);
+    put(dir, "work/more.ts", ['import { convert } from "./lib";', "convert();"]);
+    put(dir, "work/idle.ts", ['import "./lib";']);
+    await give(c, { 5: ["work/lib.ts"], 6: ["work/use.ts"], 7: ["work/more.ts"], 8: ["work/idle.ts"] });
+    const r = await ok(c.get(url));
+    expect(used(r, 5)).toEqual({
+      "work/lib.ts": [
+        ["convert", 1, 3, [6, 7]],
+        ["Rates", 4, 4, [6]],
+      ],
+    });
+    expect(used(r, 6)).toEqual({});
+  });
+
+  test("a use inside the same step, a file's import of itself and an unclear import mark nothing", async () => {
+    const dir = demoDir();
+    put(dir, "work/lib.ts", LIB);
+    put(dir, "work/use.ts", USE);
+    put(dir, "work/self.py", ["from work.self import go", "def go():", "    pass"]);
+    put(dir, "work/a/pkg/util.py", ["def helper():", "    pass"]);
+    put(dir, "work/b/pkg/util.py", ["def helper():", "    pass"]);
+    put(dir, "work/main.py", ["from pkg.util import helper", "helper()"]);
+    const c = client(dir);
+    await give(c, { 5: ["work/lib.ts", "work/use.ts", "work/self.py", "work/a/pkg/util.py"], 6: ["work/self.py", "work/main.py"] });
+    const r = await ok(c.get(url));
+    for (const i of [5, 6]) expect(used(r, i)).toEqual({});
+    // With one file that the import can mean, it counts.
+    fs.rmSync(path.join(dir, "work/b"), { recursive: true });
+    expect(used(await ok(c.get(url)), 5)).toEqual({ "work/a/pkg/util.py": [["helper", 1, 2, [6]]] });
+  });
+
+  test("a file the gate closes marks nothing, as the imported or the importing one; with no gate nothing is marked", async () => {
+    const closed: [string, (dir: string) => void][] = [
+      ["the imported file", (dir) => writeIntake(dir, { mustNotOpen: ["work/lib.ts"] })],
+      ["the importing file", (dir) => writeIntake(dir, { mustNotOpen: ["work/use.ts"] })],
+      ["an intake dp cannot read", (dir) => put(dir, "architecture/import/intake.json", ["{ not json"])],
+    ];
+    for (const [why, close] of closed) {
+      const dir = demoDir();
+      put(dir, "work/lib.ts", LIB);
+      put(dir, "work/use.ts", USE);
+      const c = client(dir);
+      await give(c, { 5: ["work/lib.ts"], 6: ["work/use.ts"] });
+      expect([why, Object.keys(used(await ok(c.get(url)), 5))]).toEqual([why, ["work/lib.ts"]]);
+      close(dir);
+      expect([why, used(await ok(client(dir).get(url)), 5)]).toEqual([why, {}]);
+    }
+  });
+
+  test("a masked value is not a use: a function named like it and one named otherwise give the same answer; a dot path has no marks", async () => {
+    const RIGHT = "Zx9quartzpepper41";
+    for (const folder of ["work", ".github/scripts"]) {
+      const answers = [];
+      for (const name of [RIGHT, "Zx9quartzpepper42"]) {
+        const dir = demoDir();
+        put(dir, `${folder}/lib.ts`, [`export function ${name}() {}`, "export function deploy() {}"]);
+        put(dir, `${folder}/use.ts`, ['import * as lib from "./lib";', `export const API_KEY = "${RIGHT}";`, "lib.deploy();"]);
+        const c = client(dir);
+        await give(c, { 5: [`${folder}/lib.ts`], 6: [`${folder}/use.ts`] });
+        answers.push(used(await ok(c.get(url)), 5));
+      }
+      // Imports of and into dot paths are not followed at all (importReader.ts).
+      const marked: Record<string, unknown[]> = folder === "work" ? { "work/lib.ts": [["deploy", 2, 2, [6]]] } : {};
+      expect([folder, answers]).toEqual([folder, [marked, marked]]);
+    }
+  });
+
+  test("a draft and a git version use their own imports", async () => {
+    const dir = demoDir();
+    git(dir, "init", "-q", "-b", "main");
+    put(dir, "work/lib.ts", LIB);
+    put(dir, "work/use.ts", USE);
+    const c = client(dir);
+    await give(c, { 5: ["work/lib.ts"], 6: ["work/use.ts"] });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "work");
+    const sha = git(dir, "rev-parse", "HEAD");
+    const { id } = await ok(c.post("/api/drafts", { title: "Imports" }));
+    const draft = c.at(`draft:${id}`);
+    await ok(draft.put("/api/code/file", { path: "work/use.ts", content: 'import { unused } from "./lib";\nunused();\n' }));
+    const names = async (at: ReturnType<typeof client>) => ((used(await ok(at.get(url)), 5)["work/lib.ts"] ?? []) as unknown[][]).map((h) => h[0]);
+    expect(await names(draft)).toEqual(["unused"]);
+    expect(await names(c)).toEqual(["convert", "Rates"]);
+    put(dir, "work/use.ts", ["export const nothing = 1;"]);
+    expect(await names(c)).toEqual([]);
+    expect(await names(c.at(`ref:${sha}`))).toEqual(["convert", "Rates"]);
+  });
+
+  test("at most IMPORTED_MAX of a file, the first by line", async () => {
+    const dir = demoDir();
+    const names = Array.from({ length: IMPORTED_MAX + 5 }, (_, i) => `f${i}`);
+    put(
+      dir,
+      "work/lib.ts",
+      names.map((n) => `export function ${n}() {}`),
+    );
+    put(dir, "work/use.ts", ['import * as lib from "./lib";', ...names.map((n) => `lib.${n}();`)]);
+    const c = client(dir);
+    await give(c, { 5: ["work/lib.ts"], 6: ["work/use.ts"] });
+    const got = used(await ok(c.get(url)), 5)["work/lib.ts"] as unknown[][];
+    expect(got.map((h) => h[0])).toEqual(names.slice(0, IMPORTED_MAX));
   });
 });

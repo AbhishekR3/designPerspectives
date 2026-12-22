@@ -7,17 +7,19 @@
  *   - an added or re-mapped element: its code paths exist;
  *   - a removed element: its code paths are gone;
  *   - an added relationship between two mapped elements: some file of the source imports some
- *     file of the destination (removed relationship: no such import remains);
+ *     file of the destination (removed relationship: no such import remains). Where the import
+ *     scan cannot tell, it is listed to check by hand, with the reason;
  *   - a planned code edit: the file exists / is gone / was changed.
  * Everything else (technology changes, flows, unmapped elements) is listed to check by hand.
  */
 
-import { expandPaths, scanImports } from "./codeMap.js";
+import { expandPaths } from "./codeMap.js";
 import { sha1, type CodePlan, type CodeSource } from "./codeFiles.js";
 import type { Snapshot } from "./diff.js";
+import { ImportReader } from "./importReader.js";
 import { keyCodeListText } from "./keyCode.js";
 import { buildIndex, CODE_KEY, getJson, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
-import type { ChangeSet, CodingPlan, DraftInfo, PlanItem } from "../shared/types.js";
+import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type DraftInfo, type PlanItem } from "../shared/types.js";
 
 const KIND: Record<string, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
 /** Fields that need code work when they change; the rest are documentation in the model. */
@@ -214,8 +216,19 @@ function show(v: unknown): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
-/** Evaluate one check against the code. */
-function evaluate(check: Check, src: CodeSource): Pick<PlanItem, "status" | "evidence"> {
+/** Why the imports of the files `from` do not settle whether one of them leads to a file of `to`, in a few words. No text of the code is in it. */
+function whyUnsettled(reader: ImportReader, from: string[], to: string[]): string {
+  const { ambiguous, notRead, read } = reader.scan(from);
+  const targets = new Set(to);
+  const several = ambiguous.find((a) => a.candidates.some((c) => targets.has(c)) || a.matches > a.candidates.length);
+  if (several) return `an import in ${several.file}, line ${several.line}, matches ${several.matches} files`;
+  const closed = notRead[0];
+  if (closed) return `${closed.file}: ${closed.why}`;
+  return read.size ? "not every import could be read" : "the source has no file whose imports dp reads";
+}
+
+/** Evaluate one check against the code. `reader`: over `src`. */
+function evaluate(check: Check, src: CodeSource, reader: ImportReader): Pick<PlanItem, "status" | "evidence"> {
   switch (check.type) {
     case "none":
       return { status: "info", evidence: "" };
@@ -231,16 +244,17 @@ function evaluate(check: Check, src: CodeSource): Pick<PlanItem, "status" | "evi
       return left.length ? { status: "open", evidence: `Still there: ${left.join(", ")}` } : { status: "done", evidence: "Removed" };
     }
     case "imports": {
-      const [fa] = expandPaths(src, check.from);
-      const [fb] = expandPaths(src, check.to);
-      const setB = new Set(fb);
-      const setA = new Set(fa);
-      const cross = scanImports(src, [...new Set([...fa, ...fb])]).filter(([x, y]) => setA.has(x) && setB.has(y));
-      if (check.want)
-        return cross.length
-          ? { status: "done", evidence: `${cross[0]![0]} imports ${cross[0]![1]}` }
-          : { status: "open", evidence: "No import from the source's files to the destination's files yet" };
-      return cross.length ? { status: "open", evidence: `Still imported: ${cross[0]![0]} → ${cross[0]![1]}` } : { status: "done", evidence: "No imports left" };
+      const [from] = expandPaths(src, check.from);
+      const [to] = expandPaths(src, check.to);
+      // With no files at an end there is nothing to import yet, or any more.
+      if (from.length && to.length) {
+        const targets = new Set(to);
+        const edge = reader.scan(from).edges.find((e) => targets.has(e.to));
+        if (edge) return check.want ? { status: "done", evidence: `${edge.from} imports ${edge.to}` } : { status: "open", evidence: `Still imported: ${edge.from} → ${edge.to}` };
+        if (reader.between(from, to) === undefined)
+          return { status: "manual", evidence: `Check by hand: dp cannot tell whether the source's files import the destination's files (${whyUnsettled(reader, from, to)}).` };
+      }
+      return check.want ? { status: "open", evidence: "No import from the source's files to the destination's files yet" } : { status: "done", evidence: "No imports left" };
     }
     case "file": {
       const now = src.read(check.path);
@@ -255,12 +269,13 @@ function evaluate(check: Check, src: CodeSource): Pick<PlanItem, "status" | "evi
 
 /** The plan, optionally checked against `target` (the code folder or a branch). */
 export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | null): CodingPlan {
+  const reader = target ? new ImportReader(target) : null;
   const out: PlanItem[] = items.map(({ check, ...it }) => {
     const auto = check.type !== "manual" && check.type !== "none";
     if (check.type === "none") return { ...it, auto, status: "info", evidence: "" };
-    if (!target) return { ...it, auto, status: check.type === "manual" ? "manual" : "unchecked", evidence: check.type === "manual" ? `Check by hand: ${check.why}.` : "" };
+    if (!target || !reader) return { ...it, auto, status: check.type === "manual" ? "manual" : "unchecked", evidence: check.type === "manual" ? `Check by hand: ${check.why}.` : "" };
     if (!target.hasRoot && auto) return { ...it, auto, status: "unchecked", evidence: "No code to check against" };
-    return { ...it, auto, ...evaluate(check, target) };
+    return { ...it, auto, ...evaluate(check, target, reader) };
   });
   const count = (s: string) => out.filter((i) => i.status === s).length;
   const plan: CodingPlan = {
@@ -292,6 +307,8 @@ export function planMarkdown(p: CodingPlan): string {
   if (p.checkedAgainst) {
     out.push(`Checked against ${p.checkedAgainst}: **${p.summary.done} done · ${p.summary.open} open · ${p.summary.manual} to check by hand**`, "");
   }
+  // Only a connection between two mapped ends is checked by itself, by its imports.
+  if (p.items.some((i) => i.auto && (i.kind === "connect" || i.kind === "disconnect"))) out.push(`Imports: ${CODE_COVERAGE}`, "");
   const work = p.items.filter((i) => i.status !== "info");
   const docs = p.items.filter((i) => i.status === "info");
   if (!work.length) out.push("No code work: the draft changes only the model's documentation.", "");
@@ -302,7 +319,8 @@ export function planMarkdown(p: CodingPlan): string {
       const note = i.status === "manual" ? " _(check by hand)_" : i.status === "open" && p.checkedAgainst ? " _(open)_" : "";
       out.push(`- ${BOX[i.status]} **${i.title}**${note}`);
       for (const d of i.details) out.push(`  - ${d}`);
-      if (p.checkedAgainst && i.evidence && i.status !== "manual") out.push(`  - _${i.evidence}_`);
+      // What is always checked by hand says so in its details.
+      if (p.checkedAgainst && i.evidence && (i.auto || i.status !== "manual")) out.push(`  - _${i.evidence}_`);
     }
     out.push("");
   }

@@ -930,6 +930,21 @@ describe("limits", () => {
     expect(definitions("a.js", `function a() {} ${"x".repeat(LINE_MAX)}\nfunction b() {}`)).toEqual(["2 function b"]);
   });
 
+  it('a file with code on such a line may have more imports, and "cut" says so; one with a long comment has not', () => {
+    const cut = (file: string, text: string): unknown => {
+      const read = importsIn(file, text);
+      return "imports" in read && read.cut;
+    };
+    const long = "x".repeat(LINE_MAX);
+    expect(cut("a.js", `import "a";\n${long}`)).toBe(false);
+    expect(cut("a.js", `import "a";\n${long};`)).toBe(true);
+    expect(cut("a.js", `import "a"; ${long}\nimport "b"`)).toBe(true);
+    expect(cut("a.js", `import "a";\n//# ${long}`)).toBe(false);
+    expect(cut("a.py", `import a\n${" ".repeat(LINE_MAX)}# ${long}\n`)).toBe(false);
+    expect(cut("a.js", `/* ${long}\n${long}; */\nimport "a";`)).toBe(false);
+    expect(cut("a.js", `/* ${long}\n${long}; */ import "a";`)).toBe(true);
+  });
+
   it(`at most ${IMPORTS_MAX} imports of a file are given, in the order of the text, and "cut" says so`, () => {
     const many = (n: number) => importsIn("a.js", Array.from({ length: n }, (_, i) => (i % 2 ? `import "./m${i}";` : `require("./m${i}");`)).join("\n"));
     const all = many(IMPORTS_MAX);

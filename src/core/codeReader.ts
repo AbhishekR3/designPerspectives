@@ -58,7 +58,10 @@ export interface FoundImport {
   rule: string;
 }
 
-/** The imports of a file in the order of the text (`cut`: there were more than IMPORTS_MAX), or why they could not be read, in words. */
+/**
+ * The imports of a file in the order of the text, or why they could not be read, in words. `cut`: it may have more, because
+ * there were more than IMPORTS_MAX, or because it has code on a line longer than LINE_MAX, which is not read.
+ */
 export type ImportsRead = { imports: FoundImport[]; cut: boolean } | { notRead: string };
 
 // ------------------------------------------------------------------ a pack, ready to run
@@ -197,6 +200,16 @@ function lineCounter(raw: string): (at: number) => number {
     for (; next >= 0 && next < at; next = raw.indexOf("\n", next + 1)) line++;
     return line;
   };
+}
+
+/** Whether a masked text has code on a line that is not read. One that holds only a comment (a source map) hides nothing. */
+function hasLongLine(text: string): boolean {
+  for (let line = 0; line < text.length;) {
+    const end = lineEnd(text, line);
+    if (end - line > LINE_MAX && skipSpaces(text, line) < end) return true;
+    line = end + 1;
+  }
+  return false;
 }
 
 interface Anchor {
@@ -404,7 +417,7 @@ export function readImports(pack: LanguagePack, raw: string): Extract<ImportsRea
   found.sort((a, b) => a.at - b.at);
   const lineOf = lineCounter(raw);
   const kept = found.filter((x) => x.spec.length <= IMPORT_CHARS_MAX).slice(0, IMPORTS_MAX);
-  return { imports: kept.map((x) => ({ line: lineOf(x.at), spec: x.spec, rule: x.rule })), cut: found.length > IMPORTS_MAX };
+  return { imports: kept.map((x) => ({ line: lineOf(x.at), spec: x.spec, rule: x.rule })), cut: found.length > IMPORTS_MAX || hasLongLine(code.text) };
 }
 
 /** The imports of a file (see `ImportsRead`); its language is told by its name. */

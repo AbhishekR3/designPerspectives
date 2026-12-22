@@ -1,6 +1,7 @@
 /** Read routes: health, state, diagrams and changes, plus undo / redo and backtracking. */
 
 import type { Hono } from "hono";
+import { searchGate } from "../../assistant/fileGate.js";
 import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
 import { DiskCode, NO_CODE } from "../../core/codeFiles.js";
@@ -83,6 +84,6 @@ export function registerBacktrack(app: Hono, ctx: Ctx): void {
     const s = sel();
     const { src, now } = history(s);
     const query = { connector: q.connector || undefined, stage: num("stage"), flow: q.flow || undefined, step: num("step"), days: q.days === undefined || q.days === "" ? undefined : Number(q.days) };
-    return c.json(backtrack(s.src.workspace, s.code, src, query, now));
+    return c.json(backtrack(s.src.workspace, s.code, searchGate({ project, view: { code: s.code } }), src, query, now));
   });
 }

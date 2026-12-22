@@ -57,7 +57,7 @@ interface Several {
 interface FileLinks {
   edges: readonly ImportEdge[];
   several: readonly Several[];
-  /** The file has more imports than are read, or leads to more than IMPORTS_MAX files. */
+  /** The file may have more imports than were read (see `ImportsRead`), or leads to more than IMPORTS_MAX files. */
   cut: boolean;
 }
 

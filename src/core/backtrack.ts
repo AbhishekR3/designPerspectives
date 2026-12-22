@@ -14,22 +14,39 @@
  *
  * Highlights are put together for each step (Wave 5b), in line order. `pinned`: the step's element's key code names something in
  * the file: the lines of its definition (chosen as the key code check chooses it, keyCode.ts), else the one line the name is on.
- * `changed`: below. `pinOwner` is the step's element when its code paths cover the file, so a pin can be added from there.
+ * `changed`: below. `imported`: a function (its lines) or a class (its first line) of the file that a file of another step
+ * imports and names; `steps` are those steps. `pinOwner` is the step's element when its code paths cover the file, so a pin
+ * can be added from there.
+ *
+ * Which file imports which is the pattern reader's answer (importReader.ts): only an import that leads to one file, or to a
+ * folder, counts; one that several files match marks nothing. A file the gate does not open is never read, matched or named, and the
+ * reader leaves every dot path out, so a file at one is not marked and marks nothing.
+ * "Names" means that the name of a definition of the imported file stands as a whole word anywhere in the importing file's
+ * masked text. No rule per language, so it misses a default or renamed import used under another name only and a name passed
+ * on by a file in between, and it may mark a function whose name the importing file only has in a comment or for something of
+ * its own.
  *
  * Changed lines are the lines of the text shown that are not in the file as it was before the window (changedLines.ts), so a
  * draft's planned edit is marked too, and a git version is compared with its own past: its history ends at that commit, and
  * the files in the code folder today are not asked.
+ *
+ * What is looked for in a file by name must not tell what the file viewer hides (SEC-02). Names are looked for in the text as
+ * the caller's `CodeGate` masks it, as the key code check does, so a pin whose name is a guess of a masked value finds nothing,
+ * right or wrong, and a masked value never counts as a use of a function by that name. In a file at a dot path, which people see masked only, the functions come from the masked text too, and one
+ * the gate does not open gives no functions and no highlights. Changed lines are worked out from the texts as they are.
  */
 
 import { CODE_KEY, elementSummary, getJson, pathsCover, relationshipSummary, STAGES_KEY, ModelError, buildIndex, storedKeyCode, type Index } from "./modelEdits.js";
 import { definitionsIn, type FoundDefinition } from "./codeReader.js";
-import { BINARY_PROBE } from "./codeSearch.js";
-import { definitionsNamed, nearestLine, occurrences } from "./keyCode.js";
+import { BINARY_PROBE, TOKEN } from "./codeSearch.js";
+import { ImportReader } from "./importReader.js";
+import { definitionsNamed, nearestLine, occurrences, wholePart } from "./keyCode.js";
 import { listFlows } from "./flows.js";
 import { allLines, changedLines, sameText, type LineRange } from "./changedLines.js";
 import { expandPaths, findFunctions } from "./codeMap.js";
-import { cleanRel, type CodeSource } from "./codeFiles.js";
+import { cleanRel, MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { headCommit, keptInAnotherForm, logFor, parentOf, textsAt, trackedOrNew, type LogEntry } from "./git.js";
+import { isHidden, withRealpathMemo } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import type { BacktrackFile, BacktrackResult, BacktrackStep, CodeHighlight, KeyCodeEntry, ModelChange, Stage } from "../shared/types.js";
 
@@ -38,6 +55,8 @@ export const RECENT_DAYS = 7;
 const LOG_LIMIT = 15;
 /** Most commits of a code file in the window that are returned (newest first). */
 const FILE_COMMITS = 3;
+/** Most `imported` highlights of a file (the first by line): a file of helpers would else be marked nearly whole. */
+export const IMPORTED_MAX = 50;
 
 export interface BacktrackQuery {
   connector?: string;
@@ -149,12 +168,13 @@ const NO_HISTORY: FileHistory = { recent: [], uncommitted: false, changed: [] };
 
 /**
  * The history of the code files behind the steps, asked of git for all of them together (one `git log` per file; the texts to
- * compare with in a few calls whatever the number of files). `shown`: each file's text in the version shown.
+ * compare with in a few calls whatever the number of files). `shown`: each file's text in the version shown, as read from
+ * `code`; a file is not read a second time when that is the code folder itself.
  *
  * A file whose text cannot be compared with a commit's (a link, over 1 MB, one git keeps in another form such as Git LFS, or
  * git fails) is not marked, but for what a draft plans: no mark is better than a wrong one.
  */
-function fileHistories(shown: ReadonlyMap<string, string>, src: HistorySources, since: number): Map<string, FileHistory> {
+function fileHistories(shown: ReadonlyMap<string, string>, code: CodeSource, src: HistorySources, since: number): Map<string, FileHistory> {
   const out = new Map<string, FileHistory>();
   const dir = src.codeDir;
   const files = [...shown.keys()];
@@ -188,7 +208,7 @@ function fileHistories(shown: ReadonlyMap<string, string>, src: HistorySources, 
 
   for (const [f, text] of shown) {
     const commits = recent.get(f)!;
-    const working = now ? src.working.read(f) : null;
+    const working = !now ? null : src.working === code ? text : src.working.read(f);
     const committed = last.get(f);
     const uncommitted = working !== null && !otherForm.has(f) && (committed === null ? fresh.has(f) : committed !== undefined && !sameText(committed, working));
     // Compared with the file as it was before the window, else as it is in the last commit. Failing both, only what a draft
@@ -200,16 +220,29 @@ function fileHistories(shown: ReadonlyMap<string, string>, src: HistorySources, 
   return out;
 }
 
-/** What is the same about a file in every step: one read, and at most one reading of its definitions. */
+/** The caller's gate, or why it has none (then no file is opened). */
+export type GateOrProblem = CodeGate | { problem: string };
+
+/** The text of a file that names are looked for in: masked, as the key code check reads it; null when the gate does not open the file. */
+function maskedText(gate: GateOrProblem, file: string, text: string | null): string | null {
+  if (text === null || "problem" in gate || !gate.allows(file)) return null;
+  return text.slice(0, BINARY_PROBE).includes("\u0000") ? null : gate.mask(file, text);
+}
+
+/** What is the same about a file in every step: one read, and at most one masking and one reading of its definitions. */
 interface FileFacts {
   info: Omit<BacktrackFile, "highlights" | "pinOwner">;
-  text: string | null;
+  /** See `maskedText`. An ordinary file is masked when a pin first asks. */
+  masked(): string | null;
   changed: CodeHighlight[];
   definitions(): FoundDefinition[];
 }
 
-function fileFacts(file: string, text: string | null, history: FileHistory): FileFacts {
-  const functions = text === null ? [] : findFunctions(file, text);
+function fileFacts(file: string, text: string | null, history: FileHistory, gate: GateOrProblem): FileFacts {
+  let kept: string | null | undefined;
+  const masked = (): string | null => (kept === undefined ? (kept = maskedText(gate, file, text)) : kept);
+  const shown = isHidden(file) ? masked() : text;
+  const functions = shown === null ? [] : findFunctions(file, shown);
   let definitions: FoundDefinition[] | undefined;
   return {
     info: {
@@ -220,19 +253,19 @@ function fileFacts(file: string, text: string | null, history: FileHistory): Fil
       commitsInWindow: history.recent.length,
       uncommitted: history.uncommitted,
     },
-    text,
-    changed: history.changed.map((r) => ({ kind: "changed", from: r.from, to: r.to })),
-    definitions: () => (definitions ??= text === null || text.slice(0, BINARY_PROBE).includes("\u0000") ? [] : definitionsIn(file, text)),
+    masked,
+    changed: shown === null ? [] : history.changed.map((r) => ({ kind: "changed", from: r.from, to: r.to })),
+    definitions: () => (definitions ??= definitionsIn(file, masked() ?? "")),
   };
 }
 
 /** The lines of what each pin names in the file; a pin with no name, or whose name is not in the file, has none. */
 function pinned(facts: FileFacts, pins: readonly KeyCodeEntry[]): CodeHighlight[] {
   const out: CodeHighlight[] = [];
-  const { text } = facts;
-  if (text === null) return out;
   for (const { name, line } of pins) {
     if (name === undefined) continue;
+    const text = facts.masked();
+    if (text === null) break;
     const lines = occurrences(text, name);
     if (!lines?.length) continue;
     const definitions = definitionsNamed(facts.definitions(), name);
@@ -242,17 +275,121 @@ function pinned(facts: FileFacts, pins: readonly KeyCodeEntry[]): CodeHighlight[
     );
     const definition = definitions.find((d) => d.line === start);
     const from = definition?.line ?? nearestLine(lines, line)!; // `lines` is not empty, checked above
-    // The last definition's range may count the empty line behind the last line break.
-    const last = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    out.push({ kind: "pinned", from, to: definition ? Math.min(definition.end, last) : from, name });
+    out.push({ kind: "pinned", from, to: definition?.end ?? from, name });
   }
   return out;
 }
 
 const KIND_ORDER = { pinned: 0, changed: 1, imported: 2 } as const satisfies Record<CodeHighlight["kind"], number>;
 
+// ------------------------------------------------------------------ what other steps use
+
+/** A function or class of a file, and the steps (ascending) that have a file which imports the file and names it. */
+interface Used {
+  from: number;
+  to: number;
+  name: string;
+  steps: number[];
+}
+
+/** `code`, with the texts already read given from memory, so the import reader reads no file of a step a second time. */
+function alreadyRead(code: CodeSource, texts: ReadonlyMap<string, string | null>): CodeSource {
+  return {
+    hasRoot: code.hasRoot,
+    label: code.label,
+    dots: code.dots,
+    kind: (rel) => code.kind(rel),
+    list: (rel) => code.list(rel),
+    read: (rel) => (texts.has(rel) ? (texts.get(rel) ?? null) : code.read(rel)),
+    sizeOf: code.sizeOf?.bind(code),
+    resolved: code.resolved?.bind(code),
+    files: code.files?.bind(code),
+    *readMany(rels, maxBytes) {
+      const rest = new Map(
+        readFiles(
+          code,
+          rels.filter((rel) => !texts.has(rel)),
+          maxBytes,
+        ),
+      );
+      for (const rel of rels) {
+        const held = texts.get(rel);
+        // A batch read gives no part of a file that is over the limit, as `read` would.
+        if (held !== undefined) yield [rel, (code.sizeOf?.(rel) ?? 0) > MAX_BYTES ? null : held];
+        else if (rest.has(rel)) yield [rel, rest.get(rel) ?? null];
+        else return;
+      }
+    },
+  };
+}
+
+const WORDS = new RegExp(`${TOKEN}+`, "gu");
+const ONE_WORD = new RegExp(`^${TOKEN}+$`, "u");
+
+/**
+ * For each file of a step, its functions and classes that a file of a step imports and names (see the top of this file), in
+ * line order. `filesOf`: the files of each step, in the order of the steps.
+ */
+function usedByOtherSteps(code: CodeSource, gate: GateOrProblem, filesOf: ReadonlyMap<number, readonly string[]>, facts: ReadonlyMap<string, FileFacts>): Map<string, Used[]> {
+  const out = new Map<string, Used[]>();
+  // With the files of one step only there is no other step, and the code need not be listed.
+  if ("problem" in gate || [...filesOf.values()].filter((files) => files.length).length < 2) return out;
+  const stepsWith = new Map<string, number[]>();
+  for (const [step, files] of filesOf) {
+    for (const f of files) {
+      const steps = stepsWith.get(f);
+      if (steps) steps.push(step);
+      else stepsWith.set(f, [step]);
+    }
+  }
+  const reader = new ImportReader(code, { allows: (file) => gate.allows(file) });
+  const importers = new Map<string, string[]>();
+  for (const { from, to } of reader.scan([...stepsWith.keys()]).edges) {
+    if (from === to || !facts.has(to)) continue;
+    const list = importers.get(to);
+    if (list) list.push(from);
+    else importers.set(to, [from]);
+  }
+  const words = new Map<string, { text: string; all: ReadonlySet<string> }>();
+  const wordsOf = (file: string): { text: string; all: ReadonlySet<string> } => {
+    let found = words.get(file);
+    if (!found) {
+      const text = facts.get(file)?.masked() ?? "";
+      words.set(file, (found = { text, all: new Set(text.match(WORDS)) }));
+    }
+    return found;
+  };
+  /** A name with another character in it (`valid?`) is not one word, so it is looked for as it stands. */
+  const names = (file: string, name: string): boolean => {
+    const { text, all } = wordsOf(file);
+    return ONE_WORD.test(name) ? all.has(name) : wholePart(name).test(text);
+  };
+  for (const [to, froms] of importers) {
+    const used: Used[] = [];
+    for (const d of facts.get(to)?.definitions() ?? []) {
+      if (d.kind !== "function" && d.kind !== "class") continue;
+      const steps = new Set<number>();
+      for (const from of froms) if (names(from, d.name)) for (const step of stepsWith.get(from) ?? []) steps.add(step);
+      if (steps.size) used.push({ from: d.line, to: d.kind === "class" ? d.line : d.end, name: d.name, steps: [...steps].sort((a, b) => a - b) });
+    }
+    out.set(to, used);
+  }
+  return out;
+}
+
+/** The `imported` highlights of a file as one step shows it: a use by the step itself does not count. */
+function imported(used: readonly Used[], step: number): CodeHighlight[] {
+  const out: CodeHighlight[] = [];
+  for (const { from, to, name, steps } of used) {
+    const others = steps.filter((s) => s !== step);
+    if (others.length) out.push({ kind: "imported", from, to, name, steps: others });
+    if (out.length >= IMPORTED_MAX) break;
+  }
+  return out;
+}
+
 /** A file as one step shows it: what the element of the step (`elementId`) pins and may pin is its own. */
-function stepFile(idx: Index, elementId: string | null, facts: FileFacts): BacktrackFile {
+function stepFile(idx: Index, { index, elementId }: Draft, facts: FileFacts, used: readonly Used[]): BacktrackFile {
   const element = elementId === null ? undefined : idx.elements.get(elementId);
   const file = facts.info.path;
   const covers =
@@ -262,7 +399,7 @@ function stepFile(idx: Index, elementId: string | null, facts: FileFacts): Backt
       file,
     );
   const pins = storedKeyCode(element).filter((e) => cleanRel(e.path) === file);
-  const highlights = [...pinned(facts, pins), ...facts.changed].sort((a, b) => a.from - b.from || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  const highlights = [...pinned(facts, pins), ...facts.changed, ...imported(used, index)].sort((a, b) => a.from - b.from || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
   return { ...facts.info, highlights, pinOwner: covers ? elementId : null };
 }
 
@@ -343,8 +480,13 @@ function modelChanges(src: HistorySources, steps: Draft[]): Map<number, ModelCha
   return out;
 }
 
-/** `now`: where the window ends, in milliseconds; for a git version, the time of its commit. */
-export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, q: BacktrackQuery, now = Date.now()): BacktrackResult {
+/** `gate`: the gate of `code` (`searchGate`, src/assistant/fileGate.ts). `now`: where the window ends, in milliseconds; for a git version, the time of its commit. */
+export function backtrack(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: HistorySources, q: BacktrackQuery, now = Date.now()): BacktrackResult {
+  // The listing, the gate and the reads ask for the real path of the same files: once each is enough.
+  return withRealpathMemo(() => trace(ws, code, gate, src, q, now));
+}
+
+function trace(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: HistorySources, q: BacktrackQuery, now: number): BacktrackResult {
   const idx = buildIndex(ws);
   const { title, target, steps } = stepsOf(idx, ws, q);
   const days = q.days ?? RECENT_DAYS;
@@ -353,10 +495,11 @@ export function backtrack(ws: Workspace, code: CodeSource, src: HistorySources, 
   const changes = modelChanges(src, steps);
   const filesOf = new Map(steps.map((s) => [s.index, expandPaths(code, s.paths)[0]]));
   const texts = new Map([...new Set([...filesOf.values()].flat())].map((f) => [f, code.read(f)]));
-  const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), src, since);
-  const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY)]));
+  const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), code, src, since);
+  const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY, gate)]));
+  const used = usedByOtherSteps(alreadyRead(code, texts), gate, filesOf, facts);
   const result: BacktrackStep[] = steps.map((s) => {
-    const files = filesOf.get(s.index)!.map((f) => stepFile(idx, s.elementId, facts.get(f)!));
+    const files = filesOf.get(s.index)!.map((f) => stepFile(idx, s, facts.get(f)!, used.get(f) ?? []));
     const modelChanges = changes.get(s.index) ?? [];
     const recent = files.some((f) => f.uncommitted || f.commitsInWindow > 0) || modelChanges.some((c) => Date.parse(c.date) >= since);
     const { paths: _p, ...rest } = s;
