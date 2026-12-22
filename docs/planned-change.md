@@ -56,11 +56,13 @@ What is checked automatically:
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
 | Build a mapped object       | its code paths exist (a folder needs at least one source file)                                   |
 | Remove a mapped object      | its code paths are gone                                                                          |
-| Connect A → B (both mapped) | some file of A imports some file of B (Python and JS/TS relative imports)                        |
+| Connect A → B (both mapped) | some file of A imports some file of B (found by pattern, see Limits)
 | Disconnect A → B            | no such import is left                                                                           |
 | Planned code edit           | the file exists / was changed / is gone (matching the planned content is reported, not required) |
 
-Technology changes, protocols, flows and unmapped objects are listed **to check by hand**. Model-only
+Technology changes, protocols, flows and unmapped objects are listed **to check by hand**, and so is a
+connection or removal where dp cannot tell whether an import exists (an import that several files match, or
+a file it could not read in full). Model-only
 changes (descriptions, tags, cost, ratings, owners) need no code work and are listed separately.
 
 ### 5. Land model and code together
@@ -98,9 +100,10 @@ not applied until you run "Check again", which makes every item pending.
 
 ## Limits
 
-- The check sees files and imports only (Python and JS/TS relative imports). The code import scan
-  (`dp scan`, 0.5.0) reads more, but the coding plan does not use it yet. Calls through HTTP,
-  queues or dependency injection are not imports, so such connections are checked by hand.
+- The check sees files and imports only. Imports are found by pattern, with no parser (Python,
+  JavaScript, TypeScript, Java, Kotlin, Scala, C#, Go, Rust, C, C++, Ruby and PHP; not Swift), so what a
+  pattern cannot see is not found. Calls through HTTP, queues or dependency injection are not imports,
+  so such connections are checked by hand.
 - A draft's planned code edits are compared with the code folder as it is now, not as it was when the
   draft started.
 - Undoing an apply restores the model, not the code files it wrote, and not the deleted draft.
@@ -115,6 +118,6 @@ Work planned to lift these limits is in the former backlog (B3 (now in the wave 
 Facts about what dp does today, not only about drafts. They are not tasks; some are covered by items in [planned_features.md](planned_features.md).
 
 - Line routing is drawn by the app. Structurizr ignores the sidecar `layouts`, and connector stages are not model elements, so they do not appear in Structurizr views [Review, stage-a2].
-- Import scanning reads Python and JS/TS relative imports only today; Wave 5 part C replaces that with one generic reader [Review, stage-a2].
+- Imports are found by pattern in the languages listed under "Limits" above, with no parser. The scan, the code diagram, the coding plan and the import checks share that one reader [COD-06].
 - dp supports macOS and Linux only. The packed tarball install was run for 0.4.0; the GitHub URL install and Structurizr's own tools were not (the owner's steps).
 - Shared libraries and services are modelled as their own container or system (MOD-02); an element has one parent. The built UI (`static/`) is committed.
