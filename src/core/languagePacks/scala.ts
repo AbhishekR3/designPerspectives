@@ -36,6 +36,7 @@ export const SCALA = {
   resolve: {
     name: {
       separator: ".",
+      drops: ["_root_.", "`"],
       endings: [".scala", ".java"],
       wildcards: ["_", "*", "given"],
       member: "folder",

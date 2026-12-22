@@ -40,7 +40,9 @@ export const KOTLIN = {
   resolve: {
     name: {
       separator: ".",
-      endings: [".kt", ".java", ".kts"],
+      // A .kts file is a script: no import names one.
+      drops: ["`"],
+      endings: [".kt", ".java"],
       wildcards: ["*"],
       member: "folder",
       outside: /(?:java|javax|kotlin)\./,

@@ -1,6 +1,8 @@
-/** The language packs of Go, Rust, C and C++, and Ruby (Wave 5b, COD-06): every import and definition form is found on its line with its rule and kind, and none in a comment, a string or the middle of a line. */
+/** The language packs of Go, Rust, C and C++, and Ruby (Wave 5b, COD-06): every import and definition form is found on its line with its rule and kind, none in a comment, a string or the middle of a line, and an import leads to the right file, to several, or nowhere. */
 import { describe, expect, it } from "vitest";
 import { definitionsIn, importsIn, isTestFile } from "../../src/core/codeReader.js";
+import { Resolver } from "../../src/core/codeResolve.js";
+import { packOf } from "../../src/core/fileTypes.js";
 
 /** A fixture: its lines, joined, so that each can be written with any quote mark. */
 const lines = (...all: string[]): string => `${all.join("\n")}\n`;
@@ -369,5 +371,56 @@ describe("Ruby", () => {
       [53, "class", "E"],
       [53, "method", "i"],
     ]);
+  });
+});
+
+/** Where one import of `from` leads by the pack of its language: a file, the files that match, or null. */
+function lead(files: Record<string, string>, from: string, spec: string, rule: string): string | string[] | null {
+  const resolver = new Resolver(Object.keys(files), { texts: (asked) => asked.map((f) => [f, files[f] ?? null] as const), names: () => ({ own: [], methods: [] }) });
+  const pack = packOf(from);
+  const target = pack ? resolver.from(from, pack)(spec, rule) : null;
+  if (!target) return null;
+  if (target.kind === "several") return target.lists.flat().sort();
+  return target.kind === "one" ? target.file : `${target.folder}/`;
+}
+const empty = (...files: string[]): Record<string, string> => Object.fromEntries(files.map((f) => [f, ""]));
+
+describe("where an import leads", () => {
+  it("a header name that two folders hold is told as both, and the one beside the file wins", () => {
+    const files = empty("x/util.h", "y/util.h", "x/a.c", "m/a.c", "x/lib/io.h", "y/lib/io.h");
+    expect(lead(files, "m/a.c", "util.h", "quoted")).toEqual(["x/util.h", "y/util.h"]);
+    expect(lead(files, "x/a.c", "util.h", "quoted")).toBe("x/util.h");
+    expect(lead(files, "m/a.c", "lib/io.h", "angle")).toEqual(["x/lib/io.h", "y/lib/io.h"]);
+    // One name in angle brackets is looked for in the usual folders only, never at the end of every path.
+    expect(lead(files, "m/a.c", "util.h", "angle")).toBeNull();
+    expect(lead({ ...files, ...empty("include/util.h") }, "m/a.c", "util.h", "angle")).toBe("include/util.h");
+  });
+
+  it("Go: only a path of a module of the project is followed", () => {
+    const files = { "go.mod": "module host/me/app\n", ...empty("a.go", "log/log.go", "errors/e.go") };
+    expect(lead(files, "a.go", "host/me/app/log", "package")).toBe("log/");
+    expect(lead(files, "a.go", "host/me/log", "package")).toBeNull();
+    expect(lead(files, "a.go", "errors", "package")).toBeNull();
+  });
+
+  it("Rust: a test file's module is beside it, another crate is found by its name, and a type of the file is no import", () => {
+    const files = {
+      "a/Cargo.toml": '[package]\nname = "my-a"\n',
+      "b/Cargo.toml": '[package]\nname = "b"\n',
+      ...empty("a/src/lib.rs", "a/src/x.rs", "a/tests/t.rs", "a/tests/util.rs", "b/src/lib.rs", "b/src/x.rs"),
+    };
+    expect(lead(files, "a/tests/t.rs", "util", "module")).toBe("a/tests/util.rs");
+    expect(lead(files, "b/src/lib.rs", "my_a::x::Thing", "path")).toBe("a/src/x.rs");
+    expect(lead(files, "b/src/lib.rs", "crate::x::Thing", "path")).toBe("b/src/x.rs");
+    expect(lead(files, "a/src/x.rs", "super::Thing", "path")).toBe("a/src/lib.rs");
+    expect(lead(files, "a/src/x.rs", "self::Kind::*", "path")).toBeNull();
+    expect(lead(files, "b/src/lib.rs", "std::io", "path")).toBeNull();
+  });
+
+  it("Ruby: a library of one name is not led to a file of that name deeper in the project", () => {
+    const files = empty("a.rb", "x/json.rb", "lib/me/b.rb", "me/c.rb");
+    expect(lead(files, "a.rb", "json", "library")).toBeNull();
+    expect(lead(files, "a.rb", "me/b", "library")).toBe("lib/me/b.rb");
+    expect(lead(files, "lib/me/b.rb", "../../me/c", "beside")).toBe("me/c.rb");
   });
 });

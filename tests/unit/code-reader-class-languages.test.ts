@@ -1,8 +1,9 @@
-/** The language packs of Kotlin, Scala, C#, PHP and Swift (Wave 5b, COD-06): every import and definition form is found on its line with its rule or kind, and none in a comment, a string or the middle of a line. */
+/** The language packs of Kotlin, Scala, C#, PHP and Swift (Wave 5b, COD-06): every import and definition form is found on its line with its rule or kind, and none in a comment, a string or the middle of a line.; backticks and _root_ are taken out before a text is looked for, and no Kotlin import leads to a script. */
 import { describe, expect, it } from "vitest";
 import { maskCode } from "../../src/core/codeMask.js";
 import type { LanguagePack } from "../../src/core/codePatterns.js";
 import { entryPointIn, isTestFile, readDefinitions, readImports } from "../../src/core/codeReader.js";
+import { Resolver } from "../../src/core/codeResolve.js";
 import { CSHARP } from "../../src/core/languagePacks/csharp.js";
 import { KOTLIN } from "../../src/core/languagePacks/kotlin.js";
 import { PHP } from "../../src/core/languagePacks/php.js";
@@ -332,5 +333,24 @@ describe("Kotlin's hints", () => {
     expect(entryPointIn("src/main/kotlin/App.kt", "@SpringBootApplication\nclass App\n\nfun main() {}\n")).toBe("is a Spring Boot application class");
     expect(entryPointIn("src/main/kotlin/A.kt", "// fun main()\nclass A\n")).toBeNull();
     expect(["src/test/kotlin/A.kt", "src/main/kotlin/ATest.kt", "src/main/kotlin/A.kt"].map(isTestFile)).toEqual([true, true, false]);
+  });
+});
+
+describe("where an import leads", () => {
+  const to = (pack: LanguagePack, files: string[], from: string, spec: string): string | null => {
+    const resolver = new Resolver(files, { texts: (asked) => asked.map((f) => [f, ""] as const), names: () => ({ own: [], methods: [] }) });
+    const target = resolver.from(from, pack)(spec, "name");
+    return target?.kind === "one" ? target.file : null;
+  };
+
+  it("Kotlin: reads a segment in backticks as its name, and never leads to a script", () => {
+    const files = ["src/main/kotlin/a/is/B.kt", "src/main/kotlin/a/Main.kt", "a/build.kts"];
+    expect(to(KOTLIN, files, "src/main/kotlin/a/Main.kt", "a.`is`.B")).toBe("src/main/kotlin/a/is/B.kt");
+    expect(to(KOTLIN, files, "src/main/kotlin/a/Main.kt", "a.build")).toBeNull();
+  });
+
+  it("Scala: takes _root_ and backticks out of the text", () => {
+    const files = ["src/main/scala/a/type/B.scala", "src/main/scala/a/Main.scala"];
+    for (const spec of ["_root_.a.`type`.B", "a.type.B"]) expect(to(SCALA, files, "src/main/scala/a/Main.scala", spec)).toBe("src/main/scala/a/type/B.scala");
   });
 });
