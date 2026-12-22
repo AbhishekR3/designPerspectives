@@ -42,8 +42,10 @@ export function useLens(p: {
   diagram: Diagram | null;
   open(k: string): void;
   lensState: ReturnType<typeof useLensState>;
+  /** File boxes of a code diagram that are not shown (useLinkedFilesOnly). */
+  hiddenFiles: ReadonlySet<string>;
 }) {
-  const { state, refresh, diagram, open } = p;
+  const { state, refresh, diagram, open, hiddenFiles } = p;
   const { lensId, setLensId, overlay, setOverlay, filters } = p.lensState;
 
   const lens: Lens | null = useMemo(() => (state ? pickLens(state, lensId) : null), [state, lensId]);
@@ -71,7 +73,7 @@ export function useLens(p: {
   const decorate = useCallback(
     (n: DiagramNode): NodeDecor => {
       const isEl = n.kind !== "stage" && n.kind !== "file";
-      if (!state || !isEl) return { overlay: null, hidden: false, focused: false, outOfFocus: false, costLabel: null };
+      if (!state || !isEl) return { overlay: null, hidden: hiddenFiles.has(n.id), focused: false, outOfFocus: false, costLabel: null };
       let ov: NodeDecor["overlay"] = null;
       if (activeOverlay) {
         const o = overlayOf(activeOverlay, n, state, techs);
@@ -87,7 +89,7 @@ export function useLens(p: {
         costLabel: n.cost?.length || n.costRollup > 0 ? `${formatMoney(n.costRollup, state.costSettings.currency)}/mo` : null,
       };
     },
-    [state, activeOverlay, filters, techs],
+    [state, activeOverlay, filters, techs, hiddenFiles],
   );
 
   function chooseLensAfterSave(id: string) {

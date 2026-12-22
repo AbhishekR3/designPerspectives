@@ -59,10 +59,11 @@ import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
 import { Sidebar } from "./common/Sidebar";
-import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
+import { COMMENT_MAX, LEVEL_LABEL, type BmoTaskId, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
+import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useTesting } from "./hooks/useTesting";
@@ -538,7 +539,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   };
   // A page closes with the move that opens another diagram (open, pickChange, reveal); a browser move takes the page
   // its address names, so a link to another diagram with a page open keeps it.
-  const { lens, chooseLens, chooseLensAfterSave, activeOverlay, decorate } = useLens({ state, refresh, diagram, open, lensState });
+  const linkedOnly = useLinkedFilesOnly(state, diagram);
+  const { lens, chooseLens, chooseLensAfterSave, activeOverlay, decorate } = useLens({ state, refresh, diagram, open, lensState, hiddenFiles: linkedOnly.hidden });
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
   const clip = useClipboard({ keyRef, mutate, onPasted: setPasted });
@@ -1302,6 +1304,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     version={versionKey(version.model, version.compare)}
                     lineFilter={lineFilter}
                     onShowAllLines={() => setLineFilter("all")}
+                    hiddenFiles={linkedOnly.hidden.size}
+                    onShowAllFiles={() => linkedOnly.set(false)}
                     conditionTexts={conditionTexts}
                     onlyHereSteps={onlyHereSteps}
                   >
@@ -1696,7 +1700,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   />
                 )}
                 {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
-                {!selection && diagram?.level === "code" && <CodeDiagramPanel {...panelProps} state={diagramPanelState} />}
+                {!selection && diagram?.level === "code" && (
+                  <CodeDiagramPanel
+                    {...panelProps}
+                    state={diagramPanelState}
+                    linkedOnly={linkedOnly}
+                    onResolveImports={
+                      exportView
+                        ? undefined
+                        : (id, name) => setBmoSheet({ title: `Which file is meant: ${name}`, request: { task: "resolve-imports" as BmoTaskId /* resolve-imports */, element: id } })
+                    }
+                  />
+                )}
                 {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
                   <div className="panel-body">
                     <div className="panel-kind">
@@ -1808,7 +1823,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             />
           )}
           {testingUsable && pointsOpen && tx.state && <SetupHelper state={state} testing={tx.state} actions={tx.actions} onReveal={revealRef} onClose={() => setPointsOpen(false)} />}
-          {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} />}
+          {backtrackQ && <Backtrack state={state} query={backtrackQ} onClose={() => setBacktrackQ(null)} onOpenFile={openFilePlain} onReveal={reveal} mutate={testingOn ? undefined : mutate} />}
           {openFile && (
             <FileEditor
               path={openFile}

@@ -51,10 +51,12 @@ export function linePin(path: string, line: CodeSearchLine): KeyCodeEntry | null
 
 /**
  * An entry's check as the Key code section shows it: a problem with "Warning: " before it; a moved line and a file dp did not
- * check in the server's own words (which say "Not checked: ..." themselves); a found entry as "Found" with its line.
+ * check in the server's own words (which say "Not checked: ..." themselves); a found entry as "Found" with its line. A line
+ * that looks like the name's definition is said too.
  */
 export function checkLine(check: KeyCodeCheck): { text: string; warn: boolean } {
-  if (check.status === "ok") return { text: `Found${check.line ? ` at line ${check.line}` : ""}.`, warn: false };
+  if (check.status === "ok") return { text: `Found${check.line ? ` at line ${check.line}` : ""}${check.def ? ", looks like the definition" : ""}.`, warn: false };
+  if (check.status === "moved" && check.def) return { text: `${check.text.replace(/\.$/, "")}, looks like the definition.`, warn: false };
   if (check.status === "moved" || check.status === "not-checked") return { text: check.text, warn: false };
   return { text: `Warning: ${check.text}`, warn: true };
 }

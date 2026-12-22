@@ -387,12 +387,20 @@
   background: transparent;
 }
 /* what the line filter hides, and the way back */
-.line-filter-notice {
+.canvas-notices {
   position: absolute;
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
   z-index: var(--z-hud);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 90%;
+}
+.line-filter-notice {
   display: flex;
   align-items: center;
   gap: 8px;

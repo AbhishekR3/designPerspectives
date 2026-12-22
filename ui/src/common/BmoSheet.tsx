@@ -12,6 +12,7 @@ import { useBmoRun, useBmoStatus, type BmoRequest } from "../hooks/useBmo";
 import {
   NEEDS_LLM,
   type BmoMaskedItem,
+  type ImportChoice,
   type KeyCodeEntry,
   type KeyCodeProposal,
   type BmoPickableLocalFile,
@@ -438,6 +439,46 @@ function KeyCodeProposals({ proposals, onPin }: { proposals: KeyCodeProposal[]; 
   );
 }
 
+/** What BMO says each import with several matches means (resolve-imports): shown only, each row checked by dp. */
+function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpenFile?(path: string, lines?: { from: number; to: number }): void }) {
+  if (imports.length === 0) return null;
+  const link = (text: string, path: string, lines?: { from: number; to: number }) =>
+    onOpenFile ? (
+      <button type="button" className="link" onClick={() => onOpenFile(path, lines)}>
+        {text}
+      </button>
+    ) : (
+      <code>{text}</code>
+    );
+  return (
+    <div className="bmo-imports" data-testid="bmo-imports">
+      <h4 className="small">Which file is meant</h4>
+      <ul className="key-code-list" aria-label="Which file each import means">
+        {imports.map((r, i) => (
+          <li key={i} className="key-code-row" data-testid="bmo-import-row" data-verified={r.verified}>
+            <div className="key-code-main">
+              {link(`${r.file}:${r.line}`, r.file, { from: r.line, to: r.line })}
+              <code className="key-code-text">{r.spec}</code>
+              {r.target && (
+                <>
+                  <span aria-hidden="true">→</span>
+                  <span className="sr-only">means</span>
+                  {link(r.target, r.target)}
+                </>
+              )}
+            </div>
+            <p className="small">
+              <MarkdownInline text={r.why} links={false} />
+            </p>
+            {!r.verified && <p className="small key-code-warn">Not verified{r.problem ? `: ${r.problem}` : "."}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">This is only shown: dp draws no line from it and saves nothing.</p>
+    </div>
+  );
+}
+
 function ResultView({
   result,
   onClose,
@@ -494,6 +535,7 @@ function ResultView({
             {textActions?.(result.text, onClose)}
           </div>
           {result.proposals && <KeyCodeProposals proposals={result.proposals} onPin={onPin} />}
+          {result.imports && <ImportChoices imports={result.imports} onOpenFile={onOpenFile} />}
         </>
       )}
       {result.output === "import-file" && (

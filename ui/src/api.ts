@@ -7,6 +7,7 @@ import type {
   CodeSearchResult,
   KeyCodeResponse,
   OpenTypes,
+  DotPaths,
   AttachmentUsage,
   RemoveUnusedAnswer,
   UploadAnswer,
@@ -347,6 +348,9 @@ export const api = {
   openLocal: (path: string) => request<{ ok: true }>("POST", "/open-local", { path }, { headers: { "X-DP-Open": "1" } }),
   /** Open a code file (path relative to the code root) in this computer's text editor. */
   openCodeLocal: (path: string) => request<{ ok: true }>("POST", "/code/open-local", { path }, { headers: { "X-DP-Open": "1" } }),
+  /** The dot files dp may read in one project (`project`: the hub's project id, null outside a hub). */
+  dotPaths: (project: string | null) => request<DotPaths>("GET", "/code/dot-paths", undefined, { project, main: true }),
+  saveDotPaths: (added: string[], project: string | null) => request<DotPaths>("PUT", "/code/dot-paths", { added }, { project, main: true }),
   openTypes: () => request<OpenTypes>("GET", "/attachments/open-types", undefined, { main: true }),
   saveOpenTypes: (added: string[]) => request<OpenTypes>("PUT", "/attachments/open-types", { added }, { main: true }),
   attachmentUsage: () => request<AttachmentUsage>("GET", "/attachments", undefined, { main: true }),

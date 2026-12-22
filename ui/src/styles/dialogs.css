@@ -688,6 +688,102 @@ kbd {
 .bt-table tr.no-data td {
   color: var(--muted);
 }
+.bt-functions button.chip {
+  min-height: 24px;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.bt-functions button.chip.changed {
+  border-color: var(--warn-line);
+}
+/* A code file in full (Wave 5b): the highlights' toolbar, the pins and the lines. */
+.bt-toggle,
+.bt-toolbar,
+.bt-pins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bt-toggle button,
+.bt-toolbar button,
+.bt-pins button {
+  min-height: 24px;
+}
+.bt-pins button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.bt-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bt-code p {
+  margin: 0;
+}
+.bt-lines {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  tab-size: 4;
+}
+.bt-lines code {
+  font: inherit;
+}
+.bt-lines-all {
+  position: relative;
+  min-width: 100%;
+}
+.bt-line {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: flex;
+  line-height: 18px;
+  white-space: pre;
+}
+/* The words scroll away with the code; the line number and the edge stay. */
+.bt-gutter {
+  position: sticky;
+  left: calc(-1 * var(--bt-words) - 1ch);
+  flex: none;
+  display: flex;
+  gap: 1ch;
+  padding: 0 1ch;
+  margin-right: 1ch;
+  background: var(--panel);
+  border-right: 3px solid var(--line);
+  color: var(--muted);
+  user-select: none;
+}
+.bt-words {
+  width: var(--bt-words);
+  color: var(--text);
+}
+.bt-lineno {
+  width: var(--bt-lineno);
+  text-align: right;
+}
+.bt-line.pinned,
+.bt-line.changed,
+.bt-line.imported {
+  background: var(--raise);
+}
+.bt-line.pinned .bt-gutter {
+  border-right-color: var(--accent);
+}
+.bt-line.changed .bt-gutter {
+  border-right-color: var(--amber);
+}
+.bt-line.imported .bt-gutter {
+  border-right-color: var(--link);
+}
 .pd-back {
   margin-left: auto;
 }

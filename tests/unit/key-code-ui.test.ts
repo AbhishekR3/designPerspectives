@@ -91,3 +91,16 @@ describe("checkLine: an entry's check in words", () => {
     });
   });
 });
+
+describe("checkLine with a line that looks like the definition", () => {
+  const entry = { path: "a.ts", name: "f" };
+
+  it("says it for a found entry, adds it to the server's words for a moved one, and not otherwise", () => {
+    expect(checkLine({ entry, status: "ok", line: 42, def: true, text: "Found at line 42." })).toEqual({ text: "Found at line 42, looks like the definition.", warn: false });
+    expect(checkLine({ entry, status: "moved", line: 9, def: true, text: "Moved to line 9 (pinned at line 4)." })).toEqual({
+      text: "Moved to line 9 (pinned at line 4), looks like the definition.",
+      warn: false,
+    });
+    expect(checkLine({ entry, status: "ok", line: 42, text: "Found at line 42." }).text).toBe("Found at line 42.");
+  });
+});
