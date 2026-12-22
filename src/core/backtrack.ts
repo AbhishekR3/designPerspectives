@@ -314,8 +314,9 @@ function alreadyRead(code: CodeSource, texts: ReadonlyMap<string, string | null>
       );
       for (const rel of rels) {
         const held = texts.get(rel);
-        // A batch read gives no part of a file that is over the limit, as `read` would.
-        if (held !== undefined) yield [rel, (code.sizeOf?.(rel) ?? 0) > MAX_BYTES ? null : held];
+        // A batch read gives no part of a file that is over the limit, as `read` would. A text with fewer bytes than the limit is
+        // no part of one, so its size is not asked for (a process each at a git version).
+        if (held !== undefined) yield [rel, held !== null && Buffer.byteLength(held, "utf-8") >= MAX_BYTES && (code.sizeOf?.(rel) ?? 0) > MAX_BYTES ? null : held];
         else if (rest.has(rel)) yield [rel, rest.get(rel) ?? null];
         else return;
       }
@@ -515,7 +516,9 @@ function trace(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: Histor
   const since = now - days * 86_400_000;
   const changes = modelChanges(src, steps);
   const filesOf = new Map(steps.map((s) => [s.index, expandPaths(code, s.paths)[0]]));
-  const texts = new Map([...new Set([...filesOf.values()].flat())].map((f) => [f, code.read(f)]));
+  const all = [...new Set([...filesOf.values()].flat())];
+  const batch = new Map(readFiles(code, all)); // one process for all files at a git version; what it gives no text for is read alone
+  const texts = new Map(all.map((f) => [f, batch.get(f) ?? code.read(f)]));
   const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), code, src, since);
   const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY, gate)]));
   const used = usedByOtherSteps(alreadyRead(code, texts), gate, filesOf, facts);

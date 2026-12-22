@@ -19,7 +19,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { DiskCode, inFolders, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { DiskCode, inFolders, type CodeGate, type CodeSource, type SkipTest } from "../core/codeFiles.js";
 import { hiddenBy } from "../core/codeView.js";
 import { ownFolders } from "../core/project.js";
 import { realLoose } from "../core/util.js";
@@ -55,7 +55,7 @@ function cannotRead(file: string): boolean {
 }
 
 /** Whether a path of `code` (relative to the code root) lies in the project's own folders (see the top of this file). */
-export function ownFolderTest(project: GateEnv["project"], code: CodeSource): (rel: string) => boolean {
+export function ownFolderTest(project: GateEnv["project"], code: CodeSource): SkipTest {
   const hidden = hiddenBy(code);
   if (hidden) return hidden;
   const codeRoot = realLoose(project.codeRoot);

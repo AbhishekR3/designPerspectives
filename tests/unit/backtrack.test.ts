@@ -5,11 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { insideRepo, readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
-import { IMPORTED_MAX, ODD_NAMES_MAX } from "../../src/core/backtrack.js";
+import { backtrack, IMPORTED_MAX, ODD_NAMES_MAX } from "../../src/core/backtrack.js";
+import { DiskCode, type CodeSource } from "../../src/core/codeFiles.js";
 import { findFunctions } from "../../src/core/codeMap.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { DEMO_DIR } from "../../src/core/project.js";
-import { client, demoDir, ok, tmpDir } from "./helpers.js";
+import { client, demoDir, demoWs, ok, tmpDir } from "./helpers.js";
 import { scaleFactor } from "./largeModel.js";
 
 const JOB = "mainframe-banking-system--statement-store";
@@ -606,6 +607,33 @@ describe("what another step imports and uses", () => {
     "export function unused() {}", // 12
   ];
   const USE = ['import { convert, Rates, type Rate } from "./lib";', "export const run = (r: Rate) => [convert(), new Rates().today(), r];"];
+
+  test("reads the steps' files in one batch: only one with no text to give is read alone, and no size is asked for a text under the limit", async () => {
+    const dir = demoDir();
+    const big = "sample_code/statements/big.ts";
+    fs.writeFileSync(path.join(dir, big), `${"x".repeat(1_000_000)}\n`);
+    const c = client(dir);
+    await give(c, { 5: [CONVERT, big] });
+    const disk = new DiskCode(dir);
+    const alone: string[] = [];
+    const sized: string[] = [];
+    const code = Object.assign(Object.create(disk) as CodeSource, {
+      read: (rel: string) => {
+        alone.push(rel);
+        return disk.read(rel);
+      },
+      sizeOf: (rel: string) => {
+        sized.push(rel);
+        return disk.sizeOf(rel);
+      },
+    });
+    const gate = { allows: () => true, closed: () => null, mask: (_rel: string, text: string) => text };
+    const history = { codeDir: null, codeSha: null, working: disk, modelDir: null, modelSha: null, modelAt: null };
+    const r = backtrack(demoWs(dir), code, gate, history, { connector: JOB, stage: 8 });
+    expect(r.steps.flatMap((s) => s.files.map((x) => x.path))).toEqual(expect.arrayContaining([CONVERT, BALANCES, big]));
+    expect([...new Set(alone)]).toEqual([big]);
+    expect([...new Set(sized)]).toEqual([big]);
+  });
 
   test("the demo's stages import only types from each other, so step 5 shows its pins and changes alone", async () => {
     const dir = demoWithHistory();

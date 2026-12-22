@@ -1,6 +1,6 @@
 /** Imports that dp cannot settle (Wave 5b, COD-06): what the code diagram, the comparison of two versions, the coding plan, the import check and the review say when several files match an import, when a file could not be read in full, or when a limit left files out. */
 import { describe, expect, it } from "vitest";
-import type { CodeSource } from "../../src/core/codeFiles.js";
+import { MAX_BYTES, type CodeSource } from "../../src/core/codeFiles.js";
 import { codeDiagram } from "../../src/core/codeMap.js";
 import { LINE_MAX } from "../../src/core/codeReader.js";
 import { FOLDER_FILES_MAX } from "../../src/core/codeResolve.js";
@@ -167,6 +167,36 @@ describe("the comparison of two versions", () => {
     expect(lines(without, ONE)).toEqual(["file:a/main.py->b/k/m.py added"]);
     expect(imports(ONE, without)).toEqual(["removed a/main.py b/k/m.py"]);
     expect(lines(ONE, without)).toEqual(["file:a/main.py->b/k/m.py removed (ghost)"]);
+  });
+});
+
+describe("how the comparison reads the files both versions have", () => {
+  it("in one batch each, and alone only a file over the limit, whose first part still counts", () => {
+    const big = (last: string) => `${"x".repeat(MAX_BYTES - 1)}${last}and more`;
+    const before: Texts = { "a/same.py": "1", "a/other.py": "1", "a/big.py": big("1"), "a/big-same.py": big("1") };
+    const after: Texts = { ...before, "a/other.py": "2", "a/big.py": big("2") };
+    /** A source with a batch read, counting the files read alone. */
+    const batched = (texts: Texts) => {
+      const inner = memory(texts);
+      const alone: string[] = [];
+      return Object.assign(inner, {
+        alone,
+        read: (rel: string) => {
+          alone.push(rel);
+          return texts[rel]?.slice(0, MAX_BYTES) ?? null;
+        },
+        readMany: (rels: readonly string[]) => rels.map((rel): [string, string | null] => [rel, (texts[rel]?.length ?? 0) > MAX_BYTES ? null : (texts[rel] ?? null)]),
+      });
+    };
+    const s = model({ a: ["a"] });
+    const code = { before: batched(before), after: batched(after) };
+    expect(diffModels(s, s, "main", code).code.map((c) => c.files)).toEqual([
+      [
+        { path: "a/big.py", change: "changed" },
+        { path: "a/other.py", change: "changed" },
+      ],
+    ]);
+    for (const version of [code.before, code.after]) expect([...new Set(version.alone)].sort()).toEqual(["a/big-same.py", "a/big.py"]);
   });
 });
 

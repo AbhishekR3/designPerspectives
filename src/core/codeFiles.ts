@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BUILT_IN_DOTS, neverDot, NO_DOTS, type DotRule } from "./dotPaths.js";
 import { blobBytes, blobSizes, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
-import { atomicWrite, isHidden, isObj, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
+import { atomicWrite, isHidden, isObj, keepReal, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
 import { ModelError, normpath } from "./modelEdits.js";
 
 export const MAX_BYTES = 1_000_000;
@@ -39,7 +39,7 @@ export interface FileListOptions {
    * Paths left out, with everything below them: a folder it names is not walked, and a file it names is not listed or
    * counted towards `max`. It is asked of `under` too (the listing is then empty). `hideFolders` (codeView.ts) passes its test.
    */
-  skip?: (rel: string) => boolean;
+  skip?: SkipTest;
 }
 
 export interface CodeEntry {
@@ -132,6 +132,12 @@ export function tooLargeMessage(bytes: number): string {
 // The hidden-path rule lives in util.ts so the model rules (modelEdits.ts) share it without an import cycle.
 export { isHidden };
 
+/**
+ * A test of a path relative to the code root. `real`: the path it really is, with links resolved, when the caller knows it (a
+ * listing knows it of every entry that is no link), so the test need not ask the disk for it.
+ */
+export type SkipTest = (rel: string, real?: string) => boolean;
+
 /** A clean relative path that stays inside the code root and is not hidden; ModelError otherwise. For a path that is written, planned or opened. */
 export const codeRel = (rel: string): string => shownRel(rel, {});
 
@@ -165,9 +171,9 @@ export function inProtectedFolder(codeRoot: string | null, rel: string, folders:
  * it), such as the project's own folders (`ownFolders` in project.ts), which code search and BMO's doc walk never read.
  * It holds on the path as given and on the path it really is once links are resolved (`source.resolved`), so a link into
  * one of the folders is caught too; a folder that is itself a link counts by its real path as well. The folders are
- * resolved once, when the test is made.
+ * resolved once, when the test is made. A caller that knows a path's real path gives it (`SkipTest`), and no link is resolved again.
  */
-export function inFolders(source: Pick<CodeSource, "resolved">, folders: readonly string[]): (rel: string) => boolean {
+export function inFolders(source: Pick<CodeSource, "resolved">, folders: readonly string[]): SkipTest {
   const all = new Set<string>();
   for (const f of folders) {
     const p = cleanRel(f);
@@ -182,12 +188,12 @@ export function inFolders(source: Pick<CodeSource, "resolved">, folders: readonl
     for (const f of all) if (p === f || p.startsWith(`${f}/`)) return true;
     return false;
   };
-  return (rel) => {
+  return (rel, known) => {
     const p = cleanRel(rel);
     // A path that leaves the code root, or is absolute, is never shown as code: no other spelling gets past the test.
     if (p === null) return true;
     if (within(p)) return true;
-    const real = source.resolved?.(p);
+    const real = known ?? source.resolved?.(p);
     return real !== undefined && real !== null && real !== p && within(real);
   };
 }
@@ -218,7 +224,7 @@ function skippedBelow(rel: string, start: string): boolean {
 const closedDot = (dots: DotRule, rel: string): boolean => !dots.file(rel) && !dots.folder(rel);
 
 /** Where a listing starts and how much it gives, or null when it gives nothing (a path outside the root, a dot path `dots` closes, or no room). */
-function listStart(opts: FileListOptions, dots: DotRule): { start: string; max: number; skip: (rel: string) => boolean } | null {
+function listStart(opts: FileListOptions, dots: DotRule): { start: string; max: number; skip: SkipTest } | null {
   const max = opts.max ?? FILES_MAX;
   const start = cleanRel(opts.under ?? "");
   const skip = opts.skip ?? (() => false);
@@ -352,7 +358,7 @@ function checkTarget(codeRoot: string | null, rel: string, dots: DotRule, fresh:
   const root = realLoose(codeRoot);
   if (inPrivateFolder(root)) throw new ModelError(PRIVATE_ROOT_MESSAGE);
   const given = path.resolve(root, rel);
-  const target = (fresh ? realFresh : realLoose)(given);
+  const target = fresh ? keepReal(given, realFresh(given)) : realLoose(given);
   if (!inside(root, target)) throw new ModelError(OUTSIDE_MESSAGE);
   const relReal = relativeTo(root, target);
   if ((isHidden(relReal) || isHidden(relativeTo(root, given))) && !(target === given && coversAsIs(dots, relReal, target))) throw new ModelError(HIDDEN_MESSAGE);
@@ -445,6 +451,8 @@ export class DiskCode implements CodeSource {
    * The code folder's files (see `CodeSource.files`): depth first, by name. A real folder is walked once (by device and
    * inode); a link is followed only where `readPath` lets it (inside the code root, not hidden once resolved), and a folder
    * reached through a link is walked after every real folder, so a file is listed by its real path when the walk meets it.
+   * Every folder is walked by its real path, so the real path of an entry that is no link is known: `skip` gets it, and the
+   * disk is not asked for it (75% of a listing's time in a folder of 20,000 files). A link is judged without it.
    */
   files(opts: FileListOptions = {}): string[] {
     const at = listStart(opts, this.dots);
@@ -457,6 +465,7 @@ export class DiskCode implements CodeSource {
     const seen = new Set<string>();
     const stack: { rel: string; abs: string }[] = [{ rel: at.start, abs: startAbs }];
     const viaLinks: { rel: string; abs: string }[] = [];
+    const root = realLoose(this.root!); // `this.abs` answers null without a code root
     for (let dir = stack.pop() ?? viaLinks.shift(); dir !== undefined; dir = stack.pop() ?? viaLinks.shift()) {
       const s = statOf(dir.abs);
       if (!s?.isDirectory() || seen.has(`${s.dev}:${s.ino}`)) continue;
@@ -469,11 +478,12 @@ export class DiskCode implements CodeSource {
       }
       const folders: { rel: string; abs: string }[] = [];
       const inDot = isHidden(dir.rel);
+      const dirReal = relativeTo(root, dir.abs);
       for (const e of entries.sort((a, b) => cmp(a.name, b.name))) {
         const rel = dir.rel ? `${dir.rel}/${e.name}` : e.name;
         // A dot path: only what the rule covers, under its own name (so never a link, nor a folder reached through one).
         if ((inDot || e.name.startsWith(".")) && (closedDot(this.dots, rel) || this.abs(rel, true) === null)) continue;
-        if (at.skip(rel)) continue;
+        if (at.skip(rel, e.isFile() || e.isDirectory() ? (dirReal ? `${dirReal}/${e.name}` : e.name) : undefined)) continue;
         if (e.isFile()) out.push(rel);
         else if (e.isDirectory()) {
           if (!SKIP_DIRS.has(e.name)) folders.push({ rel, abs: path.join(dir.abs, e.name) });

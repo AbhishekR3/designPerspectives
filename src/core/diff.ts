@@ -11,7 +11,7 @@
  */
 
 import { asSource, expandPaths, importsAmong, type CodeInput } from "./codeMap.js";
-import { sha1, type CodeSource } from "./codeFiles.js";
+import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
@@ -449,11 +449,21 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     }
     return cache.get(f)!;
   };
+  const mapped = owners.map((o) => ({ o, fa: expandPaths(code.before, o.a)[0], fb: expandPaths(code.after, o.b)[0] }));
+  // The files both versions have, read in one batch each (one process at a git version, not one per file). A file it gives no text for is read alone.
+  const both = new Set<string>();
+  for (const { fa, fb } of mapped) {
+    const before = new Set(fa);
+    for (const f of fb) if (before.has(f)) both.add(f);
+  }
+  const fill = (src: CodeSource, cache: Map<string, string | null>) => {
+    for (const [f, t] of readFiles(src, [...both])) if (t !== null) cache.set(f, sha1(t));
+  };
+  fill(code.before, hashA);
+  fill(code.after, hashB);
   const out: CodeChange[] = [];
   const covered = new Set<string>();
-  for (const o of owners) {
-    const [fa] = expandPaths(code.before, o.a);
-    const [fb] = expandPaths(code.after, o.b);
+  for (const { o, fa, fb } of mapped) {
     const sa = new Set(fa);
     const sb = new Set(fb);
     for (const f of [...fa, ...fb]) covered.add(f);

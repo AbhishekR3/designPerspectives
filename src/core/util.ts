@@ -109,6 +109,16 @@ export function realLoose(p: string): string {
   return real;
 }
 
+/**
+ * `real`, which `realFresh` has just answered for the absolute path `abs`. Inside `withRealpathMemo` it is kept as the answer for
+ * `abs` when none is kept yet, so the disk is not asked a second time; an answer kept before stays, and a caller that compares
+ * the two still sees a path that changed in between.
+ */
+export function keepReal(abs: string, real: string): string {
+  if (realMemo && !realMemo.has(abs) && realMemo.size < REAL_MEMO_MAX) realMemo.set(abs, real);
+  return real;
+}
+
 /** True inside a `withRealpathMemo` call. */
 export const realpathsKept = (): boolean => realMemo !== null;
 
