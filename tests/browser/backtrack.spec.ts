@@ -82,3 +82,20 @@ test("backtrack window: Custom shows a number field and its value is what the re
   expect(asked.length).toBe(before + 1);
   await expect(page.getByTestId("backtrack")).toContainText("Changed in the last 30 days");
 });
+
+test("history that git had no time to give is said to be missing, not that nothing changed or that there is no repository", async ({ page }) => {
+  // The demo here has no repository; the answer is the one of a repository that is too slow.
+  const why = "Git took more than 20 seconds to answer in this repository.";
+  await page.route("**/api/backtrack?*", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), historyProblem: why } });
+  });
+  await openDiagram(page, "connector-mainframe-banking-system--statement-store");
+  await page.getByTestId("pd-backtrack-7").click();
+  const bt = page.getByTestId("backtrack");
+  await expect(page.getByTestId("backtrack-history-problem")).toHaveText(`Some history is missing. ${why}`);
+  await expect(bt).toContainText("dp cannot say what changed on this path.");
+  await expect(page.getByTestId("backtrack-detail")).toContainText("Not known: some history is missing.");
+  await expect(bt).not.toContainText("not in a git repository");
+  await expect(bt).not.toContainText("Nothing on this path changed");
+});
