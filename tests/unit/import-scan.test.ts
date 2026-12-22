@@ -3,14 +3,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkProject } from "../../src/core/cliReports.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { ModelError } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
 import { analyse, canFinalize, readState, snapshotModel, writeAnalysis, writeState, type ModelSnapshot } from "../../src/import/analysis.js";
 import { defaultIntake, parseIntake, readIntake, writeIntake, type Intake } from "../../src/import/intake.js";
 import { KNOWN_SERVICES, matchService } from "../../src/import/knownServices.js";
 import { compileGlob, globMatches } from "../../src/import/globs.js";
 import { readCompose, readEvidence, scanRepo, writeEvidence, type Evidence } from "../../src/import/scan.js";
-import { demoDir, demoWs, tmpDir } from "./helpers.js";
+import { client, demoDir, demoWs, ok, tmpDir } from "./helpers.js";
 
 /** A temporary code folder with the given files. */
 function repo(files: Record<string, string>): string {
@@ -299,6 +301,58 @@ describe("scan: the JVM and the other manifests", () => {
       "3 source files (2 java, 1 kotlin); no container found, code root used",
       "3 source files (typescript); no container found, code root used",
     ]);
+  });
+});
+
+describe("scan: imports of every language", () => {
+  const go = (name: string, imports = "") => `package ${name}\n${imports}\nfunc F${name}() {}\n`;
+  /** Two Go files of `cart` import the package `pay`, which has three files. */
+  const shop = (under: string) =>
+    Object.fromEntries(
+      Object.entries({
+        "go.mod": "module example.com/shop\n",
+        "cart/add.go": go("cart", 'import "example.com/shop/pay"\n'),
+        "cart/remove.go": go("cart", 'import (\n  "fmt"\n  "example.com/shop/pay"\n)\n'),
+        "pay/card.go": go("pay"),
+        "pay/cash.go": go("pay"),
+        "pay/refund.go": go("pay"),
+      }).map(([rel, text]) => [`${under}${rel}`, text]),
+    );
+  it("counts an import of a Go package once for each importing file", () => {
+    const ev = scan(repo(shop("")));
+    expect(ev.imports).toEqual([["cart", "pay", 2]]);
+    expect(ev.files.notAnalysable).toEqual({});
+  });
+  it("draws the edges between Java component folders", () => {
+    const ev = scan(
+      repo({
+        "web/Page.java": "package web;\nimport billing.Invoice;\nclass Page {}\n",
+        "web/Form.java": "package web;\nimport billing.*;\nclass Form {}\n",
+        "billing/Invoice.java": "package billing;\nclass Invoice {}\n",
+        "billing/Total.java": "package billing;\nclass Total {}\n",
+      }),
+    );
+    expect(ev.imports).toEqual([["web", "billing", 2]]);
+  });
+  it("says which file's imports could not be read", () => {
+    const heredocs = Array.from({ length: 3000 }, (_, i) => `<<A${i}\n`).join(""); // none of them ends
+    const ev = scan(repo({ "a/x.rb": heredocs, "a/y.rb": "x\n" }));
+    expect(ev.files.notAnalysable).toEqual({ ruby: 1 });
+    expect(ev.notParsed).toEqual([{ path: "a/x.rb", reason: "imports not read: it has too many quotes that never close" }]);
+  });
+  it("draws the edges of a Go container and warns about its unmapped code in dp check", async () => {
+    const dir = demoDir();
+    for (const [rel, text] of Object.entries(shop("sample_code/shop/"))) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    }
+    const c = client(dir);
+    await ok(c.patch("/api/elements/payments-service", { codePaths: ["sample_code/shop"] }));
+    await ok(c.post("/api/import/scan"));
+    expect(readEvidence(dir)!.imports).toContainEqual(["sample_code/shop/cart", "sample_code/shop/pay", 2]);
+    const warnings = checkProject(new Project(dir)).warnings.filter((w) => /unmapped/.test(w));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/Payments Service.*5 source files.*cart\/add\.go/);
   });
 });
 

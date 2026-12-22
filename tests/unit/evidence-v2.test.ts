@@ -7,6 +7,7 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import { evidenceSummary } from "../../src/import/importStatus.js";
 import { defaultIntake, importDir } from "../../src/import/intake.js";
 import { evidencePath, isStale, readEvidence, scanRepo, storedSpec, writeEvidence, type Evidence } from "../../src/import/scan.js";
+import { AMBIGUOUS_MAX } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
 
 const scan = (files: Record<string, string>): { dir: string; ev: Evidence } => {
@@ -62,6 +63,58 @@ describe("evidence version 2", () => {
     const first = fs.readFileSync(evidencePath(dir), "utf-8");
     writeEvidence(dir, scanRepo(new DiskCode(dir), defaultIntake()));
     expect(fs.readFileSync(evidencePath(dir), "utf-8")).toBe(first);
+  });
+});
+
+describe("the imports of a scan", () => {
+  /** Component folders `app`, `one/util`, `two/util`: `util.Money` is matched by two files, `app.Other` by one. */
+  const java = {
+    "app/App.java": "package app;\nimport util.Money;\nimport util.Tax;\nclass App {}\n",
+    "app/Other.java": "package app;\nclass Other {}\n",
+    "one/util/Money.java": "package util;\nclass Money {}\n",
+    "one/util/Tax.java": "package util;\nclass Tax {}\n",
+    "two/util/Money.java": "package util;\nclass Money {}\n",
+    "two/util/Rate.java": "package util;\nclass Rate {}\n",
+  };
+  it("lists an ambiguous import with its candidates and draws no edge for it", () => {
+    const { dir, ev } = scan(java);
+    expect(ev.imports).toEqual([["app", "one/util", 1]]);
+    expect(ev.ambiguous).toEqual({ count: 1, imports: [{ file: "app/App.java", line: 2, spec: "util.Money", candidates: ["one/util/Money.java", "two/util/Money.java"], matches: 2 }] });
+    writeEvidence(dir, ev);
+    expect(readEvidence(dir)).toEqual(ev);
+    expect(evidenceSummary(ev).ambiguousImports).toBe(1);
+  });
+  it("lists the first AMBIGUOUS_MAX and counts all", () => {
+    const more = Object.fromEntries(Array.from({ length: AMBIGUOUS_MAX + 5 }, (_, i) => [`app/C${String(i).padStart(2, "0")}.java`, "import util.Money;\n"]));
+    const { ev } = scan({ ...java, ...more });
+    expect(ev.ambiguous.count).toBe(AMBIGUOUS_MAX + 6);
+    expect(ev.ambiguous.imports).toHaveLength(AMBIGUOUS_MAX);
+    expect(ev.ambiguous.imports.map((x) => x.file)).toEqual(ev.ambiguous.imports.map((x) => x.file).sort());
+  });
+  it("stores an ambiguous import with an address in its text without the text", () => {
+    const { ev } = scan({
+      "app/a.ts": 'import "~/@shop/money";\n',
+      "app/b.ts": "x\n",
+      "tsconfig.json": '{"compilerOptions":{"paths":{"~/*":["one/*","two/*"]}}}',
+      "one/@shop/money.ts": "x\n",
+      "two/@shop/money.ts": "x\n",
+    });
+    for (const x of ev.ambiguous.imports) expect(x.spec).toBe("");
+    expect(JSON.stringify(ev)).not.toContain("~/@shop");
+  });
+  it("never matches or names a file that the intake closes", () => {
+    const intake = defaultIntake();
+    intake.mustNotOpen = ["two"];
+    const { dir } = scan(java);
+    const ev = scanRepo(new DiskCode(dir), intake);
+    expect(ev.ambiguous).toEqual({ count: 0, imports: [] });
+    expect(ev.imports).toEqual([["app", "one/util", 2]]);
+    expect(JSON.stringify(ev)).not.toContain("two/util");
+  });
+  it("gives the same bytes for two scans with imports to list", () => {
+    const { dir } = scan(java);
+    const again = () => JSON.stringify(scanRepo(new DiskCode(dir), defaultIntake()));
+    expect(again()).toBe(again());
   });
 });
 

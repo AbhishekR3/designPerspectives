@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { initProject } from "../../src/core/project.js";
 import type { ImportFile } from "../../src/shared/types.js";
 import { demoDir, tmpDir } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
@@ -39,6 +40,23 @@ describe("dp scan", () => {
     expect(fs.existsSync(path.join(importDir(dir), "analysis.json"))).toBe(true);
     // Without --plan the table is left out.
     expect(dp("scan", dir).stdout).not.toContain("Recommendation:");
+  });
+
+  it("says how many imports match several files, so they are not counted", () => {
+    const dir = tmpDir();
+    initProject(dir);
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    for (const side of ["one", "two"]) for (const name of ["Money", "Tax"]) write(`${side}/util/${name}.java`, `package util;\nclass ${name} {}\n`);
+    write("app/Other.java", "package app;\nclass Other {}\n");
+    write("app/App.java", "package app;\nimport util.Money;\nclass App {}\n");
+    const one = dp("scan", dir);
+    expect(one.status, one.stderr).toBe(0);
+    expect(one.stdout).toContain("1 import matches several files, so it is not counted (evidence.json lists the first ones).");
+    write("app/App.java", "package app;\nimport util.Money;\nimport util.Tax;\nclass App {}\n");
+    expect(dp("scan", dir).stdout).toContain("2 imports match several files, so they are not counted (evidence.json lists the first ones).");
   });
 
   it("with --prompt writes the handoff files for the first level that is not final", () => {

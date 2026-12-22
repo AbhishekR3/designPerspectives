@@ -12,7 +12,8 @@
  *   infrastructure product), `k8s-workload`, `package-entry` (a package.json with something to start, or a Java module that is a war, names a
  *   main class or has an entry point: manifests.ts), `python-script`, `serverless-function`.
  * - C3: `component-dir` (a folder under a container's source root with enough source files); the import
- *   edges between those folders are in `imports`.
+ *   edges between those folders are in `imports`, found by pattern (importReader.ts). An import that several
+ *   files match gives no edge and is listed in `ambiguous`.
  * - C4: `source-file` (every source file; mapped to a component by path prefix later).
  *
  * Readers are narrow, line-level readers (no YAML or TOML library). What a reader cannot parse is listed in
@@ -22,15 +23,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { SKIP_DIRS, scanImports } from "../core/codeMap.js";
-import type { CodeSource } from "../core/codeFiles.js";
+import { SKIP_DIRS, type CodeSource } from "../core/codeFiles.js";
 import { READER_VERSION } from "../core/codePatterns.js";
 import { entryPointIn, IMPORT_CHARS_MAX, isTestFile } from "../core/codeReader.js";
 import { isCodeFile, languageOf, packOf } from "../core/fileTypes.js";
+import { ImportReader, readsImports } from "../core/importReader.js";
 import { secretIn } from "../assistant/redact.js";
-import { atomicWrite, isHidden, isObj, stableJson, trimSlashes } from "../core/util.js";
+import { atomicWrite, isHidden, isObj, stableJson, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
-import type { AmbiguousImport, ScanFact, ScanLevel, ScanLimit } from "../shared/types.js";
+import { AMBIGUOUS_MAX, type AmbiguousImport, type ScanFact, type ScanLevel, type ScanLimit } from "../shared/types.js";
 import { importDir, type Intake } from "./intake.js";
 import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
 import { INFRA_CATEGORIES, matchService, type KnownService, type ServiceKind } from "./knownServices.js";
@@ -619,7 +620,8 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       } else files.push(rel);
     }
   };
-  walk("", 0);
+  // Each entry's real path is asked for more than once; a read of a file resolves its path again.
+  withRealpathMemo(() => walk("", 0));
 
   // ---- read helpers
   type Read = { text: string; bytes: number } | { big: number } | null;
@@ -923,13 +925,34 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     for (let d = dirOf(rel); d; d = dirOf(d)) if (comps.has(d)) return d;
     return null;
   };
+  // Each importing file counts once for a file it leads to, and once for a folder it names, however many files that reaches.
   const edgeCounts = new Map<string, number>();
-  const analysable = parsedSources.filter((s) => owner(s.rel)).map((s) => s.rel);
-  if (analysable.length) {
-    for (const [a, b] of scanImports(code, analysable)) {
-      const from = owner(a);
-      const to = owner(b);
-      if (from && to && from !== to) edgeCounts.set(`${from}\u0000${to}`, (edgeCounts.get(`${from}\u0000${to}`) ?? 0) + 1);
+  let ambiguous: Evidence["ambiguous"] = { count: 0, imports: [] };
+  const importers = parsedSources
+    .filter((s) => owner(s.rel) && readsImports(s.rel))
+    .map((s) => s.rel)
+    .sort(cmp);
+  if (importers.length) {
+    // The walk's files are all that may be read, matched or named.
+    const walked = new Set(files);
+    const found = new ImportReader(code, { files, allows: (f) => walked.has(f) }).scan(importers);
+    const named = new Set<string>();
+    for (const e of found.edges) {
+      const from = owner(e.from);
+      const to = owner(e.to);
+      if (!from || !to || from === to) continue;
+      if (e.folder !== undefined) {
+        const once = `${e.from}\u0000${e.folder}\u0000${to}`;
+        if (named.has(once)) continue;
+        named.add(once);
+      }
+      edgeCounts.set(`${from}\u0000${to}`, (edgeCounts.get(`${from}\u0000${to}`) ?? 0) + 1);
+    }
+    ambiguous = { count: found.ambiguous.length, imports: found.ambiguous.slice(0, AMBIGUOUS_MAX).map((x) => ({ ...x, spec: storedSpec(x.spec) })) };
+    for (const { file, why } of found.notRead) {
+      const lang = langOf(posix.basename(file));
+      notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
+      bad(file, `imports not read: ${why}`);
     }
   }
   const imports: [string, string, number][] = [...edgeCounts].map(([k, n]) => [...k.split("\u0000"), n] as [string, string, number]).sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));
@@ -947,7 +970,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     facts: sortedFacts,
     files: { total: files.length, byLanguage: sortRec(byLanguage), notAnalysable: sortRec(notAnalysable), binary, skipped: skipped.sort(byPath), sizes: sizes.sort((a, b) => cmp(a[0], b[0])) },
     imports,
-    ambiguous: { count: 0, imports: [] },
+    ambiguous,
     notParsed: notParsed.sort(byPath),
     limits: limits.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.path ?? "", b.path ?? "") || cmp(a.detail, b.detail)),
   };
