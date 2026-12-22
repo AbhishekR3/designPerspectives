@@ -3,7 +3,7 @@
  * Used by the Key code section and the BMO sheet's proposed rows.
  */
 
-import { CODE_SEARCH_LINE_CHARS, type CodeSearchLine, type KeyCodeEntry } from "../types";
+import { CODE_SEARCH_LINE_CHARS, type CodeSearchLine, type KeyCodeEntry } from "../../../src/shared/types.js";
 
 /** The rule the server applies to a pinned name (`isKeyCodeName`): identifier characters joined by ".", "::" or "#", at most 120. */
 const NAME_RULE = /^[\p{L}\p{N}_$]+(?:(?:\.|::|#)[\p{L}\p{N}_$]+)*$/u;

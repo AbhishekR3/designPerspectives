@@ -1,5 +1,6 @@
-/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit and scan within time budgets. */
+/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search and check key code within time budgets. */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,10 +11,13 @@ import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { projectNotices } from "../../src/core/notices.js";
 import { checkRules } from "../../src/core/checklistRules.js";
-import { DiskCode } from "../../src/core/codeFiles.js";
+import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
+import { searchCode } from "../../src/core/codeSearch.js";
+import { keyCodeResponse } from "../../src/core/keyCode.js";
+import { searchGate } from "../../src/assistant/fileGate.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp } from "../../src/core/modelEdits.js";
-import { Project } from "../../src/core/project.js";
+import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import { initProject, Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
@@ -49,6 +53,11 @@ const BASE_BUDGET = {
   notices: 250, // measured 29 to 34 ms in the core (projectNotices); 3x is under 100 ms, the 250 ms floor
   noticesRoute: 250, // measured 35 to 43 ms through GET /api/notices (it reads every thread file once); the 250 ms floor
   homeNotices: 2_700, // measured 662 to 919 ms for the first GET /api/home/notices on a hub of 20 small projects with 100 threads each (every project loads); 3x of 906 ms
+  // Wave 5a, measured on the same machine, 2026-12-21, three runs: the code tree of 5,000 files, its own git commit, 100 components with three key code entries each.
+  searchCommon: 1_840, // measured 594 to 613 ms: "run", in every file, on the code folder (every file read, masked and matched)
+  searchRare: 1_430, // measured 463 to 478 ms: one Java class name on the code folder
+  searchGit: 250, // measured 70 to 71 ms: the same name at a git commit (one cat-file --batch); the 250 ms floor
+  keyCode: 1_270, // measured 415 to 424 ms: GET /api/code/key's work for 100 components (checks and hints)
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -263,6 +272,77 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(p.loadErrors).toEqual([]);
     const r = await timed("L check", BUDGET.largeCheck, () => checkProject(p));
     expect(r.errors).toEqual([]);
+  });
+});
+
+describe("code search and key code: the code tree of 200 folders and 5,000 files (Wave 5a)", () => {
+  let root: string;
+  let files: string[];
+  let project: Project;
+  let sha: string;
+  /** The name each generated file defines (see largeCodeTree): run_<i> in Python, run<i> in TypeScript, Unit<i> in Java. */
+  const nameIn = (i: number): string => {
+    const ext = path.extname(files[i]!);
+    return ext === ".py" ? `run_${i}` : ext === ".ts" ? `run${i}` : `Unit${i}`;
+  };
+  beforeAll(() => {
+    root = tmp();
+    initProject(root, { name: "Scale code" });
+    files = largeCodeTree(root, CODE_SIZE);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=scale@example.com", "-c", "user.name=Scale", ...args], { cwd: root, encoding: "utf-8" });
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "code tree");
+    sha = git("rev-parse", "HEAD").trim();
+    // 100 components, each mapped to one folder of the tree, with three key code entries in it.
+    project = new Project(root);
+    project.edit((ws, sc) => {
+      const sys = createElement(ws, { kind: "softwareSystem", name: "Scale" });
+      const con = createElement(ws, { kind: "container", name: "Code", parentId: sys });
+      for (let d = 0; d < 100; d++) {
+        const id = createElement(ws, { kind: "component", name: `Part ${d}`, parentId: con });
+        const dir = path.dirname(files[d]!);
+        const entries = [d, d + 200, d + 400].map((i) => ({ path: files[i]!, name: nameIn(i) }));
+        updateElement(ws, sc, id, { codePaths: [dir], keyCode: entries });
+      }
+    });
+  });
+  const gateOf = (code: DiskCode | GitCode) => {
+    const g = searchGate({ project, view: { code } });
+    if ("problem" in g) throw new Error(g.problem);
+    return g;
+  };
+
+  it("finds a name used in every file (run) and a rare one (a Java class, Unit4322) in the code folder", { timeout: TIMEOUT }, async () => {
+    const code = new DiskCode(root);
+    const common = await timed("search common", BUDGET.searchCommon, () => searchCode(code, gateOf(code), "run"));
+    expect(common.files.length).toBeGreaterThan(0);
+    expect([common.searched, common.cut]).toEqual([common.total, null]);
+    const rare = await timed("search rare", BUDGET.searchRare, () => searchCode(code, gateOf(code), nameIn(4322)));
+    expect(rare.files.map((f) => f.path)).toContain(files[4322]);
+    expect(rare.cut).toBeNull();
+  });
+
+  it("finds a name in a git version of the code", { timeout: TIMEOUT }, async () => {
+    const code = new GitCode(root, "", sha, "HEAD");
+    const r = await timed("search git", BUDGET.searchGit, () => searchCode(code, gateOf(code), nameIn(4322)));
+    expect(r.files.map((f) => f.path)).toContain(files[4322]);
+    expect(r.cut).toBeNull();
+  });
+
+  it("checks the key code of 100 components, with dp's hints", { timeout: TIMEOUT }, async () => {
+    const code = new DiskCode(root);
+    const idx = buildIndex(project.workspace);
+    const parts = [...idx.elements.keys()].filter((id) => idx.kind.get(id) === "component");
+    expect(parts).toHaveLength(100);
+    const answers = await timed("key code", BUDGET.keyCode, () =>
+      parts.map((id) => {
+        const s = elementSummary(idx, id);
+        return keyCodeResponse(code, gateOf(code), id, { name: s.name, codePaths: s.codePaths, keyCode: s.keyCode });
+      }),
+    );
+    expect(answers.flatMap((a) => a.entries.map((x) => x.status)).every((st) => st === "ok")).toBe(true);
+    expect(answers.every((a) => a.hintsCut === null)).toBe(true);
   });
 });
 
