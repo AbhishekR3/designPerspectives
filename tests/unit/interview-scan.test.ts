@@ -339,6 +339,20 @@ describe("the owners file", () => {
     expect(ownerOf("api/gen", "/api/ @api", "/api/gen")).toBeNull();
     expect(ownerOf("api", "/web/ @web")).toBeNull();
   });
+  it("gives a line of a section that names nobody to the owners of its heading", () => {
+    const file = ["* @all", "[Back end] @api @ops # who knows", "/api/", "/api/pay/ @pay", "^[Docs][2]", "/docs/", "[Web] @web", "/web/"];
+    expect(rules(...file).map((r) => [r.pattern, r.owners])).toEqual([
+      ["*", ["@all"]],
+      ["/api/", ["@api", "@ops"]],
+      ["/api/pay/", ["@pay"]],
+      ["/docs/", []],
+      ["/web/", ["@web"]],
+    ]);
+    expect(["api/x", "api/pay", "docs", "web", "lib"].map((f) => ownerOf(f, ...file))).toEqual(["@api", "@pay", null, "@web", "@all"]);
+    const t = performance.now();
+    readOwnerRules(`${"[".repeat(50_000)}\n${"[a]".repeat(20_000)}\n[a]${" ".repeat(50_000)}`, "CODEOWNERS");
+    expect(performance.now() - t).toBeLessThan(1000 * scaleFactor);
+  });
   it.each([
     // pattern, folders it decides, folders it does not
     ["/api/", ["api", "api/x"], ["lib/api", ".", "apis"]],

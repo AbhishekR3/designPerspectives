@@ -14,15 +14,26 @@ const OWNER_MAX = 320;
 /** Whether a word of a CODEOWNERS line names an owner: `@person`, `@org/team` or an email address. */
 export const isOwner = (word: string): boolean => word.length <= OWNER_MAX && !ONE_LINE_BAD.test(word) && (word.startsWith("@") || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(word));
 
+/** The heading of a section, `[Docs]`, `^[Docs]` or `[Docs][2]`, and whoever owns the lines below it that name nobody. */
+const SECTION = /^\^?\[[^\]]{1,200}\](?:\[\d{1,3}\])?(?=\s|$)/;
+
 /**
  * The rules of a CODEOWNERS file in file order; `tooLong` are the lines whose pattern is over OWNER_PATTERN_MAX. A line with a
- * pattern alone takes the owners away (`owners: []`). A line that names someone in a form dp cannot read is left out, as the
+ * pattern alone takes the owners away (`owners: []`), except in a section whose heading names some: they own it. A line that names someone in a form dp cannot read is left out, as the
  * hosts do, and so is one whose pattern holds a character that hides or turns text: the page shows the pattern.
  */
 export function readOwnerRules(text: string, path: string): { rules: OwnerRule[]; tooLong: number[] } {
   const rules: OwnerRule[] = [];
   const tooLong: number[] = [];
+  let ofSection: string[] = [];
   text.split(/\r?\n/).forEach((raw, i) => {
+    const heading = SECTION.exec(raw.trim());
+    if (heading) {
+      const said = raw.trim().slice(heading[0].length).split(/\s+/);
+      const end = said.findIndex((w) => w.startsWith("#"));
+      ofSection = said.slice(0, end < 0 ? undefined : end).filter(isOwner);
+      return;
+    }
     const words = raw.trim().split(/(?<!\\)\s+/); // "\ " is a blank of the path
     const pattern = words[0]!;
     if (!pattern || pattern.startsWith("#") || ONE_LINE_BAD.test(pattern)) return;
@@ -31,7 +42,7 @@ export function readOwnerRules(text: string, path: string): { rules: OwnerRule[]
     const owners = named.filter(isOwner);
     if (named.length && !owners.length) return;
     if (pattern.length > OWNER_PATTERN_MAX) tooLong.push(i + 1);
-    else rules.push({ path, line: i + 1, pattern, owners });
+    else rules.push({ path, line: i + 1, pattern, owners: named.length ? owners : ofSection });
   });
   return { rules, tooLong };
 }
