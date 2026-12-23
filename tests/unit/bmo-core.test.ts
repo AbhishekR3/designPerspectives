@@ -514,6 +514,8 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "suggest-labels@3": "24496c9cfe26f2b8acb0afd024bab8394af1cf4b",
   "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
   "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
+  "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",
+  "ask-combine@1": "469426a9d0719cdfa5b0acf339cea3ace4522e83",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
@@ -524,9 +526,11 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the thirteen templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the fifteen templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "ask",
+      "ask-combine",
+      "ask-part",
       "challenge",
       "decision-from-draft",
       "describe-to-model",
@@ -551,6 +555,8 @@ describe("the template registry", () => {
     expect(templateFor("explain", { relationship: "x" }).id).toBe("explain-relationship");
     expect(templateFor("explain", { diagram: "x" }).id).toBe("explain-diagram");
     expect(templateFor("ask").id).toBe("ask");
+    expect(templateFor("ask", { part: {} }).id).toBe("ask-part");
+    expect(templateFor("ask", { combine: {} }).id).toBe("ask-combine");
   });
 
   it("the system text of a template changes only with its version (the table is the version guard)", () => {
@@ -560,7 +566,19 @@ describe("the template registry", () => {
   });
 
   it("text templates answer in the citation schema; the system text carries the cite rules and no repository data", () => {
-    for (const id of ["explain-object", "explain-relationship", "explain-diagram", "ask", "help", "challenge", "draft-summary", "propose-key-code", "resolve-imports"] as const) {
+    for (const id of [
+      "explain-object",
+      "explain-relationship",
+      "explain-diagram",
+      "ask",
+      "ask-part",
+      "ask-combine",
+      "help",
+      "challenge",
+      "draft-summary",
+      "propose-key-code",
+      "resolve-imports",
+    ] as const) {
       const t = TEMPLATES[id];
       expect(t.output).toBe("text");
       expect(t.schema).toBeTruthy();

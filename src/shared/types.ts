@@ -2832,6 +2832,8 @@ export interface BmoConversationTurn {
     of: number;
     /** What the part covers: the units' names. */
     covers?: { id: string; name: string }[];
+    /** The part still leaves out material of what it covers for its size (its preview lists it). */
+    short?: true;
   };
   /** The objects the question named, and the diagram and lens it was asked with. */
   refs?: string[];

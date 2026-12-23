@@ -276,9 +276,21 @@ export interface ObjectExcerptOptions {
    * further excerpts of the same file. `text` is the file as it may be sent (masked).
    */
   keep?: (rel: string, text: string) => readonly number[];
-  /** Files read at most (default 24); folders are walked at most this many entries deep in total (8 × this). */
+  /** Files read at most (default OBJECT_FILES); folders are walked at most this many entries deep in total (8 × this). */
   maxFiles?: number;
+  /**
+   * Wave 33: files that go in whatever the budget and the number of files say, first and whole (at most MUST_FILE_BYTES each):
+   * what a person asked for by name after it was left out. They pass the same gate, and take nothing from the budget.
+   */
+  must?: readonly string[];
+  /** Wave 33: files and folders under the code paths that are another part's (a split question): not looked into, not listed. */
+  skip?: (rel: string) => boolean;
 }
+
+/** Files read for one question at most, when the caller gives no other number. */
+export const OBJECT_FILES = 24;
+/** Bytes of a file that was asked for by name (`must`): the whole of nearly every source file. */
+export const MUST_FILE_BYTES = 200_000;
 
 /** Bytes of one file that are included at most from its start, when the caller gives no other number. */
 export const OBJECT_FILE_BYTES = 16_000;
@@ -320,8 +332,9 @@ function gapsOf(sent: readonly [number, number][], total: number): [number, numb
  */
 export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, paths: string[], opts: ObjectExcerptOptions): ObjectExcerpts {
   const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
-  const maxFiles = opts.maxFiles ?? 24;
+  const maxFiles = opts.maxFiles ?? OBJECT_FILES;
   const maxFile = opts.maxFileBytes ?? OBJECT_FILE_BYTES;
+  const skip = opts.skip ?? (() => false);
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   // In the order given (an object's code paths are in the order a person listed them).
   const roots = [...new Set(paths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
@@ -331,6 +344,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   let walked = 0;
   const walkLimit = maxFiles * 8;
   for (const r of roots) {
+    if (skip(r)) continue;
     const k = code.hasRoot ? code.kind(r) : null;
     if (k === "file") named.push(r);
     else if (k === "dir") dirs.push(r);
@@ -342,13 +356,15 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     for (const e of [...code.list(d)].sort((a, b) => cmp(a.name, b.name))) {
       if (e.name.startsWith(".")) continue;
       const rel = d ? `${d}/${e.name}` : e.name;
+      if (skip(rel)) continue;
       if (++walked > walkLimit) break;
       if (e.type === "dir") queue.push(rel);
       else found.push(rel);
     }
   }
+  const must = [...new Set(opts.must ?? [])];
   const ranked: string[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(must);
   const push = (rel: string) => {
     if (seen.has(rel)) return;
     seen.add(rel);
@@ -367,17 +383,28 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   let used = 0;
   const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
   let files = 0;
-  /** One excerpt into `entries` when it fits: its lines, the first one's number (absent: 1) and the title's note. */
-  const add = (rel: string, lines: string[], note: string, redactions: number, first?: number): boolean => {
+  /** One excerpt into `entries` when it fits (or must go in): its lines, the first one's number (absent: 1) and the title's note. */
+  const add = (rel: string, lines: string[], note: string, redactions: number, first?: number, forced = false): boolean => {
     const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
     const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""})`;
     const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
     const size = bytesOf(block) + 2;
-    if (used + size > budgetBytes) return false;
+    if (!forced && used + size > budgetBytes) return false;
     entries.push({ sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions }, block });
-    used += size;
+    if (!forced) used += size;
     return true;
   };
+  for (const rel of must) {
+    const r = gate.read(rel);
+    if ("refused" in r) {
+      leftOut.push({ path: rel, reason: `not opened: ${r.refused}` });
+      continue;
+    }
+    const { lines, total } = cutLines(r.text, MUST_FILE_BYTES);
+    const cut = lines.length < total;
+    add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, r.redactions, undefined, true);
+    if (cut) entries[entries.length - 1]!.unsent = { after: lines.length, ranges: gapsOf([[1, lines.length]], total) };
+  }
   for (const rel of ranked) {
     if (files >= maxFiles) {
       leftOut.push({ path: rel, reason: `only ${maxFiles} files are read for one question` });

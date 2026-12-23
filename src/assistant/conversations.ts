@@ -380,12 +380,13 @@ function readProblem(v: unknown): BmoTurnProblem {
 }
 
 function readSplit(v: unknown): NonNullable<StoredTurn["split"]> {
-  const o = fields(v, ["group", "of"], ["index", "covers"]);
+  const o = fields(v, ["group", "of"], ["index", "covers", "short"]);
+  if (o.short !== undefined && o.short !== true) throw new NotStored("short");
   const covers = (x: unknown) => {
     const c = fields(x, ["id", "name"]);
     return { id: text(c.id), name: text(c.name) };
   };
-  return { group: whole(o.group, 1), ...opt(o, "index", (x) => whole(x, 1)), of: whole(o.of, 1), ...opt(o, "covers", (x) => list(x, covers)) };
+  return { group: whole(o.group, 1), ...opt(o, "index", (x) => whole(x, 1)), of: whole(o.of, 1), ...opt(o, "covers", (x) => list(x, covers)), ...(o.short ? { short: true as const } : {}) };
 }
 
 const TURN_MAY = ["split", "estTokens", "answer", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"] as const;

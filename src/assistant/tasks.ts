@@ -10,7 +10,7 @@
  *   nothing cleverer), then `parseImportFile`, the task's own rules, and `checkImport`;
  * - "decision": a strict JSON object checked by the import schema's decision rules;
  * - "text": the citation contract (`CITED_TEXT_SCHEMA`): statements with cites, checked against the context pack
- *   that was sent (`citations.ts`); shown, never stored.
+ *   that was sent (`citations.ts`). Shown; a chat turn is kept in the person's own conversation (`conversations.ts`, Wave 33).
  * Every prompt is built from a template of the registry (`prompts.ts`, `templateFor`) and a context pack
  * (`contextPack.ts`): the template gives the system text, the block order and the budget shares; the pack the blocks.
  * Problems come back as `{ok: false, errors, pasteBack}`: the text a person copies back to BMO. Nothing is
@@ -26,9 +26,22 @@ import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
-import type { AmbiguousImport, BmoCite, BmoCitedAnswer, BmoRunLimits, ChangeSet, FieldError, ImportChoice, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
+import type {
+  AmbiguousImport,
+  BmoCite,
+  BmoCitedAnswer,
+  BmoCiteKind,
+  BmoRunLimits,
+  BmoStatementStatus,
+  ChangeSet,
+  FieldError,
+  ImportChoice,
+  ImportFile,
+  ImportObjectType,
+  KeyCodeProposal,
+} from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
-import { verifyAnswer } from "./citations.js";
+import { answerLines, namesOf, verifyAnswer, type CombineInput, type Matchable } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { tooLargeText, type TooLarge } from "./contextWindow.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
@@ -41,6 +54,7 @@ import {
   CITED_TEXT_SCHEMA,
   DECISION_FIELDS,
   DECISION_SCHEMA,
+  EARLIER_ANSWERS,
   intakeText,
   PROMPT_VERSION,
   TEMPLATES,
@@ -74,6 +88,8 @@ export interface TaskContext {
   limits?: BmoRunLimits;
   /** What the task is about and the window leaves no room for ("the element's code"): the prompt is refused (`sizeRefusal`), whatever its size. */
   noRoomFor?: string;
+  /** What to make smaller when the prompt is too large, a whole sentence, where the plan knows better than the task (Wave 33). */
+  narrow?: string;
   /** What the person may not see (Wave 19); empty until then. */
   hidden?: VisibilityRule;
   /**
@@ -97,6 +113,9 @@ export interface BuiltPrompt {
   redactions: number;
   /** Extra files the handoff writes next to the prompt (name → content), already redacted. */
   handoffFiles?: Record<string, string>;
+  /** The JSON Schema of the answer and the cite kinds it takes, when the template has its own (`Template.citeKinds`, Wave 33); absent: the task's. */
+  schema?: object;
+  citeKinds?: readonly BmoCiteKind[];
 }
 
 export interface Preview extends BuiltPrompt {
@@ -191,6 +210,8 @@ export interface PackExtras {
   leftOut?: LeftOut[];
   /** The code block's cap (tokens), besides its share. */
   codeCapTokens?: number;
+  /** ask (Wave 33): the keys of the items that always go in (`PackInput.include`). */
+  include?: ReadonlySet<string>;
 }
 
 export interface ExplainInput {
@@ -266,6 +287,8 @@ export interface AskInput {
   lens: { name: string; sections: readonly string[] };
   /** One text per referenced object: the object, its parents, what it contains, its relationships. */
   objects: string[];
+  /** The IDs of `objects`, in the same order (Wave 33: the splitter counts by object). */
+  objectIds?: string[];
   /** When no object is referenced: the viewed diagram's text, or a short overview of the model. */
   context?: string;
   /** When objects are referenced and a diagram is being viewed: one line naming it. */
@@ -274,6 +297,31 @@ export interface AskInput {
   history: AskTurn[];
   /** Decisions, facts, code excerpts and doc sections about the referenced objects. */
   extras?: PackExtras;
+  /** Wave 33: this is one part of a split question (`ask-part`): which, what it covers and what the others cover. */
+  part?: AskPart;
+  /** Wave 33: this turn combines the parts' answers (`ask-combine`): then only the question goes with them. */
+  combine?: AskCombine;
+}
+
+/** An object a part covers: `alone` when only the object's own text and code are meant, not what it contains. */
+export interface Covered {
+  id: string;
+  name: string;
+  alone?: boolean;
+}
+
+export interface AskPart {
+  index: number;
+  of: number;
+  covers: Covered[];
+  others: Covered[];
+}
+
+export interface AskCombine {
+  parts: CombineInput["parts"];
+  /** What the parts' statements name (`answerNames`): a combined statement that names it needs a cite. */
+  names: Matchable[];
+  decisions: ReadonlySet<string>;
 }
 
 /** One help section as the help task sends it (`help.ts`). */
@@ -330,6 +378,11 @@ interface BuiltOptions {
   handoffFiles?: Record<string, string>;
   /** The block whose first item always goes in when the context window is known (`PackInput.keepFirst`). */
   keepFirst?: BlockName;
+  /** Names a statement needs a cite for although nothing here is about them (`PackInput.names`). */
+  names?: readonly Matchable[];
+  namedDecisions?: ReadonlySet<string>;
+  /** Items that always go in (`PackInput.must`). */
+  must?: ReadonlySet<string>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -356,6 +409,10 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
     codeCapTokens: x.codeCapTokens ?? null,
     // Only with a known window: without one the prompts are what they were before Wave 14a.
     ...(opts.keepFirst && ctx.limits ? { keepFirst: opts.keepFirst } : {}),
+    ...(x.include ? { include: x.include } : {}),
+    ...(opts.must ? { must: opts.must } : {}),
+    ...(opts.names ? { names: opts.names } : {}),
+    ...(opts.namedDecisions ? { namedDecisions: opts.namedDecisions } : {}),
     hidden: ctx.hidden ?? NO_HIDDEN,
     leftOut: x.leftOut ?? [],
     workspace: ctx.model.workspace,
@@ -371,6 +428,10 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
     redactions: pack.blocks.reduce((n, b) => n + b.redactions, 0),
   };
   if (opts.handoffFiles) out.handoffFiles = opts.handoffFiles;
+  if (template.citeKinds) {
+    out.citeKinds = template.citeKinds;
+    if (template.schema) out.schema = template.schema;
+  }
   return out;
 }
 
@@ -431,8 +492,13 @@ function validateImport(taskId: TaskId, raw: string, ctx: TaskContext, rules: (f
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** The schema errors of a cited answer (CITED_TEXT_SCHEMA, checked by hand: unknown fields, wrong types, too many). */
-function citedErrors(v: unknown): FieldError[] {
+/**
+ * The schema errors of a cited answer (CITED_TEXT_SCHEMA, checked by hand: unknown fields, wrong types, too many). `own`: the cite
+ * kinds of a template with its own (the combine turn). There a kind of material is let through too: it finds nothing in that
+ * turn's index, so its statement is held back, and the rest of the answer is not lost for it.
+ */
+function citedErrors(v: unknown, own?: readonly BmoCiteKind[]): FieldError[] {
+  const kinds: readonly string[] = own ? [...own, ...CITE_KINDS] : CITE_KINDS;
   const errs: FieldError[] = [];
   const e = (p: string, m: string) => errs.push({ pointer: p, message: m });
   const only = (o: Record<string, unknown>, at: string, keys: string[]) => {
@@ -464,7 +530,7 @@ function citedErrors(v: unknown): FieldError[] {
           const ca = pointer(pointer(at, "cites"), j);
           if (!isRecord(c)) return e(ca, "Must be an object.");
           only(c, ca, ["kind", "ref", "lines", "quote"]);
-          if (!(CITE_KINDS as string[]).includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${CITE_KINDS.join(", ")}.`);
+          if (!kinds.includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${(own ?? CITE_KINDS).join(", ")}.`);
           if (!("ref" in c)) e(pointer(ca, "ref"), '"ref" is required.');
           else str(c.ref, pointer(ca, "ref"), 1, 500);
           if (c.lines !== undefined && (typeof c.lines !== "string" || !/^[0-9]{1,6}(-[0-9]{1,6})?$/.test(c.lines)))
@@ -504,7 +570,7 @@ function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPr
   }
   if (isRecord(v) && "text" in v && !("statements" in v))
     return fail(taskId, "text", [{ pointer: "", message: `An answer is a list of statements with their citations now, not {"text": ...}. ${shape}` }]);
-  const errs = citedErrors(v);
+  const errs = citedErrors(v, b.citeKinds);
   if (errs.length) return fail(taskId, "text", errs.slice(0, 50));
   const o = v as { statements: { text: string; cites: BmoCite[] }[]; unknowns: string[] };
   if (!o.statements.some((s) => s.text.trim()) && !o.unknowns.some((u) => u.trim())) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
@@ -789,15 +855,85 @@ const turnText = (t: AskTurn): string => `${t.role === "you" ? "The person wrote
 
 const firstLine = (s: string): string => s.split("\n", 1)[0]!.slice(0, 200);
 
+/** An object in the part block: its name and ID, one line. */
+const coveredLine = (c: Covered): string => `- ${JSON.stringify(c.name.replace(/\s+/g, " ").trim().slice(0, 100))} (${c.id})${c.alone ? ", the object itself, without what it contains" : ""}`;
+
+/** The part block (Wave 33), written by dp: which part this is, what it covers and what the others do. */
+export function partText(p: AskPart): string {
+  return (
+    [
+      // One part can hold everything where the one turn's shares did not: then there is no other part to speak of.
+      p.of === 1
+        ? "dp wrote this block. This is part 1 of 1: it holds the material of the whole question."
+        : `dp wrote this block. The question needs more material than fits in one request, so it was split. This is part ${p.index} of ${p.of}.`,
+      "This part covers:",
+      ...p.covers.map(coveredLine),
+      ...(p.others.length ? ["The other parts cover:", ...p.others.map(coveredLine), "Answer only for what this part covers. The others are answered on their own: do not guess about them."] : []),
+    ].join("\n") + "\n"
+  );
+}
+
+/** The part block of the combine turn: what each part covered. */
+function partsText(parts: AskCombine["parts"]): string {
+  const names = (c: { id: string; name: string }[]) => c.map((x) => `${JSON.stringify(x.name.replace(/\s+/g, " ").trim().slice(0, 100))} (${x.id})`).join(", ");
+  return (
+    [`dp wrote this block. The question was split into ${parts.length} parts, each answered on its own. They covered:`, ...parts.map((p) => `- part ${p.index}: ${names(p.covers)}`)].join("\n") + "\n"
+  );
+}
+
+/** How a statement's rating is written for BMO. */
+const RATED: Partial<Record<BmoStatementStatus, string>> = { cited: "cited", "partly-cited": "partly cited", general: "general" };
+
+/** The combine turn (Wave 33): the parts' shown statements as unverified data, what they left open, and the question. Nothing of the model. */
+function buildCombine(question: string, c: AskCombine, ctx: TaskContext): BuiltPrompt {
+  const t = TEMPLATES["ask-combine"];
+  const lines = answerLines(c.parts);
+  if (!lines.length)
+    throw new BmoError("refused", "No part of this question has a statement that can be used, so there is nothing to put together. Look at what was held back, or ask the parts again.");
+  const blocks: PackBlockInput[] = [
+    {
+      name: EARLIER_ANSWERS,
+      head: "One statement per line: its number (part.statement), how dp rated it, then its text.",
+      items: lines.map(({ key, rank, text, ...answer }) => ({
+        key: `answer:${key}`,
+        what: `statement ${key} (${RATED[answer.status]})`,
+        text: `${key} (${RATED[answer.status]}): ${text}`,
+        kind: "answer",
+        rank,
+        answer,
+        group: { one: "statement", of: `of part ${answer.part}` },
+      })),
+      joiner: "\n",
+    },
+  ];
+  const open = c.parts.flatMap((p) =>
+    p.answer.unknowns
+      .filter((u) => u.trim())
+      .map((u, n) => ({
+        ...plainItem(`open:${p.index}.${n + 1}`, `an open question of part ${p.index}`, `- part ${p.index}: ${joinLines(u).trim()}`),
+        group: { one: "open question", of: `of part ${p.index}` },
+      })),
+  );
+  if (open.length) blocks.push({ name: "open-questions", items: open, joiner: "\n" });
+  blocks.push(one("part", plainItem("part", "the part block", partsText(c.parts))), one("question", { ...plainItem("question", "the question", question.trim() + "\n"), typed: true }));
+  // An answer put together without a part would leave its objects out without a word: the best statement of each always goes in.
+  const best = new Map<number, (typeof lines)[number]>();
+  for (const l of lines) if (l.rank < (best.get(l.part)?.rank ?? Infinity)) best.set(l.part, l);
+  const must = new Set([...best.values()].map((l) => `answer:${l.key}`));
+  return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, { names: c.names, namedDecisions: c.decisions, must });
+}
+
 const ask: Task<AskInput> = {
   id: "ask",
   title: "Ask",
   promptVersion: PROMPT_VERSION,
   output: "text",
   maxOutputTokens: 4_000,
-  templateOf: () => TEMPLATES.ask,
+  templateOf: (i) => (i.combine ? TEMPLATES["ask-combine"] : i.part ? TEMPLATES["ask-part"] : TEMPLATES.ask),
   build(i, ctx) {
     if (!i.question.trim()) throw new BmoError("refused", "The question is empty.");
+    if (i.combine) return buildCombine(i.question, i.combine, ctx);
+    const t = ask.templateOf(i);
     const blocks: PackBlockInput[] = [one("lens", plainItem("lens", "the lens", lensText(i.lens)))];
     if (i.history.length)
       blocks.push({
@@ -809,14 +945,23 @@ const ask: Task<AskInput> = {
     if (i.objects.length)
       blocks.push({
         name: "objects",
-        items: i.objects.map((o, n) => modelItem(`object:${n + 1}`, `the referenced object "${firstLine(o)}"`, o)),
+        items: i.objects.map((o, n) => {
+          const id = i.objectIds?.[n];
+          return { ...modelItem(`object:${id ?? n + 1}`, `the referenced object "${firstLine(o)}"`, o), ...(id !== undefined ? { of: [id] } : {}) };
+        }),
         ...(i.viewing ? { head: i.viewing } : {}),
         joiner: "\n",
       });
     if (i.context) blocks.push(one("context", modelItem("context", "the context", i.context)));
+    if (i.part) blocks.push(one("part", plainItem("part", "the part block", partText(i.part))));
     blocks.push(one("question", { ...plainItem("question", "the question", i.question.trim() + "\n"), typed: true }));
     // A question about an object is never sent without it: with a small window the first one named goes in over the block's share.
-    return built(TEMPLATES.ask, TEMPLATES.ask.system(ctx.variant ?? "direct"), ctx, blocks, { ...(i.extras ? { extras: i.extras } : {}), keepFirst: "objects" });
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, {
+      ...(i.extras ? { extras: i.extras } : {}),
+      keepFirst: "objects",
+      // What another part covers was not sent here: a statement that names it needs a cite, and has none to give.
+      ...(i.part ? { names: i.part.others.flatMap((o) => namesOf(o.id, o.name)) } : {}),
+    });
   },
   validate: (raw, ctx, inputs, b) => textValidate(ask)(raw, ctx, inputs, b),
 };
@@ -931,7 +1076,7 @@ export function getTask(id: string): Task<TaskInputs[TaskId]> {
   return TASKS[id as TaskId] as Task<TaskInputs[TaskId]>;
 }
 
-/** The JSON Schema an answer must follow (handed to backends that enforce one; the handoff writes it as schema.json). */
+/** The JSON Schema an answer must follow (handed to backends that enforce one; the handoff writes it as schema.json), unless the built prompt has its own (`BuiltPrompt.schema`). */
 export function answerSchema(output: TaskOutput): object | undefined {
   return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
 }
@@ -963,7 +1108,7 @@ const NARROW_IMPORT_WINDOW = "The model as text, the intake and the feedback alw
  * about (`noRoomFor`); null when it fits or has no limit. Every place that shows, sends or writes a prompt asks this first:
  * the preview, `runTask`, the handoff routes, the import handoff, the CLI.
  */
-export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor">): BmoError | null {
+export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor" | "narrow">): BmoError | null {
   const limit = ctx.maxInputTokens;
   const over = limit !== undefined && estTokens > limit;
   if (limit === undefined || (!over && !ctx.noRoomFor)) return null;
@@ -972,7 +1117,7 @@ export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<T
     estTokens,
     limit,
     limits,
-    narrow: limits && task.id === "import-level" ? NARROW_IMPORT_WINDOW : NARROW[task.id],
+    narrow: ctx.narrow ?? (limits && task.id === "import-level" ? NARROW_IMPORT_WINDOW : NARROW[task.id]),
     ...(!over && ctx.noRoomFor ? { noRoomFor: ctx.noRoomFor } : {}),
   };
   return new BmoError("too-large", tooLargeText(x), { tooLarge: x });
@@ -1021,7 +1166,7 @@ export async function runTask<I>(task: Task<I>, inputs: I, ctx: TaskContext, bac
   if (tooLarge) throw tooLarge;
   let res;
   try {
-    const schema = answerSchema(task.output);
+    const schema = p.schema ?? answerSchema(task.output);
     res = await backend.run({
       system: p.system,
       user: p.user,

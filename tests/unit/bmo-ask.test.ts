@@ -228,7 +228,7 @@ describe("strict selectors", () => {
       [ASK({ files: ["/etc/passwd"] }), /Unknown field "files"/],
       [ASK({ refs: "sign-in-controller" }), /"refs" must be a list/],
       [ASK({ refs: [42] }), /Every entry of "refs"/],
-      [ASK({ refs: Array.from({ length: L.refs + 1 }, (_, i) => `x${i}`) }), /at most 10 objects/],
+      [ASK({ refs: Array.from({ length: L.refs + 1 }, (_, i) => `x${i}`) }), /at most 50 objects/],
       [ASK({ refs: ["no-such-thing"] }), /There is no element or relationship "no-such-thing"/],
       [ASK({ history: "hi" }), /"history" must be a list/],
       [ASK({ history: Array.from({ length: L.turns + 1 }, () => ({ role: "you", text: "hi" })) }), /at most 6 earlier turns/],

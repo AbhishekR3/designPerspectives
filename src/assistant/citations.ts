@@ -6,6 +6,11 @@
  * by fixed rules (approximate: a paraphrase is missed; see docs/determinism.md).
  *
  * The pack builder (`contextPack.ts`) fills a `CiteIndex` from the same redacted text it places in the blocks.
+ *
+ * The turn that combines the parts of a split question (Wave 33) has only the parts' own statements as material. It cites them
+ * with the kind "answer" ("2.3": part 2, statement 3, counted over the statements shown). Only shown statements go in; a
+ * combined statement is never rated above the best one it cites; and what the parts' statements name counts as named material
+ * here too (`answerNames`), so a combined statement that names an object without a cite is held back like any other.
  */
 
 import { findIn } from "../import/review.js";
@@ -43,6 +48,17 @@ export interface Matchable {
   exactCase: boolean;
 }
 
+/** One statement of an earlier part's answer, as sent to the turn that combines the parts (Wave 33). */
+export interface CiteAnswer {
+  part: number;
+  statement: number;
+  /** Its text as sent (after redaction, one line). */
+  text: string;
+  status: BmoStatementStatus;
+  /** Its own checked cites, without their quotes. */
+  cites: BmoCheckedCite[];
+}
+
 /** Everything a cite may point at, built by the pack builder from what was placed in the blocks. */
 export interface CiteIndex {
   /** Object (element or relationship) ids that appear in a sent model block, with what the chip shows and the text sent about it. */
@@ -66,8 +82,12 @@ export interface CiteIndex {
   decisions: Map<string, { title: string; text: string }>;
   /** Scan fact id → the fact line sent. */
   facts: Map<string, string>;
+  /** The combine turn only (Wave 33): "2.3" → that statement of an earlier part. Absent: the kind "answer" is not known here. */
+  answers?: Map<string, CiteAnswer>;
   /** Names, ids, paths and decision numbers a statement may refer to. */
   names: Matchable[];
+  /** Decision ids ("0003") that are named by the material although no record was sent (the combine turn). */
+  namedDecisions?: ReadonlySet<string>;
   /** Numbers that appear in sent field values and excerpt content (not line prefixes, headers or ids). */
   numbers: Set<string>;
 }
@@ -291,6 +311,22 @@ function checkAttachment(c: BmoCite, files: ReadonlyMap<string, CiteAttachment> 
   return inText(a.line, quote) ? good(c, target()) : bad(c, QUOTE_MISSING);
 }
 
+/** The number of an earlier statement as a cite writes it ("2.3", "answer 2.3", "[2.3]"), or null. */
+function answerKey(ref: string): string | null {
+  const m = /^\[?(?:(?:answer|statement)[\s:#]*)?(\d{1,3})\.(\d{1,3})\]?$/i.exec(squashSpace(ref));
+  return m ? `${Number(m[1])}.${Number(m[2])}` : null;
+}
+
+/** A cite of an earlier part's statement (Wave 33): it must have been sent; the target carries that statement's own cites. */
+function checkAnswer(c: BmoCite, answers: NonNullable<CiteIndex["answers"]>): BmoCheckedCite {
+  const key = answerKey(typeof c.ref === "string" ? c.ref : "");
+  const a = key === null ? undefined : answers.get(key);
+  if (!a) return bad(c, NOT_SENT);
+  const quote = quoteOf(c);
+  if (quote !== undefined && !inText(a.text, quote)) return bad(c, QUOTE_MISSING);
+  return good(c, { to: "answer", part: a.part, statement: a.statement, text: a.text, cites: a.cites });
+}
+
 /**
  * Check one cite against the material that was sent. A cite holds only when what it points at was in a block
  * of this prompt and its quote (if any) is inside that item: a quote is never looked for anywhere else, so text
@@ -345,6 +381,9 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
     }
     case "attachment":
       return checkAttachment(c, idx.attachments);
+    case "answer":
+      if (idx.answers) return checkAnswer(c, idx.answers);
+      return bad(c, "not a kind of cite dp knows");
     case "doc":
       if (idx.help) return checkHelp(c, idx.help);
       return checkFile(c, idx);
@@ -358,8 +397,8 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
 /**
  * What a checked cite points at, as the refs the evaluation cases use (`eval.ts`): `model:ID` (a note cite also gives
  * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
- * `attachment:SHA256` and `attachment:NAME` (a stored file gives both; a file on the person's computer its name). An accepted cite gives the
- * target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
+ * `attachment:SHA256` and `attachment:NAME` (a stored file gives both; a file on the person's computer its name), `answer:2.3`.
+ * An accepted cite gives the target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
  */
 export function citeKeys(c: BmoCheckedCite): string[] {
   const ref = typeof c.ref === "string" ? c.ref : "";
@@ -371,6 +410,7 @@ export function citeKeys(c: BmoCheckedCite): string[] {
   if (t?.to === "sticky") return [`sticky:${t.id}`];
   if (t?.to === "comment") return [`comment:${t.id}`];
   if (t?.to === "attachment") return [...(t.hash ? [`attachment:${t.hash}`] : []), `attachment:${t.name}`];
+  if (t?.to === "answer") return [`answer:${t.part}.${t.statement}`];
   switch (c.kind) {
     case "model": {
       const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
@@ -407,6 +447,10 @@ export function citeKeys(c: BmoCheckedCite): string[] {
       if (!r) return [];
       const hex = HEX_REF.exec(r)?.[1];
       return [`attachment:${hex && hex.length === 64 ? hex.toLowerCase() : r}`];
+    }
+    case "answer": {
+      const key = answerKey(ref) ?? squashSpace(ref);
+      return key ? [`answer:${key}`] : [];
     }
     default:
       return [];
@@ -545,7 +589,7 @@ export function refersTo(text: string, idx: CiteIndex): string[] {
   }
   for (const m of t.matchAll(DECISION_RE)) {
     const id = m[1]!.padStart(4, "0");
-    if (idx.decisions.has(id)) hit(`decision:${id}`, m.index);
+    if (idx.decisions.has(id) || idx.namedDecisions?.has(id)) hit(`decision:${id}`, m.index);
   }
   const nums = numbersOf(idx);
   for (const m of t.matchAll(NUMBER_RE)) {
@@ -576,6 +620,15 @@ export function refersTo(text: string, idx: CiteIndex): string[] {
 export const HELD_BACK: ReadonlySet<BmoStatementStatus> = new Set<BmoStatementStatus>(["no-citation", "bad-cite"]);
 
 /**
+ * A statement whose cites all hold, by what they point at (Wave 33): one that rests on earlier statements only is as good as the
+ * best of them, so with none of them cited in full it is at most partly cited.
+ */
+function ratedBy(cites: readonly BmoCheckedCite[], idx: CiteIndex): BmoStatementStatus {
+  const earlier = cites.flatMap((c) => (c.target?.to === "answer" ? [idx.answers?.get(`${c.target.part}.${c.target.statement}`)?.status] : []));
+  return earlier.length === cites.length && !earlier.includes("cited") ? "partly-cited" : "cited";
+}
+
+/**
  * Check every statement of an answer (★Q1.1): cited (every cite holds), partly cited (some hold), general (no
  * cite and names nothing in the material), no citation (names something, no cite) and bad cite (cites, none
  * holds). The last two are held back. Whether a cite covers everything a statement names is not checked. A
@@ -591,7 +644,7 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
     const cites = (Array.isArray(s.cites) ? s.cites : []).map((c) => checkCite(c, idx, opts));
     const refs = refersTo(text, idx);
     const valid = cites.filter((c) => c.ok).length;
-    const status: BmoStatementStatus = cites.length > 0 ? (valid === cites.length ? "cited" : valid > 0 ? "partly-cited" : "bad-cite") : refs.length > 0 ? "no-citation" : "general";
+    const status: BmoStatementStatus = cites.length > 0 ? (valid === cites.length ? ratedBy(cites, idx) : valid > 0 ? "partly-cited" : "bad-cite") : refs.length > 0 ? "no-citation" : "general";
     (HELD_BACK.has(status) ? heldBack : shown).push({ index, text, status, cites, refersTo: refs });
   });
   const unknowns = a.unknowns.map((u) => u.trim()).filter(Boolean);
@@ -608,7 +661,7 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
 /** "N of M statements cited" (N counts fully cited statements only). */
 export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
 
-/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`, `[attachment: runbook.md:3-5]`. */
+/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`, `[attachment: runbook.md:3-5]`, `[answer 2.3]`. */
 export function citeMark(c: BmoCheckedCite): string {
   const t = c.target;
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
@@ -617,5 +670,96 @@ export function citeMark(c: BmoCheckedCite): string {
   if (t?.to === "sticky") return `[sticky: ${t.id}]`;
   if (t?.to === "comment") return `[comment: ${t.id}]`;
   if (t?.to === "attachment") return `[attachment: ${t.name}${t.from !== undefined ? `:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}` : ""}]`;
+  if (t?.to === "answer") return `[answer ${t.part}.${t.statement}]`;
   return `[${c.kind}: ${squashSpace(c.ref)}]`;
+}
+
+// ------------------------------------------------------------------ the parts' answers as material (Wave 33)
+
+/** What the combine turn is made of: per answered part its number, what it covered and its answer as dp checked it. */
+export interface CombineInput {
+  parts: { index: number; covers: { id: string; name: string }[]; answer: BmoCitedAnswer }[];
+}
+
+/** One statement the combine turn may cite: its number, and its place in line when there is not room for all (lower first). */
+export interface AnswerLine extends CiteAnswer {
+  key: string;
+  rank: number;
+}
+
+const RANK: Partial<Record<BmoStatementStatus, number>> = { cited: 0, "partly-cited": 1, general: 2 };
+
+const withoutQuote = (c: BmoCheckedCite): BmoCheckedCite => {
+  const { quote: _quote, ...rest } = c;
+  return rest;
+};
+
+/**
+ * The statements the combine turn gets, part by part: only the shown ones (a held-back claim never goes on), numbered over them
+ * from 1. The cited ones come first when there is not room for all, then the partly cited, then the general; within these the
+ * first statement of every part before the second of any, so no part is left out for another's detail.
+ */
+export function answerLines(parts: CombineInput["parts"]): AnswerLine[] {
+  return parts.flatMap((p) =>
+    p.answer.shown
+      .filter((s) => !HELD_BACK.has(s.status) && s.text.trim())
+      .map((s, i) => ({
+        key: `${p.index}.${i + 1}`,
+        part: p.index,
+        statement: i + 1,
+        text: squashSpace(s.text),
+        status: s.status,
+        cites: s.cites.map(withoutQuote),
+        rank: (RANK[s.status] ?? 2) * 1000 + i,
+      })),
+  );
+}
+
+/** How the names behind a statement's refs are found: an object's name by its ID, a decision's title by its number. */
+export interface NameLookup {
+  objectName(id: string): string | undefined;
+  decisionTitle(id: string): string | undefined;
+}
+
+/** An object as something a statement can name: its ID (3 characters or more) and its name. */
+export const namesOf = (id: string, name: string | undefined): Matchable[] => [
+  ...(id.length >= 3 ? [{ text: id, ref: `model:${id}`, exactCase: true }] : []),
+  ...(name && name !== id ? [{ text: name, ref: `model:${id}`, exactCase: false }] : []),
+];
+
+/**
+ * What the parts' statements name, and what the parts cover, for the combine turn's cite index: none of it is material that can
+ * be cited there, but a combined statement that names it needs a cite. (Numbers and counts are matched from the statements' text.)
+ */
+export function answerNames(parts: CombineInput["parts"], look: NameLookup): { names: Matchable[]; decisions: Set<string> } {
+  const names: Matchable[] = [];
+  const decisions = new Set<string>();
+  const seen = new Set<string>();
+  const add = (ref: string) => {
+    if (seen.has(ref)) return;
+    seen.add(ref);
+    const at = ref.indexOf(":");
+    const kind = ref.slice(0, at);
+    const id = ref.slice(at + 1);
+    if (kind === "model") names.push(...namesOf(id, look.objectName(id)));
+    else if (kind === "file") {
+      names.push({ text: id, ref, exactCase: true });
+      const base = id.slice(id.lastIndexOf("/") + 1);
+      if (base !== id && base.includes(".")) names.push({ text: base, ref, exactCase: true });
+    } else if (kind === "decision") {
+      decisions.add(id);
+      const title = look.decisionTitle(id);
+      if (title && squashSpace(title).split(" ").length >= 3) names.push({ text: title, ref, exactCase: false });
+    }
+  };
+  for (const p of parts) {
+    for (const c of p.covers) if (!seen.has(`model:${c.id}`) && seen.add(`model:${c.id}`)) names.push(...namesOf(c.id, c.name));
+    for (const s of p.answer.shown) {
+      s.refersTo.forEach(add);
+      // An attached file is named by its key in `refersTo`; its name is on the cite that points at it.
+      for (const c of s.cites)
+        if (c.target?.to === "attachment" && c.target.name.includes(".")) names.push({ text: c.target.name, ref: `attachment:${c.target.hash ?? c.target.name}`, exactCase: true });
+    }
+  }
+  return { names, decisions };
 }
