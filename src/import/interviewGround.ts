@@ -12,6 +12,7 @@ import { trimEndSlashes } from "../core/util.js";
 import type { AnalysisCandidate, ComposePart, EvidenceAdditions, InterviewOffer, KnownService, ReadmeText, ScanPackage } from "../shared/types.js";
 import type { ModelObject } from "./analysis.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewModel, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
+import { cardIds, nameSlug, readsBack, type FamilyKey } from "./interviewFamilies.js";
 import { INFRA_CATEGORIES, matchService, serviceNamed } from "./knownServices.js";
 import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
@@ -28,10 +29,13 @@ export const dirOf = (rel: string): string => {
 };
 export const lastName = (rel: string): string => rel.slice(rel.lastIndexOf("/") + 1);
 /** `rel`, then each folder above it, the code folder last. */
-function* upward(rel: string): Generator<string> {
+export function* upward(rel: string): Generator<string> {
   for (let at = rel; at !== TOP; at = dirOf(at)) yield at;
   yield TOP;
 }
+
+/** A code path as a folder of the scan is written. */
+export const cleanPath = (p: string): string => (p === TOP ? p : trimEndSlashes(p));
 
 /**
  * Who has the longest code path above a path: all that tie, in the order given. The rule of `containerOf` (analysis.ts), for many
@@ -41,7 +45,7 @@ export function pathIndex<T>(all: readonly T[], pathsOf: (t: T) => readonly stri
   const at = new Map<string, T[]>();
   for (const t of all)
     for (const p of pathsOf(t)) {
-      const clean = p === TOP ? p : trimEndSlashes(p);
+      const clean = cleanPath(p);
       const there = at.get(clean);
       if (!clean || there?.[there.length - 1] === t) continue;
       if (there) there.push(t);
@@ -179,14 +183,19 @@ export function evidenceIndex(ev: Evidence): EvidenceIndex {
   const more = additionsOf(ev);
   const [systems, hosts, variables, webhooks, c2] = [new Map<string, Fact[]>(), new Map<string, Fact[]>(), new Map<string, Fact[]>(), new Map<string, Fact[]>(), new Map<string, Fact[]>()];
   const folders = new Map<string, Fact>();
+  // What no card can be about (`readsBack`) is left out here.
+  const add = (map: Map<string, Fact[]>, name: string, f: Fact, card: string, key: FamilyKey): void => {
+    if (map.has(name) || readsBack(card, key)) push(map, name, f);
+  };
   for (const f of ev.facts) {
     if (f.level === "c2") push(c2, `c2:${partKey(f.name)}`, f);
-    else if (f.level === "c3") folders.set(f.path, f);
-    else if (f.level !== "c1") continue;
-    else if (f.system && (f.kind === "service-dependency" || f.kind === "service-host")) push(systems, f.system, f);
-    else if (f.kind === "external-host") push(hosts, f.name, f);
-    else if (f.kind === "env-var") push(variables, f.name, f);
-    else if (f.kind === "webhook-route") push(webhooks, f.name, f);
+    else if (f.level === "c3") {
+      if (readsBack(cardIds.component(f.path), "c3:part")) folders.set(f.path, f);
+    } else if (f.level !== "c1") continue;
+    else if (f.system && (f.kind === "service-dependency" || f.kind === "service-host")) add(systems, f.system, f, cardIds.system(f.system), "c1:system");
+    else if (f.kind === "external-host") add(hosts, f.name, f, cardIds.host(f.name), "c1:host");
+    else if (f.kind === "env-var") add(variables, f.name, f, cardIds.variable(f.name), "c1:var");
+    else if (f.kind === "webhook-route") add(webhooks, f.name, f, cardIds.webhook(f.name), "c1:webhook");
   }
   for (const map of [systems, hosts, variables, webhooks, c2]) for (const list of map.values()) list.sort((a, b) => byPlace(a, b) || cmp(a.id, b.id));
 
@@ -274,8 +283,8 @@ export function modelIndex(model: InterviewModel): ModelIndex {
 
 /** An element has this name, or an ID made of it. */
 export const isNamed = (e: Pick<ModelObject, "id" | "name">, name: string): boolean => {
-  const s = slugify(name);
-  return slugify(e.id) === s || slugify(e.name) === s;
+  const s = nameSlug(name);
+  return slugify(e.id) === s || nameSlug(e.name) === s;
 };
 
 // ---------------------------------------------------------------- everything together

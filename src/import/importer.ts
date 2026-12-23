@@ -17,8 +17,8 @@
  * Otherwise the file's value is written. Two exceptions, chosen by the server and never by the file:
  * `replaceDescriptions` (BMO's suggest-labels, COD-02) writes an existing relationship's description over the
  * current one, whatever it is; the review item keeps the old one (`oldDescription`), and a rejected item puts it back.
- * `replaceFields` (the interview, COD-17) writes the fields a person answered for an object over what it has, once: an answer
- * that reached main before is spent, so what a person changed after it stays.
+ * `replaceFields` (the interview, COD-17) writes the fields a person answered for an object over what it has. That an answer is
+ * written only once is the caller's rule (fromInterview.ts): only it knows when an answer was given.
  * Flows and decisions whose title is already there are kept as they
  * are. Nothing is ever deleted: objects an earlier import wrote that this file leaves out are listed.
  *
@@ -91,6 +91,17 @@ export class ImportRejected extends ModelError {
   }
 }
 
+/** Nothing was created or updated (`refuseUnchanged`). `warnings`: what the checks left out, which can be why. */
+export class ImportUnchanged extends ModelError {
+  constructor(
+    message: string,
+    readonly warnings: FieldError[],
+  ) {
+    super(message);
+    this.name = "ImportUnchanged";
+  }
+}
+
 export interface ImportOptions {
   /** The draft's title (must be free among drafts). */
   title: string;
@@ -113,7 +124,7 @@ export interface ImportOptions {
   replaceDescriptions?: boolean;
   /** The interview's accepts (review.ts). */
   seeds?: ReadonlyMap<string, ReviewSeed>;
-  /** Model or relationship ID to the fields a person answered for it: written over main's value, unless that answer reached main before (`spent`). */
+  /** Model or relationship ID to the fields a person answered for it: written over main's value. */
   replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Refuse with this sentence, and keep no draft, when nothing was created or updated. */
   refuseUnchanged?: string;
@@ -233,7 +244,7 @@ export function applyImport(
 
   /**
    * Three-way per field; returns the fields to write. `replace`: fields written over whatever the model has (suggest-labels).
-   * `answered`: fields a person answered, written over it too unless the ledger says that this very answer reached main before.
+   * `answered`: fields a person answered, written over it too.
    */
   const merge = (
     what: "element" | "relationship",
@@ -259,8 +270,7 @@ export function applyImport(
         continue;
       }
       const b = base?.[field];
-      const spent = b !== undefined && sameValue(b, t);
-      const forced = replace?.has(field) || (answered?.has(field) && !spent);
+      const forced = replace?.has(field) || answered?.has(field);
       if (!forced && (b === undefined ? !isEmptyValue(o) : !sameValue(o, b))) {
         keep(field, b === undefined ? "not-empty" : "your-edit");
         continue;
@@ -458,7 +468,7 @@ export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOpti
     const { report, written, origins } = drafts
       .get(id)
       .edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true, replaceFields: opts.replaceFields }));
-    if (opts.refuseUnchanged !== undefined && !report.created.length && !report.updated.length) throw new ModelError(opts.refuseUnchanged);
+    if (opts.refuseUnchanged !== undefined && !report.created.length && !report.updated.length) throw new ImportUnchanged(opts.refuseUnchanged, check.warnings);
     writePending(main.dir, id, written);
     createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, seeds: opts.seeds, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
     opts.finish?.(id);

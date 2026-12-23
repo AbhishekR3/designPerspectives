@@ -16,7 +16,7 @@ import { searchCode } from "../../src/core/codeSearch.js";
 import { keyCodeResponse } from "../../src/core/keyCode.js";
 import { searchGate } from "../../src/assistant/fileGate.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { scanRepo } from "../../src/import/scan.js";
@@ -32,6 +32,7 @@ import { createApp } from "../../src/server/app.js";
 import { createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
 import { envOf, importFile, serviceObject, shopDir } from "./importPartsFixture.js";
+import { Walk, type Repo } from "./interviewWalkFixture.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
 /**
@@ -79,6 +80,11 @@ const BASE_BUDGET = {
   planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
   mergeLargePart: 3_000, // see below: an answer near what an import file may hold, every line to one candidate nobody has an object for
   mergeParts: 3_000, // measured 312 ms: 20 parts with 1,000 containers and 2,000 lines between them, every target a candidate of the scan
+  // Wave 15a, same machine, 2026-12-23, three runs with other programs running beside them: the import interview about a repository of
+  // 100 services with six folders each. A save makes the plan before and after, and both are what a person waits for at every answer.
+  interviewPlan: 250, // measured 63 to 77 ms: 1,500 cards, half of the containers deleted by hand; the 250 ms floor
+  interviewSave: 570, // measured 186 to 194 ms: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
+  interviewBuild: 390, // measured 106 to 129 ms: the draft of C2 with 100 containers and their lines
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -494,4 +500,57 @@ describe("an import in parts of a shop of many services (Wave 33b)", () => {
     const ids = new Set(file.objects.map((o) => o.id));
     expect(file.relationships.filter((r) => !ids.has(r.source) || !ids.has(r.target))).toEqual([]);
   });
+});
+
+describe("the import interview about a repository of 100 services", () => {
+  const services = Array.from({ length: 100 }, (_, n) => `svc${n + 100}`);
+  /** Each service has its own build and package, starts after two others, and has six folders that import each other. */
+  function repository(): Repo {
+    const repo: Repo = {
+      "compose.yml": `services:\n${services.map((s, n) => `  ${s}:\n    build: ./${s}\n${n > 1 ? `    depends_on: [${services[n - 1]}, ${services[n - 2]}]\n` : ""}`).join("")}`,
+      CODEOWNERS: services.map((s, n) => `/${s}/ @team${n % 9}\n`).join(""),
+    };
+    services.forEach((s, n) => {
+      repo[`${s}/package.json`] = JSON.stringify({
+        name: s,
+        description: `Does part ${n} of the work.`,
+        scripts: { start: "node ." },
+        dependencies: { [["stripe", "twilio", "@sentry/node"][n % 3]!]: "1", [`acme-client-${n}`]: "1" },
+      });
+      for (let k = 0; k < 6; k++) for (const f of ["a", "b"]) repo[`${s}/src/part${k}/${f}.ts`] = `import { x } from "../part${(k + 1) % 6}/a";\nexport const y = x;\n`;
+    });
+    return repo;
+  }
+
+  it(
+    "plans, saves and builds within the budgets, also after half of it was deleted by hand",
+    async () => {
+      const w = new Walk(tmp(), repository()).begin();
+      for (let n = 0; n < 2; n++) w.approve("c1");
+      w.bring("c1");
+      const start = structuredClone(w.file);
+      const file = path.join(w.dir, "architecture", "import", "interview.json");
+      await timedBest("save: 300 cards of C2 approved at once", BUDGET.interviewSave, () => {
+        fs.writeFileSync(file, stableJson(start));
+        expect(w.approve("c2").skipped).toEqual([]);
+      });
+      for (let n = 0; n < 3; n++) w.approve("c2");
+      const draftId = await timedBest("build: C2 with 100 containers", BUDGET.interviewBuild, () => {
+        for (const d of w.drafts.list()) w.drafts.remove(d.id);
+        return w.build("c2").draftId;
+      });
+      expect(w.importFile(draftId).objects).toHaveLength(100);
+      w.apply(draftId);
+      const gone = services.filter((_, n) => n % 2);
+      w.edit((ws) => gone.forEach((s) => deleteElement(ws, s)));
+      w.scan();
+      w.say("c3:ask:choose", "set", { containers: { yes: services.filter((s) => !gone.includes(s)).map((s) => `el:${s}`), no: [] } });
+      const plan = await timedBest("plan: 100 services, 50 of them deleted by hand, the others open inside", BUDGET.interviewPlan, () => w.plan());
+      expect(plan.sections.filter((s) => s.container)).toHaveLength(50);
+      expect(plan.sections.find((s) => s.id === "c2")).toMatchObject({ ready: 0 });
+      expect(plan.sections.flatMap((s) => s.cards).filter((c) => c.state === "changed").map((c) => c.id)).toEqual(gone.map((s) => `c2:${s}`)); // prettier-ignore
+      await timedBest("save: one answer beside 1,500 cards", BUDGET.interviewSave, () => w.say("c1:ask:outside", "dont-know"));
+    },
+    TIMEOUT,
+  );
 });

@@ -236,7 +236,8 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     if (why) throw new HttpError(403, why);
     const b = await objBody(c);
     const extra = Object.keys(b).find((k) => k !== "section");
-    if (extra !== undefined) throw new HttpError(422, `"${extra}" is not part of a build: send "section" only.`);
+    // The key is named only when it can be a field someone tried: any other text of a body is not repeated.
+    if (extra !== undefined) throw new HttpError(422, `${/^\w{1,30}$/.test(extra) ? `"${extra}"` : "What was sent"} is not part of a build: send "section" only.`);
     const section = needStr(b, "section");
     const signedIn = author(c);
     project.reloadIfChanged();

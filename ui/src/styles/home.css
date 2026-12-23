@@ -585,3 +585,47 @@ a.home-link:hover {
   font-family: var(--mono, monospace);
   word-break: break-all;
 }
+
+/* The New project dialog (HUB-01). */
+.start-form {
+  max-width: none;
+}
+/* Two in a row, so a start with an LLM stands beside the same one without. */
+.start-form .dec-kinds {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+.start-form .dec-kind {
+  grid-template-rows: auto 1fr;
+}
+.start-form .dec-kind input {
+  align-self: start;
+}
+.start-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4);
+}
+.start-form input[type="radio"],
+.start-form input[type="checkbox"] {
+  width: auto;
+}
+.start-folder {
+  display: grid;
+  gap: var(--space-2);
+}
+.start-folder p,
+.start-status p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.start-folder select {
+  max-width: 100%;
+}
+/* What a choice needs is said in a part that is always there: empty, it takes back the gap of the form around it. */
+div.start-status:empty {
+  margin-top: calc(-1 * var(--space-4));
+}
+.start-missing {
+  margin-right: auto;
+  align-self: center;
+}

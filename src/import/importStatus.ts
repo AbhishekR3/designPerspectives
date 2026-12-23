@@ -24,9 +24,10 @@ import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, 
 import { lowConfidence, readImportFile, readReview } from "./review.js";
 import { additionsOf, evidencePath, isStale, LEVELS, readEvidence, scanInputs, scanRepo, writeEvidence, type Evidence } from "./scan.js";
 import { interviewModel, interviewSummary, noQuestions, outcomesOf, planInterview, type InterviewInputs, type InterviewPlan } from "./interview.js";
-import { cardIds, fill } from "./interviewFamilies.js";
+import { cardIds, familyOf, fill } from "./interviewFamilies.js";
 import {
   foldersAddedBack,
+  INTERVIEW_LIMITS,
   interviewText,
   mergeInterview,
   parseSave,
@@ -39,9 +40,11 @@ import {
   type MergeInput,
 } from "./interviewState.js";
 import { TEXTS } from "./interviewTexts.js";
+import { ledgerPath, readLedger } from "./lastImport.js";
 import { openOnly } from "./openOnly.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { readManifest } from "../assistant/handoffBackend.js";
+import { redactText, secretIn } from "../assistant/redact.js";
 import { estimateCost, llmConfigured, readSettings, type Credentials } from "../assistant/settings.js";
 
 /** How many skipped folders a summary carries (the rest is counted). */
@@ -236,6 +239,7 @@ export function loadInterview(project: Project, drafts: Drafts): LoadedInterview
     stale: isStale(evidence),
     rootName: path.basename(project.codeRoot),
     openDrafts: openDrafts(drafts, file),
+    ledger: readLedger(ledgerPath(project.dir)),
   };
   try {
     return { problem, file, inputs, plan: planInterview(inputs) };
@@ -292,10 +296,27 @@ export interface SaveOptions {
   mayLoosen: boolean;
 }
 
+/** How many problems a refusal lists. A person mends one at a time, and a body of 5 MB can hold a million. */
+const ERRORS_LISTED = 100;
+const short = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max)}…` : s);
+
+/**
+ * A key or an ID of the body, as an answer may repeat it: cut, and not when it looks like a secret. That of a card stays, since
+ * the page finds the card by it ("c1:dep:maven:io.jsonwebtoken:jjwt" gives no value to a token).
+ */
+function toldId(id: string): string {
+  const seen = id.slice(0, 5_000);
+  return secretIn(familyOf(seen) ? seen.replaceAll(":", "\n") : seen) === null ? short(id, INTERVIEW_LIMITS.cardId) : "(not shown)";
+}
+
+const toldOf = (errors: readonly FieldError[]): FieldError[] =>
+  errors.slice(0, ERRORS_LISTED).map((e) => ({ pointer: e.pointer.split("/").map(toldId).join("/"), message: short(redactText(e.message.slice(0, 5_000)).text, 1_000) }));
+
 /** `PUT /api/import/interview/answers`: checks the whole body, then writes intake.json, interview.json and the checklist, in that order. All or nothing. */
 export function saveInterview(project: Project, drafts: Drafts, body: unknown, o: SaveOptions): InterviewSaveResult {
-  const refuse = (errors: FieldError[]): never => {
-    throw new InterviewRefused([...new Set(errors.map((e) => e.message))].slice(0, 5).join(" "), 422, errors);
+  const refuse = (all: FieldError[]): never => {
+    const errors = toldOf(all);
+    throw new InterviewRefused(short([...new Set(errors.map((e) => e.message))].slice(0, 5).join(" "), 2_000), 422, errors);
   };
   const { save, errors } = parseSave(body);
   if (errors.length) refuse(errors);
@@ -329,7 +350,7 @@ export function saveInterview(project: Project, drafts: Drafts, body: unknown, o
     // The answers are what matters, and they are saved.
     notes.push(fill(TEXTS.checklistRefused, { reason: e instanceof ModelError ? e.message : "it cannot be written." }));
   }
-  return { ...interviewResponse(loadInterview(project, drafts)), skipped: r.skipped, notes };
+  return { ...interviewResponse(loadInterview(project, drafts)), skipped: r.skipped.map((s) => ({ ...s, id: toldId(s.id) })), notes };
 }
 
 /** Puts the file back as it is now. */
@@ -401,7 +422,8 @@ export function buildOverview(project: Project, drafts: Drafts, llm: LlmSettings
   const l = loadInterview(project, drafts);
   const analysis = l.inputs?.analysis ?? null;
   return {
-    evidence: l.inputs ? evidenceSummary(l.inputs.evidence) : null,
+    // Its notes and left-out folders have paths, so it is about what is open too.
+    evidence: l.inputs ? evidenceSummary(l.inputs.open) : null,
     analysis,
     intake,
     intakeErrors: errors,

@@ -2563,6 +2563,13 @@ export interface InterviewOption {
   group?: string;
 }
 
+/**
+ * The options of a field. A list that several cards can share is sent once, in `InterviewSection.lists`: the field names it, and
+ * `but` is the option to leave out (the card's own thing), so a section grows with its cards and not with their square. Read it
+ * through `optionsOf` or `filledCard` (interviewOptions.ts), on the server too.
+ */
+export type InterviewOptions = InterviewOption[] | { list: string; but?: string };
+
 /** A text of the repository a person may take ("Use this"), with where it stands. */
 export interface InterviewOffer {
   text: string;
@@ -2570,13 +2577,13 @@ export interface InterviewOffer {
   line?: number;
 }
 
-export interface InterviewColumn {
+export interface InterviewColumn<O extends InterviewOptions = InterviewOptions> {
   key: string;
   label: string;
   max: number;
   required?: true;
   /** A choice instead of text. */
-  options?: InterviewOption[];
+  options?: O;
   /** With `options`: the label of "type a new one". */
   typed?: string;
 }
@@ -2594,13 +2601,13 @@ interface InterviewFieldBase {
  * - `rows`: rows a person adds;
  * - `keyCode`: files and names in them; suggestions and search load on demand (`/api/import/interview/files` and `/search`).
  */
-export type InterviewField = InterviewFieldBase &
+export type InterviewField<O extends InterviewOptions = InterviewOptions> = InterviewFieldBase &
   (
     | { kind: "text"; max: number; lines?: number; value?: string; offers?: InterviewOffer[] }
-    | { kind: "pick"; options: InterviewOption[]; value?: string; typed?: string; max?: number }
-    | { kind: "ticks"; options: InterviewOption[]; value?: string[]; typed?: string; max?: number }
+    | { kind: "pick"; options: O; value?: string; typed?: string; max?: number }
+    | { kind: "ticks"; options: O; value?: string[]; typed?: string; max?: number }
     | { kind: "each"; items: InterviewOption[]; options: InterviewOption[]; value: string }
-    | { kind: "rows"; columns: InterviewColumn[]; max: number }
+    | { kind: "rows"; columns: InterviewColumn<O>[]; max: number }
     | { kind: "keyCode"; name: string; paths: string[]; max: number }
   );
 
@@ -2612,12 +2619,12 @@ export interface InterviewTicks {
 /** text and pick: a string. ticks: `InterviewTicks`. each: item ID to option ID. rows: a list of records. keyCode: entries. */
 export type InterviewValue = string | InterviewTicks | Record<string, string> | Record<string, string>[] | KeyCodeEntry[];
 
-export interface InterviewChoice {
+export interface InterviewChoice<O extends InterviewOptions = InterviewOptions> {
   key: string;
   label: string;
   hint?: string;
   /** Asked when this choice is picked. The card's own fields are shown all the time. */
-  fields?: InterviewField[];
+  fields?: InterviewField<O>[];
   /** Picking it adds questions. */
   opens?: true;
 }
@@ -2648,7 +2655,7 @@ export interface InterviewAnswer {
  */
 export type InterviewCardState = "open" | "answered" | "unknown" | "changed" | "inModel";
 
-export interface InterviewCard {
+export interface InterviewCard<O extends InterviewOptions = InterviewOptions> {
   id: string;
   step: InterviewStep;
   /** The group's ID (`InterviewSection.groups`). */
@@ -2662,8 +2669,8 @@ export interface InterviewCard {
   saw: { text: string; path?: string; line?: number }[];
   basis: "computed" | "approximate" | "heuristic" | "standing" | "person" | "bmo";
   /** At most 4. The first is dp's proposal. */
-  choices: InterviewChoice[];
-  fields: InterviewField[];
+  choices: InterviewChoice<O>[];
+  fields: InterviewField<O>[];
   /** dp backs its proposal with the code: Enter takes the first choice, and "Approve all" may cover it. */
   backed: boolean;
   /** The card whose answer opened this one. */
@@ -2679,6 +2686,10 @@ export interface InterviewCard {
   /** 15b: answered through the checklist. */
   via?: "checklist";
 }
+
+/** A card with every list in its place (`filledCard`): what the page shows and what a save is checked against. */
+export type FilledCard = InterviewCard<InterviewOption[]>;
+export type FilledField = InterviewField<InterviewOption[]>;
 
 /** One question of "Question x of y": one card, or a page with a row per card. */
 export interface InterviewPage {
@@ -2718,6 +2729,8 @@ export interface InterviewSection {
   groups: { id: string; step: InterviewStep; title: string }[];
   pages: InterviewPage[];
   cards: InterviewCard[];
+  /** The options that fields of `cards` name (`InterviewOptions`), by the name they give. */
+  lists: Record<string, InterviewOption[]>;
   counts: InterviewCounts;
   /** Answered cards a build has something to do with: what they say is not in the model yet. 0 unless the section is `open`. */
   ready: number;

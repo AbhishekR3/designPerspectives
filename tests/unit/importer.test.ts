@@ -221,7 +221,7 @@ describe("what the interview asks of the importer", () => {
   const answered = new Map([["database", new Set(["owner"])]]);
   const go = (s: ReturnType<typeof setup>, file: ImportFile, opts: Partial<ImportOptions> = {}) => importToDraft(s.drafts, file, { title: "Answers", author: "Importer", date: DATE, ...opts });
 
-  it("writes an answered field over main's once: a value a person sets afterwards stays, and a new answer counts again", () => {
+  it("writes an answered field over main's, and leaves a value a person sets afterwards where nobody answered for it", () => {
     const s = setup();
     const owner = () => elementSummary(buildIndex(s.main.workspace), "database").owner;
     expect(owner()).toBe("Database Operations team");
@@ -232,10 +232,11 @@ describe("what the interview asks of the importer", () => {
     applyAccepted(s, first.draftId);
     expect(owner()).toBe("Data team");
     s.main.edit((ws, sc) => updateElement(ws, sc, "database", { owner: "Night shift" }));
-    const spent = go(s, owned("Data team"), { replaceFields: answered });
-    expect(spent.report.kept.map((k) => [k.field, k.reason])).toContainEqual(["owner", "your-edit"]);
-    s.drafts.remove(spent.draftId);
-    expect(go(s, owned("Day shift"), { replaceFields: answered }).report.updated).toMatchObject([{ id: "database", fields: ["owner"] }]);
+    // Whether an answer was given again is not in the file: the interview says so (interview-rescan.test.ts).
+    const kept = go(s, owned("Data team"));
+    expect(kept.report.kept.map((k) => [k.field, k.reason])).toContainEqual(["owner", "your-edit"]);
+    s.drafts.remove(kept.draftId);
+    expect(go(s, owned("Data team"), { replaceFields: answered }).report.updated).toMatchObject([{ id: "database", fields: ["owner"] }]);
   });
 
   it("without the answered fields a filled value is kept, as ever", () => {

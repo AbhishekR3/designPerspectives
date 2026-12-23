@@ -1,0 +1,783 @@
+/** A project on disk that is interviewed as a person does it: scan, answer, build, apply, and edits of main in between. Also repositories of very different kinds, and a person who answers at random (from a seed). No plan and no evidence is made by hand here. */
+
+import fs from "node:fs";
+import path from "node:path";
+import { checkProject, type CheckResult } from "../../src/core/cliReports.js";
+import { DiskCode } from "../../src/core/codeFiles.js";
+import { ownFolderTest, withoutOwnFolders } from "../../src/core/codeView.js";
+import { projectCodeGate } from "../../src/assistant/fileGate.js";
+import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
+import { Drafts } from "../../src/core/drafts.js";
+import { deleteElement, deleteRelationship, moveElement, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { initProject, Project } from "../../src/core/project.js";
+import type { Element, Relationship, Workspace } from "../../src/core/workspace.js";
+import { loadInterview, reopenCards, saveInterview, scanProject } from "../../src/import/importStatus.js";
+import { buildInterviewDraft, InterviewBuildRefused } from "../../src/import/interviewBuild.js";
+import type { InterviewPlan } from "../../src/import/interview.js";
+import { readInterview, type InterviewFile } from "../../src/import/interviewState.js";
+import { TEXTS } from "../../src/import/interviewTexts.js";
+import { readImportFile, readReview, setDecision } from "../../src/import/review.js";
+import { filledCard } from "../../src/shared/interviewOptions.js";
+import type {
+  FilledCard,
+  FilledField,
+  ImportFile,
+  InterviewAnswer,
+  InterviewAnswerInput,
+  InterviewBuildResult,
+  InterviewCard,
+  InterviewSaveResult,
+  InterviewSection,
+  InterviewValue,
+  ReviewItem,
+} from "../../src/shared/types.js";
+
+export type Repo = Record<string, string>;
+
+/** Writes files, and takes away those with null. */
+export function put(dir: string, files: Record<string, string | null>): void {
+  for (const [rel, text] of Object.entries(files)) {
+    const p = path.join(dir, rel);
+    if (text === null) fs.rmSync(p, { recursive: true, force: true });
+    else {
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, text);
+    }
+  }
+}
+
+/** Every file below `architecture/` with its bytes: what a build that failed must not have changed. */
+export function modelFiles(dir: string): Record<string, string> {
+  const at = path.join(dir, "architecture");
+  return Object.fromEntries(
+    fs
+      .readdirSync(at, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => path.join(e.parentPath, e.name))
+      .sort()
+      .map((p) => [path.relative(at, p), fs.readFileSync(p, "utf-8")]),
+  );
+}
+
+export class Walk {
+  readonly main: Project;
+  readonly drafts: Drafts;
+  #minute = 0;
+
+  readonly dir: string;
+
+  /** `parent`: an empty folder. The project is made in "tea-shop" there, since dp proposes the name of the folder, and scanned, with no answer yet. */
+  constructor(parent: string, repo: Repo, o: { name?: string; model?: (ws: Workspace, main: Project) => void } = {}) {
+    const dir = (this.dir = path.join(parent, "tea-shop"));
+    fs.mkdirSync(dir);
+    put(dir, repo);
+    initProject(dir, { name: o.name ?? "Shop" });
+    this.main = new Project(dir);
+    this.drafts = new Drafts(this.main);
+    if (o.model) this.main.edit((ws) => o.model!(ws, this.main));
+    this.scan();
+  }
+
+  /** The time of the next answer: a minute after the last. */
+  now(): string {
+    return new Date(Date.UTC(2026, 11, 23, 9, this.#minute++)).toISOString();
+  }
+
+  /** As the "Scan" button does it. */
+  scan(): this {
+    const disk = new DiskCode(this.dir);
+    this.main.reloadIfChanged();
+    scanProject(this.main, this.drafts, disk, ownFolderTest(this.main, disk));
+    return this;
+  }
+
+  /** A change of the repository, and a new scan of it. */
+  change(files: Record<string, string | null>): this {
+    put(this.dir, files);
+    return this.scan();
+  }
+
+  get file(): InterviewFile {
+    return readInterview(this.dir).file;
+  }
+
+  plan(): InterviewPlan {
+    this.main.reloadIfChanged();
+    const l = loadInterview(this.main, this.drafts);
+    if (l.problem || !l.plan) throw new Error(l.problem ?? "no plan");
+    return l.plan;
+  }
+
+  section(id: string): InterviewSection {
+    const s = this.plan().sections.find((x) => x.id === id);
+    if (!s) throw new Error(`No section ${id}`);
+    return s;
+  }
+
+  find(id: string): FilledCard | undefined {
+    for (const s of this.plan().sections) for (const c of s.cards) if (c.id === id) return filledCard(c, s.lists);
+    return undefined;
+  }
+
+  card(id: string): FilledCard {
+    const c = this.find(id);
+    if (!c)
+      throw new Error(
+        `No card ${id}. There are: ${this.plan()
+          .sections.flatMap((s) => s.cards.map((x) => x.id))
+          .join(", ")}`,
+      );
+    return c;
+  }
+
+  ids(section: string): string[] {
+    return this.section(section).cards.map((c) => c.id);
+  }
+
+  save(body: object, who = "Ann"): InterviewSaveResult {
+    return saveInterview(this.main, this.drafts, body, { who, now: this.now(), mayLoosen: true });
+  }
+
+  /** Answers one card as the page sends it. */
+  say(id: string, choice: string, values?: Record<string, InterviewValue>, more: Partial<InterviewAnswerInput> = {}, who = "Ann"): this {
+    this.save({ answers: { [id]: { choice, of: this.card(id).of, ...(values ? { values } : {}), ...more } } }, who);
+    return this;
+  }
+
+  answer(id: string): InterviewAnswer | undefined {
+    return Object.hasOwn(this.file.answers, id) ? this.file.answers[id] : undefined;
+  }
+
+  /** "Approve all of these", for every open card of a section that dp backs. */
+  approve(section: string, only: (id: string) => boolean = () => true): InterviewSaveResult {
+    const open = this.section(section).cards.filter((c) => c.backed && c.state === "open" && only(c.id));
+    return this.save({ approve: Object.fromEntries(open.map((c) => [c.id, c.of])) });
+  }
+
+  build(section: string, who = "Ann"): InterviewBuildResult {
+    this.main.reloadIfChanged();
+    return buildInterviewDraft(this.main, this.drafts, withoutOwnFolders(this.main, new DiskCode(this.dir)), { section, by: who, now: this.now() });
+  }
+
+  review(draftId: string): Record<string, ReviewItem> {
+    return readReview(this.main.dir, draftId)!.items;
+  }
+
+  importFile(draftId: string): ImportFile {
+    return readImportFile(this.main.dir, draftId)!;
+  }
+
+  /** Accepts what waits, and applies the draft. */
+  apply(draftId: string): this {
+    for (const [key, item] of Object.entries(this.review(draftId))) if (item.decision === "pending") setDecision(this.drafts, draftId, key, "accepted", "Tester");
+    if (this.drafts.apply(draftId).kept) throw new Error("The draft was kept.");
+    this.main.reloadIfChanged();
+    return this;
+  }
+
+  /** Rejects an item in the review of a draft, as the page does it. Returns the cards that are asked again. */
+  reject(draftId: string, key: string): string[] {
+    const r = setDecision(this.drafts, draftId, key, "rejected", "Tester");
+    const cards = [key, ...r.alsoRejected].flatMap((k) => r.review.items[k]?.cards ?? []);
+    reopenCards(this.main, cards, "Tester", this.now());
+    return cards;
+  }
+
+  /** Builds a section, applies the draft and scans again. */
+  bring(section: string): InterviewBuildResult {
+    const r = this.build(section);
+    this.apply(r.draftId).scan();
+    return r;
+  }
+
+  /** An edit of main by hand, as a person makes it on the diagram. */
+  edit(fn: (ws: Workspace, sidecar: Sidecar) => void): this {
+    this.main.reloadIfChanged();
+    this.main.edit((ws, sidecar) => fn(ws, sidecar));
+    return this;
+  }
+
+  /** The name, and what C1 and C2 need to know, answered once. */
+  begin(o: { name?: string; who?: string[]; depth?: "c1" | "c2" | "c3" } = {}): this {
+    this.say("about:name", "set", { name: o.name ?? "Shop" });
+    this.say("about:users", o.who?.length ? "set" : "nobody", o.who?.length ? { who: { yes: o.who, no: [] } } : undefined);
+    return this.say("about:depth", o.depth ?? "c3");
+  }
+
+  elements(): (Element & { parent: string | null; kind: string })[] {
+    const ws = this.main.workspace;
+    const out: (Element & { parent: string | null; kind: string })[] = [];
+    for (const p of ws.model.people) out.push({ ...p, parent: null, kind: "person" });
+    for (const s of ws.model.softwareSystems) {
+      out.push({ ...s, parent: null, kind: "system" });
+      for (const c of s.containers ?? []) {
+        out.push({ ...c, parent: s.id, kind: "container" });
+        for (const x of c.components ?? []) out.push({ ...x, parent: c.id, kind: "component" });
+      }
+    }
+    return out;
+  }
+
+  element(name: string): Element & { parent: string | null; kind: string } {
+    const found = this.elements().filter((e) => e.name === name);
+    if (found.length !== 1) throw new Error(`${found.length} things are called ${name}: ${this.names().join(", ")}`);
+    return found[0]!;
+  }
+
+  names(): string[] {
+    return this.elements()
+      .map((e) => e.name)
+      .sort();
+  }
+
+  /** "a -> b: label", by name. */
+  lines(): string[] {
+    const names = new Map(this.elements().map((e) => [e.id, e.name]));
+    const rels: Relationship[] = this.elements().flatMap((e) => e.relationships ?? []);
+    return rels.map((r) => `${names.get(r.sourceId)} -> ${names.get(r.destinationId)}: ${r.description ?? ""}`).sort();
+  }
+
+  check(): CheckResult {
+    this.main.reloadIfChanged();
+    const code = new DiskCode(this.dir);
+    const g = projectCodeGate(this.main, code);
+    return checkProject(this.main, { keyCode: "problem" in g ? g : { source: g.source, gate: g.gate } });
+  }
+}
+
+// ---------------------------------------------------------------- a person who answers at random
+
+/** Numbers that look random and are the same each time (mulberry32). */
+export function randomFrom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Names people give: plain ones that come back on another card, other alphabets, marks, quotes, slashes and long ones. */
+const NAMES = [
+  "Billing",
+  "Orders",
+  "Partner bank",
+  "Data warehouse",
+  "Shop",
+  "Ledger v2",
+  "ledger v2",
+  "Müller & Söhne",
+  "Zahlungen/Rückgaben",
+  'The "old" one',
+  "it's here",
+  "支払い",
+  "Склад",
+  "🚚 Delivery",
+  "a > b",
+  "#1",
+  "---",
+  "__proto__",
+  "constructor",
+  "card:c2:api",
+  "el:shop",
+  `Name ${"long ".repeat(30)}`,
+];
+const SAYS = ["Sends orders to", "Reads the price list of", "Überträgt Buchungen an", "Asks for a decision", "Writes the nightly export to", "送信する"];
+const TOLD = ["Keeps every order until it is paid.", "Nobody knows it well: ask Marta, she wrote it.", "Vor 2019 geschrieben; läuft nachts.", "It turns a file into rows."];
+
+export class Chance {
+  constructor(private readonly next: () => number) {}
+  one<T>(list: readonly T[]): T {
+    if (!list.length) throw new Error("nothing to choose from");
+    return list[Math.floor(this.next() * list.length)]!;
+  }
+  is(p: number): boolean {
+    return this.next() < p;
+  }
+  some<T>(list: readonly T[], atLeast = 0): T[] {
+    const out = list.filter(() => this.is(0.4));
+    return out.length >= atLeast || !list.length ? out : [this.one(list)];
+  }
+}
+
+/** What the repository has, for the fields that ask for a path. */
+export interface Places {
+  files: string[];
+  folders: string[];
+}
+export function placesOf(repo: Repo): Places {
+  const files = Object.keys(repo).filter((f) => !f.split("/").some((s) => s.startsWith(".")));
+  const folders = new Set(files.flatMap((f) => f.split("/").slice(0, -1).map((_, n, all) => all.slice(0, n + 1).join("/")))); // prettier-ignore
+  return { files, folders: [...folders].sort() };
+}
+
+const within = (paths: readonly string[], files: readonly string[]): string[] => files.filter((f) => paths.some((p) => p === "." || f === p || f.startsWith(`${p}/`)));
+
+function textFor(key: string, max: number, c: Chance): string {
+  const text =
+    key === "name" ? c.one(NAMES) : key === "label" || key === "what" ? c.one(SAYS) : key === "technology" || key === "protocol" ? c.one(["Go", "Python, FastAPI", "HTTPS", "C#"]) : c.one(TOLD);
+  return [...text].slice(0, Math.min(max, 200)).join("").trim();
+}
+
+/** A value a person could give to a field. undefined: they leave it as dp shows it. */
+function valueFor(f: FilledField, c: Chance, at: Places): InterviewValue | undefined {
+  switch (f.kind) {
+    case "text":
+      if (f.key === "globs") return c.one(["clients/**", "**/*.dump", "legacy/"]);
+      if (f.key === "folders") return "old-copy/";
+      if (f.value !== undefined && c.is(0.6)) return undefined;
+      if (f.offers?.length && c.is(0.5)) return f.offers[0]!.text;
+      return f.required || c.is(0.7) ? textFor(f.key, f.max, c) : undefined;
+    case "pick": {
+      if (f.typed !== undefined && (!f.options.length || c.is(0.3))) return `new:${textFor("name", f.max ?? 200, c)}`;
+      if (!f.options.length) return undefined;
+      return f.required && f.value === undefined ? c.one(f.options).id : c.is(0.5) ? c.one(f.options).id : undefined;
+    }
+    case "ticks": {
+      const yes = c.some(f.options, f.required && f.typed === undefined ? 1 : 0).map((o) => o.id);
+      if (f.typed !== undefined && (!yes.length || c.is(0.3))) yes.push(`new:${textFor("name", f.max ?? 200, c)}`);
+      return { yes, no: [] };
+    }
+    case "each":
+      return Object.fromEntries(f.items.map((i) => [i.id, c.one(f.options).id]));
+    case "rows": {
+      const rows: Record<string, string>[] = [];
+      for (let n = c.one([1, 1, 2, 3]); n > 0; n--) {
+        const row: Record<string, string> = {};
+        for (const k of f.columns) {
+          if (k.options) {
+            // No line from a thing to itself: the page says so at once.
+            const left = k.key === "to" ? k.options.filter((o) => o.id !== row.from) : k.options;
+            if (left.length && (k.required || c.is(0.7))) row[k.key] = c.one(left).id;
+          } else if (k.key === "path") {
+            if (k.required || c.is(0.7)) row.path = c.one([...at.files, ...at.folders]);
+          } else if (k.key === "paths")
+            row.paths = c
+              .some([...at.folders, ...at.files], 1)
+              .slice(0, 4)
+              .join(", ");
+          else if (k.required || row.by || c.is(0.6)) row[k.key] = textFor(k.key, k.max, c);
+        }
+        if (f.columns.every((k) => !k.required || row[k.key])) rows.push(row);
+      }
+      return rows;
+    }
+    case "keyCode": {
+      const files = within(f.paths, at.files);
+      return files.length ? c.some(files, 1).slice(0, f.max).map((p) => ({ path: p })) : []; // prettier-ignore
+    }
+  }
+}
+
+/** Whether a field that has to be filled is empty: with no file to name, the page can only be answered another way. */
+const empty = (f: FilledField, v: InterviewValue | undefined): boolean => f.required === true && (Array.isArray(v) ? !v.length : v === undefined && !("value" in f && f.value));
+
+/** One answer a person could give to this card, or null when no choice of it can be filled in. */
+export function randomAnswer(card: FilledCard, c: Chance, at: Places): InterviewAnswerInput | null {
+  const left = [...card.choices.map((x) => x.key), "dont-know"];
+  while (left.length) {
+    const choice = c.one(left);
+    left.splice(left.indexOf(choice), 1);
+    if (choice === "dont-know") {
+      // Rarely the first: an interview nobody can answer tests nothing.
+      if (left.length && c.is(0.8)) continue;
+      return { choice, of: card.of };
+    }
+    const values: Record<string, InterviewValue> = {};
+    let filled = true;
+    for (const f of [...card.fields, ...(card.choices.find((x) => x.key === choice)!.fields ?? [])]) {
+      const v = valueFor(f, c, at);
+      if (empty(f, v)) filled = false;
+      if (v !== undefined) values[f.key] = v;
+    }
+    if (filled) return { choice, of: card.of, ...(Object.keys(values).length ? { values } : {}), ...(c.is(0.1) ? { note: c.one(TOLD) } : {}) };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the whole interview, answered at random
+
+const isLeft = (c: InterviewCard): boolean => c.state === "open" || c.state === "changed";
+/** No card is asked more often than this: each answer can open others, but none of them in a circle. */
+const ASKED_MAX = 8;
+
+/** What must hold of every plan. */
+export function planProblems(p: InterviewPlan): string[] {
+  const out: string[] = [];
+  const all = p.sections.flatMap((s) => s.cards.map((c) => c.id));
+  const twice = all.filter((id, n) => all.indexOf(id) !== n);
+  if (twice.length) out.push(`cards with one ID: ${twice.join(", ")}`);
+  for (const s of p.sections) {
+    const ids = s.cards.map((c) => c.id);
+    if (JSON.stringify(s.pages.flatMap((x) => x.cards).sort()) !== JSON.stringify([...ids].sort())) out.push(`${s.id}: the pages do not hold each card once`);
+    const pages = s.pages.map((x) => x.cards.map((id) => s.cards.find((c) => c.id === id)!));
+    const { counts } = s;
+    if (s.cards.length && counts.left !== pages.filter((x) => x.some(isLeft)).length) out.push(`${s.id}: ${counts.left} left is not what the cards say`);
+    if (counts.total !== pages.length || counts.answered + counts.unknown + counts.left !== counts.total) out.push(`${s.id}: the counts do not add up`);
+    for (const c of s.cards) {
+      if (c.after && !all.includes(c.after)) out.push(`${c.id} comes after ${c.after}, which is not there`);
+      if (/\{\w+\}|undefined|\[object/.test(`${c.question} ${c.why} ${c.name ?? ""} ${c.choices.map((x) => x.label).join(" ")}`)) out.push(`${c.id} has a hole in its text: ${c.question}`);
+      if (isLeft(c) && !c.choices.length) out.push(`${c.id} is open and has no answer to give`);
+    }
+    // An outside system on main and a part of ours can have one name: then a line to each is asked about in the same words.
+    const ends = (id: string): string => [p.proposals.get(id)?.line?.from, p.proposals.get(id)?.line?.to].map((x) => x?.split(":")[0] ?? "").join();
+    const asked = s.cards.filter(isLeft).map((c) => `${c.question} ${ends(c.id)}`);
+    for (const q of new Set(asked.filter((x, n) => asked.indexOf(x) !== n))) out.push(`${s.id} asks twice: ${q}`);
+  }
+  return out;
+}
+
+/** What a person did to main by hand, and what must hold of it from then on. */
+class Hand {
+  /** By ID: what they set, and what they deleted since when. */
+  readonly #said = new Map<string, Record<string, string>>();
+  readonly #gone = new Map<string, { at: string; kind: string }>();
+  #n = 0;
+
+  constructor(
+    private readonly w: Walk,
+    private readonly c: Chance,
+  ) {}
+
+  #lines(): Relationship[] {
+    return this.w.elements().flatMap((e) => e.relationships ?? []);
+  }
+
+  #set(id: string, patch: Record<string, string>): void {
+    this.#said.set(id, { ...this.#said.get(id), ...patch });
+  }
+
+  #forget(id: string, kind: string): void {
+    this.#said.delete(id);
+    this.#gone.set(id, { at: this.w.now(), kind });
+  }
+
+  /** One change as people make it: other words, another place, or away with it. */
+  change(): string {
+    const { w, c } = this;
+    const kind = c.one(["delete", "rename", "describe", "move", "line", "label"]);
+    const text = `By hand ${++this.#n}`;
+    const lines = this.#lines();
+    if (kind === "line" || kind === "label") {
+      if (!lines.length) return "nothing";
+      const { id } = c.one(lines);
+      if (kind === "label") {
+        w.edit((ws) => updateRelationship(ws, id, { description: text }));
+        this.#set(id, { description: text });
+      } else {
+        w.edit((ws) => deleteRelationship(ws, id));
+        this.#forget(id, "line");
+      }
+      return `${kind} ${id}`;
+    }
+    const things = w.elements().filter((e) => e.id !== w.file.made["about:name"]);
+    if (!things.length) return "nothing";
+    const e = c.one(things);
+    if (kind === "delete") {
+      const all = new Map([...w.elements().map((x): [string, string] => [x.id, x.kind]), ...lines.map((r): [string, string] => [r.id, "line"])]);
+      w.edit((ws) => deleteElement(ws, e.id));
+      for (const x of [...w.elements(), ...this.#lines()]) all.delete(x.id);
+      for (const [id, was] of all) this.#forget(id, was);
+    } else if (kind === "move") {
+      const homes = w.elements().filter((x) => x.kind === "container" && x.id !== e.parent);
+      if (e.kind !== "component" || !homes.length) return "nothing";
+      const parent = c.one(homes).id;
+      try {
+        w.edit((ws) => moveElement(ws, e.id, parent));
+      } catch {
+        return "nothing"; // one there has the name
+      }
+      this.#set(e.id, { parent });
+    } else {
+      const patch: Record<string, string> = kind === "rename" ? { name: text } : { description: text };
+      w.edit((ws, sc) => updateElement(ws, sc, e.id, patch));
+      this.#set(e.id, patch);
+    }
+    return `${kind} ${e.id}`;
+  }
+
+  /** What a build wrote over, or brought back though nobody answered for it again. */
+  problems(): string[] {
+    const { made, answers } = this.w.file;
+    const now = new Map([...this.w.elements(), ...this.#lines()].map((x) => [x.id, x as unknown as Record<string, unknown>]));
+    const over = [...this.#said].flatMap(([id, said]) => Object.entries(said).flatMap(([k, v]) => (now.has(id) && now.get(id)![k] !== v ? [`${k} of ${id} was written over`] : [])));
+    // A line has no entry in `made`: the walk only looks at the things. One of another kind is another thing, which had to wait for the name.
+    const again = (id: string, at: string): boolean =>
+      Object.entries(made).some(([key, x]) => x === id && Object.entries(answers).some(([card, a]) => a.at > at && (key === card || key.startsWith(`${card}#`))));
+    const back = [...this.#gone].flatMap(([id, { at, kind }]) => (kind !== "line" && now.get(id)?.kind === kind && !again(id, at) ? [`${id} came back`] : []));
+    return [...over, ...back];
+  }
+}
+
+/** The state and the mark of every card: what a scan of the same code must leave as it is. */
+export const marksOf = (p: InterviewPlan): string => JSON.stringify(p.sections.map((s) => [s.id, s.state, s.ready, s.cards.map((c) => [c.id, c.state, c.of])]));
+
+/** A change of the code between two drafts, in `repo` and on disk, with a new scan. Returns what it was. */
+function changeCode(w: Walk, repo: Repo, c: Chance, n: number): string {
+  const { files, folders } = placesOf(repo);
+  const kind = c.one(["line", "folder", "gone", "moved"]);
+  const write = (change: Record<string, string | null>): void => {
+    for (const [f, text] of Object.entries(change)) {
+      if (text === null) delete repo[f];
+      else repo[f] = text;
+    }
+    w.change(change);
+  };
+  if (kind === "line" || !folders.length) {
+    const f = c.one(files);
+    write({ [f]: `\n${repo[f]}` });
+    return `line ${f}`;
+  }
+  if (kind === "folder") {
+    write({ [`extra${n}/a.py`]: "A = 1\n", [`extra${n}/b.py`]: "B = 1\n" });
+    return `folder extra${n}`;
+  }
+  const folder = c.one(folders);
+  const below = files.filter((f) => f.startsWith(`${folder}/`));
+  const moved = kind === "moved" ? below.map((f) => [`${folder}-new${f.slice(folder.length)}`, repo[f]!] as const) : [];
+  write({ ...Object.fromEntries(below.map((f) => [f, null])), ...Object.fromEntries(moved) });
+  return `${kind} ${folder}`;
+}
+
+/**
+ * Answers what is open, builds what is ready, applies it and scans again, until nothing is left. `life`: how often something else
+ * happens in between, at most: main or the code is changed, a draft is thrown away, an item of it is rejected. Returns what went
+ * wrong; no problem is a walk that ended as it should.
+ */
+export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; log?: (line: string) => void } = {}): { problems: string[]; builds: number; answers: number } {
+  const c = new Chance(randomFrom(seed));
+  const repo = { ...code };
+  let left = o.life ?? 0;
+  const happens = (p: number): boolean => left > 0 && c.is(p) && left-- > 0;
+  const log = o.log ?? (() => {});
+  const problems: string[] = [];
+  const asked = new Map<string, number>();
+  const hand = new Hand(w, c);
+  let [builds, answers] = [0, 0];
+  const end = () => ({ problems: [...new Set(problems)], builds, answers });
+  for (;;) {
+    const p = w.plan();
+    problems.push(...planProblems(p));
+    const open = p.sections.filter((s) => s.state === "open");
+    const todo = open.flatMap((s) => s.cards.filter(isLeft).map((x) => x.id));
+    const at = placesOf(repo);
+    for (const id of todo) {
+      const card = w.find(id);
+      if (!card || !isLeft(card)) continue; // an answer before it took it away
+      asked.set(id, (asked.get(id) ?? 0) + 1);
+      if (asked.get(id)! > ASKED_MAX) return problems.push(`${id} is asked again and again: ${card.note}`), end(); // prettier-ignore
+      // Without the name nothing can be built, and the page says so.
+      const a = id === "about:name" ? { choice: "set", of: card.of, values: { name: "Shop" } } : id === "about:own-system" ? { choice: "new", of: card.of } : randomAnswer(card, c, at);
+      if (!a) return problems.push(`${id} has no answer that can be filled in`), end(); // prettier-ignore
+      log(`${id} ${JSON.stringify(a)}`);
+      try {
+        w.save({ answers: { [id]: a } });
+        answers++;
+      } catch (e) {
+        // A file in a folder they left out before: the refusal says which, and the card is still there to answer.
+        if (/ is not opened: it is excluded/.test((e as Error).message)) continue;
+        return problems.push(`${id} takes no ${JSON.stringify(a)}: ${(e as Error).message}`), end(); // prettier-ignore
+      }
+    }
+    if (todo.length) continue;
+    const section = open.find((s) => s.ready > 0 && !s.blocked && !(asked.get(`held ${s.id}`) ?? 0));
+    if (!section) {
+      const blocked = open.find((s) => s.blocked);
+      if (blocked) problems.push(`${blocked.id} stays blocked: ${blocked.blocked}`);
+      break;
+    }
+    const before = { ...w.file.made };
+    const kindOf = (id: string) => w.elements().find((e) => e.id === id)?.kind;
+    const kinds = new Map(w.elements().map((e) => [e.id, e.kind]));
+    try {
+      const r = w.build(section.id);
+      builds++;
+      log(`BUILT ${section.id}: ${JSON.stringify(r.report)} held ${JSON.stringify(r.held)}`);
+      if (happens(0.1)) {
+        w.drafts.remove(r.draftId);
+        log("THROWN AWAY");
+        continue;
+      }
+      if (happens(0.15)) log(`REJECTED ${w.reject(r.draftId, c.one(Object.keys(w.review(r.draftId)))).join(", ")}`);
+      w.apply(r.draftId).scan();
+    } catch (e) {
+      const body = e instanceof InterviewBuildRefused ? e.body : { errors: [{ message: String((e as Error).stack) }] };
+      if (!(e instanceof InterviewBuildRefused && e.message === TEXTS.onlyHeld)) {
+        // A path a person typed can be gone from the code by now. The refusal names the question, so they go there and answer it anew.
+        const errors = (body.errors ?? []) as { message: string; card?: string }[];
+        const cards = errors.flatMap((x) => (/does not exist in the code folder/.test(x.message) && x.card ? [x.card] : []));
+        if (!cards.length || cards.length < errors.length) return problems.push(`${section.id} cannot be built: ${(e as Error).message} ${JSON.stringify(body)}`), end(); // prettier-ignore
+        w.save({ answers: Object.fromEntries(cards.map((id) => [id, null])) });
+        continue;
+      }
+      asked.set(`held ${section.id}`, 1);
+      continue;
+    }
+    asked.delete(`held ${section.id}`);
+    // The same row can be answered as another kind of thing later: then it is another thing.
+    for (const [key, id] of Object.entries(before)) {
+      const now = w.file.made[key]!;
+      if (kinds.has(id) && now !== id && kindOf(now) === kinds.get(id)) problems.push(`${key} was ${id} and is made again as ${now}`);
+    }
+    const lines = w.elements().flatMap((e) => (e.relationships ?? []).map((r) => `${r.sourceId} -> ${r.destinationId}: ${r.description ?? ""}`));
+    for (const l of new Set(lines.filter((x, n) => lines.indexOf(x) !== n))) problems.push(`two lines ${l}`);
+    problems.push(...hand.problems());
+    if (happens(0.6)) log(`BY HAND ${hand.change()}`);
+    if (happens(0.4)) {
+      const was = marksOf(w.scan().plan());
+      const what = changeCode(w, repo, c, builds);
+      log(`CODE ${what}`);
+      if (what.startsWith("line ") && marksOf(w.plan()) !== was) problems.push(`${what} was only moved down, and the questions changed`);
+    }
+  }
+  problems.push(...w.check().errors.map((e) => `dp check: ${e}`));
+  return end();
+}
+
+// ---------------------------------------------------------------- repositories of very different kinds
+
+const npm = (name: string, more: object = {}): string => `${JSON.stringify({ name, ...more }, null, 2)}\n`;
+
+export const REPOS: Readonly<Record<string, Repo>> = {
+  "one script": { "report.py": "import csv\n\ndef main():\n    print(sum(1 for _ in csv.reader(open('orders.csv'))))\n\nmain()\n" },
+
+  "a library": {
+    "package.json": npm("money-math", { description: "Adds amounts of money without rounding twice.", main: "src/index.ts", dependencies: { "decimal.js": "10" }, devDependencies: { vitest: "2" } }),
+    "README.md": "# money-math\n\nAdds amounts of money without rounding twice.\n",
+    "src/index.ts": 'export * from "./rounding/half-even";\nexport * from "./currency/table";\n',
+    "src/rounding/half-even.ts": "export const halfEven = (n: number) => Math.round(n);\n",
+    "src/rounding/up.ts": "export const up = (n: number) => Math.ceil(n);\n",
+    "src/currency/table.ts": 'import { halfEven } from "../rounding/half-even";\nexport const digits = (c: string) => halfEven(c.length);\n',
+    "src/currency/names.ts": "export const names = [];\n",
+    "tests/rounding.test.ts": 'import { halfEven } from "../src/rounding/half-even";\n',
+  },
+
+  "a monorepo": {
+    "package.json": npm("shop-root", { private: true, workspaces: ["packages/*", "apps/*"] }),
+    "apps/web/package.json": npm("@shop/web", { description: "The shop people open.", scripts: { start: "vite preview" }, dependencies: { "@shop/ui": "*", "@sentry/react": "8", "left-pad": "1" } }),
+    "apps/web/src/pages/home.tsx": 'import { Button } from "../../../../packages/ui/src/button";\nexport const Home = () => Button;\n',
+    "apps/web/src/pages/cart.tsx": 'import { total } from "../cart/total";\nexport const Cart = () => total;\n',
+    "apps/web/src/cart/total.ts": "export const total = 1;\n",
+    "apps/web/src/cart/lines.ts": "export const lines = 1;\n",
+    "apps/api/package.json": npm("@shop/api", { scripts: { start: "node dist/main.js" }, dependencies: { stripe: "14", pg: "8", "@acme/fraud-client": "2" } }),
+    "apps/api/src/orders/place.ts": 'import { charge } from "../payments/charge";\nexport const place = () => charge();\n',
+    "apps/api/src/orders/list.ts": "export const list = () => [];\n",
+    "apps/api/src/payments/charge.ts": 'import Stripe from "stripe";\nexport const charge = () => new Stripe("");\n',
+    "apps/api/src/payments/refund.ts": "export const refund = () => 1;\n",
+    "packages/ui/package.json": npm("@shop/ui", { description: "Buttons and forms." }),
+    "packages/ui/src/button.tsx": "export const Button = 1;\n",
+    "packages/config/package.json": npm("@shop/config"),
+    "packages/config/index.js": "module.exports = {};\n",
+    CODEOWNERS: "* @shop/platform\n/apps/api/ @shop/payments\n",
+  },
+
+  "only infrastructure files": {
+    "main.tf": 'resource "aws_db_instance" "orders" {\n  engine = "postgres"\n}\nresource "aws_s3_bucket" "exports" {}\n',
+    "k8s/api.yaml":
+      "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  template:\n    spec:\n      containers:\n        - name: api\n          image: registry.example.com/shop/api:1\n",
+    "k8s/nightly.yaml": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: nightly-report\nspec:\n  schedule: '0 2 * * *'\n",
+    Dockerfile: "FROM nginx:1.27\n",
+  },
+
+  "no manifest at all": {
+    "parser/lexer.c": '#include "../common/str.h"\nint lex(void) { return 0; }\n',
+    "parser/parse.c": '#include "../common/str.h"\nint parse(void) { return 0; }\n',
+    "common/str.h": "int len(const char *s);\n",
+    "common/str.c": '#include "str.h"\nint len(const char *s) { return 0; }\n',
+    "main.c": '#include "parser/parse.h"\nint main(void) { return 0; }\n',
+    "notes/todo.txt": "write it\n",
+  },
+
+  "Java with Maven": {
+    "pom.xml":
+      "<project>\n  <groupId>com.example</groupId>\n  <artifactId>claims</artifactId>\n  <packaging>pom</packaging>\n  <modules><module>server</module><module>batch</module></modules>\n</project>\n",
+    "server/pom.xml":
+      "<project>\n  <artifactId>claims-server</artifactId>\n  <description>Takes and checks claims.</description>\n  <dependencies>\n    <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>\n    <dependency><groupId>com.acme</groupId><artifactId>acme-rating-client</artifactId></dependency>\n  </dependencies>\n</project>\n",
+    "server/Dockerfile": "FROM eclipse-temurin:21\n",
+    "server/src/main/java/com/example/claims/controller/ClaimController.java":
+      "package com.example.claims.controller;\nimport com.example.claims.service.ClaimService;\nclass ClaimController { ClaimService s; }\n",
+    "server/src/main/java/com/example/claims/controller/HealthController.java": "package com.example.claims.controller;\nclass HealthController {}\n",
+    "server/src/main/java/com/example/claims/service/ClaimService.java":
+      "package com.example.claims.service;\nimport com.example.claims.repository.ClaimRepository;\npublic class ClaimService { ClaimRepository r; }\n",
+    "server/src/main/java/com/example/claims/service/RatingService.java": "package com.example.claims.service;\npublic class RatingService {}\n",
+    "server/src/main/java/com/example/claims/repository/ClaimRepository.java": "package com.example.claims.repository;\npublic class ClaimRepository {}\n",
+    "server/src/main/java/com/example/claims/repository/Rows.java": "package com.example.claims.repository;\nclass Rows {}\n",
+    "server/src/main/resources/application.properties": "rating.url=https://rating.acme.example/v2\n",
+    "batch/pom.xml": "<project>\n  <artifactId>claims-batch</artifactId>\n</project>\n",
+    "batch/src/main/java/com/example/batch/Nightly.java": "package com.example.batch;\nclass Nightly { public static void main(String[] a) {} }\n",
+  },
+
+  Go: {
+    "go.mod": "module example.com/tracker\n\ngo 1.23\n\nrequire (\n\tgithub.com/redis/go-redis/v9 v9.5.1\n\tgithub.com/acme/geo-sdk v1.0.0\n\tgolang.org/x/text v0.14.0 // indirect\n)\n",
+    "cmd/server/main.go": 'package main\n\nimport "example.com/tracker/internal/routes"\n\nfunc main() { routes.Serve() }\n',
+    "cmd/worker/main.go": 'package main\n\nimport "example.com/tracker/internal/store"\n\nfunc main() { store.Open() }\n',
+    "internal/routes/routes.go": 'package routes\n\nimport "example.com/tracker/internal/store"\n\nfunc Serve() { store.Open() }\n',
+    "internal/routes/health.go": "package routes\n",
+    "internal/store/store.go": "package store\n\nfunc Open() {}\n",
+    "internal/store/rows.go": "package store\n",
+    Dockerfile: "FROM golang:1.23\n",
+  },
+
+  "services from one build": {
+    "compose.yml":
+      'services:\n  api:\n    build: ./app\n    ports: ["8000:8000"]\n    depends_on: [db, cache]\n    environment:\n      MAIL_URL: smtp://mail:1025\n      LEDGER_URL: ${LEDGER_URL}\n  worker:\n    build: ./app\n    command: run-worker\n    depends_on: [cache]\n  scheduler:\n    build: ./app\n    depends_on: [cache]\n  site:\n    build: ./site\n    depends_on: [api]\n  db:\n    image: postgres:16\n  cache:\n    image: redis:7\n  mail:\n    image: mailhog/mailhog\n',
+    ".env.example": "LEDGER_URL=\nAPP_NAME=shop\n",
+    "app/Dockerfile": "FROM python:3.12\n",
+    "app/requirements.txt": "fastapi\nredis\nstripe\nacme-tax-client\n",
+    "app/README.md": "# App\n\nTakes orders and sends them on.\n",
+    "app/orders/api.py": "from billing.invoice import make\n\ndef place():\n    return make()\n",
+    "app/orders/rules.py": "LIMIT = 3\n",
+    "app/billing/invoice.py": "import stripe\n\ndef make():\n    return stripe\n",
+    "app/billing/tax.py": "RATE = 1\n",
+    "app/main.py": '@app.post("/webhooks/stripe")\ndef hook():\n    return 1\n',
+    "site/package.json": npm("site", { scripts: { start: "node server.js" } }),
+    "site/server.js": 'fetch("https://maps.weather.example/today");\n',
+    "loose/one.py": "A = 1\n",
+    "docs/how.md": "# How\n",
+    CODEOWNERS: "/app/billing/ @shop/money\n/site/ @shop/web\n",
+  },
+
+  "a .NET solution": {
+    "Desk.sln": "Microsoft Visual Studio Solution File\n",
+    "Desk.Web/Desk.Web.csproj":
+      '<Project Sdk="Microsoft.NET.Sdk.Web">\n  <ItemGroup>\n    <PackageReference Include="Azure.Storage.Blobs" Version="12.0.0" />\n    <PackageReference Include="Acme.Sms.Client" Version="1.0.0" />\n  </ItemGroup>\n</Project>\n',
+    "Desk.Web/Program.cs": "using Desk.Core;\nclass Program {}\n",
+    "Desk.Web/Pages/Index.cs": "namespace Desk.Web.Pages;\nclass Index {}\n",
+    "Desk.Web/Pages/Ticket.cs": "namespace Desk.Web.Pages;\nclass Ticket {}\n",
+    "Desk.Core/Desk.Core.csproj": '<Project Sdk="Microsoft.NET.Sdk"></Project>\n',
+    "Desk.Core/Tickets.cs": "namespace Desk.Core;\npublic class Tickets {}\n",
+  },
+
+  "functions and a page": {
+    "serverless.yml": "service: resize\nprovider:\n  name: aws\nfunctions:\n  resize:\n    handler: src/resize.handler\n  clean:\n    handler: src/clean.handler\n",
+    "package.json": npm("resize", { dependencies: { "@aws-sdk/client-s3": "3", sharp: "0.33" } }),
+    "src/resize.js": 'const s3 = require("@aws-sdk/client-s3");\nexports.handler = () => s3;\n',
+    "src/clean.js": "exports.handler = () => 1;\n",
+    "web/index.html": "<h1>Pictures</h1>\n",
+    "web/app.js": 'fetch("/upload");\n',
+  },
+
+  "only ready-made images": {
+    "docker-compose.yml": "services:\n  blog:\n    image: ghost:5\n    depends_on: [db]\n  db:\n    image: mysql:8\n  adminer:\n    image: adminer\n",
+  },
+
+  "only a text": { "README.md": "# Plans\n\nThere is no code here yet.\n" },
+
+  "folders and files with odd names": {
+    "Büro & Co/package.json": npm("büro", { scripts: { start: "node ." }, dependencies: { stripe: "1" } }),
+    "Büro & Co/Rechnung's/a.js": 'require("../Post (alt)/b");\n',
+    "Büro & Co/Rechnung's/c.js": "1;\n",
+    "Büro & Co/Post (alt)/b.js": "1;\n",
+    "Büro & Co/Post (alt)/d.js": "1;\n",
+    "Büro & Co/Post-alt/e.js": 'require("../Post (alt)/b");\n',
+    "Büro & Co/Post-alt/f.js": "1;\n",
+    "注文/a.py": "A = 1\n",
+    "注文/b.py": "B = 1\n",
+    "支払い/a.py": "A = 1\n",
+    "with, comma/x.rb": "1\n",
+    "a > b/x.rb": "1\n",
+    "a~owner/x.rb": "1\n",
+  },
+};

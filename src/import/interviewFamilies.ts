@@ -11,7 +11,7 @@
  * never stands alone in a text: `{files}`, `{packages}` and `{imports}` are phrases made by `counted` ("1 source file", "14 source files").
  */
 
-import type { InterviewCard, InterviewChoice, InterviewColumn, InterviewField, InterviewLevel, InterviewOption, InterviewStep, ScanEcosystem } from "../shared/types.js";
+import type { InterviewCard, InterviewChoice, InterviewColumn, InterviewField, InterviewLevel, InterviewOption, InterviewOptions, InterviewStep, ScanEcosystem } from "../shared/types.js";
 import { slugify } from "../core/modelEdits.js";
 import { SCAN_ECOSYSTEMS } from "../shared/types.js";
 import { standing, type StandingQuestion } from "./interviewBank.js";
@@ -78,7 +78,7 @@ export interface Wording {
   question: string;
   why: string;
   choices: readonly string[];
-  /** Other labels for choices of the family. The key keeps its meaning. */
+  /** Other labels for choices of the family, filled as the question is. The key keeps its meaning. */
   labels?: Readonly<Record<string, string>>;
   /** The family's fields stand on this choice, not on the card: dp proposes to write nothing, so there is nothing of it to check. */
   fieldsOn?: string;
@@ -189,7 +189,7 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "shared", step: 3, title: "Parts with the same code", page: "Which of these are one container?" },
     { id: "parts", step: 2, title: "Parts you deploy", page: "Is each of these a part of the system?" },
     { id: "test-tools", step: 2, title: "Local test tools", page: "Are these only for local tests?" },
-    { id: "folders", step: 2, title: "Code that belongs to no part", page: "What is each of these folders?" },
+    { id: "folders", step: 2, title: "Folders that may be parts", page: "What is each of these folders?" },
     { id: "lines", step: 2, title: "Lines between the parts", page: "Is each of these a real connection?" },
     { id: "owners", step: 2, title: "Owners", page: "Who owns each of these?" },
     { id: "gaps", step: 3, title: "Missing pieces", page: "Missing pieces" },
@@ -273,6 +273,9 @@ export const LAYER_NAMES: ReadonlySet<string> = new Set([
   "entities",
   "middleware",
 ]);
+
+/** Folder names that say nothing of what is in them, compared in lower case. The folder above says more. */
+export const EMPTY_NAMES: ReadonlySet<string> = new Set(["src", "lib", "app", "main", "source", "code", "pkg"]);
 
 /** A setting whose name ends in one of these holds an address (`c1:var`). */
 export const ADDRESS_ENDINGS: readonly string[] = ["URL", "URI", "HOST", "ENDPOINT", "DSN"];
@@ -1008,7 +1011,7 @@ const C2: readonly CardFamily[] = [
   },
   {
     key: "c2:folder",
-    id: "c2:folder:<top folder, or .>",
+    id: "c2:folder:<folder, or .>",
     level: "c2",
     group: "folders",
     basis: "computed",
@@ -1024,6 +1027,14 @@ const C2: readonly CardFamily[] = [
         question: "The top folder itself has {files} and belongs to no part. What is it?",
         why: "No file says how it is run, so it would be missing from the diagrams.",
         choices: ["own", "part", "no"],
+      },
+      // A package in the folder of another part. {other} (that part) {file} (its build file). "part" has no `which` here: the
+      // part is `CardProposal.on`, and what that one's code paths cover already is settled by the answer alone.
+      package: {
+        question: "{name} has its own build file inside {other}. What is it?",
+        why: "dp found {file}, and nothing there says that it runs on its own. Until you say so, it counts as a piece of {other}.",
+        choices: ["part", "own", "no"],
+        labels: { part: "A piece of {other}" },
       },
     },
     fields: [],
@@ -1309,6 +1320,15 @@ export const counted = (n: number, word: string): string => `${n} ${n === 1 ? wo
 /** A new element's ID from its base (dp's own name for it): its slug, at most 78 characters, and still a slug after the cut, so that "-2" fits behind it. */
 export const idFrom = (base: string): string => slugify(base).slice(0, 78).replace(/-$/, "");
 
+/**
+ * What stands for a name where two names are compared, and in a key: its slug. A slug says nothing of a name in another alphabet
+ * (each becomes "element"), so such a name stands as it is written, letter case and spaces aside.
+ */
+export const nameSlug = (name: string): string => (!/[^\x20-\x7e]/.test(name) && /[a-z0-9]/i.test(name) ? slugify(name) : name.replace(/\s+/g, " ").trim().toLowerCase());
+
+/** The key in `InterviewFile.made` of a row, by its name. */
+export const rowKey = (card: string, name: string): string => `${card}#${nameSlug(name)}`;
+
 // ---------------------------------------------------------------- card IDs
 
 /** Writes a card ID. `familyOf` reads each of them back. */
@@ -1424,6 +1444,13 @@ export function familyOf(cardId: string): CardRef | null {
   return null;
 }
 
+/**
+ * Whether a card ID made with a name from the repository is read back as the family it was made for. "c3:a~owner", of a folder
+ * called "a~owner", is not: it would be the owner of the folder "a". Such a thing gets no card, so that one odd name does not
+ * take away the questions about everything else.
+ */
+export const readsBack = (cardId: string, key: FamilyKey): boolean => familyOf(cardId)?.family.key === key;
+
 /** The standing question of a card ID, or null when it is none. */
 export function standingOf(cardId: string): StandingQuestion | null {
   const ref = familyOf(cardId);
@@ -1443,9 +1470,9 @@ export const writesDraft = (cardId: string, choice: string): boolean => (choiceO
  * The fields of an answer, as they have to be filled: the card's own, then the choice's. A choice that writes nothing ("No line",
  * "Leave them out") needs none of the card's own: nobody has to say what passes along a line that is not there.
  */
-export function fieldsAsked(card: Pick<InterviewCard, "id" | "fields">, choice: InterviewChoice): InterviewField[] {
+export function fieldsAsked<O extends InterviewOptions>(card: Pick<InterviewCard<O>, "id" | "fields">, choice: InterviewChoice<O>): InterviewField<O>[] {
   const nothing = choiceOf(card.id, choice.key)?.writes.length === 0;
-  return [...(nothing ? card.fields.map(({ required: _required, ...f }) => f as InterviewField) : card.fields), ...(choice.fields ?? [])];
+  return [...(nothing ? card.fields.map(({ required: _required, ...f }) => f as InterviewField<O>) : card.fields), ...(choice.fields ?? [])];
 }
 
 /** "I don't know" puts the question on the checklist. */

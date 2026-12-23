@@ -228,6 +228,7 @@ describe("one name, one thing", () => {
     expect(b.file.objects).toEqual([{ id: "stripe", type: "system", name: "Stripe", evidence: [{ kind: "user", note: "STRIPE, Refunds. Another description" }] }]);
     expect(b.replace.size).toBe(0);
     s.main.edit((ws, sc) => updateElement(ws, sc, "stripe", { description: "" }));
+    s.file.drafts.c1!.at = "2026-12-22T09:00:00.000Z"; // the row was answered after that draft
     expect(fileOf(s, "c1", [outside("company", [{ name: "STRIPE", what: "Refunds", way: "out", about: "Another description" }])]).file.objects[0]).toMatchObject({
       description: "Another description",
     });

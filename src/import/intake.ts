@@ -314,6 +314,19 @@ const REASONS: Readonly<Record<string, string>> = {
   ELOOP: "it is a link to itself",
 };
 
+/**
+ * What is wrong with a stored text that is no JSON, without the piece of it that `JSON.parse` quotes: that can be a secret, or a
+ * line of another file when the stored one is a link. Instead, the line it is near.
+ */
+export function notJson(e: unknown, text: string): string {
+  const said = e instanceof Error ? e.message : "";
+  const at = /at position (\d+)/.exec(said)?.[1];
+  // V8 quotes 10 characters on each side of the place; dots stand where the text goes on.
+  const [, before, piece = "", after] = /, (\.{3})?"(.*)"(\.{3})? is not valid JSON$/s.exec(said) ?? [];
+  const place = at !== undefined ? Number(at) : before ? text.indexOf(piece) + 10 : after ? piece.length - 10 : null;
+  return place === null ? "not valid JSON" : `not valid JSON (near line ${text.slice(0, Math.max(place, 0)).split("\n").length})`;
+}
+
 /** The intake of a project folder: defaults when there is no file (or none that can be read: ask `unreadableFile`); `errors` when the file is not valid JSON or fails the checks. */
 export function readIntake(projectDir: string): { intake: Intake; errors: IntakeError[] } {
   let text: string;
@@ -326,7 +339,7 @@ export function readIntake(projectDir: string): { intake: Intake; errors: Intake
   try {
     data = JSON.parse(text);
   } catch (e) {
-    return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is not valid JSON (${(e as Error).message})` }] };
+    return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is ${notJson(e, text)}` }] };
   }
   return parseIntake(data);
 }

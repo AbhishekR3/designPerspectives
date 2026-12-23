@@ -7,7 +7,8 @@ import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { emptyInterview } from "../../src/import/interviewState.js";
 import { openOnly } from "../../src/import/openOnly.js";
 import { additionsOf, scanInputs, type Evidence, type Fact } from "../../src/import/scan.js";
-import type { ComposeLink, ComposePart, InterviewAnswer, InterviewCard, InterviewSection, InterviewTicks, InterviewValue, KeyCodeEntry } from "../../src/shared/types.js";
+import { filledCard } from "../../src/shared/interviewOptions.js";
+import type { ComposeLink, ComposePart, FilledCard, InterviewAnswer, InterviewSection, InterviewTicks, InterviewValue, KeyCodeEntry } from "../../src/shared/types.js";
 
 // ---------------------------------------------------------------- the scan
 
@@ -197,13 +198,13 @@ export class Interview {
     return this.section(section).cards.map((c) => c.id);
   }
 
-  find(id: string): InterviewCard | undefined {
+  find(id: string): FilledCard | undefined {
     return this.plan()
-      .sections.flatMap((s) => s.cards)
-      .find((c) => c.id === id);
+      .sections.flatMap((s) => s.cards.flatMap((c) => (c.id === id ? [filledCard(c, s.lists)] : [])))
+      .at(0);
   }
 
-  card(id: string): InterviewCard {
+  card(id: string): FilledCard {
     const c = this.find(id);
     if (!c) throw new Error(`No card ${id}`);
     return c;
@@ -233,16 +234,16 @@ export class Interview {
 }
 
 /** A field of a card, by its key: of the card itself, or `<choice>.<key>`. */
-export function field(card: InterviewCard, key: string): InterviewCard["fields"][number] | undefined {
+export function field(card: FilledCard, key: string): FilledCard["fields"][number] | undefined {
   const [choice, name] = key.includes(".") ? key.split(".") : ["", key];
   const list = choice ? (card.choices.find((c) => c.key === choice)?.fields ?? []) : card.fields;
   return list.find((f) => f.key === name);
 }
-export const valueIn = (card: InterviewCard, key: string): unknown => {
+export const valueIn = (card: FilledCard, key: string): unknown => {
   const f = field(card, key);
   return f && "value" in f ? f.value : undefined;
 };
-export const optionsIn = (card: InterviewCard, key: string): string[] => {
+export const optionsIn = (card: FilledCard, key: string): string[] => {
   const f = field(card, key);
   return f && "options" in f ? f.options.map((o) => o.id) : [];
 };

@@ -99,7 +99,7 @@ describe("the folders a project can start from", () => {
     folder(dir, "teams", ".hidden");
     folder(dir, "teams", "node_modules", "x");
     fs.symlinkSync(outside, path.join(dir, "teams", "link-out"));
-    // The folder is inside the hub, its model is not.
+    // The folder is inside the hub, its model is not: starting from it would make that model the project's.
     write(path.join(dir, "sly", "main.ts"));
     fs.symlinkSync(path.join(outside, "secret-model", "architecture"), path.join(dir, "sly", "architecture"));
     write(path.join(dir, "sly2", "main.ts"));
@@ -107,10 +107,7 @@ describe("the folders a project can start from", () => {
     fs.symlinkSync(path.join(outside, "secret-model", "architecture", "workspace.json"), path.join(dir, "sly2", "architecture", "workspace.json"));
     const c = hubClient(dir);
     const r = await c.get("/api/hub/folders");
-    expect((await ok(Promise.resolve(r))).folders).toEqual([
-      { path: "sly2", model: null, code: true },
-      { path: "teams", model: null, code: true },
-    ]);
+    expect((await ok(Promise.resolve(r))).folders).toEqual([{ path: "teams", model: null, code: true }]);
     expect(r.text).not.toContain("Secret model");
     expect(r.text).not.toContain(outside);
   });

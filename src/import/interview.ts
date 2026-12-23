@@ -10,6 +10,7 @@
 import { buildIndex, elementSummary, splitTech } from "../core/modelEdits.js";
 import { isHidden, trimSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
+import { listsNamed, optionsOf, type InterviewLists } from "../shared/interviewOptions.js";
 import { shownOwner } from "../shared/owner.js";
 import {
   DONT_KNOW,
@@ -24,6 +25,8 @@ import {
   type InterviewDropped,
   type InterviewField,
   type InterviewLevel,
+  type InterviewOption,
+  type InterviewOptions,
   type InterviewPage,
   type InterviewRejected,
   type InterviewResponse,
@@ -38,9 +41,10 @@ import { DEPTHS, type Intake } from "./intake.js";
 import { cardsToBuild } from "./fromInterview.js";
 import { standingFor } from "./interviewBank.js";
 import { buildSection, callerOf, containersWithCode, groupsOf, inOrder, markOf, standingCard, ticksIn, type PlannedCard, type SectionBuild } from "./interviewCards.js";
-import { cardIds, choiceOf, familyOf, fieldsAsked, fill, GROUP_PAGE_OVER, standingOf, writesDraft, type FamilyKey } from "./interviewFamilies.js";
+import { cardIds, choiceOf, familyOf, fieldsAsked, fill, GROUP_PAGE_OVER, standingOf, writesDraft, type FamilyKey, type OptionSource } from "./interviewFamilies.js";
 import { cmp, dirOf, evidenceIndex, groundOf, isNamed, partKey, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
 import type { InterviewFile } from "./interviewState.js";
+import type { Ledger } from "./lastImport.js";
 import { SECTION_TITLES, TEXTS } from "./interviewTexts.js";
 import { additionsOf, type Evidence } from "./scan.js";
 
@@ -88,6 +92,8 @@ export interface InterviewInputs {
   rootName: string;
   /** Section ID to its open draft (only drafts that exist). */
   openDrafts: Readonly<Record<string, { draftId: string; title: string }>>;
+  /** What imports put on main so far (ledger.json), so that a build tells what a person deleted from what never got there. Left out: nothing is known of it. */
+  ledger?: Ledger;
 }
 
 // ---------------------------------------------------------------- what a card would write
@@ -109,7 +115,7 @@ export interface CardProposal {
   line?: { from: EndRef; to: EndRef; technologies: string[] };
   /** `~owner`: the owner dp proposes (its first choice has no field, so it is nowhere else). */
   owner?: string;
-  /** Cards that write a value of something else (`~owner`, `~about`, `~files`, `~label`). */
+  /** Cards that write a value of something else (`~owner`, `~about`, `~files`, `~label`); of `c2:folder`, the part a package lies in. */
   on?: EndRef | `rel:${string}`;
   /** What main has now for each field the card can write. */
   now: Readonly<Record<string, string | readonly string[]>>;
@@ -165,27 +171,47 @@ export function ownSystem(model: InterviewModel, intake: Intake, file: Interview
 }
 
 export function planInterview(i: InterviewInputs): InterviewPlan {
+  const undone = new Map<string, string>();
+  let now = planned(i);
+  // An answer whose thing left the model since is read as one rejected in a review: asked again, with nothing resting on it.
+  while ([...now.undone.keys()].some((id) => !undone.has(id))) {
+    for (const [card, note] of now.undone) undone.set(card, note);
+    const answers = Object.fromEntries(Object.entries(i.file.answers).map(([id, a]) => [id, undone.has(id) ? { ...a, choice: REJECTED_IN_REVIEW } : a]));
+    now = planned({ ...i, file: { ...i.file, answers } });
+  }
+  if (!undone.size) return now.plan;
+  const sections = now.plan.sections.map((s) => ({
+    ...s,
+    cards: s.cards.map((c) => (undone.has(c.id) && c.state === "changed" ? { ...c, note: undone.get(c.id)!, answer: i.file.answers[c.id]! } : c)),
+  }));
+  return { ...now.plan, sections };
+}
+
+/** The plan, and the cards whose answer has to be given again (`InterviewBuild.undone`), as far as the answers say. */
+function planned(i: InterviewInputs): { plan: InterviewPlan; undone: ReadonlyMap<string, string> } {
   const system = ownSystem(i.model, i.intake, i.file);
   const g = groundOf(i, system);
-  const planned = [aboutPart(g), c1Part(g), c2Part(g), ...c3Parts(g)];
-  const sections = planned.map((p) => p.section);
+  const parts = [aboutPart(g), c1Part(g), c2Part(g), ...c3Parts(g)];
+  const sections = parts.map((p) => p.section);
   const cards = new Set(sections.flatMap((s) => s.cards.map((c) => c.id)));
   const plan: InterviewPlan = {
     sections,
     own: system,
-    proposals: new Map(planned.flatMap((p) => p.cards.flatMap((c) => (c.proposal ? [[c.card.id, c.proposal] as const] : [])))),
+    proposals: new Map(parts.flatMap((p) => p.cards.flatMap((c) => (c.proposal ? [[c.card.id, c.proposal] as const] : [])))),
     rescan: rescanOf(i),
     resume: resumeOf(sections),
     dropped: droppedOf(g, cards),
   };
-  return { ...plan, sections: sections.map((s) => ({ ...s, ...readyOf(plan, i, s) })) };
+  const undone = new Map<string, string>();
+  return { plan: { ...plan, sections: sections.map((s) => ({ ...s, ...readyOf(plan, i, s, undone) })) }, undone };
 }
 
-/** How many answers a build would still do something with. It is known only once every card has its state. */
-function readyOf(plan: InterviewPlan, i: InterviewInputs, s: InterviewSection): Pick<InterviewSection, "ready" | "idle"> {
+/** How many answers a build would still do something with. It is known only once every card has its state. `undone` gets the ones that are to be asked again. */
+function readyOf(plan: InterviewPlan, i: InterviewInputs, s: InterviewSection, undone: Map<string, string>): Pick<InterviewSection, "ready" | "idle"> {
   // `c3` only asks which containers to look inside.
   if (s.state !== "open" || !s.level || s.id === "c3") return { ready: 0 };
-  const todo = cardsToBuild(plan, i, s.id);
+  const { cards: todo, undone: gone } = cardsToBuild(plan, i, s.id);
+  for (const [card, note] of gone) undone.set(card, note);
   const answers = s.cards.filter((c) => c.state === "answered" && c.answer && writesDraft(c.id, c.answer.choice));
   // Our own system has no card: the draft of C1 makes it from step 1, also when nothing is around it.
   const ready = answers.filter((c) => todo.has(c.id)).length + ([...todo].some((id) => id.startsWith("about:")) ? 1 : 0);
@@ -204,12 +230,12 @@ function goneName(ref: string): string {
 }
 
 /** What is wrong with the values of an answer today: a picked thing that is gone, or a required value that is empty. null: nothing. */
-function lacks(fields: readonly InterviewField[], values: Readonly<Record<string, InterviewValue>>, offers: (ref: string) => boolean): string | null {
+function lacks(fields: readonly InterviewField[], values: Readonly<Record<string, InterviewValue>>, lists: InterviewLists, offers: (ref: string) => boolean): string | null {
   const empty = (label: string): string => fill(TEXTS.empty, { label });
   for (const f of fields) {
     const v = own(values, f.key);
-    const known = (options: readonly { id: string }[], typed: string | undefined) => {
-      const ids = new Set(options.map((o) => o.id));
+    const known = (options: InterviewOptions, typed: string | undefined) => {
+      const ids = new Set(optionsOf(options, lists).map((o) => o.id));
       return (id: string): string | null => (ids.has(id) || (typed !== undefined && id.startsWith("new:")) || offers(id) ? null : fill(TEXTS.optionGone, { label: goneName(id) }));
     };
     let bad: string | null | undefined = null;
@@ -241,17 +267,20 @@ function lacks(fields: readonly InterviewField[], values: Readonly<Record<string
 const LEAVES_EMPTY = "whole";
 
 /** The state of a card, first that holds, and why it is `changed` or what it is in the model. */
-function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, offers: (ref: string) => boolean): { state: InterviewCardState; note?: string } {
+function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, offers: (ref: string) => boolean): { state: InterviewCardState; note?: string } {
   const { card } = p;
   const changed = (note: string): { state: InterviewCardState; note: string } => ({ state: "changed", note });
   if (p.onMain) return { state: "inModel", note: p.onMain.name ? fill(TEXTS.inModel, { name: p.onMain.name }) : TEXTS.inModelPlain };
-  // What intake.json holds is an answer too, whoever wrote it there.
-  if (!a) return { state: p.intake?.length ? "answered" : "open" };
+  // What intake.json holds is an answer too, whoever wrote it there. So is what other cards of a list decided about all of it: a new
+  // part on main puts its packages on a card of their own, and nobody is asked about them a second time.
+  if (!a) return { state: p.intake?.length || (familyOf(card.id)!.family.compare === "items" && !p.fresh) ? "answered" : "open" };
   if (a.choice === DONT_KNOW) return { state: "unknown" };
   if (a.choice === REJECTED_IN_REVIEW) return changed(TEXTS.rejectedInReview);
   const choice = card.choices.find((c) => c.key === a.choice);
   const writes = choiceOf(card.id, a.choice)?.writes ?? [];
-  if (!choice) return changed(TEXTS.notOffered);
+  // "Part of another one" is offered only while there is another one: what they picked says more than the choice.
+  const picked = a.values?.which;
+  if (!choice) return changed(typeof picked === "string" && choiceOf(card.id, a.choice) ? fill(TEXTS.optionGone, { label: goneName(picked) }) : TEXTS.notOffered);
   const { compare } = familyOf(card.id)!.family;
   if (compare === "of" && writes.length && a.of !== of) return changed(TEXTS.proposalChanged);
   const fields = fieldsAsked(card, choice);
@@ -261,18 +290,18 @@ function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, offe
     return gone ? changed(fill(TEXTS.empty, { label: fields[0]?.label ?? choice.label })) : { state: "answered" };
   }
   if (compare === "items") return p.fresh ? changed(fill(TEXTS.newItems, { n: p.fresh })) : { state: "answered" };
-  const bad = lacks(fields, a.values ?? {}, offers);
+  const bad = lacks(fields, a.values ?? {}, lists, offers);
   return bad ? changed(bad) : { state: "answered" };
 }
 
 /** The card as the page gets it. */
-function finished(p: PlannedCard, i: InterviewInputs, build: SectionBuild): InterviewCard {
+function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, build: SectionBuild): InterviewCard {
   const { id } = p.card;
   const family = familyOf(id)!.family;
   // Nothing dp proposes stands on these two: the person types it all.
   const of = family.key === "standing" || family.key === "c1:callers" ? "-" : markOf(p);
   const a = answerAt(i, id);
-  const { state, note } = judged(p, of, a, build.offers);
+  const { state, note } = judged(p, of, a, lists, build.offers);
   const closed = state === "inModel" ? { choices: [], fields: [], backed: false } : {};
   return { ...p.card, ...closed, of, state, ...(note === undefined ? {} : { note }), ...(a ? { answer: a } : {}), ...(p.onMain?.id === undefined ? {} : { modelId: p.onMain.id }) };
 }
@@ -314,7 +343,7 @@ type Head = Pick<InterviewSection, "id" | "level" | "title"> & Partial<Pick<Inte
 
 /** A section with no cards: it is off, or it waits. */
 const shut = (g: Ground, head: Head, state: Pick<InterviewSection, "state" | "waiting">): Part => ({
-  section: { ...head, ...state, groups: [], pages: [], cards: [], counts: NO_COUNTS, ready: 0, ...draftOf(g, head.id) },
+  section: { ...head, ...state, groups: [], pages: [], cards: [], lists: {}, counts: NO_COUNTS, ready: 0, ...draftOf(g, head.id) },
   cards: [],
 });
 
@@ -354,7 +383,9 @@ function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "w
     for (const c of buildSection(id, g, "widest").cards) sizes.set(c.card.group, (sizes.get(c.card.group) ?? 0) + 1);
     for (const [group, n] of sizes) if (n > GROUP_PAGE_OVER) rows.add(group);
   }
-  const cards = inOrder(id, planned).map((p) => finished(p, i, build));
+  const lists = (of: Parameters<typeof listsNamed>[0]): Record<string, InterviewOption[]> => Object.fromEntries(listsNamed(of).map((name) => [name, build.lists.all(name as OptionSource)]));
+  const all = lists(planned.map((p) => p.card));
+  const cards = inOrder(id, planned).map((p) => finished(p, i, all, build));
   const byId = new Map(cards.map((c) => [c.id, c]));
   const pages = pagesOf(id, cards, rows);
   const used = new Set(pages.map((p) => p.group));
@@ -365,6 +396,8 @@ function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "w
       groups: groupsOf(id).flatMap((x) => (used.has(x.id) ? [{ id: x.id, step: x.step, title: x.title }] : [])),
       pages,
       cards,
+      // A card that is in the model asks nothing any more, so its list need not be sent.
+      lists: lists(cards),
       counts: countsOf(pages, byId, added),
       ready: 0, // `readyOf`
       ...draftOf(g, id),
@@ -527,7 +560,8 @@ function foundIn(ev: EvidenceIndex, i: InterviewInputs): (id: string) => boolean
       case "c2:part":
         return ev.parts.has(id);
       case "c2:folder":
-        return parts.folder === TOP ? ev.sources.direct(TOP) > 0 : ev.sources.count(parts.folder!) > 0;
+        // Below the top level it is the build file there that asks.
+        return parts.folder === TOP ? ev.sources.direct(TOP) > 0 : ev.sources.count(parts.folder!) > 0 && (!parts.folder!.includes("/") || ev.packages.has(parts.folder!));
       case "c3:part":
         return ev.folders.has(parts.folder!);
       case "c3:layers":
@@ -561,8 +595,10 @@ function linesFound(ev: EvidenceIndex, i: InterviewInputs): Set<string> {
   const out = new Set<string>();
   for (const l of ev.more.composeLinks) for (const a of names(cardIds.part(partKey(l.from)))) for (const b of names(cardIds.part(partKey(l.to)))) out.add(cardIds.partLine(a, b));
   for (const [from, to] of i.evidence.imports) for (const a of names(cardIds.component(from))) for (const b of names(cardIds.component(to))) out.add(cardIds.componentLine(a, b));
+  // A folder a person made a part of (`c2:folder`) is an end like any part.
+  const folders = Object.keys(i.file.answers).flatMap((id) => (familyOf(id)?.family.key === "c2:folder" ? [{ id, folder: familyOf(id)!.parts.folder!, facts: [] }] : []));
   for (const [system, facts] of ev.systems)
-    for (const p of ev.parts.values()) {
+    for (const p of [...ev.parts.values(), ...folders]) {
       const { folder } = p;
       const near = facts.some((f) => p.facts.some((x) => x.path === f.path) || (folder !== null && (folder === TOP || f.path.startsWith(`${folder}/`))));
       if (near) for (const a of names(p.id)) out.add(cardIds.partLine(a, `system:${system}`));

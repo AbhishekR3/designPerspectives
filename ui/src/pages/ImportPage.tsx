@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { api, ApiError } from "../api";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
@@ -19,7 +20,7 @@ import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { canFinalizeImport } from "./importPermissions";
 import { importPagePath, interviewPath, type ImportLevelId, type ImportRoute } from "./importRoute";
-import { addBackAnswer, FOLDERS_CARD, rejectedText, waitingText } from "./interviewText";
+import { addBackAnswer, cardIn, FOLDERS_CARD, rejectedText, waitingText } from "./interviewText";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
 const MAX_DESCRIPTION = 60 * 1024;
@@ -571,19 +572,20 @@ function SkippedFolders({ overview, canImport, scanning, onScan, onChanged }: { 
   const total = overview.evidence?.skippedComponentsTotal ?? folders.length;
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   if (folders.length === 0) return null;
   const addBack = async (path: string) => {
     if (busy) return;
     setBusy(true);
     try {
       const { sections } = await api.interview();
-      const answer = addBackAnswer(
-        sections?.flatMap((s) => s.cards).find((c) => c.id === FOLDERS_CARD),
-        path,
-      );
+      const answer = addBackAnswer(sections?.flatMap((s) => s.cards.flatMap((c) => (c.id === FOLDERS_CARD ? [cardIn(s, c)] : [])))[0], path);
       if (!answer) return notify.error("dp could not add this folder back. Scan again, then try once more.");
       await api.interviewSave({ answers: { [FOLDERS_CARD]: answer } });
-      setAdded((x) => new Set([...x, path]));
+      flushSync(() => setAdded((x) => new Set([...x, path])));
+      // The button is gone: on to the next folder, or to the scan.
+      (list.current?.querySelector("button") ?? again.current)?.focus();
       onChanged();
     } catch (e) {
       notify.error(errorMessage(e));
@@ -598,12 +600,12 @@ function SkippedFolders({ overview, canImport, scanning, onScan, onChanged }: { 
       {folders.some((f) => added.has(f.path)) && (
         <p className="row wrap small" role="status" data-testid="skipped-rescan">
           <span>Scan again to see the folders you added back.</span>
-          <button className="tiny" onClick={onScan} disabled={scanning} aria-busy={scanning}>
+          <button ref={again} className="tiny" onClick={onScan} disabled={scanning} aria-busy={scanning}>
             Scan again
           </button>
         </p>
       )}
-      <ul className="import-list">
+      <ul className="import-list" ref={list}>
         {folders.map((f) => (
           <li key={f.path}>
             <span>

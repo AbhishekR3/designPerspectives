@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { Modal } from "../panels/formParts";
+import { insideHub, startChoice } from "../startChoice";
 import type { ProjectRemovalPreview } from "../types";
 
 export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: { id: string; name: string }; onClose(): void; onRemoved(): Promise<void> | void }) {
@@ -72,6 +73,10 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
           {preview.folder === project.id ? (
             <>
               To add it back, use New project with the ID <code>{project.id}</code>; dp asks before it uses the model there.
+            </>
+          ) : insideHub(preview.folder) ? (
+            <>
+              To add it back, use New project and choose “{startChoice("adopt").label}”. If the folder is not listed there, list it in <code>hub.json</code> again.
             </>
           ) : (
             <>

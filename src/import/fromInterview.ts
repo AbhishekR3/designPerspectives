@@ -4,13 +4,15 @@
  * the ones every import file goes through.
  *
  * Three passes over the answered cards, each in the order of the page: the objects, then the values that go on something
- * (an owner, a description, a folder), then the lines, whose ends are known by then. Two rules hold for every card and row:
+ * (an owner, a description, a folder), then the lines, whose ends are known by then. Three rules hold for every card and row:
  * - one name, one thing: what has the name of a thing of the same type, on main or in this file, is that thing;
- * - what a card answered for a thing on main goes in `replace`; what only came along with a name fills what is empty.
+ * - what a card answered for a thing on main goes in `replace`; what only came along with a name fills what is empty;
+ * - an answer is written once. What it put on main (the ledger knows) and a person changed or deleted there since is not written
+ *   again: the card is in `undone`, and is asked again. An answer given after the last build counts as new.
  */
 
 import { languageName, languageOf } from "../core/fileTypes.js";
-import { pathsCover, slugify, splitTech, unique } from "../core/modelEdits.js";
+import { numberedFrom, pathsCover, splitTech, unique } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
 import {
   IMPORT_OBJECT_TYPES,
@@ -31,8 +33,9 @@ import {
 import { isUses, KIND_OF } from "./checks.js";
 import type { CardProposal, InterviewInputs, InterviewObject, InterviewPlan, InterviewRel } from "./interview.js";
 import { READ_LABELS, rowsOf, STORE_LABELS, type StandingQuestion } from "./interviewBank.js";
-import { familyOf, fill, idFrom, NAME_CHARS, standingOf, writesDraft } from "./interviewFamilies.js";
+import { familyOf, fill, idFrom, NAME_CHARS, nameSlug, rowKey, standingOf, writesDraft } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
+import { emptyLedger, isEmptyValue, keyCodeField, type Ledger, type LedgerValue } from "./lastImport.js";
 import { MIN_USER_NOTE, type ReviewSeed } from "./review.js";
 import { IMPORT_SCHEMA_VERSION, MAX_EVIDENCE_TEXT, MAX_STRING, pointer } from "./schema.js";
 
@@ -46,6 +49,8 @@ export interface InterviewBuild {
   made: Readonly<Record<string, string>>;
   /** Answers that are not in the file. */
   held: { card: string; why: string }[];
+  /** Card ID to why it has to be asked again: what the answer put on main is not there any more. */
+  undone: ReadonlyMap<string, string>;
 }
 
 /** `builder`: who builds. `section`: `c1`, `c2` or `c3:<container ID>`. */
@@ -59,7 +64,7 @@ export function importFileFrom(plan: InterviewPlan, i: InterviewInputs, section:
  * The cards of a section that a build still has something to do with: what they say is not all on main, or they would be held, and
  * the build says why. An answer that main has already is done, though no card can tell (rows a person typed, key code).
  */
-export function cardsToBuild(plan: InterviewPlan, i: InterviewInputs, section: string): ReadonlySet<string> {
+export function cardsToBuild(plan: InterviewPlan, i: InterviewInputs, section: string): { cards: ReadonlySet<string>; undone: InterviewBuild["undone"] } {
   const b = importFileFrom(plan, i, section, null);
   const out = new Set(b.held.map((h) => h.card));
   const waits = (at: string): void => b.seeds.get(at)!.cards.forEach((c) => out.add(c));
@@ -76,7 +81,7 @@ export function cardsToBuild(plan: InterviewPlan, i: InterviewInputs, section: s
     const r = lines.get(`${l.source}\u0000${l.target}\u0000${l.description}`);
     if (!r || !same(l.technologies, r.technologies)) waits(pointer("/relationships", n));
   });
-  return out;
+  return { cards: out, undone: b.undone };
 }
 
 // ---------------------------------------------------------------- small parts
@@ -88,14 +93,8 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 const sameText = (a: string, b: string): boolean => squash(a).toLowerCase() === squash(b).toLowerCase();
 
-/** Two names are one when their slugs are. A slug says nothing of a name in another alphabet, so those are compared as they are written. */
-function nameKey(scope: string, name: string): string {
-  const plain = !/[^\x20-\x7e]/.test(name) && /[a-z0-9]/i.test(name);
-  return `${scope}\u0000${plain ? slugify(name) : `=${squash(name).toLowerCase()}`}`;
-}
-
-/** The key in `made` of a row or a ticked file. */
-const rowKey = (card: string, name: string): string => `${card}#${slugify(name)}`;
+/** Two names are one when their slugs are. */
+const nameKey = (scope: string, name: string): string => `${scope}\u0000${nameSlug(name)}`;
 
 const cell = (row: Readonly<Record<string, string>>, key: string): string => (row[key] ?? "").trim();
 /** What a row says, as one statement. No colon: "Credentials: login data" reads as a secret, and the checks would refuse the file. */
@@ -294,6 +293,10 @@ class Build {
   readonly #replace = new Map<string, Set<string>>();
   readonly #made = new Map<string, string>();
   readonly #held: { card: string; why: string }[] = [];
+  readonly #undone = new Map<string, string>();
+  readonly #ledger: Ledger;
+  /** When the section was last built. null: never, or that draft is still open, and main has nothing of it yet. */
+  readonly #builtAt: string | null;
   /** The own system's ID: on main, or made here (C1). */
   #own: string | null;
 
@@ -314,6 +317,8 @@ class Build {
     }
     for (const r of i.model.relationships) this.#relAt.set(`${r.source}\u0000${r.target}\u0000${r.description.trim()}`, r);
     this.#own = plan.own.id;
+    this.#ledger = i.ledger ?? emptyLedger();
+    this.#builtAt = Object.hasOwn(i.file.drafts, section.id) && !Object.hasOwn(i.openDrafts, section.id) ? i.file.drafts[section.id]!.at : null;
   }
 
   file(): InterviewBuild {
@@ -322,7 +327,9 @@ class Build {
     const order = new Map(this.section.cards.map((c, n) => [c.id, n]));
     const at = (card: string) => order.get(card) ?? -1;
     for (const c of cards) this.#objects(c, c.answer!);
-    for (const c of cards) this.#values(c, c.answer!);
+    // Key code last: which folders a thing has is known only once every card has given it its own.
+    const givesCode = (c: InterviewCard): boolean => familyOf(c.id)!.family.key === "c3:~files" || standingOf(c.id)?.becomes.kind === "key-code";
+    for (const c of [...cards.filter((x) => !givesCode(x)), ...cards.filter(givesCode)]) this.#values(c, c.answer!);
     for (const c of cards) this.#linesOf(c, c.answer!);
     for (const w of [...this.#wanted].sort((a, b) => at(a.card.id) - at(b.card.id))) this.#line(w);
 
@@ -337,6 +344,7 @@ class Build {
       replace: this.#replace,
       made: Object.fromEntries([...this.#made].sort(([a], [b]) => cmp(a, b))),
       held: this.#held.sort((a, b) => at(a.card) - at(b.card)),
+      undone: this.#undone,
     };
   }
 
@@ -392,6 +400,37 @@ class Build {
     this.#replace.set(id, (this.#replace.get(id) ?? new Set()).add(field));
   }
 
+  // ---- what reached main before
+
+  /** The answer had its build: what it says and main has not is what a person changed since. */
+  #built(s: Source): boolean {
+    return this.#builtAt !== null && s.answer !== undefined && s.answer.at <= this.#builtAt;
+  }
+
+  #undo(card: string, note: string): null {
+    if (!this.#undone.has(card)) this.#undone.set(card, note);
+    return null;
+  }
+
+  /** Whether an import put this value on main, a list: each of its entries. */
+  #reached(id: string, field: string, value: LedgerValue): boolean {
+    const was = this.#ledger.elements[id]?.[field];
+    if (was === undefined || isEmptyValue(value)) return false;
+    if (!Array.isArray(value)) return was === value;
+    return Array.isArray(was) && value.every((v) => (field === "codePaths" ? pathsCover(was, v) : was.some((w) => (field === "keyCode" ? w === v : sameText(w, v)))));
+  }
+
+  /** The ID an end has, or had while it was on main. */
+  #onceAt(ref: string): string {
+    const card = ref.startsWith("card:") ? ref.slice(5) : "";
+    return this.#idOf(ref) ?? (Object.hasOwn(this.i.file.made, card) ? this.i.file.made[card]! : ref.replace(/^el:/, ""));
+  }
+
+  /** Whether an import drew this line on main: the ID of a line is made of its ends. */
+  #drawn(source: string, target: string, label: string): boolean {
+    return Object.entries(this.#ledger.relationships).some(([id, r]) => r.description === label && numberedFrom(id, `${source}--${target}`));
+  }
+
   // ---- things
 
   #typeOf(id: string): ImportObjectType {
@@ -415,15 +454,16 @@ class Build {
     const parent = n.type === "container" ? this.#idOrHold("own", source.card) : n.type === "component" ? this.section.container!.id : null;
     if (n.type === "container" && parent === null) return null;
     const key = nameKey(parent ?? "", name);
-    const was = this.i.file.made[n.key];
-    const there = this.#madeOnMain(was, n.type, parent, key) ?? this.#names.get(key);
+    const was = this.#madeBefore(n.key);
+    const there = this.#madeOnMain(was, n.type) ?? this.#names.get(key);
     let t: Thing;
     if (there !== undefined) {
       if (this.#typeOf(there) !== n.type) return this.#hold(source.card, fill(TEXTS.nameTaken, { name }));
       t = this.#entryOf(there);
-      this.#fillEmpty(t, n.fields);
+      this.#fillEmpty(t, n.fields, source);
     } else {
-      const id = was !== undefined && !this.#ids.has(was) ? was : unique(idFrom(n.base || name), this.#ids);
+      if (was !== undefined && this.#ledger.elements[was] && !this.#main.has(was) && this.#built(source)) return this.#undo(source.card, fill(TEXTS.goneThing, { name }));
+      const id = was !== undefined && !this.#ids.has(was) ? was : this.#newId(n.base || name);
       this.#ids.add(id);
       this.#names.set(key, id);
       t = { id, type: n.type, name, parent, main: null, fields: { ...n.fields }, basis: new Basis() };
@@ -434,20 +474,44 @@ class Build {
     return t.id;
   }
 
-  /** What an earlier build made of this answer, when it reached main: that thing, whatever it is called now. A slug of a name in another alphabet can be another row's, so there the name has to be the same. */
-  #madeOnMain(id: string | undefined, type: ImportObjectType, parent: string | null, key: string): string | undefined {
-    const e = id === undefined ? undefined : this.#main.get(id);
-    if (!e || e.kind !== KIND_OF[type] || (e.parent ?? null) !== parent) return undefined;
-    return !key.includes("\u0000=") || nameKey(parent ?? "", e.name) === key ? id : undefined;
+  /**
+   * An ID nothing has. The slug of a name in another alphabet says nothing ("element"), so there an ID that any answer was given
+   * before is passed over too: with the first thing gone from main, two answers would else be taken for one thing.
+   */
+  #newId(base: string): string {
+    const given = idFrom(nameSlug(base)) === nameSlug(base) ? [] : Object.values(this.i.file.made);
+    return unique(idFrom(base), new Set([...this.#ids, ...given]));
+  }
+
+  /** The ID an earlier build gave to a key of `made`. A package that every scan knows since a person said so was answered on its own card then. */
+  #madeBefore(key: string): string | undefined {
+    const { made, answers } = this.i.file;
+    if (Object.hasOwn(made, key)) return made[key];
+    const system = key.startsWith("c1:system:") ? key.slice("c1:system:".length) : null;
+    const card = system === null ? undefined : Object.keys(answers).find((id) => id.startsWith("c1:dep:") && answers[id]!.values?.name === system && Object.hasOwn(made, id));
+    return card === undefined ? undefined : made[card];
+  }
+
+  /** What an earlier build made of this answer, when it reached main: that thing, whatever it is called and wherever it stands now. */
+  #madeOnMain(id: string | undefined, type: ImportObjectType): string | undefined {
+    return id !== undefined && this.#main.get(id)?.kind === KIND_OF[type] ? id : undefined;
   }
 
   /**
    * A second card with the name of a thing: it only adds what the thing has not. On main nothing of it is in `replace`, since the
    * person did not see main's value; of a thing made here, the folders and the key code of both count. Our own system takes
-   * nothing: a service that has its name says nothing about it.
+   * nothing: a service that has its name says nothing about it. What an import wrote before and main has not any more, a person
+   * emptied: that stays, unless they answered again.
    */
-  #fillEmpty(t: Thing, f: Fields): void {
+  #fillEmpty(t: Thing, given: Fields, source: Source): void {
     if (t.id === this.#own) return;
+    const f = { ...given };
+    if (t.main)
+      for (const k of ["description", "owner", "archType", "technologies", "codePaths", "keyCode"] as const) {
+        if (!f[k]?.length || t.main[k].length || isEmptyValue(this.#ledger.elements[t.id]?.[k])) continue;
+        if (this.#built(source)) delete f[k];
+        else this.#replaces(t.id, k);
+      }
     const empty = (k: "description" | "owner" | "archType" | "technologies") => !t.fields[k]?.length && !t.main?.[k].length;
     if (f.description && empty("description")) t.fields.description = f.description;
     if (f.owner && empty("owner")) t.fields.owner = f.owner;
@@ -459,6 +523,8 @@ class Build {
 
   /** What a card says of a thing that is there: a text replaces, a list grows. For one on main these are the answered fields. */
   #put(ref: string, f: Fields, source: Source): void {
+    // Gone with its thing, which has a card that says so. It comes back with the thing.
+    if (this.#idOf(ref) === null && this.#built(source) && this.#ledger.elements[this.#onceAt(ref)]) return;
     const id = this.#idOrHold(ref, source.card);
     if (id === null) return;
     const t = this.#entryOf(id);
@@ -472,6 +538,13 @@ class Build {
     };
     // A list that gained nothing is what the thing has already.
     for (const k of LISTS) if (next[k] && next[k].length === now(k).length) delete next[k];
+    if (t.main && this.#built(source))
+      for (const k of ["description", "owner", ...LISTS] as const) {
+        const value = k === "keyCode" ? keyCodeField(f.keyCode ?? []) : (f[k] ?? "");
+        if (!next[k] || JSON.stringify(next[k]) === JSON.stringify(t.main[k]) || !this.#reached(id, k, value)) continue;
+        this.#undo(source.card, fill(TEXTS.goneValue, { name: t.name }));
+        delete next[k];
+      }
     Object.assign(t.fields, next);
     if (t.main) for (const k of Object.keys(next)) this.#replaces(id, k);
     t.basis.add(source);
@@ -491,10 +564,13 @@ class Build {
     const owner = ownerLine(intake.ownership);
     if (this.#own !== null) {
       const main = this.#main.get(this.#own);
-      if (main && !main.owner && owner && file.answers["about:owner"]?.choice === "set") {
+      const said = about("owner", owner);
+      // An owner a person took off it after it was there stays off.
+      if (main && !main.owner && owner && file.answers["about:owner"]?.choice === "set" && !(this.#built(said) && this.#reached(main.id, "owner", owner))) {
         const t = this.#entryOf(this.#own);
         t.fields.owner = owner;
-        t.basis.add(about("owner", owner));
+        if (!isEmptyValue(this.#ledger.elements[main.id]?.owner)) this.#replaces(main.id, "owner");
+        t.basis.add(said);
       }
       return;
     }
@@ -502,7 +578,7 @@ class Build {
     if (!name) return;
     const key = nameKey("", name);
     const was = file.made["about:name"];
-    const there = this.#madeOnMain(was, "system", null, key);
+    const there = this.#madeOnMain(was, "system");
     if (there !== undefined) {
       this.#own = there;
       return;
@@ -512,7 +588,7 @@ class Build {
       this.#hold("about:name", fill(TEXTS.nameTaken, { name }));
       return;
     }
-    const id = was !== undefined && !this.#ids.has(was) ? was : unique(idFrom(name), this.#ids);
+    const id = was !== undefined && !this.#ids.has(was) ? was : this.#newId(name);
     const purpose = intake.system.purpose.trim();
     const t: Thing = { id, type: "system", name, parent: null, main: null, fields: { ...(purpose ? { description: purpose } : {}), ...(owner ? { owner } : {}) }, basis: new Basis() };
     t.basis.add(about("name", name));
@@ -686,7 +762,7 @@ class Build {
       return e !== undefined && !e.codePaths.includes(f);
     };
     for (const [f, name] of fileNames(files, isTaken, below))
-      this.#thing({ key: rowKey(c.id, f), type: "component", name, fields: { codePaths: [f], technologies: languagesOf(f) } }, { card: c.id, answer: a, evidence: [{ kind: "file", path: f }] });
+      this.#thing({ key: `${c.id}#${f}`, type: "component", name, fields: { codePaths: [f], technologies: languagesOf(f) } }, { card: c.id, answer: a, evidence: [{ kind: "file", path: f }] });
   }
 
   // ---- pass 2: values of something that is there, or made above
@@ -705,23 +781,50 @@ class Build {
       case "~about": {
         const taken = ["description", "technology"].filter((k) => Object.hasOwn(a.taken ?? {}, k));
         const evidence = taken.flatMap((k) => this.#offered(c.id, k, textOf(c, k)));
-        this.#put(on, { description: textOf(c, "description"), technologies: splitTech(textOf(c, "technology")) }, source(evidence, ...typedIn(a, "description", "technology")));
+        // It asks for what is empty. A part that got the name of one on main is that one, and what it says there was not on the page.
+        const main = this.#main.get(this.#idOf(on) ?? "");
+        const said = { description: main?.description.trim() ? "" : textOf(c, "description"), technologies: main?.technologies.length ? [] : splitTech(textOf(c, "technology")) };
+        this.#put(on, said, source(evidence, ...typedIn(a, "description", "technology")));
         return;
       }
       case "c3:~files":
-        this.#put(on, { keyCode: keyCodeIn(c) }, source(keyCodeEvidence(keyCodeIn(c))));
+        this.#keyCode(on, c, a);
         return;
       case "c2:folder":
-      case "c3:part":
-        if (a.choice === "part") this.#put(textOf(c, "which"), { codePaths: p.object?.codePaths ?? [parts.folder!] }, source(p.evidence));
+      case "c3:part": {
+        if (a.choice !== "part") return;
+        const paths = p.object?.codePaths ?? [parts.folder!];
+        // A piece of the part it lies in: that one has the folder with its own, now or once it is made.
+        if (p.on && this.#hasCode(p.on, paths)) return;
+        this.#put(p.on ?? textOf(c, "which"), { codePaths: paths }, source(p.evidence));
         return;
+      }
       case "standing": {
         const { kind } = standingOf(c.id)!.becomes;
         const container = `el:${this.section.container?.id ?? ""}`;
-        if (kind === "key-code") this.#put(container, { keyCode: keyCodeIn(c) }, source(keyCodeEvidence(keyCodeIn(c))));
+        if (kind === "key-code") this.#keyCode(container, c, a);
         if (kind === "technology") this.#put(container, { technologies: splitTech(textOf(c, "technology")) }, source([], ...typedIn(a, "technology")));
       }
     }
+  }
+
+  /** The key code of a thing. A folder can go to another part after the files in it were picked: then the question is asked again. */
+  #keyCode(ref: string, c: InterviewCard, a: InterviewAnswer): void {
+    const code = keyCodeIn(c);
+    const id = this.#idOf(ref);
+    const main = id === null ? undefined : this.#main.get(id);
+    const has = id === null ? [] : (this.#things.get(id)?.fields.codePaths ?? main?.codePaths ?? []);
+    const out = has.length ? code.find((x) => !pathsCover(has, x.path) && !main?.keyCode.some((k) => k.path === x.path && k.name === x.name)) : undefined;
+    if (out) return void this.#undo(c.id, fill(TEXTS.outsideCode, { path: out.path, name: this.#nameOf(id!) }));
+    this.#put(ref, { keyCode: code }, { card: c.id, answer: a, evidence: keyCodeEvidence(code) });
+  }
+
+  /** Whether a thing covers these paths, also one that is not there yet: it takes its whole folder. */
+  #hasCode(ref: string, paths: readonly string[]): boolean {
+    const id = this.#idOf(ref);
+    if (id === null) return true;
+    const has = [...(this.#things.get(id)?.fields.codePaths ?? []), ...(this.#main.get(id)?.codePaths ?? [])];
+    return paths.every((x) => pathsCover(has, x));
   }
 
   /** What main says the container of the section does with a thing: its part does the same. */
@@ -792,6 +895,8 @@ class Build {
   }
 
   #line(w: Wanted): void {
+    // Gone with the thing it went to: the card of that one says so.
+    if (this.#built(w.source) && [w.from, w.to].some((x) => this.#idOf(x) === null) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim())) return;
     const source = this.#idOrHold(w.from, w.card.id);
     const target = source === null ? null : this.#idOrHold(w.to, w.card.id);
     if (source === null || target === null) return;
@@ -802,6 +907,12 @@ class Build {
     const description = this.#label(w.label, w.card.id);
     if (description === null) return;
     const key = `${source}\u0000${target}\u0000${description}`;
+    // A line of something that is made here again comes with it.
+    if (!this.#relAt.has(key) && this.#main.has(source) && this.#main.has(target) && this.#built(w.source) && this.#drawn(source, target, description)) {
+      // With another label it is that line still.
+      if (!this.i.model.relationships.some((r) => r.source === source && r.target === target)) this.#undo(w.card.id, fill(TEXTS.goneLine, { a: this.#nameOf(source), b: this.#nameOf(target) }));
+      return;
+    }
     let line = this.#lineAt.get(key);
     if (!line) {
       line = { source, target, description, technologies: [], main: this.#relAt.get(key) ?? null, basis: new Basis() };
@@ -823,6 +934,10 @@ class Build {
     const main = this.#rels.get(id);
     const description = main && this.#label(given, source.card);
     if (!main || !description) return;
+    if (this.#built(source) && this.#ledger.relationships[id]?.description === description && main.description.trim() !== description) {
+      this.#undo(source.card, fill(TEXTS.goneValue, { name: `${this.#nameOf(main.source)} → ${this.#nameOf(main.target)}` }));
+      return;
+    }
     const line: Line = { id, source: main.source, target: main.target, description, technologies: [], main, basis: new Basis() };
     line.basis.add(source);
     this.#lines.push(line);

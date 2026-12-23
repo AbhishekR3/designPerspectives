@@ -12,6 +12,7 @@ import { buildFromLoaded, type InterviewBuildOptions } from "../../src/import/in
 import type { CardProposal, InterviewInputs, InterviewModel, InterviewPlan } from "../../src/import/interview.js";
 import { familyOf, writesDraft, type ChoiceSpec, type FieldSpec, standingOf } from "../../src/import/interviewFamilies.js";
 import { emptyInterview, type InterviewFile } from "../../src/import/interviewState.js";
+import { ledgerPath, readLedger } from "../../src/import/lastImport.js";
 import { defaultIntake, writeIntake, type Intake } from "../../src/import/intake.js";
 import { setDecision } from "../../src/import/review.js";
 import { scanRepo, type Evidence } from "../../src/import/scan.js";
@@ -91,6 +92,7 @@ export function sectionOf(id: string, asked: readonly Asked[], container?: { id:
     title: id,
     state: "open",
     groups: [],
+    lists: {},
     pages: [],
     cards,
     counts: { total: 0, answered: 0, unknown: 0, left: 0, standing: 0, cards: { total: 0, left: 0 } },
@@ -187,6 +189,7 @@ export function loaded(s: Shop, sections: InterviewSection[], asked: readonly As
     stale: false,
     rootName: path.basename(s.dir),
     openDrafts: Object.fromEntries(Object.entries(file.drafts).flatMap(([id, d]) => (drafts.has(d.draftId) ? [[id, { draftId: d.draftId, title: drafts.get(d.draftId)! }]] : []))),
+    ledger: readLedger(ledgerPath(s.main.dir)),
   };
   const plan: InterviewPlan = {
     sections,

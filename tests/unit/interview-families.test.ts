@@ -5,7 +5,7 @@ import { containerOf } from "../../src/import/analysis.js";
 import { FLOOR, STANDING, standingFor, type Met, type Need } from "../../src/import/interviewBank.js";
 import { cardIds, choiceOf, familyOf, FAMILIES, fill, GROUPS, standingOf } from "../../src/import/interviewFamilies.js";
 import { evidenceIndex, pathIndex, sharedMark } from "../../src/import/interviewGround.js";
-import type { InterviewCard, InterviewLevel } from "../../src/shared/types.js";
+import type { FilledCard, InterviewLevel } from "../../src/shared/types.js";
 import {
   component,
   container,
@@ -600,7 +600,7 @@ describe("lines between the parts", () => {
   it("are one for each pair, a setting before a start order, with the label that fits", () => {
     const i = new Interview(pieces, withShop());
     expect(like(i, "c2", "c2:line:")).toEqual(["c2:line:web>api", "c2:line:api>db", "c2:line:api>broker", "c2:line:api>web"]);
-    const [call, store, queue, back] = like(i, "c2", "c2:line:").map((id) => i.card(id)) as [InterviewCard, InterviewCard, InterviewCard, InterviewCard];
+    const [call, store, queue, back] = like(i, "c2", "c2:line:").map((id) => i.card(id)) as [FilledCard, FilledCard, FilledCard, FilledCard];
     expect(call.why).toBe("compose.yml gives web the address of api in API_URL.");
     expect(call.saw).toHaveLength(2);
     expect([call, store, queue, back].map((c) => [c.backed, valueIn(c, "label")])).toEqual([

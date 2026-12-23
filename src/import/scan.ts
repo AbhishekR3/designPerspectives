@@ -37,7 +37,7 @@ import { entryPointIn, IMPORT_CHARS_MAX, isTestFile } from "../core/codeReader.j
 import { isCodeFile, languageOf, packOf } from "../core/fileTypes.js";
 import { ImportReader, readsImports } from "../core/importReader.js";
 import { secretIn } from "../assistant/redact.js";
-import { atomicWrite, isHidden, isObj, stableJson, trimSlashes, withRealpathMemo } from "../core/util.js";
+import { atomicWrite, isHidden, isObj, ONE_LINE_BAD, stableJson, terminalLine, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { isSecretName, SECRET_FIELD } from "../shared/secretFields.js";
 import {
   AMBIGUOUS_MAX,
@@ -199,6 +199,12 @@ export const COMPONENT_SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 /** `com/example/shop` is a package name, no example. */
 const PACKAGE_STARTS = new Set(["com", "org", "net", "io"]);
+/** The name of a folder itself, when that keeps it out of the components, or null. */
+export function skippedName(folder: string): string | null {
+  const name = posix.basename(folder);
+  if (!COMPONENT_SKIP_DIRS.has(name.toLowerCase())) return null;
+  return name.toLowerCase() === "example" && PACKAGE_STARTS.has(posix.basename(posix.dirname(folder))) ? null : name;
+}
 
 /** At most this many entries per list of `EvidenceAdditions`; a list that is cut says so in `limits`. */
 const LIST_MAX = { unknownDependencies: 5_000, composeParts: 2_000, composeLinks: 5_000, ownerRules: 2_000, packages: 2_000, readmes: 500, skippedComponents: 1_000 } as const;
@@ -257,16 +263,29 @@ export function hostOf(value: string): string | null {
   if (!m) return null;
   const h = m[1]!.toLowerCase().replace(/\.$/, "");
   if (!h.includes(".") || /^[0-9.]+$/.test(h) || h === "localhost" || /(^|\.)example\.(com|org|net)$/.test(h) || h.endsWith(".localhost")) return null;
-  if (!/^[a-z0-9.-]+$/.test(h)) return null;
+  if (!/^[a-z0-9.-]{1,253}$/.test(h)) return null;
   return h;
 }
+
+/** `text` on one line, without the characters a terminal acts on and those that turn text round. Not for a path: that has to name its file. */
+const plainLine = (text: string): string => terminalLine(text).replace(/\s+/g, " ").trim();
 
 /** What stands in a fact for a text that looks like it holds a secret. */
 const NOT_KEPT = "(not kept)";
 /** A text of the code folder as a fact may hold it: checked as a whole, then cut. */
-const keptText = (text: string): string => (secretIn(text) === null ? text.slice(0, 300) : NOT_KEPT);
+const keptText = (text: string): string => (secretIn(text) === null ? plainLine(text).slice(0, 300) : NOT_KEPT);
 /** The same for `module:function`: the ":" sets no value there, as it does in `token: abc123`. */
 const keptTarget = (text: string): string => (/^[\w.-]{1,150}:[\w.-]{1,150}$/.test(text) && secretIn(text.replace(":", "\n")) === null ? text : keptText(text));
+/**
+ * A name a file gives, as a fact may hold it, or "": blank, too long (a card's ID holds it, so it could not be answered) or like
+ * a secret. Never cut: two names would become one.
+ */
+function keptName(text: string): string {
+  const name = plainLine(text);
+  return name.length <= NAME_MAX && secretIn(name) === null ? name : "";
+}
+/** Why `keptName` has none, for `notParsed`. */
+const NO_NAME = "is not listed: its name is blank, over 200 characters or looks like a secret";
 /** Whether a compose `build:` is no plain path: a repository's address can carry a token. */
 const isAddress = (build: string): boolean => build.includes("://") || build.includes("@") || secretIn(build) !== null;
 
@@ -282,7 +301,7 @@ function cutText(text: string, max: number): string {
 
 /** A name or a description for a list of the evidence: on one line, or nothing when it is empty or looks like it holds a secret. */
 function listedText(text: string | undefined, max: number): string | undefined {
-  const line = (text ?? "").replace(/\s+/g, " ").trim();
+  const line = plainLine(text ?? "");
   return line && secretIn(line) === null ? cutText(line, max) : undefined;
 }
 
@@ -741,10 +760,12 @@ function resolveDir(from: string, ref: string): string | null {
 }
 
 /** What a package's name in the lists of the evidence may look like. */
-const PACKAGE_NAME = /^[@A-Za-z0-9][\w@/.:+-]{0,199}$/;
-const PACKAGE_NAME_MAX = 200;
+const PACKAGE_NAME = /^[@A-Za-z0-9][\w@/.:+~-]{0,199}$/;
 /** The most a description or a README text of the evidence holds. */
 const TEXT_MAX = 300;
+/** The most a name from a file has: such a name is part of a fact's and a card's ID (`INTERVIEW_LIMITS.cardId`). */
+const NAME_MAX = 200;
+const REASON_MAX = 500;
 
 /** A package's name as its registry compares it. */
 const sameName = (ecosystem: ScanEcosystem, name: string): string => (ecosystem === "pypi" ? normalisePypi(name) : ecosystem === "nuget" || ecosystem === "composer" ? name.toLowerCase() : name);
@@ -888,7 +909,8 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     }
     return { text, bytes };
   };
-  const bad = (rel: string, reason: string) => notParsed.push({ path: rel, reason });
+  // Some reasons name what a file holds.
+  const bad = (rel: string, reason: string) => notParsed.push({ path: rel, reason: cutText(plainLine(reason), REASON_MAX) });
   /** The packages no known service matches, by ecosystem and name. */
   const unknown = new Map<string, UnknownDependency & { manifests: Set<string> }>();
   const unknownDependency = (ecosystem: ScanEcosystem, d: Dep, rel: string, aside: Aside) => {
@@ -903,7 +925,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const service = (kind: Exclude<ServiceKind, "image" | "host">, d: Dep, rel: string, aside: Aside = d.dev && "dev") => {
     const svc = matchService(kind, d.name, extra);
     if (!svc) unknownDependency(kind, d, rel, aside);
-    else add({ level: "c1", kind: "service-dependency", name: d.name, path: rel, line: d.line, detail: `${svc.category}; ${kind} dependency`, system: svc.system });
+    else add({ level: "c1", kind: "service-dependency", name: keptName(d.name) || svc.system, path: rel, line: d.line, detail: `${svc.category}; ${kind} dependency`, system: svc.system });
   };
 
   // ---- what the interview reads
@@ -919,7 +941,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   /** `as`: the name a dependency would give, when it is another one than the manifest's. */
   const packageAt = (path: string, ecosystem: ScanEcosystem, said: PackageText, as = said.name) => {
     if (as) own.set(ecosystem, (own.get(ecosystem) ?? new Set()).add(sameName(ecosystem, as)));
-    const name = (said.name?.length ?? 0) <= PACKAGE_NAME_MAX ? listedText(said.name, PACKAGE_NAME_MAX) : undefined;
+    const name = keptName(said.name ?? "");
     const description = listedText(said.description, TEXT_MAX);
     if (name || description) packages.push({ path, ecosystem, ...(name && { name }), ...(description && { description }) });
   };
@@ -1020,7 +1042,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       if (!packOf(name)?.imports) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
       if ("text" in r) {
         // A test calls an address; that says nothing of who does when it runs.
-        if (!isTestFile(rel)) for (const w of webhookRoutes(r.text)) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
+        if (!isTestFile(rel)) for (const w of webhookRoutes(r.text)) if (secretIn(w.route) === null) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
         if (JVM_LANGS.has(lang) && moduleOf(rel, modules)) {
           const reason = entryPointIn(rel, r.text);
           if (reason) entryHits.push({ path: rel, reason });
@@ -1043,7 +1065,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       for (const d of pkg.deps) service("npm", d, rel);
       packageAt(rel, "npm", pkg.said);
       if (pkg.entry.length) {
-        add({ level: "c2", kind: "package-entry", name: pkg.name || dirOf(rel) || ".", path: rel, detail: pkg.entry.join("; ") });
+        add({ level: "c2", kind: "package-entry", name: keptName(pkg.name) || dirOf(rel) || ".", path: rel, detail: pkg.entry.join("; ") });
         roots.add(dirOf(rel));
       }
     } else if (lower === "pyproject.toml") {
@@ -1055,7 +1077,9 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       packageAt(rel, "pypi", tomlPackage(r.text, ["project", "tool.poetry"]));
       if (py.dynamicDeps) bad(rel, "dependencies are dynamic (set by a build tool): not read");
       for (const s of py.scripts) {
-        add({ level: "c2", kind: "python-script", name: s.name, path: rel, line: s.line, detail: keptTarget(s.target) });
+        const script = keptName(s.name);
+        if (script) add({ level: "c2", kind: "python-script", name: script, path: rel, line: s.line, detail: keptTarget(s.target) });
+        else bad(rel, `a script ${NO_NAME} (line ${s.line})`);
         roots.add(dirOf(rel));
       }
     } else if (isRequirements(rel)) {
@@ -1085,7 +1109,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
         kind: "dockerfile",
         name: dirOf(rel) || ".",
         path: rel,
-        detail: [d.from && `from=${keptText(d.from)}`, d.expose.length && `expose=${d.expose.join(",")}`].filter(Boolean).join("; "),
+        detail: [d.from && `from=${keptText(d.from)}`, d.expose.length && `expose=${keptText(d.expose.join(","))}`].filter(Boolean).join("; "),
       });
       roots.add(dirOf(rel));
     } else if (lang === "yaml") {
@@ -1099,16 +1123,22 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
           continue;
         }
         for (const n of c.notes) bad(rel, n);
-        for (const s of c.services) {
+        const services = c.services.filter((s) => {
+          if (keptName(s.name)) return true;
+          bad(rel, `a compose service ${NO_NAME} (line ${s.line})`);
+          return false;
+        });
+        for (const s of services) {
           const svc = s.image ? matchService("image", s.image, extra) : null;
           const infra = svc && INFRA_CATEGORIES.has(svc.category) ? svc : null;
           const image = s.image && keptText(s.image);
           const build = s.build && !isAddress(s.build) ? s.build : "";
+          const list = (items: string[]) => keptText(items.join(","));
           const detail = [
             image && `image=${image}`,
-            s.build && `build=${build || "(an address, not kept)"}`,
-            s.ports.length && `ports=${s.ports.join(",")}`,
-            s.dependsOn.length && `depends_on=${s.dependsOn.join(",")}`,
+            s.build && `build=${build ? keptText(build) : "(an address, not kept)"}`,
+            s.ports.length && `ports=${list(s.ports)}`,
+            s.dependsOn.length && `depends_on=${list(s.dependsOn)}`,
           ]
             .filter(Boolean)
             .join("; ");
@@ -1126,24 +1156,29 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
             line: s.line,
             // A folder that is not there (another repository, a submodule) can be no code path.
             ...(folder !== null && code.kind(folder) === "dir" && { folder: asListed(folder) }),
-            ...(image && image !== NOT_KEPT && { image: plainImage(s.image) }),
+            ...(image && image !== NOT_KEPT && { image: plainImage(image) }),
             ...(s.ports.length > 0 && { ports: true as const }),
             ...(devOnly && { devOnly }),
           });
         }
-        for (const l of composeLinksOf(rel, c.services)) composeLinks.push(l);
+        for (const l of composeLinksOf(rel, services)) composeLinks.push(l);
       } else if (/^serverless\.ya?ml$/i.test(name)) {
         const fns = readServerless(r.text);
         if (fns === null) bad(rel, "no functions: section, or it comes from another file: not read");
         else
           for (const [fn, handler, line] of fns) {
-            add({ level: "c2", kind: "serverless-function", name: fn, path: rel, line, detail: handler && `handler=${keptTarget(handler)}` });
+            if (keptName(fn)) add({ level: "c2", kind: "serverless-function", name: fn, path: rel, line, detail: handler && `handler=${keptTarget(handler)}` });
+            else bad(rel, `a function ${NO_NAME} (line ${line})`);
             roots.add(dirOf(rel));
           }
       } else {
         const k8s = /^kind:/m.test(r.text) && /^apiVersion:/m.test(r.text) ? readKubernetes(r.text) : null;
         if (k8s) {
-          for (const [kind, n, line] of k8s.workloads) add({ level: "c2", kind: "k8s-workload", name: n, path: rel, line, detail: `kind=${kind}` });
+          for (const [kind, said, line] of k8s.workloads) {
+            const workload = keptName(said);
+            if (workload) add({ level: "c2", kind: "k8s-workload", name: workload, path: rel, line, detail: `kind=${kind}` });
+            else bad(rel, `a workload ${NO_NAME} (line ${line})`);
+          }
           if (k8s.unnamed) bad(rel, `${k8s.unnamed} workload(s) without a plain metadata.name (a template?): not read`);
         }
       }
@@ -1157,7 +1192,9 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       if (!r || "big" in r) continue;
       sizes.push([rel, r.bytes]);
       if (rel === ownersPath) ownerRules = ownersFile(rel, r.text);
-      for (const o of readCodeowners(r.text)) add({ level: "c1", kind: "codeowner", name: o.owner, path: rel, line: o.line, detail: `owns ${o.pattern}` });
+      // A line that looks like it holds a secret is in no fact either.
+      for (const o of readCodeowners(r.text))
+        if (secretIn(`${o.pattern} ${o.owner}`) === null) add({ level: "c1", kind: "codeowner", name: plainLine(o.owner), path: rel, line: o.line, detail: `owns ${keptText(o.pattern)}` });
     } else if (lang === "markdown" || lower === "readme.markdown") {
       const r = read(rel, false);
       if (!r || "big" in r) continue;
@@ -1184,7 +1221,9 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     return rules.slice(-LIST_MAX.ownerRules);
   }
 
-  function envFact(rel: string, name: string, host: string | null, line: number, from: string) {
+  function envFact(rel: string, variable: string, host: string | null, line: number, from: string) {
+    const name = keptName(variable);
+    if (!name) return void bad(rel, `a variable ${NO_NAME} (line ${line})`);
     add({ level: "c1", kind: "env-var", name, path: rel, line, detail: [from, SECRET_FIELD.test(name) && "secret-like name, value not kept"].filter(Boolean).join("; ") || undefined });
     if (host) {
       const svc = matchService("host", host, extra);
@@ -1212,7 +1251,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     const build = builds.get(m.buildFile);
     const detail = build && containerDetail(m.tool, build, entries.get(m.dir) ?? null);
     if (!build || !detail) continue;
-    add({ level: "c2", kind: "package-entry", name: moduleName(m.dir, build.artifactId, rootName), path: m.buildFile, detail });
+    add({ level: "c2", kind: "package-entry", name: moduleName(m.dir, keptName(build.artifactId), keptName(rootName)), path: m.buildFile, detail });
     roots.add(m.dir);
   }
 
@@ -1270,17 +1309,11 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     return n;
   };
   const isBack = (d: string) => addBack.some((b) => b === "" || d === b || d.startsWith(b + "/"));
-  /** The name of `d` itself, when that keeps a folder out of the components. */
-  const skipName = (d: string): string | null => {
-    const name = posix.basename(d);
-    if (!COMPONENT_SKIP_DIRS.has(name.toLowerCase())) return null;
-    return name.toLowerCase() === "example" && PACKAGE_STARTS.has(posix.basename(dirOf(d))) ? null : name;
-  };
   /** The part of a folder's path below its container root that keeps it out of the components (the first one), or null. Kept: it is asked for the folder of every source file. */
   const skippedBy = keep((d: string): string | null => {
     if (d === "" || isRoot.has(d) || isBack(d)) return null;
     const above = dirOf(d);
-    return (above && skippedBy(above)) || skipName(d);
+    return (above && skippedBy(above)) || skippedName(d);
   });
   const skippedComponents: SkippedFolder[] = [];
   for (const [d, n] of [...direct].sort((a, b) => cmp(a[0], b[0]))) {
@@ -1492,19 +1525,59 @@ export function writeEvidence(projectDir: string, ev: Evidence): void {
 
 /**
  * The text of an import statement as the evidence, a committed file, may keep it: "" when it is longer than
- * IMPORT_CHARS_MAX, holds an address or an "@", or looks like it holds a secret.
+ * IMPORT_CHARS_MAX, holds an address, an "@" or a control character, or looks like it holds a secret.
  */
 export function storedSpec(spec: string): string {
-  return spec.length > IMPORT_CHARS_MAX || spec.includes("://") || spec.includes("@") || secretIn(spec) !== null ? "" : spec;
+  return spec.length > IMPORT_CHARS_MAX || spec.includes("://") || spec.includes("@") || ONE_LINE_BAD.test(spec) || secretIn(spec) !== null ? "" : spec;
 }
 
-/** The parts that evidence of both versions has. The facts and lists are dp's own and are not checked item by item. */
+/** The parts that evidence of both versions has. */
 type StoredParts = Omit<Evidence, "schemaVersion" | "reader" | "ambiguous"> & { schemaVersion: unknown; reader?: unknown; ambiguous?: unknown };
 
-const hasStoredParts = (data: unknown): data is StoredParts =>
-  isObj(data) && isObj(data.files) && Array.isArray(data.facts) && Array.isArray(data.imports) && Array.isArray(data.notParsed) && Array.isArray(data.limits);
+/** The texts each entry of a list has; after the bar, those it may have. */
+const ENTRIES: readonly (readonly [list: string, texts: readonly string[], maybe: readonly string[]])[] = Object.entries({
+  facts: "id kind name path | detail system",
+  notParsed: "path reason |",
+  limits: "kind detail | path",
+  unknownDependencies: "ecosystem name path | aside",
+  composeParts: "path name | folder image devOnly",
+  composeLinks: "path from to by | variable scheme",
+  ownerRules: "path pattern |",
+  packages: "path ecosystem | name description",
+  readmes: "path text |",
+  skippedComponents: "path segment root |",
+}).map(([list, said]) => {
+  const [texts, maybe] = said.split("|").map((part) => part.split(" ").filter(Boolean));
+  return [list, texts!, maybe!];
+});
 
-const isAmbiguous = (v: unknown): v is Evidence["ambiguous"] => isObj(v) && typeof v.count === "number" && Array.isArray(v.imports);
+/**
+ * Whether evidence is what a scan writes, entry by entry: everything that shows or sends it takes that for granted, and with one
+ * bad entry in a file that was edited, merged or cloned every look at the page would fail until the next scan.
+ */
+function hasStoredParts(data: unknown): data is StoredParts {
+  if (!isObj(data) || !isObj(data.files) || ![data.facts, data.imports, data.notParsed, data.limits].every(Array.isArray)) return false;
+  const text = (v: unknown): boolean => typeof v === "string";
+  /** Something else than a list counts as none (`additionsOf`). */
+  const each = (list: unknown, ok: (x: unknown) => boolean): boolean => !Array.isArray(list) || list.every(ok);
+  const tuple = (texts: number) => (x: unknown) => Array.isArray(x) && x.length === texts + 1 && x.slice(0, texts).every(text) && typeof x[texts] === "number";
+  return (
+    ENTRIES.every(([list, texts, maybe]) => each(data[list], (x) => isObj(x) && texts.every((k) => text(x[k])) && maybe.every((k) => x[k] === undefined || text(x[k])))) &&
+    each(data.facts, (f) => LEVELS.includes((f as Fact).level)) &&
+    each(data.ownerRules, (r) => Array.isArray((r as OwnerRule).owners) && (r as OwnerRule).owners.every(text)) &&
+    each(data.imports, tuple(2)) &&
+    each(data.importExamples, tuple(3)) &&
+    Array.isArray(data.files.sizes) &&
+    each(data.files.sizes, tuple(1)) &&
+    Array.isArray(data.files.skipped)
+  );
+}
+
+const isAmbiguous = (v: unknown): v is Evidence["ambiguous"] =>
+  isObj(v) &&
+  typeof v.count === "number" &&
+  Array.isArray(v.imports) &&
+  v.imports.every((x) => isObj(x) && typeof x.file === "string" && Array.isArray(x.candidates) && x.candidates.every((c) => typeof c === "string"));
 
 /** The stored evidence, or null if there is none (or it is not evidence of version 1 or 2). Version 1 gets `reader: 0`, so it is stale. */
 export function readEvidence(projectDir: string): Evidence | null {

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { DONT_KNOW_LABEL as SERVER_DONT_KNOW } from "../../src/import/interviewFamilies.js";
 import { INTERVIEW_LIMITS } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
-import { DONT_KNOW, type InterviewAnswer, type InterviewCard, type InterviewField, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
+import { DONT_KNOW, type FilledCard, type FilledField, type InterviewAnswer, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
 import {
   addBackAnswer,
   answerOf,
@@ -64,13 +64,13 @@ import {
   type KeyTarget,
 } from "../../ui/src/pages/interviewText.js";
 
-type Of<K extends InterviewField["kind"]> = Extract<InterviewField, { kind: K }>;
+type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
 
 const text = (key: string, value?: string, more: Partial<Of<"text">> = {}): Of<"text"> => ({ key, label: key, kind: "text", max: 200, ...(value === undefined ? {} : { value }), ...more });
 const options = (...ids: string[]) => ids.map((id) => ({ id, label: `L ${id}` }));
 const ticks = (more: Partial<Of<"ticks">> = {}): Of<"ticks"> => ({ key: "t", label: "Ticks", kind: "ticks", options: options("a", "b", "c"), ...more });
 
-function card(id: string, more: Partial<InterviewCard> = {}): InterviewCard {
+function card(id: string, more: Partial<FilledCard> = {}): FilledCard {
   return {
     id,
     step: 2,
@@ -91,9 +91,9 @@ function card(id: string, more: Partial<InterviewCard> = {}): InterviewCard {
   };
 }
 const answer = (choice: string, more: Partial<InterviewAnswer> = {}): InterviewAnswer => ({ choice, by: null, at: "2026-01-01T00:00:00Z", ...more });
-const answered = (id: string, choice = "yes", more: Partial<InterviewCard> = {}) => card(id, { state: choice === DONT_KNOW ? "unknown" : "answered", answer: answer(choice), ...more });
+const answered = (id: string, choice = "yes", more: Partial<FilledCard> = {}) => card(id, { state: choice === DONT_KNOW ? "unknown" : "answered", answer: answer(choice), ...more });
 
-function section(cards: InterviewCard[], more: Partial<InterviewSection> = {}, pages?: InterviewPage[]): InterviewSection {
+function section(cards: FilledCard[], more: Partial<InterviewSection> = {}, pages?: InterviewPage[]): InterviewSection {
   const p = pages ?? cards.map((c) => ({ id: c.id, title: c.id, group: "g", rows: false, cards: [c.id] }));
   const left = p.filter((x) => pageState(cards.filter((c) => x.cards.includes(c.id))) === "left").length;
   return {
@@ -102,6 +102,7 @@ function section(cards: InterviewCard[], more: Partial<InterviewSection> = {}, p
     title: "People and systems",
     state: "open",
     groups: [{ id: "g", step: 2, title: "Systems" }],
+    lists: {},
     pages: p,
     cards,
     counts: { total: p.length, answered: p.length - left, unknown: 0, left, standing: 0, cards: { total: cards.length, left: cards.filter((c) => c.state === "open").length } },
@@ -500,7 +501,7 @@ describe("several cards at once", () => {
 });
 
 describe("Add back on the Import page", () => {
-  const field: InterviewField = {
+  const field: FilledField = {
     key: "folders",
     label: "Folders",
     kind: "each",

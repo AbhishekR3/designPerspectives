@@ -3,7 +3,8 @@
  * no change here. Each is controlled: it shows `value` (`fieldValue`) and hands back the whole new value.
  */
 
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { ReferenceLocalButton } from "../common/LocalFiles";
@@ -11,14 +12,14 @@ import { errorMessage } from "../common/notify";
 import { plural } from "../common/plural";
 import { CodePicker } from "../panels/CodePickers";
 import { keyCodeLabel, linePin, sameEntry } from "../panels/keyCodeText";
-import type { CodeSearchResult, InterviewField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
+import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
 import { blankRow, FILES_MAX, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
 
-type Of<K extends InterviewField["kind"]> = Extract<InterviewField, { kind: K }>;
+type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
 export type OpenFile = (path: string, lines?: { from: number; to: number }) => void;
 
 export interface FieldProps {
-  field: InterviewField;
+  field: FilledField;
   value: InterviewValue;
   onChange(value: InterviewValue): void;
   /** The card, for its own files and search (`keyCode`). */
@@ -31,7 +32,7 @@ export interface FieldProps {
   fresh?: ReadonlySet<string>;
   onOpenFile: OpenFile;
 }
-type Props<K extends InterviewField["kind"]> = Omit<FieldProps, "field"> & { field: Of<K> };
+type Props<K extends FilledField["kind"]> = Omit<FieldProps, "field"> & { field: Of<K> };
 
 /** From this many options on, a list can be filtered. */
 const FILTER_FROM = 12;
@@ -59,7 +60,7 @@ export function FieldView(p: FieldProps) {
 }
 
 /** A value as text, where nothing can be changed. */
-export function FieldText({ field, value }: { field: InterviewField; value: InterviewValue }) {
+export function FieldText({ field, value }: { field: FilledField; value: InterviewValue }) {
   const lines = valueLines(field, value);
   return (
     <div className="iv-field" data-testid={`iv-value-${field.key}`}>
@@ -89,19 +90,19 @@ function Problem({ id, text }: { id: string; text: string | undefined }) {
   ) : null;
 }
 
-/** The label line of a field: what is not needed says so, and what is needed does too for a screen reader (`aria-required`). */
-function LabelText({ field }: { field: InterviewField }) {
+/** The label line of a field: what is not needed says so, and what is needed does too for a screen reader (`aria-required`). A choice per item always has one. */
+function LabelText({ field }: { field: FilledField }) {
   return (
     <span>
       {field.label}
-      {!field.required && <span className="muted small"> (optional)</span>}
+      {!field.required && field.kind !== "each" && <span className="muted small"> (optional)</span>}
     </span>
   );
 }
 
 const Hint = ({ id, text }: { id: string; text: string | undefined }) =>
   text ? (
-    <span className="muted small" id={id}>
+    <span className="muted small iv-field-hint" id={id}>
       {text}
     </span>
   ) : null;
@@ -483,7 +484,12 @@ function RowsInput({ field: f, value, onChange, of, problems }: Props<"rows">) {
   // One empty row to type in: rows with nothing in them are never sent.
   const rows = given.length > 0 ? given : [{}];
   const problem = problems[f.key];
+  const list = useRef<HTMLUListElement>(null);
   const change = (i: number, key: string, x: string) => onChange(rows.map((r, k) => (k === i ? { ...r, [key]: x } : r)));
+  const another = () => {
+    flushSync(() => onChange([...rows, {}]));
+    list.current?.lastElementChild?.querySelector<HTMLElement>("input, select")?.focus();
+  };
   /** The server counts the rows it got, which are the ones with something in them. */
   const sentAt = (i: number) => rows.slice(0, i).filter((r) => !blankRow(r)).length;
   return (
@@ -492,7 +498,7 @@ function RowsInput({ field: f, value, onChange, of, problems }: Props<"rows">) {
         <LabelText field={f} />
       </legend>
       <Hint id={`${id}-h`} text={f.hint} />
-      <ul className="iv-rows">
+      <ul className="iv-rows" ref={list}>
         {rows.map((r, i) => {
           const wrong = (key: string) => (blankRow(r) ? undefined : problems[`${f.key}/${sentAt(i)}/${key}`]);
           const whole = blankRow(r) ? undefined : problems[`${f.key}/${sentAt(i)}`];
@@ -551,7 +557,7 @@ function RowsInput({ field: f, value, onChange, of, problems }: Props<"rows">) {
         })}
       </ul>
       {rows.length < f.max ? (
-        <button type="button" className="add iv-add-row" onClick={() => onChange([...rows, {}])} disabled={blankRow(rows[rows.length - 1]!)} data-testid={`iv-add-${f.key}`}>
+        <button type="button" className="add iv-add-row" onClick={another} disabled={blankRow(rows[rows.length - 1]!)} data-testid={`iv-add-${f.key}`}>
           + Add another
         </button>
       ) : (
@@ -807,6 +813,7 @@ export function FileRefs({ files, onChange, onOpenFile }: { files: readonly Inte
         ))}
       {picking && (
         <CodePicker
+          filesOnly
           onPick={(p) => {
             add({ code: p });
             setPicking(false);

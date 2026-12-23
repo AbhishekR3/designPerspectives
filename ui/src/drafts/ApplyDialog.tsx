@@ -5,7 +5,8 @@ import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
 import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
-import { goOnText, nextSection } from "../pages/interviewText";
+import { interviewPath } from "../pages/importRoute";
+import { goOnText, nextOpen, nextSection } from "../pages/interviewText";
 import { ChangeList } from "./ChangeList";
 import { SummaryChips } from "./DraftList";
 
@@ -40,7 +41,7 @@ export function ApplyDialog({
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
-  /** `next`: the part of the guided import the person goes on with. */
+  /** `next`: the address in the guided import the person goes on at. The dialog has said already that the draft is applied. */
   onApplied(r: ApplyResponse, acceptedItems: number | null, next?: string): void;
 }) {
   const [preview, setPreview] = useState<ApplyPreviewResponse | null>(null);
@@ -120,7 +121,8 @@ export function ApplyDialog({
   const others = threads.filter((t) => !t.mayDelete).length;
   if (result)
     return (
-      <Modal title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)}>
+      // A dialog of its own: the button that was pressed is gone, so the focus has to move in again.
+      <Modal key="result" title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)}>
         <div data-testid="apply-threads-result">
           {result.r.renumbered?.length > 0 && (
             <ul data-testid="apply-renumbered-result">
@@ -161,7 +163,7 @@ export function ApplyDialog({
             Done
           </button>
           {result.next && (
-            <button className="primary" onClick={() => onApplied(result.r, result.accepted, result.next!.id)} data-testid="apply-go-on">
+            <button className="primary" data-autofocus onClick={() => onApplied(result.r, result.accepted, interviewPath(result.next!.id, nextOpen(result.next!, null)))} data-testid="apply-go-on">
               {goOnText(result.next)}
             </button>
           )}

@@ -14,6 +14,12 @@ export const TEXTS = {
   proposalChanged: "dp's proposal changed since you answered. Check it again.",
   optionGone: "“{label}” is not in the list any more.",
   newItems: "{n} new since you answered.",
+  /** What an answer put into the model is not there any more. The next draft leaves it alone until it is answered again. */
+  goneThing: "“{name}” came into the model from this answer and is not there any more. Answer it again to bring it back.",
+  goneLine: "The line from {a} to {b} came into the model from this answer and is not there any more. Answer it again to bring it back.",
+  goneValue: "What you answered was changed in the model, at {name}. Answer it again to write it there once more.",
+  /** A folder went to another part after its files were picked, or it was never one of this part. */
+  outsideCode: "{path} is not in the folders of {name}. Answer it again without that file.",
 
   // ---- a section (`waiting`, `blocked`, `InterviewResponse.rescan`)
   waitsForSystem: "Apply the C1 draft first: the containers need {system} in the model.",
@@ -55,6 +61,7 @@ export const TEXTS = {
   aboutHasNoDraft: "The answers of step 1 go into the C1 draft: build C1.",
   nothingReady: "There is no answer to make a draft of yet.",
   nothingNew: "Every answer of this part is in the model already.",
+  onlyHeld: "None of the answers that are left can go into a draft yet.",
   noScan: "Scan the code first: the questions come from the scan.",
 
   // ---- the hub
@@ -90,6 +97,9 @@ export const SAW = {
   starts: "{a} starts after {b}",
   import: "The first import of {b} in {a}",
   owner: "{pattern} belongs to {owner}",
+  buildFile: "The build file of {name}",
+  /** One that gives itself no name. */
+  buildFileOnly: "A build file",
   rootName: "A part with no name of its own: dp calls it {name}",
   // ---- what intake.json holds already, on the cards that only add to it
   closed: "Closed already: {name}",

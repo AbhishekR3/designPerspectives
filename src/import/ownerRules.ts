@@ -3,7 +3,7 @@
  * `namesMatch` of globs.ts, never with a regular expression made of them, and one over 300 characters is not matched.
  */
 
-import { trimEndSlashes, trimSlashes } from "../core/util.js";
+import { ONE_LINE_BAD, trimEndSlashes, trimSlashes } from "../core/util.js";
 import type { OwnerRule } from "../shared/types.js";
 import { namesMatch } from "./globs.js";
 
@@ -12,12 +12,12 @@ export const OWNER_PATTERN_MAX = 300;
 const OWNER_MAX = 320;
 
 /** Whether a word of a CODEOWNERS line names an owner: `@person`, `@org/team` or an email address. */
-export const isOwner = (word: string): boolean => word.length <= OWNER_MAX && (word.startsWith("@") || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(word));
+export const isOwner = (word: string): boolean => word.length <= OWNER_MAX && !ONE_LINE_BAD.test(word) && (word.startsWith("@") || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(word));
 
 /**
  * The rules of a CODEOWNERS file in file order; `tooLong` are the lines whose pattern is over OWNER_PATTERN_MAX. A line with a
  * pattern alone takes the owners away (`owners: []`). A line that names someone in a form dp cannot read is left out, as the
- * hosts do.
+ * hosts do, and so is one whose pattern holds a character that hides or turns text: the page shows the pattern.
  */
 export function readOwnerRules(text: string, path: string): { rules: OwnerRule[]; tooLong: number[] } {
   const rules: OwnerRule[] = [];
@@ -25,7 +25,7 @@ export function readOwnerRules(text: string, path: string): { rules: OwnerRule[]
   text.split(/\r?\n/).forEach((raw, i) => {
     const words = raw.trim().split(/(?<!\\)\s+/); // "\ " is a blank of the path
     const pattern = words[0]!;
-    if (!pattern || pattern.startsWith("#")) return;
+    if (!pattern || pattern.startsWith("#") || ONE_LINE_BAD.test(pattern)) return;
     const comment = words.findIndex((w, k) => k > 0 && w.startsWith("#"));
     const named = words.slice(1, comment < 0 ? undefined : comment);
     const owners = named.filter(isOwner);

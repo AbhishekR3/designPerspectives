@@ -52,6 +52,7 @@ import { canMove, MoveDialog } from "./common/MoveDialog";
 import { Backtrack } from "./inspect/Backtrack";
 import type { BacktrackQuery } from "./api";
 import { EmptyStart, emptyHint } from "./common/EmptyState";
+import { emptyCard, takeStart } from "./startChoice";
 import { Palette, paletteItems } from "./canvas/Palette";
 import { formatMoney, overlayable } from "./colourOverlays";
 import { diagramCost } from "./diagramCost";
@@ -579,6 +580,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setChecklistOpen(false);
     setChatOpen(true);
   };
+  // "By hand, with LLM help" in the New project dialog (HUB-01): the project just made opens with the chat.
+  useEffect(() => {
+    if (takeStart(project) === "hand-llm") openChat();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
+  }, []);
   /** Show an object's discussion: select it and open the details panel (with `compose`, a new comment box too). */
   const showComments = (target: CommentTarget, selectAs: Selection, compose: boolean) =>
     void select(selectAs).then((ok) => {
@@ -754,6 +760,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         : "Your role cannot change code files here: read-only.";
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
+  /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
+  const startCard =
+    diagram?.level === "landscape" && !testingOn && !diagram.compare?.removed && !exportView && !state.readOnlyServer
+      ? emptyCard({
+          main: state.model.ref === "main",
+          catalog: hub?.catalog != null && hub.catalog === project,
+          mayEdit: !state.readOnly,
+          mayImport: state.can.import,
+          mayDraft: state.can.createDraft,
+          mayBmo: state.permissions.includes("bmo.run"),
+        })
+      : null;
+  /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
+  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -1609,14 +1629,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 />
               )}
               {diagram && !diagramGone && diagram.nodes.length === 0 && (
-                <div className="free-area">
-                  {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
-                    <EmptyStart
-                      onAdd={(testId) => {
-                        const item = paletteItems(diagram).find((it) => it.testId === testId);
-                        if (item) void addItem(item);
-                      }}
-                    />
+                <div className={`free-area${chatOpen && cw === "lg" ? " beside-chat" : ""}`}>
+                  {startCard ? (
+                    !startCovered && (
+                      <EmptyStart
+                        card={startCard}
+                        onAdd={(testId) => {
+                          const item = paletteItems(diagram).find((it) => it.testId === testId);
+                          if (item) void addItem(item);
+                        }}
+                        onImport={() => void openImportAt(interviewPath())}
+                        onChat={openChat}
+                        elsewhere={!hub ? null : hub.mode === "single" ? "folder" : hub.canAdmin ? "home" : null}
+                      />
+                    )
                   ) : (
                     <div className="empty-hint" data-testid="empty-hint">
                       {emptyHint(diagram.level, state.readOnly)}
@@ -1905,8 +1931,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   void refresh().catch(() => undefined);
                   return;
                 }
-                notify.success(`Applied "${modal.title}" to the main model.`);
-                void switchVersion("main", null).then(() => (next ? openImportAt(interviewPath(next)) : undefined));
+                if (!next) notify.success(`Applied "${modal.title}" to the main model.`);
+                void switchVersion("main", null).then(() => (next ? openImportAt(next) : undefined));
               }}
             />
           )}

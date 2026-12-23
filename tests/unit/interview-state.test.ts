@@ -57,7 +57,7 @@ function card(id: string, over: Partial<InterviewCard> = {}): InterviewCard {
 /** One section with these cards. */
 function plan(cards: InterviewCard[], over: Partial<InterviewSection> = {}): InterviewPlan {
   const counts = { total: cards.length, answered: 0, unknown: 0, left: cards.length, standing: 0, cards: { total: cards.length, left: cards.length } };
-  const section: InterviewSection = { id: "c1", level: "c1", title: "C1", state: "open", groups: [], pages: [], cards, counts, ready: 0, ...over };
+  const section: InterviewSection = { id: "c1", level: "c1", title: "C1", state: "open", groups: [], pages: [], cards, lists: {}, counts, ready: 0, ...over };
   return { sections: [section], own: { id: null, name: "", sure: true }, proposals: new Map(), rescan: null, resume: null, dropped: [] };
 }
 

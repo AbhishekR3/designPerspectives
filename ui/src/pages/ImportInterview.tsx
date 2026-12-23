@@ -19,9 +19,9 @@ import {
   DONT_KNOW,
   type AppState,
   type FieldError,
+  type FilledCard,
+  type FilledField,
   type InterviewBuildResult,
-  type InterviewCard,
-  type InterviewField,
   type InterviewFileRef,
   type InterviewPage,
   type InterviewResponse,
@@ -67,6 +67,7 @@ import {
   nextSection,
   NOTE_MAX,
   ofCard,
+  optionsText,
   ownAnswerText,
   pageBody,
   pageState,
@@ -74,11 +75,13 @@ import {
   placeIn,
   positionText,
   proposalText,
+  rowsText,
   savedText,
   sectionWords,
   standingText,
   startOf,
   answerOf,
+  wouldText,
   type CardDraft,
   type KeyAction,
   type KeyState,
@@ -115,6 +118,8 @@ interface View {
   go: InterviewPageProps["go"];
   /** Save, and say what came of it. Null: refused (`iv.failed` says why). */
   save(body: InterviewSave, at: string, answers: number, said?: string): Promise<{ result: InterviewSaveResult; now: InterviewSection } | null>;
+  /** What was said about the last save is over. */
+  hush(): void;
   keys: RefObject<KeyMap | null>;
   onOpenFile: OpenFile;
   onOpenDraft(id: string): void;
@@ -140,6 +145,27 @@ function focusField(root: Element | null, key: string): boolean {
   return !!el;
 }
 
+/**
+ * A button that takes itself away ("Take it", "Remove"), or that has nothing to do after the press ("Add"), would leave the focus
+ * nowhere: the keys stop and Tab starts at the top of the page. It goes to the nearest place that is still there.
+ */
+function keepFocus(root: HTMLElement, pressed: EventTarget) {
+  const button = pressed instanceof Element ? pressed.closest("button") : null;
+  const around: Element[] = [];
+  for (let el = button?.parentElement ?? null; el && el !== root && root.contains(el); el = el.parentElement) around.push(el);
+  if (!button || around.length === 0) return;
+  // After the change is on screen. Whoever moved the focus already knows better.
+  window.setTimeout(() => {
+    const at = document.activeElement;
+    if (at !== document.body && at !== button) return;
+    if (button.isConnected && !button.disabled) return;
+    around
+      .find((el) => el.isConnected && el.querySelector(FOCUSABLE))
+      ?.querySelector<HTMLElement>(FOCUSABLE)
+      ?.focus();
+  }, 0);
+}
+
 /** The focus goes to a view's heading when it opens: a screen reader reads the question, and Enter meets no old button. */
 function useHeadFocus(): RefObject<HTMLHeadingElement | null> {
   const head = useRef<HTMLHeadingElement>(null);
@@ -151,11 +177,14 @@ function useHeadFocus(): RefObject<HTMLHeadingElement | null> {
 }
 
 function useKeys(keys: RefObject<KeyMap | null>, map: KeyMap) {
-  // Every render: the keys act on what is on screen now.
+  // Every render: the keys act on what is on screen now. Cleaned up in the layout phase too: a later clean-up would come after the
+  // next question has put its own keys here, and leave it with none.
   useLayoutEffect(() => {
     keys.current = map;
+    return () => {
+      if (keys.current === map) keys.current = null;
+    };
   });
-  useEffect(() => () => void (keys.current = null), [keys]);
 }
 
 // ---------------------------------------------------------------- the page
@@ -180,18 +209,19 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
     if (to) void go(interviewPath(to.section, to.page), { replace: true, app: true });
   }, [route.section, data, go]);
 
+  const hush = useCallback(() => setSaid({ text: "", lines: [] }), []);
   /** A move the person makes: what was said about the last save is over. */
   const walk = useCallback<InterviewPageProps["go"]>(
     async (page, o) => {
       const went = await go(page, o);
-      if (went && !o?.app) setSaid({ text: "", lines: [] });
+      if (went && !o?.app) hush();
       return went;
     },
-    [go],
+    [go, hush],
   );
 
   const save: View["save"] = async (body, at, answers, text) => {
-    setSaid({ text: "", lines: [] });
+    hush();
     const result = await iv.save(body, at);
     if (!result || !section) return null;
     const now = result.sections?.find((s) => s.id === section.id) ?? section;
@@ -204,8 +234,11 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
   };
 
   const scan = async () => {
-    setSaid({ text: "", lines: [] });
-    if (await iv.scan("scan")) setSaid({ text: "The scan is done.", lines: [] });
+    hush();
+    if (!(await iv.scan("scan"))) return;
+    flushSync(() => setSaid({ text: "The scan is done.", lines: [] }));
+    // The line with the button is gone after a scan.
+    if (document.activeElement === document.body) root.current?.querySelector<HTMLElement>(".iv-question")?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -234,13 +267,14 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
       busy,
       go: walk,
       save,
+      hush,
       keys,
       onOpenFile,
       onOpenDraft,
     };
 
   return (
-    <div className="page iv-page" data-testid="interview-page" ref={root} tabIndex={-1} onKeyDown={onKeyDown}>
+    <div className="page iv-page" data-testid="interview-page" ref={root} tabIndex={-1} onKeyDown={onKeyDown} onClick={(e) => keepFocus(e.currentTarget, e.target)}>
       <header className="page-head">
         <button className="ghost" onClick={() => void walk("import")} title="Back to the Import page" data-testid="iv-close">
           <Icon name="back" size={14} /> Import page
@@ -337,7 +371,8 @@ function ScanFirst({ button }: { button: ReactNode }) {
 
 /** The parts, with how far each is. The numbers under the list are the open part's. */
 function SectionNav({ sections, now, go }: { sections: readonly InterviewSection[]; now: InterviewSection | null; go: InterviewPageProps["go"] }) {
-  const lines = now && now.counts.total > 0 ? [canGrow(now) && growText(now.counts.total), cardsText(now.counts), standingText(now.counts.standing)].filter(Boolean) : [];
+  const grows = !!now && canGrow(now);
+  const lines = now && now.counts.total > 0 ? [grows && growText(now.counts.total), cardsText(now.counts, !grows), standingText(now.counts.standing)].filter(Boolean) : [];
   return (
     <nav className="iv-nav" aria-label="Parts of the import">
       <ul>
@@ -410,7 +445,7 @@ function Position({ id, section, page, at }: { id: string; section: InterviewSec
 }
 
 /** The question with the name it is about in bold. Plain text: a name in a repository is never read as markup. */
-function Question({ card }: { card: Pick<InterviewCard, "question" | "name"> }) {
+function Question({ card }: { card: Pick<FilledCard, "question" | "name"> }) {
   const i = card.name ? card.question.indexOf(card.name) : -1;
   if (i < 0) return card.question;
   return (
@@ -422,7 +457,17 @@ function Question({ card }: { card: Pick<InterviewCard, "question" | "name"> }) 
   );
 }
 
-function Saw({ card, onOpenFile }: { card: InterviewCard; onOpenFile: OpenFile }) {
+/** One line of what dp saw. A line that ends with its own path names a folder, and only a file can be opened. */
+function SawLine({ saw, onOpenFile }: { saw: FilledCard["saw"][number]; onOpenFile: OpenFile }) {
+  if (!saw.path || (saw.line === undefined && saw.text.endsWith(saw.path))) return saw.text;
+  return (
+    <>
+      {saw.text} <PathLink path={saw.path} line={saw.line} onOpenFile={onOpenFile} />
+    </>
+  );
+}
+
+function Saw({ card, onOpenFile }: { card: FilledCard; onOpenFile: OpenFile }) {
   if (card.saw.length === 0) return null;
   return (
     <details className="import-details iv-saw" open={card.saw.length <= 3} data-testid="iv-saw">
@@ -430,13 +475,7 @@ function Saw({ card, onOpenFile }: { card: InterviewCard; onOpenFile: OpenFile }
       <ul>
         {card.saw.map((s, i) => (
           <li key={i}>
-            {s.text}
-            {s.path && (
-              <>
-                {" "}
-                <PathLink path={s.path} line={s.line} onOpenFile={onOpenFile} />
-              </>
-            )}
+            <SawLine saw={s} onOpenFile={onOpenFile} />
           </li>
         ))}
       </ul>
@@ -487,7 +526,7 @@ function Refused({
 // ---------------------------------------------------------------- an answer that is only read
 
 /** An answer as text: where nothing can be changed. */
-function ReadAnswer({ card, onOpenFile }: { card: InterviewCard; onOpenFile: OpenFile }) {
+function ReadAnswer({ card, onOpenFile }: { card: FilledCard; onOpenFile: OpenFile }) {
   const a = card.answer;
   const d = draftOf({ answer: a, state: "answered" });
   const values = a ? (a.choice === DONT_KNOW ? [] : fieldsWith(card, a.choice)) : card.fields;
@@ -532,8 +571,8 @@ function CardFields({
   onValue,
   onOpenFile,
 }: {
-  card: InterviewCard;
-  fields: readonly InterviewField[];
+  card: FilledCard;
+  fields: readonly FilledField[];
   draft: CardDraft;
   problems: Readonly<Record<string, string>>;
   of?: string;
@@ -586,7 +625,7 @@ function NoteAndFiles({ draft, onChange, onOpenFile, of }: { draft: CardDraft; o
 
 // ---------------------------------------------------------------- one question
 
-function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: number; card: InterviewCard }) {
+function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: number; card: FilledCard }) {
   const { iv, section, busy, locked } = v;
   const id = useId();
   const head = useHeadFocus();
@@ -735,10 +774,8 @@ function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: num
                   data-testid={`iv-choice-${c.key}`}
                 >
                   <kbd aria-hidden="true">{i + 1}</kbd>
-                  <span>
-                    {c.label}
-                    {c.hint && <span className="muted small iv-hint">{c.hint}</span>}
-                  </span>
+                  <ChoiceText choice={c} open={draft.choice === c.key} />
+                  {draft.choice === c.key && <Icon name="check" size={14} />}
                 </button>
                 {draft.choice === c.key && hasFields(c) && (
                   <div className="iv-fields iv-choice-fields" data-testid="iv-choice-fields">
@@ -759,10 +796,13 @@ function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: num
               >
                 <kbd aria-hidden="true">0</kbd>
                 <span>{DONT_KNOW_LABEL}</span>
+                {draft.choice === DONT_KNOW && <Icon name="check" size={14} />}
               </button>
             </div>
           </div>
-          {typed && <p className="small">Pick an answer to save what you typed.</p>}
+          <div role="status" className="iv-typed">
+            {typed && <p className="small">Pick an answer to save what you typed.</p>}
+          </div>
           <details className="import-details" open={noteOpen} data-testid="iv-note-fold">
             <summary>{base.note || base.files.length > 0 ? "Your note and files" : "Add a note or a file"}</summary>
             <NoteAndFiles draft={draft} onChange={change} onOpenFile={v.onOpenFile} />
@@ -781,7 +821,7 @@ function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: num
       )}
       <Foot onStep={(d) => void step(d)}>
         <span className="muted small" data-testid="iv-keys">
-          {keysText(enter, readOnly ? 0 : card.choices.length)}
+          {keysText(enter, readOnly ? 0 : card.choices.length, !readOnly && fieldsWith(card, draft.choice).some((f) => f.kind === "text" && (f.lines ?? 1) > 1))}
         </span>
       </Foot>
       <GroupPanel
@@ -799,6 +839,18 @@ function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: num
 }
 
 const NO_DRAFTS: Readonly<Record<string, CardDraft>> = {};
+
+/** An answer in words. One that asks for more says so ("…") until it is picked, and names what there is to tick. */
+function ChoiceText({ choice, open }: { choice: FilledCard["choices"][number]; open: boolean }) {
+  const hint = choice.hint ?? (open ? null : optionsText(choice));
+  return (
+    <span>
+      {choice.label}
+      {!open && hasFields(choice) && "…"}
+      {hint && <span className="muted small iv-hint">{hint}</span>}
+    </span>
+  );
+}
 
 function Foot({ onStep, children }: { onStep(d: -1 | 1): void; children?: ReactNode }) {
   return (
@@ -876,7 +928,7 @@ function PageList({ v, pages, page = null }: { v: View; pages: readonly Intervie
       {pages.map((p) => {
         const cards = cardsOf(section, p);
         const one = !p.rows && cards.length === 1 ? cards[0]! : null;
-        const proposal = one && isLeft(one) ? proposalText(one) : "";
+        const proposal = one && isLeft(one) ? wouldText(one) : "";
         return (
           <li key={p.id} data-state={pageState(cards)}>
             <span>
@@ -901,7 +953,7 @@ function PageList({ v, pages, page = null }: { v: View; pages: readonly Intervie
 
 // ---------------------------------------------------------------- a page with a row per card
 
-function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; at: number; cards: readonly InterviewCard[]; row: string | null }) {
+function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; at: number; cards: readonly FilledCard[]; row: string | null }) {
   const { iv, section, busy, locked } = v;
   const id = useId();
   const head = useHeadFocus();
@@ -954,9 +1006,10 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
     if (!done) return;
     flushSync(() => setDrafts(NO_DRAFTS));
     const p = done.now.pages.find((x) => x.id === page.id);
-    if (!p || !cardsOf(done.now, p).some(isLeft)) return goOn(v, done.now, page.id);
-    // The button that was pressed can be gone ("Approve all of these"): the focus never falls out of the page.
-    if (!head.current?.closest(".iv-page")?.contains(document.activeElement)) head.current?.focus();
+    const open = p && cardsOf(done.now, p).find(isLeft);
+    if (!open) return goOn(v, done.now, page.id);
+    // What still waits can be far down the page, and the button that was pressed can be gone: the focus goes to the first open row.
+    focusRow(open.id, null);
   };
   /** Rows nobody touched and that wait for an answer. */
   const rest = cards.filter((c) => isLeft(c) && !drafts[c.id]);
@@ -971,7 +1024,11 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
     act: (a) => (a.do === "save" ? void send(mine) : a.do === "previous" || a.do === "next" ? step(a.do === "next" ? 1 : -1) : undefined),
   });
   const own = ownAnswerText(all.own);
+  /** Once every row is in the model there is nothing to save here. */
+  const canAnswer = !locked && cards.some((c) => c.state !== "inModel");
   const names = useMemo(() => cardNames(cards), [cards]);
+  // Which ones "Approve all of these" takes, where it leaves some out.
+  const taken = !locked && own !== null ? (all.body.approve ?? null) : null;
 
   return (
     <article className="iv-card iv-wide" data-testid="iv-rows" data-page={page.id}>
@@ -981,7 +1038,7 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
       </h2>
       <div className="row wrap">
         <span className="muted small" data-testid="iv-rows-count">
-          {groupText(cards)}
+          {rowsText(cards)}
         </span>
         {!locked && all.count > mine.count && (
           <button type="button" onClick={() => void send(all)} aria-disabled={busy || undefined} data-testid="iv-approve-all">
@@ -991,6 +1048,11 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
         {!locked && rest.length > 0 && (
           <button type="button" onClick={dontKnowTheRest} aria-disabled={busy || undefined} data-testid="iv-dont-know-rest">
             {DONT_KNOW_LABEL} the rest ({rest.length})
+          </button>
+        )}
+        {!locked && rest.length > 0 && cards[0] !== rest[0] && !drafts[cards[0]!.id] && (
+          <button type="button" className="link" onClick={() => focusRow(rest[0]!.id, null)} data-testid="iv-first-row">
+            Go to the first open one
           </button>
         )}
       </div>
@@ -1006,6 +1068,7 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
             busy={busy}
             errors={failed?.errors ?? NO_ERRORS}
             wrong={wrong[c.id] ?? null}
+            taken={taken !== null && Object.hasOwn(taken, c.id)}
             open={open.has(c.id)}
             onToggle={toggle}
             onDraft={setDraft}
@@ -1015,13 +1078,13 @@ function RowsPage({ v, page, at, cards, row }: { v: View; page: InterviewPage; a
       </ul>
       {failed && <Refused failed={failed} cards={cards.map((c) => c.id)} onRetry={() => void send(mine)} />}
       <Foot onStep={step}>
-        {!locked && (
+        {canAnswer && (
           <button type="button" ref={saver} className="primary" onClick={() => void send(mine)} aria-disabled={busy || !dirty || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
             {mine.count > 0 ? `Save ${plural(mine.count, "answer")}` : "Save"}
           </button>
         )}
         <span className="muted small" data-testid="iv-keys">
-          {locked ? "" : "Ctrl/Cmd+Enter: save · "}← →: other questions
+          {canAnswer ? "Ctrl/Cmd+Enter: save · " : ""}← →: other questions
         </span>
       </Foot>
     </article>
@@ -1038,12 +1101,13 @@ const Row = memo(function Row({
   busy,
   errors,
   wrong,
+  taken,
   open,
   onToggle,
   onDraft,
   onOpenFile,
 }: {
-  card: InterviewCard;
+  card: FilledCard;
   name: string;
   /** What the person changed in this row; null: nothing. */
   draft: CardDraft | null;
@@ -1051,6 +1115,8 @@ const Row = memo(function Row({
   busy: boolean;
   errors: readonly FieldError[];
   wrong: Record<string, string> | null;
+  /** One of those "Approve all of these" takes. */
+  taken: boolean;
   open: boolean;
   onToggle(card: string): void;
   onDraft(card: string, d: CardDraft): void;
@@ -1074,15 +1140,10 @@ const Row = memo(function Row({
         <strong tabIndex={-1} data-row-name id={`${id}-n`}>
           {name}
         </strong>
+        {taken && <span className="pill-badge iv-pill">backed by the code</span>}
         {saw && !open && (
           <span className="muted small">
-            {saw.text}
-            {saw.path && (
-              <>
-                {" "}
-                <PathLink path={saw.path} line={saw.line} onOpenFile={onOpenFile} />
-              </>
-            )}
+            <SawLine saw={saw} onOpenFile={onOpenFile} />
           </span>
         )}
         {card.note && <span className={card.state === "changed" ? "small iv-again" : "muted small"}>{card.note}</span>}
@@ -1132,9 +1193,11 @@ const Row = memo(function Row({
       )}
       {open && (
         <div className="iv-td-wide iv-more" data-testid={`iv-more-${card.id}`}>
-          <p>
-            <Question card={card} />
-          </p>
+          {name !== card.question && (
+            <p>
+              <Question card={card} />
+            </p>
+          )}
           {card.basis === "bmo" && <span className="pill-badge iv-pill">BMO suggests</span>}
           {card.why && <p className="muted small">{card.why}</p>}
           <Saw card={card} onOpenFile={onOpenFile} />
@@ -1235,7 +1298,7 @@ function SectionPage({ v, gone, build }: { v: View; gone: boolean; build: BuildH
                   <button
                     type="button"
                     className="tiny"
-                    onClick={() => !v.busy && void v.save({ answers: { [d.id]: null } }, "dropped", 1, "The answer is taken away.")}
+                    onClick={() => !v.busy && void v.save({ answers: { [d.id]: null } }, "dropped", 1, "The answer is taken away.").then((done) => done && head.current?.focus())}
                     aria-disabled={v.busy || undefined}
                     aria-label={`Remove the answer ${d.id}`}
                   >
@@ -1315,7 +1378,7 @@ function ContextBox({ v }: { v: View }) {
         {draft.text.length.toLocaleString("en-US")} of {CONTEXT_MAX.toLocaleString("en-US")} characters. Saved in the project and committed with it. It does not count as evidence for any item.
       </p>
       <FileRefs files={draft.files} onChange={(files) => change({ ...draft, files })} onOpenFile={v.onOpenFile} />
-      {failed && <Refused failed={failed} onRetry={() => void store()} />}
+      {failed && <Refused failed={failed} />}
       <div className="row">
         <button type="button" onClick={() => void store()} aria-disabled={busy || !dirty || undefined} data-testid="iv-context-save">
           Save
@@ -1345,10 +1408,15 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
   if (section.level === null)
     return (
       <div className="iv-group" data-testid="iv-build">
-        <p className="muted small">These answers go into the C1 draft.</p>
+        <p className="muted small">These answers go into the draft of {c1 ? c1.title : "the first level"} (C1).</p>
         {c1 && (
           <div className="row">
-            <button type="button" onClick={() => void go(interviewPath(c1.id, c1.state === "open" ? nextOpen(c1, null) : null))} data-testid="iv-go-c1">
+            <button
+              type="button"
+              className={section.counts.left === 0 ? "primary" : undefined}
+              onClick={() => void go(interviewPath(c1.id, c1.state === "open" ? nextOpen(c1, null) : null))}
+              data-testid="iv-go-c1"
+            >
               Go on with {c1.title}
             </button>
           </div>
@@ -1363,7 +1431,7 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
         <p className="muted small">Each container you look inside has a part of its own in the list, and a draft of its own.</p>
         {next && (
           <div className="row">
-            <button type="button" onClick={() => void go(interviewPath(next.id, nextOpen(next, null)))}>
+            <button type="button" className={section.counts.left === 0 ? "primary" : undefined} onClick={() => void go(interviewPath(next.id, nextOpen(next, null)))} data-testid="iv-go-next">
               {goOnText(next)}
             </button>
           </div>
@@ -1371,9 +1439,11 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
       </div>
     );
   }
+  if (v.locked && !section.draft && !built) return null;
   const why = section.blocked ?? (section.ready === 0 ? (section.idle ?? "There is no answer to make a draft of yet.") : null);
   const run = async () => {
     if (busy || why) return;
+    v.hush();
     setBuilt(null);
     const r = await iv.build(section.id);
     if (!r) return;

@@ -468,6 +468,15 @@ kbd {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.dialog-list h3 {
+  margin: var(--space-1) 0;
+  font-size: 13px;
+}
+.dialog-list ul {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
 .dialog-error {
   color: var(--danger);
   font-size: 12px;

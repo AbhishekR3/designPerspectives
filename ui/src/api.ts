@@ -1,5 +1,6 @@
 import { notify } from "./common/notify";
 import { isExport, snapshotAnswer } from "./exportMode";
+import type { NewProjectBody } from "./startChoice";
 import type {
   AttachmentChange,
   AttachmentsAnswer,
@@ -22,6 +23,7 @@ import type {
   HistoryList,
   HomeNotices,
   HomeSummary,
+  HubFoldersAnswer,
   HubInfo,
   NewProjectAnswer,
   NoticeList,
@@ -422,8 +424,9 @@ export const api = {
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
-  addProject: (body: { id: string; name: string; template: "empty" | "demo" | "copy"; from?: string; adopt?: boolean; onlyPeopleIAdd?: boolean }) =>
-    request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  // A new project (HUB-01): what the server asks back is a 409 with `existing` or `brought` (`createProject` in startChoice.ts).
+  addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  hubFolders: () => request<HubFoldersAnswer>("GET", "/hub/folders", undefined, { project: null, hubLevel: true }),
   // Remove a project from the hub (Wave 24): the preview lists what "delete the files" would delete.
   removalPreview: (id: string) => request<ProjectRemovalPreview>("GET", `/hub/projects/${enc(id)}/removal`, undefined, { project: null, hubLevel: true }),
   removeProject: (id: string, body: { deleteFiles?: boolean; paths?: string[] }) => request<ProjectRemovalAnswer>("DELETE", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true }),

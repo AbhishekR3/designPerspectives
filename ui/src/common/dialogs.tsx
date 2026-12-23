@@ -13,6 +13,10 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   /** A destructive action: the confirm button is red. */
   danger?: boolean;
+  /** What is confirmed, as lists with a heading each. */
+  lists?: { title: string; items: string[] }[];
+  /** For something to read first: the focus starts on Cancel, and Enter confirms on the confirm button only. */
+  startOnCancel?: boolean;
 }
 
 export interface PromptOptions {
@@ -70,9 +74,11 @@ function DialogView({ req }: { req: Request }) {
     emit();
   };
   const confirm = () => canConfirm && finish(true);
+  const startOnCancel = req.kind === "confirm" && !!req.startOnCancel;
 
   // Enter confirms from anywhere in the dialog, except on a button (which then does its own thing).
   useEffect(() => {
+    if (startOnCancel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.isComposing || (e.target as HTMLElement).closest("button, textarea")) return;
       e.preventDefault();
@@ -85,6 +91,17 @@ function DialogView({ req }: { req: Request }) {
   return (
     <Modal title={req.title} onClose={() => finish(false)} testId="dialog">
       {req.kind === "confirm" && req.message && <p className="dialog-message">{req.message}</p>}
+      {req.kind === "confirm" &&
+        req.lists?.map((l) => (
+          <section className="dialog-list" key={l.title}>
+            <h3>{l.title}</h3>
+            <ul>
+              {l.items.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
       {req.kind === "prompt" && (
         <label className="field">
           {req.label && <span>{req.label}</span>}
@@ -106,14 +123,14 @@ function DialogView({ req }: { req: Request }) {
         </div>
       )}
       <div className="modal-actions">
-        <button onClick={() => finish(false)} data-testid="dialog-cancel">
+        <button onClick={() => finish(false)} data-autofocus={startOnCancel ? "" : undefined} data-testid="dialog-cancel">
           Cancel
         </button>
         <button
           className={req.kind === "confirm" && req.danger ? "danger" : "primary"}
           onClick={confirm}
           disabled={!canConfirm}
-          data-autofocus={req.kind === "confirm" ? "" : undefined}
+          data-autofocus={req.kind === "confirm" && !startOnCancel ? "" : undefined}
           data-testid="dialog-confirm"
         >
           {req.confirmLabel ?? "OK"}

@@ -8,8 +8,8 @@ import type { Drafts } from "../core/drafts.js";
 import { ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import type { FieldError, ImportReport, InterviewBuildResult, InterviewSection, ReviewItem } from "../shared/types.js";
-import { importFileFrom, type InterviewBuild } from "./fromInterview.js";
-import { ImportRejected, importToDraft, type ImportResult } from "./importer.js";
+import { cardsToBuild, importFileFrom, type InterviewBuild } from "./fromInterview.js";
+import { ImportRejected, importToDraft, ImportUnchanged, type ImportResult } from "./importer.js";
 import { loadInterview, type LoadedInterview } from "./importStatus.js";
 import type { InterviewInputs, InterviewPlan } from "./interview.js";
 import { fill } from "./interviewFamilies.js";
@@ -50,7 +50,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   const { plan, inputs, section } = open(l, o.section);
   const b = importFileFrom(plan, inputs, section.id, o.by);
   const held = b.held.length ? { held: b.held } : {};
-  if (!b.file.objects.length && !b.file.relationships.length) throw new InterviewBuildRefused(TEXTS.nothingReady, 422, held);
+  if (!b.file.objects.length && !b.file.relationships.length) throw new InterviewBuildRefused(b.held.length ? TEXTS.onlyHeld : TEXTS.nothingReady, 422, held);
   // The file goes through the same reader as one from outside, so no limit of the format is passed here in silence.
   const { file, errors } = parseImportFile(JSON.stringify(b.file));
   if (!file) throw refusedBy(errors, [], b);
@@ -72,6 +72,17 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
     });
   } catch (e) {
     if (e instanceof ImportRejected) throw refusedBy(e.errors, e.warnings, b);
+    if (e instanceof ImportUnchanged) {
+      // What the checks left out (key code of a file that is gone) is why its answer is left.
+      const left = cardsToBuild(plan, inputs, section.id).cards;
+      const why = e.warnings.flatMap((w) => {
+        const card = cardAt(b, w.pointer)?.find((c) => left.has(c));
+        return card === undefined || b.held.some((h) => h.card === card) ? [] : [{ card, why: w.message }];
+      });
+      // The first reason is enough: the checks can say one thing in two ways.
+      const all = [...b.held, ...why.filter((x, n) => why.findIndex((y) => y.card === x.card) === n)];
+      throw new InterviewBuildRefused(all.length ? TEXTS.onlyHeld : e.message, 422, all.length ? { held: all } : {});
+    }
     if (e instanceof ModelError) throw new InterviewBuildRefused(e.message, 422, held);
     throw e;
   }
@@ -115,10 +126,13 @@ function nameIn(b: InterviewBuild, i: InterviewInputs): (item: ReviewItem) => st
   return (item) => lines.get(item.pointer) ?? item.name;
 }
 
+/** The cards that the entry of the file at a JSON pointer comes from. */
+const cardAt = (b: InterviewBuild, at: string): string[] | undefined => b.seeds.get(at.split("/").slice(0, 3).join("/"))?.cards;
+
 /** The errors of the file, each with the card it comes from. */
 function refusedBy(errors: readonly FieldError[], warnings: readonly FieldError[], b: InterviewBuild): InterviewBuildRefused {
   const withCard = (e: FieldError) => {
-    const card = b.seeds.get(e.pointer.split("/").slice(0, 3).join("/"))?.cards[0];
+    const card = cardAt(b, e.pointer)?.[0];
     return card === undefined ? e : { ...e, card };
   };
   return new InterviewBuildRefused(new ImportRejected([...errors]).message, 422, {

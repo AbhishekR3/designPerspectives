@@ -5,16 +5,15 @@
 
 import { plural } from "../common/plural";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api";
-import { confirmDialog } from "../common/dialogs";
+import { api } from "../api";
 import { StatusBadge } from "./DecisionsPage";
 import { Modal } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { AUTHOR_KEY, HOME_VIEW_KEY, countNewNotices, loadNoticeSeen, noticeSeenKey, storage } from "../preferences";
-import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type NewProjectAnswer, type ProjectCard, type Thumb } from "../types";
+import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard, type Thumb } from "../types";
 import { projectLink } from "../hooks/useNavigation";
-import { peopleLink } from "./PeoplePage";
+import { NewProjectDialog } from "./NewProjectDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import { ConnectLlm } from "../common/ConnectLlm";
 import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConnect";
@@ -355,16 +354,18 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       {creating && (
         <NewProjectDialog
           hub={hub}
+          bmo={bmo}
+          onConnect={() => chose((n) => n + 1)}
           onClose={() => setCreating(false)}
           onFailed={() => {
             void onChanged();
             load();
           }}
-          onCreated={(id, to) => {
+          onCreated={(to) => {
             setCreating(false);
             notify.success("Project created.");
             // The hub's project list first, so the new project is known where the person goes (its page, or People and permissions).
-            void onChanged().then(() => (window.location.hash = to ?? projectLink(id)));
+            void onChanged().then(() => (window.location.hash = to));
           }}
         />
       )}
@@ -488,149 +489,5 @@ function ProjectTable({ cards, hub, newCounts, onRemove }: { cards: ProjectCard[
         ))}
       </tbody>
     </table>
-  );
-}
-
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-
-/** A new project folder in the hub, from a blank model or the demo bank (like starting from a template). */
-function NewProjectDialog({ hub, onClose, onCreated, onFailed }: { hub: HubInfo; onClose(): void; onCreated(id: string, to?: string): void; onFailed(): void }) {
-  const [name, setName] = useState("");
-  const [id, setId] = useState("");
-  const [idTouched, setIdTouched] = useState(false);
-  const [template, setTemplate] = useState<"empty" | "demo" | "copy">("empty");
-  // A project whose model cannot be loaded cannot be copied (the server refuses it).
-  const copyable = hub.projects.filter((p) => !p.catalog && !p.error);
-  const [from, setFrom] = useState(copyable[0]?.id ?? "");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // "Only people I add" (SEC-05): with sign-in on, everyone else gets no access in the new project.
-  const [only, setOnly] = useState(false);
-  const [made, setMade] = useState<NewProjectAnswer | null>(null);
-  const theId = idTouched ? id : slug(name);
-  if (made?.onlyPeopleIAdd) {
-    const o = made.onlyPeopleIAdd;
-    return (
-      <Modal title="Project created" onClose={() => onCreated(made.id)} testId="project-new-done">
-        <p data-testid="project-new-access">
-          Only you ({o.roleName}). Everyone else: no access. Give people access in{" "}
-          <a
-            href={peopleLink("people")}
-            onClick={(e) => {
-              e.preventDefault();
-              onCreated(made.id, peopleLink("people"));
-            }}
-          >
-            People and permissions
-          </a>
-          .
-        </p>
-        {o.noAccess.length > 0 && <p className="muted small">No access: {o.noAccess.join(", ")}.</p>}
-        <div className="modal-actions">
-          <button className="primary" data-autofocus onClick={() => onCreated(made.id)} data-testid="project-new-open">
-            Open the project
-          </button>
-        </div>
-      </Modal>
-    );
-  }
-  return (
-    <Modal title="New project" onClose={onClose} testId="project-new-dialog">
-      <form
-        className="dec-new"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setBusy(true);
-          setErr(null);
-          const add = (adopt: boolean) =>
-            api.addProject({ id: theId, name: name.trim(), template, ...(template === "copy" ? { from } : {}), ...(adopt ? { adopt } : {}), ...(only ? { onlyPeopleIAdd: true } : {}) });
-          add(false)
-            .catch(async (x) => {
-              // The folder already holds a model: ask before it becomes this project (nothing is made from the template then).
-              const d = x instanceof ApiError && x.status === 409 && x.data?.existing === true ? x.data : null;
-              if (!d) throw x;
-              const found = typeof d.workspaceName === "string" && d.workspaceName ? ` ("${d.workspaceName}")` : "";
-              const yes = await confirmDialog({
-                title: "This folder already holds a model",
-                message: `The folder "${String(d.folder)}" already holds a model${found}. Use it as this project? The model is kept as it is; nothing is made from "${template === "demo" ? "Demo bank" : "Blank model"}".`,
-                confirmLabel: "Use the model in the folder",
-              });
-              if (!yes) throw new Error("Not created. Pick another folder and ID, or use the model in the folder.");
-              return add(true);
-            })
-            .then((a) => (a.onlyPeopleIAdd ? setMade(a) : onCreated(theId)))
-            .catch((x) => {
-              setErr(errorMessage(x));
-              // The request may have worked on the server all the same (a lost answer): show what is there now.
-              onFailed();
-            })
-            .finally(() => setBusy(false));
-        }}
-      >
-        <label className="field">
-          <span>Name</span>
-          <input data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Cards" data-testid="project-new-name" />
-        </label>
-        <label className="field">
-          <span>Folder and ID</span>
-          <input
-            value={theId}
-            onChange={(e) => {
-              setIdTouched(true);
-              setId(e.target.value);
-            }}
-            data-testid="project-new-id"
-          />
-        </label>
-        <div className="field">
-          <span>Start from</span>
-          <div className="dec-kinds" role="radiogroup">
-            {(
-              [
-                ["empty", "Blank model", "An empty landscape to build from scratch."],
-                ["demo", "Demo bank", "The sample bank, to explore every feature."],
-                ...(copyable.length > 0
-                  ? [["copy", "A copy of another project", "Starts with the model of a project here: its elements, diagrams and decisions. Not its comments, drafts, roles or history."] as const]
-                  : []),
-              ] as const
-            ).map(([v, label, hint]) => (
-              <label key={v} className={`dec-kind${template === v ? " on" : ""}`}>
-                <input type="radio" name="tpl" checked={template === v} onChange={() => setTemplate(v)} data-testid={`project-new-${v}`} />
-                <strong>{label}</strong>
-                <span className="muted small">{hint}</span>
-              </label>
-            ))}
-          </div>
-          {template === "copy" && (
-            <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Project to copy" data-testid="project-new-copy-from">
-              {copyable.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name || p.id}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        {hub.loginRequired && (
-          <label className="check" title="Everyone else gets no access in the new project; you can give people access afterwards.">
-            <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} data-testid="project-new-only" /> Only people I add
-          </label>
-        )}
-        {err && <p className="error-text">{err}</p>}
-        <div className="row end">
-          <button type="button" className="ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={busy || !name.trim() || !theId} data-testid="project-new-create">
-            Create
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }

@@ -300,13 +300,19 @@ export class Drafts {
     const ws = fs.readFileSync(this.main.wsPath, "utf-8");
     const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
     const decs = this.main.decisionsDir;
-    for (const dir of [f, path.join(f, BASE_DIR)]) {
-      atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
-      atomicWrite(path.join(dir, SIDECAR_FILE), sc);
-      if (fs.existsSync(decs)) fs.cpSync(decs, path.join(dir, DECISIONS_DIR), { recursive: true });
-    }
     const by = author?.trim() || this.author;
-    atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? new Date().toISOString().slice(0, 10), ...(by ? { author: by } : {}) }));
+    try {
+      for (const dir of [f, path.join(f, BASE_DIR)]) {
+        atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
+        atomicWrite(path.join(dir, SIDECAR_FILE), sc);
+        if (fs.existsSync(decs)) fs.cpSync(decs, path.join(dir, DECISIONS_DIR), { recursive: true });
+      }
+      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? new Date().toISOString().slice(0, 10), ...(by ? { author: by } : {}) }));
+    } catch (e) {
+      // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
+      fs.rmSync(f, { recursive: true, force: true });
+      throw e;
+    }
     return id;
   }
 

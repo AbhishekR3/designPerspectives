@@ -94,7 +94,7 @@ function simplePlan(i: InterviewInputs): InterviewPlan {
     card("c1:ask:support", { choices: [{ key: "yes", label: "Yes", fields: [{ key: "rows", label: "Rows", kind: "rows", max: 3, columns: [{ key: "name", label: "Name", max: 40 }, { key: "path", label: "Path", max: 200 }] }] }] }), // prettier-ignore
   ];
   const counts = { total: 0, answered: 0, unknown: 0, left: 0, standing: 0, cards: { total: 0, left: 0 } };
-  const section: InterviewSection = { id: "c1", level: "c1", title: "C1", state: "open", groups: [], pages: [], cards, counts, ready: 0 };
+  const section: InterviewSection = { id: "c1", level: "c1", title: "C1", state: "open", groups: [], pages: [], cards, lists: {}, counts, ready: 0 };
   return { sections: [section], own: { id: null, name: "", sure: true }, proposals: new Map(), rescan: null, resume: null, dropped: [] };
 }
 

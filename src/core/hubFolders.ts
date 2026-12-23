@@ -11,7 +11,7 @@ import { SKIP_DIRS } from "./codeFiles.js";
 import { ARCH_DIR, WORKSPACE_FILE } from "./project.js";
 import { insideFolder } from "./projectRemoval.js";
 import { ACCEPTED_FILE, diffRoles, presetRoles, serializeRoles, usedRoles } from "./roles.js";
-import { isHidden, isObj, ONE_LINE_BAD, realLoose, withRealpathMemo } from "./util.js";
+import { isHidden, isObj, ONE_LINE_BAD, realLoose, terminalLine, withRealpathMemo } from "./util.js";
 
 /** How many folders are listed (the rest is counted). */
 export const HUB_FOLDERS_MAX = 200;
@@ -47,12 +47,18 @@ function modelFile(hubReal: string, folder: string): { file: string; size: numbe
   }
 }
 
+/** The name in a model file that may come from anywhere, as it may be shown: on one line and cut. "" when it has none. */
+export function shownModelName(data: unknown): string {
+  if (!isObj(data) || typeof data.name !== "string") return "";
+  const name = terminalLine(data.name.slice(0, 2_000)).replace(/\s+/g, " ").trim();
+  return name.length > 200 ? `${name.slice(0, 200)}…` : name;
+}
+
 /** The model's name; the folder's own name for a model that has none or cannot be read, which is a model all the same. */
 function modelName(m: { file: string; size: number }, folderName: string): string {
   if (m.size > MODEL_BYTES_MAX) return folderName;
   try {
-    const data: unknown = JSON.parse(fs.readFileSync(m.file, "utf-8"));
-    return (isObj(data) && typeof data.name === "string" && data.name.trim()) || folderName;
+    return shownModelName(JSON.parse(fs.readFileSync(m.file, "utf-8"))) || folderName;
   } catch {
     return folderName;
   }

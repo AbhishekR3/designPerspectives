@@ -1443,7 +1443,7 @@ export function isAutoId(id: string, name: string): boolean {
 }
 
 /** `id` is `base`, or `base` with a number added by `unique` ("base-2"). */
-function numberedFrom(id: string, base: string): boolean {
+export function numberedFrom(id: string, base: string): boolean {
   return id === base || (id.startsWith(`${base}-`) && /^\d+$/.test(id.slice(base.length + 1)));
 }
 

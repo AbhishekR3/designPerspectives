@@ -19,12 +19,13 @@ import {
   REJECTED_IN_REVIEW,
   type CommentTarget,
   type FieldError,
+  type FilledCard,
+  type FilledField,
   type InterviewAnswer,
   type InterviewAnswerInput,
   type InterviewCard,
   type InterviewColumn,
   type InterviewContext,
-  type InterviewField,
   type InterviewFileRef,
   type InterviewOption,
   type InterviewSave,
@@ -33,9 +34,10 @@ import {
   type InterviewValue,
   type KeyCodeEntry,
 } from "../shared/types.js";
+import { filledCard } from "../shared/interviewOptions.js";
 import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
-import { importDir, intakeData, intakeErrorText, parseIntake, unreadableFile, type Intake } from "./intake.js";
+import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
 import type { InterviewPlan } from "./interview.js";
 import { cardIds, familyOf, fieldsAsked, fill, LIST_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
@@ -270,7 +272,8 @@ export function interviewText(file: InterviewFile): string {
 export function readInterview(projectDir: string): { file: InterviewFile; problem: string | null } {
   const file = interviewPath(projectDir);
   const bad = (reason: string) => ({ file: emptyInterview(), problem: fill(TEXTS.unreadable, { file: "interview.json", reason }) });
-  const reason = unreadableFile(file);
+  const reason = unreadableFile(file) ?? (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? "it is a link" : null);
+  // A cloned repository can hold a link to any file of this computer, and what is in the answers is shown to everyone.
   if (reason) return bad(reason);
   let text: string;
   try {
@@ -283,7 +286,7 @@ export function readInterview(projectDir: string): { file: InterviewFile; proble
   try {
     data = JSON.parse(text);
   } catch (e) {
-    return bad(`it is not valid JSON (${lineBreaksAsSpaces((e as Error).message)})`);
+    return bad(`it is ${notJson(e, text)}`);
   }
   const r = parseInterview(data);
   const [first] = r.errors;
@@ -368,7 +371,8 @@ export function parseSave(body: unknown): { save: InterviewSave; errors: FieldEr
       if (!object(x, at, ["choice", "values", "note", "files", "of"])) return undefined;
       const input: InterviewAnswerInput = { choice: text(x.choice, pointer(at, "choice"), KEY_CHARS), of: text(x.of, pointer(at, "of"), KEY_CHARS) };
       // What a value has to be is known only once its field is: `mergeInterview`.
-      if (x.values !== undefined && object(x.values, pointer(at, "values"), Object.keys(isObj(x.values) ? x.values : {}))) input.values = x.values as Record<string, InterviewValue>;
+      if (isObj(x.values)) input.values = x.values as Record<string, InterviewValue>;
+      else if (x.values !== undefined) err(pointer(at, "values"), "This must be an object.");
       if (x.note !== undefined) input.note = text(x.note, pointer(at, "note"), INTERVIEW_LIMITS.note);
       if (x.files !== undefined) input.files = files(x.files, pointer(at, "files"));
       return input;
@@ -429,7 +433,7 @@ export interface MergeResult {
  * "None" of a list says it of everything the list showed: each is stored as seen and left, as unticked ones are, so that only
  * what a later scan adds is asked about.
  */
-function noneOf(card: InterviewCard): Record<string, InterviewValue> {
+function noneOf(card: FilledCard): Record<string, InterviewValue> {
   if (familyOf(card.id)?.family.compare !== "items") return {};
   const lists = card.choices.flatMap((c) => c.fields ?? []).filter((f) => f.kind === "ticks");
   return record(lists.map((f): [string, InterviewValue] => [f.key, { yes: [], no: f.options.map((o) => o.id).sort(cmp) }]));
@@ -443,8 +447,10 @@ const same = (a: string, b: string): boolean => squash(a) === squash(b);
 const linesOf = (text: string): string[] => [...new Set(text.split(/\r?\n/).map((l) => l.trim()))].filter(Boolean);
 const tickedIn = (v: InterviewValue | undefined, id: string): boolean => v !== undefined && typeof v !== "string" && isTicks(v) && v.yes.includes(id);
 const textIn = (v: InterviewValue | undefined): string => (typeof v === "string" ? v : "");
-/** A quoted name in a sentence of dp, cut so that it stays one. */
-const quoted = (s: string): string => `“${s.length > 80 ? `${s.slice(0, 80)}…` : s}”`;
+/** What a refusal repeats of a text: cut, and nothing of one that looks like a secret (a piece of it would not look like one any more). */
+const shown = (s: string): string => (secretIn(s.slice(0, 1000)) !== null ? "(not shown)" : s.length > 80 ? `${s.slice(0, 80)}…` : s);
+/** A quoted name in a sentence of dp. */
+const quoted = (s: string): string => `“${shown(s)}”`;
 
 // Everything but the line feed and the tab: a terminal acts on these, and JSON tools choke on some.
 // eslint-disable-next-line no-control-regex
@@ -528,7 +534,7 @@ class Values {
   option(given: string, from: { options: readonly InterviewOption[]; typed?: string; max?: number; label: string }, at: string, err: Err): string {
     if (from.options.some((o) => o.id === given)) return given;
     if (from.typed === undefined || !given.startsWith("new:")) {
-      err(at, fill(TEXTS.optionGone, { label: given.slice(0, 80) }));
+      err(at, fill(TEXTS.optionGone, { label: shown(given) }));
       return "";
     }
     const text = this.text(given.slice(4), { label: from.label, max: from.max ?? 200, key: "" }, false, at, err);
@@ -545,7 +551,7 @@ class Values {
    * The value of a field, whole: what the page left out comes from the prefill. undefined: there is none. `taken`: the text is
    * dp's own, the prefill or an offer.
    */
-  field(f: InterviewField, given: unknown, at: string, err: Err, card: string): { value?: InterviewValue; taken?: true } {
+  field(f: FilledField, given: unknown, at: string, err: Err, card: string): { value?: InterviewValue; taken?: true } {
     const missing = (): Record<string, never> => {
       if (f.required) err(at, fill(TEXTS.empty, { label: f.label }));
       return {};
@@ -573,9 +579,14 @@ class Values {
         if (given !== undefined && !(isObj(given) && strings(given.yes) && (given.no === undefined || strings(given.no)) && Object.keys(given).every((k) => k === "yes" || k === "no")))
           return wrong('two lists, "yes" and "no"');
         const g = given as Partial<InterviewTicks> | undefined;
+        const most = f.options.length + ROWS_MAX;
+        // Before each is looked up: a body of 5 MB can hold a million.
+        if ([g?.yes, g?.no].some((l) => (l?.length ?? 0) > most)) {
+          err(at, `${quoted(f.label)} has too many entries.`);
+          return {};
+        }
         const yes = [...new Set((g?.yes ?? f.value ?? []).map((id) => this.option(id, f, at, err)))].filter(Boolean);
         for (const id of g?.no ?? []) if (this.option(id, f, at, err) && g?.yes?.includes(id)) err(at, `${quoted(id)} is in both lists.`);
-        if (yes.length > f.options.length + ROWS_MAX) err(at, `${quoted(f.label)} has too many entries.`);
         if (!yes.length && f.required) return missing();
         // Everything that was shown is decided: an item that comes later is in neither list, and is asked about.
         return {
@@ -591,13 +602,14 @@ class Values {
       case "each": {
         if (given !== undefined && !isObj(given)) return wrong("one choice for each");
         const g = given ?? {};
-        for (const k of Object.keys(g)) if (!f.items.some((i) => i.id === k)) err(at, fill(TEXTS.optionGone, { label: k.slice(0, 80) }));
+        const items = new Set(f.items.map((i) => i.id));
+        for (const k of Object.keys(g)) if (!items.has(k)) err(at, fill(TEXTS.optionGone, { label: shown(k) }));
         return {
           value: record(
             f.items.map((i): [string, string] => {
               const v = own(g, i.id) ?? f.value;
               const known = f.options.some((o) => o.id === v);
-              if (!known) err(pointer(at, i.id), fill(TEXTS.optionGone, { label: String(v).slice(0, 80) }));
+              if (!known) err(pointer(at, i.id), fill(TEXTS.optionGone, { label: shown(String(v)) }));
               return [i.id, known ? (v as string) : f.value];
             }),
           ),
@@ -632,7 +644,7 @@ class Values {
   }
 
   /** One row, its columns in the order of the field; none when every column is empty. */
-  private row(columns: readonly InterviewColumn[], given: Record<string, unknown>, at: string, err: Err, card: string): Record<string, string>[] {
+  private row(columns: readonly InterviewColumn<InterviewOption[]>[], given: Record<string, unknown>, at: string, err: Err, card: string): Record<string, string>[] {
     for (const k of Object.keys(given)) if (!columns.some((c) => c.key === k)) err(pointer(at, k), `"${k}" is not known here.`);
     const texts = columns.map((c) => own(given, c.key) ?? "");
     if (texts.every((t) => typeof t === "string" && !t.trim())) return [];
@@ -817,7 +829,9 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
   };
 
   /** Checks one answer and puts it in place. With an error nothing changes. */
-  const answer = (card: InterviewCard, input: Omit<InterviewAnswerInput, "of">, at: string, all: boolean, fail: Err): void => {
+  const answer = (there: { card: InterviewCard; section: InterviewSection }, input: Omit<InterviewAnswerInput, "of">, at: string, all: boolean, fail: Err): void => {
+    // The options are the ones the page showed.
+    const card = filledCard(there.card, there.section.lists);
     let ok = true;
     const no: Err = (p, message) => {
       ok = false;
@@ -894,7 +908,8 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
       if (twin?.choice === "yes" && twin.at === stored?.at) answers.delete(cardIds.system(drop.system));
     }
     if (is) known.push(is);
-    if (!stored || moved || answered(stored) !== answered(made)) answers.set(card.id, made);
+    // The same answer to a card that is asked again is given anew: only its time tells the build so.
+    if (!stored || moved || card.state === "changed" || answered(stored) !== answered(made)) answers.set(card.id, made);
   };
 
   for (const [id, input] of Object.entries(save.answers ?? {})) {
@@ -908,7 +923,7 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     if (why) err(at, why);
     else if (input === null) answers.delete(id);
     else if (input.of !== there!.card.of) err(pointer(at, "of"), TEXTS.stale);
-    else answer(there!.card, input, at, false, err);
+    else answer(there!, input, at, false, err);
   }
   for (const [id, of] of Object.entries(save.approve ?? {})) {
     if (Object.hasOwn(save.answers ?? {}, id)) continue; // answered on its own in the same save
@@ -917,7 +932,7 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     if (!why && !(there!.card.backed && there!.card.choices.length)) why = TEXTS.notBacked;
     // Someone answered it meanwhile: their answer is not written over by a list.
     if (!why && (of !== there!.card.of || there!.card.state !== "open")) why = TEXTS.stale;
-    if (!why) answer(there!.card, { choice: there!.card.choices[0]!.key }, "", true, (_at, message) => void (why ??= message));
+    if (!why) answer(there!, { choice: there!.card.choices[0]!.key }, "", true, (_at, message) => void (why ??= message));
     if (why) skipped.push({ id, why });
   }
   for (const [id, given] of Object.entries(save.context ?? {})) {

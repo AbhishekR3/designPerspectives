@@ -36,7 +36,7 @@ import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
-import { broughtSettings, hubFolders, type Brought } from "../core/hubFolders.js";
+import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
@@ -185,19 +185,48 @@ export function folderProblem(dir: string, p: string, strict: boolean): string |
 /** The folders of a project that are dp's own: the model, and the accounts, roles and settings. */
 const DP_FOLDERS = [ARCH_DIR, ".dp"];
 
+/** What is at `p` with links followed: a folder, something else (also when a part of the path above it is a file), or nothing. */
+function kindAt(p: string): "dir" | "other" | null {
+  try {
+    return fs.statSync(p).isDirectory() ? "dir" : "other";
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : "other";
+  }
+}
+
 /**
- * Why `p` cannot be added from the browser, or null: the rules of `folderProblem`, and dp's own folders in it may not be links
- * that lead out of it. A repository cloned into the hub can hold such a link, and dp would then read and write another project's
- * model or roles, or a folder outside the hub. (Someone with the hub folder can still list such a project by hand.)
+ * Why `p` cannot be added from the browser, or null: the rules of `folderProblem`, and no link in dp's own folders in it, at any
+ * depth, may lead out of it. A repository cloned into the hub can hold such a link (`architecture/workspace.json` is enough), and
+ * dp would then show and write another project's model or roles, or a file outside the hub. (Someone with the hub folder can still
+ * list such a project by hand.)
  */
 function addProblem(dir: string, p: string): string | null {
   const why = folderProblem(dir, p, true);
   if (why) return why;
   const root = path.resolve(dir, p.trim());
+  const there = kindAt(root);
+  if (there !== "dir") return there && "is not a folder";
   const real = realLoose(root);
   const ci = caseInsensitiveDisk(dir);
-  const out = DP_FOLDERS.find((f) => !inside(real, realLoose(path.join(root, f)), ci));
-  return out ? `holds "${out}" as a link that leads out of the folder` : null;
+  const seen = new Set<string>();
+  /** The first link below `at` (itself included) that leads out, relative to the project folder. */
+  const leadsOut = (at: string): string | null => {
+    const to = realLoose(path.join(root, at));
+    if (!inside(real, to, ci)) return at;
+    if (seen.has(to) || kindAt(to) !== "dir") return null;
+    seen.add(to);
+    for (const e of fs.readdirSync(to, { withFileTypes: true })) {
+      const out = e.isDirectory() || e.isSymbolicLink() ? leadsOut(`${at}/${e.name}`) : null;
+      if (out) return out;
+    }
+    return null;
+  };
+  for (const f of DP_FOLDERS) {
+    const out = leadsOut(f);
+    if (out) return `holds "${out}" as a link that leads out of the folder`;
+    if (kindAt(path.join(root, f)) === "other") return `holds "${f}" as a file, where dp needs a folder`;
+  }
+  return kindAt(path.join(root, ARCH_DIR, WORKSPACE_FILE)) === "dir" ? `holds "${ARCH_DIR}/${WORKSPACE_FILE}" as a folder, where dp needs a file` : null;
 }
 
 /** Why the hub-wide reference notes are off for this hub (a project or the catalog is in the folder "reference"), or null. */
@@ -662,8 +691,7 @@ export class Hub {
     if (adopted && !adopt) {
       let found = "";
       try {
-        const n = (JSON.parse(fs.readFileSync(wsFile, "utf-8")) as { name?: unknown }).name;
-        if (typeof n === "string") found = n;
+        found = shownModelName(JSON.parse(fs.readFileSync(wsFile, "utf-8")));
       } catch {
         /* an unreadable model is still a model in the way */
       }
