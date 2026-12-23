@@ -494,7 +494,7 @@ export function askCombineSystem(variant: Variant): string {
       "- Use only the earlier statements. Never add an object, a number or a claim that is not in them.",
       "- Answer the question as a whole, not part by part: say what follows from the parts together. Say a thing once when several statements say it. When two statements disagree, say so and cite both.",
       "- When the statements do not answer the question, or not for everything it asks about, say what is missing. Do not guess.",
-      '- Put an open question in "unknowns" only when it still matters for the whole answer.',
+      '- Put an open question of a part in "unknowns" only when it still matters for the whole answer and no statement of another part answers it.',
       "- Keep it short: at most about 12 statements unless the question asks for a list.",
     ].join("\n"),
     COMBINE_CITE_RULES,
