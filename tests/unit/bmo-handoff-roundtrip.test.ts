@@ -1,15 +1,25 @@
-/** Wave 25a tests (second author): a handoff round trip for every text task, the reply cap, no request in the default state, permissions by name of permission, masked values in the run log, and byte-stable files. */
+/** Wave 25a tests (second author): a handoff round trip for every text task, the reply cap, no request in the default state, permissions by name of permission, masked values in the run log, and byte-stable files. Wave 15b: the prompt for a chat app that opens no file, what a part's prompt was told kept beside it, and an architecture/ folder that is a link. */
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
+import { openBmoHandoffDir, openHandoffDir, readManifestAt, readTold, writeBmoHandoff } from "../../src/assistant/handoffBackend.js";
+import { readRequest } from "../../src/assistant/importTasks.js";
+import { importLevelSystem } from "../../src/assistant/prompts.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
-import { writeSettings } from "../../src/assistant/settings.js";
+import { planOptionsOf, planTask, type PlanOptions, type Selectors } from "../../src/assistant/runTask.js";
+import { parseSettings, writeSettings } from "../../src/assistant/settings.js";
+import { preview } from "../../src/assistant/tasks.js";
+import { planSplit } from "../../src/assistant/turns.js";
 import { removePermission } from "../../src/core/roles.js";
+import { loadInterview, saveInterview } from "../../src/import/importStatus.js";
+import { interviewPath } from "../../src/import/interviewState.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { Client, client, demoDir, ok, ROLE_USERS, tmpDir, writeTestUsers } from "./helpers.js";
+import { sampleImport } from "./importFixture.js";
+import { envOf, shopDir } from "./importPartsFixture.js";
 
 const DIAGRAM = "containers-internet-banking-system";
 const GOOD = citedAnswer([
@@ -330,5 +340,176 @@ describe("dp bmo run --read-result with a result that is not usable", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).not.toBe("");
     expect(runLog(dir)).not.toContain("Sure! Here");
+  });
+});
+
+describe("the Import page's prompt for a chat app (Wave 15b)", () => {
+  const C2 = { task: "import-level", level: "c2" };
+  const folder = (dir: string) => path.join(dir, "architecture", "import", "handoff");
+  const files = (dir: string) => fs.readdirSync(folder(dir)).sort();
+
+  it("is the prompt of a direct run and nothing around it; the folder holds the three files only, and those of an earlier prompt are gone", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    await ok(c.post("/api/import/scan"));
+    const agent = await ok(c.post("/api/import/handoff", C2));
+    expect(files(dir)).toEqual(["evidence-digest.md", "feedback.json", "handoff.json", "intake.json", "prompt.md", "schema.json"]);
+    fs.writeFileSync(path.join(folder(dir), "result.json"), "{}");
+
+    const chat = await ok(c.post("/api/import/handoff", { ...C2, chat: true }));
+    expect(files(dir)).toEqual(["handoff.json", "prompt.md", "schema.json"]);
+    expect(chat.files).toEqual(files(dir));
+    expect(fs.readFileSync(path.join(folder(dir), "prompt.md"), "utf-8")).toBe(chat.prompt);
+    expect(chat.prompt.startsWith(importLevelSystem("c2", "direct"))).toBe(true);
+    expect(chat.prompt).toContain("Answer with the JSON only");
+    expect(chat.prompt).toContain('<<<DATA name="evidence-digest"');
+    // Nothing asks for a file, and nothing points to one that the chat app cannot open.
+    expect(chat.prompt).not.toMatch(/result\.json|architecture\/import\/handoff|Read this file/);
+    expect(chat.hash).not.toBe(agent.hash);
+    expect(readRequest(dir)).toMatchObject({ task: "import-level", level: "c2", chat: true, hash: chat.hash });
+    // The same request gives the same bytes; the next one for an agent brings its files back.
+    expect((await ok(c.post("/api/import/handoff", { ...C2, chat: true }))).prompt).toBe(chat.prompt);
+    expect((await ok(c.post("/api/import/handoff", C2))).prompt).toBe(agent.prompt);
+    expect(files(dir)).toHaveLength(6);
+    expect(readRequest(dir)).not.toHaveProperty("chat");
+  });
+
+  it("its reply is pasted and read as any other", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    await ok(c.post("/api/import/scan"));
+    await ok(c.post("/api/import/handoff", { ...C2, chat: true }));
+    const reply = `Here it is:\n\n\`\`\`json\n${JSON.stringify({ ...sampleImport(), level: "c2" })}\n\`\`\`\n`;
+    const made = await ok(c.post("/api/import/handoff/result", { text: reply }));
+    expect(made.draftId).toBe("import-c2");
+  });
+
+  it('"chat" is true or left out', async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    await ok(c.post("/api/import/scan"));
+    for (const chat of [false, "yes", 1, null]) {
+      const r = await c.post("/api/import/handoff", { ...C2, chat });
+      expect([r.status, r.json().detail]).toEqual([422, '"chat" can only be true (or left out).']);
+    }
+  });
+});
+
+describe("what the prompt of a part was told is kept beside it (Wave 15b)", () => {
+  const s = parseSettings({ enabled: true, backend: "handoff", contextWindows: { handoff: 20_000 } }).settings!;
+  const options = (more: Partial<PlanOptions> = {}): PlanOptions => ({ ...planOptionsOf(s, { handoff: true }), ...more });
+  const save = (dir: string, body: object) => {
+    const { project, drafts } = envOf(dir);
+    return saveInterview(project, drafts, body, { who: "Ann", now: "2026-12-23T09:00:00.000Z", mayLoosen: true });
+  };
+  const told = (dir: string, text: string) => save(dir, { context: { about: { text, files: [{ local: "/Users/ann/Acme Bank/plan.md", name: "plan.md" }] } } });
+  const hashOf = (dir: string, sel: Selectors, more: Partial<PlanOptions> = {}): string => {
+    const p = planTask(envOf(dir), sel, options(more));
+    return preview(p.task, p.inputs, p.context).hash;
+  };
+  /** The first part of C2, written for an agent. */
+  function written(): { dir: string; part: Selectors; hash: string } {
+    const dir = shopDir();
+    told(dir, "We sell tea.");
+    // A save refuses a secret, but the file is in git: somebody can have written one into it by hand.
+    fs.writeFileSync(interviewPath(dir), fs.readFileSync(interviewPath(dir), "utf-8").replace("We sell tea.", "We sell tea. Login: password=hunter2horse"));
+    const part = planSplit(envOf(dir), { task: "import-level", level: "c2" }, options()).parts[0]!.selectors;
+    const p = planTask(envOf(dir), part, options());
+    const built = preview(p.task, p.inputs, p.context);
+    writeBmoHandoff(dir, p.task, built);
+    return { dir, part, hash: built.hash };
+  }
+
+  it("an answer saved between the prompt and its reply does not make it another prompt: it is built again as it was told", () => {
+    const { dir, part, hash } = written();
+    expect(hashOf(dir, part)).toBe(hash);
+    const { project, drafts } = envOf(dir);
+    const card = loadInterview(project, drafts)
+      .plan!.sections.find((x) => x.id === "c2")!
+      .cards.find((c) => c.id === "c2:accounts")!;
+    save(dir, { answers: { "c2:accounts": { choice: "rename", of: card.of, values: { name: "Customers" }, note: "It is old" } } });
+    told(dir, "We sell coffee now.");
+    expect(hashOf(dir, part)).not.toBe(hash);
+    expect(hashOf(dir, part, { interview: readTold(dir)! })).toBe(hash);
+  });
+
+  it("is masked, names no place on a person's computer, is for the owner's eyes only, and lies where git does not look", () => {
+    const { dir } = written();
+    const file = path.join(bmoDir(dir), "answers.json");
+    const text = fs.readFileSync(file, "utf-8");
+    expect(text).toContain("We sell tea. Login: password=•••");
+    expect(text).not.toMatch(/hunter2|Users|Acme/);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.readFileSync(path.join(dir, "architecture/import/.gitignore"), "utf-8")).toContain("handoff/\n");
+    expect(readManifestAt(bmoDir(dir))!.files).toContain("answers.json");
+  });
+
+  it("a file that is changed, gone, too large or a link: a changed one gives another prompt, the others are not read", () => {
+    const { dir, part, hash } = written();
+    const file = path.join(bmoDir(dir), "answers.json");
+    const good = fs.readFileSync(file, "utf-8");
+    fs.writeFileSync(file, good.replace("We sell tea.", "We sell cars."));
+    expect(hashOf(dir, part, { interview: readTold(dir)! })).not.toBe(hash);
+    for (const text of ["{}", "not json", "[]", `${good}${" ".repeat(1024 * 1024)}`]) {
+      fs.writeFileSync(file, text);
+      expect(readTold(dir), text.slice(0, 20)).toBeNull();
+    }
+    fs.rmSync(file);
+    expect(readTold(dir)).toBeNull();
+    const elsewhere = path.join(tmpDir(), "answers.json");
+    fs.writeFileSync(elsewhere, good);
+    fs.symlinkSync(elsewhere, file);
+    expect(readTold(dir)).toBeNull();
+  });
+});
+
+describe("an architecture/ folder that is a link (Wave 15b)", () => {
+  const body = { task: "explain", element: "api-application", lens: "architect" };
+  /** The demo with its architecture/ kept elsewhere. */
+  function linked(): { dir: string; kept: string } {
+    const dir = demoDir();
+    const kept = path.join(tmpDir(), "kept");
+    fs.renameSync(path.join(dir, "architecture"), kept);
+    fs.symlinkSync(kept, path.join(dir, "architecture"));
+    return { dir, kept };
+  }
+
+  it("BMO writes its prompt there and reads the answer, as the Import page does", async () => {
+    const { dir, kept } = linked();
+    const c = client(dir);
+    const { offer } = await handoff(c, body);
+    expect(fs.readFileSync(path.join(kept, "import/handoff/bmo/prompt.md"), "utf-8")).toBe(offer.prompt);
+    expect(fs.readFileSync(path.join(kept, "import/.gitignore"), "utf-8")).toContain("handoff/\n");
+    writeResult(dir, GOOD);
+    expect((await ok(c.post("/api/bmo/handoff/result", body))).output).toBe("text");
+  });
+
+  it("a link further down is refused still, and nothing is written behind it", async () => {
+    for (const at of ["import", "import/handoff", "import/handoff/bmo"]) {
+      const { dir, kept } = linked();
+      const c = client(dir);
+      const outside = tmpDir();
+      fs.mkdirSync(path.dirname(path.join(kept, at)), { recursive: true });
+      fs.rmSync(path.join(kept, at), { recursive: true, force: true });
+      fs.symlinkSync(outside, path.join(kept, at));
+      const pv = await ok(c.post("/api/bmo/preview", { ...body, route: "handoff" }));
+      const r = await c.post("/api/bmo/handoff", { ...body, hash: pv.hash });
+      expect(r.status, at).toBeGreaterThanOrEqual(400);
+      expect(r.json().detail).toBe(`architecture/${at} must be a plain folder (not a link or a file), so BMO writes no handoff there.`);
+      expect(fs.readdirSync(outside)).toEqual([]);
+    }
+  });
+
+  it("a file by that name, or a link to nothing, is refused for writing and for reading; no architecture/ at all is no prompt yet", () => {
+    const sentence = /^architecture (must be a plain folder|is a link or a file, not a plain folder)/;
+    for (const make of [(at: string) => fs.writeFileSync(at, "a file\n"), (at: string) => fs.symlinkSync(path.join(tmpDir(), "not-there"), at)]) {
+      const dir = tmpDir();
+      make(path.join(dir, "architecture"));
+      for (const open of [openBmoHandoffDir, openHandoffDir]) for (const write of [true, false]) expect(() => open(dir, write)).toThrow(sentence);
+    }
+    const empty = tmpDir();
+    expect([openBmoHandoffDir(empty, false), openHandoffDir(empty, false)]).toEqual([null, null]);
+    expect(fs.readdirSync(empty)).toEqual([]);
+    expect(openBmoHandoffDir(empty, true)).toBe(path.join(empty, "architecture/import/handoff/bmo"));
   });
 });

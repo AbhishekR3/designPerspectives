@@ -15,14 +15,15 @@ export type PasteProblem = "empty" | "cut-off" | "prose-wrapped" | "not-json" | 
 
 export type PasteCheck = { ok: true; json: string; notes: string[] } | { ok: false; problem: PasteProblem; message: string };
 
-export type PasteExpected = { output: "text" | "import-file" | "decision" };
+/** `parts`: what the answer was asked for can be asked for in parts too (Wave 33), which is worth saying when a reply is cut off. */
+export type PasteExpected = { output: "text" | "import-file" | "decision"; parts?: "level" | "labels" };
 
 export const PASTE_WRAPPED_NOTE = "dp read the JSON inside your reply and ignored the text around it.";
 const AGAIN = "Send the whole answer again as one fenced ```json block, nothing else.";
 
 const WHAT: Record<PasteExpected["output"], string> = {
   text: "the statements and unknowns",
-  "import-file": "the import file",
+  "import-file": "the answer",
   decision: "the decision",
 };
 
@@ -66,13 +67,15 @@ function scan(text: string, from: number): Scan {
   return { end: null, inString, mismatch: false };
 }
 
-const cutOff = (text: string, s: Scan, why?: string): PasteCheck => {
+const IN_PARTS = { level: "Ask for this level in parts instead.", labels: "Ask for the labels in parts instead." } as const;
+
+const cutOff = (text: string, s: Scan, expected: PasteExpected, why?: string): PasteCheck => {
   const line = lineOf(text, text.trimEnd().length);
   const where = s.inString ? `it ends inside a string at line ${line}` : `it ends at line ${line} with ${why ?? "brackets still open"}`;
   return {
     ok: false,
     problem: "cut-off",
-    message: `Your reply looks cut off: ${where}. Say to the chat app: "Your reply was cut off. ${AGAIN}"`,
+    message: `Your reply looks cut off: ${where}. ${expected.parts ? `${IN_PARTS[expected.parts]} Or say` : "Say"} to the chat app: "Your reply was cut off. ${AGAIN}"`,
   };
 };
 
@@ -214,6 +217,8 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
   const openJson = !!open && /^[{[]/.test(t.slice(open.start).trim());
   const tt = t.trim();
   let found = -1;
+  /** Where the answer starts that is not one: cut off, or with an error in it. The objects inside it are no answer. */
+  let broken = -1;
   if (!good.length && !jsonish.length && !openJson) {
     // Unfenced: the whole text first (a list is refused, never cut to its first object), then each line that starts an object.
     if (/^[{[]/.test(tt)) {
@@ -238,6 +243,10 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
         found = at;
         break;
       }
+      if (!/^\{\s*"/.test(t.slice(at))) continue; // no JSON: words in brackets
+      if (broken < 0) broken = at;
+      if (sc.end === null) break;
+      re.lastIndex = sc.end;
     }
   }
   if (good.length === 1) {
@@ -247,7 +256,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
   } else {
     // No block that is valid: a block that starts like JSON is the one to explain; else the first object in the text.
     let from: number;
-    if (found >= 0) from = found;
+    if (found >= 0 || broken >= 0) from = found >= 0 ? found : broken;
     else if (jsonish.length) from = jsonish[0]!.start + jsonish[0]!.body.indexOf(jsonish[0]!.body.trim()[0]!);
     else if (openJson) from = open!.start + (t.slice(open!.start).length - t.slice(open!.start).trimStart().length);
     else if (/^\[/.test(tt)) from = t.indexOf("[");
@@ -256,7 +265,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
       from = m ? m.index + m[0].length - 1 : t.indexOf("{");
     }
     if (from < 0) {
-      if (open) return cutOff(t, { end: null, inString: false, mismatch: false }, "an opening fence and no closing fence");
+      if (open) return cutOff(t, { end: null, inString: false, mismatch: false }, expected, "an opening fence and no closing fence");
       return {
         ok: false,
         problem: "prose-wrapped",
@@ -264,7 +273,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
       };
     }
     const s = scan(t, from);
-    if (s.end === null && !s.mismatch) return cutOff(t, s, open && !blocks.length ? "an opening fence and no closing fence" : undefined);
+    if (s.end === null && !s.mismatch) return cutOff(t, s, expected, open && !blocks.length ? "an opening fence and no closing fence" : undefined);
     if (s.end === null) {
       const bad = t.slice(from);
       try {

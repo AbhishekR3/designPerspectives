@@ -4,15 +4,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { projectCodeGate } from "../../src/assistant/fileGate.js";
+import { describeSystem, importLevelSystem, suggestLabelsSystem } from "../../src/assistant/prompts.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { buildIndex, createElement, elementSummary, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
+import { stableJson } from "../../src/core/util.js";
 import { checkImport } from "../../src/import/checks.js";
 import { ImportRejected, importToDraft, type ImportOptions } from "../../src/import/importer.js";
 import { ledgerPath, readLedger } from "../../src/import/lastImport.js";
 import { readReview, setDecision } from "../../src/import/review.js";
-import { BMO_IMPORT_SCHEMA, IMPORT_SCHEMA } from "../../src/import/schema.js";
+import { IMPORT_SCHEMA } from "../../src/import/schema.js";
 import type { ImportFile, ImportObject, KeyCodeEntry } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
 
@@ -89,10 +91,15 @@ describe("the checks", () => {
     expect(file.objects[0]!.keyCode).toHaveLength(2);
   });
 
-  it("BMO's prompts print the schema without it: nothing else is different", () => {
-    const without = JSON.parse(JSON.stringify(IMPORT_SCHEMA)) as any;
-    delete without.$defs.object.properties.keyCode;
-    expect(JSON.stringify(BMO_IMPORT_SCHEMA)).toBe(JSON.stringify(without));
+  it("BMO's prompts print the schema with it, and ask for it for components only", () => {
+    const printed = stableJson(IMPORT_SCHEMA).trimEnd();
+    expect(printed).toContain('"keyCode"');
+    const asks = "keyCode, at most 5 files inside its codePaths";
+    for (const variant of ["direct", "handoff"] as const) {
+      for (const text of [describeSystem(variant), suggestLabelsSystem(variant), ...(["c1", "c2", "c3"] as const).flatMap((l) => [importLevelSystem(l, variant), importLevelSystem(l, variant, true)])])
+        expect(text).toContain(printed);
+      for (const level of ["c1", "c2", "c3"] as const) expect(importLevelSystem(level, variant).includes(asks), level).toBe(level === "c3");
+    }
   });
 });
 

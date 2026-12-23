@@ -17,25 +17,31 @@ import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js
 import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { analyse, defaultState, snapshotModel } from "../import/analysis.js";
-import { interviewOutcomes } from "../import/importStatus.js";
+import { interviewOutcomes, loadInterview } from "../import/importStatus.js";
 import { importDir, leavesProject, readIntake, type Intake } from "../import/intake.js";
+import { interviewForPrompt, interviewSection, quoted, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import { openOnly } from "../import/openOnly.js";
 import { readReview } from "../import/review.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
-import type { HandoffOffer } from "../shared/types.js";
-import { BmoError } from "./backend.js";
-import { buildDigest, type DigestScope } from "./codeExcerpts.js";
+import type { HandoffOffer, HandoffTold } from "../shared/types.js";
+import { BmoError, estimateTokens } from "./backend.js";
+import { buildDigest, type Digest, type DigestScope } from "./codeExcerpts.js";
+import { LOCAL_FILE_KEY, type ContextPack } from "./contextPack.js";
 import { limitsFor } from "./contextWindow.js";
-import { fileGate } from "./fileGate.js";
+import { fileGate, searchGate } from "./fileGate.js";
 import { importHintOf, importUnits } from "./importParts.js";
 import { handoffPrompt, openHandoffDir, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
-import { HANDOFF_FOLDER } from "./prompts.js";
-import { RedactionScope, withRedaction } from "./redact.js";
+import { PICK_DIRECT_ONLY, plainText, type PickedFile } from "./packAttachments.js";
+import type { PasteExpected } from "./pasteCheck.js";
+import { CONTEXT_REASONS, contextFileKey, personContext } from "./personContext.js";
+import { HANDOFF_FOLDER, TEMPLATES, type Variant } from "./prompts.js";
+import { redactAttachmentText, RedactionScope, withRedaction, type FileSelector } from "./redact.js";
 import { windowOptionsOf, type BmoSettings } from "./settings.js";
 import {
   getTask,
+  packBudget,
   preview,
   sizeRefusal,
   type DescribeInput,
@@ -94,7 +100,7 @@ export function readHandoffDescription(root: string): string | undefined {
   }
 }
 
-/** Check a request body ({task, level?, container?, text?}); a ModelError says what is wrong. */
+/** Check a request body ({task, level?, container?, text?, chat?}); a ModelError says what is wrong. */
 export function parseHandoffRequest(b: unknown): HandoffRequest {
   if (!isObj(b)) throw new ModelError("The request body must be a JSON object.");
   const task = b.task;
@@ -112,6 +118,11 @@ export function parseHandoffRequest(b: unknown): HandoffRequest {
     if (typeof b.text !== "string") throw new ModelError('"text" must be text.');
     req.text = b.text;
   }
+  if (b.chat !== undefined) {
+    if (b.chat !== true) throw new ModelError('"chat" can only be true (or left out).');
+    req.chat = true;
+  }
+  if (b.localFile !== undefined) throw new ModelError(PICK_DIRECT_ONLY);
   if (task === "import-level" && !req.level) throw new ModelError('The task "import-level" needs a "level" (c1, c2 or c3).');
   if (task === "describe-to-model" && !req.text?.trim()) throw new ModelError('The task "describe-to-model" needs the description as "text".');
   return req;
@@ -136,12 +147,14 @@ export function importFeedback(drafts: Drafts): FeedbackNote[] {
     }
   }
   // Kept outside any draft, so an answer outlives the draft whose file asked the question.
-  out.push(...answerNotes(drafts.main.root));
+  out.push(...answerNotes(drafts.main.root, quoted));
   return out;
 }
 
-function taskContext(project: Project, code: CodeSource): TaskContext {
-  return { model: { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions }, code, variant: "handoff" };
+function taskContext(project: Project, code: CodeSource, variant: Variant = "handoff"): TaskContext {
+  // For the key code of an answer. With a problem there is none, and the answer's key code is said to be unchecked.
+  const gate = searchGate({ project, view: { code } });
+  return { model: { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions }, code, gate: "problem" in gate ? null : gate, variant };
 }
 
 /** What the digest of a level is made from: the scan, the intake, what BMO may not open and, at C3, the container. */
@@ -155,6 +168,8 @@ export interface LevelSetup {
   rejected: string[];
   /** Whether a path lies in the project's own folders. */
   own: (rel: string) => boolean;
+  /** The file gate, for the files people named. */
+  gate: FileSelector;
   container?: { id: string; name: string; codePaths: string[] };
 }
 
@@ -183,7 +198,7 @@ export function levelSetup(project: Project, code: CodeSource, req: Pick<Handoff
     container = { id: req.container, name: idx.el(req.container).name, codePaths: getJson<string>(idx.el(req.container), CODE_KEY).map(String) };
   }
   const open = openOnly(evidence, intake);
-  return { level, evidence: open, intake, ignore, rejected: rejectedCandidates(project, open, intake, ignore), own: files.own, ...(container ? { container } : {}) };
+  return { level, evidence: open, intake, ignore, rejected: rejectedCandidates(project, open, intake, ignore), own: files.own, gate: files.gate, ...(container ? { container } : {}) };
 }
 
 /** The candidates a person said no to in the interview: not those on the ignore list, nor one that is in the model all the same. */
@@ -192,6 +207,60 @@ function rejectedCandidates(project: Project, open: Evidence, intake: Intake, ig
   if (!Object.values(outcomes).includes("rejected")) return [];
   const { levels } = analyse(open, snapshotModel(project.workspace), intake, { ...defaultState(), ignore, outcomes });
   return levels.flatMap((l) => l.items.filter((c) => c.status === "rejected").map((c) => c.id));
+}
+
+/** What people said that goes into the prompt of a level (Wave 15b). Read once for a prompt, and once for all parts of a level. */
+export interface Told {
+  /** Masked. */
+  interview: InterviewForPrompt;
+  /** The file of a person's computer they picked for this run, as it was read. It is masked with the digest's files, under the redaction of the build. */
+  picked?: { path: string; name: string; bytes: number; text: string };
+}
+
+/** What the guided import says about the level of a request, masked: the answers of the section, the general context and the files. */
+export const interviewFor = (project: Project, drafts: Drafts, req: Pick<HandoffRequest, "level" | "container">): InterviewForPrompt =>
+  interviewForPrompt(loadInterview(project, drafts), interviewSection(req));
+
+/** The files a digest holds whole. dp writes a cut one with other words, and a line of a file starts with its number, so none can pass for a title. */
+const wholeIn = (d: Digest): ReadonlySet<string> => new Set(d.attachments.filter((a) => [")", ";"].some((end) => d.text.includes(`\n### ${a.path} (${a.lines} lines${end}`))).map((a) => a.path));
+
+/** The person-context block of a level. `digest`: the one it stands beside. */
+function peopleBlock(told: Told, gate: FileSelector, digest?: Digest): NonNullable<ImportLevelInput["personContext"]> {
+  const { interview } = told;
+  let picked: (PickedFile & { text: string }) | undefined;
+  if (told.picked) {
+    const { text, ...file } = told.picked;
+    const key = `${LOCAL_FILE_KEY}${file.name}`;
+    const r = redactAttachmentText(key, plainText(text));
+    picked = { ...file, redactions: r.failed ? 0 : r.count, key: r.failed ? null : key, text: r.failed ? "" : r.text };
+  }
+  const made = personContext({
+    contexts: interview.contexts,
+    files: interview.files.map((f) => f.code),
+    local: interview.local,
+    gate,
+    inDigest: digest ? wholeIn(digest) : new Set(),
+    ...(picked ? { picked } : {}),
+  });
+  const { text: _text, ...read } = picked ?? { text: "" };
+  const block = { ...made, ...(picked ? { picked: read as PickedFile } : {}) };
+  if (interview.problem === null) return block;
+  return { ...block, leftOut: [{ what: "the answers of the guided import", reason: "not opened: dp could not read them", block: "feedback" }, ...block.leftOut] };
+}
+
+/**
+ * The settings' budget for the digest, less what the person-context block takes (never below 0). For a prompt no context window limits:
+ * nothing else would then keep the two together within the budget. The plan keeps the number too (`Planned.digestCap`), so that dp
+ * offers to split a level by the room the digest really has.
+ */
+export function digestCapOf(o: { setup: LevelSetup; told: Told; budget?: number | undefined; variant: Variant; sizes: Pick<TaskContext, "packTokens" | "maxInputTokens"> }): number | undefined {
+  const { setup, budget } = o;
+  const template = TEMPLATES["import-level"];
+  const room = packBudget(template.system(o.variant, setup.level), o.sizes);
+  // As if the digest held none of the files: that is the most it can be.
+  const all = peopleBlock(o.told, setup.gate).items.reduce((n, it) => n + estimateTokens(`${it.text}\n\n`), 0);
+  const tokens = room === null ? all : Math.min(all, Math.floor(template.shares["person-context"]! * room));
+  return tokens ? Math.max(0, Math.min(setup.intake.settings.passBudgetTokens, budget ?? Infinity) - tokens) : budget;
 }
 
 /** One part of a level, or of the labels (Wave 33, `importParts.ts`). */
@@ -207,16 +276,16 @@ export interface InputPart {
  * The inputs of the requested task, from the project as it is now. A ModelError says what is missing (`levelSetup`).
  * `maxDigestTokens`: the most the digest may be (a direct run's budget from the BMO settings, or what the model's context
  * window leaves for it); the digest is cut at the lower of it and the intake's budget. `setup`: the level's, when the caller
- * read it already.
+ * read it already. `told`: what people said (import-level); without it the prompt says nothing of the guided import.
  */
 export function buildInputs(
   project: Project,
   drafts: Drafts,
   code: CodeSource,
   req: HandoffRequest,
-  opts: { maxDigestTokens?: number; setup?: LevelSetup; part?: InputPart } = {},
+  opts: { maxDigestTokens?: number; setup?: LevelSetup; part?: InputPart; told?: Told } = {},
 ): ImportLevelInput | DescribeInput | SuggestLabelsInput {
-  const { part } = opts;
+  const { part, told } = opts;
   const setup = req.task === "import-level" ? (opts.setup ?? levelSetup(project, code, req)) : null;
   if (!setup) project.reloadIfChanged();
   const ws = project.workspace;
@@ -234,7 +303,8 @@ export function buildInputs(
     level,
     digest,
     intake,
-    feedback: importFeedback(drafts),
+    feedback: told?.interview.feedback ?? importFeedback(drafts),
+    ...(told ? { interview: told.interview, personContext: peopleBlock(told, setup.gate, digest) } : {}),
     modelSummary: summary(container?.id),
     ignore,
     ...(container ? { container: { id: container.id, name: container.name } } : {}),
@@ -259,14 +329,14 @@ export function fitInputs(
   drafts: Drafts,
   code: CodeSource,
   req: HandoffRequest,
-  o: { maxDigestTokens?: number; inputTokens?: number; setup?: LevelSetup; part?: InputPart; fresh: () => RedactionScope; context: (redaction: RedactionScope) => TaskContext },
+  o: { maxDigestTokens?: number; inputTokens?: number; setup?: LevelSetup; part?: InputPart; told?: Told; fresh: () => RedactionScope; context: (redaction: RedactionScope) => TaskContext },
 ): { inputs: ReturnType<typeof buildInputs>; redaction: RedactionScope } {
   const task = getTask(req.task) as Task<unknown>;
   const limit = o.inputTokens;
   let max = limit === undefined ? o.maxDigestTokens : Math.min(limit, o.maxDigestTokens ?? Infinity);
   for (let pass = 1; ; pass++) {
     const redaction = o.fresh();
-    const given = { ...(o.setup ? { setup: o.setup } : {}), ...(o.part ? { part: o.part } : {}), ...(max === undefined ? {} : { maxDigestTokens: max }) };
+    const given = { ...(o.setup ? { setup: o.setup } : {}), ...(o.part ? { part: o.part } : {}), ...(o.told ? { told: o.told } : {}), ...(max === undefined ? {} : { maxDigestTokens: max }) };
     const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req, given));
     const digest = "digest" in inputs ? inputs.digest : undefined;
     if (limit === undefined || !digest || pass === MAX_DIGEST_PASSES || max === 0) return { inputs, redaction };
@@ -287,6 +357,9 @@ export function fitInputs(
  * CLI prints. `settings`: the BMO settings (`requireLlmOn` returns them). With a context window typed for the handoff the digest
  * is cut to fit it, and a prompt that is still over it is refused (a ModelError, nothing is written); without one there is no limit.
  * `split`: what the prompt loses for its size, when the parts of the level or the list would hold it (Wave 33).
+ *
+ * With `chat` (Wave 15b) the prompt is the one of a direct run: for an app that opens no file and writes none. Everything is in the
+ * text, so the folder gets no copy of the digest, the intake or the feedback, and those of an earlier prompt are removed.
  */
 export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, settings?: BmoSettings): HandoffOffer {
   checkHandoffPlaces(project.root);
@@ -298,9 +371,20 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const w = settings ? windowOptionsOf(settings, { handoff: true }) : null;
   const limits = w?.window ? limitsFor(w.window, { task: task.maxOutputTokens, ...w.replyCaps }) : null;
   const sizes: Pick<TaskContext, "limits" | "maxInputTokens"> = limits ? { limits, maxInputTokens: limits.inputTokens } : {};
-  const context = (redaction: RedactionScope): TaskContext => ({ ...taskContext(project, code), ...sizes, redaction });
+  const variant: Variant = req.chat ? "direct" : "handoff";
+  const base = taskContext(project, code, variant);
+  const context = (redaction: RedactionScope): TaskContext => ({ ...base, ...sizes, redaction });
   const setup = req.task === "import-level" ? levelSetup(project, code, req) : undefined;
-  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(setup ? { setup } : {}), ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
+  const told: Told | undefined = setup && { interview: interviewFor(project, drafts, req) };
+  const digestCap = setup && told && !limits ? digestCapOf({ setup, told, variant, sizes }) : undefined;
+  const { inputs, redaction } = fitInputs(project, drafts, code, req, {
+    ...(setup ? { setup } : {}),
+    ...(told ? { told } : {}),
+    ...(digestCap === undefined ? {} : { maxDigestTokens: digestCap }),
+    ...(limits ? { inputTokens: limits.inputTokens } : {}),
+    fresh,
+    context,
+  });
   let built;
   try {
     built = preview(task, inputs, context(redaction));
@@ -310,21 +394,62 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
     if (e instanceof BmoError) throw new ModelError(e.message);
     throw e;
   }
-  const manifest = writeHandoff(project.root, task, built, { template: built.template });
+  const how = { template: built.template, ...(req.chat ? { chat: true as const } : {}) };
+  const manifest = writeHandoff(project.root, task, built, how);
   const { text: _text, ...rest } = req;
   atomicWrite(requestPath(project.root), stableJson({ ...rest, hash: manifest.hash }));
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
   if (req.task === "describe-to-model") atomicWrite(descriptionPath(project.root), req.text ?? "");
   else fs.rmSync(descriptionPath(project.root), { force: true });
   const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
-  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units }, built.estTokens);
+  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units, ...(digestCap === undefined ? {} : { digestCap }) }, built.estTokens);
   return {
     ...manifest,
-    prompt: handoffPrompt(task, built, { template: built.template }),
+    prompt: handoffPrompt(task, built, how),
     folder: HANDOFF_FOLDER,
     instruction: HANDOFF_INSTRUCTION,
     estTokens: built.estTokens,
+    ...(told ? { told: toldText(told.interview, inputs as ImportLevelInput, built.pack, { chat: !!req.chat, onList: answerNotes(project.root).length }) } : {}),
     ...(split ? { split } : {}),
+  };
+}
+
+const listed = (all: readonly string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)!}` : (all[0] ?? ""));
+
+/** What of the guided import stands in a prompt that was built from `inputs`, in words for the person who takes it along. `onList`: how many of its feedback notes are answers on the checklist. */
+function toldText(i: InterviewForPrompt, inputs: ImportLevelInput, pack: ContextPack, { chat, onList }: { chat: boolean; onList: number }): HandoffTold {
+  const placed = new Set(pack.placed);
+  const inDigest = wholeIn(inputs.digest);
+  const files = i.files.map((f) => f.code).filter((p) => placed.has(contextFileKey(p)) || inDigest.has(p));
+  // The first questions of the guided import have a block of their own: what is known there was typed too.
+  const { system, audience, ownership, runtime, glossary, scope } = inputs.intake;
+  const first = [system.name, system.purpose, audience, ownership, runtime].some((t) => t.trim() !== "") || glossary.length + scope.otherRepos.length > 0;
+  const parts = [
+    ...(first ? ["your answers about the system"] : []),
+    ...(i.notes.length ? [`${i.notes.length}${first ? " more" : ""} of your answers`] : []),
+    ...(onList > 0 ? ["your answers on the checklist"] : []),
+    ...(inputs.feedback.length > onList ? ["your feedback on drafts"] : []),
+    ...(i.contexts.some((_c, n) => placed.has(`context:${n + 1}`)) ? ["what you wrote about the project"] : []),
+    ...(files.length ? [`what is in ${listed(files)}`] : []),
+  ];
+  const itself = chat ? "Add it to the chat yourself if BMO should read it." : "Your agent can open it itself.";
+  const reasons = new Map(pack.manifest.leftOut.flatMap((l) => (l.block === "person-context" && l.key ? [[l.key, l.reason] as const] : [])));
+  const why = (path: string): string => {
+    const reason = reasons.get(contextFileKey(path)) ?? "";
+    if (reason === CONTEXT_REASONS.gone) return "is not there any more, so it is not in the prompt.";
+    if (reason === CONTEXT_REASONS.text) return "is not plain text, so it is not in the prompt.";
+    if (reason.startsWith("budget")) return `is too large for the prompt. ${itself}`;
+    return "is closed for BMO, so it is not in the prompt.";
+  };
+  return {
+    text: parts.length ? `BMO is told ${listed(parts)}.` : "BMO is told nothing you typed yet.",
+    notSent: [
+      ...i.files
+        .map((f) => f.code)
+        .filter((p) => !files.includes(p))
+        .map((p) => `${p} ${why(p)}`),
+      ...i.local.map((f) => `${f.name} is on this computer, so it is not in the prompt. ${itself}`),
+    ],
   };
 }
 
@@ -343,10 +468,17 @@ export function readRequest(root: string): StoredRequest | null {
       hash: v.hash,
       ...(typeof v.level === "string" ? { level: v.level as "c1" | "c2" | "c3" } : {}),
       ...(typeof v.container === "string" ? { container: v.container } : {}),
+      ...(v.chat === true ? { chat: true as const } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/** What a pasted reply to the last prompt should be (`checkPaste`). One that was cut off can be asked for in parts, but for C1, which has none. */
+export function pasteExpected(req: Pick<HandoffRequest, "task" | "level"> | null): PasteExpected {
+  const parts = req?.task === "suggest-labels" ? "labels" : req?.task === "import-level" && req.level !== "c1" ? "level" : null;
+  return { output: "import-file", ...(parts ? { parts } : {}) };
 }
 
 /**

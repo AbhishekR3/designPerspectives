@@ -9,7 +9,10 @@
  * - `prompt.md`: the instructions (system text) and the material (user text) in one file;
  * - `handoff.json`: which task, template (`id@version`) and prompt the folder is for, and the prompt's hash;
  * - `schema.json`: the JSON Schema of the result (import files, decisions, and the cited statements of a text answer);
- * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted.
+ * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted;
+ * - `answers.json` (one part of a level, Wave 15b): what the prompt was told of the guided import and the feedback, masked, and which
+ *   candidates it left out because people had said no to them. `readTold` gives it back when the reply is read, so an answer saved
+ *   meanwhile, there or on the checklist, does not make the reply one to another prompt.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
@@ -40,15 +43,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { ensureImportGitignore, importDir } from "../import/intake.js";
+import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
-import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
+import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
 
 export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -84,27 +88,52 @@ function openPlainDir(root: string, dirs: readonly string[], make: boolean, refu
   return dirs.at(-1)!;
 }
 
-/** The Import page's handoff folder, for writing (`make`) and for reading: `openPlainDir` of `import/` and `handoff/`. An `architecture/` that is itself a link is the project's own choice, and dp follows it. */
-export function openHandoffDir(projectDir: string, make: boolean): string | null {
-  const root = path.resolve(projectDir);
-  if (make) fs.mkdirSync(path.join(root, "architecture"), { recursive: true });
-  return openPlainDir(
-    root,
-    [importDir(root), handoffDir(root)],
-    make,
-    (folder) => `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`,
-  );
+/**
+ * `architecture/`, above every folder dp writes a prompt to. One that is itself a link is the project's own choice, and dp follows it;
+ * what it leads to must be a folder. Returns false when there is none (and `make` is false).
+ */
+function openArchitecture(root: string, make: boolean, refused: (folder: string) => string): boolean {
+  const dir = path.join(root, "architecture");
+  if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return true;
+  // A file, or a link to nothing: `mkdir` would only say that something is there.
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw new BmoError("refused", refused("architecture"));
+  if (make) fs.mkdirSync(dir, { recursive: true });
+  return make;
 }
 
-/** BMO's handoff folder: `openPlainDir` of every folder from `architecture/` down. */
+/** The Import page's handoff folder, for writing (`make`) and for reading: `openPlainDir` of `import/` and `handoff/`. */
+export function openHandoffDir(projectDir: string, make: boolean): string | null {
+  const root = path.resolve(projectDir);
+  const refused = (folder: string): string =>
+    `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`;
+  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root)], make, refused) : null;
+}
+
+/** BMO's handoff folder: `openPlainDir` of every folder below `architecture/`. */
 export function openBmoHandoffDir(projectDir: string, make: boolean): string | null {
   const root = path.resolve(projectDir);
-  return openPlainDir(
-    root,
-    [path.join(root, "architecture"), importDir(root), handoffDir(root), bmoHandoffDir(root)],
-    make,
-    (folder) => `${folder} must be a plain folder (not a link or a file), so BMO writes no handoff there.`,
-  );
+  const refused = (folder: string): string => `${folder} must be a plain folder (not a link or a file), so BMO writes no handoff there.`;
+  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root), bmoHandoffDir(root)], make, refused) : null;
+}
+
+/** Far more than what one prompt is told can take (`ANSWERS_MAX`, five texts of the general context, some file names). */
+const TOLD_MAX_BYTES = 1024 * 1024;
+
+/**
+ * What the prompt in BMO's handoff folder was told of the guided import, or null: another kind of prompt, none, or not a file dp wrote.
+ * Whoever reads the reply builds the prompt again with it (`PlanOptions.interview`), and the prompt's hash says whether it is the same one.
+ */
+export function readTold(projectDir: string): InterviewForPrompt | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const file = dir && path.join(dir, TOLD_FILE);
+    const st = file ? fs.lstatSync(file) : null;
+    if (!file || !st?.isFile() || st.size > TOLD_MAX_BYTES) return null;
+    const told = parseInterviewData(JSON.parse(fs.readFileSync(file, "utf-8")));
+    return told && { rejected: [], feedback: [], ...told };
+  } catch {
+    return null;
+  }
 }
 
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
@@ -179,12 +208,15 @@ export interface HandoffOptions {
   folder?: string;
   /** Ask for this tag (`tagOf`) in the answer: a turn of a stored conversation. */
   tag?: string;
+  /** The prompt is for a chat app that opens and writes no file (Wave 15b): the text is the prompt alone. Built with the variant "direct". */
+  chat?: true;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
 
 /** The text of `prompt.md`: a short note for the person and the agent, the result format, the instructions, the material. */
 export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): string {
+  if (opts.chat) return `${built.system.trimEnd()}\n\n${built.user}`;
   const t = opts.template;
   const folder = opts.folder ?? HANDOFF_FOLDER;
   const git = folder === HANDOFF_FOLDER || folder.startsWith(`${HANDOFF_FOLDER}/`) ? "dp lists it in `architecture/import/.gitignore`" : "it is inside `.dp/`, which dp keeps out of git";

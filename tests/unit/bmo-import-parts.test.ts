@@ -137,10 +137,10 @@ describe("the parts of a level", () => {
     // Compose services with nothing but their lines in one file: only facts, and too many of them.
     const many = Array.from({ length: 150 }, (_, i) => `worker-with-a-rather-long-name-${String(i).padStart(3, "0")}`);
     const facts = envOf(shopDir({ services: [], files: { "docker-compose.yml": `services:\n${many.map((s) => `  ${s}:\n    image: registry.example.test/team/${s}:1\n`).join("")}` } }));
-    expect(show(facts, C2, 14_000).pv.split).toEqual({ level: "needed", units: 150, reason: expect.stringMatching(/^\d+ scan facts left out for size$/) });
-    const split = planSplit(facts, C2, optionsOf(14_000));
+    expect(show(facts, C2, 15_000).pv.split).toEqual({ level: "needed", units: 150, reason: expect.stringMatching(/^\d+ scan facts left out for size$/) });
+    const split = planSplit(facts, C2, optionsOf(15_000));
     expect(coveredBy(split)).toEqual(unitsOf(facts, C2));
-    for (const p of split.parts) expect(digestOf(show(facts, p.selectors, 14_000).plan).facts.leftOut).toBe(0);
+    for (const p of split.parts) expect(digestOf(show(facts, p.selectors, 15_000).plan).facts.leftOut).toBe(0);
   });
 
   it("the refusals: a level that fits, C1, a part again, and the prompt no part of which could be sent", () => {
@@ -250,7 +250,7 @@ describe("the prompt of a part", () => {
     const env = envOf(shopDir());
     const { parts } = planSplit(env, C2, optionsOf(WINDOW));
     const { plan, pv } = show(env, parts[1]!.selectors, WINDOW);
-    expect([templateRef(plan.template), pv.template]).toEqual(["import-level-part@1", "import-level-part@1"]);
+    expect([templateRef(plan.template), pv.template]).toEqual(["import-level-part@2", "import-level-part@2"]);
     expect(pv.system).not.toBe(show(env, C2, WINDOW).pv.system);
     expect([...pv.user.matchAll(/<<<DATA name="([^"]+)"/g)].map((m) => m[1]).slice(-2)).toEqual(["other-parts", "part"]);
     const own = block(pv.user, "part")!;
@@ -304,7 +304,7 @@ describe("the prompt of a part", () => {
   it("a level asked in one request keeps its template, and a part never goes into a client's selectors", () => {
     const env = envOf(shopDir());
     const { plan, pv } = show(env, C2, WINDOW);
-    expect([pv.template, plan.importPart]).toEqual(["import-level@3", undefined]);
+    expect([pv.template, plan.importPart]).toEqual(["import-level@4", undefined]);
     expect(block(pv.user, "part")).toBeUndefined();
     const { selectors } = planSplit(env, C2, optionsOf(WINDOW)).parts[0]!;
     expect(() => parseSelectors(selectors)).toThrow(/part/);

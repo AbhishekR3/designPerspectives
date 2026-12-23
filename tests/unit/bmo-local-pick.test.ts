@@ -1,17 +1,31 @@
-/** BMO reads one file on the person's computer that the person picked for one run (Wave 16b, item 10): offered only where dp runs on this computer and the request came from it, read only when picked, masked, in the prompt and so in its hash, read again for the run, cited, and refused with the reason (a hub, another address, no opener, sign-in without the hub permission bmo.settings, not attached to the scope, not a text file, too large, hidden, a name dp never sends, not UTF-8, the wrong task). Fake backend and a stand-in opener only. */
+/** BMO reads one file on the person's computer that the person picked for one run (Wave 16b, item 10): offered only where dp runs on this computer and the request came from it, read only when picked, masked, in the prompt and so in its hash, read again for the run, cited, and refused with the reason (a hub, another address, no opener, sign-in without the hub permission bmo.settings, not attached to the scope, not a text file, too large, hidden, a name dp never sends, not UTF-8, the wrong task). Also for a level of an import (Wave 15b): one that the guided import names, on a direct run only. Fake backend and a stand-in opener only. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
-import { PICK_HIDDEN, PICK_MAX_BYTES, PICK_NOT_ATTACHED, PICK_NOT_HERE, PICK_NOT_TEXT, PICK_NOT_UTF8, PICK_SIGN_IN, PICK_TOO_LARGE, readPickedFile } from "../../src/assistant/packAttachments.js";
-import { planTask, type BmoEnv } from "../../src/assistant/runTask.js";
+import {
+  PICK_DIRECT_ONLY,
+  PICK_HIDDEN,
+  PICK_MAX_BYTES,
+  PICK_NOT_ATTACHED,
+  PICK_NOT_HERE,
+  PICK_NOT_TEXT,
+  PICK_NOT_UTF8,
+  PICK_SIGN_IN,
+  PICK_TOO_LARGE,
+  readPickedFile,
+} from "../../src/assistant/packAttachments.js";
+import { destinationOf, planOptionsOf, planTask, previewOf, type BmoEnv, type Selectors } from "../../src/assistant/runTask.js";
+import { parseSettings } from "../../src/assistant/settings.js";
+import { planSplit } from "../../src/assistant/turns.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { NO_FILE } from "../../src/core/openTypes.js";
 import { Project } from "../../src/core/project.js";
 import { createHubApp, DEMO_PROJECT_ID, initHub } from "../../src/server/hub.js";
 import { Client, client, demoDir, ok, type Res, tmpDir } from "./helpers.js";
+import { envOf, importFile, shopDir } from "./importPartsFixture.js";
 import { put, stubOpener } from "./openerFixture.js";
 
 const SECRET = "sk-demo-not-a-real-key-0000000000";
@@ -203,7 +217,7 @@ describe("a pick is refused", () => {
 
   it("for a task that does not take one, and for a localFile that is not a path (422)", async () => {
     const s = await setup();
-    const only = '"localFile" is only for the tasks "explain", "ask" and "challenge".';
+    const only = '"localFile" is only for the tasks "explain", "ask", "challenge" and "import-level".';
     await refused(s.here.post("/api/bmo/preview", { task: "help", text: "How do I attach a file?", localFile: s.notes }), 422, only);
     await refused(s.here.post("/api/bmo/preview", { task: "draft-summary", localFile: s.notes }), 422, only);
     for (const bad of [5, "", "x".repeat(5000)])
@@ -250,5 +264,113 @@ describe("the plan underneath", () => {
     const s = await setup();
     expect(() => planTask(env(s.dir, readPickedFile), { task: "explain", element: "database", lens: "architect", localFile: s.notes })).toThrow(PICK_NOT_ATTACHED);
     expect(planTask(env(s.dir, readPickedFile), { task: "explain", element: "database", lens: "architect" })).not.toHaveProperty("pickableLocalFiles");
+  });
+});
+
+describe("a file on this computer for a level of an import (Wave 15b)", () => {
+  const C2: Selectors = { task: "import-level", level: "c2" };
+  const REPLY = JSON.stringify(importFile("c2", []));
+
+  /** A scanned shop whose general context names on-call.md (and a PDF, and a file beside them that nobody named). */
+  async function named() {
+    const dir = shopDir();
+    const files = tmpDir();
+    const notes = put(files, "on-call.md", NOTES);
+    const pdf = put(files, "plan.pdf", "%PDF-1.4\n");
+    const other = put(files, "other.md", "Nobody named this one.\n");
+    const backend = fakeBackend({ "import-level": REPLY });
+    const base = client(dir, { bmoBackend: backend, opener: stubOpener() });
+    const here = base.from("127.0.0.1");
+    await ok(
+      here.put("/api/import/interview/answers", {
+        context: {
+          about: {
+            text: "See the notes.",
+            files: [
+              { local: notes, name: "on-call.md" },
+              { local: pdf, name: "plan.pdf" },
+            ],
+          },
+        },
+      }),
+    );
+    return { dir, files, notes, pdf, other, backend, base, here };
+  }
+
+  it("offers the text files that the guided import names, reads none of them unless picked, and puts the picked one into the block of what people wrote", async () => {
+    const s = await named();
+    const plain = await ok(s.here.post("/api/bmo/preview", C2));
+    expect(plain.pickableLocalFiles).toEqual([{ path: s.notes, name: "on-call.md" }]);
+    expect(plain).not.toHaveProperty("localFile");
+    for (const t of ["Page the payments lead", SECRET, s.files]) expect(plain.user).not.toContain(t);
+    expect(plain.pack.leftOut.map((l: any) => l.what)).toEqual(['the file "on-call.md"', 'the file "plan.pdf"']);
+
+    const picked = await ok(s.here.post("/api/bmo/preview", { ...C2, localFile: s.notes }));
+    expect(picked.localFile).toEqual({ path: s.notes, name: "on-call.md", bytes: Buffer.byteLength(NOTES), redactions: 1, sent: true });
+    const people = block(picked.user, "person-context");
+    expect(people).toContain("> See the notes.");
+    expect(people).toContain("2: Page the payments lead after 15 minutes.\n3: token: •••");
+    for (const t of [SECRET, s.files]) expect(picked.user).not.toContain(t);
+    expect(picked.pack.leftOut.map((l: any) => l.what)).toEqual(['the file "plan.pdf"']);
+    expect(picked.hash).not.toBe(plain.hash);
+    expect(s.backend.calls).toHaveLength(0);
+  });
+
+  it("is read again for the run, and a file that changed since the preview is not sent", async () => {
+    const s = await named();
+    const body = { ...C2, localFile: s.notes };
+    const { hash } = await ok(s.here.post("/api/bmo/preview", body));
+    fs.appendFileSync(s.notes, "One more line.\n");
+    await refused(s.here.post("/api/bmo/run", { ...body, hash }), 409, /changed since the preview/);
+    expect(s.backend.calls).toHaveLength(0);
+    const now = await ok(s.here.post("/api/bmo/preview", body));
+    const done = await ok(s.here.post("/api/bmo/run", { ...body, hash: now.hash }));
+    expect(s.backend.calls).toHaveLength(1);
+    expect(s.backend.calls[0]!.user).toContain("One more line.");
+    expect(JSON.stringify(done)).not.toContain(s.files);
+  });
+
+  it("one that the guided import does not name is refused before it is read; elsewhere nothing is offered and a pick is refused", async () => {
+    const s = await named();
+    await refused(s.here.post("/api/bmo/preview", { ...C2, localFile: s.other }), 422, PICK_NOT_ATTACHED);
+    await refused(s.here.post("/api/bmo/preview", { ...C2, localFile: "/etc/hosts" }), 422, PICK_NOT_ATTACHED);
+    await refused(s.here.post("/api/bmo/preview", { ...C2, localFile: s.pdf }), 422, PICK_NOT_TEXT);
+    for (const who of [s.base.from("10.0.0.5"), s.base]) {
+      expect(await ok(who.post("/api/bmo/preview", C2))).not.toHaveProperty("pickableLocalFiles");
+      await refused(who.post("/api/bmo/preview", { ...C2, localFile: s.notes }), 403, PICK_NOT_HERE);
+    }
+  });
+
+  it("goes along with no prompt that is written for an agent or a chat app: not the Import page's, and not a part's", async () => {
+    const s = await named();
+    for (const body of [
+      { ...C2, localFile: s.notes },
+      { ...C2, chat: true, localFile: s.notes },
+    ])
+      await refused(s.here.post("/api/import/handoff", body), 422, PICK_DIRECT_ONLY);
+    expect(fs.existsSync(path.join(s.dir, "architecture/import/handoff"))).toBe(false);
+
+    const set = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 20_000 } }).settings!;
+    const reads: string[] = [];
+    const env: BmoEnv = { ...envOf(s.dir), readLocal: (p) => (reads.push(p), readPickedFile(p)) };
+    const part = planSplit(env, C2, planOptionsOf(set)).parts[0]!.selectors;
+    expect(() => planTask(env, { ...part, localFile: s.notes }, { ...planOptionsOf(set), variant: "handoff" })).toThrow(PICK_DIRECT_ONLY);
+    expect(reads).toEqual([]);
+    // On a direct run a part takes it as the whole level does.
+    const pv = previewOf(planTask(env, { ...part, localFile: s.notes }, planOptionsOf(set)), set, destinationOf(set, null));
+    expect(reads).toEqual([s.notes]);
+    expect(pv.localFile).toMatchObject({ name: "on-call.md", sent: true });
+    expect(pv.template).toBe("import-level-part@2");
+    expect(planTask(env, part, { ...planOptionsOf(set), variant: "handoff" })).not.toHaveProperty("pickableLocalFiles");
+  });
+
+  it("one that has no room in the prompt is named with the reason", async () => {
+    const s = await named();
+    fs.writeFileSync(s.notes, `${"word ".repeat(30_000)}\n`);
+    const set = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 24_000 } }).settings!;
+    const env: BmoEnv = { ...envOf(s.dir), readLocal: readPickedFile };
+    const pv = previewOf(planTask(env, { ...C2, localFile: s.notes }, planOptionsOf(set)), set, destinationOf(set, null));
+    expect(pv.localFile).toMatchObject({ sent: false, notSent: "it does not fit in this prompt's share for what people wrote and the files they named" });
+    expect(pv.user).not.toContain("word word");
   });
 });

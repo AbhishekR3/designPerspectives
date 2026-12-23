@@ -144,7 +144,7 @@ describe("an import's digest", () => {
   it("is cut to what the window leaves; the preview lists and masks only what the last digest holds, and a second plan gives the same bytes", () => {
     const env = bigCode();
     const full = show(env, C2, settings()).pv;
-    const s = typed(17_000);
+    const s = typed(18_000);
     const cut = show(env, C2, s);
     expect(full.estTokens).toBeGreaterThan(cut.pv.maxInputTokens!);
     expect(cut.pv.estTokens).toBeLessThanOrEqual(cut.pv.maxInputTokens!);

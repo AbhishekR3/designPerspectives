@@ -110,6 +110,8 @@ export interface PickRequest {
 export const PICK_MAX_BYTES = 262_144;
 
 export const PICK_NOT_ATTACHED = "That path is not a file on your computer attached to what you ask about, so BMO does not read it.";
+/** Wave 15b: an import's prompt that is written for the person's own agent or chat app never holds a file of theirs. */
+export const PICK_DIRECT_ONLY = "A file on this computer goes into an import only on a direct run. Your own agent can open it itself.";
 export const PICK_NOT_HERE = "BMO reads a file on your computer only when dp runs on this computer (one project, not a hub) and you use it from a browser there. Attach the file to dp instead.";
 export const PICK_SIGN_IN =
   "With sign-in on, BMO reads a file on this computer only for someone who holds the hub permission `bmo.settings`: the file is read with the rights of the account that runs dp.";
@@ -309,7 +311,7 @@ const KIND_WORDS: Record<AttachmentType, string> = {
 };
 
 /** A text with Windows line breaks made plain, a leading byte order mark and the last line break gone. */
-const plainText = (s: string): string =>
+export const plainText = (s: string): string =>
   s
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")

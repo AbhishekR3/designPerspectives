@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
+import { pasteExpected } from "../../src/assistant/importTasks.js";
 import { MAX_ANSWER_BYTES } from "../../src/assistant/tasks.js";
 import { client, demoDir, ok } from "./helpers.js";
 
@@ -52,6 +53,49 @@ describe("checkPaste", () => {
     const s = fail('{\n  "statements": [\n    {"text": "The API Appl');
     expect(s.problem).toBe("cut-off");
     expect(s.message).toContain("it ends inside a string at line 3");
+  });
+
+  it("cut off, where the answer can be asked for in parts: that comes first (Wave 15b); C1 has no parts", () => {
+    const message = (req: Parameters<typeof pasteExpected>[0]): string => {
+      const r = checkPaste('{"schemaVersion": 1, "objects": [', pasteExpected(req));
+      if (r.ok) throw new Error("expected a problem");
+      expect(r.problem).toBe("cut-off");
+      return r.message;
+    };
+    const again = 'to the chat app: "Your reply was cut off. Send the whole answer again as one fenced ```json block, nothing else."';
+    const cut = "Your reply looks cut off: it ends at line 1 with brackets still open.";
+    for (const level of ["c2", "c3"] as const) expect(message({ task: "import-level", level })).toBe(`${cut} Ask for this level in parts instead. Or say ${again}`);
+    expect(message({ task: "suggest-labels" })).toBe(`${cut} Ask for the labels in parts instead. Or say ${again}`);
+    for (const req of [{ task: "import-level", level: "c1" }, { task: "describe-to-model" }, null] as const) expect(message(req)).toBe(`${cut} Say ${again}`);
+  });
+
+  it("a reply over several lines, with no fence: the objects inside it are never taken for the answer, whether it is cut off or has an error", () => {
+    const level = { output: "import-file", parts: "level" } as const;
+    const file = JSON.stringify(
+      {
+        schemaVersion: 1,
+        level: "c2",
+        objects: [
+          { id: "api", type: "container", name: "API" },
+          { id: "web", type: "container", name: "Web" },
+        ],
+        relationships: [],
+      },
+      null,
+      2,
+    );
+    expect(checkPaste(file, level)).toEqual({ ok: true, json: file, notes: [] });
+    for (const [text, line] of [
+      [file.slice(0, file.indexOf('"web"')), 11],
+      [`Here you go:\n${file.slice(0, file.indexOf('"web"'))}`, 12],
+    ] as const) {
+      const cut = checkPaste(text, level);
+      expect(cut).toMatchObject({ ok: false, problem: "cut-off", message: expect.stringContaining(`it ends at line ${line} with brackets still open. Ask for this level in parts instead.`) });
+    }
+    const wrong = checkPaste(file.replace('"relationships": []', '"relationships": [],'), level);
+    expect(wrong).toMatchObject({ ok: false, problem: "not-json", message: expect.stringContaining("line 17") });
+    // Something that is no answer can stand before it.
+    expect(checkPaste(`{"id": <the slug>}\n${file}`, level)).toMatchObject({ ok: true, json: file });
   });
 
   it("no JSON in prose", () => {
