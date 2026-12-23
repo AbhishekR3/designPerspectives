@@ -1050,6 +1050,21 @@ describe("a split question over each route that calls a model", () => {
     expect(fs.readdirSync(bmo)).toContain("prompt.md");
   });
 
+  it("over the person's own command, a turn whose prompt cannot be built is refused with its reason", async () => {
+    const dir = demoDir();
+    // Every statement is held back (it cites nothing that was sent), so the combine turn has none to use.
+    const js = `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write(${JSON.stringify(citedAnswer([{ text: "The API stores cards.", cites: [{ kind: "model", ref: "no-such-object" }] }]))}));`;
+    const settings = { enabled: true, backend: "command", command: { argv: [process.execPath, "-e", js] } };
+    writeAcceptedSettings(dir, { ...settings, contextWindows: { [windowKey(windowTarget(parseSettings(settings).settings!))!]: 8192 } });
+    const c = client(dir);
+    const conv = await split(c);
+    for (const t of partsOf(conv)) await send(c, { conversation: conv.id, turn: t.n });
+    const combine = { conversation: conv.id, turn: conv.turns.at(-1)!.n };
+    const why = (await c.post("/api/bmo/preview", combine)).json().detail;
+    expect(why).toMatch(/statement/);
+    await refused(c.post("/api/bmo/run", { ...combine, hash: "0".repeat(64) }), 422, why);
+  });
+
   it("over an Ollama server: each turn sends exactly its previewed prompt, up to one combined answer", async () => {
     const calls: { url: string; messages: { role: string; content: string }[] }[] = [];
     const server = http.createServer((req, res) => {

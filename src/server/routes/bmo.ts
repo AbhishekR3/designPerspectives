@@ -719,7 +719,16 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const w = who(c);
       const dest = destinationOf(s, ctx.bmoBackend);
       // The command backend writes the prompt's files in the handoff folder, as the handoff does; nobody needs them after the run.
-      if (asked.chat && commandRoute(s)) clear = () => clearFolder(preview(plan.task, plan.inputs, plan.context).hash);
+      if (asked.chat && commandRoute(s))
+        clear = () => {
+          let hash: string;
+          try {
+            ({ hash } = preview(plan.task, plan.inputs, plan.context));
+          } catch {
+            return; // a prompt that cannot be built was not written either; the run says why
+          }
+          clearFolder(hash);
+        };
       const result = await chats.storing(c, asked, plan, { hash, dest }, () =>
         runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, hash),
       );
