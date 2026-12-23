@@ -2531,8 +2531,8 @@ export interface HandoffOffer extends HandoffManifest {
 /** What of the guided import a prompt holds, for the person who copies it: whole sentences, shown as they are (Wave 15b). */
 export interface HandoffTold {
   /**
-   * What BMO is told: "BMO is told 3 of your answers, what you wrote about the project and docs/plan.md." What there is none of is
-   * left out; with nothing at all "BMO is told nothing you typed yet."
+   * What BMO is told: "BMO is told your answers about the system, 3 more of your answers, your answers on the checklist, your feedback
+   * on drafts, what you wrote about the project and what is in docs/plan.md." What there is none of is left out; with nothing at all "BMO is told nothing you typed yet."
    */
   text: string;
   /** One sentence for each file a person named that is not in the prompt ("notes.md is on this computer, so it is not in the prompt. Your agent can open it itself."). Never a path on a person's computer, only the name. */
@@ -2767,7 +2767,7 @@ export interface InterviewPage {
   cards: string[];
 }
 
-/** Counted in pages. total = answered + unknown + left. */
+/** Counted in pages. BMO's own questions stand on one page and are counted one by one. total = answered + unknown + left. */
 export interface InterviewCounts {
   total: number;
   /** Pages whose cards are all answered or in the model. */
@@ -2951,7 +2951,7 @@ export type BmoCardsMade =
   | {
       stored: true;
       section: string;
-      /** The result in whole sentences ("BMO made 3 suggestions and found 1 thing more."), with a form of its own for nothing new. */
+      /** The result in whole sentences ("BMO made 3 suggestions and found 1 more thing."), with a form of its own for nothing new. */
       text: string;
       /** Suggestions for dp's own cards, and cards for what only BMO found. */
       suggestions: number;

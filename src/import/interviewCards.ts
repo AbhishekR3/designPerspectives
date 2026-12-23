@@ -174,7 +174,7 @@ export const saysWhat = (description: string): boolean => description.trim() !==
 
 const factText = (f: Fact, name = f.name): string => fill(own(SAW, f.kind) ?? "{name}", { name });
 /** What dp saw, at most 8. */
-const sawFacts = (facts: readonly Fact[], rootName = ""): InterviewCard["saw"] =>
+export const sawFacts = (facts: readonly Fact[], rootName = ""): InterviewCard["saw"] =>
   facts
     .slice(0, 8)
     .map((f) => ({ text: f.name === TOP && f.kind !== "dockerfile" ? fill(SAW.rootName, { name: rootName }) : factText(f), path: f.path, ...(f.line === undefined ? {} : { line: f.line }) }));
@@ -202,7 +202,7 @@ interface Filled {
   required?: true;
 }
 
-interface Make {
+export interface Make {
   id: string;
   /** `only` when left out. */
   variant?: string;
@@ -226,7 +226,7 @@ interface Make {
   standing?: { question: string; why: string; q: StandingQuestion };
 }
 
-const groupKey = (section: string): keyof typeof GROUPS => (section === "c3" ? "choose" : section.startsWith("c3:") ? "c3" : (section as "about" | "c1" | "c2"));
+const groupKey = (section: string): keyof typeof GROUPS => (section === "c3" ? "choose" : section.startsWith("c3:") ? "c3" : (section as "about" | "c1" | "c2" | "bmo"));
 export const groupsOf = (section: string): (typeof GROUPS)["c1"] => GROUPS[groupKey(section)];
 
 function columnOf(c: ColumnSpec, options: (source: OptionSource) => InterviewOptions): InterviewColumn {
@@ -262,7 +262,7 @@ function fieldOf(spec: FieldSpec, f: Filled, options: (source: OptionSource) => 
   }
 }
 
-function make(section: string, m: Make): PlannedCard {
+export function make(section: string, m: Make): PlannedCard {
   const family = familyOf(m.id)!.family;
   const wording = m.standing ? null : family.variants[m.variant ?? "only"]!;
   const specs: readonly ChoiceSpec[] = m.standing ? m.standing.q.choices : wording!.choices.map((key) => family.choices.find((c) => c.key === key)!);
@@ -370,7 +370,7 @@ function scopeOf(g: Ground, section: string, used: AnswersUsed): Scope {
  * The element of main a card is about: the one its answer became, else the one the analysis matched. Our own system is what no
  * card asks about: one called "Stripe sync" is not Stripe.
  */
-function elementFor(g: Ground, card: string, ...kinds: InterviewObject["kind"][]): InterviewObject | null {
+export function elementFor(g: Ground, card: string, ...kinds: InterviewObject["kind"][]): InterviewObject | null {
   const c = g.candidates.get(card);
   for (const id of [own(g.i.file.made, card), c?.status === "accepted" ? c.matchedBy : undefined]) {
     const e = id === undefined ? undefined : g.model.byId.get(id);
@@ -1086,7 +1086,7 @@ const isContainer = (e: InterviewObject): boolean => e.kind === "container";
 /** `c2:api` as `api`, a ticked file as its path, an element with no card as `el:<ID>`: what stands for it in the ID of a line. */
 const inLine = (t: Thing, level: "c2" | "c3"): string => t.line ?? (t.card.startsWith(`${level}:`) ? t.card.slice(3) : t.card);
 /** What a picked `el:` or `card:` is on main: the element, or what the card's answer became. Never our own system, which no list has. */
-function onMainId(g: Ground, ref: string): string | undefined {
+export function onMainId(g: Ground, ref: string): string | undefined {
   const id = ref.startsWith("el:") ? ref.slice(3) : own(g.i.file.made, ref.replace(/^card:/, ""));
   return id !== undefined && g.model.byId.has(id) ? id : undefined;
 }

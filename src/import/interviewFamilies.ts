@@ -28,8 +28,8 @@ import type {
 import { languageName, languageOf } from "../core/fileTypes.js";
 import { slugify, splitTech } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
-import { bmoLineId, bmoObjectId, checkCardId } from "../shared/interviewIds.js";
-import { SCAN_ECOSYSTEMS } from "../shared/types.js";
+import { bmoLineId, bmoObjectId, checkCardId, readBmoId } from "../shared/interviewIds.js";
+import { ANSWER_MAX, SCAN_ECOSYSTEMS } from "../shared/types.js";
 import { rowsOf, standing, type StandingQuestion } from "./interviewBank.js";
 import { OUTSIDE_GROUP, TEXTS } from "./interviewTexts.js";
 
@@ -109,12 +109,12 @@ export interface CardFamily {
   key: FamilyKey;
   /** The ID, for a reader. `familyOf` parses it. */
   id: string;
-  /** `any`: a card about an object or a line of any level; it stands in the section of that object. null: section `about`. */
+  /** `any`: a card about an object or a line of any level; it stands in the section of that object. null: section `about`, and `bmo` for `check:`. */
   level: InterviewLevel | "any" | null;
   /** A group of `GROUPS` for that section. */
   group: string;
-  basis: "computed" | "approximate" | "heuristic" | "person";
-  /** `some`: contract-v2.md says when. */
+  basis: "computed" | "approximate" | "heuristic" | "person" | "bmo";
+  /** Whether dp found something that backs its proposal, so that "Approve all of these" may take it. `some`: the plan decides for each card (interviewCards.ts). */
   backed: "always" | "some" | "never";
   variants: Readonly<Record<string, Wording>>;
   /** Shown all the time, prefilled where the plan can. */
@@ -125,7 +125,7 @@ export interface CardFamily {
   /**
    * How a stored answer is held against the card of today. `of`: another fingerprint makes it `changed`, for `c2:shared` also
    * another list of services (`PlannedCard.items`). `items`: an item with no stored decision does (packages, folders, containers).
-   * `never`: the answer stands (the intake, and rows a person typed).
+   * `never`: the answer stands (the intake, rows a person typed, and what BMO found: that is made from its answer).
    */
   compare: "of" | "items" | "never";
   /** It can become `inModel`. */
@@ -188,13 +188,15 @@ const LEVEL_END: readonly GroupSpec[] = [
   { id: "descriptions", step: 4, title: "Descriptions", page: "In a few words, what is each of these?", rows: true },
   { id: "labels", step: 4, title: "Lines without a label", page: "What passes along each of these lines?", rows: true },
 ];
+/** What only BMO found: the last page of its section, so that nothing of dp's moves. */
+const BMO_GROUP: GroupSpec = { id: "bmo", step: 3, title: "BMO found these too", page: "Which of these belong in the picture?", rows: true };
 const STANDING_GROUP: GroupSpec = { id: "standing", step: 3, title: "What the code cannot show", page: "What the code cannot show" };
 
 /**
- * The groups of a section, in the order asked. The key is `about`, a level, or `choose` (section `c3`). A question that offers
+ * The groups of a section, in the order asked. The key is `about`, a level, `choose` (section `c3`), or `bmo` (BMO's questions). A question that offers
  * the parts, the stores or the systems comes after the ones that ask for them, since what a person types is offered at once.
  */
-export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", readonly GroupSpec[]>> = {
+export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3" | "bmo", readonly GroupSpec[]>> = {
   about: [
     { id: "system", step: 1, title: "The system", page: "The system" },
     { id: "reading", step: 1, title: "What dp reads", page: "What dp reads" },
@@ -209,6 +211,7 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "calls", step: 3, title: "Calls from outside", page: "Who calls each of these addresses?" },
     { id: "lines", step: 4, title: "Lines to outside systems", page: "What passes between the system and each of these?", rows: true },
     ...LEVEL_END,
+    BMO_GROUP,
   ],
   c2: [
     { id: "shared", step: 3, title: "Parts with the same code", page: "Which of these are one container?" },
@@ -222,6 +225,7 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "uses", step: 3, title: "Who uses which part", page: "Which parts does each of these people use directly?" },
     { id: "touch", step: 4, title: "Parts and outside systems", page: "Which parts talk to each of these outside systems?", rows: true },
     ...LEVEL_END,
+    BMO_GROUP,
   ],
   choose: [{ id: "choose", step: 3, title: "Containers", page: "Containers" }],
   c3: [
@@ -233,7 +237,9 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "files", step: 2, title: "Files to open first", page: "Which files should a reader of each of these open first?", rows: true },
     STANDING_GROUP,
     ...LEVEL_END,
+    BMO_GROUP,
   ],
+  bmo: [{ id: "bmo", step: 3, title: "Questions from BMO", page: "Which of these can you answer?", rows: true }],
 };
 
 // ---------------------------------------------------------------- the words for a known service
@@ -396,6 +402,9 @@ export const FAMILY_KEYS = [
   "~about",
   "~label",
   "standing",
+  "bmo:object",
+  "bmo:line",
+  "check:",
 ] as const;
 export type FamilyKey = (typeof FAMILY_KEYS)[number];
 
@@ -1387,7 +1396,88 @@ const ANY: readonly CardFamily[] = [
   },
 ];
 
-const BY_KEY = new Map<FamilyKey, CardFamily>([...ABOUT, ...C1, ...C2, ...C3, ...ANY].map((f) => [f.key, f]));
+/** dp did not find it, so there is nothing of the code behind the proposal. */
+const NOT_DPS = "dp did not find this itself. BMO can be wrong, so check it first.";
+const UNSURE = "BMO is not sure about this one, and dp did not find it itself. Check it first.";
+/** Nothing of BMO's stays with a "No" or an "I don't know": interview.json is in git. */
+const ANSWERED = 'You answered this before. To see again what BMO said, pick "Not answered" and save.';
+
+/** What comes from BMO (Wave 15b). The cards are made in interviewBmoCards.ts. */
+const BMO: readonly CardFamily[] = [
+  {
+    key: "bmo:object",
+    id: "bmo:<c1, c2 or c3:<container ID>>:object:<slug>",
+    level: "any",
+    group: "bmo",
+    basis: "bmo",
+    backed: "never",
+    // {what} ("part", "outside system") {name} (BMO's). `answered`: the slug of its ID is all that is left of it.
+    variants: {
+      only: { question: 'BMO found the {what} "{name}". Is it part of the picture?', why: NOT_DPS, choices: ["yes", "no"] },
+      unsure: { question: 'BMO found the {what} "{name}". Is it part of the picture?', why: UNSURE, choices: ["yes", "no"] },
+      answered: { question: 'BMO found "{name}". Is it part of the picture?', why: ANSWERED, choices: ["no"] },
+    },
+    fields: [],
+    choices: [
+      { key: "yes", label: "Yes, add it", writes: ["object"], fields: [NAME, DESCRIPTION, TECHNOLOGY] },
+      { key: "no", label: "No", writes: [] },
+    ],
+    checklist: true,
+    compare: "never",
+    reaches: true,
+  },
+  {
+    key: "bmo:line",
+    id: "bmo:<c1, c2 or c3:<container ID>>:line:<end>><end>",
+    level: "any",
+    group: "bmo",
+    basis: "bmo",
+    backed: "never",
+    // {a} {b}
+    variants: {
+      only: { question: 'BMO found a line from "{a}" to "{b}". Is it right?', why: NOT_DPS, choices: ["yes", "no"] },
+      unsure: { question: 'BMO found a line from "{a}" to "{b}". Is it right?', why: UNSURE, choices: ["yes", "no"] },
+      answered: { question: 'BMO found a line from "{a}" to "{b}". Is it right?', why: ANSWERED, choices: ["no"] },
+    },
+    fields: [],
+    choices: [
+      { key: "yes", label: "Yes, add it", writes: ["line"], fields: [LABEL, TECHNOLOGY] },
+      { key: "no", label: "No", writes: [] },
+    ],
+    checklist: true,
+    compare: "never",
+    reaches: true,
+  },
+  {
+    // An item of the checklist, answered there: its answer is never in interview.json.
+    key: "check:",
+    id: "check:<item ID>",
+    level: null,
+    group: "bmo",
+    basis: "bmo",
+    backed: "never",
+    // {text}
+    variants: {
+      question: { question: "{text}", why: "BMO asked this when it looked at the code. Your answer goes on the checklist, and BMO reads it the next time you ask.", choices: ["answer"] },
+      assumption: {
+        question: "BMO assumed: {text}",
+        why: "BMO took this for true when it looked at the code. Your answer goes on the checklist, and BMO reads it the next time you ask.",
+        choices: ["yes", "no"],
+      },
+    },
+    fields: [],
+    choices: [
+      { key: "answer", label: "My answer", writes: [], fields: [{ key: "text", label: "My answer", kind: "text", max: ANSWER_MAX, lines: 3, required: true }] },
+      { key: "yes", label: "That is right", writes: [] },
+      { key: "no", label: "That is not right", writes: [], fields: [{ key: "text", label: "What is right", kind: "text", max: ANSWER_MAX, lines: 3 }] },
+    ],
+    checklist: false,
+    compare: "never",
+    reaches: false,
+  },
+];
+
+const BY_KEY = new Map<FamilyKey, CardFamily>([...ABOUT, ...C1, ...C2, ...C3, ...ANY, ...BMO].map((f) => [f.key, f]));
 /** Every family, in the order of `FAMILY_KEYS`. */
 export const FAMILIES: readonly CardFamily[] = FAMILY_KEYS.map((k) => BY_KEY.get(k)!);
 export const family = (key: FamilyKey): CardFamily => BY_KEY.get(key)!;
@@ -1470,11 +1560,17 @@ export const bmoIds = {
 } as const;
 export { readBmoId, type BmoCardId } from "../shared/interviewIds.js";
 
+/** The section of BMO's questions. Like `about` it has no level, and no draft is made of it. */
+export const BMO_SECTION = "bmo";
+/** What BMO found and dp did not. */
+export const isFromBmo = (key: FamilyKey | undefined): boolean => key === "bmo:object" || key === "bmo:line";
+
 export interface CardRef {
   family: CardFamily;
   /**
    * The parts of the ID: `object` (the card or `el:` ID before the suffix), `relationship`, `system`, `host`, `variable`, `root`,
-   * `ecosystem`, `name`, `route`, `person`, `element`, `shared`, `key`, `folder`, `from`, `to`, `parent`, `container`.
+   * `ecosystem`, `name`, `route`, `person`, `element`, `shared`, `key`, `folder`, `from`, `to`, `parent`, `container`, `section`, `slug`,
+   * `item`.
    */
   parts: Readonly<Record<string, string>>;
 }
@@ -1494,8 +1590,12 @@ function ends(key: FamilyKey, text: string): CardRef | null {
   return i > 0 && i < text.length - 1 ? at(key, { from: text.slice(0, i), to: text.slice(i + 1) }) : null;
 }
 
-/** The family of a card ID and its parts, or null for an ID of no family (`bmo:` and `check:` belong to Wave 15b). */
+/** The family of a card ID and its parts, or null for an ID of no family. */
 export function familyOf(cardId: string): CardRef | null {
+  const bmo = readBmoId(cardId);
+  if (bmo?.kind === "check") return at("check:", { item: bmo.item });
+  if (bmo?.kind === "object") return at("bmo:object", { section: bmo.section, slug: bmo.slug });
+  if (bmo) return at("bmo:line", { section: bmo.section, from: bmo.from, to: bmo.to });
   const rel = /^rel:(.+)~label$/s.exec(cardId);
   if (rel) return at("~label", { relationship: rel[1]! });
   for (const [suffix, key, on] of SUFFIXES) {

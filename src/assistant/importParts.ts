@@ -30,7 +30,7 @@ import { applyImport } from "../import/importer.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
 import { pointer } from "../import/schema.js";
-import type { BmoPartProposal, BmoSplitHint, FieldError, ImportEvidence, ImportFile, ImportObject, ImportRelationship } from "../shared/types.js";
+import type { BmoPartProposal, BmoSplitHint, FieldError, ImportEvidence, ImportFile, ImportObject, ImportRelationship, KeyCodeEntry } from "../shared/types.js";
 import { estimateTokens } from "./backend.js";
 import { DIGEST_FILE_BYTES, ENTRY, factLine, type DigestScope } from "./codeExcerpts.js";
 import type { LevelSetup } from "./importTasks.js";
@@ -70,8 +70,11 @@ export interface ImportUnits {
 
 // ------------------------------------------------------------------ the candidates of a level and what belongs to them
 
+/** What the units of a level are found from. */
+export type UnitSetup = Pick<LevelSetup, "level" | "evidence" | "intake" | "ignore" | "rejected" | "container">;
+
 /** The candidates of a level, matched against a model: at C3 only the container's. */
-function candidatesOf(s: LevelSetup, model: ModelSnapshot, ignore: readonly string[]): Candidate[] {
+function candidatesOf(s: UnitSetup, model: ModelSnapshot, ignore: readonly string[]): Candidate[] {
   const inside = inContainer(s);
   const facts = s.evidence.facts.filter((f) => f.level === s.level && inside(f.path));
   const levels = analyse({ ...s.evidence, facts }, model, s.intake, { ...defaultState(), ignore: [...ignore] }).levels;
@@ -79,7 +82,7 @@ function candidatesOf(s: LevelSetup, model: ModelSnapshot, ignore: readonly stri
 }
 
 /** At C3 the paths under the container's code paths, as the digest reads them; else every path. */
-function inContainer({ level, container }: LevelSetup): (rel: string) => boolean {
+function inContainer({ level, container }: UnitSetup): (rel: string) => boolean {
   if (level !== "c3") return () => true;
   const roots = (container?.codePaths ?? []).map(trimSlashes).map((p) => (p === "." ? "" : p));
   return (rel) => roots.some((r) => r === "" || rel === r || rel.startsWith(`${r}/`));
@@ -96,8 +99,8 @@ interface UnitSize {
   core: string[];
 }
 
-export class LevelUnits {
-  readonly setup: LevelSetup;
+export class LevelUnits<S extends UnitSetup = LevelSetup> {
+  readonly setup: S;
   /** By folder, then by ID: one service often gives two candidates (its package and its Dockerfile), which belong in one part. */
   readonly units: Covered[];
   /** The folders of each candidate, ignored ones too. */
@@ -120,7 +123,7 @@ export class LevelUnits {
   #sizes: Map<string, UnitSize> | null = null;
   #bytes: Map<string, number> | null = null;
 
-  constructor(setup: LevelSetup) {
+  constructor(setup: S) {
     this.setup = setup;
     const all = candidatesOf(setup, { elements: [], relationships: [] }, [...setup.ignore, ...setup.rejected]);
     this.#ignored = new Set(all.filter((c) => c.status === "ignored").map((c) => c.id));
@@ -467,11 +470,10 @@ interface Known {
  * 3. (`resolve` only) the product it alone runs, and the closest folder above its code, or the only one below it.
  *
  * `sure`: only the first two. What cannot be told is not guessed: a line that is left out is named in a warning, one to the wrong
- * object is not.
+ * object is not. `model`: the snapshot of `ws`, from a caller that asks about many levels.
  */
-export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; sure: Resolve } {
+export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: ModelSnapshot = snapshotModel(ws)): { resolve: Resolve; sure: Resolve } {
   const { setup } = level;
-  const model = snapshotModel(ws);
   const c3 = setup.level === "c3";
   const kind = c3 ? "component" : "container";
   const here = (o: ModelObject): boolean => o.kind === kind && (!c3 || o.parent === setup.container?.id);
@@ -669,31 +671,96 @@ export function labelsStillWanted(file: ImportFile, ws: Workspace): { file: Impo
 }
 
 /**
- * The file without the code paths that are gone: a folder can be moved after the part that named it was answered, and one such path
- * would refuse the draft of all parts. Each is said in a warning. `code`: null, or without a folder, checks nothing (as `checkImport`).
+ * The file without the code paths and the key code that are gone: a folder can be moved after the part that named it was answered, and one
+ * such path would refuse the draft of all parts. Each is said in a warning. `code`: null, or without a folder, checks nothing (as `checkImport`).
  */
 export function withoutGonePaths(file: ImportFile, code: CodeSource | null): { file: ImportFile; warnings: FieldError[] } {
   const warnings: FieldError[] = [];
   if (!code?.hasRoot) return { file, warnings };
-  const keep = <T extends ImportObject | ImportRelationship>(x: T, at: string, what: string): T => {
-    const codePaths = x.codePaths?.filter((p) => {
-      const clean = cleanRel(p);
-      if (!clean || clean === "." || code.kind(clean)) return true;
-      warnings.push({ pointer: pointer(at, "codePaths"), message: `The code path ${JSON.stringify(p)} of ${what} is left out: it is no longer in ${code.label}.` });
-      return false;
+  const there = (field: "codePaths" | "keyCode", at: string, what: string) => (p: string) => {
+    const clean = cleanRel(p);
+    if (!clean || clean === "." || code.kind(clean)) return true;
+    warnings.push({
+      pointer: pointer(at, field),
+      message: `The ${field === "keyCode" ? "key code file" : "code path"} ${JSON.stringify(p)} of ${what} is left out: it is no longer in ${code.label}.`,
     });
-    if (!codePaths || codePaths.length === x.codePaths!.length) return x;
-    const { codePaths: _gone, ...rest } = x;
-    return (codePaths.length ? { ...x, codePaths } : rest) as T;
+    return false;
   };
   return {
     file: {
       ...file,
-      objects: file.objects.map((o, i) => keep(o, pointer("/objects", i), `"${o.id}"`)),
-      relationships: file.relationships.map((r, i) => keep(r, pointer("/relationships", i), `the relationship from "${r.source}" to "${r.target}"`)),
+      objects: file.objects.map((o, i) => {
+        const [at, what] = [pointer("/objects", i), `"${o.id}"`];
+        return withPaths(o, { codePaths: there("codePaths", at, what), keyCode: there("keyCode", at, what) });
+      }),
+      relationships: file.relationships.map((r, i) => withPaths(r, { codePaths: there("codePaths", pointer("/relationships", i), `the relationship from "${r.source}" to "${r.target}"`) })),
     },
     warnings,
   };
+}
+
+/** Which of its paths an object or a relationship keeps, by where they stand. */
+interface KeepPaths {
+  codePaths?: (p: string) => boolean;
+  keyCode?: (p: string) => boolean;
+  evidence?: (p: string) => boolean;
+}
+
+/** `x` with the paths that stay; a list with none left goes. The same object when nothing goes. */
+function withPaths<T extends ImportObject | ImportRelationship>(x: T, keep: KeepPaths): T {
+  const out: Partial<ImportObject> = { ...x };
+  let changed = false;
+  const put = <K extends "codePaths" | "keyCode" | "evidence">(k: K, all: ImportObject[K] & unknown[], stays: (v: never) => boolean): void => {
+    const left = (all as never[]).filter(stays);
+    if (left.length === all.length) return;
+    changed = true;
+    if (left.length) out[k] = left as unknown as ImportObject[K];
+    else delete out[k];
+  };
+  const { codePaths, evidence } = x;
+  const { keyCode } = x as Partial<ImportObject>;
+  if (keep.codePaths && codePaths) put("codePaths", codePaths, keep.codePaths);
+  if (keep.keyCode && keyCode) put("keyCode", keyCode, (k: KeyCodeEntry) => keep.keyCode!(k.path));
+  if (keep.evidence && evidence) put("evidence", evidence, (e: ImportEvidence) => e.kind !== "file" || keep.evidence!(e.path));
+  return changed ? (out as T) : x;
+}
+
+/**
+ * The file without the paths that are closed to BMO, and without the objects and relationships that have no other: a person's own agent can
+ * read what dp would not send. One warning says how many, and never which. `open`: whether dp may open a path for BMO, as `openPaths`
+ * says it. `onMain`: what the model has is no secret of a closed folder, so only its paths go.
+ */
+export function withoutClosedPaths(
+  file: ImportFile,
+  open: { file: (rel: string) => boolean; folder: (rel: string) => boolean },
+  onMain: (id: string) => boolean,
+): { file: ImportFile; warnings: FieldError[] } {
+  const gone = new Set<string>();
+  const stays = (is: (rel: string) => boolean) => (p: string) => {
+    const rel = cleanRel(p);
+    if (rel !== null && is(rel)) return true;
+    gone.add(rel ?? p);
+    return false;
+  };
+  const keep: KeepPaths = { codePaths: stays(open.folder), keyCode: stays(open.file), evidence: stays(open.file) };
+  const paths = (x: ImportObject | ImportRelationship): number =>
+    (x.codePaths?.length ?? 0) + ((x as Partial<ImportObject>).keyCode?.length ?? 0) + (x.evidence ?? []).filter((e) => e.kind === "file").length;
+  /** Nothing is left of what it had. */
+  const emptied = (was: ImportObject | ImportRelationship, now: typeof was): boolean => paths(was) > 0 && paths(now) === 0;
+  const left = new Set<string>();
+  const objects = file.objects.flatMap((o) => {
+    const now = withPaths(o, keep);
+    if (!emptied(o, now) || onMain(o.id)) return [now];
+    left.add(o.id);
+    return [];
+  });
+  const relationships = file.relationships.flatMap((r) => {
+    const now = withPaths(r, keep);
+    return [r.source, r.target, r.via].some((e) => e !== undefined && left.has(e)) || (emptied(r, now) && !(r.id !== undefined && onMain(r.id))) ? [] : [now];
+  });
+  if (!gone.size) return { file, warnings: [] };
+  const message = `The answer names ${plural(gone.size, "file or folder", "files or folders")} that dp may not open for BMO. dp leaves out ${gone.size === 1 ? "that one" : "those"}, and what stands only there.`;
+  return { file: { ...file, objects, relationships }, warnings: [{ pointer: "", message }] };
 }
 
 /** A part's answer in short, for the page. */

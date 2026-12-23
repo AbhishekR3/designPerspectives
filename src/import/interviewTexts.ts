@@ -51,6 +51,9 @@ export const TEXTS = {
   /** The lists of `c2:ask:calls` offer the outside systems too. */
   bothOutside: "{a} and {b} are both outside the system: say which part one of them talks to.",
   secret: "This {why}. The interview is committed with the project: remove it.",
+  /** A card of the section "bmo". */
+  onChecklist: "This question is answered on the checklist.",
+  bmoNoContext: "BMO's questions take no text beside them: answer them one by one.",
   /** `InterviewSaveResult.skipped`. */
   notBacked: "dp could not back this one with the code: answer it on its own.",
   empty: "“{label}” is still empty.",
@@ -67,6 +70,9 @@ export const TEXTS = {
   sameLabel: "There is a line with this label between the two already. Give this one another label.",
   draftOpen: "The draft “{title}” made from these answers is still open. Apply it or discard it first.",
   aboutHasNoDraft: "The answers of step 1 go into the C1 draft: build C1.",
+  bmoHasNoDraft: "No draft is made from BMO's questions: your answers go on the checklist, and BMO reads them the next time you ask.",
+  /** A code path of something BMO found. */
+  pathGone: "{path} is not in the code any more, so “{name}” goes into the draft without it.",
   nothingReady: "There is no answer to make a draft of yet.",
   nothingNew: "Every answer of this part is in the model already.",
   onlyHeld: "None of the answers that are left can go into a draft yet.",
@@ -83,6 +89,7 @@ export const SECTION_TITLES = {
   c2: "Containers",
   c3: "Components",
   inside: "Inside {container}",
+  bmo: "Questions from BMO",
 } as const;
 
 /** What dp saw, one line each (`InterviewCard.saw`). A thing dp cannot name better stands with the name the scan gave it. */
@@ -119,6 +126,8 @@ export const SAW = {
   leftOut: "Left out already: {name}",
   term: "There already: {term}, {means}",
   more: "{n} more",
+  /** Something BMO points to without a quote of what stands there. */
+  cite: "BMO points to this place",
 } as const;
 
 /** The headings of the second list of packages (`InterviewOption.group`). */

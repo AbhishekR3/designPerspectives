@@ -12,7 +12,7 @@ import { cardsToBuild, importFileFrom, type InterviewBuild } from "./fromIntervi
 import { ImportRejected, importToDraft, ImportUnchanged, type ImportResult } from "./importer.js";
 import { loadInterview, type LoadedInterview } from "./importStatus.js";
 import type { InterviewInputs, InterviewPlan } from "./interview.js";
-import { fill } from "./interviewFamilies.js";
+import { BMO_SECTION, familyOf, fill, isFromBmo } from "./interviewFamilies.js";
 import { writeInterview } from "./interviewState.js";
 import { TEXTS } from "./interviewTexts.js";
 import { readReview } from "./review.js";
@@ -51,6 +51,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   const b = importFileFrom(plan, inputs, section.id, o.by);
   const held = b.held.length ? { held: b.held } : {};
   if (!b.file.objects.length && !b.file.relationships.length) throw new InterviewBuildRefused(b.held.length ? TEXTS.onlyHeld : TEXTS.nothingReady, 422, held);
+  const gone = withoutGone(b, plan, code);
   // The file goes through the same reader as one from outside, so no limit of the format is passed here in silence.
   const { file, errors } = parseImportFile(JSON.stringify(b.file));
   if (!file) throw refusedBy(errors, [], b);
@@ -89,7 +90,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   const accepted = items.filter((x) => x.decision === "accepted");
   return {
     ...made,
-    warnings: made.warnings.flatMap(forPerson(b)),
+    warnings: [...gone, ...made.warnings].flatMap(forPerson(b)),
     section: section.id,
     title,
     accepted: accepted.length,
@@ -100,6 +101,22 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   };
 }
 
+/**
+ * Takes the code paths that are gone off what BMO found: only a scan can say of them that they are there, and nobody can change them
+ * on the card. Without this a folder with a new name would stop the draft of the whole section. Returns what to say of each.
+ */
+function withoutGone(b: InterviewBuild, plan: InterviewPlan, code: CodeSource): FieldError[] {
+  return b.file.objects.flatMap((o, n) => {
+    const at = pointer("/objects", n);
+    const found = b.seeds.get(at)!.cards.filter((c) => isFromBmo(familyOf(c)?.family.key));
+    const gone = found.flatMap((c) => plan.proposals.get(c)?.object?.codePaths ?? []).filter((p, k, all) => p !== "." && all.indexOf(p) === k && o.codePaths?.includes(p) && !code.kind(p));
+    if (!o.codePaths || !gone.length) return [];
+    o.codePaths = o.codePaths.filter((p) => !gone.includes(p));
+    if (!o.codePaths.length) delete o.codePaths;
+    return gone.map((path) => ({ pointer: at, message: fill(TEXTS.pathGone, { path, name: o.name }) }));
+  });
+}
+
 /** The section to build, or why it cannot be built now. */
 function open(l: LoadedInterview, id: string): { plan: InterviewPlan; inputs: InterviewInputs; section: InterviewSection } {
   const { plan, inputs } = l;
@@ -107,6 +124,7 @@ function open(l: LoadedInterview, id: string): { plan: InterviewPlan; inputs: In
   if (l.problem) throw no(l.problem);
   if (!plan || !inputs) throw no(TEXTS.noScan);
   if (id === "about") throw no(TEXTS.aboutHasNoDraft);
+  if (id === BMO_SECTION) throw no(TEXTS.bmoHasNoDraft);
   const section = plan.sections.find((s) => s.id === id);
   // `c3` only asks which containers to look inside.
   if (!section?.level || (section.level === "c3" && !section.container)) throw no(section?.waiting ?? TEXTS.noSuchCard);

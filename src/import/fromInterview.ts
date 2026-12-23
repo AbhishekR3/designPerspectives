@@ -37,6 +37,7 @@ import { CATALOG_FIELDS, isUses, KIND_OF } from "./checks.js";
 import type { CardProposal, InterviewInputs, InterviewObject, InterviewPlan, InterviewRel } from "./interview.js";
 import { READ_LABELS, rowsOf, STORE_LABELS, type StandingQuestion } from "./interviewBank.js";
 import { familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
+import { saidNo } from "./interviewBmoCards.js";
 import { fileTitles } from "./interviewGround.js";
 import { TEXTS } from "./interviewTexts.js";
 import { archTypeOf, storeType } from "./knownServices.js";
@@ -178,7 +179,9 @@ class Basis {
       (e.kind === "scan" ? this.#facts : this.#files).set(key, e);
       if (!this.#cites.has(key)) this.#cites.set(key, [s.card]);
     }
-    for (const t of [...(s.typed ?? []), s.answer?.note ?? ""]) {
+    // A note that repeats what dp or BMO said is no word of the person's.
+    const own = s.answer?.taken?.note === undefined ? (s.answer?.note ?? "") : "";
+    for (const t of [...(s.typed ?? []), own]) {
       const note = t.trim().slice(0, MAX_STRING);
       // A shorter one can verify nothing: it would only add a check that fails.
       if (squash(note).length >= MIN_USER_NOTE) this.#typed.add(note);
@@ -407,6 +410,7 @@ class Build {
     }
     if (!ref.startsWith("card:")) return null;
     const card = ref.slice(5);
+    if (saidNo(this.i.file, card)) return null;
     const here = this.#made.get(card);
     if (here !== undefined) return here;
     const c = this.#cards.get(card);
@@ -425,7 +429,7 @@ class Build {
     const parts = familyOf(id)?.parts ?? {};
     const by = this.#cards.get(rowCard(id) ?? "");
     const typed = by?.answer && typedThings(by.id, by.answer).find((t) => t.key === id)?.name;
-    return typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? id;
+    return typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug ?? id;
   }
 
   #idOrHold(ref: string, card: string): string | null {
@@ -750,6 +754,9 @@ class Build {
         if (a.choice === "one") one("component");
         else this.#typed(c, a);
         return;
+      case "bmo:object":
+        if (o) one(o.type);
+        return;
       case "standing":
         this.#standingObjects(c, a, standingOf(c.id)!);
     }
@@ -918,6 +925,17 @@ class Build {
         this.#wanted.push({ card: c, from, to, label, technologies: p.line.technologies, source });
         return;
       }
+      case "bmo:line":
+        if (p.line)
+          this.#wanted.push({
+            card: c,
+            from: p.line.from,
+            to: p.line.to,
+            label,
+            technologies: splitTech(textOf(c, "technology")),
+            source: { ...source, typed: typedIn(a, "label", "technology") },
+          });
+        return;
       case "c2:uses":
         for (const part of ticksOf(c, "parts")) this.#wanted.push({ card: c, from: `el:${parts.person!}`, to: part, label, source });
         return;

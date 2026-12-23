@@ -475,6 +475,8 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
     warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${found.size} import${found.size === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
   }
 }
+/** The warning above: the code has imports and the file no line for them. In the guided import dp asks about these lines itself. */
+export const isMissingLine = (w: FieldError): boolean => w.message.startsWith('The code of "') && w.message.includes(', but there is no relationship from "');
 
 // ------------------------------------------------------------------ containers the scan found
 

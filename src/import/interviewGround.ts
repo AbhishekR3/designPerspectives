@@ -12,8 +12,9 @@ import { trimEndSlashes } from "../core/util.js";
 import type { AnalysisCandidate, ComposePart, EvidenceAdditions, ImportLineExample, InterviewOffer, KnownService, ReadmeText, ScanPackage } from "../shared/types.js";
 import type { ModelObject } from "./analysis.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewModel, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
-import { cardIds, NAME_CHARS, nameSlug, readsBack, type FamilyKey } from "./interviewFamilies.js";
+import { cardIds, familyOf, NAME_CHARS, nameSlug, readBmoId, readsBack, rowIn, type FamilyKey } from "./interviewFamilies.js";
 import { INFRA_CATEGORIES, matchService, serviceNamed, storeType } from "./knownServices.js";
+import { openPaths } from "./openOnly.js";
 import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
 
@@ -332,6 +333,15 @@ export function modelIndex(model: InterviewModel): ModelIndex {
   };
 }
 
+/** The name of a picked thing that is gone: the one it has on main, where it only left the list, else as well as its ID tells it. */
+export function goneName(ref: string, { elements }: InterviewModel): string {
+  const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
+  if (there) return there.name;
+  const id = ref.replace(/^card:/, "");
+  const parts = familyOf(id)?.parts ?? {};
+  return rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? parts.slug ?? ref.replace(/^(el|card):/, "");
+}
+
 /** An element has this name, or an ID made of it. */
 export const isNamed = (e: Pick<ModelObject, "id" | "name">, name: string): boolean => {
   const s = nameSlug(name);
@@ -356,6 +366,12 @@ export interface Ground {
   inside: ReadonlyMap<string, Inside>;
   /** Elements of main that stored answers are about by their own ID (`el:shop~about`). They keep it, whatever made them. */
   byOwnId: ReadonlySet<string>;
+  /** The cards of what BMO found that have an answer, by section, sorted. */
+  bmoAnswered: ReadonlyMap<string, readonly string[]>;
+  /** Of the paths an answer of BMO's names, the ones the intake leaves open now (`openPaths`). */
+  open: ReturnType<typeof openPaths>;
+  /** A fact of the scan by its ID, "closed" when the intake closes its path, null when no scan has it. */
+  fact(id: string): Fact | "closed" | null;
 }
 
 /** What lies in one container of the main model. */
@@ -393,6 +409,17 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
 
 const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
 
+/** By section, the cards of what BMO found that somebody answered. */
+function bmoAnswered(file: InterviewInputs["file"]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const id of Object.keys(file.answers)) {
+    const bmo = id.startsWith("bmo:") ? readBmoId(id) : null;
+    if (bmo && bmo.kind !== "check") push(out, bmo.section, id);
+  }
+  for (const ids of out.values()) ids.sort(cmp);
+  return out;
+}
+
 /** Remembers what a look-up gave: a card is made up to three times for one plan. */
 function remember<T>(make: (key: string) => T): (key: string) => T {
   const known = new Map<string, { value: T }>();
@@ -408,6 +435,8 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
   const service = remember((system) => serviceNamed(system, i.intake.services));
   const model = modelIndex(i.model);
   const ofImage = remember((image) => matchService("image", image, i.intake.services));
+  const factsOf = remember((of) => new Map((of === "open" ? i.open : i.evidence).facts.map((f) => [f.id, f] as const)));
+  const rule = remember(() => openPaths(i.intake));
   return {
     i,
     own,
@@ -423,6 +452,9 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
     inside: insideOf(ev, i.open.imports, model),
     owner: remember((folder) => (ev.more.ownerRules.length ? ownersOf(ev.more.ownerRules, folder) : null)),
     byOwnId: new Set(Object.keys(i.file.answers).flatMap(idsNamed)),
+    bmoAnswered: bmoAnswered(i.file),
+    open: { file: (rel) => rule("").file(rel), folder: (rel) => rule("").folder(rel) },
+    fact: (id) => factsOf("open").get(id) ?? (factsOf("all").has(id) ? "closed" : null),
   };
 }
 

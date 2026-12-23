@@ -19,10 +19,13 @@ import { diagram, diagramList } from "../../src/core/diagrams.js";
 import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
+import { loadInterview, scanMark } from "../../src/import/importStatus.js";
+import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
-import { CHECKLIST_RULES } from "../../src/shared/types.js";
+import { CHECKLIST_RULES, type ImportFile } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
+import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
 import { parseSettings } from "../../src/assistant/settings.js";
 import { planSplit } from "../../src/assistant/turns.js";
@@ -32,6 +35,7 @@ import { createApp } from "../../src/server/app.js";
 import { createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
 import { envOf, importFile, serviceObject, shopDir } from "./importPartsFixture.js";
+import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
@@ -556,6 +560,42 @@ describe("the import interview about a repository of 100 services", () => {
   );
 });
 
+describe("the import interview with an answer of BMO's for every section (Wave 15b)", () => {
+  it("plans 50 things and lines more in each section within the budget", { timeout: TIMEOUT }, async () => {
+    const services = Array.from({ length: 100 }, (_, n) => `svc${n + 100}`);
+    const repo: Repo = { "compose.yml": `services:\n${services.map((s) => `  ${s}:\n    build: ./${s}\n`).join("")}` };
+    for (const [n, s] of services.entries()) {
+      repo[`${s}/package.json`] = JSON.stringify({ name: s, scripts: { start: "node ." }, dependencies: { [["stripe", "twilio"][n % 2]!]: "1", [`acme-client-${n}`]: "1" } });
+      for (const [k, next] of [["orders", "stock"], ["stock", "orders"]] as const) for (const f of ["a", "b"]) repo[`${s}/src/${k}/${f}.ts`] = `import { x } from "../${next}/a";\nexport const y = x;\n`; // prettier-ignore
+    }
+    const w = new BmoWalk(tmp(), repo).begin({ who: ["customers"] });
+    for (const s of ["c1", "c2"]) {
+      for (let n = 0; n < 3; n++) w.approve(s);
+      w.bring(s);
+    }
+    w.say("c3:ask:choose", "set", { containers: { yes: services.slice(0, 50).map((s) => `el:${s}`), no: [] } });
+    // The most a run gives: 50 of each section, half of them lines, each with the most cites a card shows.
+    const cites = Array.from({ length: 8 }, (_, n) => ({ kind: "file" as const, path: `${services[n]}/package.json`, lines: [1, 1] as [number, number], text: "a quote" }));
+    const extras = (section: string, type: "system" | "container" | "component") => {
+      const things = Array.from({ length: 25 }, (_, n) =>
+        thing(section, type, `Found ${n}`, { description: "It does a part of the work.", cites, ...(type === "system" ? {} : { codePaths: [services[n]!] }) }),
+      );
+      return [...things, ...things.map((t, n) => between(section, `card:${t.id}`, n % 2 ? "own" : `card:${things[(n + 1) % 25]!.id}`, "Sends its results to", { cites }))];
+    };
+    const inside = w.plan().sections.filter((s) => s.container).map((s) => s.id); // prettier-ignore
+    expect(inside).toHaveLength(50);
+    w.found = { c1: extras("c1", "system"), c2: extras("c2", "container"), ...Object.fromEntries(inside.map((s) => [s, extras(s, "component")])) };
+    w.questions = Array.from({ length: 200 }, (_, n) => item(`q${n}`, n % 2 ? "question" : "assumption", `Is part ${n} still in use?`));
+    const inputs = w.inputs();
+    const { bmo: _bmo, ...plain } = inputs;
+    await timedBest("plan: the same without BMO", BUDGET.interviewPlan, () => planInterview(plain));
+    const plan = await timedBest("plan: 52 sections with 50 of BMO's each, and 200 questions", BUDGET.interviewPlan * 2, () => planInterview(inputs));
+    expect(plan.sections.flatMap((s) => s.cards).filter((c) => c.basis === "bmo")).toHaveLength(52 * 50 + 200);
+    const later = await timedBest("the cards that open later", BUDGET.interviewPlan * 2, () => laterCards(inputs));
+    expect(later.size).toBeGreaterThan(0);
+  });
+});
+
 describe("the import interview about one container with a folder of 2,000 files that 200 others import", () => {
   it("builds the draft of its parts within the budget", { timeout: TIMEOUT }, async () => {
     const repo: Repo = { "package.json": JSON.stringify({ name: "one", scripts: { start: "node ." } }) };
@@ -574,5 +614,86 @@ describe("the import interview about one container with a folder of 2,000 files 
     const items = Object.values(w.review(draftId));
     expect(items).toHaveLength(401);
     expect(items.filter((i) => i.kind === "relationship").map((i) => i.level)).toEqual(Array.from({ length: 200 }, () => "verified"));
+  });
+});
+
+describe("a look at the import interview with BMO's stored answers (Wave 15b)", () => {
+  // A full file of answers: 52 sections, 3,120 things and 5,200 lines (3.9 of the 4 MB dp keeps).
+  const READ = {
+    look: 590 * scaleFactor, // measured 142 to 196 ms: two plans, and the answers put on their cards
+    first: 820 * scaleFactor, // measured 208 to 274 ms: the same after a new answer: the file is read, its seal checked and each text looked at once
+  };
+
+  it("puts them on the cards within the budget, and costs nothing when there are none", { timeout: TIMEOUT }, async () => {
+    const services = Array.from({ length: 100 }, (_, n) => `svc${n + 100}`);
+    const repo: Repo = { "compose.yml": `services:\n${services.map((s) => `  ${s}:\n    build: ./${s}\n`).join("")}` };
+    for (const [n, s] of services.entries()) {
+      repo[`${s}/package.json`] = JSON.stringify({ name: s, scripts: { start: "node ." }, dependencies: { [["stripe", "twilio"][n % 2]!]: "1" } });
+      for (const [k, next] of [["orders", "stock"], ["stock", "orders"]] as const) for (const f of ["a", "b"]) repo[`${s}/src/${k}/${f}.ts`] = `import { x } from "../${next}/a";\nexport const y = x;\n`; // prettier-ignore
+    }
+    const w = new Walk(tmp(), repo).begin({ who: ["customers"] });
+    for (const s of ["c1", "c2"]) {
+      for (let n = 0; n < 3; n++) w.approve(s);
+      w.bring(s);
+    }
+    w.say("c3:ask:choose", "set", { containers: { yes: services.slice(0, 50).map((s) => `el:${s}`), no: [] } });
+
+    // Nothing of BMO: the look asks for two files that are not there.
+    const look = (o?: { bmo: boolean }) => loadInterview(w.main, w.drafts, o);
+    const best = (fn: () => unknown): number => Math.min(...Array.from({ length: 7 }, () => { const t = performance.now(); fn(); return performance.now() - t; })); // prettier-ignore
+    look();
+    const [without, nothing] = [best(() => look({ bmo: false })), best(() => look())];
+    console.info(`SCALE look: ${without.toFixed(1)} ms without BMO's part, ${nothing.toFixed(1)} ms with it and nothing there`);
+    expect(look().bmo).toBeUndefined();
+    expect(nothing).toBeLessThan(without * 1.3 + 15 * scaleFactor);
+
+    const cites = [1].map((n) => ({ kind: "file" as const, path: `${services[n]}/package.json`, lines: [1, 1] as [number, number], text: "a quote" }));
+    const answer = (level: "c1" | "c2" | "c3", type: "system" | "container" | "component", known: ImportFile["objects"], more: Partial<ImportFile["objects"][number]>): ImportFile => {
+      const objects = [
+        ...known,
+        ...Array.from({ length: 60 - known.length }, (_, n) => ({
+          id: `new-${n}`,
+          type,
+          name: `Found ${n}`,
+          description: `It does part ${n} of the work.`,
+          technologies: ["Go", "gRPC"],
+          evidence: cites,
+          ...more,
+        })),
+      ];
+      const lines = Array.from({ length: 100 }, (_, n) => ({ source: objects[n % 60]!.id, target: objects[(n * 7 + 1) % 60]!.id, description: `Sends result ${n} to`, evidence: cites }));
+      return { schemaVersion: 1, level, objects, relationships: lines.filter((l) => l.source !== l.target) };
+    };
+    const put = (section: string, file: ImportFile): void =>
+      writeRun(w.dir, section, { at: w.now(), by: "Ann", task: "import-level", template: "import-level@2.0.0", backend: "api", model: "m", scan: scanMark(w.dir), file });
+    const says = { description: "What BMO says it does.", technologies: ["Rust"], evidence: cites };
+    put("c1", answer("c1", "system", [{ id: "stripe", type: "system", name: "Stripe", external: true, ...says }], { external: true }));
+    put(
+      "c2",
+      answer(
+        "c2",
+        "container",
+        services.slice(0, 40).map((s) => ({ id: s, type: "container" as const, name: s, ...says })),
+        {},
+      ),
+    );
+    for (const s of services.slice(0, 50))
+      put(
+        `c3:${s}`,
+        answer(
+          "c3",
+          "component",
+          ["orders", "stock"].map((k) => ({ id: `${s}-${k}`, type: "component" as const, name: k, parent: s, codePaths: [`${s}/src/${k}`], ...says })),
+          { parent: s },
+        ),
+      );
+    expect(Object.keys(readKept(w.dir).runs)).toHaveLength(52);
+
+    const again = (): void => fs.utimesSync(bmoSuggestionsPath(w.dir), new Date(), new Date());
+    await timedBest("look: BMO's answers for 52 sections, read anew", READ.first, () => { again(); return look(); }); // prettier-ignore
+    const l = await timedBest("look: BMO's answers for 52 sections", READ.look, () => look());
+    expect(l.bmo!.notes.filter((n) => /not shown/.test(n.text)).length).toBeGreaterThan(50); // 50 for a section
+    expect(l.bmo!.suggestions.length).toBeGreaterThanOrEqual(100);
+    expect(l.plan!.sections.flatMap((s) => s.cards).filter((c) => c.basis === "bmo")).toHaveLength(52 * 50);
   });
 });

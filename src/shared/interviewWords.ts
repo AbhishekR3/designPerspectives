@@ -3,6 +3,7 @@
  * question is gone, and what is left of a level. Pure, no Node and no DOM.
  */
 
+import { readBmoId } from "./interviewIds.js";
 import type { LevelAnalysis, ScanEcosystem } from "./types.js";
 
 /** The packages of each kind of build file, as people call them. */
@@ -44,6 +45,15 @@ const SUFFIXES: readonly [suffix: string, words: string, on: RegExp][] = [
 ];
 
 const UNKNOWN = "something dp does not know any more";
+
+/** What comes from BMO. An end of a line stands in the ID as a slug alone, which is all there is to say of it here. */
+function bmoWords(id: string): string | null {
+  const bmo = readBmoId(id);
+  if (!bmo) return null;
+  if (bmo.kind === "check") return "a question from BMO";
+  const end = (slug: string): string => (slug === "own" ? "the system" : slug);
+  return bmo.kind === "object" ? `BMO: ${bmo.slug}` : `BMO: the line from ${end(bmo.from)} to ${end(bmo.to)}`;
+}
 const folder = (path: string): string => (path === "." ? "the top folder" : `folder ${path}`);
 
 /** The same for what a line ends at, or what a description or an owner is of: there a card stands for the thing it makes, and a row of a layers card can be one. */
@@ -55,6 +65,8 @@ const thingWords = (id: string): string => (id === "c2:ask:root" ? "the code in 
  * (src/import/interviewFamilies.ts); a test holds this against every family there.
  */
 export function cardWords(id: string): string {
+  const bmo = bmoWords(id);
+  if (bmo !== null) return bmo;
   if (id.startsWith("rel:")) return "what passes along a line";
   for (const [suffix, words, on] of SUFFIXES) if (id.endsWith(suffix) && on.test(id.slice(0, -suffix.length))) return `${words} ${thingWords(id.slice(0, -suffix.length))}`;
   if (id.startsWith("el:")) return id.slice(3);
