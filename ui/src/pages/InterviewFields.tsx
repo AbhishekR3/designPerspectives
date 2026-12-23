@@ -243,7 +243,8 @@ function PickBox({
         aria-describedby={describedBy(hint && `${id}-h`, detail !== undefined && `${id}-d`, problem && `${id}-p`)}
         data-testid={testId}
       >
-        <option value="">{required ? "Choose…" : "Not said"}</option>
+        {/* The parts can wait for the answer to an earlier question. */}
+        <option value="">{!required ? "Not said" : options.length || typed ? "Choose…" : "Nothing to choose from yet"}</option>
         <Options options={options} />
         {typed && <option value={TYPED}>{typed}…</option>}
       </select>

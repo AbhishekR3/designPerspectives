@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError } from "../api";
+import { leftWords } from "../../../src/shared/interviewWords";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
@@ -259,7 +260,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 </Section>
 
                 {analysis && (
-                  <Section id="ready" title="How much is left" badge={NO_LLM} intro="Done means decided in the model or ignored. Finalizing a level says you are happy with it.">
+                  <Section id="ready" title="How much is left" badge={NO_LLM} intro="Done means decided: in the model, rejected in the guided import, or ignored. Finalizing a level says you are happy with it.">
                     <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
                     <Candidates
                       overview={overview}
@@ -272,7 +273,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   </Section>
                 )}
 
-                <Section id="about" title="About this system" badge={NO_LLM} intro="Answers the code cannot give. They go into every prompt, so they are worth a minute.">
+                <Section id="about" title="About this system" badge={NO_LLM} intro="Answers the code cannot give. They go into every prompt, so BMO does not have to guess them.">
                   <ImportIntake key={JSON.stringify(overview.intake)} intake={overview.intake} storedErrors={overview.intakeErrors} disabled={!canImport} onSaved={() => void load()} />
                 </Section>
 
@@ -406,7 +407,7 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
         <td>{LEVEL_NAME[l.level]}</td>
         <td>{l.level === "c4" ? `${l.candidates} files` : l.candidates}</td>
         <td>{l.decided}</td>
-        <td>{l.left}</td>
+        <td data-testid={`level-left-${l.level}`}>{leftWords(l) || "nothing"}</td>
         <td data-testid={`level-state-${l.level}`}>{l.inScope ? l.state : "outside the depth you chose"}</td>
         {overview.bmoSize && <td className="small">{l.level === "c4" || l.tokens === 0 ? "nothing" : `about ${l.tokens.toLocaleString()} tokens, ${plural(l.passes, "pass", "passes")}`}</td>}
         <td className="nowrap">

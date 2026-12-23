@@ -425,9 +425,9 @@ class Build {
     return this.#idOf(ref) ?? (Object.hasOwn(this.i.file.made, card) ? this.i.file.made[card]! : ref.replace(/^el:/, ""));
   }
 
-  /** Whether an import drew this line on main: the ID of a line is made of its ends. */
-  #drawn(source: string, target: string, label: string): boolean {
-    return Object.entries(this.#ledger.relationships).some(([id, r]) => r.description === label && numberedFrom(id, `${source}--${target}`));
+  /** The IDs of the lines with these words that an import drew on main: the ID of a line is made of its ends. */
+  #drawn(source: string, target: string, label: string): string[] {
+    return Object.entries(this.#ledger.relationships).flatMap(([id, r]) => (r.description === label && numberedFrom(id, `${source}--${target}`) ? [id] : []));
   }
 
   // ---- things
@@ -797,14 +797,32 @@ class Build {
     return paths.every((x) => pathsCover(has, x));
   }
 
-  /** What the container of the section does with a thing, on main or in this file: its part does the same. */
-  #labelTo(to: string): string | undefined {
+  /** What the container of the section does with the one end of a line, or that with the container, on main or in this file: its part does the same. */
+  #labelOf(from: string, to: string): string | undefined {
     const container = this.section.container?.id;
-    const id = this.#idOf(to);
-    if (!container || id === null) return undefined;
-    const says = (label: string): boolean => label.trim() !== "" && !isUses(label);
-    const main = this.i.model.relationships.find((r) => r.source === container && r.target === id && says(r.description))?.description;
-    return (main ?? this.#wanted.find((w) => w.from === `el:${container}` && w.to === `el:${id}` && says(w.label))?.label)?.trim();
+    const [a, b] = [this.#idOf(from), this.#idOf(to)];
+    if (!container || a === null || b === null) return undefined;
+    const said = (source: string, target: string): string | undefined => {
+      const says = (label: string): boolean => label.trim() !== "" && !isUses(label);
+      const main = this.i.model.relationships.find((r) => r.source === source && r.target === target && says(r.description))?.description;
+      return main ?? this.#wanted.find((w) => w.from === `el:${source}` && w.to === `el:${target}` && says(w.label))?.label;
+    };
+    return (said(container, b) ?? said(a, container))?.trim();
+  }
+
+  /**
+   * The words of a row that says none. The line that main has between the two keeps its own, and so does what an earlier draft wrote
+   * for the row: other words for the container's own line since are no second line to its part.
+   */
+  #labelOfRow(from: string, to: string, otherwise: string, source: Source): string {
+    const now = this.#labelOf(from, to) || otherwise;
+    const [a, b] = [this.#idOf(from), this.#idOf(to)];
+    const there = this.i.model.relationships.filter((r) => r.source === a && r.target === b && r.description.trim() && !isUses(r.description)).map((r) => r.description.trim());
+    if (there.length) return there.includes(now) ? now : there[0]!;
+    if (!this.#built(source)) return now;
+    const between = `${this.#onceAt(from)}--${this.#onceAt(to)}`;
+    const given = Object.entries(this.#ledger.relationships).flatMap(([id, r]) => (typeof r.description === "string" && numberedFrom(id, between) ? [r.description] : []));
+    return given.length && !given.includes(now) ? given[0]! : now;
   }
 
   // ---- pass 3: the lines
@@ -851,9 +869,9 @@ class Build {
         const b = standingOf(c.id)!.becomes;
         if (b.kind !== "lines") return;
         for (const row of rowsOf(a.values)) {
-          const what = cell(row, "what");
-          const to = cell(row, "to");
-          this.#wanted.push({ card: c, from: cell(row, "from"), to, label: what || this.#labelTo(to) || (b.label ?? ""), source: { card: c.id, answer: a, typed: [what] } });
+          const [from, to, what] = [cell(row, "from"), cell(row, "to"), cell(row, "what")];
+          const said: Source = { card: c.id, answer: a, typed: [what] };
+          this.#wanted.push({ card: c, from, to, label: what || this.#labelOfRow(from, to, b.label ?? "", said), source: said });
         }
       }
     }
@@ -880,7 +898,7 @@ class Build {
 
   #line(w: Wanted): void {
     // Gone with the thing it went to: the card of that one says so.
-    if (this.#built(w.source) && [w.from, w.to].some((x) => this.#idOf(x) === null) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim())) return;
+    if (this.#built(w.source) && [w.from, w.to].some((x) => this.#idOf(x) === null) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim()).length) return;
     const source = this.#idOrHold(w.from, w.card.id);
     const target = source === null ? null : this.#idOrHold(w.to, w.card.id);
     if (source === null || target === null) return;
@@ -888,14 +906,23 @@ class Build {
       this.#hold(w.card.id, fill(TEXTS.sameEnds, { a: this.#nameOf(source), b: this.#nameOf(target) }));
       return;
     }
+    if ([source, target].every((x) => x !== this.#own && this.#typeOf(x) === "system")) {
+      this.#hold(w.card.id, fill(TEXTS.bothOutside, { a: this.#nameOf(source), b: this.#nameOf(target) }));
+      return;
+    }
     const description = this.#label(w.label, w.card.id);
     if (description === null) return;
     const key = `${source}\u0000${target}\u0000${description}`;
     // A line of something that is made here again comes with it.
-    if (!this.#relAt.has(key) && this.#main.has(source) && this.#main.has(target) && this.#built(w.source) && this.#drawn(source, target, description)) {
-      // With another label it is that line still.
-      if (!this.i.model.relationships.some((r) => r.source === source && r.target === target)) this.#undo(w.card.id, fill(TEXTS.goneLine, { a: this.#nameOf(source), b: this.#nameOf(target) }));
-      return;
+    if (!this.#relAt.has(key) && this.#main.has(source) && this.#main.has(target)) {
+      const drawn = this.#drawn(source, target, description);
+      const joins = (r: InterviewRel | undefined): boolean => r?.source === source && r.target === target;
+      // With another label it is that line still, also when the answer was saved again since, with one row more.
+      if (drawn.some((id) => joins(this.#rels.get(id)))) return;
+      if (drawn.length && this.#built(w.source)) {
+        if (!this.i.model.relationships.some(joins)) this.#undo(w.card.id, fill(TEXTS.goneLine, { a: this.#nameOf(source), b: this.#nameOf(target) }));
+        return;
+      }
     }
     let line = this.#lineAt.get(key);
     if (!line) {

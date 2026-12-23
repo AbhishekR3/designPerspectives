@@ -39,7 +39,7 @@ import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
 import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
 import type { InterviewPlan } from "./interview.js";
-import { cardIds, familyOf, fieldsAsked, fill, LIST_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
+import { cardIds, endsProblem, familyOf, fieldsAsked, fill, LIST_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
 import { pointer } from "./schema.js";
 
@@ -685,10 +685,12 @@ class Values {
     const first = columns[0]!.key;
     // "DB_PASSWORD" and "hunter2" pass one by one. Only for a single word: "Credentials: login data of a partner" is no secret.
     for (const k of MEANINGS) if (k !== first && row[k] && row[first] && !/\s/.test(row[k])) this.secret(`${row[first]}: ${row[k]}`, pointer(at, k), err);
-    if (row.from && row.from === row.to) {
-      const label = columns.find((c) => c.key === "from")?.options?.find((o) => o.id === row.from)?.label ?? row.from;
-      err(pointer(at, "to"), fill(TEXTS.sameEnds, { a: quoted(label), b: quoted(label) }));
-    }
+    const ends = endsProblem(
+      columns.flatMap((c) => (c.key === "from" || c.key === "to" ? (c.options ?? []) : [])),
+      row,
+      quoted,
+    );
+    if (ends) err(pointer(at, "to"), ends);
     if (row.by && !row.what && standingOf(card)?.key === "tools") err(pointer(at, "what"), TEXTS.whatPasses);
     return [row];
   }

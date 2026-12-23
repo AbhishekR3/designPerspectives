@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { api, expect, node, openAdvanced, sizeTo, test, type Server } from "./fixtures.js";
-import { ACME, answered, answersOf, at, at0, brought, cardOf, COMPANY, FIRST, interview, openAt, PACKAGES, part, question, REPO, row, scanned, STRIPE } from "./interviewHelpers.js";
+import { ACME, answered, answersOf, at, at0, brought, cardOf, COMPANY, FIRST, interview, openAt, opened, PACKAGES, part, question, REPO, row, scanned, STRIPE } from "./interviewHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -368,6 +368,115 @@ test("which parts talk to an outside system: ticks in a row, saved with the name
   expect(((await answerOf(server, mail))!.values!.parts as { yes: string[] }).yes).toHaveLength(1);
 });
 
+/** Stripe is called by the code of the api and calls the api back, a mail relay is outside too, and both parts are named. */
+function bothWays(root: string): void {
+  fs.mkdirSync(path.join(root, "api/src/hooks"), { recursive: true });
+  fs.writeFileSync(path.join(root, "api/src/hooks/stripe.ts"), 'app.post("/webhooks/stripe", () => {});\n');
+  fs.writeFileSync(path.join(root, "api/src/hooks/check.ts"), "export const check = 1;\n");
+  scanned(root);
+  answered(root, ...FIRST, ["c1:ask:outside", "some", { rows: [{ name: "Mail relay", what: "Sends mail through", way: "out" }] }]);
+  answered(root, ["c1:webhook:/webhooks/stripe", "system", { who: `card:${STRIPE}`, label: "Confirms payments to" }]);
+  brought(root, "c1");
+  answered(root, ["c2:api", "yes"], ["c2:web", "yes"]);
+}
+const linesOn = (root: string): string[] => {
+  const ws = opened(root).main.workspace;
+  const all = [...ws.model.people, ...ws.model.softwareSystems.flatMap((x) => [x, ...(x.containers ?? []).flatMap((c) => [c, ...(c.components ?? [])])])];
+  const name = new Map(all.map((x) => [x.id, x.name]));
+  return all.flatMap((x) => (x.relationships ?? []).map((r) => `${name.get(r.sourceId)} -> ${name.get(r.destinationId)}: ${r.description}`)).sort();
+};
+
+test("a system that calls us and that we call: the way nobody asked about, and a line dp did not see", async ({ page, server }) => {
+  bothWays(server.root);
+  const TOUCH = "c2:touch:stripe";
+  await openAt(page, `c2|${TOUCH}`);
+  const r = row(page, TOUCH);
+  await expect(r).toContainText("Which parts does Stripe call, or send something to?");
+  // The part with the address Stripe calls is ticked already, and the words are those of the line of C1.
+  await page.getByTestId(`iv-answer-${TOUCH}`).selectOption({ label: "It calls these parts…" });
+  await expect(r.getByRole("checkbox", { name: /^api/ })).toBeChecked();
+  await expect(r.getByRole("checkbox", { name: /^web/ })).not.toBeChecked();
+  await expect(r.getByLabel("What passes along the line")).toHaveValue("Confirms payments to");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(async () => (await answerOf(server, TOUCH))?.choice).toBe("parts");
+  // The page knows it too: an address typed before that asks about what is not saved.
+  await expect(page.getByTestId(`iv-unsaved-${TOUCH}`)).toHaveCount(0);
+
+  const CALLS = "c2:ask:calls";
+  await openAt(page, `c2|${CALLS}`);
+  await at(page, CALLS);
+  await page.getByTestId("iv-choice-some").click();
+  const card = question(page, CALLS);
+  const [from, to] = [card.getByLabel("From, row 1"), card.getByLabel("To, row 1")];
+  await expect(from.locator('optgroup[label="Outside systems"] option')).toHaveText(["Mail relay", "Stripe"]);
+  // Two systems that are not ours are no line of this diagram: said at the field, and nothing is lost.
+  await from.selectOption({ label: "Stripe" });
+  await to.selectOption({ label: "Mail relay" });
+  await card.getByLabel("What passes, row 1").fill("Sends receipts through");
+  await page.getByTestId("iv-save").click();
+  await expect(to).toHaveAttribute("aria-invalid", "true");
+  await expect(card).toContainText("“Stripe” and “Mail relay” are both outside the system: say which part one of them talks to.");
+  await from.selectOption({ label: "web" });
+  await page.getByTestId("iv-save").click();
+  await expect.poll(async () => (await answerOf(server, CALLS))?.choice).toBe("some");
+  brought(server.root, "c2");
+  const lines = linesOn(server.root);
+  expect(lines).toContain("Stripe -> api: Confirms payments to");
+  expect(lines).toContain("web -> Mail relay: Sends receipts through");
+});
+
+test("the part of a container that takes the calls: who calls, which part, and the words of the model where none are typed", async ({ page, server }) => {
+  bothWays(server.root);
+  answered(server.root, ["c2:touch:stripe", "parts", { parts: { yes: ["card:c2:api"], no: [] }, label: "Confirms payments to" }]);
+  brought(server.root, "c2");
+  answered(server.root, ["c3:ask:choose", "set", { containers: { yes: ["el:api"], no: [] } }], ["c3:api/src/hooks", "yes"], ["c3:api/src/orders", "yes"]);
+  const ENTRY = "c3:ask:api:entry";
+  await openAt(page, `c3:api|${ENTRY}`);
+  await at(page, ENTRY);
+  await expect(page.getByTestId("iv-question")).toHaveText("Which part of api takes the calls that come in?");
+  // By keyboard: the first field has the focus once the answer is picked.
+  await page.keyboard.press("1");
+  const card = question(page, ENTRY);
+  const who = card.getByLabel("Who calls, row 1");
+  await expect(who).toBeFocused();
+  await expect(who.locator("option")).toContainText(["Choose…", "Stripe"]);
+  await who.selectOption({ label: "Stripe" });
+  await card.getByLabel("Part, row 1").selectOption({ label: "Hooks" });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(async () => (await answerOf(server, ENTRY))?.values?.rows).toEqual([{ from: "el:stripe", to: "card:c3:api/src/hooks" }]);
+  brought(server.root, "c3:api");
+  expect(linesOn(server.root)).toContain("Stripe -> Hooks: Confirms payments to");
+  // It is asked once.
+  expect((await cardOf(server, ENTRY))!.state).toBe("answered");
+});
+
+test("the same question while it is open which folders are one part: the list says that there is nothing to choose from yet", async ({ page, server }) => {
+  for (const file of ["controllers/list.ts", "controllers/item.ts", "services/list.ts", "services/item.ts"]) {
+    fs.mkdirSync(path.join(server.root, "web/src", path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(server.root, "web/src", file), "export const a = 1;\n");
+  }
+  bothWays(server.root);
+  answered(server.root, ["c2:ask:calls", "some", { rows: [{ from: "el:mail-relay", to: "card:c2:web", what: "Sends bounces to" }] }]);
+  const made = brought(server.root, "c2");
+  // The report names the two ends of a line as people wrote them, never by their IDs.
+  expect(made.report.created.map((x) => x.name)).toContain("Mail relay → web: Sends bounces to");
+  answered(server.root, ["c3:ask:choose", "set", { containers: { yes: ["el:web"], no: [] } }]);
+  const ENTRY = "c3:ask:web:entry";
+  await openAt(page, `c3:web|${ENTRY}`);
+  await at(page, ENTRY);
+  await page.getByTestId("iv-choice-some").click();
+  const part = question(page, ENTRY).getByLabel("Part, row 1");
+  await expect(part.locator("option")).toHaveText(["Nothing to choose from yet"]);
+  await openAt(page, "c3:web|c3:layers:web/src");
+  await at(page, "c3:layers:web/src");
+  await page.getByTestId("iv-choice-apart").click();
+  await expect.poll(async () => (await answerOf(server, "c3:layers:web/src"))?.choice).toBe("apart");
+  await openAt(page, `c3:web|${ENTRY}`);
+  await at(page, ENTRY);
+  await page.getByTestId("iv-choice-some").click();
+  await expect(part.locator("option")).toHaveText(["Choose…", "Controllers", "Services"]);
+});
+
 // ---------------------------------------------------------------- where things are shown
 
 test("in a small window the bar at the bottom never covers what has the focus", async ({ page, server }) => {
@@ -477,7 +586,10 @@ test("folders added back and a package that is gone: Scan again on the page, and
   const dropped = page.getByTestId("iv-dropped");
   await expect(dropped).toContainText("Answers without a question (1)");
   await dropped.locator("summary").click();
-  await dropped.getByRole("button", { name: `Remove the answer ${ACME}` }).click();
+  // What it was about in words: the ID of a question is no text for a reader.
+  await expect(dropped.getByRole("listitem")).toContainText("npm package acme-tax-client answered by Ann");
+  await expect(dropped).not.toContainText("c1:");
+  await dropped.getByRole("button", { name: "Remove the answer about npm package acme-tax-client" }).click();
   await expect(page.getByTestId("iv-said")).toHaveText("The answer is taken away.");
   await expect(dropped).toHaveCount(0);
   expect((await interview(server)).dropped.map((d) => d.id)).not.toContain(ACME);

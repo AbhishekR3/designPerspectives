@@ -18,6 +18,7 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { checkProject } from "../core/cliReports.js";
+import { leftWords } from "../shared/interviewWords.js";
 import type { Analysis, EvidenceSummary, FieldError, ImportDraftSummary, ImportOverview, InterviewResponse, InterviewSaveResult, ReviewDecision, ReviewLevel, ScanLevel } from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState, type InterviewOutcome } from "./analysis.js";
 import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, readIntake, unreadableFile, writeIntake, type Intake } from "./intake.js";
@@ -531,22 +532,24 @@ const pad = (s: string | number, n: number, right = false): string => (right ? S
  * configured) nothing is said of what BMO would read.
  */
 export function analysisTable(a: Analysis, bmo: ImportOverview["bmoSize"] = null): string {
-  const rows = a.levels.map((l) => [l.level.toUpperCase(), String(l.candidates), String(l.decided), String(l.left), l.state]);
+  const rows = a.levels.map((l) => [l.level.toUpperCase(), String(l.candidates), String(l.decided), leftWords(l) || "nothing", l.state]);
   const head = ["Level", "Candidates", "Decided", "Left", "State"];
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (r: string[]) =>
     r
-      .map((c, i) => (i > 0 && i < 4 ? pad(c, w[i]!, true) : pad(c, w[i]!)))
+      .map((c, i) => (i > 0 && i < 3 ? pad(c, w[i]!, true) : pad(c, w[i]!)))
       .join("  ")
       .trimEnd();
   const out = [line(head), line(w.map((n) => "-".repeat(n))), ...rows.map(line)];
   const t = a.totals;
   // What the scan found: the questions about the system are no candidates, and have a line of their own below.
   const scanned = a.levels.filter((l) => l.inScope && l.level !== "c4");
-  const found = scanned.reduce((n, l) => n + l.candidates, 0);
+  const sum = (of: (l: Analysis["levels"][number]) => number): number => scanned.reduce((n, l) => n + of(l), 0);
+  const found = sum((l) => l.candidates);
+  const left = leftWords({ undecided: t.candidates - t.decided, needDescription: sum((l) => l.needDescription), needLabel: sum((l) => l.needLabel) });
   out.push(
     "",
-    `Total (C1 to C3 within the depth ${a.depth.toUpperCase()}, with the intake questions): ${t.candidates} candidates, ${t.decided} decided, ${t.left} left`,
+    `Total (C1 to C3 within the depth ${a.depth.toUpperCase()}, with the intake questions): ${t.candidates} candidates, ${t.decided} decided, ${left || "nothing left"}`,
     ...(found > 0 && scanned.every((l) => l.undecided === 0)
       ? [`${found === 1 ? "The one candidate is" : `All ${found} candidates`} decided; ${a.cannotSee.length} kind${a.cannotSee.length === 1 ? "" : "s"} of thing not counted.`]
       : []),

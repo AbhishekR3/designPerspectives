@@ -54,7 +54,7 @@ describe("main edited by hand after a draft was applied", () => {
     // Its line went with it, and comes back with it.
     expect(ready(w, "c1")).toBe(2);
     const r = w.bring("c1");
-    expect(r.report.created.map((x) => x.name)).toEqual(["Stripe", "shop → stripe: Sends payment requests to"]);
+    expect(r.report.created.map((x) => x.name)).toEqual(["Stripe", "Shop → Stripe: Sends payment requests to"]);
     expect(w.names()).toEqual(["Bank", "Shop", "Stripe", "Tax office"]);
     expect(ready(w, "c1")).toBe(0);
   });

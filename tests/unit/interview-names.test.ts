@@ -316,7 +316,7 @@ describe("who uses a store", () => {
 
   it("is asked when no line reaches it, also with one part: a Kubernetes file does not say", () => {
     const w = atC2(REPO);
-    expect(w.card(CALLS).question).toBe("dp found no line between the parts. Which of them talk to each other?");
+    expect(w.card(CALLS).question).toBe("dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?");
     w.approve("c2");
     w.say(CALLS, "some", rows(row("card:c2:api", "card:c2:db", "Reads from and writes to")));
     w.bring("c2");

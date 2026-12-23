@@ -49,7 +49,7 @@ describe("an option list", () => {
     const { sections } = i.plan();
     expect(sections.length).toBeGreaterThan(3);
     for (const s of sections) expect([s.id, Object.keys(s.lists)]).toEqual([s.id, listsNamed(s.cards)]);
-    expect(Object.keys(i.section("c2").lists)).toEqual(["containers"]);
+    expect(Object.keys(i.section("c2").lists)).toEqual(["containers", "ends"]);
   });
 
   it("is the same card on the page for as long as the answer of the server is", () => {

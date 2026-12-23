@@ -41,7 +41,22 @@ import { DEPTHS, type Intake } from "./intake.js";
 import { cardsToBuild } from "./fromInterview.js";
 import { standingFor } from "./interviewBank.js";
 import { buildSection, callerOf, containersWithCode, groupsOf, inOrder, markOf, standingCard, ticksIn, type PlannedCard, type SectionBuild } from "./interviewCards.js";
-import { cardIds, choiceOf, familyOf, fieldsAsked, fill, GROUP_PAGE_OVER, rowCard, rowIn, standingOf, typedThings, writesDraft, type FamilyKey, type OptionSource } from "./interviewFamilies.js";
+import {
+  cardIds,
+  choiceOf,
+  endsProblem,
+  familyOf,
+  fieldsAsked,
+  fill,
+  GROUP_PAGE_OVER,
+  rowCard,
+  rowIn,
+  standingOf,
+  typedThings,
+  writesDraft,
+  type FamilyKey,
+  type OptionSource,
+} from "./interviewFamilies.js";
 import { cmp, dirOf, evidenceIndex, groundOf, isNamed, partKey, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
 import type { InterviewFile } from "./interviewState.js";
 import type { Ledger } from "./lastImport.js";
@@ -239,8 +254,10 @@ export function answerNow(card: Pick<InterviewCard, "id" | "fields" | "choices">
   return values === a.values ? a : { ...a, values };
 }
 
-/** The name of an option that is gone, as well as its ID tells it. */
-function goneName(ref: string): string {
+/** The name of an option that is gone: the one it has on main, where it only left the list, else as well as its ID tells it. */
+function goneName(ref: string, { elements }: InterviewModel): string {
+  const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
+  if (there) return there.name;
   const id = ref.replace(/^card:/, "");
   const parts = familyOf(id)?.parts ?? {};
   return rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? ref.replace(/^(el|card):/, "");
@@ -253,6 +270,7 @@ function lacks(
   values: Readonly<Record<string, InterviewValue>>,
   lists: InterviewLists,
   { offers, listedAs }: Pick<SectionBuild, "offers" | "listedAs">,
+  model: InterviewModel,
 ): string | null {
   const empty = (label: string): string => fill(TEXTS.empty, { label });
   const isItself = (ref: string): boolean => ((id) => id === card || rowCard(id) === card)(listedAs(ref).replace(/^card:/, ""));
@@ -260,7 +278,9 @@ function lacks(
     const v = own(values, f.key);
     const known = (options: InterviewOptions, typed: string | undefined) => {
       const ids = new Set(optionsOf(options, lists).map((o) => o.id));
-      return (id: string): string | null => (ids.has(id) || (typed !== undefined && id.startsWith("new:")) || (offers(id) && !isItself(id)) ? null : fill(TEXTS.optionGone, { label: goneName(id) }));
+      const list = Array.isArray(options) ? undefined : options.list;
+      return (id: string): string | null =>
+        ids.has(id) || (typed !== undefined && id.startsWith("new:")) || (offers(id, list) && !isItself(id)) ? null : fill(TEXTS.optionGone, { label: goneName(id, model) });
     };
     let bad: string | null | undefined = null;
     if (f.kind === "text") bad = f.required && !(typeof v === "string" ? v : (f.value ?? "")).trim() ? empty(f.label) : null;
@@ -282,10 +302,8 @@ function lacks(
         for (const r of rows) bad ??= r[c.key] ? (check?.(r[c.key]!) ?? null) : c.required ? empty(c.label) : null;
       }
       // Two parts that became one since: no line goes from a thing to itself.
-      const loop = rows.find((r) => r.from && r.from === r.to);
-      const to = f.columns.find((c) => c.key === "to")?.options;
-      const name = loop && to && optionsOf(to, lists).find((o) => o.id === loop.to)?.label;
-      if (name) bad ??= fill(TEXTS.sameEnds, { a: name, b: name });
+      const ends = f.columns.flatMap((c) => (c.options && (c.key === "from" || c.key === "to") ? optionsOf(c.options, lists) : []));
+      for (const r of rows) bad ??= endsProblem(ends, r);
     } else if (f.kind === "keyCode") bad = f.required && !(Array.isArray(v) && v.length) ? empty(f.label) : null;
     if (bad) return bad;
   }
@@ -296,7 +314,7 @@ function lacks(
 const LEAVES_EMPTY = "whole";
 
 /** The state of a card, first that holds, and why it is `changed` or what it is in the model. */
-function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, build: SectionBuild): { state: InterviewCardState; note?: string } {
+function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, build: SectionBuild, model: InterviewModel): { state: InterviewCardState; note?: string } {
   const { card } = p;
   const changed = (note: string): { state: InterviewCardState; note: string } => ({ state: "changed", note });
   if (p.onMain) return { state: "inModel", note: p.onMain.name ? fill(TEXTS.inModel, { name: p.onMain.name }) : TEXTS.inModelPlain };
@@ -309,7 +327,7 @@ function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, list
   const writes = choiceOf(card.id, a.choice)?.writes ?? [];
   // "Part of another one" is offered only while there is another one: what they picked says more than the choice.
   const picked = a.values?.which;
-  if (!choice) return changed(typeof picked === "string" && choiceOf(card.id, a.choice) ? fill(TEXTS.optionGone, { label: goneName(picked) }) : TEXTS.notOffered);
+  if (!choice) return changed(typeof picked === "string" && choiceOf(card.id, a.choice) ? fill(TEXTS.optionGone, { label: goneName(picked, model) }) : TEXTS.notOffered);
   const { compare } = familyOf(card.id)!.family;
   if (compare === "of" && writes.length && a.of !== of) return changed(TEXTS.proposalChanged);
   const fields = fieldsAsked(card, choice);
@@ -319,7 +337,7 @@ function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, list
     return gone ? changed(fill(TEXTS.empty, { label: fields[0]?.label ?? choice.label })) : { state: "answered" };
   }
   if (compare === "items") return p.fresh ? changed(fill(TEXTS.newItems, { n: p.fresh })) : { state: "answered" };
-  const bad = lacks(card.id, fields, a.values ?? {}, lists, build);
+  const bad = lacks(card.id, fields, a.values ?? {}, lists, build, model);
   return bad ? changed(bad) : { state: "answered" };
 }
 
@@ -331,7 +349,7 @@ function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, bui
   const of = family.key === "standing" || family.key === "c1:callers" ? "-" : markOf(p);
   const stored = answerAt(i, id);
   const a = stored && answerNow(p.card, stored, lists, build.listedAs);
-  const { state, note } = judged(p, of, a, lists, build);
+  const { state, note } = judged(p, of, a, lists, build, i.model);
   const closed = state === "inModel" ? { choices: [], fields: [], backed: false } : {};
   return { ...p.card, ...closed, of, state, ...(note === undefined ? {} : { note }), ...(a ? { answer: a } : {}), ...(p.onMain?.id === undefined ? {} : { modelId: p.onMain.id }) };
 }

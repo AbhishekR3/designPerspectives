@@ -31,7 +31,7 @@ import {
 } from "../shared/types.js";
 import { optionsOf } from "../shared/interviewOptions.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
-import { shownAt, STANDING, type Met, type Need, type StandingQuestion } from "./interviewBank.js";
+import { rowsOf, shownAt, STANDING, type Met, type Need, type StandingQuestion } from "./interviewBank.js";
 import {
   ADDRESS_ENDINGS,
   BACKED_START_KINDS,
@@ -92,7 +92,7 @@ import {
   type ScannedPart,
   type SharedCode,
 } from "./interviewGround.js";
-import { ASIDE, SAW, SKIPPED } from "./interviewTexts.js";
+import { ASIDE, OUTSIDE_GROUP, SAW, SKIPPED } from "./interviewTexts.js";
 import { archTypeOf, STORE_TYPES } from "./knownServices.js";
 import { skippedName, type Fact } from "./scan.js";
 
@@ -140,8 +140,8 @@ export interface SectionBuild {
   /** Without the standing questions, in no order yet. */
   cards: PlannedCard[];
   lists: SectionLists;
-  /** An option that a stored answer picked is still there. */
-  offers(ref: string): boolean;
+  /** What a stored answer picked in this list is still there, also while the list leaves it out because it waits for an answer of its own. */
+  offers(ref: string, list?: string): boolean;
   /** The name the lists have for a picked thing today: another one when it went into something else since. Itself where dp knows of none. */
   listedAs(ref: string): string;
   /** For the standing questions. */
@@ -1065,7 +1065,9 @@ function c1Section(s: Scope): SectionBuild {
   const purpose = ours && s.stored("about:purpose")?.choice === "set" && !s.stored(cardIds.about(cardIds.element(ours.id))) ? i.intake.system.purpose : "";
   const outside = [...things.values()].filter((t) => t.el?.kind !== "person");
   const itself = ours ? [mainThing(g, ours, null, TOP, { description: ours.description.trim() || purpose })] : [];
-  for (const t of [...itself, ...onceEach(s, outside, (x) => x, cardIds.about)]) cards.push(...aboutCard(s, t));
+  // A person may leave "who they are" empty. Once on main they are asked about like the rest: C1 cannot be finalized without it.
+  const peopleOnMain = model.people.map((e) => mainThing(g, e, null, null, { system: true }));
+  for (const t of [...itself, ...onceEach(s, outside, (x) => x, cardIds.about), ...peopleOnMain]) cards.push(...aboutCard(s, t));
   for (const r of linesAt(g, ["person", "softwareSystem"], (a, b) => [a, b].every((e) => e.kind === "person" || e.kind === "softwareSystem"))) cards.push(...labelCard(s, r));
 
   const found = categoriesFound(g);
@@ -1075,7 +1077,7 @@ function c1Section(s: Scope): SectionBuild {
   if (users.includes(OTHER_SYSTEMS) || webhooks.length) met.add("callers");
   if (found.has("identity")) met.add("identity-found");
   if (found.has("email") || found.has("sms")) met.add("messages-found");
-  return { cards, lists, offers: stillThere(g, [...things.keys(), ...joined.keys()], []), listedAs: listedIn(end, []), needs, met };
+  return { cards, lists, offers: stillThere(g, null, [...things.keys(), ...joined.keys()], []), listedAs: listedIn(end, []), needs, met };
 }
 
 // ---------------------------------------------------------------- C2
@@ -1089,10 +1091,15 @@ function onMainId(g: Ground, ref: string): string | undefined {
   return id !== undefined && g.model.byId.has(id) ? id : undefined;
 }
 
-/** Whether something an answer picked is still there. `gone`: the ones answered as part of another, so that no two name each other. */
-function stillThere(g: Ground, there: readonly EndRef[], gone: readonly EndRef[]): (ref: string) => boolean {
+/**
+ * Whether something an answer picked is still there. `gone`: the ones answered as part of another, so that no two name each other.
+ * `home`: whose parts the section is about, null at C1. One that was moved to another home is a part there, and none here.
+ */
+function stillThere(g: Ground, home: string | null, there: readonly EndRef[], gone: readonly EndRef[]): (ref: string) => boolean {
   const [yes, no] = [new Set<string>(there), new Set<string>(gone)];
-  return (ref) => !no.has(ref) && (yes.has(ref) || onMainId(g, ref) !== undefined);
+  const kind = home === g.own.id ? "container" : "component";
+  const moved = (ref: string): boolean => home !== null && ref.startsWith("el:") && ((e) => e?.kind === kind && e.parent !== home)(g.model.byId.get(ref.slice(3)));
+  return (ref) => !no.has(ref) && (yes.has(ref) || (onMainId(g, ref) !== undefined && !moved(ref)));
 }
 
 /** Where a thing went, through every "is the same as", and an element of main by whatever name it is picked. null: it is not (yet) an end of a line. */
@@ -1286,8 +1293,10 @@ function c2Section(s: Scope): SectionBuild {
   const rootMain = main(root);
   const rootAsked = bare && !codeOnMain && !rootMain;
   const rootShown = rootAsked || (bare && s.stored(root) !== undefined);
-  /** The programs a person typed there, for as long as the card stands or main has them. */
-  const programs = typedIn(s, root).filter((t) => rootShown || main(t.card));
+  /** A draft can still make what its answer says. Once other code is on main, the card is done. */
+  const rootOpen = rootShown && !codeOnMain && !rootMain;
+  /** The programs a person typed there: the ones on main, and the ones to come. */
+  const programs = typedIn(s, root).filter((t) => rootOpen || main(t.card));
   if (rootShown) {
     const done = rootMain || codeOnMain || (programs.length > 0 && programs.every((t) => main(t.card)));
     const technology = ev.sources.language(TOP);
@@ -1320,7 +1329,7 @@ function c2Section(s: Scope): SectionBuild {
     );
     const choice = s.choice(root);
     if (rootMain) claim(rootMain, root, TOP, {});
-    else if (choice === "one" || choice === "library")
+    else if (rootOpen && (choice === "one" || choice === "library"))
       things.set(`card:${root}`, {
         ref: `card:${root}`,
         card: root,
@@ -1380,7 +1389,8 @@ function c2Section(s: Scope): SectionBuild {
       });
     });
     if (el) claim(el, id, dir, {});
-    else if (s.choice(id) === "own")
+    // Once containers of main have all its files the card is done, and no draft makes the part.
+    else if (open.length && s.choice(id) === "own")
       things.set(`card:${id}`, {
         ref: `card:${id}`,
         card: id,
@@ -1540,6 +1550,7 @@ function c2Section(s: Scope): SectionBuild {
   // An answer that names a part that is gone, or one that is itself the same as another, holds for neither: the part is open again.
   const names = stillThere(
     g,
+    g.own.id,
     [...things.keys(), ...joined.keys(), ...notThere.map((t) => t.ref), ...parts.filter((p) => hidden.has(p.id) || open.includes(p)).map(serviceRef)],
     same.map(({ p }) => serviceRef(p)),
   );
@@ -1548,7 +1559,11 @@ function c2Section(s: Scope): SectionBuild {
     else addPart(p, false);
   typedBeside(notThere, things, joined);
   const end = endOf(g, things, joined);
-  const lists = listsOf((source) => (source === "containers" ? thingOptions(things.values()) : []));
+  const lists = listsOf((source) => {
+    if (source !== "containers" && source !== "ends") return [];
+    const parts = thingOptions(things.values());
+    return source === "containers" ? parts : [...parts, ...outsideOf(g).map((e) => ({ id: `el:${e.id}`, label: e.name, group: OUTSIDE_GROUP }))];
+  });
   for (const card of later) cards.push(card());
 
   for (const p of parts) {
@@ -1640,9 +1655,18 @@ function c2Section(s: Scope): SectionBuild {
     );
   }
 
-  /** What each line above goes to: a system of main, or null for another part. */
-  const goesTo = lines.map((c) => ((to) => (to.startsWith("el:") && model.byId.get(to.slice(3))?.kind === "softwareSystem" ? to.slice(3) : null))(c.proposal!.line!.to));
-  if (things.size) cards.push(...c2Touch(s, end, places, lists, new Set(goesTo)));
+  /** The system of main a line ends at, or null for a part. */
+  const systemAt = (ref: string): string | null => (ref.startsWith("el:") && model.byId.get(ref.slice(3))?.kind === "softwareSystem" ? ref.slice(3) : null);
+  /** What each line above goes to. */
+  const goesTo = lines.map((c) => systemAt(c.proposal!.line!.to));
+  if (things.size) {
+    const calls = cardIds.standing("c2", "calls");
+    const said = s.choice(calls) === "some" ? rowsOf(s.given(calls)?.values) : [];
+    // A line card asks about the way to the system, whatever the answer. Only one that was turned round says something of the way back.
+    const turned = lines.flatMap((c, n) => (s.choice(c.card.id) === "turn" ? [goesTo[n]!] : []));
+    const asked = { out: new Set([...goesTo, ...said.map((r) => systemAt(r.to ?? ""))]), back: new Set([...turned, ...said.map((r) => systemAt(r.from ?? ""))]) };
+    cards.push(...c2Touch(s, end, places, lists, asked));
+  }
 
   // ---- descriptions and labels
   for (const t of onceEach(s, things.values(), (x) => x, cardIds.about)) cards.push(...aboutCard(s, t));
@@ -1859,12 +1883,24 @@ function c2Lines(s: Scope, places: Places): PlannedCard[] {
   });
 }
 
-/** What the scan found of each system of main: where the packages, addresses, settings and routes stand whose cards became it. By its ID. */
-function signsOf(g: Ground): Map<string, InterviewCard["saw"]> {
+/** The systems beside ours on main, by name. */
+const outsideOf = (g: Ground): InterviewObject[] =>
+  g.i.model.elements.filter((e) => e.kind === "softwareSystem" && e.id !== g.own.id).sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.id, b.id));
+
+/** What the scan found of a system of main: where the packages, addresses and settings stand whose cards became it, and the routes it calls. */
+interface Signs {
+  uses: InterviewCard["saw"];
+  routes: InterviewCard["saw"];
+}
+
+/** The signs of each system of main, by its ID. */
+function signsOf(g: Ground): Map<string, Signs> {
   const { ev, i, model } = g;
-  const out = new Map<string, InterviewCard["saw"]>();
-  const add = (el: InterviewObject | null, saw: InterviewCard["saw"]): void => {
-    if (el?.kind === "softwareSystem") out.set(el.id, [...(out.get(el.id) ?? []), ...saw]);
+  const out = new Map<string, Signs>();
+  const add = (el: InterviewObject | null, saw: InterviewCard["saw"], kind: keyof Signs = "uses"): void => {
+    if (el?.kind !== "softwareSystem") return;
+    const there = out.get(el.id) ?? { uses: [], routes: [] };
+    out.set(el.id, { ...there, [kind]: [...there[kind], ...saw] });
   };
   const facts = (list: readonly Fact[]): InterviewCard["saw"] => list.map((f) => ({ text: factText(f), path: f.path, ...(f.line === undefined ? {} : { line: f.line }) }));
   const main = (card: string) => elementFor(g, card, "softwareSystem");
@@ -1876,51 +1912,61 @@ function signsOf(g: Ground): Map<string, InterviewCard["saw"]> {
   for (const [route, list] of [...ev.webhooks].sort((a, b) => cmp(a[0], b[0]))) {
     const id = cardIds.webhook(route);
     const a = own(i.file.answers, id);
-    add(a?.choice === "system" ? callerOf(i.file, model.byId, id, textIn(a.values?.who) ?? "") : main(id), facts(list));
+    add(a?.choice === "system" ? callerOf(i.file, model.byId, id, textIn(a.values?.who) ?? "") : main(id), facts(list), "routes");
   }
   return out;
 }
 
+/** The ways a line between a part and an outside system can go: to it, and from it. */
+type Ways = { out: boolean; back: boolean };
+
 /**
- * `c2:touch`: a system of C1 that no line above goes to would stand alone on the container diagram. `asked`: the systems with
- * such a line. A part is ticked where dp found a sign of the system in its code, or in its settings of a compose file.
+ * `c2:touch`: a line of C1 to or from a system that nothing above goes to would be missing on the container diagram. `asked`: the
+ * systems that a line above goes to, and comes from. Where only one of the two ways is left, the card asks for that one. A part is
+ * ticked where dp found a sign of the system in its code, or in its settings of a compose file; for the way back alone, where we also
+ * call the system, only where the system calls an address of it.
  */
-function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, lists: SectionLists, asked: ReadonlySet<string | null>): PlannedCard[] {
+function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, lists: SectionLists, asked: { out: ReadonlySet<string | null>; back: ReadonlySet<string | null> }): PlannedCard[] {
   const { g } = s;
   const { model } = g;
   const ours = model.byId.get(g.own.id!)!;
-  const systems = g.i.model.elements.filter((e) => e.kind === "softwareSystem" && e.id !== ours.id).sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.id, b.id));
   const signs = signsOf(g);
-  /** The first line of main between a part, or what is in it, and each system. */
-  const joined = new Map<string, string>();
+  /** The first line of main between a part, or what is in it, and each system: to it, and from it. */
+  const joined = { out: new Map<string, string>(), back: new Map<string, string>() };
   for (const r of g.i.model.relationships)
-    for (const [here, there] of [
-      [r.source, r.target],
-      [r.target, r.source],
+    for (const [here, there, way] of [
+      [r.source, r.target, "out"],
+      [r.target, r.source, "back"],
     ] as const)
-      if (partOf(g, here) !== null && !joined.has(there)) joined.set(there, r.id);
-  return systems.flatMap((system, rank) => {
+      if (partOf(g, here) !== null && !joined[way].has(there)) joined[way].set(there, r.id);
+  return outsideOf(g).flatMap((system, rank) => {
     const id = cardIds.touch(system.id);
     const [out, back] = [model.lines(ours.id, system.id), model.lines(system.id, ours.id)];
     if ((!out.length && !back.length) || !readsBack(id, "c2:touch")) return [];
     const a = s.stored(id);
-    const found = signs.get(system.id) ?? [];
-    const at = found.flatMap((x) => (x.path === undefined ? [] : [{ path: x.path, ...(x.line === undefined ? {} : { line: x.line }) }]));
-    const parts = [...new Set(at.flatMap(places.parts))].map((t) => t.ref).sort(cmp);
-    if (!a && (asked.has(system.id) || (!parts.length && at.some(places.waits)))) return [];
+    const { uses = [], routes = [] } = signs.get(system.id) ?? {};
     const labelOf = (list: readonly InterviewRel[]): string => list.map((r) => r.description).find(saysWhat) ?? "";
-    const [label, other] = [labelOf(out.length ? out : back), out.length && back.length ? labelOf(back) : null];
-    // What a person ticked is done once main has every line of it.
-    const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []).map((ref) => end(ref)?.el?.id ?? "") : null;
-    const ways = [out.length > 0, ...(other !== null && (textIn(a?.values?.back) ?? other).trim() ? [false] : [])];
-    const lines = picked?.flatMap((part) => ways.map((outward) => model.lines(outward ? part : system.id, outward ? system.id : part)[0]?.id)) ?? [joined.get(system.id)];
-    return [
-      make("c2", {
+    const all: Ways = { out: out.length > 0, back: back.length > 0 };
+    /** The card that asks for these ways, or null while a sign is in a part whose own question is open. */
+    const card = (ways: Ways): PlannedCard | null => {
+      const found = !ways.out && (all.out || asked.out.has(system.id)) ? routes : [...uses, ...routes];
+      const at = found.flatMap((x) => (x.path === undefined ? [] : [{ path: x.path, ...(x.line === undefined ? {} : { line: x.line }) }]));
+      const parts = [...new Set(at.flatMap(places.parts))].map((t) => t.ref).sort(cmp);
+      if (!a && !parts.length && at.some(places.waits)) return null;
+      const [label, other] = [labelOf(ways.out ? out : back), ways.out && ways.back ? labelOf(back) : null];
+      // What a person ticked is done once main has every line of it.
+      const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []).map((ref) => end(ref)?.el?.id ?? "") : null;
+      const drawn = [ways.out, ...(other !== null && (textIn(a?.values?.back) ?? other).trim() ? [false] : [])];
+      const lines =
+        picked?.flatMap((part) => drawn.map((outward) => model.lines(outward ? part : system.id, outward ? system.id : part)[0]?.id)) ??
+        (["out", "back"] as const).flatMap((way) => (ways[way] ? [joined[way].get(system.id)] : []));
+      return make("c2", {
         id,
+        ...(ways.out ? {} : { variant: "calls" }),
         words: { name: system.name },
         name: system.name,
         saw: [
-          ...[...out, ...back].map((r) => {
+          ...[...(ways.out ? out : []), ...(ways.back ? back : [])].map((r) => {
             const [from, to] = r.source === ours.id ? [ours.name, system.name] : [system.name, ours.name];
             return { text: saysWhat(r.description) ? fill(SAW.modelLine, { a: from, b: to, label: r.description.trim() }) : fill(SAW.modelLineOnly, { a: from, b: to }) };
           }),
@@ -1933,11 +1979,22 @@ function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, l
         },
         lists,
         // The parts are picked on this card.
-        proposal: { base: "", line: { from: out.length ? `card:${id}` : `el:${system.id}`, to: out.length ? `el:${system.id}` : `card:${id}`, technologies: [] }, now: {}, evidence: [] },
+        proposal: { base: "", line: { from: ways.out ? `card:${id}` : `el:${system.id}`, to: ways.out ? `el:${system.id}` : `card:${id}`, technologies: [] }, now: {}, evidence: [] },
         ...(lines.length && lines.every((x) => x !== undefined) ? { onMain: { id: lines[0]! } } : {}),
         place: { rank },
-      }),
-    ];
+      });
+    };
+    const ways = (is: (way: keyof Ways) => boolean): Ways | null => ((w) => (w.out || w.back ? w : null))({ out: all.out && is("out"), back: all.back && is("back") });
+    /** What nothing else asks about, and what of that main has no line for yet: a line drawn by hand says nothing of the other way. */
+    const here = ways((way) => !asked[way].has(system.id));
+    const left = ways((way) => !asked[way].has(system.id) && !joined[way].has(system.id));
+    if (!a) return (here && card(left ?? here)) ?? [];
+    // What was asked when it was answered stays what is asked: another question can speak of the same system since. But a way that
+    // C1 has since, or that no other question speaks of any more, is asked about with it.
+    const then = [all, { out: true, back: false }, { out: false, back: true }].filter((w) => (!w.out || all.out) && (!w.back || all.back));
+    const was = then.flatMap((w) => ((c) => (c && markOf(c) === a.of ? [{ w, c }] : []))(card(w)))[0];
+    if (was && !(left?.out && !was.w.out) && !(left?.back && !was.w.back)) return was.c;
+    return card(was ? { out: was.w.out || left!.out, back: was.w.back || left!.back } : (here ?? all)) ?? [];
   });
 }
 
@@ -2070,6 +2127,19 @@ function deeperFiles(inside: Inside): (folder: string) => string {
     const there = found.get(folder);
     return there ? `, and ${there.files} more in ${there.folders.size === 1 ? "a folder" : "folders"} inside it (${listed([...there.folders].sort(cmp))})` : "";
   };
+}
+
+/**
+ * Who or what on main has a line to a container that ends at none of its components yet: people, systems beside ours, and other
+ * containers. Where a line of one, or of something in it, ends at a component, the diagram of the parts shows it already.
+ */
+function callersOf(g: Ground, containerId: string): string[] {
+  const { model } = g;
+  const { relationships } = g.i.model;
+  const whole = (id: string): string => ((e) => (e?.kind === "component" && e.parent ? e.parent : id))(model.byId.get(id));
+  const inside = new Set(relationships.flatMap((r) => (r.target !== containerId && whole(r.target) === containerId ? [whole(r.source)] : [])));
+  const calls = new Set(relationships.flatMap((r) => (r.target === containerId ? [r.source] : [])));
+  return [...calls].filter((id) => id !== g.own.id && !inside.has(id) && id === whole(id) && id !== containerId && model.byId.has(id));
 }
 
 function c3Section(s: Scope, containerId: string): SectionBuild {
@@ -2216,7 +2286,9 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   }
   const names = stillThere(
     g,
-    [...things.keys(), ...joined.keys(), ...notThere.map((t) => t.ref), ...[...covered.keys()].map(refOf)],
+    containerId,
+    // A folder that two parts have a piece of is neither of them, and gets no card of its own.
+    [...things.keys(), ...joined.keys(), ...notThere.map((t) => t.ref), ...[...waiting].map(refOf)],
     part.map(({ f }) => refOf(f)),
   );
   for (const { f, which } of part)
@@ -2248,6 +2320,17 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
       case "files": {
         const kept = new Set(ticksIn(s.stored(cardIds.standing("c3", "files", containerId))?.values?.files)?.yes ?? []);
         return readable.filter((f, n) => n < FILES_SHOWN || kept.has(f)).map((f) => ({ id: f, label: f }));
+      }
+      case "callers": {
+        // The one an answer names stays: once its line is on main, dp would not ask about it any more.
+        const named = new Set(rowsOf(s.stored(cardIds.standing("c3", "entry", containerId))?.values).map((r) => r.from));
+        const asks = new Set(callersOf(g, containerId));
+        const list = g.i.model.elements.filter((e) => asks.has(e.id) || (named.has(`el:${e.id}`) && e.id !== containerId));
+        // A person, a system and a container can have one name: then each says what it is.
+        const whatIs = (e: InterviewObject): string =>
+          e.kind === "person" ? "person" : e.kind === "softwareSystem" ? "system" : `container of ${model.byId.get(e.parent ?? "")?.name ?? "the system"}`;
+        const twin = (e: InterviewObject): boolean => list.some((x) => x !== e && x.name.toLowerCase() === e.name.toLowerCase());
+        return list.map((e) => ({ id: `el:${e.id}`, label: twin(e) ? `${e.name} (${whatIs(e)})` : e.name })).sort(byName);
       }
       case "stores":
       case "systems":
@@ -2360,9 +2443,13 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   if (things.size > 1 && !waiting.size && !lines.size && !onMainParts.some((a) => onMainParts.some((b) => a !== b && model.lines(a, b).length))) needs.add("unlinked");
   if (lists.all("stores").length) needs.add("store");
   if (lists.all("systems").length) needs.add("outside");
+  if (lists.all("callers").length) needs.add("caller");
   if (layersCards) met.add("layers-card");
   if (container.keyCode.length && inside.files.length > 1) met.add("key-code");
-  const offers = (ref: string): boolean => names(ref) || around.has(ref as EndRef);
+  // What is around the container has no question of its own here, so a list of it leaves nothing out that is still to come: a system
+  // that was a store when it was picked is none any more.
+  const whole: ReadonlySet<string> = new Set<OptionSource>(["stores", "systems", "callers"]);
+  const offers = (ref: string, list = ""): boolean => (whole.has(list) ? lists.all(list as OptionSource).some((o) => o.id === ref) : names(ref));
   const gone = part.map(({ f }) => refOf(f));
   return { cards, lists, offers, listedAs: listedIn(reach, gone), needs, met };
 }

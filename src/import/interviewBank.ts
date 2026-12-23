@@ -50,7 +50,12 @@ export type Need =
   /** Main has a database, a cache, a queue or a storage in the own system. */
   | "store"
   /** Main has an outside system. */
-  | "outside";
+  | "outside"
+  /**
+   * Somebody or something on main calls the section's container itself, and not one of its components yet: a person, a system or
+   * another container. A caller that the answer to the question names still counts, so its own line does not take it away.
+   */
+  | "caller";
 
 /** What makes a question needless: something else asked it, or the scan answered it. */
 export type Met =
@@ -265,15 +270,13 @@ const C2: readonly StandingQuestion[] = [
     key: "calls",
     always: true,
     needs: ["containers"],
-    question: "Which parts talk to each other that dp did not ask about?",
-    instead: { when: "unlinked", question: "dp found no line between the parts. Which of them talk to each other?" },
+    question: "Which parts talk to each other, or to an outside system, that dp did not ask about?",
+    instead: { when: "unlinked", question: "dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?" },
     why: "dp reads packages, and the addresses in settings and compose files, not the ones in Kubernetes files or inside the code. A queue does not show who takes the messages.",
     choices: [
-      some(
-        "These",
-        rows("Lines", { key: "from", label: "From", max: 200, required: true, fill: "containers" }, { key: "to", label: "To", max: 200, required: true, fill: "containers" }, what("What passes")),
-        ["line"],
-      ),
+      some("These", rows("Lines", { key: "from", label: "From", max: 200, required: true, fill: "ends" }, { key: "to", label: "To", max: 200, required: true, fill: "ends" }, what("What passes")), [
+        "line",
+      ]),
       none("None"),
     ],
     becomes: { kind: "lines" },
@@ -394,6 +397,19 @@ const C3: readonly StandingQuestion[] = [
       none("None: together they are one thing"),
     ],
     becomes: { kind: "files" },
+  },
+  {
+    key: "entry",
+    always: true,
+    needs: ["part", "caller"],
+    question: "Which part of {container} takes the calls that come in?",
+    why: "The diagram of its parts shows where a call from outside arrives.",
+    choices: [
+      some("These", { ...line("Who calls", "callers", "Part", "components", false), hint: "Leave “What passes” empty to take the words the model has for the call." }, ["line"]),
+      none("No single part"),
+    ],
+    // An empty cell takes the words of the caller's own line to the container (fromInterview.ts); this is for one that says nothing.
+    becomes: { kind: "lines", label: "Calls" },
   },
   {
     key: "data",

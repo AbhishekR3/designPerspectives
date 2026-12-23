@@ -46,6 +46,8 @@ export const TEXTS = {
   notUses: "Say what passes, not “Uses”.",
   whatPasses: "Say what passes between them.",
   sameEnds: "There can be no line between {a} and {b}: they are the same, or one is inside the other.",
+  /** The lists of `c2:ask:calls` offer the outside systems too. */
+  bothOutside: "{a} and {b} are both outside the system: say which part one of them talks to.",
   secret: "This {why}. The interview is committed with the project: remove it.",
   /** `InterviewSaveResult.skipped`. */
   notBacked: "dp could not back this one with the code: answer it on its own.",
@@ -117,5 +119,7 @@ export const SAW = {
 
 /** The headings of the second list of packages (`InterviewOption.group`). */
 export const ASIDE = { dev: "Used only for development", indirect: "Pulled in by another package" } as const;
+/** The heading of the outside systems in the list "ends" (`InterviewOption.group`). A line needs an end that is not under it. */
+export const OUTSIDE_GROUP = "Outside systems";
 /** Why a folder was left out of the components, beside its name. */
 export const SKIPPED = "{files}, left out because of the name {segment}";

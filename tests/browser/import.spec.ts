@@ -91,6 +91,8 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("readiness-table")).toBeVisible();
     await expect(page.getByTestId("level-row-c2")).toContainText("C2 Containers");
     await expect(page.getByTestId("readiness-totals")).toContainText(/\bcandidates? decided;/);
+    // In words: a number beside "decided" would say the opposite.
+    await expect(page.getByTestId("level-left-c2")).toHaveText(/^\d+ to decide/);
     // What is left is counted in things, never in a share or in time.
     await expect(page.getByTestId("readiness")).not.toContainText("%");
     await expect(page.getByTestId("readiness")).not.toContainText(/\bmin(ute)?s?\b/);

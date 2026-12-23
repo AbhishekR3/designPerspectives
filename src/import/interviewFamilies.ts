@@ -30,6 +30,7 @@ import { slugify, splitTech } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
 import { SCAN_ECOSYSTEMS } from "../shared/types.js";
 import { rowsOf, standing, type StandingQuestion } from "./interviewBank.js";
+import { OUTSIDE_GROUP, TEXTS } from "./interviewTexts.js";
 
 // ---------------------------------------------------------------- the shape
 
@@ -44,12 +45,16 @@ export type OptionSource =
   | "own-systems"
   /** Containers of the own system: on main, and the C2 cards not rejected. */
   | "containers"
+  /** The ends a line of C2 can have: `containers`, then the outside systems on main under a heading of their own (`OUTSIDE_GROUP`). */
+  | "ends"
   /** Containers on main with source files below their code paths, but none that loses them all to another one with the same paths (`TEXTS.sameCode`). */
   | "containers-with-code"
   /** Components of the section's container: on main, and its cards not rejected. */
   | "components"
   /** Containers on main whose `archType` is a database, a cache, a queue or a storage. */
   | "stores"
+  /** Whom `c3:ask:<container>:entry` asks about: people, systems and other containers of main with a line to the container that ends at none of its components yet, and the ones its answer names. Only `el:`. */
+  | "callers"
   /** The compose services of a shared-code card, as `card:c2:<key>`. */
   | "services"
   /** Component folders whose own card is open, and the ones ticked here (their cards went away), as `card:c3:<folder>`. */
@@ -1144,6 +1149,13 @@ const C2: readonly CardFamily[] = [
         why: "The model has a line between the system and {name}, but not which part it is. A part is ticked already when dp found a sign of {name} in its files.",
         choices: ["parts", "none"],
       },
+      // `c2:line` cards ask which parts talk to it, and the model has a line from it as well: only that direction is asked here.
+      calls: {
+        question: "Which parts does {name} call, or send something to?",
+        why: "The model has a line from {name} to the system, but not which part takes it. A part is ticked already when dp found a sign of {name} in its files.",
+        choices: ["parts", "none"],
+        labels: { parts: "It calls these parts", none: "It calls none of them directly" },
+      },
     },
     fields: [],
     choices: [
@@ -1624,6 +1636,15 @@ export const writesDraft = (cardId: string, choice: string): boolean => (choiceO
 export function fieldsAsked<O extends InterviewOptions>(card: Pick<InterviewCard<O>, "id" | "fields">, choice: InterviewChoice<O>): InterviewField<O>[] {
   const nothing = choiceOf(card.id, choice.key)?.writes.length === 0;
   return [...(nothing ? card.fields.map(({ required: _required, ...f }) => f as InterviewField<O>) : card.fields), ...(choice.fields ?? [])];
+}
+
+/** Why no line can be drawn between the two ends of a row, or null. `options`: what its two lists offer. `shown`: how a name is written. */
+export function endsProblem(options: readonly InterviewOption[], row: Readonly<Record<string, string>>, shown = (name: string): string => name): string | null {
+  const [from, to] = [row.from, row.to].map((id) => options.find((o) => o.id === id));
+  if (!from || !to) return null;
+  const names = { a: shown(from.label), b: shown(to.label) };
+  if (from.id === to.id) return fill(TEXTS.sameEnds, names);
+  return from.group === OUTSIDE_GROUP && to.group === OUTSIDE_GROUP ? fill(TEXTS.bothOutside, names) : null;
 }
 
 /** "I don't know" puts the question on the checklist. */

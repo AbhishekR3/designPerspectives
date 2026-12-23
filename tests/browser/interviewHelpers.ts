@@ -9,7 +9,7 @@ import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { loadInterview, saveInterview, scanProject } from "../../src/import/importStatus.js";
 import { buildInterviewDraft } from "../../src/import/interviewBuild.js";
-import type { InterviewCard, InterviewResponse, InterviewSection, InterviewValue } from "../../src/shared/types.js";
+import type { InterviewBuildResult, InterviewCard, InterviewResponse, InterviewSection, InterviewValue } from "../../src/shared/types.js";
 import { interviewPath } from "../../ui/src/pages/importRoute.js";
 import { api, expect, type Server } from "./fixtures.js";
 
@@ -90,13 +90,14 @@ export function answered(root: string, ...said: Said[]): void {
   }
 }
 /** The draft of a part, made and applied on disk, and the scan after it. */
-export function brought(root: string, part: string): void {
+export function brought(root: string, part: string): InterviewBuildResult {
   const { main, drafts } = opened(root);
   const code = new DiskCode(root);
   const made = buildInterviewDraft(main, drafts, withoutOwnFolders(main, code), { section: part, by: "Ann", now: new Date().toISOString() });
   drafts.apply(made.draftId);
   main.reloadIfChanged();
   scanProject(main, drafts, code, ownFolderTest(main, code));
+  return made;
 }
 /** Enough for a first draft: the system and Stripe. */
 export const FIRST: Said[] = [

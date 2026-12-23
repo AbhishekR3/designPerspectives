@@ -1,7 +1,8 @@
 /** What a person types or ticks in the import interview is a part like any other at once (COD-17, Wave 15a): it is offered in every later list, gets its lines and its description before the build, and keeps its name when it is applied, renamed or deleted. Also which part talks to each outside system. */
 
 import { describe, expect, it } from "vitest";
-import { createElement, createRelationship, updateElement } from "../../src/core/modelEdits.js";
+import { createElement, createRelationship, deleteElement, updateElement } from "../../src/core/modelEdits.js";
+import { setLevelFinal } from "../../src/import/importStatus.js";
 import type { InterviewValue } from "../../src/shared/types.js";
 import { container, files, folders, Interview, line, modelOf, optionsIn, outside, setting, service, system, ticks, uses, valueIn, webhook, type Piece } from "./interviewPlanFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -220,7 +221,10 @@ describe("which parts talk to each other", () => {
     w.say("c2:folder:ui", "own", { name: "Web page", technology: "TypeScript", description: "What people see." });
     expect(w.ids("c2").filter((id) => !before.includes(id))).toEqual([CALLS]);
     expect(before.filter((id) => !w.ids("c2").includes(id))).toEqual([]);
-    expect(w.card(CALLS)).toMatchObject({ question: "dp found no line between the parts. Which of them talk to each other?", why: expect.stringContaining("dp reads packages") });
+    expect(w.card(CALLS)).toMatchObject({
+      question: "dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?",
+      why: expect.stringContaining("dp reads packages"),
+    });
     expect(offered(w, CALLS, "from")).toEqual([
       ["card:c2:server", "server"],
       ["card:c2:folder:ui", "Web page"],
@@ -237,7 +241,7 @@ describe("which parts talk to each other", () => {
     const linked = { composeLinks: [{ path: "compose.yml", line: 3, from: "web", to: "api", by: "env" as const, variable: "API_URL", scheme: "http" }] };
     const shop = { model: modelOf(system("shop", { name: "Shop" })) };
     expect(new Interview(parts, shop).card(CALLS).question).toMatch(/^dp found no line/);
-    expect(new Interview([...parts, linked], shop).card(CALLS).question).toBe("Which parts talk to each other that dp did not ask about?");
+    expect(new Interview([...parts, linked], shop).card(CALLS).question).toBe("Which parts talk to each other, or to an outside system, that dp did not ask about?");
   });
 
   it("offers a part and a store that were typed, and a store says who uses it by the same name", () => {
@@ -308,6 +312,11 @@ describe("the programs of a repository that names none", () => {
     w.say("c2:ask:stores", "some", rows(store, { ...store, name: "Archive", by: report }));
     w.bring("c2");
     expect(w.lines()).toEqual(["Loader -> Results: Writes to", "Report -> Archive: Writes to"]);
+    // The question is behind them, so no draft makes one again that was deleted: it is no part to pick.
+    w.edit((ws) => deleteElement(ws, w.element("Report").id));
+    expect(w.card("c2:ask:root").state).toBe("inModel");
+    expect(offered(w, "c2:ask:stores", "by").map(([, name]) => name)).not.toContain("Report");
+    expect(planProblems(w.plan())).toEqual([]);
   });
 });
 
@@ -473,3 +482,23 @@ function offered(w: { card(id: string): ReturnType<Interview["card"]> }, id: str
   if (f?.kind !== "rows") throw new Error(`${id} has no rows`);
   return (f.columns.find((k) => k.key === column)?.options ?? []).map((o) => [o.id, o.label]);
 }
+
+describe("a person whose \"who they are\" was left empty", () => {
+  it("is not asked about again before the draft, and once on main, because the level cannot be finalized without it", () => {
+    const w = new Walk(tmpDir(), { "main.py": "print(1)\n" }).begin({ who: ["customers"] });
+    const person = w.ids("c1").find((id) => id.startsWith("c1:person:"))!;
+    w.say(person, "yes", { name: "Customer", label: "Buys tea in" });
+    expect(w.ids("c1").filter((id) => id.endsWith("~about"))).toEqual([]);
+    w.bring("c1");
+    const finalize = () => setLevelFinal(w.main, w.drafts, "c1", true);
+    expect(finalize).toThrow(/no description: .*Customer/);
+    const about = `el:${w.element("Customer").id}~about`;
+    expect(w.card(about)).toMatchObject({ state: "open", question: "In one sentence, what does Customer do?" });
+    expect(w.card(about).fields?.map((f) => f.key)).toEqual(["description"]);
+    w.say(about, "set", { description: "Someone who drinks tea." });
+    w.bring("c1");
+    expect(w.element("Customer").description).toBe("Someone who drinks tea.");
+    expect(w.card(about).state).toBe("inModel");
+    expect(finalize).not.toThrow(/Customer/);
+  });
+});

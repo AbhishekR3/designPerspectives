@@ -333,7 +333,7 @@ export function applyImport(
   const reserved = new Set(planned.flatMap((p) => p.explicitId ?? []));
   for (const p of planned) {
     const out: LedgerEntry = {};
-    const label = `${p.source} → ${p.target}`;
+    const label = lineName(idx0, p.source, p.target);
     if (!p.match) {
       const theirs = op(p.pointer, () => relFields(p, norm, true));
       const id = op(p.pointer, () => {
@@ -426,6 +426,9 @@ export function applyImport(
   return { report, written, origins };
 }
 
+/** A line in the report, by the names of its two ends: an ID says little, least of all one made of a name in another alphabet. */
+const lineName = (idx: Index, ...ends: [source: string, target: string]): string => ends.map((id) => idx.elements.get(id)?.name ?? id).join(" → ");
+
 function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledger): ImportReportItem[] {
   const kinds = new Set(LEVEL_KINDS[file.level]);
   const inFile = new Set([...file.objects.map((o) => o.id), ...Object.keys(written.elements)]);
@@ -444,7 +447,7 @@ function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledg
     const ends = [r.sourceId, r.destinationId].filter((e) => idx.elements.has(e)).map((e) => idx.kindOf(e));
     const deepest = ends.sort((a, b) => RANK[b] - RANK[a])[0];
     if (file.level !== "all" && (!deepest || !kinds.has(deepest) || elsewhere([r.sourceId, r.destinationId]))) continue;
-    out.push({ id, what: "relationship", name: `${r.sourceId} → ${r.destinationId}: ${r.description || ""}`, fields: [] });
+    out.push({ id, what: "relationship", name: `${lineName(idx, r.sourceId, r.destinationId)}: ${r.description || ""}`, fields: [] });
   }
   return out;
 }

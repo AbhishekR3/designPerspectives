@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
-import { buildIndex, createRelationship, elementSummary, relationshipSummary, updateElement } from "../../src/core/modelEdits.js";
+import { buildIndex, createElement, createRelationship, elementSummary, relationshipSummary, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import type { Workspace } from "../../src/core/workspace.js";
 import { importFileFrom, type InterviewBuild } from "../../src/import/fromInterview.js";
 import { buildFromLoaded, InterviewBuildRefused } from "../../src/import/interviewBuild.js";
@@ -274,6 +274,11 @@ describe("one name, one thing", () => {
     expect(b.file.relationships).toMatchObject([{ source: "api", target: "worker", description: "Hands orders to", technologies: ["HTTP"] }]);
     expect(b.seeds.get("/relationships/0")!.cards).toEqual(["c2:ask:calls", "c2:line:api>worker"]);
     expect(b.held).toEqual([{ card: "c2:ask:calls", why: "There can be no line between api and api: they are the same, or one is inside the other." }]);
+    // The page refuses this one before it is saved.
+    s.main.edit((ws) => void createElement(ws, { kind: "softwareSystem", name: "Bank", external: true }));
+    const two = fileOf(s, "c2", [calls([{ from: "el:stripe", to: "el:bank", what: "Pays for" }])]);
+    expect(two.held).toEqual([{ card: "c2:ask:calls", why: "Stripe and Bank are both outside the system: say which part one of them talks to." }]);
+    expect(two.file.relationships).toEqual([]);
     // A technology main has on that line stays.
     applyAll(
       s,
@@ -514,7 +519,7 @@ describe("the standing questions", () => {
   function answerTo(level: "c1" | "c2" | "c3", key: string, full: boolean): Asked {
     const q = STANDING[level].find((x) => x.key === key)!;
     const choice = q.choices.find((c) => c.writes.length)!;
-    const pick = (fill: string | undefined): string => (fill === "containers" ? "el:api" : fill === "components" ? "el:orders" : fill === "stores" ? "el:db" : "el:stripe");
+    const pick = (fill: string | undefined): string => (fill === "containers" || fill === "ends" ? "el:api" : fill === "components" ? "el:orders" : fill === "stores" ? "el:db" : "el:stripe");
     const values: Record<string, InterviewValue> = {};
     for (const f of choice.fields ?? []) {
       if (f.kind === "rows")
@@ -522,7 +527,7 @@ describe("the standing questions", () => {
           Object.fromEntries(
             f.columns.flatMap((c): [string, string][] => {
               if (!c.required && !full) return [];
-              if (c.key === "to") return [["to", c.fill === "containers" ? "el:worker" : c.fill === "components" ? "el:billing" : pick(c.fill)]];
+              if (c.key === "to") return [["to", c.fill === "ends" ? "el:worker" : c.fill === "components" ? "el:billing" : pick(c.fill)]];
               if (c.fill) return [[c.key, pick(c.fill)]];
               if (c.options) return [[c.key, c.options[n % c.options.length]!.id]];
               if (c.key === "path") return [["path", n === 1 ? "api/hooks.ts" : "api/billing/pay.ts"]];
@@ -635,6 +640,23 @@ describe("building", () => {
     s.main.edit((ws) => createRelationship(ws, { sourceId: "api", destinationId: "db", description: "Looks up teas in" }));
     expect(label(row())).toEqual(["Looks up teas in"]);
     expect(label(row("Books orders in"))).toEqual(["Books orders in"]);
+    // Once it is drawn, other words for the container's own line are no second line to its part.
+    applyAll(s, build(s, "c3:api", [row()]));
+    s.main.edit((ws) => updateRelationship(ws, "api--db", { description: "Keeps teas in" }));
+    expect(label(row())).toEqual(["Looks up teas in"]);
+  });
+
+  it("says of a caller and a part what main says of that caller and the container", () => {
+    const s = withC2();
+    applyAll(s, build(s, "c3:api", [component(s, "api/orders", "api")]));
+    const row = (what?: string): Asked => ({ id: "c3:ask:api:entry", choice: "some", values: { rows: [{ from: "el:worker", to: "el:orders", ...(what ? { what } : {}) }] } });
+    const label = (a: Asked) => fileOf(s, "c3:api", [a]).file.relationships.map((r) => `${r.source} > ${r.target}: ${r.description}`);
+    expect(label(row())).toEqual(["worker > orders: Calls"]);
+    s.main.edit((ws) => void createRelationship(ws, { sourceId: "worker", destinationId: "api", description: "Uses" }));
+    expect(label(row())).toEqual(["worker > orders: Calls"]);
+    s.main.edit((ws) => void createRelationship(ws, { sourceId: "worker", destinationId: "api", description: "Hands finished orders to" }));
+    expect(label(row())).toEqual(["worker > orders: Hands finished orders to"]);
+    expect(label(row("Reports to"))).toEqual(["worker > orders: Reports to"]);
   });
 
   it("records who builds and who answered", () => {

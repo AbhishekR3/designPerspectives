@@ -5,6 +5,7 @@ import { containerOf } from "../../src/import/analysis.js";
 import { FLOOR, STANDING, standingFor, type Met, type Need } from "../../src/import/interviewBank.js";
 import { cardIds, choiceOf, familyOf, FAMILIES, fill, GROUPS, standingOf } from "../../src/import/interviewFamilies.js";
 import { evidenceIndex, pathIndex, sharedMark } from "../../src/import/interviewGround.js";
+import { cardWords } from "../../src/shared/interviewWords.js";
 import { HUB_PERMISSIONS, PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
 import type { FilledCard, InterviewLevel } from "../../src/shared/types.js";
 import {
@@ -94,6 +95,8 @@ describe("the table of families", () => {
       expect([null, "any", s.level], c.id).toContain(ref.family.level);
       for (const x of c.choices) expect(choiceOf(c.id, x.key), `${c.id} ${x.key}`).not.toBeNull();
       if (ref.family.key === "standing") expect(standingOf(c.id)).not.toBeNull();
+      // What the page says of its answer once the scan has nothing of it any more.
+      expect(cardWords(c.id)).not.toMatch(/know any more|(^|\s)(c[123]|about|el|rel):|#|~/);
     }
     const keys = new Set(cards.map(({ c }) => familyOf(c.id)!.family.key));
     expect([...keys]).toEqual(expect.arrayContaining(["c1:dep", "c1:callers", "c1:~line", "c2:shared", "c2:line", "c2:uses", "c3:layers", "c3:line", "c3:~files", "~owner", "~label"]));
@@ -124,7 +127,7 @@ describe("the standing questions", () => {
   const NEEDS: Record<InterviewLevel, Need[]> = {
     c1: ["web"],
     c2: ["web", "containers", "unlinked", "other-repos"],
-    c3: ["folders", "loose-files", "several-files", "part", "parts", "unlinked", "store", "outside"],
+    c3: ["folders", "loose-files", "several-files", "part", "parts", "unlinked", "store", "outside", "caller"],
   };
   const MET: Record<InterviewLevel, Met[]> = {
     c1: ["staff", "callers", "identity-found", "messages-found"],
@@ -372,7 +375,9 @@ describe("who calls, and who uses it", () => {
     expect(proposal(i, "c1:person:customers")).toMatchObject({ base: "Customer", object: { type: "person", name: "Customer" }, line: { from: "card:c1:person:customers", to: "own" } });
     i.model = modelOf(SHOP, person("customer", { name: "Customer", description: "" }));
     expect(i.card("c1:person:customers")).toMatchObject({ state: "inModel", modelId: "customer" });
-    // Their own card has the field for it.
+    // Their own card has the field for it, and it may stay empty: once they are on main, C1 cannot be finalized without it.
+    expect(i.card("el:customer~about").fields.map((f) => f.key)).toEqual(["description"]);
+    i.model = modelOf(SHOP, person("customer", { name: "Customer", description: "Buys tea." }));
     expect(i.find("el:customer~about")).toBeUndefined();
   });
 });
@@ -380,7 +385,7 @@ describe("who calls, and who uses it", () => {
 // ---------------------------------------------------------------- every level
 
 describe("descriptions and labels", () => {
-  it("are asked only where they are empty, never of a person or a copy of the catalog", () => {
+  it("are asked only where they are empty, also of a person on main, never of a copy of the catalog", () => {
     const i = new Interview(
       [readme(".", "Sells tea.")],
       withShop(
@@ -395,7 +400,7 @@ describe("descriptions and labels", () => {
         line("api", "bank", "Pays with"),
       ),
     );
-    expect(like(i, "c1", "el:")).toEqual(["el:bank~about"]);
+    expect(like(i, "c1", "el:")).toEqual(["el:ann~about", "el:bank~about"]);
     expect(like(i, "c1", "rel:")).toEqual(["rel:ann-shop~label", "rel:shop-bank~label"]);
     expect(like(i, "c2", "el:")).toEqual(["el:api~about"]);
     expect(like(i, "c2", "rel:")).toEqual(["rel:api-db~label"]);

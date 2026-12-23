@@ -355,8 +355,9 @@ function valueFor(f: FilledField, c: Chance, at: Places): InterviewValue | undef
         const row: Record<string, string> = {};
         for (const k of f.columns) {
           if (k.options) {
-            // No line from a thing to itself: the page says so at once.
-            const left = k.key === "to" ? k.options.filter((o) => o.id !== row.from) : k.options;
+            // No line from a thing to itself, and none between two outside systems: the page says so at once.
+            const outside = k.options.find((o) => o.id === row.from)?.group;
+            const left = k.key === "to" ? k.options.filter((o) => o.id !== row.from && (outside === undefined || o.group !== outside)) : k.options;
             if (left.length && (k.required || c.is(0.7))) row[k.key] = pickFrom(left, c).id;
           } else if (k.key === "path") {
             if (k.required || c.is(0.7)) row.path = c.one([...at.files, ...at.folders]);
@@ -423,8 +424,11 @@ function goneFrom(card: FilledCard): string[] {
   });
 }
 
-/** What must hold of every plan. `moved`: what an answer put on main, and somebody moved out of the section since. */
-export function planProblems(p: InterviewPlan, moved: (ref: string, section: InterviewSection) => boolean = () => false): string[] {
+/**
+ * What must hold of every plan. `moved`: what an answer put on main, and somebody moved out of the section since. `away`: the names
+ * of the components that somebody moved, which are asked about where they are and where their code is.
+ */
+export function planProblems(p: InterviewPlan, moved: (ref: string, section: InterviewSection) => boolean = () => false, away: readonly string[] = []): string[] {
   const out: string[] = [];
   const all = p.sections.flatMap((s) => s.cards.map((c) => c.id));
   const twice = all.filter((id, n) => all.indexOf(id) !== n);
@@ -451,11 +455,54 @@ export function planProblems(p: InterviewPlan, moved: (ref: string, section: Int
     }
     // An outside system on main and a part of ours can have one name: then a line to each is asked about in the same words. So can a component and what it reads.
     const ends = (id: string): string => [p.proposals.get(id)?.line?.from, p.proposals.get(id)?.line?.to, /:reads#/.test(id) ? "read" : undefined].map((x) => x?.split(":")[0] ?? "").join();
-    // Two parts that a person gave one name are one once the draft is made. Until then each has its questions.
-    const given = s.cards.flatMap((c) => (c.answer?.choice === "rename" ? [`${c.answer.values?.name as string}`] : []));
-    const twin = given.filter((x, n) => given.indexOf(x) !== n);
+    // Two parts with one name, given by a person, are one once the draft is made, also when one is on main. Until then each has its questions.
+    const given = s.cards.flatMap((c) => (["rename", "own", "one"].includes(c.answer?.choice ?? "") && c.answer?.values?.name ? [`${c.answer.values.name as string}`] : []));
+    const labels = [...(s.lists.components ?? []), ...(s.lists.containers ?? [])].map((o) => o.label);
+    const twin = [...given.filter((x, n) => given.indexOf(x) !== n || labels.filter((l) => l === x).length > 1), ...(s.level === "c3" ? away : [])];
     const asked = s.cards.filter((c) => isLeft(c) && !twin.some((name) => c.question.includes(name))).map((c) => `${c.question} ${ends(c.id)}`);
     for (const q of new Set(asked.filter((x, n) => asked.indexOf(x) !== n))) out.push(`${s.id} asks twice: ${q}`);
+  }
+  return out;
+}
+
+/** Lines of main between our system and another one, each way, and lines into a container, that nobody is asked about one level deeper. */
+function wayInProblems(w: Walk, p: InterviewPlan): string[] {
+  const things = new Map(w.elements().map((e) => [e.id, e]));
+  const lines = w.elements().flatMap((e) => e.relationships ?? []);
+  const own = p.own.id;
+  const out: string[] = [];
+  for (const s of p.sections.filter((x) => x.state === "open")) {
+    const card = (id: string): InterviewCard | undefined => s.cards.find((c) => c.id === id);
+    if (s.id === "c2") {
+      // While it is open which parts are one, nothing says whose the code is.
+      if (s.cards.some((c) => c.id.startsWith("c2:shared:") && c.state !== "answered") || !(s.lists.containers ?? []).length) continue;
+      const rows = (card("c2:ask:calls")?.answer?.values?.rows ?? []) as Record<string, string>[];
+      const ofUs = (id: string): boolean => ((e) => e !== undefined && (e.parent === own || things.get(e.parent ?? "")?.parent === own))(things.get(id));
+      for (const r of lines) {
+        const back = r.destinationId === own;
+        const other = things.get(back ? r.sourceId : r.destinationId)!;
+        if (other.kind !== "system" || (!back && r.sourceId !== own)) continue;
+        const cards = s.cards.filter((c) => c.id.startsWith("c2:line:") && p.proposals.get(c.id)?.line?.to === `el:${other.id}`);
+        if (back ? cards.some((c) => c.answer?.choice === "turn") : cards.length) continue;
+        if (rows.some((x) => x[back ? "from" : "to"] === `el:${other.id}`)) continue;
+        if (lines.some((x) => (back ? x.sourceId === other.id && ofUs(x.destinationId) : x.destinationId === other.id && ofUs(x.sourceId)))) continue;
+        const touch = card(`c2:touch:${other.id}`);
+        // "None of them directly" was said of the system, whatever way was asked about then.
+        const asks = touch && (["none", "dont-know"].includes(touch.answer?.choice ?? "") || (p.proposals.get(touch.id)?.line?.from === `el:${other.id}`) === back);
+        const with2 = back && touch && (Object.hasOwn(touch.answer?.values ?? {}, "back") || touch.choices.some((c) => c.fields?.some((f) => f.key === "back")));
+        if (!asks && !with2) out.push(`nobody asks which part ${back ? `${other.name} calls` : `talks to ${other.name}`}`);
+      }
+    }
+    const inside = s.container?.id;
+    if (inside === undefined) continue;
+    const at = (id: string): string => ((e) => (e?.kind === "component" ? e.parent! : id))(things.get(id));
+    const isIn = (id: string): boolean => id !== inside && at(id) === inside;
+    const callers = lines.filter((r) => r.destinationId === inside && at(r.sourceId) === r.sourceId && r.sourceId !== own);
+    const missed = callers.filter((r) => !lines.some((x) => isIn(x.destinationId) && at(x.sourceId) === r.sourceId));
+    const parts = s.cards.some((c) => c.id.startsWith("c3:line:")) || lines.some((r) => isIn(r.sourceId)) || w.elements().some((e) => e.parent === inside);
+    const asks = card(cardIds.standing("c3", "entry", inside));
+    if (missed.length && parts && !asks) out.push(`${s.id}: nobody asks which part ${things.get(missed[0]!.sourceId)!.name} calls`);
+    if (asks && isLeft(asks) && asks.state === "open" && !missed.length) out.push(`${s.id}: who calls it is asked, and every caller has its part`);
   }
   return out;
 }
@@ -482,7 +529,7 @@ function waitsForNothing(p: InterviewPlan, held: readonly { card: string; why: s
 class Hand {
   /** By ID: what they set, and what they deleted since when. */
   readonly #said = new Map<string, Record<string, string>>();
-  readonly #gone = new Map<string, { at: string; kind: string }>();
+  readonly #gone = new Map<string, { at: string; kind: string; by: string[] }>();
   #n = 0;
 
   constructor(
@@ -500,7 +547,13 @@ class Hand {
 
   #forget(id: string, kind: string): void {
     this.#said.delete(id);
-    this.#gone.set(id, { at: this.w.now(), kind });
+    const by = Object.entries(this.w.file.made).flatMap(([key, x]) => (x === id ? [key] : []));
+    this.#gone.set(id, { at: this.w.now(), kind, by });
+  }
+
+  /** The names of the components they moved. */
+  away(): string[] {
+    return this.w.elements().flatMap((e) => (this.#said.get(e.id)?.parent ? [e.name] : []));
   }
 
   /** One change as people make it: other words, another place, or away with it. */
@@ -555,7 +608,9 @@ class Hand {
     // A line has no entry in `made`: the walk only looks at the things. One of another kind is another thing, which had to wait for the name.
     const again = (id: string, at: string): boolean =>
       Object.entries(made).some(([key, x]) => x === id && Object.entries(answers).some(([card, a]) => a.at > at && (key === card || key.startsWith(`${card}#`))));
-    const back = [...this.#gone].flatMap(([id, { at, kind }]) => (kind !== "line" && now.get(id)?.kind === kind && !again(id, at) ? [`${id} came back`] : []));
+    // What another answer makes under an ID that is free again is another thing.
+    const same = (id: string, by: readonly string[]): boolean => !by.length || !Object.entries(made).some(([key, x]) => x === id && !by.includes(key));
+    const back = [...this.#gone].flatMap(([id, { at, kind, by }]) => (kind !== "line" && now.get(id)?.kind === kind && same(id, by) && !again(id, at) ? [`${id} came back`] : []));
     return [...over, ...back];
   }
 }
@@ -609,7 +664,8 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
   for (;;) {
     const p = w.plan();
     const inside = new Map(w.elements().flatMap((e) => (e.kind === "component" ? [[e.id, e.parent] as const] : [])));
-    problems.push(...planProblems(p, (ref, s) => ((at) => at !== undefined && at !== s.container?.id)(inside.get(w.file.made[ref.slice(5)] ?? ""))));
+    problems.push(...planProblems(p, (ref, s) => ((at) => at !== undefined && at !== s.container?.id)(inside.get(w.file.made[ref.slice(5)] ?? "")), hand.away()));
+    problems.push(...wayInProblems(w, p));
     const open = p.sections.filter((s) => s.state === "open");
     const todo = open.flatMap((s) => s.cards.filter(isLeft).map((x) => x.id));
     const at = placesOf(repo);
@@ -641,6 +697,13 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
     const section = open.find((s) => s.ready > 0 && !s.blocked && !(asked.get(`held ${s.id}`) ?? 0));
     if (!section) {
       const blocked = open.find((s) => s.blocked);
+      // The page says that the scan is old, with the button for a new one: a folder they added back after the last scan, and no draft since.
+      if (blocked && w.plan().rescan) {
+        const now = w.scan().plan();
+        log(`SCANNED for ${blocked.id}`);
+        if (now.rescan === null) continue;
+        problems.push(`a new scan is asked for right after one: ${now.rescan}`);
+      }
       if (blocked) problems.push(`${blocked.id} stays blocked: ${blocked.blocked}`);
       break;
     }

@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { cardWords } from "../../../src/shared/interviewWords";
 import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewBuildResult, InterviewFileRef } from "../types";
@@ -100,7 +101,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
             {dropped.map((d) => (
               <li key={d.id}>
                 <span>
-                  <code>{d.id}</code> <span className="muted small">{byWhom("answered", d.by, when(d.at))}</span>
+                  {cardWords(d.id)} <span className="muted small">{byWhom("answered", d.by, when(d.at))}</span>
                 </span>
                 {!v.locked && (
                   <button
@@ -108,7 +109,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
                     className="tiny"
                     onClick={() => !v.busy && v.save({ body: { answers: { [d.id]: null } }, at: "dropped", answers: 1, said: "The answer is taken away.", on: box, next: toHead })}
                     aria-disabled={v.busy || undefined}
-                    aria-label={`Remove the answer ${d.id}`}
+                    aria-label={`Remove the answer about ${cardWords(d.id)}`}
                   >
                     Remove
                   </button>
