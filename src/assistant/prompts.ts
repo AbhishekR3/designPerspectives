@@ -203,10 +203,12 @@ export function suggestLabelsSystem(variant: Variant): string {
 
 // ------------------------------------------------------------------ cited text answers (Wave 1)
 
-/** Every cite kind, in the order the schema lists them. A Record, so a kind added to BmoCiteKind and not here fails tsc. */
-const CITE_KIND_SET: Record<BmoCiteKind, true> = { model: true, file: true, decision: true, note: true, doc: true, fact: true, sticky: true, comment: true, attachment: true };
+/** The cite kinds of material: every kind but "answer", which only the template that combines a split question's parts takes (Wave 33). */
+export type SourceCiteKind = Exclude<BmoCiteKind, "answer">;
+/** Every cite kind of material, in the order the schema lists them. A Record, so a kind added to BmoCiteKind and not here fails tsc. */
+const CITE_KIND_SET: Record<SourceCiteKind, true> = { model: true, file: true, decision: true, note: true, doc: true, fact: true, sticky: true, comment: true, attachment: true };
 /** The cite kinds of the citation contract: the schema's enum and the answer check in `tasks.ts` both use this list. */
-export const CITE_KINDS = Object.keys(CITE_KIND_SET) as BmoCiteKind[];
+export const CITE_KINDS = Object.keys(CITE_KIND_SET) as SourceCiteKind[];
 
 /**
  * The answer of every text task (the citation contract): statements, each with the cites that support it, and

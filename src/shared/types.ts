@@ -2635,6 +2635,10 @@ export interface BmoPreview {
   sendAsIs?: BmoSendAsIs;
   /** Why the project's "not a secret" list was not applied (it could not be read), or absent. */
   notSecretProblem?: string;
+  /** Wave 33: this request can be split into turns and a split would help. Absent: nothing to gain, or it cannot be split. */
+  split?: BmoSplitHint;
+  /** Wave 33: the stored turn this prompt was built from, when the preview was asked for one (`conversation` with `turn`). */
+  turn?: BmoTurnRef;
 }
 
 /**
@@ -2733,8 +2737,8 @@ export interface BmoLocalFileRead {
 export const BMO_ASK_LIMITS = {
   /** Characters of the question. */
   questionChars: 4000,
-  /** Objects referenced in one question. */
-  refs: 10,
+  /** Objects referenced in one question: a ceiling for use, not a size rule (the size check is the context window's, or the budget's). */
+  refs: 50,
   /** Earlier turns sent back. */
   turns: 6,
   /** Characters of one earlier turn. */
@@ -2761,6 +2765,140 @@ export interface BmoAskInfo {
   trimmed: string[];
 }
 
+// ------------------------------------------------------------------ turns and conversations (Wave 33)
+
+/** The limits of stored conversations (`.dp/bmo/conversations/`) and of a split. */
+export const BMO_CONVERSATION_LIMITS = {
+  /** Conversations kept per person and project; the oldest (by last change) go first. */
+  kept: 50,
+  /** Turns in one conversation. */
+  turns: 200,
+  /** Bytes of one conversation's file. */
+  bytes: 2_000_000,
+  /** Parts one request may be split into (the combine turn not counted). */
+  parts: 20,
+  /** Left-out items one "ask again" may name (the `include` selector). */
+  include: 20,
+} as const;
+
+/**
+ * Whether a split into turns helps a request. "needed": in one turn it is refused as too large, or an object the person
+ * named would be left out, so the plan of turns comes first. "offered": one turn works, but code or other material is left
+ * out for its size. The number of turns is not known yet: `POST /api/bmo/conversations` plans them.
+ */
+export interface BmoSplitHint {
+  level: "needed" | "offered";
+  /** The units the parts would be made of (objects, children, boxes). */
+  units: number;
+  /** What is lost in one turn, in words ("12 files left out for size"). */
+  reason: string;
+}
+
+/** ask: a question of its own. part: one part of a split request. combine: the turn that makes one answer of the parts' answers. */
+export type BmoTurnKind = "ask" | "part" | "combine";
+
+/** Which stored turn a preview or a run is about. */
+export interface BmoTurnRef {
+  conversation: string;
+  n: number;
+  kind: BmoTurnKind;
+  /** A part: its place in the split. */
+  part?: { index: number; of: number };
+}
+
+/** Why the last try of a turn gave no answer: the error's kind (never the provider's own text), and what dp suggests. */
+export interface BmoTurnProblem {
+  /** `BmoError["kind"]`, or "invalid": the answer could not be used. */
+  kind: string;
+  at: string;
+  /** The provider refused the prompt as too long: a smaller context window to try for this model. */
+  suggestedWindow?: number;
+}
+
+/** One turn of a stored conversation, as its owner gets it. Values that looked secret are masked; a prompt is never stored. */
+export interface BmoConversationTurn {
+  /** From 1, in order. */
+  n: number;
+  kind: BmoTurnKind;
+  /** "waiting": planned, no answer yet. */
+  state: "waiting" | "answered";
+  /** The question as it is stored (masked). The parts and the combine turn of a split all hold the split's question. */
+  question: string;
+  /** Turns of one split share `group` (the first part's `n` when the split was made). */
+  split?: {
+    group: number;
+    /** A part: from 1. The combine turn has none. */
+    index?: number;
+    of: number;
+    /** What the part covers: the units' names. */
+    covers?: { id: string; name: string }[];
+  };
+  /** The objects the question named, and the diagram and lens it was asked with. */
+  refs?: string[];
+  diagram?: string;
+  lens?: string;
+  /** Left-out items this turn was asked again with (`include`). */
+  include?: string[];
+  /** dp's estimate of the turn's prompt when it was planned; the preview has the exact figure. */
+  estTokens?: number;
+  /** An answered turn: the answer as dp checked it (cite quotes are not stored), and how it was made. */
+  answer?: BmoCitedAnswer;
+  at?: string;
+  hash?: string;
+  template?: string;
+  provider?: string | null;
+  model?: string | null;
+  /** The model version it was asked on: `main`, `draft:<id>` or `ref:<git ref>`. */
+  version?: string;
+  limits?: BmoRunLimits | null;
+  leftOut?: BmoLeftOut[];
+  problem?: BmoTurnProblem;
+}
+
+/** `GET /api/bmo/conversations/:id`, and the answer of the POSTs that plan a split. */
+export interface BmoConversation {
+  id: string;
+  title: string;
+  task: BmoTaskId;
+  /** The model version of its latest turn. */
+  version: string;
+  created: string;
+  updated: string;
+  turns: BmoConversationTurn[];
+  /** The next turn waiting for an answer, or null. A combine turn waits until every part of its split is answered. */
+  next: number | null;
+}
+
+/** One line of the conversation list. */
+export interface BmoConversationSummary {
+  id: string;
+  title: string;
+  task: BmoTaskId;
+  version: string;
+  created: string;
+  updated: string;
+  turns: number;
+  /** Turns still waiting for an answer. */
+  waiting: number;
+}
+
+/** `GET /api/bmo/conversations`: the caller's own, newest first. */
+export interface BmoConversationList {
+  conversations: BmoConversationSummary[];
+  /** Files in the caller's folder that dp did not write on this computer, or cannot read: they are not shown. */
+  skipped: number;
+}
+
+/** What storing the answer of a run did. `stored: false` with the reason: the answer is shown all the same. */
+export type BmoStoredTurn = { stored: true; conversation: string; turn: number } | { stored: false; reason: string };
+
+/** The answer of a run the provider refused as too long (413): the turn stays open. */
+export interface BmoTooLongFailure {
+  detail: string;
+  /** A smaller context window to try for this model, or null. */
+  suggestedWindow: number | null;
+}
+
 /** What every run result reports besides its output. */
 export interface BmoRunInfo {
   usage: { inputTokens?: number; outputTokens?: number } | null;
@@ -2769,13 +2907,16 @@ export interface BmoRunInfo {
   estCost: BmoCost | null;
   /** A pasted reply that had text around its JSON (Wave 25b): what dp did about it, to show with the answer. */
   pasteNotes?: string[];
+  /** Wave 33: a run made in a conversation: where the answer was stored, or why it was not. */
+  conversation?: BmoStoredTurn;
 }
 
 // ------------------------------------------------------------------ cited answers (Wave 1)
 
 /** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact,
- *  a sticky note, a comment thread, an attached file (Wave 16a: by its name or its sha256). */
-export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment";
+ *  a sticky note, a comment thread, an attached file (Wave 16a: by its name or its sha256). "answer" (Wave 33): a statement of
+ *  an earlier part of a split question ("2.3": part 2, statement 3); only the template that combines the parts takes it. */
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment" | "answer";
 
 /** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
 export interface BmoCite {
@@ -2801,7 +2942,9 @@ export type BmoCiteTarget =
    * it from the project's store), none for a file on the person's computer. `from` and `to_`: the cited lines of a text file
    * whose contents were sent.
    */
-  | { to: "attachment"; name: string; hash?: string; from?: number; to_?: number };
+  | { to: "attachment"; name: string; hash?: string; from?: number; to_?: number }
+  /** Wave 33: a statement of an earlier part, with that statement's own checked cites (the combined answer shows them behind it). */
+  | { to: "answer"; part: number; statement: number; text: string; cites: BmoCheckedCite[] };
 
 /** A cite after dp checked it against the material sent. */
 export interface BmoCheckedCite extends BmoCite {
@@ -2827,7 +2970,8 @@ export interface BmoStatement {
   refersTo: string[];
 }
 
-/** A text answer after the citation check: what is shown, what is held back, BMO's questions back. Labelled in the UI; never stored. */
+/** A text answer after the citation check: what is shown, what is held back, BMO's questions back. Labelled in the UI. Stored
+ *  only as a turn of the asker's own conversation (Wave 33), never in the model. */
 export interface BmoCitedAnswer {
   /** The template that built the prompt, `id@version`. */
   template: string;
@@ -2843,10 +2987,19 @@ export interface BmoPackInfo {
   /** sha1 over the pack's blocks. */
   hash: string;
   blocks: { name: string; items: number; tokens: number; budget: number | null }[];
-  leftOut: { what: string; reason: string }[];
+  leftOut: BmoLeftOut[];
 }
 
-/** `POST /api/bmo/run`: text goes to the caller only (not stored); an import file becomes a draft; a decision is written into the selected draft as proposed.
+/** One thing a prompt left out, and why. */
+export interface BmoLeftOut {
+  what: string;
+  reason: string;
+  /** Wave 33: set only when it was left out for its size and the same question can be asked again with it: what the `include`
+   *  selector takes. */
+  include?: string;
+}
+
+/** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft; a decision is written into the selected draft as proposed.
  *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
   (
