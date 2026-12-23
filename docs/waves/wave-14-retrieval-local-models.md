@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Kept in 1.0.0. Owner answers applied (questions 0.4 and 0.5; the context window rule below). No gate. **Split in two:** 14a is Part A (local runtimes, the context window, the size shown before a run) and runs in 0.10.0 before Wave 33 and Wave 15; 14b is Part B (the word index) and runs in 0.13.0. 14b's measurement is a case in [Wave 30](wave-30-review.md). 14a is ready after Wave 1; 14b is ready after Waves 1, 2 and 5 |
+| **Status**      | **14a built** on `feat/w14a-local-runtimes` (see "Part 14a as built" below); 14b planned. Kept in 1.0.0. Owner answers applied (questions 0.4 and 0.5; the context window rule below). No gate. **Split in two:** 14a is Part A (local runtimes, the context window, the size shown before a run) and runs in 0.10.0 before Wave 33 and Wave 15; 14b is Part B (the word index) and runs in 0.13.0. 14b's measurement is a case in [Wave 30](wave-30-review.md). 14a is ready after Wave 1; 14b is ready after Waves 1, 2 and 5 |
 | **Branch**      | `feat/w14a-local-runtimes` and, later, `feat/w14b-word-index`, each from `main` after its predecessors are merged                                                                                                                                                                                                                                                                                                                             |
 | **Size**        | M in all: 14a S–M (steps 2 and 4a), 14b M (steps 3 and 4b). The file stays until both parts are built; write "14a built" in the README table in between                                                                                                                                                                                                                                                                                       |
 | **Release**     | **14a: 0.10.0 (with Waves 5, 33 and 15; runs before Wave 33 and Wave 15). 14b: 0.13.0 (with Waves 13, 22, 20; runs before Wave 22 and Wave 20)**                                                                                                                                                                                                                                                                                              |
@@ -68,7 +68,7 @@ Owner answers: "Make local runtimes first-class" (0.4) and "Do only the word ind
 2. **GPU status** in the BMO settings, read from Ollama's `/api/ps`: "GPU share about N%, as reported by Ollama". A note says the value can be reported too low. Other servers show "not reported".
 3. **Bounded runtime settings.** A cap on the context size (`num_ctx`) and on how long a model stays loaded (`keep_alive`), validated against fixed limits and recorded in the run log. The preview shows them.
 4. **Setup notes** per platform in README: Apple Silicon (Metal is used by Ollama by itself), NVIDIA (drivers for CUDA), and CPU only. A short "is my model on the GPU?" check that uses the status above.
-5. **Context window and the size shown before a run.** One window per model, found in this order (see "Context window rule" below): the value the person typed; else a value read from a local runtime that reports it; else a small shipped table of known model ids; else "limit not set" with a warning. The BMO sheet shows the approximate size of the request against it. Tests: a window below the estimate refuses with the three facts in the message; no window never refuses on size alone; the window changes the preview hash; the order of sources holds.
+5. **Context window and the size shown before a run.** One window per model, found in this order (see "Context window rule" below): the value the person typed; else a value read from a local runtime that reports it; else a small shipped table of known model ids; else "limit not set" with a warning. The BMO sheet shows the approximate size of the request against it. Tests: a window below the estimate refuses with the three facts in the message; with no window nothing is refused on the window (the budget refusal of COD-08 stays); the window changes the preview hash; the order of sources holds.
 
 ### Part B. Word index
 
@@ -208,12 +208,76 @@ One rule, shared with [Wave 33](wave-33-bmo-in-pieces.md) (which builds the turn
 2. **One window per model.** It counts input plus reply. The reply reserve is a stated number (shown in the settings and the preview); the output cap and the headroom are shares of the window.
 3. **When the window is known**, the digest budget is the smaller of the person's setting and (window − reply reserve − the measured fixed text − 10%). The pass budget (`runTokenLimit`) stays as a ceiling. The fixed 32,000-token headroom is only the fallback when no window is known. A known window replaces the fixed 150,000-token budget refusal.
 4. **A run whose estimated size is above the window is split into turns that fit** (Wave 33); it is refused only when one piece cannot be split. The refusal names the window, the estimate and what to narrow. The estimate is approximate and the message says so.
-5. **No window known: warn only.** The sheet shows "limit not set" beside the estimate. dp never claims a limit it does not know.
+5. **No window known: no window limit.** The sheet shows "limit not set" beside the estimate, and the budget refusal of COD-08 stays. dp never claims a limit it does not know.
 6. **If a provider still refuses a request as too long**, dp says so and suggests a lower window for that model.
 7. **The window is part of the preview hash**, so what was shown is what is sent (COD-03).
 8. **The chat-app copy-button limit is the same number.** The chat's 24,000-token code cap and the 10-object limit are removed in Wave 33 (the object limit becomes a size-only rule with a UI ceiling of about 50).
 
 Record this in the decision entries it edits (COD-08 for the refusal and the sizes, COD-09 for the chat limits), as the current rule.
+
+## Part 14a as built
+
+Built on `feat/w14a-local-runtimes` from `dfe7d7a`. The plan above stays as the plan; this part says what exists and where it differs.
+
+### What was built
+
+1. **The window.** `src/assistant/contextWindow.ts` (pure): the order of sources (typed, reported, table, "limit not set"), `KNOWN_WINDOWS`, the limits (`limitsFor`), the one refusal text and the suggested lower window. `tasks.ts` has `sizeRefusal`, the one size check for a run, a handoff written, the import handoff and the CLI. `importTasks.ts` (`fitInputs`) builds an import digest again, at most three passes, until the prompt fits.
+2. **The runtime.** `src/assistant/localRuntime.ts`: `reportedWindow` (`/api/show`, asked again for each preview and run) and `readRuntime` (window, loaded, GPU share from `/api/ps`).
+3. **The direct backend** (`providerBackend.ts`): the provider `openai-compatible`; for Ollama `truncate: false`, `shift: false`, `num_ctx` from the estimate, one retry with twice the `num_ctx`, `keep_alive`; the refusal of an answer whose server read less than half of the prompt; "too long" replies told apart. `connectionTest.ts` tests the new provider.
+4. **Settings** (`.dp/bmo.json`): `contextWindows`, `keepAliveSeconds`, and `openai-compatible` as a `provider`. The credential providers gain `openai-compatible`.
+5. **Route:** `POST /api/bmo/runtime` (`bmo.settings`, project and hub).
+6. **CLI:** `dp bmo set --context-window`, `--clear-context-window`, `--handoff-window`, `--clear-handoff-window`, `--keep-alive`, `--clear-keep-alive`, `--provider openai-compatible`; `dp bmo status --runtime`; `dp bmo run` shows the size line; `dp bmo eval` counts `too-large`.
+7. **UI:** `ui/src/common/RequestSize.tsx` (the size line in the sheet and the chat), `ui/src/pages/BmoRuntimeFields.tsx` (the window field, **Check**), the address, model and key fields of the new provider, keep-alive, and the smaller of the two limits in the paste box.
+
+**Public surface.** The route `POST /api/bmo/runtime` is new so the settings page can ask the runtime under `bmo.settings`. The `--provider` choice `openai-compatible` is the new provider. The flags `--context-window`, `--clear-context-window`, `--handoff-window`, `--clear-handoff-window`, `--keep-alive`, `--clear-keep-alive` and `--runtime` let a person do on the command line what the settings page does.
+
+### Differences from the plan
+
+- A window is also kept for the handoff and for a command, not only per model. The handoff's can be typed whatever the backend is, because the Import page and `dp scan --prompt` always write for the person's own agent.
+- The reply reserve is not a setting. It is the lowest of the task's cap, `maxOutputTokens` (direct), the model's output cap and a quarter of the window, and is shown before a run, not on the settings page.
+- The import digest is not computed from a formula. dp builds the prompt and cuts the digest until it fits.
+- A known window takes the place of the budget refusal. The budget stays the most dp fills by itself.
+- There is no separate `num_ctx` setting: the typed window is the cap. `num_ctx` itself is not in the preview or the run log; the window and the keep-alive are.
+- The paste box shows the smaller of the chat app limit and the window's input limit; they are not one number.
+- With no window the sheet says "limit not set" and where to type one; there is no other warning.
+- `src/core/hosts.ts` did not change.
+- Added: the check for a silently cut prompt, `truncate` and `shift`, the retry, `too-large` in the evaluation, and the connection test of the new provider.
+- Added after the security review: another provider keeps neither the typed address nor the named credential (page and CLI), a test that sent a key to a typed address names it, and a server's texts are cleaned before `dp bmo run` and `dp bmo eval` print them.
+- Added after the code review: with a small window a prompt never goes out without what it is about (code is cut to the room the window leaves, where a long file was left out whole; the first object a question names always goes in; a code task with no room for code is refused); the preview shows the refusal's own words (`tooLarge`); an answer cut off at the window's share for the reply says so; the evaluation tells a prompt it did not send from one the model's server refused or read only in part.
+- Added after the accessibility review: when the preview arrives the focus goes to the dialog, not to Send, so a held Enter sends nothing; a Send or **Write the files** that is off because the prompt is too large can still be reached and says why.
+
+### How it was checked
+
+- Unit tests: `tests/unit/bmo-window.test.ts`, `bmo-window-api.test.ts`, `bmo-small-window.test.ts`, `local-runtime.test.ts`, and new cases in `bmo-direct`, `bmo-providers`, `bmo-settings`, `bmo-command`, `bmo-eval-scorer`, `cli-bmo` and `credential-test`. Browser tests: `tests/browser/bmo-window.spec.ts`. TBD-COUNTS
+- Real run, measured on a local Ollama 0.40.23 with `gemma3:1b` on 2026-12-22: the results are in the U27 row of [manual-test-plan.md](../manual-test-plan.md).
+- The `openai-compatible` provider was run for real only against Ollama's own `/v1`. No other local server was run. The Claude API and the OpenAI API were not called.
+
+### Limits
+
+- The cloud models in the table now have a known window, so their limits and preview hashes differ from 0.9.0.
+- The estimate (bytes / 4) can be about 30% low.
+- The check for a cut prompt misses small cuts: it looks for less than half.
+- A small window can leave an import digest with almost no evidence.
+- Only Ollama reports a window.
+- A lower window is suggested only in the message text. After **Check**, the settings page says when the typed window is above the one Ollama reports.
+- A window typed for a model or a command that is no longer chosen can only be removed by choosing it again or by editing `.dp/bmo.json`; at most 50 are kept.
+- The preview hash covers the provider, host and model, as before this wave, and not the path of the address: two gateways on one host that differ only in the path have the same hash.
+- The chat's 24,000-token code cap and 10-object limit stay until Wave 33.
+
+### Notes for the release entry
+
+- **Added:** local servers that speak the OpenAI chat API; one context window per model, shown with the size of a request before a run; refusal of a prompt that does not fit; **Check** and `dp bmo status --runtime` for Ollama's window and GPU share; keep-alive for Ollama.
+- **Changed:** Ollama is asked to refuse a prompt that is too long instead of cutting it; cloud models in dp's table have a window limit in place of the budget refusal.
+- **Fixed:** a long prompt to Ollama is no longer cut or shifted without an error; choosing another provider no longer keeps the typed address, so a key cannot go to the old one.
+
+### Notes for Wave 33
+
+- The size of a prompt before optional items are dropped is not kept.
+- A per-request handoff limit could only lower the window.
+
+### Questions
+
+None open.
 
 ## Stop and ask if
 
@@ -256,7 +320,7 @@ Part A (**14a**) and Part B (**14b**) are two runs on two branches in two releas
   - A model with `size_vram` 0.
   - A malformed reply.
 - **Runtime settings.** Out-of-range values are refused; the values appear in the preview and the run log.
-- **Context window (14a).** The source order (typed, runtime, table, "limit not set"); a typed window below the estimate narrows or splits as the rule says and the message names the window, the estimate and what to narrow; no window never refuses on size (it shows "limit not set"); the digest budget follows the formula; the pass-budget ceiling holds; a changed window changes the preview hash; an invalid value is refused by the settings check; a provider's "too long" reply suggests a lower window.
+- **Context window (14a).** The source order (typed, runtime, table, "limit not set"); a typed window below the estimate narrows or splits as the rule says and the message names the window, the estimate and what to narrow; no window never refuses on the window (it shows "limit not set"; the budget refusal of COD-08 stays); the digest budget follows the formula; the pass-budget ceiling holds; a changed window changes the preview hash; an invalid value is refused by the settings check; a provider's "too long" reply suggests a lower window.
 
 ## Docs
 

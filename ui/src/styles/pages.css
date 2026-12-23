@@ -1765,3 +1765,23 @@ span.bmo-cite {
   color: var(--muted);
   font-size: 11px;
 }
+/* The size of a request against the model's window, and the local runtime's status (Wave 14a). */
+.request-size {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+.request-size p,
+.bmo-runtime p {
+  margin: 0 0 var(--space-1);
+}
+.bmo-runtime {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+/* A field whose name is a label of its own (help and errors beside it) looks like the others. */
+.bmo-settings .field > label:not(.check) {
+  font-size: 12px;
+  color: var(--muted);
+}

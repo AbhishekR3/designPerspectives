@@ -386,7 +386,7 @@ describe("the scorer and the runner", () => {
             ok: true,
             status: 200,
             headers: { get: () => null },
-            text: () => Promise.resolve(JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason, prompt_eval_count: 1, eval_count: 1 })),
+            text: () => Promise.resolve(JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason, eval_count: 1 })),
           });
       const run = (f: DirectFetch) =>
         runEval({ fx, built: [smoke], dest: DEST, backendFor: () => directBackend(settings, store, { fetch: f, sleep: () => Promise.resolve() }), stopOnBackendError: true });

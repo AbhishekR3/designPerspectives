@@ -1851,9 +1851,10 @@ export interface CatalogEntry {
 
 // ------------------------------------------------------------------ integration credentials (SEC-06)
 
-/** The providers a new credential may use: "anthropic", "openai" and "ollama" are the LLM backends BMO
- *  calls directly (COD-02); "github" and "gitlab" the git hosts; "other" anything else. */
-export const CREDENTIAL_PROVIDERS = ["anthropic", "openai", "ollama", "github", "gitlab", "other"] as const;
+/** The providers a new credential may use: "anthropic", "openai", "ollama" and "openai-compatible" (a server that speaks
+ *  the OpenAI chat API, Wave 14a) are the LLM backends BMO calls directly (COD-02); "github" and "gitlab" the git hosts;
+ *  "other" anything else. */
+export const CREDENTIAL_PROVIDERS = ["anthropic", "openai", "ollama", "openai-compatible", "github", "gitlab", "other"] as const;
 /** Providers no longer offered: a saved credential with one still loads, lists, rotates and can be removed,
  *  and can be moved to an offered provider, but no new credential uses one. */
 export const LEGACY_CREDENTIAL_PROVIDERS = ["jira", "sonarqube", "issue-tracker", "observability", "llm", "ci"] as const;
@@ -2452,7 +2453,28 @@ export interface ApplyResponse extends ApplyOutcome {
 
 // ------------------------------------------------------------------ BMO routes (COD-02, owner answers 3 and 4)
 
-export type BmoProvider = "anthropic" | "openai" | "ollama";
+/** "openai-compatible" (Wave 14a): a server of the person's own that speaks the OpenAI chat API, at the address they give. */
+export type BmoProvider = "anthropic" | "openai" | "ollama" | "openai-compatible";
+
+/** Where a context window comes from: typed in the settings, reported by the local runtime (Ollama), or dp's table of known models. */
+export type BmoWindowSource = "typed" | "reported" | "table";
+
+/** The context window of the model a run goes to (tokens it can read and write in one request), and where dp knows it from. */
+export interface BmoWindow {
+  tokens: number;
+  source: BmoWindowSource;
+}
+
+/** What a run may send and get back with a known window (tokens, estimated as bytes ÷ 4). */
+export interface BmoRunLimits {
+  window: BmoWindow;
+  /** The most the prompt may be. */
+  inputTokens: number;
+  /** Kept for the reply; also the most output tokens the run asks for. */
+  replyTokens: number;
+  /** Left free because the size of a prompt is an estimate. */
+  spareTokens: number;
+}
 
 /** `.dp/bmo.json` as the settings route reads and writes it (never holds a key: `credential` is a name). */
 export interface BmoSettingsData {
@@ -2471,6 +2493,10 @@ export interface BmoSettingsData {
   projects?: Record<string, { allowedRoles: Role[] }>;
   passBudgetTokens: number;
   maxOutputTokens?: number;
+  /** Context windows a person typed (tokens), by `<provider>/<model>`, `handoff` or `command/<hash of its arguments>` (`BmoStatus.windowKey`). */
+  contextWindows?: Record<string, number>;
+  /** Ollama only: how long a model stays loaded after a run (seconds; 0: unloaded at once). Absent: Ollama's own setting. */
+  keepAliveSeconds?: number;
   timeoutSeconds: number;
   pricePerMTok?: { input: number; output: number };
   keepPrompts: boolean;
@@ -2496,6 +2522,11 @@ export interface BmoStatus {
   hasCredential: boolean;
   passBudgetTokens: number;
   maxOutputTokens: number | null;
+  /** The name this route's window is typed under in `contextWindows`, or null while no model or command is chosen. */
+  windowKey: string | null;
+  /** The window dp knows without asking anyone (typed, or from its table); null: not set. What a local runtime reports is in
+   *  the preview and in `POST /api/bmo/runtime`: this answer makes no call. */
+  window: BmoWindow | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
   /** May the caller run BMO directly now (the settings, and `bmo.run` in a project), and if not, why. The direct route
@@ -2536,6 +2567,17 @@ export interface BmoCost {
   total: number;
 }
 
+/** Where a run goes. The run's hash covers all of it. */
+export interface BmoDestination {
+  provider: string | null;
+  model: string | null;
+  host: string | null;
+  /** Wave 25b, the command backend only: the program and arguments dp runs, exactly as configured, and its timeout. */
+  command?: { argv: string[]; timeoutSeconds: number };
+  /** Wave 14a, Ollama only: how long the model stays loaded after the run (seconds), when the settings say so. */
+  keepAliveSeconds?: number;
+}
+
 /** `POST /api/bmo/preview`: exactly what a run would send, and where. `hash` must be sent back with the run. */
 export interface BmoPreview {
   task: BmoTaskId;
@@ -2549,11 +2591,14 @@ export interface BmoPreview {
   scope: { diagram: { key: string; title: string } | null; lens: { id: string; name: string } | null };
   hash: string;
   estTokens: number;
-  /** The most input tokens a run takes (a prompt over it is refused as too large), or null. */
+  /** The most input tokens a run takes (a prompt over it is refused as too large), or null. With a known window
+   *  (`limits`) it is what fits in it; without one, the settings' budget plus room for the rest. */
   maxInputTokens: number | null;
-  /** `command` (Wave 25b, the command backend only): the program and arguments dp runs, exactly as configured, and its
-   *  timeout; the hash covers both. */
-  destination: { provider: string | null; model: string | null; host: string | null; command?: { argv: string[]; timeoutSeconds: number } };
+  /** Wave 14a: the model's context window and what it leaves for the prompt and the reply (the hash covers it). Null: "limit not set". */
+  limits: BmoRunLimits | null;
+  /** Why this prompt is refused for its size, in the words a run would be refused with; null: it fits. */
+  tooLarge: string | null;
+  destination: BmoDestination;
   files: BmoSentFile[];
   /** Values hidden in the prompt's data blocks. */
   redactions: number;
@@ -2633,6 +2678,23 @@ export interface BmoNotSecretList {
 export interface BmoRouteTest {
   route: "direct" | "handoff" | "command";
   result: CredentialTestResult;
+  reason: string;
+}
+
+/** `POST /api/bmo/runtime` (Wave 14a): what the local runtime says about the settings' model. Only Ollama is asked; for every
+ *  other provider the values are null and `reason` says so. No prompt is sent and no model is loaded. */
+export interface BmoRuntime {
+  provider: BmoProvider | null;
+  model: string | null;
+  /** The model's context window as the runtime reports it (its maximum), or null. */
+  window: number | null;
+  /** Whether the model is loaded now, or null when not reported. */
+  loaded: boolean | null;
+  /** Share of the loaded model that is on the GPU (0 to 100), as the runtime reports it; it can be too low. Null: not reported, or not loaded. */
+  gpuPercent: number | null;
+  /** The context size the model is loaded with, or null. */
+  loadedContext: number | null;
+  /** The result in plain words (what was read, or why nothing was). */
   reason: string;
 }
 

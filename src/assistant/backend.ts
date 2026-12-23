@@ -9,6 +9,8 @@
  */
 
 import { createHash } from "node:crypto";
+import type { TooLarge } from "./contextWindow.js";
+import type { BmoRunLimits } from "../shared/types.js";
 
 export interface BmoRequest {
   /** Fixed instruction text of the task (no repository, model or user content). */
@@ -18,6 +20,8 @@ export interface BmoRequest {
   /** JSON Schema the answer must follow (import files, decisions); providers that support it enforce it. */
   schema?: object;
   maxOutputTokens: number;
+  /** The model's context window and what it leaves (Wave 14a), when it is known. `maxOutputTokens` is then its `replyTokens` or lower. */
+  limits?: BmoRunLimits;
   signal?: AbortSignal;
   /** The task this request is for (`import-level`, `explain`, ...). Informational: the fake backend answers by it. */
   task?: string;
@@ -55,15 +59,18 @@ export class BmoError extends Error {
    * ("The program said: ..."); the routes answer with the message alone and the run log keeps only the message.
    */
   readonly programSaid?: string;
+  /** Kind `too-large`, when the model's context window (or the settings' budget) is the limit: the same facts as the message, as data. */
+  readonly tooLarge?: TooLarge;
   constructor(
     readonly kind: BmoErrorKind,
     message: string,
-    opts: { cutOff?: boolean; programSaid?: string } = {},
+    opts: { cutOff?: boolean; programSaid?: string; tooLarge?: TooLarge } = {},
   ) {
     super(message);
     this.name = "BmoError";
     this.cutOff = opts.cutOff === true;
     if (opts.programSaid) this.programSaid = opts.programSaid;
+    if (opts.tooLarge) this.tooLarge = opts.tooLarge;
   }
 }
 

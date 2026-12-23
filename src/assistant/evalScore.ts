@@ -49,10 +49,11 @@ export type AnswerKind = "model" | CannedKind;
  * complete: text came back and its JSON can be read. not-json: an answer came back that cannot be read: its text is cut
  * off or not JSON, or the provider's reply held no text dp could read (a fault of the answer, not of the backend).
  * cut-off: the backend said it stopped at the output limit. no-answer: nothing to read (no handoff result, one written for
- * another prompt, a provider that declined). error: the backend failed (no answer in time, not reachable, an error
- * status) or the request was too large. not-run: the run stopped before this case.
+ * another prompt, a provider that declined). too-large: the prompt does not fit in the model's context window (dp did not
+ * send it, or the model's own server refused it). error: the backend failed (no answer in time, not reachable, an error
+ * status), or the request or the answer was over dp's own limit in bytes. not-run: the run stopped before this case.
  */
-export type ReplyStatus = "complete" | "not-json" | "cut-off" | "no-answer" | "error" | "not-run";
+export type ReplyStatus = "complete" | "not-json" | "cut-off" | "no-answer" | "too-large" | "error" | "not-run";
 
 export interface Reply {
   status: ReplyStatus;
@@ -78,6 +79,8 @@ export interface CaseScore {
   /** The label of the run, else the model that answered, else the destination's; canned answers: `canned:<kind>`. */
   model: string;
   reply: ReplyStatus;
+  /** too-large only: the prompt went out, and the model's own server refused it or read only part of it (not in the report). */
+  sent?: true;
   valid: boolean;
   /** The task's check: its first 10 problems, as "pointer: message". */
   errors: string[];

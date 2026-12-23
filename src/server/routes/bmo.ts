@@ -16,6 +16,9 @@
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
+ *   POST /api/bmo/runtime    {}: `bmo.settings`; what the local runtime (Ollama) says of the settings' model: its context window,
+ *                            whether it is loaded and how much of it is on the GPU (Wave 14a, localRuntime.ts); a BmoRuntime.
+ *                            No prompt is sent, no model is loaded, and nothing is asked while "Use an LLM" is off
  *   POST /api/bmo/command/accept {hash}: `bmo.settings`; accepts the settings' command on this machine (commandAccept.ts) if
  *                            `hash` is the `commandAcceptance.hash` the status showed for it (409 when it changed since)
  *
@@ -29,6 +32,10 @@
  * or copied folder brought in `.dp/bmo.json` is route "none" (NOT_ACCEPTED), and `/run` and the Test start nothing for it.
  * Saving the settings accepts the command saved (`savingAccepts`: not when it is the same unaccepted command sent back);
  * `/command/accept` accepts the one the status showed.
+ *
+ * The model's context window (Wave 14a, COD-09): a preview and a run plan with the window the settings give or, for a direct run
+ * on Ollama with none typed, the one Ollama reports. It is asked again for each (nothing is kept), so a window that changed, or
+ * that could be read only once, is a stale preview (409). A prompt over it is refused as too large (413) before anything is sent.
  *
  * Every preview lists the values masked in the prompt (`masked`: file, line, key, kind; never the value), and those let
  * through (`sentAsIs`, `notMasked`); the selector `sendAsIs` ("all", or masked items) sends some as they are, and the hash
@@ -90,6 +97,7 @@ import {
   maskReportOf,
   parseSelectors,
   planHashOf,
+  planOptionsOf,
   planTask,
   previewOf,
   runBmo,
@@ -100,11 +108,25 @@ import {
   type Selectors,
 } from "../../assistant/runTask.js";
 import { testDirectRoute } from "../../assistant/connectionTest.js";
+import { readRuntime, reportedWindow } from "../../assistant/localRuntime.js";
 import { NOT_SECRET_REL, parseNotSecret, readNotSecret, writeNotSecret } from "../../assistant/notSecret.js";
-import { canRun, defaultSettings, LEGACY_KEYS, LLM_OFF, legacyAllowedRoles, parseSettings, publicStatus, readSettings, routeFor, writeSettings, type BmoSettings } from "../../assistant/settings.js";
-import { MAX_ANSWER_BYTES, preview } from "../../assistant/tasks.js";
+import {
+  canRun,
+  defaultSettings,
+  effectiveModel,
+  LEGACY_KEYS,
+  LLM_OFF,
+  legacyAllowedRoles,
+  parseSettings,
+  publicStatus,
+  readSettings,
+  routeFor,
+  writeSettings,
+  type BmoSettings,
+} from "../../assistant/settings.js";
+import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
 import { ModelError } from "../../core/modelEdits.js";
-import type { BmoNotSecretList, BmoPreview, BmoRouteTest, BmoRunFailure, BmoRunResult, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
+import type { BmoNotSecretList, BmoPreview, BmoRouteTest, BmoRunFailure, BmoRunResult, BmoRuntime, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
@@ -191,6 +213,19 @@ async function acceptRoute(c: Context, root: string, readOnly: boolean, status: 
 }
 
 /**
+ * `POST /api/bmo/runtime` (hub and project alike; `bmo.settings`): what the local runtime says of the settings' model. The body
+ * is an empty object: the address and the model are the settings'. With LLM use off, or settings that cannot be read, no call is made.
+ */
+async function runtimeRoute(c: Context, root: string, fetchFn: Fetch): Promise<Response> {
+  const b = await objBody(c);
+  for (const k of Object.keys(b)) throw new HttpError(422, `Unknown field "${k}"; send an empty object: the model and its address are those of the BMO settings.`);
+  const { s, problem } = settingsOf(root);
+  const none = { provider: s.provider ?? null, model: effectiveModel(s), window: null, loaded: null, gpuPercent: null, loadedContext: null };
+  if (!s.enabled) return c.json({ ...none, reason: problem ?? LLM_OFF } satisfies BmoRuntime);
+  return c.json((await readRuntime(s, { fetch: directFetchOf(fetchFn) })) satisfies BmoRuntime);
+}
+
+/**
  * While a settings file of before Wave 26 has not been moved into the roles (a read-only server, or a project that could
  * not be written), its `allowedRoles` refuses the roles it leaves out, exactly as it did: the role it checked was the
  * signed-in role, "viewer" on a read-only server, "architect" with sign-in off.
@@ -262,6 +297,12 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     }
     const r = await testDirectRoute(s, credentials, { fetch: directFetchOf(fetchFn ?? ((url, init) => fetch(url, init))), root });
     return answer(r.result, r.reason);
+  });
+  app.post("/api/bmo/runtime", async (c, next) => {
+    if (forProject(c)) return next();
+    const why = decide("bmo.settings", whoOf(hub, c), "main");
+    if (why) throw new HttpError(403, why);
+    return runtimeRoute(c, root, fetchFn ?? ((url, init) => fetch(url, init)));
   });
 }
 
@@ -370,6 +411,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return answer(r.result, r.reason);
   });
 
+  // What the local runtime says of the settings' model (Wave 14a; ROUTE_RULES "bmo.settings").
+  app.post("/api/bmo/runtime", (c) => runtimeRoute(c, root, ctx.fetch));
+
   // ROUTE_RULES ("bmo.settings") has refused everyone else before this runs.
   app.put("/api/bmo/settings", async (c) => {
     const b = await objBody(c);
@@ -428,10 +472,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /**
-   * Everything before a prompt is built: the selectors, then the settings gate, then the draft rights. `handoff`: for BMO's
-   * handoff (the handoff variant; no direct route needed; not an import task; `write`: refused on a read-only server).
+   * Everything before a prompt is built: the selectors, then the settings gate, then the draft rights, then (Wave 14a) the
+   * model's context window, asked of the local runtime when it is not in the settings. `handoff`: for BMO's handoff (the
+   * handoff variant; no direct route needed; not an import task; `write`: refused on a read-only server).
    */
-  const prepare = (c: Context, body: unknown, extra: readonly string[], handoff?: { write: boolean }): { selectors: Selectors; s: BmoSettings; plan: Planned } => {
+  const prepare = async (c: Context, body: unknown, extra: readonly string[], handoff?: { write: boolean }): Promise<{ selectors: Selectors; s: BmoSettings; plan: Planned }> => {
     const selectors = parseSelectors(body, extra);
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
@@ -452,9 +497,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         throw new HttpError(422, `The task "${selectors.task}" makes an import file: use the Import page's handoff (or dp scan --prompt).`);
     }
     needRights(c, selectors);
-    // The budget caps the digest; a prompt over runTokenLimit(budget) is refused as too large (settings.ts).
+    // Read for this request and never kept: the run asks again, and another answer is another hash. It never throws. A handoff
+    // goes to the person's own agent and a plugged-in backend (tests) is no Ollama, so neither asks.
+    const reported = handoff || ctx.bmoBackend ? null : await reportedWindow(s, { fetch: directFetchOf(ctx.fetch) });
+    // The budget caps the digest and what dp fills up to; a prompt over what the window leaves (without one: over
+    // runTokenLimit(budget), settings.ts) is refused as too large.
     // The command backend gets the handoff variant: the program may write result.json in the folder it runs in.
-    const plan = planTask(env(c), selectors, { passBudgetTokens: s.passBudgetTokens, ...(handoff || command ? { variant: "handoff" as const } : {}) });
+    const plan = planTask(env(c), selectors, planOptionsOf(s, { reported, handoff: !!handoff, command }));
     return { selectors, s, plan };
   };
 
@@ -491,7 +540,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   app.post("/api/bmo/preview", async (c) => {
     const b = await objBody(c);
     const route = routeOf(b);
-    const { s, plan } = prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
+    const { s, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
       return c.json(previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend)) satisfies BmoPreview);
     } catch (e) {
@@ -504,16 +553,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task with "route": "handoff" first and send the hash it returned.');
-    const { s, plan } = prepare(c, b, ["hash"], { write: true });
+    const { s, plan } = await prepare(c, b, ["hash"], { write: true });
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
       if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
       maskReportOf(plan, built); // a "send as it is" item that is not masked here is refused (422)
-      const max = plan.context.maxInputTokens;
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
-      if (max !== undefined && built.estTokens > max) {
-        throw new BmoError("too-large", `The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Ask an architect to raise the budget, or ask about a smaller part of the model.`);
-      }
+      const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
+      if (tooLarge) throw tooLarge;
       const manifest = writeBmoHandoff(project.root, plan.task, built, { template: built.template });
       const offer: HandoffOffer = {
         ...manifest,
@@ -534,7 +581,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const reply = b.reply;
     if (reply !== undefined && typeof reply !== "string") throw new HttpError(422, '"reply" must be text: the answer as the agent or chat app wrote it.');
     if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES) return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.` }, 413);
-    const { s, plan } = prepare(c, b, ["reply"], { write: false });
+    const { s, plan } = await prepare(c, b, ["reply"], { write: false });
     try {
       const dir = openBmoHandoffDir(project.root, false);
       const manifest = dir ? readManifestAt(dir) : null;
@@ -584,7 +631,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task first and send the hash it returned.');
-    const { s, plan } = prepare(c, b, ["hash"]);
+    const { s, plan } = await prepare(c, b, ["hash"]);
     try {
       const w = who(c);
       const result = await runBmo(

@@ -22,13 +22,15 @@ import { readEvidence } from "../import/scan.js";
 import type { HandoffOffer } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { buildDigest } from "./codeExcerpts.js";
+import { limitsFor } from "./contextWindow.js";
 import { fileGate } from "./fileGate.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
 import { HANDOFF_FOLDER } from "./prompts.js";
 import { RedactionScope, withRedaction } from "./redact.js";
-import { getTask, preview, type DescribeInput, type FeedbackNote, type ImportLevelInput, type SuggestLabelsInput, type Task, type TaskContext, type TaskResult } from "./tasks.js";
+import { windowOptionsOf, type BmoSettings } from "./settings.js";
+import { getTask, preview, sizeRefusal, type DescribeInput, type FeedbackNote, type ImportLevelInput, type SuggestLabelsInput, type Task, type TaskContext, type TaskResult } from "./tasks.js";
 
 /** The tasks that make an import file; the only ones the import handoff offers. */
 export const HANDOFF_TASKS = ["import-level", "describe-to-model", "suggest-labels"] as const;
@@ -110,7 +112,8 @@ function taskContext(project: Project, code: CodeSource): TaskContext {
 
 /**
  * The inputs of the requested task, from the project as it is now. A ModelError says what is missing (a scan, a container).
- * `maxDigestTokens`: a direct run's budget from the BMO settings; the digest is cut at the lower of it and the intake's budget.
+ * `maxDigestTokens`: the most the digest may be (a direct run's budget from the BMO settings, or what the model's context
+ * window leaves for it); the digest is cut at the lower of it and the intake's budget.
  */
 export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, opts: { maxDigestTokens?: number } = {}): ImportLevelInput | DescribeInput | SuggestLabelsInput {
   project.reloadIfChanged();
@@ -151,17 +154,66 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
   };
 }
 
-/** Build the prompt for the handoff variant and write the handoff folder; returns what the page shows ("Copy prompt") and what the CLI prints. */
-export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest): HandoffOffer {
+/** The most times the digest of one prompt is built. */
+const MAX_DIGEST_PASSES = 3;
+
+/**
+ * `buildInputs`, with the digest cut until the whole prompt fits in `inputTokens` (Wave 14a: what the model's context window
+ * leaves; absent: the digest is not cut to fit). What the rest of the prompt takes is known only once it was built, so the
+ * prompt is built and measured, and the digest is built again with what is left, up to three times in all. When it still does
+ * not fit, the last one is returned and the size check refuses it (`sizeRefusal`).
+ *
+ * A redaction remembers what the inputs it saw masked and let through, so each pass reads the code under a new one (`fresh`),
+ * and only the last pass's is returned: nothing of a digest that was thrown away reaches the preview's lists.
+ */
+export function fitInputs(
+  project: Project,
+  drafts: Drafts,
+  code: CodeSource,
+  req: HandoffRequest,
+  o: { maxDigestTokens?: number; inputTokens?: number; fresh: () => RedactionScope; context: (redaction: RedactionScope) => TaskContext },
+): { inputs: ReturnType<typeof buildInputs>; redaction: RedactionScope } {
+  const task = getTask(req.task) as Task<unknown>;
+  const limit = o.inputTokens;
+  let max = limit === undefined ? o.maxDigestTokens : Math.min(limit, o.maxDigestTokens ?? Infinity);
+  for (let pass = 1; ; pass++) {
+    const redaction = o.fresh();
+    const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req, max === undefined ? {} : { maxDigestTokens: max }));
+    const digest = "digest" in inputs ? inputs.digest : undefined;
+    if (limit === undefined || !digest || pass === MAX_DIGEST_PASSES || max === 0) return { inputs, redaction };
+    let estTokens: number;
+    try {
+      ({ estTokens } = preview(task, inputs, o.context(redaction)));
+    } catch {
+      return { inputs, redaction }; // the prompt cannot be built: the preview says why
+    }
+    if (estTokens <= limit) return { inputs, redaction };
+    // What is left for the digest once the rest is taken off (2: both numbers are rounded up).
+    max = Math.max(0, limit - (estTokens - digest.estTokens) - 2);
+  }
+}
+
+/**
+ * Build the prompt for the handoff variant and write the handoff folder; returns what the page shows ("Copy prompt") and what the
+ * CLI prints. `settings`: the BMO settings (`requireLlmOn` returns them). With a context window typed for the handoff the digest
+ * is cut to fit it, and a prompt that is still over it is refused (a ModelError, nothing is written); without one there is no limit.
+ */
+export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, settings?: BmoSettings): HandoffOffer {
   const task = getTask(req.task) as Task<unknown>;
   // The project's "not a secret" list applies here as in a BMO run (Wave 25a). "Send as it is" does not: this handoff has no
   // preview whose hash a person confirms, so everything else stays masked.
   const list = readNotSecret(project.root);
-  const redaction = new RedactionScope({ notSecret: list.entries, notSecretProblem: list.problem });
-  const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req));
+  const fresh = () => new RedactionScope({ notSecret: list.entries, notSecretProblem: list.problem });
+  const w = settings ? windowOptionsOf(settings, { handoff: true }) : null;
+  const limits = w?.window ? limitsFor(w.window, { task: task.maxOutputTokens, ...w.replyCaps }) : null;
+  const sizes: Pick<TaskContext, "limits" | "maxInputTokens"> = limits ? { limits, maxInputTokens: limits.inputTokens } : {};
+  const context = (redaction: RedactionScope): TaskContext => ({ ...taskContext(project, code), ...sizes, redaction });
+  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
   let built;
   try {
-    built = preview(task, inputs, { ...taskContext(project, code), redaction });
+    built = preview(task, inputs, context(redaction));
+    const tooLarge = sizeRefusal(task, built.estTokens, sizes);
+    if (tooLarge) throw tooLarge;
   } catch (e) {
     if (e instanceof BmoError) throw new ModelError(e.message);
     throw e;

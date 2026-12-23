@@ -280,6 +280,8 @@ export interface ObjectExcerptOptions {
   maxFiles?: number;
 }
 
+/** Bytes of one file that are included at most from its start, when the caller gives no other number. */
+export const OBJECT_FILE_BYTES = 16_000;
 /** The lines sent before and after each line of `ObjectExcerptOptions.keep`. */
 const KEEP_AROUND = 3;
 
@@ -319,7 +321,7 @@ function gapsOf(sent: readonly [number, number][], total: number): [number, numb
 export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, paths: string[], opts: ObjectExcerptOptions): ObjectExcerpts {
   const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
   const maxFiles = opts.maxFiles ?? 24;
-  const maxFile = opts.maxFileBytes ?? 16_000;
+  const maxFile = opts.maxFileBytes ?? OBJECT_FILE_BYTES;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   // In the order given (an object's code paths are in the order a person listed them).
   const roots = [...new Set(paths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];

@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { BMO_HANDOFF_FOLDER } from "../src/assistant/prompts.js";
 import { handoffPrompt } from "../src/assistant/handoffBackend.js";
-import { parseSelectors, planTask, type BmoEnv } from "../src/assistant/runTask.js";
+import { parseSelectors, planOptionsOf, planTask, type BmoEnv } from "../src/assistant/runTask.js";
 import { readSettings } from "../src/assistant/settings.js";
 import { preview } from "../src/assistant/tasks.js";
 import { DiskCode } from "../src/core/codeFiles.js";
@@ -137,10 +137,7 @@ export function buildBmoExample(): BmoExample {
         element: EXAMPLE_ELEMENT,
         lens: "architect",
       }),
-      {
-        passBudgetTokens: readSettings(project.root).passBudgetTokens,
-        variant: "handoff",
-      },
+      planOptionsOf(readSettings(project.root), { handoff: true }),
     );
     const built = preview(plan.task, plan.inputs, plan.context);
     const prompt = handoffPrompt(plan.task, built, {

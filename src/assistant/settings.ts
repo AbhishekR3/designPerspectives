@@ -20,14 +20,18 @@
  * - Claude API and OpenAI API: the host is pinned (api.anthropic.com, api.openai.com); `endpoint` is refused
  *   unless `allowCustomEndpoint: true` is also set;
  * - Ollama: `http://127.0.0.1:11434` by default; another endpoint is allowed;
+ * - a server that speaks the OpenAI chat API (`openai-compatible`, Wave 14a): the person gives its address (a `/v1` at the
+ *   end is accepted); one that is not this computer needs `allowCustomEndpoint: true` and a named credential;
  * - any endpoint is http(s) with no user name or password, query or fragment, and a host that is not loopback
  *   (127.0.0.0/8, ::1, localhost) must use https.
- * The key is only ever sent to the configured provider's host; Ollama gets no key.
+ * The key is only ever sent to the configured provider's host; Ollama gets no key, and an `openai-compatible` server gets one
+ * only when the settings name the credential (`credential`): dp never picks one for an address a person typed.
  *
  * The command backend's `command` is read from this file, but counts only once it was accepted on this machine for this
  * folder (commandAccept.ts): a cloned or copied folder can bring a file with any command, and `routeFor` gives no route for one.
  */
 
+import { createHash } from "node:crypto";
 import { baseOf, checkServiceUrl, isLinkLocal, isLoopback } from "../core/hosts.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,34 +42,42 @@ import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
+import { knownWindow, windowFor, windowKey, WINDOW_LIMITS, type WindowTarget } from "./contextWindow.js";
 import { LLM_OFF, NEEDS_LLM } from "../shared/types.js";
-import type { FieldError, Role } from "../shared/types.js";
+import type { BmoWindow, FieldError, Role } from "../shared/types.js";
 
 export { LLM_OFF, NEEDS_LLM };
 
 export const BMO_SETTINGS_FILE = path.join(".dp", "bmo.json");
-export const PROVIDERS = ["anthropic", "openai", "ollama"] as const;
+export const PROVIDERS = ["anthropic", "openai", "ollama", "openai-compatible"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const BACKENDS = ["handoff", "direct", "command"] as const;
 export type BackendKind = (typeof BACKENDS)[number];
 export const ROLES: readonly Role[] = ["architect", "engineer", "viewer"];
 
-/** The host each cloud provider is pinned to, and Ollama's default address. */
-export const PROVIDER_BASE: Record<Provider, string> = {
+/** The host each cloud provider is pinned to, and Ollama's default address. An `openai-compatible` server has none: the person gives it. */
+export const PROVIDER_BASE = {
   anthropic: "https://api.anthropic.com",
   openai: "https://api.openai.com",
   ollama: "http://127.0.0.1:11434",
-};
+} as const satisfies Partial<Record<Provider, string>>;
 
-/** The model used when the settings name none (Ollama has no default: the person names a local model). */
+/** The model used when the settings name none (a local server has no default: the person names its model). */
 export const DEFAULT_MODEL: Record<Provider, string | null> = {
   anthropic: "claude-opus-5-5",
   openai: "gpt-6-astra",
   ollama: null,
+  "openai-compatible": null,
 };
 
 /** Largest output a run may ask for (the cloud providers' current maximum). */
 export const MAX_OUTPUT_LIMIT = 128_000;
+
+/** The longest a model may be kept loaded after a run (seconds): a day. */
+export const KEEP_ALIVE_MAX = 86_400;
+
+/** The most windows the settings keep (one per model the person typed one for). */
+export const CONTEXT_WINDOWS_MAX = 50;
 
 export interface BmoSettings {
   /** "Use an LLM" (COD-10). Off: nothing builds a prompt, sends one or writes a handoff file; BMO's fixed commands still work. */
@@ -75,9 +87,9 @@ export interface BmoSettings {
   model?: string;
   /** Base address (scheme, host, optional port and path prefix); the provider's path is added to it. */
   endpoint?: string;
-  /** Needed for an `endpoint` with the Claude API or the OpenAI API (a gateway or proxy of the team's own). */
+  /** Needed for an `endpoint` with the Claude API or the OpenAI API (a gateway or proxy of the team's own), and for an `openai-compatible` server that is not this computer. */
   allowCustomEndpoint?: boolean;
-  /** Name in the credentials store; without it, the first usable credential of the provider. */
+  /** Name in the credentials store; without it, the first usable credential of the provider (never for `openai-compatible`: no name, no key). */
   credential?: string;
   /**
    * The command backend (Wave 25b): the person's own agent program, as a list of arguments (no shell). dp runs it with the
@@ -93,6 +105,11 @@ export interface BmoSettings {
   passBudgetTokens: number;
   /** Cap on the output tokens of a run (each task asks for its own amount; the lower one is used). */
   maxOutputTokens?: number;
+  /** The context windows a person typed (tokens), by `windowKey` (contextWindow.ts): `<provider>/<model>`, `handoff` or
+   *  `command/<hash of its arguments>`. Kept per model, so one typed for a model never counts for another. For Ollama it is also the cap on `num_ctx`. */
+  contextWindows?: Record<string, number>;
+  /** Ollama only: how long the model stays loaded after a run (seconds; 0: unloaded at once). Absent: not sent, Ollama's own setting counts. */
+  keepAliveSeconds?: number;
   /** Time for one run, both attempts included. */
   timeoutSeconds: number;
   /** Prices the person entered (per million tokens, in their currency); there are no built-in prices. */
@@ -151,6 +168,8 @@ const KEYS = new Set([
   "projects",
   "passBudgetTokens",
   "maxOutputTokens",
+  "contextWindows",
+  "keepAliveSeconds",
   "timeoutSeconds",
   "pricePerMTok",
   "keepPrompts",
@@ -167,12 +186,17 @@ export { isLinkLocal, isLoopback };
  * The rules are the same whether the endpoint is the default or a custom one, so a default can never be weaker.
  */
 export function checkEndpoint(provider: Provider, endpoint: string | undefined, allowCustom: boolean): { base: string } | { error: string } {
-  const raw = endpoint ?? PROVIDER_BASE[provider];
-  if (endpoint !== undefined && provider !== "ollama" && !allowCustom) {
+  if (provider === "openai-compatible" && endpoint === undefined) return { error: "Give the address of the server (for example http://127.0.0.1:8080)." };
+  const raw = endpoint ?? PROVIDER_BASE[provider as keyof typeof PROVIDER_BASE];
+  if (endpoint !== undefined && (provider === "anthropic" || provider === "openai") && !allowCustom) {
     return { error: `The ${provider === "anthropic" ? "Claude API" : "OpenAI API"} is reached at ${PROVIDER_BASE[provider]} only; another endpoint needs "allowCustomEndpoint": true as well.` };
   }
   try {
-    return { base: baseOf(checkServiceUrl(raw, "endpoint")) };
+    const u = checkServiceUrl(raw, "endpoint");
+    if (provider !== "openai-compatible") return { base: baseOf(u) };
+    if (!allowCustom && !isLoopback(u.hostname)) return { error: 'A server that is not this computer (127.0.0.1, ::1, localhost) needs "allowCustomEndpoint": true as well.' };
+    // These servers write their address with or without /v1; dp adds it to the path itself.
+    return { base: baseOf(u).replace(/\/v1$/, "") };
   } catch (e) {
     if (e instanceof ModelError) return { error: e.message };
     throw e;
@@ -247,6 +271,33 @@ function parseCommand(v: unknown, errors: FieldError[]): BmoCommand | undefined 
   return out;
 }
 
+/** The typed windows, strictly: each name a `windowKey` (a provider and a model name, `handoff` or `command/<hash>`), each value a
+ *  whole number in `WINDOW_LIMITS`. Names are kept sorted, so the file reads the same whatever order they were typed in. */
+function parseWindows(v: unknown, errors: FieldError[]): Record<string, number> | undefined {
+  const shape = 'An object: "<provider>/<model>", "handoff" or "command/<hash of its arguments>" to a number of tokens.';
+  if (!isObj(v)) {
+    errors.push({ pointer: "/contextWindows", message: shape });
+    return undefined;
+  }
+  const names = Object.keys(v).sort();
+  if (names.length > CONTEXT_WINDOWS_MAX) {
+    errors.push({ pointer: "/contextWindows", message: `At most ${CONTEXT_WINDOWS_MAX} windows.` });
+    return undefined;
+  }
+  const out: [string, number][] = [];
+  for (const k of names) {
+    const at = `/contextWindows/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+    const slash = k.indexOf("/");
+    const named = k === "handoff" || /^command\/[0-9a-f]{16}$/.test(k) || (slash > 0 && (PROVIDERS as readonly string[]).includes(k.slice(0, slash)) && MODEL_RE.test(k.slice(slash + 1)));
+    if (!named) errors.push({ pointer: at, message: shape });
+    else {
+      const n = int(v[k], at, WINDOW_LIMITS.min, WINDOW_LIMITS.max, errors);
+      if (n !== undefined) out.push([k, n]);
+    }
+  }
+  return out.length ? Object.fromEntries(out) : undefined;
+}
+
 /**
  * Strict reading of a settings object: unknown keys are refused, every field is checked, the endpoint rules
  * apply. Missing fields take their defaults. Returns the settings, or the field errors (JSON pointers).
@@ -318,6 +369,14 @@ export function parseSettings(value: unknown): { settings?: BmoSettings; errors:
   if (v.maxOutputTokens !== undefined) {
     const n = int(v.maxOutputTokens, "/maxOutputTokens", 256, MAX_OUTPUT_LIMIT, errors);
     if (n !== undefined) s.maxOutputTokens = n;
+  }
+  if (v.contextWindows !== undefined) {
+    const w = parseWindows(v.contextWindows, errors);
+    if (w) s.contextWindows = w;
+  }
+  if (v.keepAliveSeconds !== undefined) {
+    const n = int(v.keepAliveSeconds, "/keepAliveSeconds", 0, KEEP_ALIVE_MAX, errors);
+    if (n !== undefined) s.keepAliveSeconds = n;
   }
   if (v.timeoutSeconds !== undefined) s.timeoutSeconds = int(v.timeoutSeconds, "/timeoutSeconds", 1, 3_600, errors) ?? s.timeoutSeconds;
   if (v.pricePerMTok !== undefined) {
@@ -468,8 +527,35 @@ export type Credentials = Pick<CredentialStore, "list" | "get">;
 export const effectiveCommand = (s: BmoSettings): { argv: string[]; timeoutSeconds: number } | null =>
   s.backend === "command" && s.command ? { argv: [...s.command.argv], timeoutSeconds: s.command.timeoutSeconds ?? s.timeoutSeconds } : null;
 
-/** The model a run uses: the one named, or the provider's default (null: none, Ollama needs one). */
+/** The model a run uses: the one named, or the provider's default (null: none, a local server needs one). */
 export const effectiveModel = (s: BmoSettings): string | null => (s.provider ? (s.model ?? DEFAULT_MODEL[s.provider]) : null);
+
+/** A short hash of a command's arguments (not its timeout): the model it runs is one of them, so its window belongs to the whole list. */
+const argvId = (argv: readonly string[]): string => createHash("sha256").update(JSON.stringify(argv), "utf-8").digest("hex").slice(0, 16);
+
+/** What decides the context window with these settings (contextWindow.ts). */
+export const windowTarget = (s: BmoSettings): WindowTarget => ({ backend: s.backend, provider: s.provider ?? null, model: effectiveModel(s), command: s.command ? argvId(s.command.argv) : null });
+
+/** The context window of the model these settings use; `reported`: what the local runtime says of it (localRuntime.ts). Null: "limit not set". */
+export const windowOf = (s: BmoSettings, reported: number | null = null): BmoWindow | null => windowFor(windowTarget(s), s.contextWindows, reported);
+
+/** What a run is planned with for the context window: the window, and the caps on the reply besides the task's own (`limitsFor`). */
+export interface WindowOptions {
+  window: BmoWindow | null;
+  replyCaps: { settings: number | null; model: number | null };
+}
+
+/**
+ * The window and the reply caps of a run with these settings: the one way every caller finds them. `handoff`: the prompt is
+ * written for the person's own agent, whatever the settings' backend is, so the window typed for `handoff` counts. The settings'
+ * `maxOutputTokens` caps the reply only where dp makes the call: an agent of the person's own never hears of it.
+ */
+export function windowOptionsOf(s: BmoSettings, o: { reported?: number | null; handoff?: boolean } = {}): WindowOptions {
+  const t: BmoSettings = o.handoff ? { ...s, backend: "handoff" } : s;
+  const model = effectiveModel(t);
+  const known = t.backend === "direct" && t.provider && model ? knownWindow(t.provider, model) : null;
+  return { window: windowOf(t, o.reported ?? null), replyCaps: { settings: t.backend === "direct" ? (t.maxOutputTokens ?? null) : null, model: known?.output ?? null } };
+}
 
 /** The base address a run goes to (checked again), or null without a provider or with a bad endpoint. */
 export function destination(s: BmoSettings): string | null {
@@ -478,9 +564,20 @@ export function destination(s: BmoSettings): string | null {
   return "base" in c ? c.base : null;
 }
 
+/** Whether a run needs no key with these settings: Ollama, and an `openai-compatible` server on this computer when no
+ *  credential is named. */
+export function needsNoKey(s: BmoSettings): boolean {
+  if (s.provider === "ollama") return true;
+  if (s.provider !== "openai-compatible" || s.credential) return false;
+  const base = destination(s);
+  return base !== null && isLoopback(new URL(base).hostname);
+}
+
 /** The stored credential a run would use (name only; never the value), and whether it can be read. */
 export function credentialFor(s: BmoSettings, creds: Credentials): { name: string; usable: boolean } | null {
   if (!s.provider || s.provider === "ollama") return null;
+  // The address is one a person typed: only the credential they named for it goes there, never one dp picks.
+  if (s.provider === "openai-compatible" && !s.credential) return null;
   let list;
   try {
     list = creds.list().credentials;
@@ -509,10 +606,12 @@ export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok:
   if (s.backend === "command") return { ok: false, reason: "BMO runs your own agent program (the command backend); dp calls no model itself." };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
-  if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the local model to use in the BMO settings.` };
+  if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the model to use in the BMO settings.` };
   if (!destination(s)) return { ok: false, reason: "The endpoint in the BMO settings is not allowed." };
-  if (s.provider !== "ollama") {
+  if (!needsNoKey(s)) {
     const c = credentialFor(s, creds);
+    if (!c && s.provider === "openai-compatible" && !s.credential)
+      return { ok: false, reason: `${NEEDS_LLM} The server is not this computer, so name the stored credential to use for it in the BMO settings.` };
     if (!c) return { ok: false, reason: `${NEEDS_LLM} ${s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.`}` };
     if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
   }
@@ -567,6 +666,10 @@ export interface BmoPublicStatus {
   hasCredential: boolean;
   passBudgetTokens: number;
   maxOutputTokens: number | null;
+  /** The name the window is typed under in `contextWindows`, or null while no model or command is chosen. */
+  windowKey: string | null;
+  /** The window dp knows without a call (typed, or its table); null: not set. */
+  window: BmoWindow | null;
   timeoutSeconds: number;
   pricePerMTok: { input: number; output: number } | null;
 }
@@ -582,9 +685,11 @@ export function publicStatus(s: BmoSettings, creds: Credentials): BmoPublicStatu
     model: effectiveModel(s),
     host: base ? new URL(base).host : null,
     credential: c?.name ?? null,
-    hasCredential: s.provider === "ollama" ? true : !!c?.usable,
+    hasCredential: needsNoKey(s) || !!c?.usable,
     passBudgetTokens: s.passBudgetTokens,
     maxOutputTokens: s.maxOutputTokens ?? null,
+    windowKey: windowKey(windowTarget(s)),
+    window: windowOf(s),
     timeoutSeconds: s.timeoutSeconds,
     pricePerMTok: s.pricePerMTok ? { ...s.pricePerMTok } : null,
   };

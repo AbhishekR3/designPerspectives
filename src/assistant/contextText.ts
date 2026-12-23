@@ -9,6 +9,8 @@
  *                            element, the first diagram whose scope is the element, else the diagram of the nearest parent, else
  *                            the landscape; for a relationship, the deepest diagram that draws its line (reviewDiagramFor).
  *   `code` (the --code flag): puts the code excerpts into an explain pack (implied by for "code"); a review pack has none.
+ *
+ * The pack is sized by the settings' budget alone: no model is chosen here, so no context window (Wave 14a) applies.
  */
 
 import { compute, diagramList, parseKey } from "../core/diagrams.js";

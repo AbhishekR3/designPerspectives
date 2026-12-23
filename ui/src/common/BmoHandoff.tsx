@@ -10,6 +10,7 @@ import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
 import { CopyButton } from "./CopyButton";
 import { errorMessage } from "./notify";
+import { isTooLarge } from "./RequestSize";
 import { PasteProblem, PromptBlock, useChatApp, type ChatApp } from "./PasteBox";
 
 interface Failure {
@@ -44,12 +45,15 @@ export function BmoHandoffSteps({
   onResult,
   onPreviewAgain,
   idPrefix = "bmo",
+  overId,
 }: {
   request: BmoRequest;
   preview: BmoPreview;
   onResult(r: BmoRunResult): void;
   onPreviewAgain(): void;
   idPrefix?: string;
+  /** The id of the "too large" message, which says why nothing is written. */
+  overId?: string;
 }) {
   const [offer, setOffer] = useState<HandoffOffer | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -66,7 +70,9 @@ export function BmoHandoffSteps({
     setPasted("");
   }, [preview.hash]);
 
+  const tooLarge = isTooLarge(preview);
   const write = async () => {
+    if (busy !== null || tooLarge) return;
     setBusy("write");
     setFailure(null);
     try {
@@ -101,7 +107,15 @@ export function BmoHandoffSteps({
   return (
     <div className="bmo-handoff" data-testid={t("handoff")}>
       <div className="row wrap">
-        <button className={offer ? undefined : "primary"} onClick={() => void write()} disabled={busy !== null} aria-busy={busy === "write"} data-autofocus data-testid={t("handoff-write")}>
+        <button
+          className={offer ? undefined : "primary"}
+          onClick={() => void write()}
+          // Not `disabled`: the button keeps the keyboard while it writes, and can be reached to hear why it does nothing.
+          aria-disabled={busy !== null || tooLarge || undefined}
+          aria-describedby={tooLarge ? overId : undefined}
+          aria-busy={busy === "write"}
+          data-testid={t("handoff-write")}
+        >
           {offer || failure?.stale ? "Write the files again" : "Write the files"}
         </button>
       </div>
@@ -136,7 +150,7 @@ export function BmoHandoffSteps({
           ) : (
             <>
               <p className="small">1. Copy the prompt and paste it into your chat app.</p>
-              <PromptBlock prompt={offer.prompt} estTokens={offer.estTokens} t={t} />
+              <PromptBlock prompt={offer.prompt} estTokens={offer.estTokens} modelLimit={preview.limits ? preview.maxInputTokens : null} t={t} />
               <p className="small">2. Paste the reply here. dp checks it at once.</p>
             </>
           )}

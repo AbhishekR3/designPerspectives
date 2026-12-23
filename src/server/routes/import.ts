@@ -152,8 +152,9 @@ export function registerImport(app: Hono, ctx: Ctx): void {
   // "Use an LLM" off (COD-10): refused before any prompt is built or any file written. The settings are the hub's in a hub.
   app.post("/api/import/handoff", async (c) => {
     const req = parseHandoffRequest(await objBody(c));
-    requireLlmOn(ctx.credentials.root);
-    return c.json(writeImportHandoff(project, drafts, disk, req));
+    // The settings also give the context window typed for the handoff (Wave 14a): a prompt over it is refused, and nothing is written.
+    const settings = requireLlmOn(ctx.credentials.root);
+    return c.json(writeImportHandoff(project, drafts, disk, req, settings));
   });
 
   app.post("/api/import/handoff/result", async (c) => {

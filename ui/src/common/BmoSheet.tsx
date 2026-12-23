@@ -25,6 +25,7 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
+import { isTooLarge, RequestSize } from "./RequestSize";
 import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
@@ -120,6 +121,13 @@ export function BmoSheet({
     }
   }, [phase]);
 
+  // The preview arrives after the dialog opened, and takes the focused Close button away with it. The focus goes to the dialog,
+  // not to Send: a held or repeated Enter must never send a prompt that nobody has read (COD-03).
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase.name === "preview" && document.activeElement === document.body) actions.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+  }, [phase]);
+
   return (
     <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
@@ -156,7 +164,7 @@ export function BmoSheet({
         </>
       )}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
-        <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} onSendAsIs={setAsIs} />
+        <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} handoff={handoff} onSendAsIs={setAsIs} />
       )}
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {status && !blocked && phase.name === "preview" && (seenLocal.current.size > 0 || phase.preview.localFile) && (
@@ -201,16 +209,22 @@ export function BmoSheet({
         </div>
       )}
 
-      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} />}
+      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />}
 
-      <div className="modal-actions">
+      <div className="modal-actions" ref={actions}>
         {phase.name === "preview" && status && !blocked && (
           <>
             <button onClick={onClose} data-testid="bmo-cancel">
               Cancel
             </button>
             {!handoff && (
-              <button className="primary" onClick={() => void send(phase.preview)} data-autofocus data-testid="bmo-send">
+              <button
+                className="primary"
+                onClick={() => (isTooLarge(phase.preview) ? undefined : void send(phase.preview))}
+                aria-disabled={isTooLarge(phase.preview) || undefined}
+                aria-describedby={isTooLarge(phase.preview) ? "bmo-too-large" : undefined}
+                data-testid="bmo-send"
+              >
                 Send to BMO
               </button>
             )}
@@ -302,7 +316,19 @@ function PickThreads({ threads, picked, onToggle }: { threads: BmoPickableThread
   );
 }
 
-function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoStatus; preview: BmoPreview; cancelled: boolean; onSendAsIs(choice: BmoSendAsIs | undefined): void }) {
+function PreviewView({
+  status,
+  preview,
+  cancelled,
+  handoff,
+  onSendAsIs,
+}: {
+  status: BmoStatus;
+  preview: BmoPreview;
+  cancelled: boolean;
+  handoff: boolean;
+  onSendAsIs(choice: BmoSendAsIs | undefined): void;
+}) {
   const d = preview.destination;
   const where = destinationText(preview) || "a test backend";
   return (
@@ -318,7 +344,8 @@ function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoSt
       <PreviewMeta preview={preview} />
       {d.provider !== "handoff" && status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
-          dp sends the prompt and the listed file excerpts to {d.host} with your key.
+          dp sends the prompt and the listed file excerpts to {d.host}
+          {d.provider === "ollama" || (d.provider === "openai-compatible" && status.credential === null) ? "" : " with your key"}.
         </p>
       )}
       <h4>
@@ -355,11 +382,11 @@ function PreviewView({ status, preview, cancelled, onSendAsIs }: { status: BmoSt
         </div>
       )}
       <MaskedValues preview={preview} onChange={onSendAsIs} />
-      <p className="small" data-testid="bmo-size">
-        About {preview.estTokens.toLocaleString()} tokens
-        {preview.maxInputTokens ? ` (the most a run takes is ${preview.maxInputTokens.toLocaleString()})` : ""}. {preview.redactions} value{preview.redactions === 1 ? "" : "s"} hidden in the prompt.
+      <RequestSize preview={preview} canAdmin={status.canAdmin} handoff={handoff} testId="bmo-size" overId="bmo-too-large">
+        {" "}
+        {preview.redactions} value{preview.redactions === 1 ? "" : "s"} hidden in the prompt.
         {preview.estCost && ` Estimated cost about ${preview.estCost.total.toFixed(4)} for the input, from the prices in the settings.`}
-      </p>
+      </RequestSize>
       <details className="bmo-prompt" data-testid="bmo-prompt">
         <summary>Show the full prompt</summary>
         <h4>Instructions</h4>

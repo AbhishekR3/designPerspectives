@@ -143,6 +143,8 @@ export interface PackInput {
   totalTokens: number | null;
   /** The code block uses at most this many tokens as well (the ask task's cap), or null/undefined: only its share. */
   codeCapTokens?: number | null;
+  /** A block whose first item always goes in, whatever its share: what the task is about (Wave 14a, a small context window). */
+  keepFirst?: BlockName;
   hidden?: VisibilityRule;
   /** What the caller already left out (files not opened, sections the lens hides, fields left out on purpose). */
   leftOut?: LeftOut[];
@@ -800,7 +802,7 @@ export function buildPack(i: PackInput): ContextPack {
       const low = x.item.lowRank !== undefined;
       if (budget === null) {
         keep.add(n);
-      } else if (!full && !(low && dropped) && used + x.tokens <= budget) {
+      } else if ((b.name === i.keepFirst && n === rank[0]) || (!full && !(low && dropped) && used + x.tokens <= budget)) {
         keep.add(n);
         used += x.tokens;
       } else {

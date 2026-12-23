@@ -261,6 +261,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   // Wave 25a: the project's "not a secret" list and the Test per route are BMO settings too
   "PUT /api/bmo/not-secret": "bmo.settings",
   "POST /api/bmo/test": "bmo.settings",
+  // Wave 14a: what the local runtime says of the settings' model (its context window, the GPU share)
+  "POST /api/bmo/runtime": "bmo.settings",
   // Wave 25b (security review): accept the settings' command on this machine
   "POST /api/bmo/command/accept": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",

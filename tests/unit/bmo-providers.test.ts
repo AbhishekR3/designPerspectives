@@ -57,9 +57,9 @@ const openaiBody = (content: string): string =>
     id: "c",
     model: "gpt-4o",
     choices: [{ index: 0, message: { role: "assistant", content, refusal: null }, finish_reason: "stop" }],
-    usage: { prompt_tokens: 1, completion_tokens: 1 },
+    usage: { prompt_tokens: 3, completion_tokens: 1 },
   });
-const ollamaBody = (content: string): string => JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason: "stop", prompt_eval_count: 1, eval_count: 1 });
+const ollamaBody = (content: string): string => JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason: "stop", prompt_eval_count: 3, eval_count: 1 });
 
 const req = (over: Partial<BmoRequest> = {}): BmoRequest => ({ system: "SYSTEM", user: "USER", maxOutputTokens: 4000, task: "explain", schema: CITED_TEXT_SCHEMA, ...over });
 
@@ -125,12 +125,13 @@ describe("the citation schema through each provider", () => {
     expect(cite.kind).toMatchObject({ enum: ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment"] });
   });
 
-  it("Ollama: the schema as it is", () => {
+  it("Ollama and a server that speaks the OpenAI chat API: the schema as it is", () => {
     expect(providerSchema("ollama", CITED_TEXT_SCHEMA)).toEqual(CITED_TEXT_SCHEMA);
+    expect(providerSchema("openai-compatible", CITED_TEXT_SCHEMA)).toEqual(CITED_TEXT_SCHEMA);
   });
 
   it("an answer written in each provider's form comes back as the original answer", () => {
-    for (const provider of ["anthropic", "openai", "ollama"] as const) {
+    for (const provider of ["anthropic", "openai", "ollama", "openai-compatible"] as const) {
       const wire = toProviderValue(provider, CITED_TEXT_SCHEMA, SAMPLE);
       const back = JSON.parse(restoreAnswer(provider, CITED_TEXT_SCHEMA, JSON.stringify(wire)));
       expect(back, provider).toEqual(SAMPLE);
@@ -145,11 +146,12 @@ describe("the citation schema through each provider", () => {
     expect(restoreAnswer("openai", CITED_TEXT_SCHEMA, "Not JSON.")).toBe("Not JSON.");
   });
 
-  it("the three direct backends return the restored answer for a text task", async () => {
+  it("the direct backends return the restored answer for a text task", async () => {
     const cases: [string, BmoSettings, (c: string) => string][] = [
       ["anthropic", settings({ provider: "anthropic" }), claudeBody],
       ["openai", settings({ provider: "openai", model: "gpt-4o" }), openaiBody],
       ["ollama", settings({ provider: "ollama", model: "qwen3:32b" }), ollamaBody],
+      ["openai-compatible", settings({ provider: "openai-compatible", model: "qwen3", endpoint: "http://127.0.0.1:8080" }), openaiBody],
     ];
     for (const [provider, s, body] of cases) {
       const st = stub(body(JSON.stringify(toProviderValue(provider as never, CITED_TEXT_SCHEMA, SAMPLE))));
@@ -206,6 +208,10 @@ describe("temperature and seed in each request", () => {
     expect(body).not.toHaveProperty("temperature");
     expect(body).not.toHaveProperty("seed");
     expect(samplingFor("ollama", "anything")).toEqual({ temperature: 0, seed: BMO_SEED });
+  });
+
+  it("a server that speaks the OpenAI chat API: temperature 0 and the seed, for every model", () => {
+    for (const m of ["anything", "gpt-6-astra", null]) expect(samplingFor("openai-compatible", m)).toEqual({ temperature: 0, seed: BMO_SEED });
   });
 
   it("the handoff and a plugged-in backend ask for nothing", () => {

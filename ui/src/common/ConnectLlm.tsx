@@ -45,7 +45,8 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
           )}
         </li>
         <li data-testid="bmo-connect-local">
-          <strong>A local runtime</strong> — Ollama on this machine; nothing leaves it. {admin && <a href="#/settings/credentials">Set it up in the BMO settings</a>}
+          <strong>A local runtime</strong> — Ollama, or another server that speaks the OpenAI API; on this machine, nothing leaves it.{" "}
+          {admin && <a href="#/settings/credentials">Set it up in the BMO settings</a>}
         </li>
         <li data-testid="bmo-connect-handoff">
           <strong>Your own agent or chat app</strong> — dp writes the prompt to a file; your agent or chat app answers; dp checks the answer. dp sends nothing.

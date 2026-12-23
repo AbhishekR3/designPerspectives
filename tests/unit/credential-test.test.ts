@@ -5,9 +5,9 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { testCredential } from "../../src/assistant/connectionTest.js";
+import { testCredential, testDirectRoute } from "../../src/assistant/connectionTest.js";
 import { ANTHROPIC_VERSION, type DirectFetch } from "../../src/assistant/providerBackend.js";
-import { writeSettings } from "../../src/assistant/settings.js";
+import { parseSettings, writeSettings } from "../../src/assistant/settings.js";
 import { CredentialStore, fixedKey, KEY_FILE, keySource } from "../../src/core/credentials.js";
 import type { Fetch } from "../../src/core/util.js";
 import { client, demoDir, tmpDir } from "./helpers.js";
@@ -183,6 +183,89 @@ describe("test connection: the one request", () => {
     }
     const { s, dir } = store();
     await expect(run(s, dir, fake({}).f, { name: "missing" })).rejects.toThrow(/missing/);
+  });
+});
+
+describe("test connection: a server that speaks the OpenAI chat API", () => {
+  const OWN = { enabled: true, backend: "direct", provider: "openai-compatible", model: "qwen3", endpoint: "https://gpu.example.com/llm/v1", allowCustomEndpoint: true };
+  const direct = async (over: object, reply: Reply, provider = "openai-compatible") => {
+    const { s, dir } = store(provider);
+    const { settings, errors } = parseSettings({ ...OWN, ...over });
+    if (!settings) throw new Error(JSON.stringify(errors));
+    const { f, calls } = fake(reply);
+    const r = await testDirectRoute(settings, s, { fetch: f, root: dir });
+    expect(JSON.stringify(r)).not.toContain(KEY);
+    return { r, calls };
+  };
+
+  it("a stored key goes to the address in the BMO settings only when they name exactly this credential", async () => {
+    const { s, dir } = store("openai-compatible");
+    writeSettings(dir, { ...OWN, credential: "cred" });
+    const { f, calls } = fake({});
+    expect(await run(s, dir, f)).toMatchObject({ result: "works", saved: true });
+    expect(calls).toEqual([{ url: "https://gpu.example.com/llm/v1/models", method: "GET", headers: { authorization: `Bearer ${KEY}` } }]);
+  });
+
+  it("without that pairing no call is made, nothing is recorded and the answer says where to choose it", async () => {
+    const cases: (object | null)[] = [
+      null, // no settings
+      { ...OWN, credential: "another" },
+      { ...OWN, credential: undefined },
+      { enabled: true, backend: "direct", provider: "openai", credential: "cred" },
+    ];
+    for (const c of cases) {
+      const { s, dir } = store("openai-compatible");
+      if (c) writeSettings(dir, c);
+      const { f, calls } = fake({});
+      await expect(run(s, dir, f), JSON.stringify(c)).rejects.toThrow(
+        'Choose "cred" in the BMO settings first, with the address of your model server: dp sends a stored key only to the address it is chosen for.',
+      );
+      expect(calls).toHaveLength(0);
+      expect(s.list().credentials[0]!.lastTested).toBeNull();
+    }
+    const { s, dir } = store("openai-compatible");
+    fs.writeFileSync(path.join(dir, ".dp", "bmo.json"), "{ not json");
+    const { f, calls } = fake({});
+    await expect(run(s, dir, f)).rejects.toThrow(/Choose "cred"/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("BMO's route test: a server on this computer needs no key, and gets none that nobody named", async () => {
+    const local = { endpoint: "http://127.0.0.1:8080", allowCustomEndpoint: undefined };
+    const ok = await direct(local, {});
+    expect(ok.r).toEqual({ result: "works", reason: "The model server answered at 127.0.0.1:8080." });
+    expect(ok.calls).toEqual([{ url: "http://127.0.0.1:8080/v1/models", method: "GET", headers: {} }]);
+    expect((await direct(local, { status: 401, body: "PAGE" })).r).toEqual({
+      result: "refused",
+      reason: "The model server asks for a key (HTTP 401). Name the stored credential to use for it in the BMO settings.",
+    });
+    expect((await direct(local, { status: 404, body: "PAGE" })).r).toEqual({ result: "unreachable", reason: "127.0.0.1:8080 answered HTTP 404." });
+  });
+
+  it("BMO's route test: with a named credential the key goes along; without one, a server elsewhere is not called", async () => {
+    const named = await direct({ credential: "cred" }, {});
+    // The key went to an address a person typed, so the answer names it.
+    expect(named.r).toEqual({ result: "works", reason: "The server at gpu.example.com accepted the key." });
+    expect((await direct({ credential: "cred" }, { status: 401 })).r).toEqual({ result: "refused", reason: "The server at gpu.example.com refused the key (HTTP 401)." });
+    expect(named.calls).toEqual([{ url: "https://gpu.example.com/llm/v1/models", method: "GET", headers: { authorization: `Bearer ${KEY}` } }]);
+    for (const [over, provider, result, reason] of [
+      [{}, "openai-compatible", "refused", "The model server is not this computer, so name the stored credential to use for it in the BMO settings."],
+      [{ credential: "gone" }, "openai-compatible", "refused", 'There is no credential "gone".'],
+      [{ credential: "cred" }, "openai", "locked", expect.stringContaining("is for another provider")],
+    ] as const) {
+      const { r, calls } = await direct(over, {}, provider);
+      expect(r).toEqual({ result, reason });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("BMO's route test for Ollama: no key, and no word of one", async () => {
+    const o = { provider: "ollama", endpoint: "http://127.0.0.1:19999", allowCustomEndpoint: undefined };
+    const ok = await direct(o, {}, "ollama");
+    expect(ok.r).toEqual({ result: "works", reason: "Ollama answered at 127.0.0.1:19999." });
+    expect(ok.calls).toEqual([{ url: "http://127.0.0.1:19999/api/tags", method: "GET", headers: {} }]);
+    expect((await direct(o, { status: 500 }, "ollama")).r.reason).toBe("127.0.0.1:19999 answered HTTP 500.");
+    expect((await direct(o, { status: 403 }, "ollama")).r.reason).toBe("Ollama asks for a key (HTTP 403). dp sends no key to Ollama.");
   });
 });
 

@@ -25,9 +25,9 @@ import { citeMark, citedCountText } from "../src/assistant/citations.js";
 import { readPickedFile } from "../src/assistant/packAttachments.js";
 import { BMO_HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
 import { bmoHandoffDir, handoffBackendAt, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
-import { BmoInvalid, destinationOf, parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
 import { readSettings } from "../src/assistant/settings.js";
-import { preview } from "../src/assistant/tasks.js";
+import { preview, sizeRefusal } from "../src/assistant/tasks.js";
 import { DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
 import { ModelError } from "../src/core/modelEdits.js";
@@ -84,12 +84,14 @@ async function main(): Promise<void> {
   };
   const settings = readSettings(project.root);
   const selectors = parseSelectors(body);
-  const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, variant: "handoff" });
+  const plan = planTask(env, selectors, planOptionsOf(settings, { handoff: true }));
   const template = templateRef(plan.template);
   if (plan.task.output !== "text") fail(`The gate is for text tasks; ${plan.task.id} answers with ${plan.task.output}.`);
 
   if (mode === "write") {
     const built = preview(plan.task, plan.inputs, plan.context);
+    const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
+    if (tooLarge) fail(tooLarge.message);
     writeBmoHandoff(project.root, plan.task, built, { template });
     console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
     const lf = plan.localFile;

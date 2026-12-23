@@ -23,7 +23,7 @@ C4Context
   System(dp, "designPerspectives (dp)", "Model-based C4 tool: server, CLI and browser UI")
   System_Ext(git, "Git", "Read-only history of the model and code")
   System_Ext(code, "Code folder", "The user's own source code, read only")
-  System_Ext(llm, "LLM providers", "Claude API, OpenAI API, Ollama")
+  System_Ext(llm, "LLM providers", "Claude API, OpenAI API, Ollama, OpenAI-compatible servers")
   System_Ext(agent, "User's coding agent", "Reads a handoff folder; dp calls no model")
   System_Ext(ci, "CI", "Runs dp check and dp diff")
   Rel(architect, dp, "Uses")
@@ -138,7 +138,7 @@ One sentence each, from CLAUDE.md:
 - **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `notices`, `hub`, `import`, `bmo`, `ui`).
 - **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
 - **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, checks, importer, review; review data stays in `architecture/import/`, never in the model.
-- **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model) and provider (Claude API, OpenAI API, Ollama with plain `fetch`).
+- **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16).
 - **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.
 
 ## 4. How a change flows

@@ -72,7 +72,7 @@ import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./ass
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
-import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
@@ -82,18 +82,25 @@ import {
   LEGACY_KEYS,
   LLM_OFF,
   migrateAllowedRoles,
+  needsNoKey,
+  parseSettings,
   PROVIDERS,
   publicStatus,
   readSettings,
   readSettingsText,
   requireLlmOn,
   routeFor,
+  windowOf,
+  windowOptionsOf,
+  windowTarget,
   writeSettings,
   checkSettingsText,
   writeSettingsText,
   type BmoSettings,
 } from "./assistant/settings.js";
 import { BmoError } from "./assistant/backend.js";
+import { HANDOFF_KEY, windowKey, WINDOW_LIMITS, WINDOW_SOURCE_WORDS } from "./assistant/contextWindow.js";
+import { readRuntime, reportedWindow } from "./assistant/localRuntime.js";
 import { commandBackend } from "./assistant/commandBackend.js";
 import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
@@ -102,7 +109,7 @@ import { loadCorpus } from "./assistant/help.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
-import { preview as buildPreview, TASK_IDS } from "./assistant/tasks.js";
+import { preview as buildPreview, sizeRefusal, TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
 import { ImportRejected, importToDraft } from "./import/importer.js";
@@ -110,7 +117,7 @@ import { analysisTable, evidenceSummary, firstOpenLevel, scanProject } from "./i
 import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
-import type { HandoffOffer } from "./shared/types.js";
+import type { BmoPreview, HandoffOffer } from "./shared/types.js";
 import { EXPORT_EXIT, exportHtml, writeExport } from "./export/exportHtml.js";
 import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
@@ -688,9 +695,11 @@ export function program(): Command {
       }
       const project = openProject(dir, o.codeRoot);
       // "Use an LLM" off (COD-10): --prompt is refused before the scan, so no prompt is built and no file is written.
+      // The settings also give the context window typed for the handoff (Wave 14a).
+      let settings: BmoSettings | undefined;
       if (o.prompt) {
         try {
-          requireLlmOn(project.root);
+          settings = requireLlmOn(project.root);
         } catch (e) {
           if (!(e instanceof ModelError)) throw e;
           console.error(
@@ -708,7 +717,7 @@ export function program(): Command {
         if (o.prompt) {
           const level = o.level ?? firstOpenLevel(project);
           if (!level) throw new ModelError("C1 to C3 are all final: there is nothing left to ask BMO about. Reopen a level first.");
-          const { prompt: _prompt, ...rest } = writeImportHandoff(project, drafts, code, { task: "import-level", level, ...(o.container ? { container: o.container } : {}) });
+          const { prompt: _prompt, ...rest } = writeImportHandoff(project, drafts, code, { task: "import-level", level, ...(o.container ? { container: o.container } : {}) }, settings);
           offer = rest;
         }
         if (o.json) {
@@ -950,6 +959,21 @@ function credentialStore(folder: string, seal = false): CredentialStore {
   return st;
 }
 
+const fmt = (n: number): string => n.toLocaleString("en-US");
+
+/** The size of the prompt `dp bmo run` shows, against what the model's context window leaves when it is known. */
+function sizeLine(pv: BmoPreview): string {
+  const about = `Estimated input: about ${fmt(pv.estTokens)}`;
+  const cost = pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : "";
+  const l = pv.limits;
+  if (l) return `${about} of ${fmt(l.inputTokens)} tokens; window ${fmt(l.window.tokens)} (${WINDOW_SOURCE_WORDS[l.window.source]}), ${fmt(l.replyTokens)} kept for the reply${cost}.`;
+  return `${about} tokens; limit not set${pv.maxInputTokens === null ? "" : ` (a run takes at most ${fmt(pv.maxInputTokens)})`}${cost}.`;
+}
+
+/** What `dp bmo eval` says of the cases whose prompt is over the model's context window; `fate`: what happens or happened to them. */
+const overWindow = (n: number, fate: [one: string, many: string]): string =>
+  n === 1 ? `1 prompt is larger than the model's context window and ${fate[0]}.` : `${n} prompts are larger than the model's context window and ${fate[1]}.`;
+
 /** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. On by default; nothing is sent without a connected LLM and `--yes-send`. */
 function bmoCommands(p: Command): void {
   const bmo = p
@@ -973,8 +997,9 @@ function bmoCommands(p: Command): void {
     .command("status")
     .description("Show the BMO settings and whether a run is possible. Never prints a key.")
     .argument("[path]", "Project (or hub) folder holding .dp/bmo.json.", ".")
+    .option("--runtime", "Also ask the local runtime (Ollama) about the model: its context window and how much of it is on the GPU. No prompt is sent and no model is loaded.")
     .option("--json", "Print the status as JSON.")
-    .action((dir: string, o: { json?: boolean }) => {
+    .action(async (dir: string, o: { runtime?: boolean; json?: boolean }) => {
       const root = path.resolve(dir);
       const s = settingsOf(root);
       const creds = credentialStore(root);
@@ -984,9 +1009,22 @@ function bmoCommands(p: Command): void {
       const can = s.backend === "command" ? r.ready : canRun(s, creds);
       const cmd = effectiveCommand(s);
       const acceptance = commandAcceptance(root, s);
+      // Only --runtime makes a call.
+      const runtime = o.runtime ? await readRuntime(s) : null;
+      const window = windowOf(s, runtime?.window ?? null);
+      // A prompt can go to the person's own agent whatever the backend is, and its window is a different one.
+      const handoffWindow = windowOptionsOf(s, { handoff: true }).window?.tokens ?? null;
+      const keepAlive = s.keepAliveSeconds;
       if (o.json) {
         // A fixed key order: the same settings print the same bytes.
-        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...(cmd ? { command: cmd } : {}), commandAcceptance: acceptance }, null, 2));
+        const more = {
+          handoffWindow,
+          ...(keepAlive === undefined ? {} : { keepAliveSeconds: keepAlive }),
+          ...(cmd ? { command: cmd } : {}),
+          commandAcceptance: acceptance,
+          ...(runtime ? { runtime } : {}),
+        };
+        console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...more }, null, 2));
         return;
       }
       console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
@@ -1009,9 +1047,24 @@ function bmoCommands(p: Command): void {
         console.log(`  provider:    ${st.provider ?? "(none)"}`);
         console.log(`  model:       ${st.model ?? "(none)"}`);
         console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
-        console.log(`  credential:  ${st.provider === "ollama" ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
+        console.log(`  credential:  ${needsNoKey(s) ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
       }
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
+      const notSet = st.windowKey === null ? "limit not set" : "limit not set (dp bmo set --context-window N)";
+      const unasked = s.backend === "direct" && s.provider === "ollama" && st.model && !runtime;
+      console.log(
+        `  context window:  ${window ? `${fmt(window.tokens)} tokens (${WINDOW_SOURCE_WORDS[window.source]})` : unasked ? "not typed; what Ollama reports counts at a run (dp bmo status --runtime)" : notSet}`,
+      );
+      if (s.backend !== "handoff")
+        console.log(
+          `  handoff window:  ${handoffWindow === null ? "limit not set (dp bmo set --handoff-window N)" : `${fmt(handoffWindow)} tokens (${WINDOW_SOURCE_WORDS.typed})`}, for a prompt written for your own agent`,
+        );
+      if (keepAlive !== undefined) console.log(`  keep-alive:  ${keepAlive} s${s.provider === "ollama" ? "" : " (only used with Ollama)"}`);
+      if (runtime) {
+        console.log(`  runtime:     ${terminalLine(runtime.reason)}`);
+        console.log(`  reported window:  ${runtime.window === null ? "not reported" : `${fmt(runtime.window)} tokens`}`);
+        console.log(`  GPU share:   ${runtime.gpuPercent === null ? "not reported" : `about ${runtime.gpuPercent}% (as reported by Ollama; it can be too low)`}`);
+      }
       if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
       else if (r.route === "command") console.log("Ready through your own agent program: dp runs the command above and reads its answer.");
       else console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
@@ -1028,13 +1081,32 @@ function bmoCommands(p: Command): void {
         ...BACKENDS,
       ]),
     )
-    .addOption(new Option("--provider <provider>", "Which service a direct run goes to.").choices([...PROVIDERS]))
-    .option("--model <name>", "The model to ask (Ollama needs one; the cloud providers have a default).")
-    .option("--endpoint <url>", "Another address for the provider (Ollama: any; the cloud providers also need --allow-custom-endpoint). Not http unless this computer.")
+    .addOption(
+      new Option("--provider <provider>", "Which service a direct run goes to. openai-compatible: a server of your own that speaks the OpenAI chat API (needs --endpoint and --model).").choices([
+        ...PROVIDERS,
+      ]),
+    )
+    .option("--model <name>", "The model to ask (Ollama and openai-compatible need one; the cloud providers have a default).")
+    .option(
+      "--endpoint <url>",
+      "Another address for the provider (Ollama: any; the cloud providers, and an openai-compatible server that is not this computer, also need --allow-custom-endpoint). Not http unless this computer.",
+    )
     .option("--clear-endpoint", "Go back to the provider's own address.")
-    .option("--allow-custom-endpoint", "Let the Claude API or the OpenAI API be reached at --endpoint (a gateway of your own).")
-    .option("--credential <name>", "The stored credential to use (dp users / the credentials page add them).")
+    .option("--allow-custom-endpoint", "Let the Claude API or the OpenAI API be reached at --endpoint (a gateway of your own), or an openai-compatible server that is not this computer.")
+    .option("--credential <name>", "The stored credential to use (dp credentials add, or the credentials page, adds them). An openai-compatible server gets a key only when one is named.")
     .option("--budget <tokens>", "Most tokens of repository text one run reads.")
+    .option(
+      "--context-window <tokens>",
+      "The context window of the model or route these settings use (after this command's other changes): the most it can read and write in one request. Kept per model. For Ollama it is also the most dp asks for.",
+    )
+    .option("--clear-context-window", "Remove the context window typed for that model or route.")
+    .option(
+      "--handoff-window <tokens>",
+      "The context window of your own agent or chat app, for a prompt dp writes to a file for it (dp scan --prompt, the Import page, a handoff from the BMO sheet) while the backend is another one.",
+    )
+    .option("--clear-handoff-window", "Remove the context window typed for your own agent or chat app.")
+    .option("--keep-alive <seconds>", "Ollama: how long the model stays loaded after a run (0: unloaded at once; at most 86400).")
+    .option("--clear-keep-alive", "Do not send a keep-alive: Ollama's own setting counts.")
     .option(
       "--command-arg <arg>",
       "The command backend: one argument of the program dp runs, the program first (give it once per argument, in order; replaces the whole list). No shell: each is passed as it is. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.",
@@ -1060,6 +1132,12 @@ function bmoCommands(p: Command): void {
           allowCustomEndpoint?: boolean;
           credential?: string;
           budget?: string;
+          contextWindow?: string;
+          clearContextWindow?: boolean;
+          handoffWindow?: string;
+          clearHandoffWindow?: boolean;
+          keepAlive?: string;
+          clearKeepAlive?: boolean;
           commandArg?: string[];
           commandTimeout?: string;
           clearCommand?: boolean;
@@ -1101,6 +1179,27 @@ function bmoCommands(p: Command): void {
           console.error("Give --endpoint or --clear-endpoint, not both.");
           process.exit(1);
         }
+        if (o.contextWindow !== undefined && o.clearContextWindow) {
+          console.error("Give --context-window or --clear-context-window, not both.");
+          process.exit(1);
+        }
+        if (o.handoffWindow !== undefined && o.clearHandoffWindow) {
+          console.error("Give --handoff-window or --clear-handoff-window, not both.");
+          process.exit(1);
+        }
+        if (o.keepAlive !== undefined && o.clearKeepAlive) {
+          console.error("Give --keep-alive or --clear-keep-alive, not both.");
+          process.exit(1);
+        }
+        const tokensOf = (flag: string, v: string | undefined): number | undefined => {
+          if (v === undefined) return undefined;
+          const n = /^\d+$/.test(v) ? Number(v) : NaN;
+          if (n >= WINDOW_LIMITS.min && n <= WINDOW_LIMITS.max) return n;
+          console.error(`${flag}: a whole number of tokens from ${fmt(WINDOW_LIMITS.min)} to ${fmt(WINDOW_LIMITS.max)}.`);
+          process.exit(1);
+        };
+        const typed = tokensOf("--context-window", o.contextWindow);
+        const typedHandoff = tokensOf("--handoff-window", o.handoffWindow);
         if (o.clearCommand && (o.commandArg || o.commandTimeout !== undefined)) {
           console.error("Give --command-arg / --command-timeout or --clear-command, not both.");
           process.exit(1);
@@ -1121,6 +1220,16 @@ function bmoCommands(p: Command): void {
         if (o.enabled) next.enabled = true;
         if (o.disabled) next.enabled = false;
         if (o.backend) next.backend = o.backend;
+        // An address and a named key belong to the provider they were given for: a key of one provider must never go to the
+        // address of another, and one named for another provider would stop every run.
+        const changed = !!o.provider && !!before.provider && o.provider !== before.provider;
+        const dropped = changed && !o.endpoint ? before.endpoint : undefined;
+        const droppedKey = changed && !o.credential ? before.credential : undefined;
+        if (changed) {
+          delete next.endpoint;
+          delete next.allowCustomEndpoint;
+          delete next.credential;
+        }
         if (o.provider) next.provider = o.provider;
         if (o.model) next.model = o.model;
         if (o.endpoint) next.endpoint = o.endpoint;
@@ -1128,6 +1237,8 @@ function bmoCommands(p: Command): void {
         if (o.allowCustomEndpoint) next.allowCustomEndpoint = true;
         if (o.credential) next.credential = o.credential;
         if (o.budget !== undefined) next.passBudgetTokens = /^\d+$/.test(o.budget) ? Number(o.budget) : o.budget;
+        if (o.keepAlive !== undefined) next.keepAliveSeconds = /^\d+$/.test(o.keepAlive) ? Number(o.keepAlive) : o.keepAlive;
+        if (o.clearKeepAlive) delete next.keepAliveSeconds;
         // The command is only ever what is typed here, argument by argument; writeSettings checks it strictly.
         const prevCommand = next.command as { argv: string[]; timeoutSeconds?: number } | undefined;
         if (o.clearCommand) delete next.command;
@@ -1138,6 +1249,38 @@ function bmoCommands(p: Command): void {
           }
           const timeout = o.commandTimeout === undefined ? prevCommand?.timeoutSeconds : /^\d+$/.test(o.commandTimeout) ? Number(o.commandTimeout) : o.commandTimeout;
           next.command = { argv: o.commandArg ?? prevCommand!.argv, ...(timeout !== undefined ? { timeoutSeconds: timeout } : {}) };
+        }
+        // Last, so that the window goes to the model or route the settings have after every other change. Settings that do not
+        // parse are left to writeSettings, which says why.
+        const windowNotes: string[] = [];
+        const setsWindow = typed !== undefined || !!o.clearContextWindow;
+        const setsHandoff = typedHandoff !== undefined || !!o.clearHandoffWindow;
+        const after = setsWindow || setsHandoff ? parseSettings(next).settings : null;
+        if (after) {
+          const windows = { ...after.contextWindows };
+          const put = (key: string, tokens: number | undefined): void => {
+            const whose = key === HANDOFF_KEY ? "your own agent or chat app (handoff)" : key.startsWith("command/") ? "the command" : key;
+            if (tokens !== undefined) {
+              windows[key] = tokens;
+              windowNotes.push(`Context window of ${whose}: ${fmt(tokens)} tokens.`);
+            } else {
+              windowNotes.push(Object.hasOwn(windows, key) ? `Removed the context window typed for ${whose}.` : `No context window was typed for ${whose}.`);
+              delete windows[key];
+            }
+          };
+          const key = windowKey(windowTarget(after));
+          if (setsWindow && setsHandoff && key === HANDOFF_KEY) {
+            console.error("The backend is handoff, so both options are about your own agent or chat app: give one of them.");
+            process.exit(1);
+          }
+          if (setsWindow && key === null) {
+            console.error("No model is chosen, so there is nothing to keep a context window for: give --provider and --model too, or set them first.");
+            process.exit(1);
+          }
+          if (setsWindow) put(key!, typed);
+          if (setsHandoff) put(HANDOFF_KEY, typedHandoff);
+          if (Object.keys(windows).length) next.contextWindows = windows;
+          else delete next.contextWindows;
         }
         let saved: BmoSettings;
         try {
@@ -1154,6 +1297,9 @@ function bmoCommands(p: Command): void {
           throw e;
         }
         console.log(`Wrote ${path.join(root, ".dp", "bmo.json")}.`);
+        if (dropped) console.log(`The address ${terminalLine(dropped)} was for ${before.provider} and is removed (give --endpoint to set one).`);
+        if (droppedKey) console.log(`The credential ${terminalLine(droppedKey)} was named for ${before.provider} and is no longer (give --credential to name one). It stays in the store.`);
+        for (const note of windowNotes) console.log(note);
         const acceptance = commandAcceptance(root, saved);
         if (acceptance && !acceptance.accepted) console.error(`${NOT_ACCEPTED} (dp bmo status shows the command.)`);
       },
@@ -1162,7 +1308,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends nothing without --yes-send. With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -1261,7 +1407,9 @@ function bmoCommands(p: Command): void {
             ...(refs.length ? { refs } : {}),
             ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
           });
-          const plan = planTask(env, selectors, { passBudgetTokens: settings.passBudgetTokens, ...(handoff || command ? { variant: "handoff" as const } : {}) });
+          // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
+          const reported = handoff || command ? null : await reportedWindow(settings);
+          const plan = planTask(env, selectors, planOptionsOf(settings, { reported, handoff, command }));
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
@@ -1276,14 +1424,16 @@ function bmoCommands(p: Command): void {
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
           for (const f of pv.files) err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
-          err(
-            `Estimated input: about ${pv.estTokens} tokens${pv.maxInputTokens ? ` (a run takes at most ${pv.maxInputTokens})` : ""}${pv.estCost ? `, about ${pv.estCost.input.toFixed(4)} in the price's currency (input only)` : ""}.`,
-          );
+          err(sizeLine(pv));
+          if (dest.keepAliveSeconds !== undefined) err(`The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
           for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
           if (pv.notSecretProblem) err(pv.notSecretProblem);
           if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
           err(`Preview hash: ${pv.hash}`);
+          // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
+          const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
+          if (tooLarge) die(`${tooLarge.message} Nothing was sent.`);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
           if (handoff && o.readResult) {
@@ -1299,9 +1449,6 @@ function bmoCommands(p: Command): void {
           } else if (handoff) {
             if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
-            const max = plan.context.maxInputTokens;
-            if (max !== undefined && built.estTokens > max)
-              die(`The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Raise the budget (dp bmo set --budget) or ask about a smaller part of the model.`);
             writeBmoHandoff(project.root, plan.task, built, { template: built.template });
             err(`Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give your agent or chat app this line, then run the same command with --read-result:`);
             console.log(BMO_HANDOFF_INSTRUCTION);
@@ -1309,9 +1456,6 @@ function bmoCommands(p: Command): void {
           } else if (command) {
             if (!o.yesSend) die("Nothing was run. Run the same command with --yes-send to give exactly this to the program shown.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
-            const max = plan.context.maxInputTokens;
-            if (max !== undefined && built.estTokens > max)
-              die(`The prompt is about ${built.estTokens} tokens; a run takes at most ${max}. Raise the budget (dp bmo set --budget) or ask about a smaller part of the model.`);
             // Ctrl+C (or SIGTERM) cancels the run: the program's group is killed (it never gets the terminal's signal itself),
             // then dp ends as the signal ends it by default. A second signal ends dp at once.
             const ac = new AbortController();
@@ -1427,7 +1571,8 @@ function bmoCommands(p: Command): void {
             err(e.message);
             die(`The program said: ${terminalLine(e.programSaid)}`);
           }
-          if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(e.message);
+          // The text can hold words of the server that answered.
+          if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(terminalSafe(e.message));
           throw e;
         }
       },
@@ -1439,13 +1584,16 @@ function bmoCommands(p: Command): void {
       "Evaluate BMO on fixed cases (demo/bmo-eval/) over a temporary copy of the demo model: scored on cites, expected facts and unknowns, forbidden refs and complete replies, never on wording. " +
         "--canned scores the shipped answers (no settings, no network; works with LLM use off). With the configured backend: --preview writes every prompt and one combined hash to <path>/.dp/bmo/eval/preview/; " +
         "--yes-send HASH sends exactly those (a handoff backend reads each case's result.json there instead); both are refused while LLM use is off in the BMO settings. Without a mode nothing is written or sent and the exit code is 1. " +
-        "A send stops when BMO cannot run, or when the backend fails twice in a row (no answer in time, not reachable); one failure, or an answer that cannot be read, does not stop it. " +
-        "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused (also when a case ended in a backend error or was not run).",
+        "A prompt over the model's context window is not sent. A send stops when BMO cannot run, or when the backend fails twice in a row (no answer in time, not reachable); one failure, or an answer that cannot be read, does not stop it. " +
+        "The Markdown summary goes to standard output; reports to <path>/.dp/bmo/eval/. Exit code: 0 done, 1 refused (also when a case ended in a backend error, was not run or was over the context window).",
     )
     .argument("[path]", "Folder holding .dp/ (BMO settings, credentials, output). It need not hold a model: the evaluation never reads one.", ".")
     .addOption(new Option("--task <task>", "Only the cases of this task.").choices([...TASK_IDS]))
     .option("--case <id>", "Only this case: <task>/<id>, or an id unique across tasks.")
-    .option("--preview", "Build every prompt and write them, with the combined hash, to <path>/.dp/bmo/eval/preview/. Sends nothing.")
+    .option(
+      "--preview",
+      "Build every prompt and write them, with the combined hash, to <path>/.dp/bmo/eval/preview/. Sends no prompt; Ollama is asked for the model's context window when none is typed.",
+    )
     .option("--yes-send <hash>", "Send exactly the prompts of the preview whose combined hash this is (all 40 hex digits; the same --task and --case).")
     .option("--canned", "Score the canned answers that ship with the cases. Needs no settings and no network; writes no report.")
     .option("--label <text>", "Name the model or agent that answered, in the report (not part of the hash).")
@@ -1475,7 +1623,7 @@ function bmoCommands(p: Command): void {
       }
       const root = path.resolve(dir);
       const dpDir = path.join(root, ".dp");
-      const print = (r: Parameters<typeof reportJson>[0]) => process.stdout.write(o.json ? reportJson(r) : reportMarkdown(r));
+      const print = (r: Parameters<typeof reportJson>[0]) => process.stdout.write(o.json ? reportJson(r) : terminalSafe(reportMarkdown(r)));
       const progress = (row: CaseScore) => err(`  ${row.case} (${row.answer}): ${row.reply}${row.full ? ", full" : ""}`);
 
       if (o.canned) {
@@ -1516,9 +1664,11 @@ function bmoCommands(p: Command): void {
       }
       // A handoff calls no provider: its destination is the handoff alone, as `destinationOf` gives for the handoff backend.
       const dest = handoff ? { provider: "handoff", model: null, host: null } : destinationOf(settings, null);
+      // The model's context window (Wave 14a): a case over it is refused before it is sent, and the hashes cover it.
+      const reported = await reportedWindow(settings);
       fx = makeFixture();
       try {
-        const { built, problems } = buildCases(fx, cases, dest);
+        const { built, problems } = buildCases(fx, cases, dest, undefined, { settings, reported });
         if (problems.length) die(`Some cases cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
         const combined = combinedHash(built);
         const tokens = built.reduce((n, b) => n + b.prompt.estTokens, 0);
@@ -1528,6 +1678,7 @@ function bmoCommands(p: Command): void {
         err(`Estimated input: about ${tokens} tokens in all${cost ? `, about ${cost.input.toFixed(4)} in the price's currency (input only)` : ""}.`);
         err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
         err(`Combined hash: ${combined}`);
+        const over = built.filter((b) => sizeRefusal(b.plan.task, b.prompt.estTokens, b.plan.context)).length;
         const filters = `${o.task ? ` --task ${shellWord(o.task)}` : ""}${o.case ? ` --case ${shellWord(o.case)}` : ""}`;
         /** Nothing is written or read through a link under .dp/bmo/eval/ (a refusal exits 1 before anything is written or sent). */
         const guarded = <T>(fn: () => T): T => {
@@ -1547,6 +1698,7 @@ function bmoCommands(p: Command): void {
           const where = guarded(() => writePreview(dpDir, built, dest, combined, { ...(o.task ? { task: o.task } : {}), ...(o.case ? { case: o.case } : {}) }));
           err(`Wrote the prompts to ${where}.`);
           if (handoff) err(`Give each case's prompt.md to your agent; it writes result.json next to it.`);
+          if (over) err(overWindow(over, ["will not be sent", "will not be sent"]));
           err(`Send with: dp bmo eval${filters} --yes-send ${combined}${dir === "." ? "" : ` ${shellWord(dir)}`}`);
           return;
         }
@@ -1590,12 +1742,19 @@ function bmoCommands(p: Command): void {
         // A run that ended early, or with a backend error, is never a success.
         const failed = report.rows.filter((r) => r.reply === "error").length;
         const notRun = report.rows.filter((r) => r.reply === "not-run").length;
+        const tooLarge = report.rows.filter((r) => r.reply === "too-large" && !r.sent).length;
+        const notRead = report.rows.filter((r) => r.reply === "too-large" && r.sent).length;
         const why = [
           ...(report.stopped ? [`The run stopped at ${report.stopped.case}: ${report.stopped.kind === "off" ? "BMO cannot run" : "the backend failed twice in a row"} (${report.stopped.error})`] : []),
           ...(failed ? [`${failed} case${failed === 1 ? "" : "s"} ended in a backend error`] : []),
           ...(notRun ? [`${notRun} case${notRun === 1 ? " was" : "s were"} not run`] : []),
         ];
-        if (why.length) refuse(`${why.join(". ")}.`);
+        const said = [
+          ...(why.length ? [`${why.join(". ")}.`] : []),
+          ...(tooLarge ? [overWindow(tooLarge, ["was not sent", "were not sent"])] : []),
+          ...(notRead ? [`The model's server refused ${notRead === 1 ? "1 prompt as too long, or read only part of it" : `${notRead} prompts as too long, or read only part of them`}.`] : []),
+        ];
+        if (said.length) refuse(said.join(" "));
       } finally {
         fx?.dispose();
         fx = null;

@@ -9,15 +9,36 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { BmoRoute } from "./BmoRoute";
-import type { BmoProvider, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
+import { chosenWindow, ContextWindowField, HandoffWindowField, OllamaStatus } from "./BmoRuntimeFields";
+import type { BmoProvider, BmoRuntime, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
 
-const PROVIDER_LABEL: Record<BmoProvider, string> = { anthropic: "Claude API", openai: "OpenAI API", ollama: "Ollama (on a machine you run)" };
-const PINNED_HOST: Record<BmoProvider, string> = { anthropic: "api.anthropic.com", openai: "api.openai.com", ollama: "127.0.0.1:11434" };
+const PROVIDER_LABEL: Record<BmoProvider, string> = {
+  anthropic: "Claude API",
+  openai: "OpenAI API",
+  ollama: "Ollama (on a machine you run)",
+  "openai-compatible": "Another server that speaks the OpenAI API",
+};
+/** The host each provider goes to on its own; another server has none, the person gives its address. */
+const PINNED_HOST: Record<BmoProvider, string | null> = { anthropic: "api.anthropic.com", openai: "api.openai.com", ollama: "127.0.0.1:11434", "openai-compatible": null };
+
+/** The address is empty, not readable, or this computer: no custom-endpoint box, and no key needed. */
+function thisComputer(address: string | undefined): boolean {
+  try {
+    const host = new URL(address ?? "").hostname;
+    return host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return true;
+  }
+}
+
+/** JSON with every object's keys in order, so that a value typed away and back again is no change. */
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /** The host a prompt would go to with these settings (the endpoint's, else the provider's own). */
 function hostOf(s: BmoSettingsData): string | null {
   if (!s.provider) return null;
-  if (s.endpoint && (s.provider === "ollama" || s.allowCustomEndpoint)) {
+  if (s.endpoint && (s.provider === "ollama" || s.provider === "openai-compatible" || s.allowCustomEndpoint)) {
     try {
       return new URL(s.endpoint).host;
     } catch {
@@ -38,6 +59,8 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** What Check last reported (Ollama); dropped when the provider, model or address changes. */
+  const [runtime, setRuntime] = useState<BmoRuntime | null>(null);
 
   /** Show these settings in the form, as saved. */
   const show = useCallback((settings: BmoSettingsData) => {
@@ -81,7 +104,8 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
 
   const set = <K extends keyof BmoSettingsData>(k: K, v: BmoSettingsData[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const err = (field: string) => errors.filter((e) => fieldOf(e.pointer) === field);
-  const Err = ({ field }: { field: string }) => {
+  // A function, not a component made here: a component of its own each render would mount the alert again at every key.
+  const fieldError = (field: string) => {
     const es = err(field);
     return es.length ? (
       <span className="field-error" role="alert" data-testid={`bmo-error-${field}`}>
@@ -90,7 +114,6 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     ) : null;
   };
   const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens", "pricePerMTok"];
-  const other = errors.filter((e) => !shown.includes(fieldOf(e.pointer)) || (fieldOf(e.pointer) === "command" && form.backend !== "command"));
   const direct = form.backend === "direct";
   const command = form.backend === "command";
   const argv = form.command?.argv ?? [];
@@ -105,6 +128,38 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
   const provider = form.provider;
   const host = hostOf(form);
   const keys = credentials.filter((c) => c.provider === provider);
+  const savedSettings = saved ? (JSON.parse(saved) as BmoSettingsData) : null;
+  const ollama = direct && provider === "ollama";
+  const compatible = provider === "openai-compatible";
+  const local = thisComputer(form.endpoint);
+  const chosen = chosenWindow(form, savedSettings, status);
+  const typed = chosen.key ? form.contextWindows?.[chosen.key] : undefined;
+  /** Change the window of the model chosen now; the other models keep theirs. */
+  const setWindow = (key: string, tokens: number | undefined) =>
+    setForm((f) => {
+      if (!f) return f;
+      const windows = { ...f.contextWindows };
+      if (tokens === undefined) delete windows[key];
+      else windows[key] = tokens;
+      const out: BmoSettingsData = { ...f, contextWindows: windows };
+      if (!Object.keys(windows).length) delete out.contextWindows;
+      return out;
+    });
+  /** The window errors this field shows: the list as a whole, or the entry of the model chosen now. */
+  const windowPointers = ["/contextWindows", ...(chosen.key ? [`/contextWindows/${chosen.key.replace(/~/g, "~0").replace(/\//g, "~1")}`] : [])];
+  const other = errors.filter((e) => {
+    const field = fieldOf(e.pointer);
+    if (field === "command") return !command;
+    if (field === "keepAliveSeconds") return !ollama;
+    if (field === "contextWindows") return !windowPointers.includes(e.pointer) && !(chosen.key !== "handoff" && e.pointer === "/contextWindows/handoff");
+    return !shown.includes(field);
+  });
+  /** Check asks about the saved model, so it waits for a save when the form names another one. */
+  const unsavedModel =
+    savedSettings?.backend !== "direct" ||
+    savedSettings.provider !== provider ||
+    (savedSettings.model ?? "") !== (form.model ?? "").trim() ||
+    (savedSettings.endpoint ?? "") !== (form.endpoint ?? "").trim();
   const body = (): BmoSettingsData => {
     const out: BmoSettingsData = { ...form };
     const i = price.input.trim();
@@ -121,10 +176,10 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     }
     return out;
   };
-  const dirty = JSON.stringify(body()) !== saved;
+  const dirty = !savedSettings || stable(body()) !== stable(savedSettings);
   /** The saved command was not accepted on this machine (a cloned or copied folder brought it): shown as it is, never
    *  edited in place, until the person accepts it or replaces it. */
-  const savedCommand = saved ? (JSON.parse(saved) as BmoSettingsData).command : undefined;
+  const savedCommand = savedSettings?.command;
   const unaccepted = command && !!status.commandAcceptance && !status.commandAcceptance.accepted && JSON.stringify(form.command) === JSON.stringify(savedCommand);
   const accept = async () => {
     if (!status.commandAcceptance) return;
@@ -194,7 +249,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
         <p className="muted small" data-testid="bmo-enabled-note">
           Off: BMO answers with its commands (find, help, show, notes, decisions about); nothing is sent.
         </p>
-        <Err field="enabled" />
+        {fieldError("enabled")}
 
         <fieldset className="field bmo-choice">
           <legend>How BMO works</legend>
@@ -222,7 +277,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
               <strong>Command.</strong> dp runs your own agent program on the machine dp runs on, with the prompt on its standard input, and reads its answer.
             </span>
           </label>
-          <Err field="backend" />
+          {fieldError("backend")}
         </fieldset>
 
         {direct && (
@@ -239,7 +294,10 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                       const next = { ...f };
                       if (v) next.provider = v;
                       else delete next.provider;
+                      // The key and the address belong to the provider they were set for: a key must never go to another one's address.
                       delete next.credential;
+                      delete next.endpoint;
+                      delete next.allowCustomEndpoint;
                       return next;
                     });
                   }}
@@ -252,51 +310,77 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                     </option>
                   ))}
                 </select>
-                <Err field="provider" />
+                {fieldError("provider")}
               </label>
-              <label className="field">
-                <span>Model</span>
+              <div className="field">
+                <label htmlFor="bmo-model">{compatible || provider === "ollama" ? "Model (required)" : "Model"}</label>
                 <input
+                  id="bmo-model"
+                  aria-describedby="bmo-model-help bmo-model-error"
+                  aria-invalid={err("model").length ? true : undefined}
                   value={form.model ?? ""}
                   onChange={(e) => set("model", e.target.value)}
-                  placeholder={provider === "ollama" ? "A model you have pulled" : "Leave empty for the provider's default"}
+                  placeholder={provider === "ollama" ? "A model you have pulled" : compatible ? "The model’s name on your server" : "Leave empty for the provider's default"}
+                  aria-required={compatible || provider === "ollama" || undefined}
                   data-testid="bmo-model"
                 />
-                <span className="muted small">Letters, digits and . _ : / @ - only.</span>
-                <Err field="model" />
-              </label>
+                <span className="muted small" id="bmo-model-help">
+                  Letters, digits and . _ : / @ - only.
+                </span>
+                <span id="bmo-model-error">{fieldError("model")}</span>
+              </div>
             </div>
-            <label className="field">
-              <span>Endpoint</span>
+            <div className="field">
+              <label htmlFor="bmo-endpoint">{compatible ? "Address (required)" : "Endpoint"}</label>
               <input
+                id="bmo-endpoint"
+                aria-describedby="bmo-endpoint-help bmo-endpoint-compatible bmo-endpoint-where bmo-endpoint-error"
+                aria-invalid={err("endpoint").length ? true : undefined}
                 value={form.endpoint ?? ""}
                 onChange={(e) => set("endpoint", e.target.value)}
-                placeholder={provider ? `Leave empty to use ${PINNED_HOST[provider]}` : "Choose a provider first"}
+                placeholder={!provider ? "Choose a provider first" : compatible ? "http://127.0.0.1:8080" : `Leave empty to use ${PINNED_HOST[provider]}`}
                 disabled={!provider}
+                aria-required={compatible || undefined}
                 data-testid="bmo-endpoint"
               />
-              <span className="muted small">
-                The Claude API and the OpenAI API go to their own hosts. Another address is allowed for Ollama, or when you also allow a custom endpoint below. It must start with https://, or http://
-                for this computer; no user name, query or fragment. Link-local and cloud-metadata addresses (169.254.x.x, fe80::) are refused.
+              <span className="muted small" id="bmo-endpoint-help">
+                {compatible
+                  ? "Your server’s address, with or without /v1. It must start with https://, or http:// for this computer; no user name, query or fragment. An address that is not this computer also needs the box below and a named key. "
+                  : "The Claude API and the OpenAI API go to their own hosts. Another address is allowed for Ollama, or when you also allow a custom endpoint below. It must start with https://, or http:// for this computer; no user name, query or fragment. "}
+                Link-local and cloud-metadata addresses (169.254.x.x, fe80::) are refused.
               </span>
-              <span className="muted small" data-testid="bmo-endpoint-note">
+              {compatible && (
+                <span className="muted small" id="bmo-endpoint-compatible" data-testid="bmo-compatible-help">
+                  dp reads no window or GPU share from such a server, so type the window below. For Ollama itself, choose the Ollama provider: dp can then read its window and stop a prompt that would
+                  be cut.
+                </span>
+              )}
+              <span className="muted small" id="bmo-endpoint-where" data-testid="bmo-endpoint-note">
                 The endpoint is contacted by the server that runs dp, not by your browser: “127.0.0.1” means the server’s own computer, and the server can reach whatever machines it can reach.
               </span>
-              <Err field="endpoint" />
-            </label>
-            {provider && provider !== "ollama" && (
+              <span id="bmo-endpoint-error">{fieldError("endpoint")}</span>
+            </div>
+            {provider && provider !== "ollama" && (!compatible || !local || form.allowCustomEndpoint === true) && (
               <label className="check">
                 <input type="checkbox" checked={form.allowCustomEndpoint === true} onChange={(e) => set("allowCustomEndpoint", e.target.checked)} data-testid="bmo-custom-endpoint" />
-                Allow a custom endpoint (your own gateway or proxy)
+                Allow a custom endpoint (your own {compatible ? "server on another computer" : "gateway or proxy"})
               </label>
             )}
             {provider === "ollama" ? (
               <p className="muted small">Ollama needs no key.</p>
             ) : (
-              <label className="field">
-                <span>Key to use</span>
-                <select value={form.credential ?? ""} onChange={(e) => set("credential", e.target.value)} disabled={!provider} data-testid="bmo-credential">
-                  <option value="">The first key stored for this provider</option>
+              <div className="field">
+                <label htmlFor="bmo-credential">Key to use</label>
+                <select
+                  id="bmo-credential"
+                  aria-describedby="bmo-credential-help bmo-credential-error"
+                  aria-invalid={err("credential").length ? true : undefined}
+                  value={form.credential ?? ""}
+                  onChange={(e) => set("credential", e.target.value)}
+                  disabled={!provider}
+                  data-testid="bmo-credential"
+                >
+                  <option value="">{compatible ? "No key (this computer only)" : "The first key stored for this provider"}</option>
                   {keys.map((c) => (
                     <option key={c.name} value={c.name}>
                       {c.name}
@@ -304,16 +388,48 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                   ))}
                 </select>
                 {provider && keys.length === 0 && (
-                  <span className="muted small">No key is stored for this provider yet. Add one in the table above, choosing the provider “{PROVIDER_LABEL[provider]}”.</span>
+                  <span className="muted small" id="bmo-credential-help">
+                    No key is stored for this provider yet. {compatible ? "A server on this computer needs none. To add one, use" : "Add one in"} the table above, choosing the provider “
+                    {PROVIDER_LABEL[provider]}”.
+                  </span>
                 )}
-                <Err field="credential" />
-              </label>
+                <span id="bmo-credential-error">{fieldError("credential")}</span>
+              </div>
             )}
             <p className="bmo-direct-statement" data-testid="bmo-direct-statement">
-              <strong>What “direct” means:</strong> dp sends the prompt and the listed file excerpts to {host ?? "the provider you choose"} with your key. You see the files and the prompt before
-              anything is sent, and each run is logged on this server.
+              <strong>What “direct” means:</strong> dp sends the prompt and the listed file excerpts to {host ?? (compatible ? "your server" : "the provider you choose")}
+              {provider === "ollama" || (compatible && !form.credential) ? "" : " with your key"}. You see the files and the prompt before anything is sent, and each run is logged on this server.
             </p>
           </>
+        )}
+
+        {ollama && (
+          <div className="field">
+            <label htmlFor="bmo-keep-alive">Keep the model loaded after a run (seconds)</label>
+            <input
+              id="bmo-keep-alive"
+              type="number"
+              step="any"
+              inputMode="numeric"
+              value={form.keepAliveSeconds ?? ""}
+              onChange={(e) =>
+                setForm((f) => {
+                  if (!f) return f;
+                  const next: BmoSettingsData = { ...f, keepAliveSeconds: Number(e.target.value) };
+                  if (e.target.value === "") delete next.keepAliveSeconds;
+                  return next;
+                })
+              }
+              placeholder="Ollama's own setting"
+              aria-describedby="bmo-keep-alive-help bmo-keep-alive-error"
+              aria-invalid={err("keepAliveSeconds").length ? true : undefined}
+              data-testid="bmo-keep-alive"
+            />
+            <span className="muted small" id="bmo-keep-alive-help">
+              0 to 86,400; 0 unloads it at once. Empty: Ollama&rsquo;s own setting.
+            </span>
+            <span id="bmo-keep-alive-error">{fieldError("keepAliveSeconds")}</span>
+          </div>
         )}
 
         {command && (
@@ -397,8 +513,42 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                 </label>
               </>
             )}
-            <Err field="command" />
+            {fieldError("command")}
           </fieldset>
+        )}
+
+        <ContextWindowField
+          windowKey={chosen.key}
+          why={chosen.why}
+          typed={typed}
+          status={status}
+          reported={ollama && !unsavedModel ? (runtime?.window ?? null) : null}
+          checked={!unsavedModel && runtime !== null}
+          ollama={ollama}
+          error={errors
+            .filter((e) => windowPointers.includes(e.pointer))
+            .map((e) => e.message)
+            .join(" ")}
+          onChange={(tokens) => chosen.key && setWindow(chosen.key, tokens)}
+        />
+        {ollama && (
+          <OllamaStatus blocked={unsavedModel ? "Save the provider, model and address first." : null} about={JSON.stringify([form.provider, form.model, form.endpoint])} onResult={setRuntime} />
+        )}
+        {direct && provider && !ollama && (
+          <p className="muted small" data-testid="bmo-runtime-none">
+            Window and GPU share from a local runtime: not reported.
+          </p>
+        )}
+        {form.backend !== "handoff" && (
+          <HandoffWindowField
+            typed={form.contextWindows?.handoff}
+            saved={savedSettings?.contextWindows?.handoff}
+            error={errors
+              .filter((e) => e.pointer === "/contextWindows/handoff")
+              .map((e) => e.message)
+              .join(" ")}
+            onChange={(tokens) => setWindow("handoff", tokens)}
+          />
         )}
 
         <p className="muted small" data-testid="bmo-who-runs">
@@ -407,14 +557,26 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
         </p>
 
         <div className="bmo-grid">
-          <label className="field">
-            <span>Most BMO reads in one pass (tokens)</span>
-            <input type="number" min={1000} max={2000000} step={1000} value={form.passBudgetTokens} onChange={(e) => set("passBudgetTokens", Number(e.target.value))} data-testid="bmo-budget" />
-            <span className="muted small">
-              1,000 to 2,000,000. Files that do not fit are listed as left out. A run larger than this plus room for the model (half of it, at least 32,000) is refused.
+          <div className="field">
+            <label htmlFor="bmo-budget">Most BMO reads in one pass (tokens)</label>
+            <input
+              id="bmo-budget"
+              aria-describedby="bmo-budget-help bmo-budget-error"
+              aria-invalid={err("passBudgetTokens").length ? true : undefined}
+              type="number"
+              min={1000}
+              max={2000000}
+              step={1000}
+              value={form.passBudgetTokens}
+              onChange={(e) => set("passBudgetTokens", Number(e.target.value))}
+              data-testid="bmo-budget"
+            />
+            <span className="muted small" id="bmo-budget-help">
+              1,000 to 2,000,000. Files that do not fit are listed as left out. When the context window is not known, a run larger than this plus room for the model (half of it, at least 32,000) is
+              refused.
             </span>
-            <Err field="passBudgetTokens" />
-          </label>
+            <span id="bmo-budget-error">{fieldError("passBudgetTokens")}</span>
+          </div>
           <div className="field">
             <span>Price per million tokens (optional)</span>
             <div className="row">
@@ -440,7 +602,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
               />
             </div>
             <span className="muted small">In your own currency. Only used to estimate a cost; no prices are built in.</span>
-            <Err field="pricePerMTok" />
+            {fieldError("pricePerMTok")}
           </div>
         </div>
 
