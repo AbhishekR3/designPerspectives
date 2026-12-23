@@ -14,14 +14,21 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { checkProject } from "../core/cliReports.js";
-import type { Analysis, ImportDraftSummary, ImportOverview, EvidenceSummary, ReviewDecision, ReviewLevel, ScanLevel } from "../shared/types.js";
+import type { Analysis, EvidenceSummary, FieldError, ImportDraftSummary, ImportOverview, InterviewResponse, InterviewSaveResult, ReviewDecision, ReviewLevel, ScanLevel } from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState } from "./analysis.js";
 import { readIntake, type Intake } from "./intake.js";
 import { lowConfidence, readImportFile, readReview } from "./review.js";
-import { isStale, LEVELS, readEvidence, scanRepo, writeEvidence, type Evidence } from "./scan.js";
+import { additionsOf, isStale, LEVELS, readEvidence, scanRepo, writeEvidence, type Evidence } from "./scan.js";
+import type { InterviewInputs, InterviewPlan } from "./interview.js";
+import type { InterviewFile } from "./interviewState.js";
 import { readManifest } from "../assistant/handoffBackend.js";
+import { estimateCost, llmConfigured, readSettings, type Credentials } from "../assistant/settings.js";
+
+/** How many skipped folders a summary carries (the rest is counted). */
+const SKIPPED_SHOWN = 200;
 
 export function evidenceSummary(ev: Evidence): EvidenceSummary {
+  const more = additionsOf(ev);
   const facts: Record<ScanLevel, number> = { c1: 0, c2: 0, c3: 0, c4: 0 };
   for (const f of ev.facts) facts[f.level]++;
   return {
@@ -32,6 +39,9 @@ export function evidenceSummary(ev: Evidence): EvidenceSummary {
     stale: isStale(ev),
     notParsed: ev.notParsed,
     limits: ev.limits,
+    unknownDependencies: more.unknownDependencies.length,
+    skippedComponents: more.skippedComponents.slice(0, SKIPPED_SHOWN),
+    skippedComponentsTotal: more.skippedComponents.length,
   };
 }
 
@@ -110,8 +120,79 @@ export function currentAnalysis(project: Project, drafts: Drafts, intake: Intake
   return { evidence, analysis: analyse(evidence, snapshotModel(project.workspace), intake, { ...state, lowConfidence: lowConfidenceByLevel(drafts) }) };
 }
 
-/** `GET /api/import`: everything the import page shows. Does not scan. */
-export function buildOverview(project: Project, drafts: Drafts): ImportOverview {
+// ---------------------------------------------------------------- the interview (COD-17)
+
+/** Where the BMO settings and the credentials are: the hub's in a hub, else the project's. */
+export interface LlmSettings {
+  creds: Credentials;
+  root: string;
+}
+
+/** `ImportOverview.bmoSize`: null when no LLM is configured, when the settings cannot be read, or before the first scan. */
+export function bmoSizeFor(analysis: Analysis | null, llm: LlmSettings | null): ImportOverview["bmoSize"] {
+  if (!analysis || !llm) return null;
+  try {
+    const s = readSettings(llm.root);
+    return llmConfigured(s, llm.creds, llm.root) ? { cost: estimateCost(s, analysis.totals.tokens)?.input ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LoadedInterview {
+  /** Why nothing can be saved or built (interview.json or intake.json cannot be read), or null. The plan is there all the same. */
+  problem: string | null;
+  file: InterviewFile;
+  /** null before the first scan. */
+  inputs: InterviewInputs | null;
+  plan: InterviewPlan | null;
+}
+
+/**
+ * The one place the plan is made, for the page, a save, a build, the file routes and `dp scan`: the stored evidence (kept in
+ * memory by the file's stamp), the intake, the answers, the main model and the open drafts. Reads no code file.
+ */
+export function loadInterview(_project: Project, _drafts: Drafts): LoadedInterview {
+  throw new Error("not built yet");
+}
+
+export function interviewResponse(_l: LoadedInterview): InterviewResponse {
+  throw new Error("not built yet");
+}
+
+/** Not saved: the HTTP status, and the problems by field. */
+export class InterviewRefused extends ModelError {
+  constructor(
+    message: string,
+    readonly status: 403 | 422,
+    readonly errors: FieldError[] = [],
+  ) {
+    super(message);
+    this.name = "InterviewRefused";
+  }
+}
+
+export interface SaveOptions {
+  /** Who answers: the signed-in name, else the git name. */
+  who: string | null;
+  /** ISO time. */
+  now: string;
+  /** The person holds `import.final` (an answer that would loosen the intake is refused without it). */
+  mayLoosen: boolean;
+}
+
+/** `PUT /api/import/interview/answers`: checks the whole body, then writes intake.json, interview.json and the checklist, in that order. All or nothing. */
+export function saveInterview(_project: Project, _drafts: Drafts, _body: unknown, _o: SaveOptions): InterviewSaveResult {
+  throw new Error("not built yet");
+}
+
+/** A person rejected an item in the review of a draft: each of these cards gets the choice `rejected`, so it is asked again and never built. */
+export function reopenCards(_project: Project, _cards: readonly string[], _who: string | null, _now: string): void {
+  throw new Error("not built yet");
+}
+
+/** `GET /api/import`: everything the import page shows. Does not scan. `llm`: left out, nothing is said of what BMO would read. */
+export function buildOverview(project: Project, drafts: Drafts, llm: LlmSettings | null = null): ImportOverview {
   project.reloadIfChanged();
   const { intake, errors } = readIntake(project.root);
   const cur = currentAnalysis(project, drafts, intake);
@@ -123,6 +204,9 @@ export function buildOverview(project: Project, drafts: Drafts): ImportOverview 
     state: readState(project.root),
     handoff: readManifest(project.root),
     importDrafts: importDraftSummaries(drafts),
+    interview: null,
+    rejected: [],
+    bmoSize: bmoSizeFor(cur?.analysis ?? null, llm),
   };
 }
 
@@ -191,8 +275,11 @@ export function firstOpenLevel(project: Project): "c1" | "c2" | "c3" | null {
 
 const pad = (s: string | number, n: number, right = false): string => (right ? String(s).padStart(n) : String(s).padEnd(n));
 
-/** The readiness analysis as a plain table, for `dp scan --plan`. */
-export function analysisTable(a: Analysis): string {
+/**
+ * The readiness analysis as a plain table, for `dp scan --plan`. `bmo`: `ImportOverview.bmoSize`; without it (no LLM is
+ * configured) nothing is said of what BMO would read.
+ */
+export function analysisTable(a: Analysis, bmo: ImportOverview["bmoSize"] = null): string {
   const rows = a.levels.map((l) => [l.level.toUpperCase(), String(l.candidates), String(l.decided), String(l.left), l.state]);
   const head = ["Level", "Candidates", "Decided", "Left", "State"];
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
@@ -203,10 +290,16 @@ export function analysisTable(a: Analysis): string {
       .trimEnd();
   const out = [line(head), line(w.map((n) => "-".repeat(n))), ...rows.map(line)];
   const t = a.totals;
+  const undecided = a.levels.filter((l) => l.inScope && l.level !== "c4").reduce((n, l) => n + l.undecided, 0) + t.intakeUnanswered.length;
   out.push(
     "",
-    `Total (C1 to C3 within the depth ${a.depth.toUpperCase()}, with the intake questions): ${t.candidates} candidates, ${t.decided} decided, ${t.left} left (${t.percent}%)`,
-    `Review effort: ${t.effortItems} items, about ${t.reviewMinutes} minutes. BMO would read about ${t.tokens} tokens in ${t.passes} pass${t.passes === 1 ? "" : "es"}.`,
+    `Total (C1 to C3 within the depth ${a.depth.toUpperCase()}, with the intake questions): ${t.candidates} candidates, ${t.decided} decided, ${t.left} left`,
+    ...(undecided === 0 ? [`All ${t.candidates} candidates decided; ${a.cannotSee.length} kind${a.cannotSee.length === 1 ? "" : "s"} of thing not counted.`] : []),
+    ...(bmo
+      ? [
+          `BMO would read about ${t.tokens} tokens in ${t.passes} pass${t.passes === 1 ? "" : "es"}.${bmo.cost === null ? "" : ` That is about ${bmo.cost.toFixed(4)} in the price's currency (input only).`}`,
+        ]
+      : []),
     `Files outside every component (upper bound until C3 is final): ${t.unmappedFiles}`,
   );
   if (t.intakeUnanswered.length) out.push(`Intake questions not answered: ${t.intakeUnanswered.join(", ")}`);

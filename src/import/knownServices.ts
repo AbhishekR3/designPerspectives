@@ -388,6 +388,10 @@ export const KNOWN_SERVICES: KnownService[] = TABLE.map(([system, category, arch
   return e;
 }).sort((a, b) => cmp(a.system, b.system));
 
+/** The service with this system name: an entry of the intake first, else the shipped list. */
+export const serviceNamed = (system: string, extra: readonly KnownService[] = []): KnownService | null =>
+  extra.find((s) => s.system === system) ?? KNOWN_SERVICES.find((s) => s.system === system) ?? null;
+
 /** Whether a known service is a datastore or a queue (a C2 container by itself) rather than an external product. */
 export const INFRA_CATEGORIES = new Set(["cache", "database", "object-storage", "queue", "search"]);
 

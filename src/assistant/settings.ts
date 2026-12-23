@@ -644,6 +644,15 @@ export function routeFor(s: BmoSettings, creds: Credentials, root: string): { ro
 }
 
 /**
+ * Whether the person told dp about an LLM, so a page or `dp scan` may say how much it would read (COD-17). The handoff is always
+ * ready, on a fresh install too, so it counts only with a context window typed for it.
+ */
+export function llmConfigured(s: BmoSettings, creds: Credentials, root: string): boolean {
+  const { route } = routeFor(s, creds, root);
+  return route === "direct" || route === "command" || (route === "handoff" && windowOf(s) !== null);
+}
+
+/**
  * The guard of every path that writes a prompt for the person's own agent (the Import page's handoff, `dp scan --prompt`):
  * the settings under `root` (the hub's in a hub), refused with `LLM_OFF` when "Use an LLM" is off. Call it before anything
  * is built or written. A settings file that cannot be read is refused too (its ModelError).

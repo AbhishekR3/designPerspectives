@@ -22,6 +22,7 @@
  * The result is deterministic: sorted, POSIX paths relative to the code root, no timestamps.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { SKIP_DIRS, type CodeSource } from "../core/codeFiles.js";
@@ -32,7 +33,7 @@ import { ImportReader, readsImports } from "../core/importReader.js";
 import { secretIn } from "../assistant/redact.js";
 import { atomicWrite, isHidden, isObj, stableJson, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { SECRET_FIELD } from "../shared/secretFields.js";
-import { AMBIGUOUS_MAX, type AmbiguousImport, type ScanFact, type ScanLevel, type ScanLimit } from "../shared/types.js";
+import { AMBIGUOUS_MAX, type AmbiguousImport, type EvidenceAdditions, type ScanFact, type ScanInputs, type ScanLevel, type ScanLimit } from "../shared/types.js";
 import { COMPONENT_DEPTH_MAX, importDir, type Intake } from "./intake.js";
 import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
 import { INFRA_CATEGORIES, matchService, type KnownService, type ServiceKind } from "./knownServices.js";
@@ -64,7 +65,8 @@ export const LEVELS: Level[] = ["c1", "c2", "c3", "c4"];
 export type Fact = ScanFact;
 export type Limit = ScanLimit;
 
-export interface Evidence {
+/** The parts of `EvidenceAdditions` are optional in the file: older evidence has none. Read them through `additionsOf`. */
+export interface Evidence extends Partial<EvidenceAdditions> {
   schemaVersion: 2;
   /** The version of the patterns and the component folder rule that made it (READER_VERSION). */
   reader: number;
@@ -92,6 +94,8 @@ export interface Evidence {
 export interface ScanOptions {
   /** Source roots of accepted containers (relative to the code root); used for the components instead of the roots the scan found. */
   containerRoots?: string[];
+  /** Folders a person added back to the components although their name is on the skip list ("about:folders" in the interview). */
+  addBack?: string[];
   /**
    * Whether a path is in the project's own folders (`ownFolderTest` in src/assistant/fileGate.ts: the model folder and BMO's
    * hand-off, as given or once links are resolved). Such a path is skipped, after the folder names skipped anyway (so the
@@ -1039,6 +1043,41 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     notParsed: notParsed.sort(byPath),
     limits: limits.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.path ?? "", b.path ?? "") || cmp(a.detail, b.detail)),
   };
+}
+
+// ---------------------------------------------------------------- what the interview reads
+
+/** The lists of Wave 15a; empty for evidence that has none, or something else in their place. */
+export function additionsOf(ev: Partial<EvidenceAdditions>): EvidenceAdditions {
+  const list = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
+  const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const i: unknown = ev.inputs;
+  return {
+    inputs: isObj(i) ? { base: typeof i.base === "string" ? i.base : "", roots: texts(i.roots), addBack: texts(i.addBack) } : { base: "", roots: [], addBack: [] },
+    unknownDependencies: list(ev.unknownDependencies),
+    composeParts: list(ev.composeParts),
+    composeLinks: list(ev.composeLinks),
+    ownerRules: list(ev.ownerRules),
+    packages: list(ev.packages),
+    readmes: list(ev.readmes),
+    skippedComponents: list(ev.skippedComponents),
+    importExamples: list(ev.importExamples),
+  };
+}
+
+/**
+ * What a scan with this intake would be made with, to compare with `additionsOf(ev).inputs` ("" as the base: evidence of
+ * before Wave 15a). `base` leaves out `services` and `secondsPerItem`: they change no fact a build rests on, so "Know it in
+ * every scan" never asks for a new scan.
+ */
+export function scanInputs(intake: Intake, roots: readonly string[], addBack: readonly string[]): ScanInputs {
+  const settings: Partial<Intake["settings"]> = { ...intake.settings };
+  delete settings.secondsPerItem;
+  const base = createHash("sha1")
+    .update(stableJson({ scope: intake.scope, mustNotOpen: intake.mustNotOpen, settings }))
+    .digest("hex");
+  const sorted = (l: readonly string[]) => [...new Set(l)].sort(cmp);
+  return { base, roots: sorted(roots), addBack: sorted(addBack) };
 }
 
 // ---------------------------------------------------------------- storage

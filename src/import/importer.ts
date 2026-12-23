@@ -43,7 +43,7 @@ import type { Decision, FieldError, ImportFile, ImportKept, ImportKeptReason, Im
 import { checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
 import { elementFields, emptyLedger, fieldOf, isEmptyValue, relationshipFields, sameValue, settleLedger, writePending, type Ledger, type LedgerEntry, type LedgerValue } from "./lastImport.js";
 import { pointer } from "./schema.js";
-import { createReview, decisionSlug, itemKey, type ImportOrigin } from "./review.js";
+import { createReview, decisionSlug, itemKey, type ImportOrigin, type ReviewSeed } from "./review.js";
 import type { Evidence } from "./scan.js";
 
 /** The file was refused: every error (with its JSON pointer), plus the warnings found on the way. */
@@ -78,12 +78,21 @@ export interface ImportOptions {
    * from the import file, so a file cannot claim it. The draft's review is the approval: a rejected item keeps the old label.
    */
   replaceDescriptions?: boolean;
+  /** The interview's accepts (review.ts). */
+  seeds?: ReadonlyMap<string, ReviewSeed>;
+  /** Model or relationship ID to the fields a person answered for it: written over main's value, unless that answer reached main before (`spent`). */
+  replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Refuse with this sentence, and keep no draft, when nothing was created or updated. */
+  refuseUnchanged?: string;
+  /** Runs last, inside the same `try`: when it throws, the draft goes too. */
+  finish?: (draftId: string) => void;
 }
 
 /** Options of `applyImport` (the part of `ImportOptions` that changes what is written). */
 export interface ApplyOptions {
   date?: string;
   replaceDescriptions?: boolean;
+  replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export interface ImportResult {
@@ -107,6 +116,7 @@ const KEPT_MESSAGE: Record<ImportKeptReason, string> = {
   "not-empty": "Kept the model's value: no earlier import of this field is recorded, so only empty fields are filled.",
   catalog: "Kept: this value comes from the shared catalog.",
   exists: "Kept: one with this title is already in the model.",
+  "outside-paths": "Kept: the file's key code lies outside the code paths the model has.",
 };
 
 /** The fields the file states for an object, as canonical values. */

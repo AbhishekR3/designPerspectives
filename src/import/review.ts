@@ -500,7 +500,25 @@ export function readImportFile(modelDir: string, draftId: string): ImportFile | 
 
 // ------------------------------------------------------------------ actions
 
+/**
+ * What the interview knows of one item of the import file it made (COD-17), by the item's pointer. `createReview` accepts such an
+ * item as it makes it; one with `all` ("Approve all of these") only when its level is not "unverified".
+ */
+export interface ReviewSeed {
+  /** The cards the item comes from, sorted (`ReviewItem.cards`). */
+  cards: string[];
+  /** Who builds (`ReviewItem.by`). */
+  by: string | null;
+  /** Who answered, when that is not only `by` (`ReviewItem.answeredBy`). */
+  answeredBy: string[];
+  /** What a person typed on those cards (`ReviewItem.typed`). */
+  typed: string[];
+  all?: true;
+}
+
 export interface ReviewOptions {
+  /** createReview: the items the interview accepts. */
+  seeds?: ReadonlyMap<string, ReviewSeed>;
   /** Where cited files are read (default: the draft's code, the code folder with its planned edits). */
   code?: CodeSource;
   /** Scan results (default: `architecture/import/evidence.json`, if any). */

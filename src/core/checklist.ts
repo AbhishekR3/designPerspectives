@@ -33,6 +33,7 @@ import {
   type ChecklistRule,
   type ChecklistSource,
   type ChecklistStatus,
+  type CommentTarget,
   type UnreadableFile,
 } from "../shared/types.js";
 import { cleanTarget } from "./comments.js";
@@ -417,6 +418,16 @@ export class ChecklistStore {
       this.files.put(item);
     });
     return fresh.length;
+  }
+
+  /**
+   * Interview questions nobody could answer (COD-17): an open question per key, in dp's own words, under "Import interview".
+   * `source` is "starter" and `starter` is `interview:<16 hex digits of the sha1 of the card's ID>`: an older dp knows that source
+   * and never counts its text as typed by a person. A key that is there in any status is not added again; `gone` removes the
+   * item of a key only while it is open with nothing written on it. Throws when the checklist cannot be written or is full.
+   */
+  syncInterview(_add: readonly { key: string; text: string; target?: CommentTarget }[], _gone: readonly string[], _author: string): { added: number; removed: number } {
+    throw new Error("not built yet");
   }
 
   /**

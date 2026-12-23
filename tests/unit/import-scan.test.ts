@@ -713,7 +713,7 @@ describe("analysis", () => {
   };
   const state = (over: object = {}) => ({ ignore: [], levels: { c1: false, c2: false, c3: false, c4: false }, ...over });
 
-  it("counts candidates, decided and left per level, with tokens, passes and minutes", () => {
+  it("counts candidates, decided and left per level, with tokens and passes", () => {
     const model: ModelSnapshot = {
       elements: [
         el("stripe", "Stripe", "softwareSystem", { description: "Payments" }),
@@ -733,7 +733,7 @@ describe("analysis", () => {
       state({ ignore: ["c1:host:hooks.acme.io"] }),
     );
     const [c1, c2, c3, c4] = a.levels;
-    expect(c1).toMatchObject({ candidates: 3, accepted: 1, ignored: 1, decided: 2, undecided: 1, needDescription: 1, needLabel: 1, left: 3, percent: 40, effortItems: 3, state: "in progress" });
+    expect(c1).toMatchObject({ candidates: 3, accepted: 1, ignored: 1, decided: 2, undecided: 1, needDescription: 1, needLabel: 1, left: 3, effortItems: 3, state: "in progress" });
     expect(c1!.items.map((c) => [c.id, c.status, c.matchedBy])).toEqual([
       ["c1:system:Stripe", "accepted", "stripe"],
       ["c1:system:Twilio", "left", undefined],
@@ -758,8 +758,6 @@ describe("analysis", () => {
       intakeUnanswered: ["system.name", "system.purpose", "audience", "ownership", "runtime"],
       unmappedFiles: 3,
     });
-    expect(a.totals.percent).toBe(Math.round((100 * 4) / (4 + 11)));
-    expect(a.totals.reviewMinutes).toBe(Math.round(((11 * 20) / 60) * 10) / 10);
   });
 
   it("applies the recommendation rules and their thresholds", () => {
@@ -811,7 +809,6 @@ describe("analysis", () => {
     java.files.notAnalysable = { java: 3 };
     const j = analyse(java, model, intake(), state());
     expect(j.recommendation.mode).toBe("step-by-step");
-    expect(j.levels[2]!.percentIsCeiling).toBe(true);
     expect(j.cannotSee[0]).toMatch(/3 java file/);
   });
 

@@ -308,6 +308,7 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
 function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: ImportOverview; analysis: Analysis; canFinalize: boolean; onOverview(o: ImportOverview): void }) {
   const [refused, setRefused] = useState<{ level: ScanLevel; message: string; unmet: string[] } | null>(null);
   const t = analysis.totals;
+  const undecided = analysis.levels.filter((l) => l.inScope && l.level !== "c4").reduce((n, l) => n + l.undecided, 0) + t.intakeUnanswered.length;
   const finalize = async (level: ScanLevel, final: boolean) => {
     setRefused(null);
     try {
@@ -324,13 +325,9 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
         <td>{LEVEL_NAME[l.level]}</td>
         <td>{l.level === "c4" ? `${l.candidates} files` : l.candidates}</td>
         <td>{l.decided}</td>
-        <td>
-          {l.left}
-          {l.percentIsCeiling ? "*" : ""}
-        </td>
+        <td>{l.left}</td>
         <td data-testid={`level-state-${l.level}`}>{l.inScope ? l.state : "outside the depth you chose"}</td>
-        <td className="small">{l.level === "c4" || l.tokens === 0 ? "nothing" : `about ${l.tokens.toLocaleString()} tokens, ${plural(l.passes, "pass", "passes")}`}</td>
-        <td>{l.reviewMinutes > 0 ? `${l.reviewMinutes} min` : "–"}</td>
+        {overview.bmoSize && <td className="small">{l.level === "c4" || l.tokens === 0 ? "nothing" : `about ${l.tokens.toLocaleString()} tokens, ${plural(l.passes, "pass", "passes")}`}</td>}
         <td className="nowrap">
           {canFinalize && l.inScope && (
             <button className="small" onClick={() => void finalize(l.level, !final)} data-testid={`${final ? "reopen" : "finalize"}-${l.level}`}>
@@ -353,15 +350,13 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
               <th>Decided</th>
               <th>Left</th>
               <th>State</th>
-              <th>BMO would read</th>
-              <th>Your review</th>
+              {overview.bmoSize && <th>BMO would read</th>}
               <th />
             </tr>
           </thead>
           <tbody>{analysis.levels.map(row)}</tbody>
         </table>
       </div>
-      {analysis.levels.some((l) => l.percentIsCeiling) && <p className="muted small">* Some files are in languages whose imports are not read, so edges between components are unknown.</p>}
       {refused && (
         <div className="warn-note stack" role="alert" data-testid="finalize-refused">
           <strong>{LEVEL_NAME[refused.level]} cannot be finalized yet.</strong>
@@ -373,13 +368,11 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
         </div>
       )}
       <p data-testid="readiness-totals">
-        <strong>
-          {t.decided} of {t.decided + t.left} decided ({t.percent}%)
-        </strong>
-        . {plural(t.effortItems, "item")} to review, about {t.reviewMinutes} minute{t.reviewMinutes === 1 ? "" : "s"}. BMO would read about {t.tokens.toLocaleString()} tokens in{" "}
-        {plural(t.passes, "pass", "passes")}.
+        <strong>{undecided === 0 ? `All ${t.candidates} candidates decided` : `${t.candidates - undecided} of ${t.candidates} candidates decided`}</strong>; {plural(analysis.cannotSee.length, "kind")}{" "}
+        of thing not counted.
+        {overview.bmoSize &&
+          ` BMO would read about ${t.tokens.toLocaleString()} tokens in ${plural(t.passes, "pass", "passes")}${overview.bmoSize.cost === null ? "" : `, about ${overview.bmoSize.cost.toFixed(4)} for the input`}.`}
       </p>
-      <p className="muted small">“100%” means every candidate the scan can find is decided. It does not mean the model is complete.</p>
       {t.intakeUnanswered.length > 0 && (
         <p className="small" data-testid="readiness-unanswered">
           Not answered yet in “About this system”: {t.intakeUnanswered.join(", ")}.

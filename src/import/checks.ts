@@ -13,7 +13,7 @@
  */
 
 import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
-import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { cleanRel, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
@@ -118,8 +118,11 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
 /**
  * Check an import file (already through `parseImportFile`) against a model version and the code.
  * `code`: where code paths are looked up (null or no root: paths are not checked, and a warning says so).
+ * `gate`: the file gate over that code (`projectCodeGate`), for `keyCode`: an entry `checkKeyCode` does not find is left out of
+ * `file` with a warning (COD-15); with no gate every entry stays and a warning says that they were not checked. `importToDraft`
+ * always gives one, so nothing reaches a draft unchecked.
  */
-export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null): ImportCheck {
+export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, _gate: CodeGate | null = null): ImportCheck {
   const errors: FieldError[] = [];
   const warnings: FieldError[] = [];
   const err = (p: string, message: string) => errors.push({ pointer: p, message });

@@ -3,21 +3,22 @@
  * import state files, never BMO, so the same inputs always give the same numbers.
  *
  * Per C4 level it counts candidates (what the scan found), how many are decided (accepted into the model, or
- * ignored), what is left, how many items still need a description or a label, what BMO would read
- * (bytes / 4 tokens, passes of `passBudgetTokens`), and the review effort (items x seconds per item).
+ * ignored), what is left, how many items still need a description or a label, and what BMO would read
+ * (bytes / 4 tokens, passes of `passBudgetTokens`). No percent and no minutes (Wave 15a): neither was measured.
  * The project total adds C1 to C3; C4 files that map by path prefix are not effort, and the files outside every
  * component are reported as an upper bound.
  *
  * "Decided" means a model object matches the candidate:
  * - C1: an element (person or system) whose name has the candidate's name as a whole word (Stripe, "Stripe payments");
  * - C2: a container with the same name (or id) as the candidate, or one that maps the candidate's folder;
- * - C3: a component that maps the folder (same folder, above or below it) or has the folder's name;
+ * - C3: a component that maps the folder (same folder, above or below it), or one with the folder's name that maps no code
+ *   itself and sits in the container the folder belongs to: `orders/models` in the model does not decide `billing/models`;
  * - C4: a file under some element's code path.
  * or the candidate is in the ignore list: an entry is a candidate id (`c1:system:Stripe`) or a glob of paths
- * (a candidate is ignored when all of its paths match).
+ * (a candidate is ignored when all of its paths match), or a person rejected it in the interview (`outcomes`).
+ * That order counts: ignored, then matched on main, then rejected.
  *
- * "100%" means every candidate the scan can find is decided, not that the model is complete: `cannotSee` says
- * what the scan cannot see.
+ * Every candidate decided does not mean the model is complete: `cannotSee` says what the scan cannot see.
  *
  * Files in `architecture/import/`: `ignore.json` (`{"ignore": [...]}`), `levels.json` (`{"c1": false, ...}`, true =
  * final), `analysis.json` (this module's output).
@@ -101,7 +102,12 @@ export interface ImportState {
   levels: Record<Level, boolean>;
 }
 
+/** What the interview says of a candidate: rejected, or the model element its approved card became (names the matcher would miss). */
+export type InterviewOutcome = "rejected" | { element: string };
+
 export interface AnalyseState extends ImportState {
+  /** By candidate ID, from `outcomesOf` (src/import/interview.ts). Left out: no interview. */
+  outcomes?: Readonly<Record<string, InterviewOutcome>>;
   /** Low-confidence review items waiting, per level (from the review state of a draft). */
   lowConfidence?: Partial<Record<Level, number>>;
 }
@@ -185,6 +191,17 @@ const covers = (codePath: string, rel: string): boolean => {
 };
 /** Two paths are the same, or one is inside the other. */
 export const related = (a: string, b: string): boolean => covers(a, b) || covers(b, a);
+/** The container a file or folder belongs to: the one with the longest code path above it ("." covers all), a tie to the first by ID. null: none. */
+export function containerOf<T extends Pick<ModelObject, "id" | "codePaths">>(containers: readonly T[], rel: string): T | null {
+  let best: { of: T; length: number } | null = null;
+  for (const c of [...containers].sort((a, b) => cmp(a.id, b.id))) {
+    for (const p of c.codePaths) {
+      const length = p === "." ? 0 : covers(p, rel) ? trimEndSlashes(p).length : -1;
+      if (length > (best?.length ?? -1)) best = { of: c, length };
+    }
+  }
+  return best?.of ?? null;
+}
 /** The folder of a path, "" at the top. "/" is the top too: a path of a changed evidence file can be absolute, and a walk up has to end. */
 const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
@@ -332,10 +349,9 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
   const components = ofKind("component");
   for (const f of comps) {
     const c = fresh("c3", "component-dir", f.name, `c3:${f.path}`, [f], [f.path]);
-    decide(
-      c,
-      components.find((e) => e.codePaths.some((p) => related(p, f.path)) || slug(e.name) === slug(path.posix.basename(f.path)) || slug(e.name) === slug(f.path)),
-    );
+    const inside = containerOf(containers, f.path);
+    const named = (e: ModelObject) => e.codePaths.length === 0 && (inside === null || e.parent === inside.id) && [slug(path.posix.basename(f.path)), slug(f.path)].includes(slug(e.name));
+    decide(c, components.find((e) => e.codePaths.some((p) => related(p, f.path))) ?? components.find(named));
     c.bytes = dirBytes.get(f.path) ?? 0;
     c3.push(c);
   }
@@ -360,7 +376,8 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
     const accepted = isC4 ? mapped : items.filter((c) => c.status === "accepted").length;
     const ignored = isC4 ? ignoredFiles : items.filter((c) => c.status === "ignored").length;
     const candidates = isC4 ? c4.length : items.length;
-    const decided = accepted + ignored;
+    const rejected = isC4 ? 0 : items.filter((c) => c.status === "rejected").length;
+    const decided = accepted + ignored + rejected;
     const undecided = candidates - decided;
     const objs = els.filter((e) => LEVEL_OF_KIND[e.kind] === level);
     const needDescription = isC4 ? 0 : objs.filter((e) => e.description === "").length;
@@ -387,16 +404,14 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
       candidates,
       accepted,
       ignored,
+      rejected,
       decided,
       undecided,
       needDescription,
       needLabel,
       left,
-      percent: decided + left ? Math.round((100 * decided) / (decided + left)) : 100,
-      percentIsCeiling: level === "c3" && notAnalysable > 0,
       lowConfidence,
       effortItems,
-      reviewMinutes: Math.round(((effortItems * st.secondsPerItem) / 60) * 10) / 10,
       bytes,
       tokens,
       passes: tokens ? Math.ceil(tokens / st.passBudgetTokens) : 0,
@@ -427,9 +442,7 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
       candidates: sum((l) => l.candidates) + INTAKE_QUESTIONS.length,
       decided: decidedTotal,
       left: leftTotal,
-      percent: decidedTotal + leftTotal ? Math.round((100 * decidedTotal) / (decidedTotal + leftTotal)) : 100,
       effortItems,
-      reviewMinutes: Math.round(((effortItems * st.secondsPerItem) / 60) * 10) / 10,
       tokens,
       passes: sum((l) => l.passes),
       intakeUnanswered: unanswered,
@@ -453,8 +466,7 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
 
   // ---- what the scan cannot see
   const cs = analysis.cannotSee;
-  for (const [lang, n] of Object.entries(evidence.files.notAnalysable))
-    cs.push(`${n} ${lang} file(s): imports between them are not read, so component edges are unknown and the C3 percent is a ceiling`);
+  for (const [lang, n] of Object.entries(evidence.files.notAnalysable)) cs.push(`${n} ${lang} file(s): imports between them are not read, so lines between components are missing here`);
   if (evidence.files.binary) cs.push(`${evidence.files.binary} binary file(s) were counted but not read`);
   if (evidence.notParsed.length) cs.push(`${evidence.notParsed.length} file(s) could not be parsed or read (see notParsed in the evidence)`);
   if (evidence.limits.length) cs.push(`${evidence.limits.length} scan limit(s) were hit (see limits in the evidence): the evidence is incomplete`);

@@ -1709,6 +1709,37 @@ export interface ExistingModelAnswer {
   workspaceName: string;
 }
 
+/**
+ * The 409 answer of `POST /api/hub/projects` when the folder brings its own `.dp/` files that dp would act on: accepted roles
+ * or a "not a secret" list. Sending `brought: <hash>` confirms exactly these.
+ */
+export interface BroughtSettingsAnswer {
+  detail: string;
+  brought: true;
+  hash: string;
+  folder: string;
+  /** What the accepted roles change against the presets, in sentences. */
+  roles: string[];
+  /** The key names whose values would not be masked. */
+  notSecret: string[];
+}
+
+/** `GET /api/hub/folders`: folders inside the hub a new project can use (never one that is a project already). */
+export interface HubFoldersAnswer {
+  /** The hub's folder on the computer that runs dp. */
+  dir: string;
+  folders: {
+    /** Relative to the hub, with "/". */
+    path: string;
+    /** The name of the model it holds, or null. */
+    model: string | null;
+    /** It holds something besides `architecture/` and `.dp/`. */
+    code: boolean;
+  }[];
+  /** How many more there are (at most 200 are listed). */
+  more: number;
+}
+
 export interface HubProject {
   id: string;
   name: string;
@@ -1996,6 +2027,8 @@ export interface ImportObject {
   /** Tag group name to value; both must exist in the project's tag groups. */
   tags?: Record<string, string>;
   codePaths?: string[];
+  /** Key code (COD-15) of a container or a component: at most `KEY_CODE_MAX`. Entries `checkKeyCode` does not find are left out with a warning. */
+  keyCode?: KeyCodeEntry[];
   evidence?: ImportEvidence[];
   confidence?: ImportConfidence;
 }
@@ -2051,8 +2084,8 @@ export interface ImportFile {
   assumptions?: string[];
 }
 
-/** What a field of an existing object did on import. */
-export type ImportKeptReason = "your-edit" | "not-empty" | "catalog" | "exists";
+/** Why a field of an existing object was left as it is. `outside-paths`: key code outside the code paths the model has. */
+export type ImportKeptReason = "your-edit" | "not-empty" | "catalog" | "exists" | "outside-paths";
 
 export interface ImportReportItem {
   id: string;
@@ -2128,8 +2161,14 @@ export interface ReviewItem {
   level: ReviewLevel;
   checks: ReviewCheck[];
   decision: ReviewDecision;
-  /** Who accepted or rejected it. */
+  /** Who accepted or rejected it. For an item the interview accepted: who built the draft (they hold the draft right). */
   by?: string;
+  /** Interview (COD-17): the cards this item comes from. Rejecting the item opens each of them again. */
+  cards?: string[];
+  /** Interview: what a person typed on those cards (never a value dp offered). It counts as said by a person for this item only. */
+  typed?: string[];
+  /** Interview: who answered those cards, when that is not only `by`. */
+  answeredBy?: string[];
   /** Typed guidance for the next BMO turn, stored as written. */
   feedback?: string;
   /** A relationship whose description the import replaced: the description before ("" when it had none). Shown as "Was: ...". */
@@ -2226,6 +2265,106 @@ export interface ScanLimit {
   detail: string;
 }
 
+// The lists the interview needs (Wave 15a). They sit beside `facts` because every C2 and C3 fact is a candidate, and none of
+// these is one. All are optional in evidence.json: read them through `additionsOf` (src/import/scan.ts).
+
+export const SCAN_ECOSYSTEMS = ["npm", "pypi", "go", "maven", "cargo", "gem", "composer", "nuget"] as const;
+export type ScanEcosystem = (typeof SCAN_ECOSYSTEMS)[number];
+
+/** A package no known service matches. One entry per ecosystem and name, at the first manifest by path. */
+export interface UnknownDependency {
+  ecosystem: ScanEcosystem;
+  name: string;
+  path: string;
+  line?: number;
+  /** Used only for development, or pulled in by another package: asked in the second list. */
+  aside?: "dev" | "indirect";
+  /** How many other manifests name it. */
+  more?: number;
+}
+
+/** A service of a compose file. */
+export interface ComposePart {
+  path: string;
+  name: string;
+  line: number;
+  /** The folder it is built from ("." = the code folder). */
+  folder?: string;
+  image?: string;
+  /** It publishes a port: a sign of a web part. */
+  ports?: true;
+  /** Why it looks like a local test tool. */
+  devOnly?: "image" | "profile" | "file";
+}
+
+/** One service of a compose file names another. The value of a variable is never kept. */
+export interface ComposeLink {
+  path: string;
+  line: number;
+  from: string;
+  to: string;
+  by: "depends_on" | "env";
+  variable?: string;
+  scheme?: string;
+}
+
+/** A line of the CODEOWNERS file that counts, in file order (the last match wins). A line with no owner has `owners: []`. */
+export interface OwnerRule {
+  path: string;
+  line: number;
+  pattern: string;
+  owners: string[];
+}
+
+/** What a manifest says it is. */
+export interface ScanPackage {
+  path: string;
+  ecosystem: ScanEcosystem;
+  name?: string;
+  description?: string;
+}
+
+/** The first paragraph of prose of a README. */
+export interface ReadmeText {
+  path: string;
+  line: number;
+  text: string;
+}
+
+/** A folder left out of the components because of its name (tests, docs, ...). Its files still count as evidence. */
+export interface SkippedFolder {
+  path: string;
+  /** The part of the path that has the name. */
+  segment: string;
+  /** The container root it is below ("." = the code folder). */
+  root: string;
+  files: number;
+}
+
+/** Where an import edge can be seen: from folder, to folder, file, line. */
+export type ImportLineExample = [from: string, to: string, file: string, line: number];
+
+/** What a scan was made with. `base`: sha1 of the scope, the closed paths and the scan settings. */
+export interface ScanInputs {
+  base: string;
+  /** The container roots really used, sorted. */
+  roots: string[];
+  /** Folders a person added back to the components, sorted. */
+  addBack: string[];
+}
+
+export interface EvidenceAdditions {
+  inputs: ScanInputs;
+  unknownDependencies: UnknownDependency[];
+  composeParts: ComposePart[];
+  composeLinks: ComposeLink[];
+  ownerRules: OwnerRule[];
+  packages: ScanPackage[];
+  readmes: ReadmeText[];
+  skippedComponents: SkippedFolder[];
+  importExamples: ImportLineExample[];
+}
+
 /** What the import page needs of `evidence.json` (the facts themselves stay on the server). */
 export interface EvidenceSummary {
   /** Facts per level. */
@@ -2247,6 +2386,11 @@ export interface EvidenceSummary {
   stale: boolean;
   notParsed: { path: string; reason: string }[];
   limits: ScanLimit[];
+  /** Packages no known service matches. */
+  unknownDependencies: number;
+  /** Folders left out of the components because of their names: the first 200, and how many there are. */
+  skippedComponents: SkippedFolder[];
+  skippedComponentsTotal: number;
 }
 
 export type LevelState = "not started" | "in progress" | "final" | "stopped here";
@@ -2262,7 +2406,8 @@ export interface AnalysisCandidate {
   paths: string[];
   /** Bytes of those files (C3: of the source files in the folder). */
   bytes: number;
-  status: "accepted" | "ignored" | "left";
+  /** `rejected`: a person said in the interview that it is not part of the model (kept in interview.json, never in ignore.json). */
+  status: "accepted" | "ignored" | "rejected" | "left";
   /** The model object that decided it. */
   matchedBy?: string;
   factIds: string[];
@@ -2276,7 +2421,9 @@ export interface LevelAnalysis {
   candidates: number;
   accepted: number;
   ignored: number;
-  /** accepted + ignored */
+  /** Rejected in the interview. */
+  rejected: number;
+  /** accepted + ignored + rejected */
   decided: number;
   /** Candidates not decided yet. */
   undecided: number;
@@ -2286,14 +2433,9 @@ export interface LevelAnalysis {
   needLabel: number;
   /** undecided + needDescription + needLabel. */
   left: number;
-  /** decided / (decided + left), as a whole percent. */
-  percent: number;
-  /** True when files in languages whose imports are not read hide edges, so the percent is a ceiling (C3). */
-  percentIsCeiling: boolean;
   lowConfidence: number;
   /** Review items: left + low-confidence. 0 for C4. */
   effortItems: number;
-  reviewMinutes: number;
   /** Bytes BMO would read for the level (all its candidates). */
   bytes: number;
   tokens: number;
@@ -2320,9 +2462,7 @@ export interface Analysis {
     candidates: number;
     decided: number;
     left: number;
-    percent: number;
     effortItems: number;
-    reviewMinutes: number;
     tokens: number;
     passes: number;
     /** Intake questions the file leaves empty (counted as left). */
@@ -2388,6 +2528,316 @@ export interface ImportOverview {
   state: { ignore: string[]; levels: Record<ScanLevel, boolean> };
   handoff: HandoffManifest | null;
   importDrafts: ImportDraftSummary[];
+  /** The questions of the interview (null before the first scan, or when the plan cannot be made). */
+  interview: InterviewSummary | null;
+  /** Candidates rejected in the interview: shown beside Finalize. */
+  rejected: InterviewRejected[];
+  /**
+   * Set when an LLM is configured, so the page and `dp scan` may say how much BMO would read (decided here only). `cost`: of
+   * the input, in the currency of the price a person set, or null with no price.
+   */
+  bmoSize: { cost: number | null } | null;
+}
+
+// ------------------------------------------------------------------ the guided import interview (COD-17, Wave 15a)
+
+export const INTERVIEW_LEVELS = ["c1", "c2", "c3"] as const;
+export type InterviewLevel = (typeof INTERVIEW_LEVELS)[number];
+/** 1 what the code cannot say, 2 confirm what dp found, 3 fill the gaps, 4 describe. */
+export type InterviewStep = 1 | 2 | 3 | 4;
+
+/** Every card accepts this choice too (key 0, "I don't know"). It is not in `choices`. */
+export const DONT_KNOW = "dont-know";
+/** Set by dp when a person rejects the item in the review of a draft. No card offers it, so the card opens again. */
+export const REJECTED_IN_REVIEW = "rejected";
+
+/**
+ * An option of a pick, a list of ticks or a row. IDs that dp reads: `el:<model ID>`, `card:<card ID>` (what that card adds)
+ * and, for a typed one, `new:<text>`. Anything else is a fixed key of the field.
+ */
+export interface InterviewOption {
+  id: string;
+  label: string;
+  detail?: string;
+  /** Heading the option stands under ("Used only for development"). */
+  group?: string;
+}
+
+/** A text of the repository a person may take ("Use this"), with where it stands. */
+export interface InterviewOffer {
+  text: string;
+  path?: string;
+  line?: number;
+}
+
+export interface InterviewColumn {
+  key: string;
+  label: string;
+  max: number;
+  required?: true;
+  /** A choice instead of text. */
+  options?: InterviewOption[];
+  /** With `options`: the label of "type a new one". */
+  typed?: string;
+}
+
+interface InterviewFieldBase {
+  key: string;
+  label: string;
+  required?: true;
+  hint?: string;
+}
+
+/**
+ * A field of a card. `value` is dp's prefill, always shown and always editable.
+ * - `each`: one option per listed item (one row per left-out folder);
+ * - `rows`: rows a person adds;
+ * - `keyCode`: files and names in them; suggestions and search load on demand (`/api/import/interview/files` and `/search`).
+ */
+export type InterviewField = InterviewFieldBase &
+  (
+    | { kind: "text"; max: number; lines?: number; value?: string; offers?: InterviewOffer[] }
+    | { kind: "pick"; options: InterviewOption[]; value?: string; typed?: string; max?: number }
+    | { kind: "ticks"; options: InterviewOption[]; value?: string[]; typed?: string; max?: number }
+    | { kind: "each"; items: InterviewOption[]; options: InterviewOption[]; value: string }
+    | { kind: "rows"; columns: InterviewColumn[]; max: number }
+    | { kind: "keyCode"; name: string; paths: string[]; max: number }
+  );
+
+/** The ticked ones, and the ones a person saw and left: a package added later is in neither. */
+export interface InterviewTicks {
+  yes: string[];
+  no: string[];
+}
+/** text and pick: a string. ticks: `InterviewTicks`. each: item ID to option ID. rows: a list of records. keyCode: entries. */
+export type InterviewValue = string | InterviewTicks | Record<string, string> | Record<string, string>[] | KeyCodeEntry[];
+
+export interface InterviewChoice {
+  key: string;
+  label: string;
+  hint?: string;
+  /** Asked when this choice is picked. The card's own fields are shown all the time. */
+  fields?: InterviewField[];
+  /** Picking it adds questions. */
+  opens?: true;
+}
+
+/** A file named as context: a path in the code folder, or a path on a person's computer (stored text only, never opened by the interview). */
+export type InterviewFileRef = { code: string } | { local: string; name: string };
+
+export interface InterviewAnswer {
+  choice: string;
+  /** Every value the page showed for this answer, prefills included. The values of the `about:` cards that have a place in intake.json are only there. */
+  values?: Record<string, InterviewValue>;
+  /** Set by the server only: values that are dp's own text (`scan`) or BMO's (`bmo`, 15b), by field. Never evidence that a person said it. */
+  taken?: Record<string, "scan" | "bmo">;
+  note?: string;
+  files?: InterviewFileRef[];
+  /** What the card would have written when it was answered (`InterviewCard.of`). */
+  of?: string;
+  /** Answered through "Approve all of these". */
+  all?: true;
+  by: string | null;
+  at: string;
+}
+
+/**
+ * - `open`: no answer yet; `answered`; `unknown`: "I don't know";
+ * - `changed`: answered, but what it would write is not what the person saw, or a choice is not offered any more: it is not built;
+ * - `inModel`: the main model has it. Read-only, no choices, counts as answered.
+ */
+export type InterviewCardState = "open" | "answered" | "unknown" | "changed" | "inModel";
+
+export interface InterviewCard {
+  id: string;
+  step: InterviewStep;
+  /** The group's ID (`InterviewSection.groups`). */
+  group: string;
+  /** Plain text, never Markdown. */
+  question: string;
+  why: string;
+  /** The name the question is about, as it stands in `question`, for a page that wants it bold. */
+  name?: string;
+  /** What dp saw, at most 8, with file and line. */
+  saw: { text: string; path?: string; line?: number }[];
+  basis: "computed" | "approximate" | "heuristic" | "standing" | "person" | "bmo";
+  /** At most 4. The first is dp's proposal. */
+  choices: InterviewChoice[];
+  fields: InterviewField[];
+  /** dp backs its proposal with the code: Enter takes the first choice, and "Approve all" may cover it. */
+  backed: boolean;
+  /** The card whose answer opened this one. */
+  after?: string;
+  /** Fingerprint of everything an answer to this card would write. Send it back with the answer. */
+  of: string;
+  state: InterviewCardState;
+  /** One sentence: why it is `changed`, or what it is in the model. */
+  note?: string;
+  answer?: InterviewAnswer;
+  /** The element or relationship on main (`inModel`). */
+  modelId?: string;
+  /** 15b: answered through the checklist. */
+  via?: "checklist";
+}
+
+/** One question of "Question x of y": one card, or a page with a row per card. */
+export interface InterviewPage {
+  /** The card's ID; for a page of rows `rows:<group>`. It is the last part of the address. */
+  id: string;
+  title: string;
+  group: string;
+  rows: boolean;
+  /** In order, never empty. Every card of the section is in exactly one page. */
+  cards: string[];
+}
+
+/** Counted in pages. total = answered + unknown + left. */
+export interface InterviewCounts {
+  total: number;
+  /** Pages whose cards are all answered or in the model. */
+  answered: number;
+  /** Pages with nothing left where at least one card is "I don't know". */
+  unknown: number;
+  /** Pages with a card that is open or changed. */
+  left: number;
+  /** Standing questions added because the scan found little to ask about. */
+  standing: number;
+  cards: { total: number; left: number };
+}
+
+export interface InterviewSection {
+  /** `about`, `c1`, `c2`, `c3` (which containers to look inside) or `c3:<container ID>`. */
+  id: string;
+  level: InterviewLevel | null;
+  container?: { id: string; name: string };
+  title: string;
+  /** `off`: deeper than the depth chosen; `waiting`: an earlier draft has to be applied; `final`: the level is final. No cards unless `open` or `final`. */
+  state: "open" | "waiting" | "final" | "off";
+  /** Why it waits, one sentence. */
+  waiting?: string;
+  groups: { id: string; step: InterviewStep; title: string }[];
+  pages: InterviewPage[];
+  cards: InterviewCard[];
+  counts: InterviewCounts;
+  /** Answered cards a build would write now. */
+  ready: number;
+  /** Why this section cannot be built now, one sentence. */
+  blocked?: string;
+  /** The open draft made from this section. */
+  draft?: { draftId: string; title: string };
+  /** `c3`: component folders below no container of the model (the first 50). */
+  unplaced?: string[];
+}
+
+/** General context: for BMO and for the reader, never evidence. The key is a section ID. */
+export interface InterviewContext {
+  text: string;
+  files?: InterviewFileRef[];
+  by: string | null;
+  at: string;
+}
+
+/** An answer whose candidate the scan does not find any more. */
+export interface InterviewDropped {
+  id: string;
+  choice: string;
+  by: string | null;
+  at: string;
+}
+
+export interface InterviewRejected {
+  /** The candidate (`c2:api`). */
+  id: string;
+  level: InterviewLevel;
+  name: string;
+  by: string | null;
+}
+
+/** `GET /api/import/interview`. */
+export interface InterviewResponse {
+  /** null before the first scan. */
+  sections: InterviewSection[] | null;
+  /** Why nothing can be saved or built (interview.json or intake.json cannot be read), one sentence. */
+  problem: string | null;
+  /** Why a new scan would show more, one sentence for a "Scan again" button. It never blocks by itself (`InterviewSection.blocked` does). */
+  rescan: string | null;
+  /** Where to go on: the first page with something open after the newest answer. */
+  resume: { section: string; page: string } | null;
+  context: Record<string, InterviewContext>;
+  dropped: InterviewDropped[];
+}
+
+/** One answer of `InterviewSave`. `by`, `at`, `taken` and `all` are set by the server; sending them is an unknown key. */
+export interface InterviewAnswerInput {
+  choice: string;
+  values?: Record<string, InterviewValue>;
+  note?: string;
+  files?: InterviewFileRef[];
+  /** The card's `of` as the page showed it. A stale one is refused. */
+  of: string;
+}
+
+/** The body of `PUT /api/import/interview/answers`: what is given is merged by ID, null removes. */
+export interface InterviewSave {
+  answers?: Record<string, InterviewAnswerInput | null>;
+  /** "Approve all of these": card ID to the `of` shown. Only backed, open cards with no empty required field are taken. */
+  approve?: Record<string, string>;
+  context?: Record<string, { text: string; files?: InterviewFileRef[] } | null>;
+}
+
+export interface InterviewSaveResult extends InterviewResponse {
+  /** Cards of `approve` that were not taken, with the reason. */
+  skipped: { id: string; why: string }[];
+  /** What else the person should know, in sentences (a checklist that is full, closed paths added). */
+  notes: string[];
+}
+
+/** `POST /api/import/interview/build`. */
+export interface InterviewBuildRequest {
+  /** `c1`, `c2` or `c3:<container ID>`. */
+  section: string;
+}
+
+export interface InterviewBuildResult extends ImportDraftResult {
+  section: string;
+  title: string;
+  /** Review items accepted because a person approved their card. */
+  accepted: number;
+  /** Review items that wait: approved with "Approve all", but dp could not check them. */
+  pending: number;
+  /** Names of accepted items dp could not check. */
+  unchecked: string[];
+  /** Cards whose answer the model has already. */
+  unchanged: string[];
+  /** Answers that are not in the draft, with the reason. */
+  held: { card: string; why: string }[];
+}
+
+/** The 409 of the build: a draft of this section is still open. */
+export interface InterviewDraftOpen {
+  detail: string;
+  draftId: string;
+  title: string;
+}
+
+/** `GET /api/import/interview/files?card=`: for the card's key code field. */
+export interface InterviewFilesAnswer {
+  hints: KeyCodeHint[];
+  /** Why the suggestions stopped early, or null. */
+  cut: string | null;
+  /** At most 500 files of the field's folders that dp may open. */
+  files: string[];
+  /** How many more there are. */
+  more: number;
+}
+
+/** What the Import page and `dp scan` say of the interview. */
+export interface InterviewSummary {
+  /** Pages left in the sections that are open. */
+  questions: number;
+  /** C3: the sum of its sections. */
+  levels: Record<"about" | InterviewLevel, InterviewCounts>;
+  problem: string | null;
 }
 
 /** `GET /api/import/example`: the demo's ready-to-paste import file; `available` only when it passes the check against this project. */

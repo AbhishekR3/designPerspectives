@@ -204,6 +204,12 @@ export const IMPORT_SCHEMA: Schema = {
   $defs: { evidence, object, relationship, flow, decision },
 };
 
+/**
+ * The schema as BMO's prompts print it (prompts.ts, tasks.ts). It is `IMPORT_SCHEMA` without `keyCode`, so a prompt of Wave 15a
+ * has the same bytes as before; Wave 15b raises the template versions once and removes it.
+ */
+export const BMO_IMPORT_SCHEMA: Schema = IMPORT_SCHEMA;
+
 // ------------------------------------------------------------------ reading
 
 /** RFC 6901: "~" and "/" in a key are escaped. */
