@@ -186,6 +186,36 @@ describe("the scorer and the runner", () => {
   });
   afterAll(() => fx.dispose());
 
+  describe("the turn that combines a split question's parts", () => {
+    const score = async (statements: object[]) => {
+      const { built, problems } = buildCases(fx, loadCases(CASES_DIR, { case: "ask/held-payment-email" }), DEST);
+      expect(problems).toEqual([]);
+      return (await runOne(fx, built[0]!, answer(statements))).rows[0]!;
+    };
+
+    it("a cite of a part's statement reaches what that statement cites", async () => {
+      const r = await score([stmt("Under decision 0002 consumers read at their own pace.", [cite("answer", "2.4")])]);
+      expect(r.template).toBe("ask-combine@1");
+      expect(r.cites).toMatchObject({ accepted: 1, forged: 0 });
+      expect(r.facts.cited).toEqual(["decision:0002"]);
+      const two = await score([stmt("Its Channel Router sends e-mail using the E-mail System.", [cite("answer", "2.2")])]);
+      expect(two.facts.cited).toEqual(["model:notification-service", "model:e-mail-system"]);
+    });
+
+    it("a cite of a statement that was not sent is forged and reaches nothing", async () => {
+      const r = await score([stmt("The E-mail System sends it again.", [cite("answer", "2.99")])]);
+      expect(r.cites).toMatchObject({ accepted: 0, forged: 1 });
+      expect(r.facts.cited).toEqual([]);
+      expect(r.items.heldBack).toBe(1);
+    });
+
+    it("a trap that a part's statement cites is found in the material, so the case is refused", () => {
+      const [c] = loadCases(CASES_DIR, { case: "ask/held-payment-email" });
+      const trap = { ...c!, expect: { ...c!.expect, forbidden: ["comment:c-0de0000002"] } };
+      expect(buildCases(fx, [trap], DEST).problems.join()).toContain("forbidden comment:c-0de0000002 is in the pack");
+    });
+  });
+
   describe("text answers", () => {
     it("a good answer scores full and each dimension is satisfied", async () => {
       const { rows } = await runOne(fx, smoke, JSON.stringify(goodText()));

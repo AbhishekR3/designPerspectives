@@ -1,0 +1,52 @@
+{
+  "statements": [
+    {
+      "text": "The Notification Service turns banking events into e-mails, text messages and push notifications.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Turns banking events into e-mails"
+        }
+      ]
+    },
+    {
+      "text": "Its Channel Router sends e-mail using the E-mail System.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "e-mail-system",
+          "quote": "Sends e-mail using"
+        },
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "Channel Router"
+        }
+      ]
+    },
+    {
+      "text": "A comment says only held and failed payments are e-mailed.",
+      "cites": [
+        {
+          "kind": "comment",
+          "ref": "c-0de0000002",
+          "quote": "Only held and failed payments."
+        }
+      ]
+    },
+    {
+      "text": "Under decision 0002 consumers of the events read at their own pace.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0002",
+          "quote": "Consumers read at their own pace."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Nothing in this part says what happens to a message if sending fails, such as a retry."
+  ]
+}

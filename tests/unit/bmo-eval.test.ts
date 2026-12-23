@@ -99,6 +99,7 @@ describe("the shipped cases", () => {
       const kinds = new Set(cases.filter((c) => c.task === t).flatMap((c) => c.canned));
       for (const k of CANNED_KINDS) {
         if (k === "missing-unknown" && t === "decision-from-draft") continue;
+        if (k === "bad-answer-cite" && t !== "ask") continue; // only the combine turn of a split question cites statements
         expect(kinds.has(k), `${t} lacks ${k}`).toBe(true);
       }
     }
@@ -126,6 +127,55 @@ describe("the shipped cases", () => {
       if (r.answer === "model") continue;
       expect(cannedVerdict(r.answer, r), `${r.case} ${r.answer}`).toBeNull();
     }
+  });
+
+  const COMBINE = "ask/held-payment-email";
+  const combine = () => cases.find((c) => c.key === COMBINE)!;
+  const rawCombine = () => JSON.parse(fs.readFileSync(file(combine()), "utf-8")) as Record<string, unknown> & { selectors: object; turn: { combine: object[] } };
+
+  it("turn: read with its parts' replies, and parsed as strictly as the rest", () => {
+    const c = combine();
+    expect(c.turn!.combine.map((p) => p.reply)).toEqual(["part-1", "part-2"]);
+    expect(Object.keys(c.replies!)).toEqual(["part-1", "part-2"]);
+    const raw = rawCombine();
+    const [one, two] = raw.turn.combine as [object, object];
+    const parse = (over: object) => () => parseCase(JSON.stringify({ ...raw, ...over }), `${COMBINE}.json`);
+    const parts = (a: object, b: object = two) => parse({ turn: { combine: [a, b] } });
+    expect(parse({})).not.toThrow();
+    expect(parse({ turn: { combine: [one, two], part: 1 } })).toThrow(/"turn"/);
+    expect(parse({ turn: { combine: [one] } })).toThrow(/2 to/);
+    expect(parts({ ...one, index: 1 })).toThrow(/unknown field "turn.combine\[0\].index"/);
+    for (const reply of ["../part-1", "part-1.json", "/etc/passwd", "", 1]) expect(parts({ ...one, reply }), String(reply)).toThrow(/reply/);
+    expect(parts({ ...one, reply: "part-2" })).toThrow(/reply file twice/);
+    expect(parts({ ...one, rest: true })).toThrow(/rest/);
+    expect(parts({ ...one, ids: [] })).toThrow(/ids/);
+    expect(parts({ ...one, by: "boxes" })).toThrow(/same "by"/);
+    expect(parts(one, { ...two, ids: ["payment-events"] })).toThrow(/twice/);
+    expect(parse({ turn: undefined })).toThrow(/bad-answer-cite/);
+    for (const k of ["part", "combine"]) expect(parse({ selectors: { ...raw.selectors, [k]: {} } })).toThrow(/"selectors"/);
+  });
+
+  it("turn: a part reply that no longer passes, or parts that miss a unit, make the case unusable and say why", () => {
+    const c = combine();
+    const problemsOf = (over: Partial<EvalCase>) => buildCases(fx, [{ ...c, ...over }], DEST).problems.join("\n");
+    const withReply = (text: string) => problemsOf({ replies: { ...c.replies, "part-2": text } });
+    const reply = c.replies!["part-2"]!;
+    expect(withReply(reply.replace("Only held and failed payments.", "Every payment."))).toMatch(/part 2 \(part-2.json\): .*stale: a statement is held back \(bad-cite\)/);
+    // One cite of two no longer holds: the statement is still shown, and the case is stale all the same.
+    expect(withReply(reply.replace('"Channel Router"', '"Channel Switch"'))).toMatch(/stale: the cite of model "notification-service" does not hold/);
+    expect(withReply("not JSON")).toMatch(/part 2 \(part-2.json\): .*stale/);
+    expect(problemsOf({ replies: {} })).toMatch(/part 1 \(part-1.json\): the reply was not read/);
+    const [one, two] = c.turn!.combine;
+    expect(problemsOf({ turn: { combine: [one!, { ...two!, ids: ["notification-service"] }] } })).toMatch(/must cover each of these once/);
+  });
+
+  it("turn: the combined hash covers the parts' replies, also what their prompt does not hold", () => {
+    const c = combine();
+    const changed = { ...c, replies: { ...c.replies, "part-1": c.replies!["part-1"]!.replace("completed, rejected, held for review", "held for review") } };
+    const [a] = buildCases(fx, [c], DEST).built;
+    const [b] = buildCases(fx, [changed], DEST).built;
+    expect(b!.confirmHash).toBe(a!.confirmHash);
+    expect(combinedHash([b!])).not.toBe(combinedHash([a!]));
   });
 
   it("two canned runs in two fixtures give identical report bytes", async () => {

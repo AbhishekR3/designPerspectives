@@ -1,0 +1,41 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service validates, fraud-checks and submits customer payments, then publishes the outcome.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Validates, fraud-checks and submits customer payments"
+        }
+      ]
+    },
+    {
+      "text": "It publishes one event per payment state change to Payment Events.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0002",
+          "quote": "publishes one event per payment state change to Payment Events"
+        },
+        {
+          "kind": "model",
+          "ref": "payments-service"
+        }
+      ]
+    },
+    {
+      "text": "Payment Events is a topic that carries payment outcomes, held for review among them, to other services.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-events",
+          "quote": "completed, rejected, held for review"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "This part does not say what happens once another service has read the event."
+  ]
+}
