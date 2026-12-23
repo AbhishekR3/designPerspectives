@@ -102,7 +102,7 @@ const LEVEL_GUIDE: Record<"c1" | "c2" | "c3", string> = {
   c2: [
     "This turn is C2, containers. Propose:",
     "- the containers of the system: deployable applications and services, databases, queues and topics, storage, scheduled jobs. Managed cloud services the team configures are containers too;",
-    "- for each: parent (the system's ID), technologies, and codePaths (its source root, a folder in the code folder);",
+    "- for each: parent (the system's ID), technologies, and codePaths (its source root, a folder in the code folder; two containers that run from the same code have the same one);",
     "- the relationships between containers, and between containers and the C1 elements.",
     "Use the scan facts: every Dockerfile, compose service and package with an entry point is a candidate; explain in questions any you leave out.",
     "Do not propose components in this turn.",
@@ -111,7 +111,7 @@ const LEVEL_GUIDE: Record<"c1" | "c2" | "c3", string> = {
     "This turn is C3, components of ONE container (named in the container block). Propose:",
     "- the components of that container: parent is that container's ID, codePaths the folder (or files) of each component;",
     '- for each component, when the material shows it: keyCode, at most 5 files inside its codePaths that a reader should open first, best first; "name" is one function or class in that file, the name alone, when one stands out;',
-    "- the relationships between those components (the measured imports between component folders show which exist; follow their direction) and to other elements.",
+    "- the relationships between those components (the measured imports between component folders show which exist; follow their direction, and leave out an import that takes nothing but a type) and to other elements.",
     "Do not propose containers or components of other containers in this turn.",
   ].join("\n"),
 };
@@ -129,10 +129,10 @@ const IMPORT_RULES = [
   "Rules for the import file:",
   `1. Write one JSON import file: "schemaVersion": 1, "promptVersion": "${PROMPT_VERSION}", the "level" given below, and "source": {"kind": "bmo"}.`,
   '2. IDs are slugs: lower-case letters, digits and single dashes, made from the name ("Payment Service" becomes "payment-service"). An object that is already in the model keeps its ID (the model block lists them); never rename an existing ID.',
-  '3. A relationship description says what flows, starting with a verb: "Sends payment requests to", "Reads customer records from". Never "Uses", and never empty. When a queue or topic carries it, use "via" with the broker\'s ID and give "viaDescription".',
+  '3. A relationship description says what flows, starting with a verb: "Sends payment requests to", "Reads customer records from". Never "Uses", and never empty. When a queue or topic carries it, use "via" with the broker\'s ID: "description" is then what the source sends to the broker, and "viaDescription" what the broker passes to the target.',
   '4. Every object and relationship carries evidence: a file with its path in the code folder (and "lines" when you can), or a scan fact by its ID, or {"kind": "user", "note": ...} quoting, word for word and at least 12 characters, what a person wrote in the intake or the feedback. dp checks every piece of evidence itself: a scan fact only counts when it is about the item, and a user note only counts when dp finds the quoted words in the intake, the feedback or the description; what dp cannot confirm is shown to the person as unverified. If you have no evidence, leave the item out and ask about it in "questions".',
   "5. Environment variables: write their NAMES only, never their values.",
-  '6. Put what you assumed in "assumptions" and what you could not settle in "questions". Each turn ends with them, so the next turn, or a new session, can continue from the files instead of from memory. When you are unsure of an item, set its "confidence" to "low" and put the question that would settle it in "questions", naming the item.',
+  '6. Put what you assumed in "assumptions" and what you could not settle in "questions". Each turn ends with them, so the next turn, or a new session, can continue from the files instead of from memory. The person sees each one alone: write a full sentence with names, no IDs, arrows or confidence words, one for each topic. An assumption is about the system, so that the person can say whether it is right. Leave out what the intake or the feedback answers already. When you are unsure of an item, set its "confidence" to "low" and put the question that would settle it in "questions", naming the item.',
   '7. Do not invent technologies, owners or tags. Tags only from the tag groups the model block lists. "confidence" is your own (high, medium, low); it is shown to the person and never used to decide.',
   "8. Only the fields of the schema; unknown fields are refused.",
 ].join("\n");

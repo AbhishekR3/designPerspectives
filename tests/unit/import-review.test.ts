@@ -216,6 +216,13 @@ describe("reviewLevel", () => {
     expect(noScan.checks[0]).toMatchObject({ rule: "scan-fact", ok: false });
   });
 
+  it("text that is not there: a thing is looked for by its name, a line by its label, and the check says so", () => {
+    const evidence = [{ kind: "file" as const, path: "svc/main.ts", lines: [1, 1] as [number, number] }];
+    const note = (kind: "object" | "relationship") => level({ kind, name: "Nothing like it", evidence }).checks.find((c) => c.rule === "text-found")!.note;
+    expect(note("object")).toBe("Neither the name nor the quoted text is in the cited lines.");
+    expect(note("relationship")).toBe("Neither the label nor the quoted text is in the cited lines.");
+  });
+
   it("unverified: no evidence, a missing path, missing lines, an unknown fact, a fact whose file is gone, a hidden path", () => {
     expect(level({})).toEqual({ level: "unverified", checks: [{ rule: "no-evidence", ok: false, note: "The import file cites no evidence for this." }] });
     const user = { kind: "user" as const, note: "we run it on two hosts" };

@@ -168,7 +168,8 @@ function checkImportReply({ project, drafts, disk }: ImportEnv, asked: unknown):
   const cards: InterviewCard[] = (plan?.sections ?? []).flatMap((s) => s.cards);
   const row = (...parts: string[]) => console.log(terminalLine(parts.join(" | ")));
   for (const s of bmo?.suggestions ?? []) if (mine.has(s.card)) row(s.card, [s.choice, s.field].filter(Boolean).join("."), `${suggested(s.value)}${s.unsure ? " (not sure)" : ""}`);
-  for (const c of cards) if (mine.has(c.id) && c.basis === "bmo") row(c.id, c.question, filledWith([...c.fields, ...(c.choices[0]?.fields ?? [])]));
+  for (const c of cards)
+    if (mine.has(c.id) && c.basis === "bmo") row(c.id, `${c.question}${c.why.startsWith("BMO is not sure") ? " (not sure)" : ""}`, filledWith([...c.fields, ...(c.choices[0]?.fields ?? [])]));
   for (const c of cards) if (c.via === "checklist" && c.state === "open") row(c.id, "question", c.question);
   for (const n of bmo?.notes ?? []) if (n.section === made.section || n.section === "") console.log(terminalLine(`note: ${n.text}`));
   for (const w of made.warnings) console.log(terminalLine(`left out or changed: ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));

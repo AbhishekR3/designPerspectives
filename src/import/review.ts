@@ -306,7 +306,14 @@ export function reviewLevel(
       if (hit) {
         check({ rule: "text-found", ok: true, path: rel, line: hit.line, note: `"${hit.needle}"` });
         partly = true;
-      } else check({ rule: "text-found", ok: false, path: rel, ...(e.lines ? { line: first } : {}), note: `Neither the name nor the quoted text is in ${e.lines ? "the cited lines" : "the file"}.` });
+      } else
+        check({
+          rule: "text-found",
+          ok: false,
+          path: rel,
+          ...(e.lines ? { line: first } : {}),
+          note: `Neither the ${item.kind === "relationship" ? "label" : "name"} nor the quoted text is in ${e.lines ? "the cited lines" : "the file"}.`,
+        });
     }
   }
 

@@ -489,6 +489,11 @@ describe("model text", () => {
     expect(scoped).toContain("container api-application");
     expect(scoped.length).toBeLessThan(all.length);
     expect(scoped).toContain("Relationships (ID:");
+    // What the part has nothing to do with is named, so that nobody takes the list for the whole model.
+    const [listed, beside] = scoped.split("Also in the model, with no relationship with api-application:\n");
+    expect(beside).toContain('- person back-office-staff "Back Office Staff"');
+    expect(listed).not.toContain("back-office-staff");
+    expect(all).not.toContain("Also in the model");
     expect(modelText(project.workspace, project.sidecar)).toBe(all);
   });
 });
@@ -509,10 +514,10 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "challenge@6": "6b58929220a62b8e56a7c345374ff7c42f27bbe0",
   "draft-summary@6": "1baf542951ff98e7339e1168effffb35cc31b7c7",
   "decision-from-draft@2": "253b9c9acd1ca4fc6d8961f71d56e8e6d860ef8f",
-  "import-level@4": "8106cf6276cb937e702894dcbf7180010426cc6a",
-  "import-level-part@2": "ddb3eecd6b8f4ca8da1778c36fe03aa669048a99",
-  "describe-to-model@4": "068197690c7a18fd24951b57128e4a45d98cfab4",
-  "suggest-labels@4": "fc2dba0a1cf514c7395f14c4feb20caaa72e89de",
+  "import-level@4": "949cd04334516e4c37076ea1e5a9e494f4dfb2fd",
+  "import-level-part@2": "df488889df050c0829bf12c85c1af9569426dfb8",
+  "describe-to-model@4": "cc014a531dff2ec658055f662e67525fca43200f",
+  "suggest-labels@4": "6b7207e058534bcab5676d2099c9af1b6ce56ac3",
   "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
   "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
   "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",
