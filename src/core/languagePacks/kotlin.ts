@@ -53,6 +53,6 @@ export const KOTLIN = {
     { pattern: /@SpringBootApplication(?!\w)/, reason: "is a Spring Boot application class" },
     { pattern: /(?:suspend +)?fun +main *\(/, reason: "has a main function" },
   ],
-  testFolders: ["src/test"],
+  testFolders: ["src/test", "src/it", "src/integrationTest"],
   testFiles: ["*Test", "*Tests", "*IT"],
 } satisfies LanguagePack;

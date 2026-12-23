@@ -44,4 +44,6 @@ export const SCALA = {
       usualFolders: ["src/main/scala", "src/main/java", "src"],
     },
   },
+  testFolders: ["src/test", "src/it", "src/integrationTest"],
+  testFiles: ["*Spec", "*Test", "*Tests", "*Suite"],
 } satisfies LanguagePack;

@@ -241,7 +241,7 @@ For Wave 27's re-anchor: the line label gained an optional `chip` row (`LabelCon
 
 ## Questions
 
-- OQ-COD-2 (in `docs/open_questions.md`): should the secret rules leave data names alone? Found in this wave and older than it; nothing in Wave 4 waits for the answer.
+- OQ-COD-2: should the secret rules leave data names alone? Found in this wave and older than it; nothing in Wave 4 waits for the answer. Answered by the owner after the merge (2026-12-22): yes, in a text that is JSON as a whole; the same name in words (`credentials: CU`) and a flag with its value stay masked. Recorded in COD-03 (PR #63).
 
 ## Feedback
 

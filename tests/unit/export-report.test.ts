@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatReport } from "../../src/export/exportReport.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
+import { ok } from "./helpers.js";
 
 const heading = (r: Awaited<ReturnType<typeof runExport>>["report"], h: string) => r.mayNotLeave.find((m) => m.heading === h)!;
 
@@ -181,6 +182,16 @@ describe("the secret check", () => {
     expect(report.secrets.refused).toEqual([]);
     expect(report.secrets.allowed.map((h) => h.field)).toContain("element:web.dp.notes");
     expect(formatReport(report)).not.toContain(TOKEN);
+  });
+
+  it("takes the names of data for names (OQ-COD-2), and still refuses a value beside a secret's name", async () => {
+    const { dir, c, ids } = await smallProject();
+    const data = [{ name: "credentials", kind: "table", description: "Hashed sign-in details.", owner: "", sensitive: true }];
+    await ok(c.patch(`/api/elements/${ids.db}`, { data }));
+    await ok(c.patch(`/api/relationships/${ids.r3}`, { dataAccess: [{ asset: "credentials", ops: "CU" }] }));
+    expect((await runExport(dir)).report.secrets.refused).toEqual([]);
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: '{"name": "DB_PASSWORD", "description": "The app\'s {env} one", "value": "quartz-pepper"}' }));
+    expect((await runExport(dir)).report.secrets.refused.map((h) => h.field)).toEqual(["element:web.dp.notes"]);
   });
 
   it("says when an allowed name matches nothing", async () => {

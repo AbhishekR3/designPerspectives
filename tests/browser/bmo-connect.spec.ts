@@ -215,7 +215,7 @@ test.describe("the home line", () => {
   test("shows with the defaults; Connect opens the dialog; Not now hides it for good; absent once a route is chosen", async ({ page, server }) => {
     await page.goto(`${server.url}#/home`);
     const line = page.getByTestId("home-bmo-connect-line");
-    if (!(await line.isVisible().catch(() => false))) test.skip(true, "the single-project server has no home page");
+    await expect(line).toBeVisible();
     await page.getByTestId("home-bmo-connect").click();
     await expect(page.getByTestId("home-bmo-connect-dialog")).toBeVisible();
     await page.keyboard.press("Escape");

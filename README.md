@@ -89,7 +89,7 @@ To start your own model, run `dp serve` in your project folder. It starts empty 
 JavaScript, Python, Go, Java, Kotlin, Rust, Ruby, PHP and .NET), Dockerfiles, compose services, code owners,
 folders and imports. It uses no network and no model. Folders more than two deep under a container are not
 proposed as components unless you raise `settings.componentDepth` in the intake; the scan says when that
-happens. Then:
+happens. A folder that only leads to one other folder is not counted, so long package paths need no setting. Then:
 
 1. **Scan.** Run `dp scan`, or **Run scan** on the Import code page. A readiness table shows, per C4
    level, the candidates, what is decided, what is left and the order to go in.

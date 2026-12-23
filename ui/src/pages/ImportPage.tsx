@@ -230,7 +230,7 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
     <div data-testid="scan-result">
       {ev.stale && (
         <p className="warn-note" data-testid="scan-stale">
-          This scan was made by another version of dp. Scan again to read more languages and project files.
+          This scan was made by another version of dp. Scan again: it can now find more languages, project files and components.
         </p>
       )}
       <div className="table-wrap">
