@@ -22,6 +22,10 @@
  * The last two take a card, never a path: where they may look is what the plan says of that card, so no request widens it. They
  * read through the same gate as code search, and a file it closes is left out of every answer and every count, as if it were
  * not there. No GET writes anything.
+ *
+ * The Import page's own prompt (Wave 15b): `POST /api/import/handoff` takes `chat: true`, for a chat app that cannot open files. `POST
+ * /api/import/handoff/result` takes `into: "cards"`: the answer goes onto the interview's cards as BMO's suggestions, no draft is made,
+ * and an ImportCardsResult says what came of it (bmoCards.ts). Both need `import` and nothing more, as before.
  */
 
 import fs from "node:fs";
@@ -29,7 +33,8 @@ import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult, type HandoffTask } from "../../assistant/importTasks.js";
+import { parseHandoffRequest, pasteExpected, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult, type HandoffTask } from "../../assistant/importTasks.js";
+import { readManifest } from "../../assistant/handoffBackend.js";
 import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
 import { cleanRel } from "../../core/codeFiles.js";
 import { noCodeToSearch, pathsOf, searchCode, searchQuery } from "../../core/codeSearch.js";
@@ -72,6 +77,7 @@ import type {
   AcceptAllResult,
   CodeSearchResult,
   FieldError,
+  ImportCardsResult,
   ImportDraftResult,
   ImportExample,
   ImportFile,
@@ -89,6 +95,7 @@ import type {
 import { decide } from "../auth.js";
 import { canOpenHere } from "../openLocal.js";
 import { body, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
+import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 const ITEM_ACTIONS = ["verify", "accept", "reject", "pending", "feedback"] as const;
 const DECISION_OF: Record<string, ReviewDecision> = { accept: "accepted", reject: "rejected", pending: "pending" };
@@ -218,10 +225,13 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   // ---------------------------------------------------------------- the guided interview (COD-17)
 
-  /** The plan as it is now. `X-DP-Model` can name a draft: then only that one was read again, and the plan is about main. */
-  const interview = () => {
+  /**
+   * The plan as it is now. `X-DP-Model` can name a draft: then only that one was read again, and the plan is about main. `bmo: false`:
+   * without what BMO suggests and found.
+   */
+  const interview = (o?: { bmo: false }) => {
     project.reloadIfChanged();
-    return loadInterview(project, drafts);
+    return loadInterview(project, drafts, o);
   };
 
   app.get("/api/import/interview", (c) => c.json(interviewResponse(interview()) satisfies InterviewResponse));
@@ -266,7 +276,8 @@ export function registerImport(app: Hono, ctx: Ctx): void {
    */
   const keyCodeCard = (c: Context): { card: string; field: KeyCodeField; source: CodeSource; gate: CodeGate; mains: Map<string, string> } => {
     const id = c.req.query("card") ?? "";
-    const { plan, inputs } = interview();
+    // Only dp's own cards ask for files. What only BMO found shows its files and asks for none, so what BMO said is not worked out here.
+    const { plan, inputs } = interview({ bmo: false });
     if (!plan) throw new HttpError(404, TEXTS.noScan);
     const card = plan.sections.flatMap((s) => s.cards).find((x) => x.id === id);
     if (!card) throw new HttpError(404, TEXTS.noSuchCard);
@@ -347,23 +358,37 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   app.post("/api/import/handoff/result", async (c) => {
     const b = await objBody(c);
+    const cards = intoCards(b);
+    const asked = readRequest(project.root);
+    if (cards && asked) {
+      needCardsTask(asked.task);
+      needCards(ctx);
+    }
     const text = b.text === undefined || b.text === null ? undefined : needStr(b, "text");
     let json = text;
     let notes: string[] = [];
     if (text !== undefined) {
-      const pc = checkPaste(text, { output: "import-file" });
+      // Only who may run BMO has the button that asks for a level in parts.
+      const pc = checkPaste(text, decide("bmo.run", ctx.who(c), "main") === null ? pasteExpected(asked) : { output: "import-file" });
       if (!pc.ok)
         return refuse(c, pc.message, {
           errors: [{ pointer: "", message: pc.message }],
-          pasteBack: pasteProblemBack(readRequest(project.root)?.task ?? "import-level", PROMPT_VERSION, pc.message),
+          pasteBack: pasteProblemBack(asked?.task ?? "import-level", PROMPT_VERSION, pc.message),
           problem: pc.problem,
         });
       json = pc.json;
       notes = pc.notes;
     }
-    const { task, result } = checkHandoffResult(project, drafts, disk, json);
+    const { task, request, result } = checkHandoffResult(project, drafts, disk, json);
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });
     if (result.output !== "import-file") throw new ModelError("This handoff does not make an import file.");
+    if (cards) {
+      needCardsTask(task);
+      const { level, container } = request;
+      const run = { task, ...(level ? { level } : {}), ...(container ? { container } : {}), template: readManifest(project.root)?.template ?? "", backend: "handoff", model: null };
+      // dp sent nothing here, so it let no value through either.
+      return c.json({ cards: putOnCards(ctx, c, run, result.file, result.warnings), ...(notes.length ? { pasteNotes: notes } : {}) } satisfies ImportCardsResult);
+    }
     try {
       const said = task === "describe-to-model" ? readHandoffDescription(project.root) : undefined;
       const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", said, { task });

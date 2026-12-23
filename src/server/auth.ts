@@ -28,7 +28,8 @@
  * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
  *   Removing a stored file is decided on main whatever version the request shows (STORE_ROUTES): it needs `edit` there.
- * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again).
+ * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again); one whose answer goes
+ *   onto the cards of the guided import (`into: "cards"`, Wave 15b) needs `import` instead.
  * - `import`: a draft made from the interview's answers (Wave 15a) accepts what people answered, so its route also needs
  *   `draft.create` and `draft.edit`; an answer that loosens what may be opened needs `import.final` (routes/import.ts asks again).
  * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
@@ -281,6 +282,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/bmo/conversations/:id/plan": "bmo.run",
   // Makes a draft of the answers an import in parts has; the handler asks for `bmo.run` too.
   "POST /api/bmo/conversations/:id/draft": "draft.create",
+  // The same answers onto the cards of the guided import, for everyone in the project (Wave 15b); the handler asks for `bmo.run` too.
+  "POST /api/bmo/conversations/:id/cards": "import",
   "DELETE /api/bmo/conversations/:id": "bmo.run",
   // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
   // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub

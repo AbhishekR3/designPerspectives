@@ -6,13 +6,15 @@
  *   GET    /api/bmo/conversations/:id       one of them; a BmoConversation, or 404
  *   POST   /api/bmo/conversations           {task: "ask", ...selectors, conversation?, route?}: plans the turns of a question and
  *                                           stores them, in a new conversation or at the end of one; 201 with the BmoConversation
- *                                           {task: "import-level", level: "c2" | "c3", container?, route?} or {task:
- *                                           "suggest-labels", route?}: plans the parts of an import, always in a new conversation
- *   POST   /api/bmo/conversations/:id/plan  {route?}: plans again what no answered part of the last split covers (another context
+ *                                           {task: "import-level", level: "c2" | "c3", container?, route?, into?} or {task:
+ *                                           "suggest-labels", route?, into?}: plans the parts of an import, always in a new conversation
+ *   POST   /api/bmo/conversations/:id/plan  {route?, into?}: plans again what no answered part of the last split covers (another context
  *                                           window, or objects that came or went); the parts that have an answer keep it, and
  *                                           with nothing left they are all there is; a BmoConversation
  *   POST   /api/bmo/conversations/:id/draft {}: puts the answers the parts of an import have together (`mergeParts`, no LLM) and
  *                                           makes one draft of them; an ImportDraftResult, or 422 when they do not fit the model
+ *   POST   /api/bmo/conversations/:id/cards {}: puts the same answers onto the cards of the guided import instead (Wave 15b,
+ *                                           bmoCards.ts); an ImportCardsResult. Again after another part: in place of the ones before
  *   DELETE /api/bmo/conversations/:id       {ok: true}, or 404
  *
  * - **Whose.** Every read and write goes through a store made for the caller's own account (`ownerOf`), in the project's own
@@ -28,7 +30,9 @@
  * - **An import in parts** is always about the main model, whatever version is shown. A part makes no draft: its checked file is kept
  *   in its turn. It can be asked again at any time; later parts that were made with its old answer are then `outdated`, and still
  *   count. There is no turn that combines them. A part needs what an import in one request needs (`bmo.run` and `draft.create`,
- *   through BMO's handoff `import` too), before anything is sent.
+ *   through BMO's handoff `import` too), before anything is sent. With `into: "cards"` that is `bmo.run` and `import`: the person
+ *   means to put the answers onto the cards. It is not stored, and the answers can go either way: each has its own right.
+ * - **On the cards** the answers are everyone's in the project; the conversation stays its owner's. Deleting it leaves them there.
  * - **After the run** the answer is always given to the person; `conversation` in the result says where it was stored, or why not.
  *   What a "send as it is" choice let through is taken out before anything is written (`answerToStore`).
  */
@@ -75,11 +79,13 @@ import {
   type BmoTurnProblem,
   type BmoTurnRef,
   type FieldError,
+  type ImportCardsResult,
   type ImportDraftResult,
   type ImportFile,
 } from "../../shared/types.js";
 import { SIGN_IN, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
+import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 const PATH = "/api/bmo/conversations";
 const NO_CONVERSATION = "There is no such conversation.";
@@ -497,10 +503,10 @@ export function chatsOf(ctx: Ctx): Chats {
 
 /** What bmo.ts gives the routes below: the same checks, options and errors as for a preview. */
 export interface Planning {
-  /** The settings gate, the rights and the refusals of a route for these selectors, then the options a prompt is planned with. `parts`: they are planned as parts now. */
-  ready(c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }): Promise<{ options: PlanOptions }>;
-  /** 403 unless the person may run BMO here and make a draft; no LLM is called, so "Use an LLM" does not count. */
-  mayDraft(c: Context): void;
+  /** The settings gate, the rights and the refusals of a route for these selectors, then the options a prompt is planned with. `parts`: they are planned as parts now. `cards`: for the cards of the guided import. */
+  ready(c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }, cards?: boolean): Promise<{ options: PlanOptions }>;
+  /** 403 unless the person may run BMO here and do this with the answers that are there; no LLM is called, so "Use an LLM" does not count. */
+  mayUse(c: Context, right: "draft.create" | "import"): void;
   env(c: Context): BmoEnv;
   routeOf(b: Obj): "handoff" | undefined;
   /** An error as the answer of a BMO route; one that is none of BMO's is thrown again. */
@@ -510,7 +516,7 @@ export interface Planning {
 export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: Planning): void {
   /** A route's handler: private to the person, so no browser or proxy keeps its answer, a refusal included. */
   const own =
-    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation | ImportDraftResult>) =>
+    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation | ImportDraftResult | ImportCardsResult>) =>
     async (c: Context): Promise<Response> => {
       c.header("Cache-Control", "no-store");
       try {
@@ -527,11 +533,11 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
 
   /**
    * Plan the turns of a question (`handoff`: for the person's own agent). Others are answered between two prompts, and a request
-   * that was given up meanwhile stops there: nothing of it is stored.
+   * that was given up meanwhile stops there: nothing of it is stored. `cards`: for the cards of the guided import.
    */
-  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: Omit<SplitOptions, "deadline"> = {}): Promise<SplitPlan> => {
+  const plan = async (c: Context, selectors: Selectors, how: { handoff: boolean; cards: boolean }, o: Omit<SplitOptions, "deadline"> = {}): Promise<SplitPlan> => {
     const { signal } = c.req.raw; // read before the planning: the server watches the connection from then on
-    const { options } = await p.ready(c, selectors, handoff ? { write: true, parts: true } : undefined);
+    const { options } = await p.ready(c, selectors, how.handoff ? { write: true, parts: true } : undefined, how.cards);
     const pause = async (ms: number) => {
       await new Promise((r) => setTimeout(r, ms));
       if (signal.aborted) throw new BmoError("refused", "The planning was cancelled, so nothing was stored.");
@@ -580,18 +586,18 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
   );
 
   /** Plan an import in parts and store it as a conversation of its own. */
-  const newImport = async (c: Context, b: Obj, handoff: boolean): Promise<BmoConversation> => {
+  const newImport = async (c: Context, b: Obj, how: { handoff: boolean; cards: boolean }): Promise<BmoConversation> => {
     const { task } = b;
-    const allowed = ["task", "route", ...(task === "import-level" ? ["level", "container"] : [])];
+    const allowed = ["task", "route", "into", ...(task === "import-level" ? ["level", "container"] : [])];
     for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(422, `"${k}" is not taken for "${String(task)}" in parts. Send only: ${allowed.join(", ")}.`);
-    const { route: _route, ...given } = b;
+    const { route: _route, into: _into, ...given } = b;
     const selectors = parseSelectors(given);
     if (task === "import-level" && selectors.level !== "c2" && selectors.level !== "c3")
       throw new HttpError(422, 'Only C2 and C3 are asked in parts: "level" must be c2, or c3 with the "container". C1 is asked in one request.');
     if (selectors.level === "c2" && selectors.container !== undefined) throw new HttpError(422, '"container" is only for c3.');
     const { store, owner } = chats.storeFor(c);
     canStore(store);
-    const made = await plan(c, selectors, handoff);
+    const made = await plan(c, selectors, how);
     if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
     const name = ctx.project.workspace.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === selectors.container)?.name;
     const title = selectors.level === undefined ? "Relationship labels" : `Import ${selectors.level.toUpperCase()}${selectors.container === undefined ? "" : `: ${name ?? selectors.container}`}`;
@@ -602,8 +608,9 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     PATH,
     own(201, async (c) => {
       const b = await objBody(c);
-      const handoff = p.routeOf(b) === "handoff";
-      if (b.task === "import-level" || b.task === "suggest-labels") return newImport(c, b, handoff);
+      const how = { handoff: p.routeOf(b) === "handoff", cards: intoCards(b) };
+      if (how.cards) needCardsTask(b.task);
+      if (b.task === "import-level" || b.task === "suggest-labels") return newImport(c, b, how);
       if (b.task !== "ask") throw new HttpError(422, 'Only a question can be split into turns, and an import into parts: "task" must be "ask", "import-level" or "suggest-labels".');
       if (b.turn !== undefined) throw new HttpError(422, 'Unknown field "turn": turns are planned for a question, not for a stored turn.');
       for (const k of ["sendAsIs", "localFile"]) if (b[k] !== undefined) throw new HttpError(422, `"${k}" is for one run and is not kept: give it with the preview of the turn it is for.`);
@@ -617,7 +624,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         if (typed.length > BMO_ASK_LIMITS.questionChars) throw new HttpError(422, questionTooLong(typed.length)); // before the work of masking it
         const text = textToStore(typed);
         const question: Selectors = { ...asked.selectors, text };
-        const made = await plan(c, question, handoff);
+        const made = await plan(c, question, how);
         // The account may have been removed, with its conversations, while the turns were planned.
         if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
         const conv =
@@ -636,14 +643,16 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     `${PATH}/:id/plan`,
     own(200, async (c) => {
       const b = await objBody(c);
-      for (const k of Object.keys(b)) if (k !== "route") throw new HttpError(422, `Unknown field "${k}"; send only "route" ("handoff", or left out for a direct run).`);
-      const handoff = p.routeOf(b) === "handoff";
+      for (const k of Object.keys(b))
+        if (k !== "route" && k !== "into") throw new HttpError(422, `Unknown field "${k}"; send only "route" ("handoff", or left out for a direct run) and "into" ("cards", or left out).`);
+      const how = { handoff: p.routeOf(b) === "handoff", cards: intoCards(b) };
       const { store, owner } = chats.storeFor(c);
       const id = idOf(c);
       const version = ctx.sel().ref;
       const conv = store.get(id);
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
       const split = splitToPlan(conv, version);
+      if (how.cards) needCardsTask(split.question.task);
       const held: (() => void)[] = [];
       try {
         // No turn of the split is being sent (a part may be asked again), nor a question after it, and none can be until this is done.
@@ -651,7 +660,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         const history = earlierTurns(conv, split.group);
         const imports = split.question.task !== "ask";
         const kept = split.answered;
-        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, {
+        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, how, {
           // An import with no answer yet is planned as a new one: it may fit in one request by now.
           ...(imports && !kept.length ? {} : { answered: kept.flatMap(unitsOf), restAnswered: kept.some((t) => t.selectors.part!.rest) }),
           first: kept.length + 1,
@@ -672,83 +681,101 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     }),
   );
 
-  app.post(
-    `${PATH}/:id/draft`,
-    own(200, async (c) => {
-      for (const k of Object.keys(await objBody(c))) throw new HttpError(422, `Unknown field "${k}"; send an empty object: the draft is made from the answers of the conversation.`);
-      p.mayDraft(c);
+  /** What dp makes of the answers an import in parts has: `use` is given the conversation while none of its parts can be sent. */
+  const ofParts =
+    <T>(what: "draft" | "cards", use: (c: Context, store: ConversationStore, conv: StoredConversation) => T) =>
+    async (c: Context): Promise<T> => {
+      const words = what === "draft" ? "the draft is made from the answers of the conversation" : "the answers of the conversation go onto the cards";
+      for (const k of Object.keys(await objBody(c))) throw new HttpError(422, `Unknown field "${k}"; send an empty object: ${words}.`);
+      p.mayUse(c, what === "draft" ? "draft.create" : "import");
       const { store, owner } = chats.storeFor(c);
       const id = idOf(c);
       const conv = store.get(id);
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
-      if (!conv.turns.some(isImportTurn)) throw new HttpError(409, "This conversation holds a question: a draft is made from the parts of an import.");
+      if (!conv.turns.some(isImportTurn))
+        throw new HttpError(409, `This conversation holds a question: ${what === "draft" ? "a draft is made from the parts of an import" : "only the parts of an import go onto the cards"}.`);
       const held: (() => void)[] = [];
       try {
-        // A part whose answer is on its way would be missing from the draft without a word.
+        // A part whose answer is on its way would be missing from the result without a word.
         for (const t of conv.turns) held.push(reserveTurn(ctx.project.root, owner, id, t.n));
-        return draftOf(c, store, conv);
+        return use(c, store, conv);
       } finally {
         for (const release of held) release();
       }
-    }),
-  );
+    };
 
-  /** One draft of the answers the parts have (no LLM), and a note of it in the conversation. */
-  const draftOf = (c: Context, store: ConversationStore, conv: StoredConversation): ImportDraftResult => {
+  /**
+   * The answers the parts have, as one import file (no LLM), with what cannot be used of them said in warnings; refused when nothing is
+   * left of it. The paths in it are not looked at: a draft and the cards each have their own rule.
+   */
+  const mergedAnswer = (conv: StoredConversation, what: "draft" | "cards") => {
+    const nothing = `so there is nothing to ${what === "draft" ? "make a draft of" : "put onto the cards"}.`;
     const answered = conv.turns.filter((t) => t.file);
-    if (!answered.length) throw new HttpError(409, "No part of this import has an answer yet, so there is nothing to make a draft of.");
+    if (!answered.length) throw new HttpError(409, `No part of this import has an answer yet, ${nothing}`);
     const { task, level, container } = answered[0]!.selectors;
-    const { project, drafts, disk } = ctx;
-    const merged = (() => {
-      const notes: FieldError[] = [];
-      let setup = null;
-      if (task === "import-level") {
-        try {
-          setup = levelSetup(project, disk, { level: level!, ...(container === undefined ? {} : { container }) });
-        } catch (e) {
-          if (!(e instanceof ModelError)) throw e;
-          // The draft can be made without the scan: only an end that is still a candidate cannot be looked up.
-          notes.push({ pointer: "", message: `dp could not look up the candidates of the scan: ${e.message}` });
-        }
+    const { project, disk } = ctx;
+    const notes: FieldError[] = [];
+    let setup = null;
+    if (task === "import-level") {
+      try {
+        setup = levelSetup(project, disk, { level: level!, ...(container === undefined ? {} : { container }) });
+      } catch (e) {
+        // The draft can be made without the scan: only an end that is still a candidate cannot be looked up. The cards are the scan's.
+        if (!(e instanceof ModelError) || what === "cards") throw e;
+        notes.push({ pointer: "", message: `dp could not look up the candidates of the scan: ${e.message}` });
       }
-      project.reloadIfChanged();
-      const { file, warnings } = mergedImport(
-        answered.map((t) => ({ index: t.split!.index!, file: t.file! })),
-        project.workspace,
-        setup,
-      );
-      if (task !== "suggest-labels") {
-        const there = withoutGonePaths(file, withoutOwnFolders(project, disk));
-        const all = [...notes, ...warnings, ...there.warnings];
-        // An answer may hold only questions, which the checklist gets. A draft with no change in it is not one to report as ready.
-        if (!proposes(there.file)) {
-          if (answered.some((t) => proposes(t.file!)))
-            throw new ImportRejected([{ pointer: "", message: "Nothing that the parts propose fits the model as it is now, so there is nothing to make a draft of. The warnings say why." }], all);
-          if (!there.file.questions?.length && !there.file.assumptions?.length) throw new HttpError(409, "The answers of the parts propose nothing, so there is nothing to make a draft of.");
-        }
-        return { file: there.file, warnings: all };
-      }
+    }
+    project.reloadIfChanged();
+    const merged = mergedImport(
+      answered.map((t) => ({ index: t.split!.index!, file: t.file! })),
+      project.workspace,
+      setup,
+    );
+    let { file } = merged;
+    const warnings = [...notes, ...merged.warnings];
+    if (task === "suggest-labels") {
       const labels = labelsStillWanted(file, project.workspace);
-      if (!labels.file.relationships.length) throw new HttpError(409, "None of these relationships needs a label any more, so there is nothing to make a draft of.");
-      return { file: labels.file, warnings: [...warnings, ...labels.warnings] };
-    })();
+      if (!labels.file.relationships.length) throw new HttpError(409, `None of these relationships needs a label any more, ${nothing}`);
+      ({ file } = labels);
+      warnings.push(...labels.warnings);
+    } else if (!proposes(file)) {
+      // An answer may hold only questions, which the checklist gets. A draft with no change in it is not one to report as ready.
+      if (answered.some((t) => proposes(t.file!)))
+        throw new ImportRejected([{ pointer: "", message: `Nothing that the parts propose fits the model as it is now, ${nothing} The warnings say why.` }], warnings);
+      if (!file.questions?.length && !file.assumptions?.length) throw new HttpError(409, `The answers of the parts propose nothing, ${nothing}`);
+    }
+    /** What all of the answers have in common, or null. */
     const same = (of: (t: StoredTurn) => string | null | undefined): string | null => {
       const all = new Set(answered.map((t) => of(t) ?? null));
       return all.size === 1 ? [...all][0]! : null;
     };
+    return {
+      ...{ task, level, container, answered, file, warnings },
+      template: [...new Set(answered.flatMap((t) => t.template ?? []))].join(", "),
+      backend: same((t) => t.provider),
+      model: same((t) => t.model),
+    };
+  };
+
+  /** One draft of the answers the parts have (no LLM), and a note of it in the conversation. */
+  const draftOf = (c: Context, store: ConversationStore, conv: StoredConversation): ImportDraftResult => {
+    const { project, drafts, disk } = ctx;
+    const { task, level, answered, backend, model, ...merged } = mergedAnswer(conv, "draft");
+    const there = withoutGonePaths(merged.file, withoutOwnFolders(project, disk));
+    const warnings = [...merged.warnings, ...there.warnings];
     const used = answered.map((t) => t.split!.index!);
     let made: ImportDraftResult;
     try {
-      made = makeImportDraft({ project, drafts, disk }, merged.file, {
+      made = makeImportDraft({ project, drafts, disk }, there.file, {
         task,
         level,
         parts: { of: conv.turns.length, used },
-        backend: same((t) => t.provider),
-        model: same((t) => t.model),
+        backend,
+        model,
         author: ctx.who(c).user?.name,
       });
     } catch (e) {
-      throw e instanceof ImportRejected ? new ImportRejected(e.errors, [...merged.warnings, ...e.warnings]) : e;
+      throw e instanceof ImportRejected ? new ImportRejected(e.errors, [...warnings, ...e.warnings]) : e;
     }
     try {
       store.update(conv.id, (was) => ({ ...was, draft: { id: made.draftId, at: new Date().toISOString(), parts: used } }));
@@ -756,6 +783,18 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       // The draft is made; a conversation that cannot be written must not hide it.
       logError("designPerspectives: the draft of a BMO conversation could not be noted in it:", e);
     }
-    return { ...made, warnings: [...merged.warnings, ...made.warnings] };
+    return { ...made, warnings: [...warnings, ...made.warnings] };
   };
+
+  /** The same answers on the cards of the guided import. Nothing of it is noted in the conversation, which stays as it is, and private. */
+  const cardsOf = (c: Context, _store: ConversationStore, conv: StoredConversation): ImportCardsResult => {
+    needCards(ctx);
+    const { task, level, container, file, warnings, template, backend, model } = mergedAnswer(conv, "cards");
+    needCardsTask(task); // a level or the labels, as `isImportTurn` says
+    // Each part was looked through for what may not be stored when its answer was kept.
+    return { cards: putOnCards(ctx, c, { task, ...(level ? { level } : {}), ...(container ? { container } : {}), template, backend, model }, file, warnings) };
+  };
+
+  app.post(`${PATH}/:id/draft`, own(200, ofParts("draft", draftOf)));
+  app.post(`${PATH}/:id/cards`, own(200, ofParts("cards", cardsOf)));
 }

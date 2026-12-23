@@ -1420,6 +1420,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/bmo/conversations/:id/cards",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
       "path": "/api/bmo/conversations/:id/draft",
       "permission": "draft.create"
     },

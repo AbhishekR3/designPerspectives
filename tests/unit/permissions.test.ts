@@ -76,9 +76,9 @@ describe("one route per permission, from ROUTE_RULES", () => {
   /** What a role that holds `p` alone needs besides: `code` on main needs `edit`; a draft right needs a draft to own. */
   const EXTRA: Partial<Record<ProjectPermission, ProjectPermission[]>> = { code: ["edit"], "draft.edit": ["draft.create"], "draft.discard": ["draft.create"] };
   /** Routes their handler refuses here whatever the role holds, so another route of the same rule is tried: a code file is
-   *  never changed on main (Wave 16b), and the open types are set only from the computer that runs dp (openLocal.ts). The draft
-   *  of an import in parts needs `bmo.run` too (Wave 33b; bmo-import-parts-api.test.ts). */
-  const REFUSED_HERE = new Set(["PUT /api/code/file", "PUT /api/attachments/open-types", "POST /api/bmo/conversations/:id/draft"]);
+   *  never changed on main (Wave 16b), and the open types are set only from the computer that runs dp (openLocal.ts). What
+   *  is made of the parts of an import needs `bmo.run` too (Wave 33b, 15b; the next test). */
+  const REFUSED_HERE = new Set(["PUT /api/code/file", "PUT /api/attachments/open-types", "POST /api/bmo/conversations/:id/draft", "POST /api/bmo/conversations/:id/cards"]);
   const routeFor = (p: string) => Object.entries(ROUTE_RULES).find(([r, a]) => a === p && !REFUSED_HERE.has(r))![0];
   const fill = (rule: string, draft: string) => {
     const [method, pattern] = rule.split(" ") as [string, string];
@@ -126,6 +126,28 @@ describe("one route per permission, from ROUTE_RULES", () => {
       expect(r.json().detail).toContain(`\`${p}\``);
     });
   }
+
+  it("what is made of the parts of an import needs the right to make it and `bmo.run`: `draft.create` for a draft, `import` for the cards of the guided import", async () => {
+    const PARTS = { draft: "draft.create", cards: "import" } as const;
+    for (const [what, right] of Object.entries(PARTS)) {
+      const rule = `POST /api/bmo/conversations/:id/${what}`;
+      expect(ROUTE_RULES[rule], rule).toBe(right);
+      const { c } = project(
+        [role("both", ["open", "bmo.run", right]), role("no-bmo", without("bmo.run")), role("lacks", without(right))],
+        ["both", "no-bmo", "lacks"].map((name) => ({ name, role: name })),
+      );
+      const send = async (who: string) => (await c.as(who)).post(`/api/bmo/conversations/x/${what}`, {});
+      expect((await send("both")).status, rule).toBe(404); // there is no such conversation
+      for (const [who, named] of [
+        ["no-bmo", "bmo.run"],
+        ["lacks", right],
+      ] as const) {
+        const r = await send(who);
+        expect(r.status, `${rule}, ${who}`).toBe(403);
+        expect(r.json().detail).toContain(`\`${named}\``);
+      }
+    }
+  });
 
   it("a route with no rule is refused to anyone who lacks a project permission", async () => {
     const { c } = project([role("most", without("people.manage"))], [{ name: "most", role: "most" }]);
