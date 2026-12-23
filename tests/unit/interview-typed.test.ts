@@ -483,7 +483,7 @@ function offered(w: { card(id: string): ReturnType<Interview["card"]> }, id: str
   return (f.columns.find((k) => k.key === column)?.options ?? []).map((o) => [o.id, o.label]);
 }
 
-describe("a person whose \"who they are\" was left empty", () => {
+describe('a person whose "who they are" was left empty', () => {
   it("is not asked about again before the draft, and once on main, because the level cannot be finalized without it", () => {
     const w = new Walk(tmpDir(), { "main.py": "print(1)\n" }).begin({ who: ["customers"] });
     const person = w.ids("c1").find((id) => id.startsWith("c1:person:"))!;

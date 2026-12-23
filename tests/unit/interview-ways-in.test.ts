@@ -78,7 +78,12 @@ describe("which part takes the calls that come in", () => {
       line("shop", "app", "Holds"),
     );
     const card = i.card(ENTRY);
-    expect(card).toMatchObject({ question: "Which part of App takes the calls that come in?", why: "The diagram of its parts shows where a call from outside arrives.", basis: "standing", state: "open" });
+    expect(card).toMatchObject({
+      question: "Which part of App takes the calls that come in?",
+      why: "The diagram of its parts shows where a call from outside arrives.",
+      basis: "standing",
+      state: "open",
+    });
     expect(card.choices.map((c) => [c.key, c.label])).toEqual([
       ["some", "These"],
       ["none", "No single part"],

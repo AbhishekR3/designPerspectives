@@ -260,7 +260,12 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 </Section>
 
                 {analysis && (
-                  <Section id="ready" title="How much is left" badge={NO_LLM} intro="Done means decided: in the model, rejected in the guided import, or ignored. Finalizing a level says you are happy with it.">
+                  <Section
+                    id="ready"
+                    title="How much is left"
+                    badge={NO_LLM}
+                    intro="Done means decided: in the model, rejected in the guided import, or ignored. Finalizing a level says you are happy with it."
+                  >
                     <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
                     <Candidates
                       overview={overview}
