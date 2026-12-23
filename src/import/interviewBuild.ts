@@ -76,10 +76,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
     if (e instanceof ImportUnchanged) {
       // What the checks left out (key code of a file that is gone) is why its answer is left.
       const left = cardsToBuild(plan, inputs, section.id).cards;
-      const why = e.warnings.flatMap((w) => {
-        const card = cardAt(b, w.pointer)?.find((c) => left.has(c));
-        return card === undefined || b.held.some((h) => h.card === card) ? [] : [{ card, why: w.message }];
-      });
+      const why = e.warnings.flatMap((w) => cardsAt(b, w.pointer, (c) => left.has(c) && !b.held.some((h) => h.card === c)).map((card) => ({ card, why: w.message })));
       // The first reason is enough: the checks can say one thing in two ways.
       const all = [...b.held, ...why.filter((x, n) => why.findIndex((y) => y.card === x.card) === n)];
       throw new InterviewBuildRefused(all.length ? TEXTS.onlyHeld : e.message, 422, all.length ? { held: all } : {});
@@ -92,7 +89,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   const accepted = items.filter((x) => x.decision === "accepted");
   return {
     ...made,
-    warnings: made.warnings.map(forPerson(b)),
+    warnings: made.warnings.flatMap(forPerson(b)),
     section: section.id,
     title,
     accepted: accepted.length,
@@ -128,26 +125,30 @@ function nameIn(b: InterviewBuild, i: InterviewInputs): (item: ReviewItem) => st
   return (item) => lines.get(item.pointer) ?? item.name;
 }
 
-/** The cards that the entry of the file at a JSON pointer comes from. */
-const cardAt = (b: InterviewBuild, at: string): string[] | undefined => b.seeds.get(at.split("/").slice(0, 3).join("/"))?.cards;
+/** The questions to send a person to for what is said at a JSON pointer: each that has this key code file or evidence, else the first behind the entry. `of`: only among these. */
+function cardsAt(b: InterviewBuild, at: string, of: (card: string) => boolean = () => true): string[] {
+  const to = (n: number): string => at.split("/").slice(0, n).join("/");
+  return b.from.get(to(5))?.filter(of) ?? b.seeds.get(to(3))?.cards.filter(of).slice(0, 1) ?? [];
+}
 
 /** A warning for the person who answered: where it stands in a file they never see says nothing, the card it comes from does. */
 const forPerson =
   (b: InterviewBuild) =>
-  (w: FieldError): FieldError & { card?: string } => {
-    const card = cardAt(b, w.pointer)?.[0];
-    return { pointer: "", message: w.message, ...(card !== undefined && { card }) };
+  (w: FieldError): (FieldError & { card?: string })[] => {
+    const said = { pointer: "", message: w.message };
+    const cards = cardsAt(b, w.pointer);
+    return cards.length ? cards.map((card) => ({ ...said, card })) : [said];
   };
 
 /** The errors of the file, each with the card it comes from. */
 function refusedBy(errors: readonly FieldError[], warnings: readonly FieldError[], b: InterviewBuild): InterviewBuildRefused {
   const withCard = (e: FieldError) => {
-    const card = cardAt(b, e.pointer)?.[0];
+    const card = cardsAt(b, e.pointer)[0];
     return card === undefined ? e : { ...e, card };
   };
   return new InterviewBuildRefused(new ImportRejected([...errors]).message, 422, {
     errors: errors.map(withCard),
-    warnings: warnings.map(forPerson(b)),
+    warnings: warnings.flatMap(forPerson(b)),
     ...(b.held.length ? { held: b.held } : {}),
   });
 }
@@ -167,5 +168,5 @@ function unchangedCards(b: InterviewBuild, changed: ReadonlySet<string>, report:
   const kept = new Set(report.kept.map((k) => k.id));
   const ids = new Map<string, string | undefined>([...b.file.objects.map((x, n) => [`/objects/${n}`, x.id] as const), ...b.file.relationships.map((x, n) => [`/relationships/${n}`, x.id] as const)]);
   const did = new Set([...b.seeds].flatMap(([at, s]) => (changed.has(at) || kept.has(ids.get(at) ?? "") ? s.cards : [])));
-  return [...new Set([...b.seeds.values()].flatMap((s) => s.cards))].filter((c) => !did.has(c)).sort();
+  return [...new Set([...b.idle, ...[...b.seeds.values()].flatMap((s) => s.cards)])].filter((c) => !did.has(c)).sort();
 }

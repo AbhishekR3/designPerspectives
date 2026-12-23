@@ -9,6 +9,9 @@
  * - what a card answered for a thing on main goes in `replace`; what only came along with a name fills what is empty;
  * - an answer is written once. What it put on main (the ledger knows) and a person changed or deleted there since is not written
  *   again: the card is in `undone`, and is asked again. An answer given after the last build counts as new.
+ *
+ * What the importer would keep as it is must never be in the file as if it were new: its card would wait for a draft for ever. So
+ * nothing here writes what a linked copy has from the shared catalog, or a value a person emptied.
  */
 
 import { numberedFrom, pathsCover, splitTech, unique } from "../core/modelEdits.js";
@@ -30,7 +33,7 @@ import {
   type KeyCodeEntry,
   type KnownService,
 } from "../shared/types.js";
-import { isUses, KIND_OF } from "./checks.js";
+import { CATALOG_FIELDS, isUses, KIND_OF } from "./checks.js";
 import type { CardProposal, InterviewInputs, InterviewObject, InterviewPlan, InterviewRel } from "./interview.js";
 import { READ_LABELS, rowsOf, STORE_LABELS, type StandingQuestion } from "./interviewBank.js";
 import { familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
@@ -45,10 +48,14 @@ export interface InterviewBuild {
   file: ImportFile;
   /** By JSON pointer into `file` (`/objects/0`). */
   seeds: ReadonlyMap<string, ReviewSeed>;
+  /** By JSON pointer: the cards that have this entry of a key code, or the first that has this piece of evidence. */
+  from: ReadonlyMap<string, readonly string[]>;
   /** Model ID (or relationship ID) on main to the fields a card answered: the importer may write over these. */
   replace: ReadonlyMap<string, ReadonlySet<string>>;
   /** Card ID to model ID, for interview.json. */
   made: Readonly<Record<string, string>>;
+  /** Cards with something that main has already, all of it: it waits for no draft, whatever another card still writes there. */
+  idle: ReadonlySet<string>;
   /** Answers that are not in the file. */
   held: { card: string; why: string }[];
   /** Card ID to why it has to be asked again: what the answer put on main is not there any more. */
@@ -157,13 +164,20 @@ class Basis {
   readonly #facts = new Map<string, ImportEvidence>();
   readonly #files = new Map<string, ImportEvidence>();
   readonly #typed = new Set<string>();
+  /** The first card that cites it, by the evidence as JSON. */
+  readonly #cites = new Map<string, string[]>();
   #all = false;
 
   add(s: Source): void {
     this.#cards.add(s.card);
     if (s.answer?.by) this.#by.add(s.answer.by);
     if (s.answer?.all) this.#all = true;
-    for (const e of s.evidence ?? []) if (e.kind !== "user") (e.kind === "scan" ? this.#facts : this.#files).set(JSON.stringify(e), e);
+    for (const e of s.evidence ?? []) {
+      if (e.kind === "user") continue;
+      const key = JSON.stringify(e);
+      (e.kind === "scan" ? this.#facts : this.#files).set(key, e);
+      if (!this.#cites.has(key)) this.#cites.set(key, [s.card]);
+    }
     for (const t of [...(s.typed ?? []), s.answer?.note ?? ""]) {
       const note = t.trim().slice(0, MAX_STRING);
       // A shorter one can verify nothing: it would only add a check that fails.
@@ -173,6 +187,11 @@ class Basis {
 
   evidence(): ImportEvidence[] {
     return [...this.#facts.values(), ...this.#files.values(), ...[...this.#typed].map((note): ImportEvidence => ({ kind: "user", note }))].slice(0, EVIDENCE_MAX);
+  }
+
+  /** The card each piece of `evidence` comes from. */
+  evidenceCards(): (string[] | undefined)[] {
+    return this.evidence().map((e) => this.#cites.get(JSON.stringify(e)));
   }
 
   seed(builder: string | null): ReviewSeed {
@@ -207,6 +226,8 @@ interface Thing {
   main: InterviewObject | null;
   fields: Fields;
   basis: Basis;
+  /** The questions that have each entry of its key code: several can ask for the key code of one thing. */
+  pinned: Map<string, string[]>;
 }
 
 interface Line {
@@ -246,8 +267,17 @@ const NO_PROPOSAL: CardProposal = { base: "", now: {}, evidence: [] };
 /** A path that is not covered yet joins the list. */
 const withPaths = (have: readonly string[], more: readonly string[]): string[] => more.reduce<string[]>((all, p) => (pathsCover(all, p) ? all : [...all, p]), [...have]);
 const withTechnologies = (have: readonly string[], more: readonly string[]): string[] => more.reduce<string[]>((all, t) => (all.some((x) => sameText(x, t)) ? all : [...all, t]), [...have]);
+const pinKey = (x: KeyCodeEntry): string => `${x.path}\u0000${x.name ?? ""}`;
 const withKeyCode = (have: readonly KeyCodeEntry[], more: readonly KeyCodeEntry[]): KeyCodeEntry[] =>
-  more.reduce<KeyCodeEntry[]>((all, x) => (all.some((y) => y.path === x.path && y.name === x.name) ? all : [...all, x]), [...have]).slice(0, KEY_CODE_MAX);
+  more.reduce<KeyCodeEntry[]>((all, x) => (all.some((y) => pinKey(y) === pinKey(x)) ? all : [...all, x]), [...have]);
+/** Without what the thing has from the shared catalog, when it is a linked copy on main. */
+const notCatalogs = (main: InterviewObject | null, f: Fields): Fields => (main?.linked ? (Object.fromEntries(Object.entries(f).filter(([k]) => !CATALOG_FIELDS.has(k))) as Fields) : { ...f });
+/** Whether main has every one of these values. */
+const saysAlready = (main: InterviewObject, f: Fields): boolean =>
+  (["description", "owner"] as const).every((k) => !f[k] || f[k] === main[k]) &&
+  withTechnologies(main.technologies, f.technologies ?? []).length === main.technologies.length &&
+  withPaths(main.codePaths, f.codePaths ?? []).length === main.codePaths.length &&
+  withKeyCode(main.keyCode, f.keyCode ?? []).length === main.keyCode.length;
 
 // ---------------------------------------------------------------- the build
 
@@ -271,6 +301,7 @@ class Build {
   readonly #replace = new Map<string, Set<string>>();
   readonly #made = new Map<string, string>();
   readonly #held: { card: string; why: string }[] = [];
+  readonly #idle = new Set<string>();
   readonly #undone = new Map<string, string>();
   readonly #ledger: Ledger;
   /** When the section was last built. null: never, or that draft is still open, and main has nothing of it yet. */
@@ -316,6 +347,10 @@ class Build {
     const seeds = new Map<string, ReviewSeed>();
     things.forEach((t, n) => seeds.set(pointer("/objects", n), t.basis.seed(this.builder)));
     lines.forEach((l, n) => seeds.set(pointer("/relationships", n), l.basis.seed(this.builder)));
+    const from = new Map<string, string[]>();
+    const cite = (at: string, key: string, cards: readonly (string[] | undefined)[]): void => cards.forEach((c, k) => c && from.set(pointer(pointer(at, key), k), c));
+    things.forEach((t, n) => cite(pointer("/objects", n), "keyCode", (t.fields.keyCode ?? []).map((x) => t.pinned.get(pinKey(x))))); // prettier-ignore
+    for (const [list, all] of Object.entries({ "/objects": things, "/relationships": lines })) all.forEach((x, n) => cite(pointer(list, n), "evidence", x.basis.evidenceCards()));
     return {
       file: {
         schemaVersion: IMPORT_SCHEMA_VERSION,
@@ -325,8 +360,10 @@ class Build {
         relationships: lines.map(lineEntry),
       },
       seeds,
+      from,
       replace: this.#replace,
       made: Object.fromEntries([...this.#made].sort(([a], [b]) => cmp(a, b))),
+      idle: this.#idle,
       held: this.#held.sort((a, b) => at(a.card) - at(b.card)),
       undone: this.#undone,
       settled: this.#settled(),
@@ -441,7 +478,7 @@ class Build {
     const there = this.#things.get(id);
     if (there) return there;
     const main = this.#main.get(id)!;
-    const t: Thing = { id, type: this.#typeOf(id), name: main.name, parent: main.parent, main, fields: {}, basis: new Basis() };
+    const t: Thing = { id, type: this.#typeOf(id), name: main.name, parent: main.parent, main, fields: {}, basis: new Basis(), pinned: new Map() };
     this.#things.set(id, t);
     return t;
   }
@@ -456,19 +493,21 @@ class Build {
     const was = this.#madeBefore(n.key);
     const there = this.#madeOnMain(was, n.type) ?? this.#names.get(key);
     let t: Thing;
+    let says = true;
     if (there !== undefined) {
       if (this.#typeOf(there) !== n.type) return this.#hold(source.card, fill(TEXTS.nameTaken, { name }));
       t = this.#entryOf(there);
-      this.#fillEmpty(t, n.fields, source);
+      says = this.#fillEmpty(t, n.fields, source) || !t.main;
     } else {
       if (was !== undefined && this.#ledger.elements[was] && !this.#main.has(was) && this.#built(source)) return this.#undo(source.card, fill(TEXTS.goneThing, { name }));
       const id = was !== undefined && !this.#ids.has(was) ? was : this.#newId(n.base || name);
       this.#ids.add(id);
       this.#names.set(key, id);
-      t = { id, type: n.type, name, parent, main: null, fields: { ...n.fields }, basis: new Basis() };
+      t = { id, type: n.type, name, parent, main: null, fields: { ...n.fields }, basis: new Basis(), pinned: new Map() };
       this.#things.set(id, t);
     }
-    t.basis.add(source);
+    if (says) t.basis.add(source);
+    else this.#idle.add(source.card);
     this.#made.set(n.key, t.id);
     return t.id;
   }
@@ -500,11 +539,12 @@ class Build {
    * A second card with the name of a thing: it only adds what the thing has not. On main nothing of it is in `replace`, since the
    * person did not see main's value; of a thing made here, the folders and the key code of both count. Our own system takes
    * nothing: a service that has its name says nothing about it. What an import wrote before and main has not any more, a person
-   * emptied: that stays, unless they answered again.
+   * emptied: that stays, unless they answered again. Returns whether it added something.
    */
-  #fillEmpty(t: Thing, given: Fields, source: Source): void {
-    if (t.id === this.#own) return;
-    const f = { ...given };
+  #fillEmpty(t: Thing, given: Fields, source: Source): boolean {
+    if (t.id === this.#own) return false;
+    const was = JSON.stringify(t.fields);
+    const f = notCatalogs(t.main, given);
     if (t.main)
       for (const k of ["description", "owner", "archType", "technologies", "codePaths", "keyCode"] as const) {
         if (!f[k]?.length || t.main[k].length || isEmptyValue(this.#ledger.elements[t.id]?.[k])) continue;
@@ -518,15 +558,21 @@ class Build {
     if (f.technologies?.length && empty("technologies")) t.fields.technologies = f.technologies;
     if (f.codePaths?.length && !t.main?.codePaths.length) t.fields.codePaths = withPaths(t.fields.codePaths ?? [], f.codePaths);
     if (f.keyCode?.length && !t.main?.keyCode.length) t.fields.keyCode = withKeyCode(t.fields.keyCode ?? [], f.keyCode);
+    return JSON.stringify(t.fields) !== was;
   }
 
-  /** What a card says of a thing that is there: a text replaces, a list grows. For one on main these are the answered fields. */
-  #put(ref: string, f: Fields, source: Source): void {
+  /**
+   * What a card says of a thing that is there: a text replaces, a list grows. For one on main these are the answered fields. Key
+   * code that does not all fit is held whole: which of it matters most, only the person knows.
+   */
+  #put(ref: string, given: Fields, source: Source): void {
     // Gone with its thing, which has a card that says so. It comes back with the thing.
     if (this.#idOf(ref) === null && this.#built(source) && this.#ledger.elements[this.#onceAt(ref)]) return;
     const id = this.#idOrHold(ref, source.card);
     if (id === null) return;
     const t = this.#entryOf(id);
+    const f = notCatalogs(t.main, given);
+    if (t.main && saysAlready(t.main, f)) return void this.#idle.add(source.card);
     const now = <K extends (typeof LISTS)[number]>(k: K) => t.fields[k] ?? t.main?.[k] ?? [];
     const next: Fields = {
       ...(f.description ? { description: f.description } : {}),
@@ -544,6 +590,12 @@ class Build {
         this.#undo(source.card, fill(TEXTS.goneValue, { name: t.name }));
         delete next[k];
       }
+    if (next.keyCode && next.keyCode.length > KEY_CODE_MAX) {
+      const n = now("keyCode").length;
+      this.#hold(source.card, fill(TEXTS.keyCodeFull, { name: t.name, max: KEY_CODE_MAX, n, more: next.keyCode.length - n }));
+      return;
+    }
+    for (const x of f.keyCode ?? []) t.pinned.set(pinKey(x), [...(t.pinned.get(pinKey(x)) ?? []), source.card]);
     Object.assign(t.fields, next);
     if (t.main) for (const k of Object.keys(next)) this.#replaces(id, k);
     t.basis.add(source);
@@ -567,7 +619,15 @@ class Build {
       // On main it gets what it has not: a text a person took off it after it was there stays off.
       const give = (key: string, field: "description" | "owner", text: string): void => {
         const said = about(key, text);
-        if (!main || main.linked || main[field].trim() || !text || file.answers[`about:${key}`]?.choice !== "set" || (this.#built(said) && this.#reached(main.id, field, text))) return;
+        if (
+          !main ||
+          (main.linked && CATALOG_FIELDS.has(field)) ||
+          main[field].trim() ||
+          !text ||
+          file.answers[`about:${key}`]?.choice !== "set" ||
+          (this.#built(said) && this.#reached(main.id, field, text))
+        )
+          return;
         const t = this.#entryOf(main.id);
         t.fields[field] = text;
         if (!isEmptyValue(this.#ledger.elements[main.id]?.[field])) this.#replaces(main.id, field);
@@ -592,7 +652,16 @@ class Build {
       return;
     }
     const id = was !== undefined && !this.#ids.has(was) ? was : this.#newId(name);
-    const t: Thing = { id, type: "system", name, parent: null, main: null, fields: { ...(purpose ? { description: purpose } : {}), ...(owner ? { owner } : {}) }, basis: new Basis() };
+    const t: Thing = {
+      id,
+      type: "system",
+      name,
+      parent: null,
+      main: null,
+      fields: { ...(purpose ? { description: purpose } : {}), ...(owner ? { owner } : {}) },
+      basis: new Basis(),
+      pinned: new Map(),
+    };
     t.basis.add(about("name", name));
     if (purpose) t.basis.add(about("purpose", purpose));
     if (owner) t.basis.add(about("owner", owner));
@@ -930,8 +999,15 @@ class Build {
       this.#lines.push(line);
       this.#lineAt.set(key, line);
     }
-    if (!line.technologies.length && !line.main?.technologies.length) line.technologies = [...(w.technologies ?? [])];
-    line.basis.add(w.source);
+    const says = line.technologies.length;
+    if (!says && w.technologies?.length && !line.main?.technologies.length) {
+      // Main had one from an import and has none any more: a person took it off. Only an answer given since writes it again.
+      const tookOff = line.main !== null && !isEmptyValue(this.#ledger.relationships[line.main.id]?.technologies);
+      if (!tookOff || !this.#built(w.source)) line.technologies = [...w.technologies];
+      if (tookOff && line.technologies.length) this.#replaces(line.main!.id, "technologies");
+    }
+    if (line.main && line.technologies.length === says) this.#idle.add(w.card.id);
+    else line.basis.add(w.source);
   }
 
   /** `id` is `other`, or somewhere inside it. */

@@ -78,7 +78,9 @@ export type Met =
   /** The need `loose-files` holds, so `files` asks it. */
   | "loose-files"
   /** The container on main has key code, and two or more source files (in a single file, "where does it start" is still open). */
-  | "key-code";
+  | "key-code"
+  /** The container is a linked copy from the shared catalog, which says what it is built with. */
+  | "linked-copy";
 
 /**
  * What the rows (or the one named thing) of an answer become.
@@ -507,6 +509,7 @@ const C3: readonly StandingQuestion[] = [
   },
   {
     key: "framework",
+    notWhen: ["linked-copy"],
     question: "Which framework or library is {container} built around?",
     why: "It decides how the parts are cut, and it belongs in the technology of the container.",
     choices: [

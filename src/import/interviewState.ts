@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { secretIn } from "../assistant/redact.js";
-import { cleanRel } from "../core/codeFiles.js";
+import { cleanRel, sha1 } from "../core/codeFiles.js";
 import { cleanKeyCode, ModelError, slugify } from "../core/modelEdits.js";
 import { atomicWrite, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, stableJson, trimEndSlashes } from "../core/util.js";
 import {
@@ -705,6 +705,8 @@ const INTAKE_TEXT: Readonly<Record<string, { value: string; field: string; get: 
   "about:audience": { value: "audience", field: "audience", get: (i) => i.audience, set: (i, t) => void (i.audience = t) },
   "about:owner": { value: "owner", field: "ownership", get: (i) => i.ownership, set: (i, t) => void (i.ownership = t) },
   "about:runtime": { value: "where", field: "runtime", get: (i) => i.runtime, set: (i, t) => void (i.runtime = t) },
+  // One line for each.
+  "about:repos": { value: "repos", field: "scope.otherRepos", get: (i) => i.scope.otherRepos.join("\n"), set: (i, t) => void (i.scope.otherRepos = linesOf(t)) },
 };
 
 const RUNS_IN: Readonly<Record<string, string>> = { cloud: "In a cloud", own: "On our own servers", laptop: "Only on a laptop or desktop" };
@@ -713,8 +715,19 @@ const RUNS_IN: Readonly<Record<string, string>> = { cloud: "In a cloud", own: "O
 export function takenIntake(file: InterviewFile): ReadonlySet<string> {
   const out = new Set<string>();
   for (const [card, { value, field }] of Object.entries(INTAKE_TEXT)) if (own(file.answers, card)?.taken?.[value]) out.add(field);
-  if (own(file.answers, "about:repos")?.taken?.repos) out.add("scope.otherRepos");
   return out;
+}
+
+/** `InterviewAnswer.of` of a step 1 answer whose text was `taken`: the text it put into the intake, which stands nowhere else. Read as `same` reads it, so other spaces do not make it the person's. */
+const textMark = (text: string): string => sha1(squash(text)).slice(0, 12);
+
+/**
+ * Whether the intake still holds the text of dp or the repository that this answer took. A person can have written another one
+ * on the intake's own form since. An answer without a mark counts as if it did: such a text must never pass for a typed one (COD-03).
+ */
+function stillTaken(card: string, a: InterviewAnswer | undefined, intake: Intake): boolean {
+  const place = own(INTAKE_TEXT, card);
+  return place !== undefined && a?.taken?.[place.value] !== undefined && (a.of === undefined || a.of === textMark(place.get(intake)));
 }
 
 /** A folder as an entry of `scope.exclude`. A name with no "/" would match at any depth, so it says that it means the top one. */
@@ -739,10 +752,10 @@ function addGlobs(list: string[], globs: readonly string[], fail: (message: stri
   return added;
 }
 
-/** What an answer to `c1:dep` makes known in every scan, or null. */
+/** What an answer to `c1:dep` makes known in every scan, or null. One that was rejected in the review since still does: only the draft is without it. */
 function knownBy(card: string, a: Pick<InterviewAnswer, "choice" | "values"> | undefined): KnownPackage | null {
   const ref = familyOf(card);
-  if (ref?.family.key !== "c1:dep" || a?.choice !== "system" || !tickedIn(a.values?.remember, "yes")) return null;
+  if (ref?.family.key !== "c1:dep" || !(a?.choice === "system" || a?.choice === REJECTED_IN_REVIEW) || !tickedIn(a.values?.remember, "yes")) return null;
   const system = textIn(a.values?.name);
   return system ? { card, ecosystem: ref.parts.ecosystem!, name: ref.parts.name!, system, category: textIn(a.values?.category) || OTHER_CATEGORY } : null;
 }
@@ -753,6 +766,29 @@ const entryOf = (intake: Intake, k: KnownPackage): number =>
     const lists = Object.entries(s.match);
     return lists.length === 1 && lists[0]![0] === k.ecosystem && lists[0]![1]?.length === 1 && lists[0]![1][0] === k.name;
   });
+
+/** The "yes" dp gave for the card of the system when a package was made known (`withKnown`), which has the time of that answer. null: none, or somebody answered there since. */
+function twinOf(answers: ReadonlyMap<string, InterviewAnswer>, k: KnownPackage): { id: string; answer: InterviewAnswer } | null {
+  const id = cardIds.system(k.system);
+  const answer = answers.get(id);
+  return answer && answer.at === answers.get(k.card)?.at && (answer.choice === "yes" || answer.choice === REJECTED_IN_REVIEW) ? { id, answer } : null;
+}
+
+/** Takes the twin away before the answer behind it goes or changes. While another package says the same of the system, it is that one's. */
+function dropTwin(answers: Map<string, InterviewAnswer>, k: KnownPackage): void {
+  const twin = twinOf(answers, k);
+  if (!twin) return;
+  const other = [...answers].find(([card, a]) => card !== k.card && a.choice === "system" && knownBy(card, a)?.system === k.system)?.[1];
+  if (other) answers.set(twin.id, { ...twin.answer, by: other.by, at: other.at });
+  else answers.delete(twin.id);
+}
+
+/** The intake forgets a package again. An entry a person changed there since is theirs, and stays. */
+function forgetPackage(intake: Intake, k: KnownPackage): void {
+  const i = entryOf(intake, k);
+  const s = intake.services[i];
+  if (s && s.system === k.system && s.category === k.category && s.archType === undefined) intake.services.splice(i, 1);
+}
 
 /** What the interview may put into the intake for one answer. Returns the values that now stand there, so interview.json does not repeat them. */
 function toIntake(card: string, a: { choice: string; values: Record<string, InterviewValue> }, intake: Intake, fail: (field: string, message: string) => void, closed: string[]): string[] {
@@ -768,9 +804,6 @@ function toIntake(card: string, a: { choice: string; values: Record<string, Inte
     return [text.value];
   }
   switch (card) {
-    case "about:repos":
-      intake.scope.otherRepos = choice === "several" ? linesOf(textIn(values.repos)) : [];
-      return ["repos"];
     case "about:depth":
       if (choice === "c1" || choice === "c2") intake.depth = choice;
       // "Plus the parts inside them" is no less than someone chose who wanted the code level too.
@@ -875,23 +908,19 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     // ---- what goes to the intake
     const next = structuredClone(intake);
     const closing: string[] = [];
+    const place = own(INTAKE_TEXT, card.id);
     if (input.choice !== DONT_KNOW) {
-      const place = own(INTAKE_TEXT, card.id);
       const inIntake = toIntake(card.id, { choice: input.choice, values }, next, (f, message) => no(pointer(vat, f), message), closing);
       // The page shows what the intake holds as a prefill too. A person may have typed it there: then it is theirs, not the scan's.
       if (place && place.get(intake) && same(place.get(intake), place.get(next))) {
-        const was = stored?.taken?.[place.value];
+        const was = stillTaken(card.id, stored, intake) ? stored!.taken![place.value] : undefined;
         delete taken[place.value];
         if (was) taken[place.value] = was;
       }
       for (const k of inIntake) delete values[k];
-    }
+    } else if (stillTaken(card.id, stored, intake)) place!.set(next, "");
     const [was, is] = [knownBy(card.id, stored), knownBy(card.id, { choice: input.choice, values })];
-    const drop = was && was.system !== is?.system ? was : null;
-    if (drop) {
-      const i = entryOf(next, drop);
-      if (i >= 0 && next.services[i]!.system === drop.system) next.services.splice(i, 1);
-    }
+    if (was && was.system !== is?.system) forgetPackage(next, was);
     if (is) {
       const entry = { match: { [is.ecosystem]: [is.name] }, system: is.system, category: is.category };
       const i = entryOf(next, is);
@@ -911,29 +940,43 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     if (files.length) made.files = files;
     // The cards of step 1 are held against nothing, and the standing questions have the same mark always.
     if (familyOf(card.id)?.family.level !== null && card.of !== "-") made.of = card.of;
+    else if (place && taken[place.value]) made.of = textMark(place.get(next));
     if (all) made.all = true;
     if (moved) intake = next;
     closed.push(...closing);
-    if (drop) {
-      // The answer dp gave for the system by the old name goes with it, unless someone answered that card since.
-      const twin = answers.get(cardIds.system(drop.system));
-      if (twin?.choice === "yes" && twin.at === stored?.at) answers.delete(cardIds.system(drop.system));
-    }
     if (is) known.push(is);
     // The same answer to a card that is asked again is given anew: only its time tells the build so.
-    if (!stored || moved || card.state === "changed" || answered(there.card.answer ?? stored) !== answered(made)) answers.set(card.id, made);
+    if (!stored || moved || card.state === "changed" || answered(there.card.answer ?? stored) !== answered(made)) {
+      // With another name or kind, the next scan asks something else: `withKnown` answers that.
+      if (was) dropTwin(answers, was);
+      answers.set(card.id, made);
+    }
+  };
+
+  /** An answer goes, and what dp wrote elsewhere for it. A text a person typed stays in the intake, and so does everything closed. */
+  const takeAway = (id: string): void => {
+    const stored = answers.get(id);
+    const next = structuredClone(intake);
+    const was = knownBy(id, stored);
+    if (was) {
+      forgetPackage(next, was);
+      dropTwin(answers, was);
+    }
+    if (stillTaken(id, stored, intake)) own(INTAKE_TEXT, id)!.set(next, "");
+    if (intakeText(next) !== intakeText(intake)) intake = next;
+    answers.delete(id);
   };
 
   for (const [id, input] of Object.entries(save.answers ?? {})) {
     const at = pointer("/answers", id);
     const there = cards.get(id);
     if (input === null && !there) {
-      answers.delete(id);
+      takeAway(id);
       continue;
     }
     const why = shut(there);
     if (why) err(at, why);
-    else if (input === null) answers.delete(id);
+    else if (input === null) takeAway(id);
     else if (input.of !== there!.card.of) err(pointer(at, "of"), TEXTS.stale);
     else answer(there!, input, at, false, err);
   }
@@ -999,6 +1042,7 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan): Interv
     }
     const there = answers.get(to);
     const description = textIn(about?.values?.description);
+    const from = about?.taken?.description;
     // On main the system's own card writes nothing any more, and "I don't know" is no text: both go to the card that asks for it.
     const described = cards.get(cardIds.about(to));
     if (described && about && !answers.has(described.id) && (!description || cards.get(to)?.state === "inModel")) {
@@ -1007,7 +1051,9 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan): Interv
       continue;
     }
     if (there?.choice !== "yes" || !description || (textIn(there.values?.description) && there.taken?.description !== "scan")) continue;
-    const { description: _scan, ...taken } = there.taken ?? {};
+    // Whose text it is goes with it: dp's own words do not become the person's by moving.
+    const { description: _scan, ...others } = there.taken ?? {};
+    const taken = { ...others, ...(from ? { description: from } : {}) };
     const { taken: _taken, ...rest } = there;
     answers.set(to, {
       ...rest,
@@ -1024,7 +1070,9 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan): Interv
 /** The answers with these cards set to "rejected in the review": no card offers that choice, so each is asked again and never built. */
 export function withRejected(file: InterviewFile, cards: readonly string[], who: string | null, now: string): InterviewFile {
   const answers = new Map(Object.entries(file.answers));
-  for (const id of new Set(cards)) {
+  // What dp answered itself for a package known in every scan is rejected with it, or the next scan would bring it back.
+  const twins = cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))));
+  for (const id of new Set([...cards, ...twins])) {
     if (!id || id.length > INTERVIEW_LIMITS.cardId) continue; // from a review file: such a card cannot be stored, so it has no answer either
     const was = answers.get(id);
     if (was?.choice === REJECTED_IN_REVIEW) continue;

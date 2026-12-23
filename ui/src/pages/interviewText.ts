@@ -711,7 +711,11 @@ export function enterDoes(card: FilledCard, draft: CardDraft, unsaved: boolean, 
   const settled = !isLeft(card);
   // An answered question that nobody touched: Enter goes on, it never turns a "no" into the first answer.
   if (settled && !unsaved && draft.choice === card.answer?.choice) return "next";
-  if (draft.choice !== null && (settled || hasFields(choiceOf(card, draft.choice)))) return "save";
+  // One that is picked is the answer, also where its save failed: Enter never takes another one instead.
+  if (draft.choice !== null) return "save";
+  // Asked again, because the model says something else than the answer: only what the person picks now answers it. Where "Save" is
+  // the one answer there is, a text typed now is the pick.
+  if (card.state === "changed" && !(unsaved && card.choices.length === 1)) return null;
   return card.backed || card.choices.length === 1 ? "first" : null;
 }
 

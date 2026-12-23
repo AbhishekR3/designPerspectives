@@ -317,7 +317,7 @@ const LEAVES_EMPTY = "whole";
 function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, build: SectionBuild, model: InterviewModel): { state: InterviewCardState; note?: string } {
   const { card } = p;
   const changed = (note: string): { state: InterviewCardState; note: string } => ({ state: "changed", note });
-  if (p.onMain) return { state: "inModel", note: p.onMain.name ? fill(TEXTS.inModel, { name: p.onMain.name }) : TEXTS.inModelPlain };
+  if (p.onMain) return { state: "inModel", note: p.onMain.note ?? (p.onMain.name ? fill(TEXTS.inModel, { name: p.onMain.name }) : TEXTS.inModelPlain) };
   // What intake.json holds is an answer too, whoever wrote it there. So is what other cards of a list decided about all of it: a new
   // part on main puts its packages on a card of their own, and nobody is asked about them a second time.
   if (!a) return { state: p.intake?.length || (familyOf(card.id)!.family.compare === "items" && !p.fresh) ? "answered" : "open" };

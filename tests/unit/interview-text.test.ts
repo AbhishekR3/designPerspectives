@@ -825,8 +825,21 @@ describe("enterDoes", () => {
     expect(enterDoes(card("a"), NONE, false, false)).toBe("first");
     expect(enterDoes(card("a", { backed: false }), NONE, false, false)).toBeNull();
     expect(enterDoes(card("a", { backed: false, choices: [{ key: "set", label: "Save" }] }), NONE, false, false)).toBe("first");
-    // To be answered again, it is like an open one.
-    expect(enterDoes(card("a", { backed: false, state: "changed" }), NONE, false, false)).toBeNull();
+  });
+  it("does nothing on a question that is asked again until an answer is picked", () => {
+    // "No" to a box that is on main since, or a thing somebody deleted: Enter must not turn it into dp's first answer.
+    const again = answered("a", "no", { state: "changed", note: "It is in the model now." });
+    expect(enterDoes(again, draftOf(again), false, false)).toBeNull();
+    expect(enterDoes(again, { ...draftOf(again), note: "n" }, true, false)).toBeNull();
+    expect(enterDoes(again, { ...draftOf(again), choice: "no" }, false, false)).toBe("save");
+    const only = card("a", { state: "changed", choices: [{ key: "set", label: "Save", fields: [] }], fields: [text("owner", "Ann")] });
+    expect(enterDoes(only, draftOf(only), false, false)).toBeNull();
+    // Its one answer is "Save", so there is none to pick: a text typed now is saved by Enter, as in any form.
+    expect(enterDoes(only, { ...draftOf(only), values: { owner: "Bob" } }, true, false)).toBe("first");
+  });
+  it("saves the picked answer once more after a save that failed, never another one", () => {
+    expect(enterDoes(card("a"), { ...NONE, choice: "no" }, false, false)).toBe("save");
+    expect(enterDoes(card("a"), { ...NONE, choice: "dont-know" }, false, false)).toBe("save");
   });
   it("saves an answer with fields open, and a changed one", () => {
     expect(enterDoes(withFields, { ...NONE, choice: "yes" }, false, false)).toBe("save");

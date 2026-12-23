@@ -2660,7 +2660,7 @@ export interface InterviewAnswer {
   taken?: Record<string, "scan" | "bmo">;
   note?: string;
   files?: InterviewFileRef[];
-  /** What the card would have written when it was answered (`InterviewCard.of`). */
+  /** What the card would have written when it was answered (`InterviewCard.of`). On an answer of step 1 with `taken`: the mark of the text it put into intake.json. */
   of?: string;
   /** Answered through "Approve all of these". */
   all?: true;

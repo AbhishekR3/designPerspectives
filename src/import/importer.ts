@@ -59,7 +59,7 @@ import { WORKSPACE_FILE, type Project } from "../core/project.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Element, Kind, Relationship, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportFile, ImportKept, ImportKeptReason, ImportLevel, ImportObject, ImportReport, ImportReportItem } from "../shared/types.js";
-import { checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
+import { CATALOG_FIELDS, checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
 import {
   elementFields,
   emptyLedger,
@@ -152,8 +152,6 @@ export interface ImportResult {
 
 const RANK: Record<Kind, number> = { person: 0, softwareSystem: 1, container: 2, component: 3 };
 const LEVEL_KINDS: Record<ImportLevel, Kind[]> = { c1: ["person", "softwareSystem"], c2: ["container"], c3: ["component"], all: ["person", "softwareSystem", "container", "component"] };
-/** Fields of a linked catalog copy that come from the catalog (HUB-06). */
-const CATALOG_FIELDS = new Set(["name", "description", "technologies"]);
 /** The fields `replaceDescriptions` writes over the model's value: an existing relationship's description only. */
 const REPLACED: ReadonlySet<string> = new Set(["description"]);
 

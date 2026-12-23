@@ -225,7 +225,8 @@ describe("one name, one thing", () => {
   it("a row with the name of something on main is that thing: it fills what is empty and writes over nothing", () => {
     const s = withC1();
     const b = fileOf(s, "c1", [outside("company", [{ name: "STRIPE", what: "Refunds", way: "out", about: "Another description" }])]);
-    expect(b.file.objects).toEqual([{ id: "stripe", type: "system", name: "Stripe", evidence: [{ kind: "user", note: "STRIPE, Refunds. Another description" }] }]);
+    // It writes nothing there, so there is nothing to back.
+    expect(b.file.objects).toEqual([{ id: "stripe", type: "system", name: "Stripe" }]);
     expect(b.replace.size).toBe(0);
     s.main.edit((ws, sc) => updateElement(ws, sc, "stripe", { description: "" }));
     s.file.drafts.c1!.at = "2026-12-22T09:00:00.000Z"; // the row was answered after that draft

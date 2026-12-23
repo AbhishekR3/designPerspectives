@@ -18,6 +18,8 @@ export const TEXTS = {
   goneThing: "“{name}” came into the model from this answer and is not there any more. Answer it again to bring it back.",
   goneLine: "The line from {a} to {b} came into the model from this answer and is not there any more. Answer it again to bring it back.",
   goneValue: "What you answered was changed in the model, at {name}. Answer it again to write it there once more.",
+  /** A question about what a linked copy has from the shared catalog, with an answer of before it was one. */
+  fromCatalog: "“{name}” is a copy from the shared catalog now. Change there what it is built with.",
   /** A folder went to another part after its files were picked, or it was never one of this part. */
   outsideCode: "{path} is not in the folders of {name}. Answer it again without that file.",
 
@@ -59,6 +61,8 @@ export const TEXTS = {
   /** Two cards name things of different kinds alike (people and systems share one list of names). */
   nameTaken: "The name “{name}” is taken here by another kind of thing. Give one of them another name.",
   noLabel: "This line has no label yet.",
+  /** `more`: how many of the answer are not there yet. */
+  keyCodeFull: "“{name}” can have {max} key code entries at most. There are {n} without this answer, which adds {more}. Answer it with fewer, or take some off “{name}” first.",
   /** Two lines between the same two, both with one label, are one line. */
   sameLabel: "There is a line with this label between the two already. Give this one another label.",
   draftOpen: "The draft “{title}” made from these answers is still open. Apply it or discard it first.",

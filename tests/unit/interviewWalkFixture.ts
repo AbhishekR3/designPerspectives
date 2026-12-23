@@ -8,7 +8,7 @@ import { ownFolderTest, withoutOwnFolders } from "../../src/core/codeView.js";
 import { projectCodeGate } from "../../src/assistant/fileGate.js";
 import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
 import { Drafts } from "../../src/core/drafts.js";
-import { deleteElement, deleteRelationship, moveElement, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { deleteElement, deleteRelationship, linkCatalog, moveElement, storedCodePaths, storedKeyCode, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import type { Element, Relationship, Workspace } from "../../src/core/workspace.js";
 import { loadInterview, reopenCards, saveInterview, scanProject } from "../../src/import/importStatus.js";
@@ -19,6 +19,7 @@ import { readInterview, type InterviewFile } from "../../src/import/interviewSta
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import { readImportFile, readReview, setDecision } from "../../src/import/review.js";
 import { filledCard } from "../../src/shared/interviewOptions.js";
+import { KEY_CODE_MAX } from "../../src/shared/types.js";
 import type {
   FilledCard,
   FilledField,
@@ -525,10 +526,22 @@ function waitsForNothing(p: InterviewPlan, held: readonly { card: string; why: s
   });
 }
 
+type Fixed = "name" | "description" | "technology" | "owner" | "keyCode" | "parent";
+/** A field of main as text. */
+function textOf(x: Element | Relationship, k: Fixed): string {
+  if (k === "owner") return x.properties?.["dp.owner"] ?? "";
+  if (k === "keyCode") return storedKeyCode(x as Element).map((e) => `${e.path}#${e.name ?? ""}`).join(", "); // prettier-ignore
+  return ((x as unknown as Record<string, unknown>)[k] as string | null | undefined) ?? "";
+}
+
 /** What a person did to main by hand, and what must hold of it from then on. */
 class Hand {
-  /** By ID: what they set, and what they deleted since when. */
-  readonly #said = new Map<string, Record<string, string>>();
+  /** By ID: what they set, and what they deleted since when. An empty text: they took it off. */
+  readonly #said = new Map<string, Partial<Record<Fixed, string>>>();
+  readonly #off = new Map<string, { at: string; waiting: ReadonlySet<string> }>();
+  readonly #copies = new Set<string>();
+  /** By section: the answers its last draft left out. They wait for theirs. */
+  readonly held = new Map<string, readonly string[]>();
   readonly #gone = new Map<string, { at: string; kind: string; by: string[] }>();
   #n = 0;
 
@@ -541,12 +554,35 @@ class Hand {
     return this.w.elements().flatMap((e) => e.relationships ?? []);
   }
 
-  #set(id: string, patch: Record<string, string>): void {
+  #set(id: string, patch: Partial<Record<Fixed, string>>): void {
     this.#said.set(id, { ...this.#said.get(id), ...patch });
+    const { drafts } = this.w.file;
+    const waiting = this.w.plan().sections.flatMap((s) => s.cards.flatMap((c) => (c.answer && c.answer.at > (drafts[s.id]?.at ?? "") ? [c.id] : [])));
+    const then = { at: this.w.now(), waiting: new Set([...waiting, ...[...this.held.values()].flat()]) };
+    for (const k of Object.keys(patch)) this.#off.set(`${id} ${k}`, then);
+  }
+
+  /**
+   * Whether an answer about this thing, or about the ends of this line, was given since then, or had no draft yet by then: that one
+   * writes it. Each is named by its ID, its name, its folder or the question that made it.
+   */
+  #answeredSince(ids: readonly string[], then: { at: string; waiting: ReadonlySet<string> }, p: InterviewPlan): boolean {
+    const { made, answers } = this.w.file;
+    const called = this.w.elements().flatMap((e) => (ids.includes(e.id) ? [e.name, ...storedCodePaths(e)] : []));
+    const names = [...ids, ...called, ...Object.entries(made).flatMap(([key, x]) => (ids.includes(x) ? [key] : []))].map((x) => JSON.stringify(x).slice(1, -1));
+    return p.sections.some((s) =>
+      s.cards.some((c) => {
+        const a = Object.hasOwn(answers, c.id) ? answers[c.id] : undefined;
+        if (!a || !(a.at > then.at || then.waiting.has(c.id))) return false;
+        const text = JSON.stringify([c.id, c.question, p.proposals.get(c.id), a.values, s.container]);
+        return names.some((n) => text.includes(n));
+      }),
+    );
   }
 
   #forget(id: string, kind: string): void {
     this.#said.delete(id);
+    this.#copies.delete(id);
     const by = Object.entries(this.w.file.made).flatMap(([key, x]) => (x === id ? [key] : []));
     this.#gone.set(id, { at: this.w.now(), kind, by });
   }
@@ -556,16 +592,22 @@ class Hand {
     return this.w.elements().flatMap((e) => (this.#said.get(e.id)?.parent ? [e.name] : []));
   }
 
-  /** One change as people make it: other words, another place, or away with it. */
-  change(): string {
+  /** One change as people make it: other words or none, another place, a link to the shared catalog, or away with it. */
+  change(files: readonly string[]): string {
     const { w, c } = this;
-    const kind = c.one(["delete", "rename", "describe", "move", "line", "label"]);
+    const kind = c.one(["delete", "rename", "describe", "move", "line", "label", "protocol", "technology", "owner", "key code", "key code", "link", "link"]);
     const text = `By hand ${++this.#n}`;
     const lines = this.#lines();
-    if (kind === "line" || kind === "label") {
-      if (!lines.length) return "nothing";
-      const { id } = c.one(lines);
-      if (kind === "label") {
+    if (kind === "line" || kind === "label" || kind === "protocol") {
+      // What a line speaks is mostly taken off where it is written.
+      const those = kind === "protocol" && c.is(0.8) ? lines.filter((r) => r.technology) : lines;
+      if (!those.length) return "nothing";
+      const { id } = c.one(those);
+      if (kind === "protocol") {
+        const technology = c.is(0.7) ? "" : text;
+        w.edit((ws) => updateRelationship(ws, id, { technology: technology ? [technology] : [] }));
+        this.#set(id, { technology });
+      } else if (kind === "label") {
         w.edit((ws) => updateRelationship(ws, id, { description: text }));
         this.#set(id, { description: text });
       } else {
@@ -576,7 +618,9 @@ class Hand {
     }
     const things = w.elements().filter((e) => e.id !== w.file.made["about:name"]);
     if (!things.length) return "nothing";
-    const e = c.one(things);
+    // The questions of C3 are about a container as a whole: there the two meet most.
+    const containers = things.filter((e) => e.kind === "container" && e.properties?.["dp.code.paths"]);
+    const e = c.one(containers.length && (kind === "link" || kind === "key code") && c.is(0.7) ? containers : things);
     if (kind === "delete") {
       const all = new Map([...w.elements().map((x): [string, string] => [x.id, x.kind]), ...lines.map((r): [string, string] => [r.id, "line"])]);
       w.edit((ws) => deleteElement(ws, e.id));
@@ -592,19 +636,60 @@ class Hand {
         return "nothing"; // one there has the name
       }
       this.#set(e.id, { parent });
+    } else if (kind === "key code") {
+      // Up to the limit, or none: what an answer adds has no room, or is new.
+      const some = e.kind === "container" && c.is(0.7) ? Array.from({ length: KEY_CODE_MAX - c.one([0, 0, 1, 2, 3]) }, (_, k) => ({ path: c.one(files), name: `n${k}` })) : [];
+      const paths = e.properties?.["dp.code.path"];
+      try {
+        w.edit((ws, sc) => updateElement(ws, sc, e.id, { keyCode: some }));
+      } catch {
+        return `nothing: ${paths}`; // a file outside its folders
+      }
+      this.#set(e.id, {
+        keyCode: textOf(
+          w.elements().find((x) => x.id === e.id)!,
+          "keyCode",
+        ),
+      });
+    } else if (kind === "link") {
+      if (e.properties?.["dp.catalog"]) return "nothing";
+      const built = e.kind === "container" || e.kind === "component";
+      const technology = built && c.is(0.5) ? text : null;
+      const description = c.is(0.5) ? text : "";
+      w.edit((ws) => linkCatalog(ws, e.id, { id: `cat-${this.#n}`, kind: e.kind === "system" ? "softwareSystem" : (e.kind as "person"), name: e.name, description, technology, parentId: null }));
+      this.#set(e.id, { name: e.name, description, ...(built ? { technology: technology ?? "" } : {}) });
+      this.#copies.add(e.id);
     } else {
-      const patch: Record<string, string> = kind === "rename" ? { name: text } : { description: text };
-      w.edit((ws, sc) => updateElement(ws, sc, e.id, patch));
-      this.#set(e.id, patch);
+      // Whose a linked copy is, is the project's own; its name and its words are the catalog's.
+      if (kind !== "owner" && e.properties?.["dp.catalog"]) return "nothing";
+      if (kind === "technology" && e.kind !== "container" && e.kind !== "component") return "nothing";
+      const value = kind !== "rename" && c.is(0.5) ? "" : text;
+      const k = kind === "rename" ? "name" : kind === "describe" ? "description" : (kind as "owner" | "technology");
+      w.edit((ws, sc) => updateElement(ws, sc, e.id, { [k]: k === "technology" ? (value ? [value] : []) : value }));
+      this.#set(e.id, { [k]: value });
     }
-    return `${kind} ${e.id}`;
+    return `${kind} ${e.id} ${JSON.stringify(this.#said.get(e.id))}`;
   }
 
-  /** What a build wrote over, or brought back though nobody answered for it again. */
-  problems(): string[] {
+  /** What a build wrote over, or brought back though nobody answered for it again. `plan`: the one it was built from. */
+  problems(plan: InterviewPlan): string[] {
     const { made, answers } = this.w.file;
-    const now = new Map([...this.w.elements(), ...this.#lines()].map((x) => [x.id, x as unknown as Record<string, unknown>]));
-    const over = [...this.#said].flatMap(([id, said]) => Object.entries(said).flatMap(([k, v]) => (now.has(id) && now.get(id)![k] !== v ? [`${k} of ${id} was written over`] : [])));
+    const now = new Map([...this.w.elements(), ...this.#lines()].map((x) => [x.id, x as (Element | Relationship) & { kind?: string }]));
+    const over = [...this.#said].flatMap(([id, said]) =>
+      (Object.entries(said) as [Fixed, string][]).flatMap(([k, v]) => {
+        const x = now.get(id);
+        if (!x || textOf(x, k) === v) return [];
+        // An answer given since fills what is empty, adds to a list, and says who owns it now: never what a linked copy has from the catalog.
+        const copy = this.#copies.has(id) && k !== "owner" && k !== "keyCode";
+        const ends: string[] = "sourceId" in x ? [x.sourceId as string, x.destinationId as string] : [id];
+        const grew = (k === "technology" || k === "keyCode") && textOf(x, k).startsWith(v);
+        if (!copy && (v === "" || k === "owner" || grew) && this.#answeredSince(ends, this.#off.get(`${id} ${k}`)!, plan)) {
+          delete said[k]; // it is that answer's now, whatever becomes of the answer
+          return [];
+        }
+        return [`${k} of ${id} was written over: ${JSON.stringify(v)} is ${JSON.stringify(textOf(x, k))}`];
+      }),
+    );
     // A line has no entry in `made`: the walk only looks at the things. One of another kind is another thing, which had to wait for the name.
     const again = (id: string, at: string): boolean =>
       Object.entries(made).some(([key, x]) => x === id && Object.entries(answers).some(([card, a]) => a.at > at && (key === card || key.startsWith(`${card}#`))));
@@ -614,6 +699,29 @@ class Hand {
     return [...over, ...back];
   }
 }
+
+/**
+ * Files to open first that a person picked, and that are neither on main after the draft nor accounted for: held or left out with a
+ * reason, or asked again.
+ */
+function lostPicks(w: Walk, was: InterviewSection, r: InterviewBuildResult): string[] {
+  const told = new Set([...r.held, ...(r.warnings as { card?: string }[])].map((x) => x.card));
+  const now = new Map(w.plan().sections.flatMap((s) => s.cards.map((c) => [c.id, c])));
+  const pin = (k: { path: string; name?: string }): string => `${k.path}#${k.name ?? ""}`;
+  const kept = new Set(w.elements().flatMap((e) => storedKeyCode(e).map(pin)));
+  // Somebody deleted the part: the question that made it says so, and its files come back with it.
+  const ids = new Set(w.elements().map((e) => e.id));
+  const gone = (card: string): boolean => ((of) => of !== undefined && !ids.has(of))(w.file.made[familyOf(card)?.parts.object ?? ""]);
+  return was.cards.flatMap((c) => {
+    const code = c.state === "answered" ? c.answer?.values?.code : undefined;
+    if (!Array.isArray(code) || told.has(c.id) || gone(c.id) || now.get(c.id)?.state !== "answered") return [];
+    return (code as { path: string; name?: string }[]).filter((k) => !kept.has(pin(k))).map((k) => `${k.path} of ${c.id} is nowhere, and nothing says so`);
+  });
+}
+
+/** What an applied draft can change: the model with its settings, and the questions it adds to the checklist. */
+const mainFiles = (w: Walk): string =>
+  JSON.stringify(Object.entries(modelFiles(w.dir)).filter(([file]) => /^(workspace\.json|designperspectives\.json|checklist\/)/.test(file))); // prettier-ignore
 
 /** The state and the mark of every card: what a scan of the same code must leave as it is. */
 export const marksOf = (p: InterviewPlan): string => JSON.stringify(p.sections.map((s) => [s.id, s.state, s.ready, s.cards.map((c) => [c.id, c.state, c.of])]));
@@ -708,6 +816,7 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
       break;
     }
     const was = w.plan();
+    const main = mainFiles(w);
     const before = { ...w.file.made };
     const kindOf = (id: string) => w.elements().find((e) => e.id === id)?.kind;
     const kinds = new Map(w.elements().map((e) => [e.id, e.kind]));
@@ -715,14 +824,22 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
       const r = w.build(section.id);
       builds++;
       problems.push(...waitsForNothing(was, r.held));
+      hand.held.set(
+        section.id,
+        r.held.map((h) => h.card),
+      );
       log(`BUILT ${section.id}: ${JSON.stringify(r.report)} held ${JSON.stringify(r.held)}`);
       if (happens(0.1)) {
         w.drafts.remove(r.draftId);
         log("THROWN AWAY");
         continue;
       }
-      if (happens(0.15)) log(`REJECTED ${w.reject(r.draftId, c.one(Object.keys(w.review(r.draftId)))).join(", ")}`);
+      const rejects = happens(0.15);
+      if (rejects) log(`REJECTED ${w.reject(r.draftId, c.one(Object.keys(w.review(r.draftId)))).join(", ")}`);
       w.apply(r.draftId).scan();
+      // The page offered this draft: a person who applies it finds something in it.
+      if (!rejects) problems.push(...lostPicks(w, section, r));
+      if (!rejects && mainFiles(w) === main) problems.push(`the draft of ${section.id} changes nothing, and ${section.ready} answers waited for it`);
     } catch (e) {
       const body = e instanceof InterviewBuildRefused ? e.body : { errors: [{ message: String((e as Error).stack) }] };
       if (!(e instanceof InterviewBuildRefused && e.message === TEXTS.onlyHeld)) {
@@ -733,7 +850,10 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
         w.save({ answers: Object.fromEntries(cards.map((id) => [id, null])) });
         continue;
       }
-      problems.push(...waitsForNothing(was, (body.held ?? []) as { card: string; why: string }[]));
+      const held = (body.held ?? []) as { card: string; why: string }[];
+      problems.push(...waitsForNothing(was, held));
+      if (new Set(held.filter((h) => h.why).map((h) => h.card)).size < section.ready)
+        problems.push(`${section.id} says that ${section.ready} answers wait, and why only of ${held.map((h) => h.card).join(", ")}`);
       asked.set(`held ${section.id}`, 1);
       continue;
     }
@@ -745,8 +865,9 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
     }
     const lines = w.elements().flatMap((e) => (e.relationships ?? []).map((r) => `${r.sourceId} -> ${r.destinationId}: ${r.description ?? ""}`));
     for (const l of new Set(lines.filter((x, n) => lines.indexOf(x) !== n))) problems.push(`two lines ${l}`);
-    problems.push(...hand.problems());
-    if (happens(0.6)) log(`BY HAND ${hand.change()}`);
+    problems.push(...hand.problems(was));
+    // Who opens the diagram changes more than one thing.
+    if (happens(0.6)) for (let n = c.one([1, 2, 4, 6]); n > 0; n--) log(`BY HAND ${hand.change(placesOf(repo).files)}`);
     if (happens(0.4)) {
       const marks = marksOf(w.scan().plan());
       const what = changeCode(w, repo, c, builds);

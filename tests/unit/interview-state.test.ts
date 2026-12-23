@@ -517,7 +517,8 @@ describe("answers that go to intake.json", () => {
   it("stand only there", () => {
     const r = set("about:name", { fields: [text("name", { value: "shop" })] }, {});
     expect(r.intake.system.name).toBe("shop");
-    expect(r.file.answers["about:name"]).toEqual({ choice: "set", taken: { name: "scan" }, by: "Ann", at: NOW });
+    // Of a text that is not the person's, the answer keeps whose it is and a mark of it, never the text.
+    expect(r.file.answers["about:name"]).toEqual({ choice: "set", taken: { name: "scan" }, of: expect.stringMatching(/^[0-9a-f]{12}$/), by: "Ann", at: NOW });
     expect(set("about:owner", { fields: [text("owner")] }, { values: { owner: "Team A" } }).intake.ownership).toBe("Team A");
   });
 
@@ -527,8 +528,12 @@ describe("answers that go to intake.json", () => {
     const mine = set("about:audience", { fields: f }, {}, { intake });
     expect(mine.file.answers["about:audience"]!.taken).toBeUndefined();
     // What dp wrote stays dp's when it is confirmed again.
-    const file = { ...emptyInterview(), answers: { "about:audience": { choice: "set", taken: { audience: "scan" as const }, by: "Ann", at: NOW } } };
+    const { file } = set("about:audience", { fields: f }, {});
+    expect(file.answers["about:audience"]!.taken).toEqual({ audience: "scan" });
     expect(set("about:audience", { fields: f }, {}, { intake, file }).file.answers["about:audience"]).toBe(file.answers["about:audience"]);
+    // Another text, written on the intake's own form since, is the person's when it is confirmed here.
+    const other = { ...intake, audience: "Auditors" };
+    expect(set("about:audience", { fields: [text("audience", { value: "Auditors" })] }, {}, { intake: other, file }).file.answers["about:audience"]!.taken).toBeUndefined();
     expect(takenIntake(file)).toEqual(new Set(["audience"]));
     expect(takenIntake(mine.file).size).toBe(0);
   });

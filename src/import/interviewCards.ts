@@ -92,7 +92,7 @@ import {
   type ScannedPart,
   type SharedCode,
 } from "./interviewGround.js";
-import { ASIDE, OUTSIDE_GROUP, SAW, SKIPPED } from "./interviewTexts.js";
+import { ASIDE, OUTSIDE_GROUP, SAW, SKIPPED, TEXTS } from "./interviewTexts.js";
 import { archTypeOf, STORE_TYPES } from "./knownServices.js";
 import { skippedName, type Fact } from "./scan.js";
 
@@ -104,8 +104,8 @@ export interface PlannedCard {
   items?: string[];
   /** How many of `items` no stored answer decided (families compared by `items`). */
   fresh?: number;
-  /** It is on main, so the card is `inModel`. Both are left out where there is only a value, or nothing dp can name. */
-  onMain?: { id?: string; name?: string };
+  /** It is on main, so the card is `inModel`. `id` and `name` are left out where there is only a value, or nothing dp can name. `note`: why there is nothing to answer, where that is not it. */
+  onMain?: { id?: string; name?: string; note?: string };
   /** Step 1: what intake.json holds for it. Not empty: it counts as answered. */
   intake?: string[];
   /** Where it stands in its group: by rank, then file and line, then ID. */
@@ -2446,6 +2446,7 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   if (lists.all("callers").length) needs.add("caller");
   if (layersCards) met.add("layers-card");
   if (container.keyCode.length && inside.files.length > 1) met.add("key-code");
+  if (container.linked) met.add("linked-copy");
   // What is around the container has no question of its own here, so a list of it leaves nothing out that is still to come: a system
   // that was a store when it was picked is none any more.
   const whole: ReadonlySet<string> = new Set<OptionSource>(["stores", "systems", "callers"]);
@@ -2489,6 +2490,8 @@ export function standingCard(section: string, q: StandingQuestion, build: Sectio
     ...(container ? { name } : {}),
     lists: build.lists,
     fields: container ? { "some.code": { name, paths: container.codePaths } } : {},
+    // Answered before it became a copy: the catalog says what it is built with now, and no draft could.
+    ...(q.becomes.kind === "technology" && container?.linked ? { onMain: { id: container.id, note: fill(TEXTS.fromCatalog, { name }) } } : {}),
     proposal: q.choices.some((c) => writesDraft(id, c.key)) ? { base: "", ...(container ? { on: `el:${container.id}` as const } : {}), now: {}, evidence: [] } : null,
     place: { rank: shownAt(level, q) },
   });

@@ -6,11 +6,34 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
+import { deleteElement } from "../../src/core/modelEdits.js";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { scanProject } from "../../src/import/importStatus.js";
 import { api, callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
-import { ACME, answered, answersOf, at, at0, brought, cardOf, COMPANY, FIRST, interview, openAt, opened, PACKAGES, part, putRepo, REPO, row, scanned, STRIPE, tabTo } from "./interviewHelpers.js";
+import {
+  ACME,
+  answered,
+  answersOf,
+  at,
+  at0,
+  brought,
+  cardOf,
+  COMPANY,
+  FIRST,
+  interview,
+  openAt,
+  opened,
+  PACKAGES,
+  part,
+  putRepo,
+  question,
+  REPO,
+  row,
+  scanned,
+  STRIPE,
+  tabTo,
+} from "./interviewHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -164,6 +187,25 @@ test("Enter does nothing on a question that the code does not back; a digit does
   await expect(page.getByTestId("iv-choice-whole")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Enter");
   await at(page, "about:runtime");
+});
+
+test("Enter does nothing on a question that is asked again; the picked answer is what counts", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, ...FIRST);
+  brought(server.root, "c1");
+  // Somebody took Stripe off the model: the question is back, and Enter must not put it there again.
+  opened(server.root).main.edit((ws) => deleteElement(ws, "stripe"));
+  await openAt(page, `c1|${STRIPE}`);
+  await at(page, STRIPE);
+  await expect(question(page, STRIPE)).toHaveAttribute("data-state", "changed");
+  await expect(page.getByTestId("iv-keys")).not.toContainText("Enter");
+  const before = (await cardOf(server, STRIPE))!.answer!;
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await at(page, STRIPE);
+  expect((await cardOf(server, STRIPE))!.answer).toEqual(before);
+  await page.getByTestId("iv-choice-no").click();
+  await expect.poll(async () => (await cardOf(server, STRIPE))!.answer!.choice).toBe("no");
 });
 
 test("digits and arrows typed in a text stay text", async ({ page, server }) => {

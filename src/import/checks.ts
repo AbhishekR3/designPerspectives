@@ -46,6 +46,9 @@ import { type Evidence, type Fact } from "./scan.js";
 /** The model's kind for each object type of the file. */
 export const KIND_OF: Record<ImportObjectType, Kind> = { person: "person", system: "softwareSystem", container: "container", component: "component" };
 
+/** Fields of a linked catalog copy that come from the catalog (HUB-06): the importer keeps them, whatever a file says. */
+export const CATALOG_FIELDS: ReadonlySet<string> = new Set(["name", "description", "technologies"]);
+
 /** The parts of a model version the checks read. */
 export interface ModelView {
   workspace: Workspace;
