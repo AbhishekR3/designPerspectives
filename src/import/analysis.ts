@@ -36,7 +36,7 @@ import { compileGlob, globMatches } from "./globs.js";
 import { openOnly } from "./openOnly.js";
 import { LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
-import { DEPTHS, importDir, type Intake } from "./intake.js";
+import { DEPTHS, importDir, leavesProject, OUTSIDE, type Intake } from "./intake.js";
 
 // ---------------------------------------------------------------- the model snapshot
 
@@ -123,6 +123,7 @@ const ignorePath = (dir: string) => path.join(importDir(dir), "ignore.json");
 const levelsPath = (dir: string) => path.join(importDir(dir), "levels.json");
 
 function readJsonFile(file: string): unknown {
+  if (leavesProject(file)) throw new ModelError(`${path.basename(file)} is not read: ${OUTSIDE}.`);
   let text: string;
   try {
     text = fs.readFileSync(file, "utf-8");
@@ -171,10 +172,16 @@ export function readIgnore(projectDir: string): string[] {
   return cleanIgnore(ig.ignore);
 }
 
+/** A write into `architecture/import/`, refused where a link leads out of the project. */
+function writeInside(file: string, value: unknown): void {
+  if (leavesProject(file)) throw new ModelError(`${path.basename(file)} is not written: ${OUTSIDE}.`);
+  atomicWrite(file, stableJson(value));
+}
+
 /** Write `ignore.json` and `levels.json` (atomic, stable order). */
 export function writeState(projectDir: string, state: ImportState): void {
-  atomicWrite(ignorePath(projectDir), stableJson({ ignore: cleanIgnore(state.ignore) }));
-  atomicWrite(levelsPath(projectDir), stableJson({ c1: !!state.levels.c1, c2: !!state.levels.c2, c3: !!state.levels.c3, c4: !!state.levels.c4 }));
+  writeInside(ignorePath(projectDir), { ignore: cleanIgnore(state.ignore) });
+  writeInside(levelsPath(projectDir), { c1: !!state.levels.c1, c2: !!state.levels.c2, c3: !!state.levels.c3, c4: !!state.levels.c4 });
 }
 
 // ---------------------------------------------------------------- the analysis
@@ -527,5 +534,5 @@ export const analysisPath = (projectDir: string): string => path.join(importDir(
 
 /** Write `architecture/import/analysis.json` (atomic, stable formatting, no timestamps). */
 export function writeAnalysis(projectDir: string, analysis: Analysis): void {
-  atomicWrite(analysisPath(projectDir), stableJson(analysis));
+  writeInside(analysisPath(projectDir), analysis);
 }

@@ -287,15 +287,18 @@ export function intakeData(i: Intake): Obj {
 
 export const intakePath = (projectDir: string): string => path.join(importDir(projectDir), "intake.json");
 
-const OUTSIDE = "it leads out of the project through a link";
+export const OUTSIDE = "it leads out of the project through a link";
 
 /**
  * Whether a file of `architecture/import/` is really somewhere outside its project. A repository can hold a link there, as the
- * file or as a folder above it, that leads into another project of the hub or to any file of this computer: dp would show it to
- * everyone who may open this project, and write into it.
+ * file or as the folder `import/`, that leads into another project of the hub or to any file of this computer: dp would show it
+ * to everyone who may open this project, and write into it. An `architecture/` that is itself a link is the project's own
+ * choice, and dp follows it for the model too: what is really in there counts as inside.
  */
 export function leavesProject(file: string): boolean {
-  return !insideFolder(realLoose(path.resolve(path.dirname(file), "..", "..")), realLoose(file));
+  const architecture = path.resolve(path.dirname(file), "..");
+  const real = realLoose(file);
+  return !insideFolder(realLoose(path.dirname(architecture)), real) && !insideFolder(realLoose(architecture), real);
 }
 
 /**

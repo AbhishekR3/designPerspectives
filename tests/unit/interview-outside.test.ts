@@ -7,11 +7,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { importFeedback } from "../../src/assistant/importTasks.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { initProject } from "../../src/core/project.js";
+import { defaultState, readState, writeAnalysis, writeState } from "../../src/import/analysis.js";
 import { defaultIntake, readIntake, writeIntake } from "../../src/import/intake.js";
 import { readInterview } from "../../src/import/interviewState.js";
 import { evidencePath, readEvidence, writeEvidence } from "../../src/import/scan.js";
 import { createHubApp, HUB_FILE } from "../../src/server/hub.js";
-import type { HubFoldersAnswer } from "../../src/shared/types.js";
+import type { Analysis, HubFoldersAnswer } from "../../src/shared/types.js";
 import { Client, client, ok, tmpDir } from "./helpers.js";
 import { put, Walk, type Repo } from "./interviewWalkFixture.js";
 import { stubOpener } from "./openerFixture.js";
@@ -124,6 +125,43 @@ describe("architecture/import as a link, or a file in it", () => {
     expect(() => writeIntake(at("aa"), defaultIntake())).toThrow(/leads out of the project through a link/);
     expect(readInterview(at("aa")).problem).toContain("it leads out of the project through a link");
     expect(files(there)).toEqual(before);
+  });
+
+  it("the ignore list, the final levels and the analysis: a link out is neither read nor written", async () => {
+    const { at, a, imports } = twoProjects();
+    await ok(a.post("/api/import/scan", {}));
+    const [here, there] = [imports("aa"), imports("bb")];
+    put(there, { "ignore.json": '{ "ignore": ["zq-private"] }', "levels.json": '{ "c1": true }', "analysis.json": "{}" });
+    const before = files(there);
+    for (const name of ["ignore.json", "levels.json", "analysis.json"]) {
+      const file = path.join(here, name);
+      const kept = fs.existsSync(file) ? fs.readFileSync(file) : null;
+      fs.rmSync(file, { force: true });
+      fs.symlinkSync(path.join(there, name), file);
+      if (name === "analysis.json") expect(() => writeAnalysis(at("aa"), {} as Analysis), name).toThrow("analysis.json is not written: it leads out of the project through a link.");
+      else {
+        expect(() => readState(at("aa")), name).toThrow(`${name} is not read: it leads out of the project through a link.`);
+        expect(() => writeState(at("aa"), defaultState()), name).toThrow(`${name} is not written: it leads out of the project through a link.`);
+      }
+      fs.rmSync(file);
+      if (kept) fs.writeFileSync(file, kept);
+    }
+    expect(files(there)).toEqual(before);
+  });
+
+  it("a project whose whole architecture folder is kept elsewhere through a link scans and answers as any other", async () => {
+    const { at, a, imports } = twoProjects();
+    const kept = path.join(tmpDir(), "models", "aa");
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.renameSync(path.join(at("aa"), "architecture"), kept);
+    fs.symlinkSync(kept, path.join(at("aa"), "architecture"));
+    await ok(a.post("/api/import/scan", {}));
+    expect(JSON.stringify(await ok(a.get("/api/import/interview")))).toMatch(/stripe/i);
+    expect(fs.readdirSync(path.join(kept, "import"))).toEqual(expect.arrayContaining(["analysis.json", "evidence.json"]));
+    // A link further down that leads out of both is refused as before.
+    fs.rmSync(path.join(kept, "import"), { recursive: true });
+    fs.symlinkSync(imports("bb"), path.join(kept, "import"));
+    expect((await a.post("/api/import/scan", {})).status).toBe(422);
   });
 
   it("a link that stays in the project is followed, but never as the answers", () => {
