@@ -76,7 +76,7 @@
  * - A handoff of a conversation is tagged (handoffBackend.ts): an answer whose field `dp` names another prompt is refused (409),
  *   and with sign-in on, where others write in the same folder, so is a result.json without one. Writing the files waits for no
  *   command run (409 while one goes on). Once such an answer was taken, the files are removed: the folder is everyone's.
- * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge): read for that one
+ * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge; since Wave 15b of a level of an import too): read for that one
  *   run only where dp runs on this computer and the request came from it (openLocal.ts), and with sign-in on only for a
  *   holder of the hub permission `bmo.settings` (the file is read with the rights of the account that runs dp); 403
  *   otherwise. It must be one of the scope's text files on the person's computer (packAttachments.ts `readPickedFile`).

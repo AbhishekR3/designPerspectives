@@ -628,6 +628,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the file opener uses `open` on macOS and `xdg-open` on Linux; the "Copy path only on Windows" rule is gone because Windows is not supported.                                                                                                                                                                                                                          |
 | 2026-12-19 | Built (Wave 16b): Open beside Copy path where `dp serve` serves one project on this computer, on macOS and Linux, for a request from this computer; the never list (seven groups) and the built-in list; content, link, execute-bit and macOS "Open with" and alias checks; added types per project in `.dp/open-types.json`, counted only while a record outside every project matches; the limits are written in the entry. Not changed: "Copy path only" everywhere else. |
 | 2026-12-23 | Changed (Wave 15a): the path of a file on this computer that a person names in the guided import is no reference in this sense and has Copy path only. |
+| 2026-12-23 | Changed (Wave 15b): BMO is told the name of such a file only, and reads it when a person picks it for one direct run of a level (COD-03). |
 
 ## SEC-04 - Optional sign-in with three roles; edit rights enforced on the server
 
@@ -734,6 +735,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: access as the checklist permission; assumptions, the "wrong" state and citations as "Not built" (Wave 3); CI reach via Wave 8; UI detail dropped.                                                           |
 | 2026-12-15 | Changed: the checklist has its own permission per role, one file per item, and a read-only `dp checklist` listing after Wave 8.                                                                                   |
 | 2026-12-23 | Changed (Wave 15a): a question of the guided import that a person answers with "I don't know" becomes an item in the section "Import interview"; its text is no typed text, and BMO is told neither the question nor its answer. |
+| 2026-12-23 | Changed (Wave 15b): BMO's questions and assumptions are also asked as the last section of the guided import and answered there on the checklist; an answer that made no draft adds them too. BMO's own text goes back to it quoted. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -828,6 +830,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (owner's answer to OQ-COD-3): a folder that only leads to one other folder (tests and data aside) and holds no source file does not count toward `componentDepth`; the version in `evidence.json` goes up, so an older scan says to scan again. |
 | 2026-12-22 | Changed (Wave 33b): a C2 or C3 level and the label suggestions can be asked in parts; dp merges the answers by fixed rules into one draft (the first value wins, each difference is a warning), also from some of the parts. |
 | 2026-12-23 | Changed (Wave 15a): the guided interview is an entry of its own (COD-17). Built: the folders that are no components, the question when folders look like layers, the "no LLM" and "needs an LLM" badges, the readiness report without minutes and percent, and BMO's size with the cost of its input only with an LLM. A field a person answered in the interview is written over main, once; `keyCode` in an import file; a candidate rejected in the interview counts as decided; the version in `evidence.json` goes up. |
+| 2026-12-23 | Built (Wave 15b): BMO proposes at C3 which files belong to a component and which to open first, each checked against the code; its prompts print the whole import schema. Changed: suggested labels that come back through the person's own agent or chat app replace the current description too, as those of a direct run do; an answer can go beside the questions of the guided import instead of into a draft. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -843,6 +846,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (owner's answer to OQ-COD-2): a data item, or any other object in a text that is JSON as a whole, named like a secret is a name and no secret, unless the text holds a value it could be about; the value of an object that names a secret is masked wherever it stands in the object (before, it got through when another member stood between them). |
 | 2026-12-22 | Changed (Wave 33b): the answer to a part of an import is stored whole, or not at all when it holds what looks like a secret or a value sent as it is. |
 | 2026-12-23 | Changed (Wave 15a): the entry names which intake texts count as typed, and a text that dp or the repository wrote and a person only took is none of them; a path closed in the intake takes effect without a new scan; files of `architecture/import/` that lead out of the project through a link are neither read nor written; an intake that cannot be read is never written over. Built: the review says "You accepted this; dp could not check it". |
+| 2026-12-23 | Changed (Wave 15b): the entry says what of the guided import reaches BMO (answers, notes, the general context, files of the code folder that people named, all masked) and what does not; a text taken from BMO is no typed text; a file on this computer that is named there can be picked for one direct run of a level or a part (`localFile`); the link guard covers the files of an import draft, the handoff folders and `.gitignore`. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -901,6 +905,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 14a): the context window is built, and a known window replaces the pass-budget refusal (which stays while no window is known); the direct backend includes a server that speaks the OpenAI chat API; the one call made before a confirmation (Ollama's model window, the model's name only) is named; the hash also covers the keep-alive and the window's limits. The window's details moved to the new entry COD-16. |
 | 2026-12-22    | Changed (Wave 33a): turns are built for chat questions, so a question too large for one prompt is split instead of refused; a too-long reply from a provider carries the window to try. |
 | 2026-12-22 | Changed (Wave 33b): imports of C2 and C3 and label suggestions are split into parts instead of refused; a part's handoff uses BMO's own routes and folder and needs `draft.create` and `import` too. |
+| 2026-12-23 | Changed (Wave 15b): an answer for a level or for labels can go beside the questions of the guided import (`into: "cards"`; `bmo.run` and `import`, no `draft.create`), and `POST /api/bmo/conversations/:id/cards` puts the answers of an import in parts there. The Import page's hand-off writes a prompt for a chat app that opens no files (`chat: true`), and the prompt for a level has the block `person-context`. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -916,6 +921,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 14a): what dp fills a message up to follows the model's context window; the chat app limit is shown as the smaller of the typed number and what the window leaves; the 24,000-token code cap and the 10-object limit stay until Wave 33 (the entry had said there was no cap on code). |
 | 2026-12-22    | Changed (Wave 33a): the 24,000-token code cap is removed (with no window known only the run budget and the intake's budget limit code, "limit not set") and up to 50 objects may be named (was 10); a large question is split into turns, each previewed; conversations are stored, private to the person, the newest 50 per person and project, with secrets masked (before: the answer was not stored and a reload lost the chat). Owner's answers: stored and private as stated; one turn stays the default with an offer to split, and the plan comes first only when one turn would be refused or would lose an object the person named; with no known window both old fixed limits go. |
 | 2026-12-22 | Changed (Wave 33b): an import in parts is stored as a conversation of its own, counted in the 50; the chat lists questions only. |
+| 2026-12-23 | Changed (Wave 15b): the entry names the second place where an answer about an import is stored, `architecture/import/bmo-suggestions.json`, sealed with the same key under a purpose of its own. A conversation whose answers go there stays private; the suggestions do not. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -933,6 +939,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33a): the templates `ask-part@1` and `ask-combine@1` are new; the combining turn cites the parts' statements with the cite kind `answer`. |
 | 2026-12-22 | Changed (Wave 33b): the template `import-level-part@1` is new; merging the parts calls no LLM; an evaluation case can be the last part of a level. |
 | 2026-12-23 | Changed (Wave 15a): the questions of the guided import and the draft from their answers call no LLM; BMO's import tasks leave out the candidates a person rejected there. The prompts are unchanged. |
+| 2026-12-23 | Changed (Wave 15b): the import templates are `import-level@4`, `describe-to-model@4`, `suggest-labels@4` and `import-level-part@2`, and `PROMPT_VERSION` is 2.3.0: the schema they print has `keyCode`, the guide for C3 asks for it, and what BMO is not sure of is marked. The entry says how the page names what BMO says and what it shows with no LLM. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1096,6 +1103,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33a): turns and numbered parts are built for chat questions; import levels and label suggestions in parts are part b of Wave 33.                              |
 | 2026-12-22 | Changed (Wave 33b): import levels C2 and C3 and label suggestions in parts are built, merged into one draft. |
 | 2026-12-23 | Changed (Wave 15a): a candidate rejected in the guided import is no unit of a part any more. |
+| 2026-12-23 | Changed (Wave 15b): the answers of an import in parts can also go beside the questions of the guided import, instead of into one draft. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1158,6 +1166,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Added as a new entry and built (Wave 5a): `dp.code.key` on an element (at most 12 `{path, name?, line?, note?}`), the checks (ok, moved, file-missing, name-missing, not-checked, outside-paths) with the stable rule IDs of Wave 6, `dp check` lines, `GET /api/code/key`, dp's hints, the Key code section of the element panel, BMO's `propose-key-code@1` with every row verified, and `--without keycode` in the export. It was part of COD-06 (key code, "not built (Wave 5)"). The definition cue and files per language stay not built (Wave 5b). |
 | 2026-12-22 | Changed (Wave 5b): the checks go by the definition of the name when the file has one; the hint signal `entry` (looks like an entry point) is new and test files are never suggested as the longest; the section counts the element's code files per language. |
 | 2026-12-23 | Changed (Wave 15a): the guided import asks for the files to open first, and an object of an import file may carry `keyCode`; dp checks every entry and leaves out what it does not find. |
+| 2026-12-23 | Built (Wave 15b): at C3 BMO's prompt asks for up to 5 files per component to open first; they are key code in a draft, or suggestions in the guided import. The finding for a pin that stops matching stays not built (Wave 6). |
 
 ## COD-16 - Local model runtimes are supported, and each model has one context window
 
@@ -1172,6 +1181,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-23 | Added as a new entry and built (Wave 15a), from the owner's answers Q15.1 to Q15.5 in the [wave file](waves/wave-15-guided-import-interview.md); it was part of COD-02 (the guided interview, "not built (Wave 15)"). Not built: BMO's proposals as cards and BMO's own questions as the last group (part 15b). |
+| 2026-12-23 | Built (Wave 15b): BMO's part. Its suggestions stand beside dp's proposals and are never approved by themselves; what only BMO found becomes a question ("BMO found these too", at most 50 per section); its own questions are the last section and are answered on the checklist. The newest answer per section is kept in `architecture/import/bmo-suggestions.json`, sealed with this computer's key and git-ignored (4 MB, 200 answers). With an answer that adds a thing only BMO found, `interview.json` stores what the question showed; with "No" only the choice. The entry said "No LLM takes part"; that now holds for dp's own questions. |
 
 ## Answered questions and where they went
 
