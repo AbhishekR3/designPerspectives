@@ -439,7 +439,8 @@ type Resolve = MergeOn["resolve"];
 /** A container or component as the candidates are compared with it. */
 interface Known {
   id: string;
-  name: string;
+  /** Its name, as a slug. */
+  slug: string;
   codePaths: readonly string[];
   /** The candidates its evidence names. */
   cites: ReadonlySet<string>;
@@ -465,23 +466,23 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
   const here = (o: ModelObject): boolean => o.kind === kind && (!c3 || o.parent === setup.container?.id);
   const none: ReadonlySet<string> = new Set();
   const keyOf = (id: string): string => id.slice(id.indexOf(":") + 1);
-  let last: { objects: readonly ImportObject[]; all: Known[]; named: Map<string, Known>; mapped: Map<string, Known>; taken: Set<Known> | null } | null = null;
+  let last: { objects: readonly ImportObject[]; all: Known[]; named: Map<string, Known>; mapped: Map<string, Known>; taken: Set<Known> | null; found: Map<string, string | null> } | null = null;
   const together = (objects: readonly ImportObject[]) => {
     if (last?.objects === objects) return last;
-    const byId = new Map<string, Known>(model.elements.filter(here).map((o) => [o.id, { id: o.id, name: o.name, codePaths: o.codePaths, cites: none }]));
+    const byId = new Map<string, Known>(model.elements.filter(here).map((o) => [o.id, { id: o.id, slug: slugify(o.name), codePaths: o.codePaths, cites: none }]));
     for (const o of objects) {
       const was = byId.get(o.id);
       if (KIND_OF[o.type] !== kind || (c3 && o.parent !== setup.container?.id)) continue;
-      byId.set(o.id, { id: o.id, name: o.name, codePaths: was?.codePaths.length ? was.codePaths : (o.codePaths ?? []), cites: level.citedBy(o.evidence ?? []) });
+      byId.set(o.id, { id: o.id, slug: slugify(o.name), codePaths: was?.codePaths.length ? was.codePaths : (o.codePaths ?? []), cites: level.citedBy(o.evidence ?? []) });
     }
     const all = [...byId.values()];
     const [named, mapped] = [new Map<string, Known>(), new Map<string, Known>()];
     const first = (m: Map<string, Known>, k: string, o: Known) => void (m.has(k) || m.set(k, o));
     for (const o of all) {
-      for (const k of c3 ? [slugify(o.name)] : [slugify(o.id), slugify(o.name)]) first(named, k, o);
+      for (const k of c3 ? [o.slug] : [slugify(o.id), o.slug]) first(named, k, o);
       for (const p of o.codePaths) first(mapped, trimSlashes(p), o);
     }
-    return (last = { objects, all, named, mapped, taken: null });
+    return (last = { objects, all, named, mapped, taken: null, found: new Map() });
   };
   type Together = ReturnType<typeof together>;
   const mapsAnother = (o: Known, id: string): boolean => o.codePaths.some((p) => level.isAnothers(trimSlashes(p), id));
@@ -494,7 +495,7 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
     const key = keyOf(id);
     if (!c3) return t.named.get(key);
     const names = [slugify(posix.basename(key)), slugify(key)];
-    return t.all.find((o) => names.includes(slugify(o.name)) && !mapsAnother(o, id));
+    return t.all.find((o) => names.includes(o.slug) && !mapsAnother(o, id));
   };
   const plain = (t: Together, id: string): Known | undefined => (c3 ? byFolder(t, id) : (byName(t, id) ?? byFolder(t, id)));
   const byEvidence = (t: Together, id: string): Known | undefined => {
@@ -503,28 +504,29 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
     const only = citing.filter((o) => o.cites.size === 1);
     return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
   };
-  const sure: Resolve = (id, objects) => {
-    const t = together(objects);
-    return (plain(t, id) ?? byEvidence(t, id) ?? (c3 ? byName(t, id) : undefined))?.id ?? null;
+  const byProductOrNear = (t: Together, id: string): Known | undefined => {
+    const runs = t.named.get(level.productOf(id) ?? "");
+    if (runs) return runs;
+    for (const dir of level.codeFolders(id)) {
+      const near = t.all.flatMap((o) => o.codePaths.filter((p) => related(p, dir)).map((p) => ({ o, length: trimSlashes(p).length })));
+      const above = near.filter((x) => x.length <= dir.length).sort((a, b) => b.length - a.length);
+      const found = above[0]?.o ?? (new Set(near.map((x) => x.o)).size === 1 ? near[0]!.o : undefined);
+      if (found) return found;
+    }
+    return undefined;
   };
-  return {
-    sure,
-    resolve: (id, objects) => {
-      const found = sure(id, objects);
-      if (found !== null) return found;
+  // Many relationships can name one candidate, and each look goes over all objects: once for each candidate.
+  const once = (how: string, find: (t: Together, id: string) => Known | undefined): Resolve => {
+    return (id, objects) => {
       const t = together(objects);
-      const runs = t.named.get(level.productOf(id) ?? "");
-      if (runs) return runs.id;
-      for (const dir of level.codeFolders(id)) {
-        const near = t.all.flatMap((o) => o.codePaths.filter((p) => related(p, dir)).map((p) => ({ o, length: trimSlashes(p).length })));
-        const above = near.filter((x) => x.length <= dir.length).sort((a, b) => b.length - a.length);
-        const below = new Set(near.map((x) => x.o));
-        const found = above[0]?.o ?? (below.size === 1 ? near[0]!.o : undefined);
-        if (found) return found.id;
-      }
-      return null;
-    },
+      const key = `${how} ${id}`;
+      let found = t.found.get(key);
+      if (found === undefined) t.found.set(key, (found = find(t, id)?.id ?? null));
+      return found;
+    };
   };
+  const surely = (t: Together, id: string): Known | undefined => plain(t, id) ?? byEvidence(t, id) ?? (c3 ? byName(t, id) : undefined);
+  return { sure: once("sure", surely), resolve: once("any", (t, id) => surely(t, id) ?? byProductOrNear(t, id)) };
 }
 
 // ------------------------------------------------------------------ one part

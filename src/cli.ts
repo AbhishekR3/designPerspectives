@@ -10,7 +10,7 @@ import { Command, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
 import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
-import { hideFolders } from "./core/codeView.js";
+import { hideFolders, withoutOwnFolders } from "./core/codeView.js";
 import type { DotRule } from "./core/dotPaths.js";
 import { DotPathList } from "./core/dotPathList.js";
 import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
@@ -806,7 +806,7 @@ export function program(): Command {
         .map((e) => ({ id: e.id, name: e.name, codePaths: e.codePaths }));
       const extra = evidence ? missingContainers(parsed, evidence, { ignore: readState(project.root).ignore, existing }) : [];
       if (o.check) {
-        const check = checkImport(parsed, project, code);
+        const check = checkImport(parsed, project, withoutOwnFolders(project, code));
         show(check.errors, "-");
         show([...check.warnings, ...extra], "!");
         if (check.errors.length) process.exit(1);

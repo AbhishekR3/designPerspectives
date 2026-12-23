@@ -59,6 +59,7 @@ import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
 import type { ImportLevelInput } from "../../assistant/tasks.js";
 import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
+import { withoutOwnFolders } from "../../core/codeView.js";
 import { logError } from "../../core/logContext.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Obj } from "../../core/util.js";
@@ -717,7 +718,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         setup,
       );
       if (task !== "suggest-labels") {
-        const there = withoutGonePaths(file, disk);
+        const there = withoutGonePaths(file, withoutOwnFolders(project, disk));
         const all = [...notes, ...warnings, ...there.warnings];
         // An answer may hold only questions, which the checklist gets. A draft with no change in it is not one to report as ready.
         if (!proposes(there.file)) {

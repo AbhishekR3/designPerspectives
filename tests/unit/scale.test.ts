@@ -77,6 +77,7 @@ const BASE_BUDGET = {
   planSplit: 6_000, // measured 1,479 to 1,486 ms
   // Wave 33b, same machine, 2026-12-22, one run each when written: about 10x, so only a change of the order of the work fails.
   planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
+  mergeLargePart: 3_000, // see below: an answer near what an import file may hold, every line to one candidate nobody has an object for
   mergeParts: 3_000, // measured 312 ms: 20 parts with 1,000 containers and 2,000 lines between them, every target a candidate of the scan
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
@@ -455,6 +456,17 @@ describe("an import in parts of a shop of many services (Wave 33b)", () => {
     expect(covered).toHaveLength(400); // the package and the Dockerfile of each service
     expect(new Set(covered).size).toBe(400);
     expect(plan.parts.filter((p) => p.short)).toEqual([]);
+  });
+
+  it("merges a pasted answer near the most a file holds: 5,000 components and 8,000 relationships to one open candidate", { timeout: TIMEOUT }, async () => {
+    const env = envOf(shopDir());
+    const setup = levelSetup(env.project, env.disk, { level: "c3", container: "orders" });
+    const objects = Array.from({ length: 5000 }, (_, i) => ({ id: `part-${i}`, type: "component" as const, name: `Part ${i}`, parent: "orders" }));
+    const lines = Array.from({ length: 8000 }, (_, i) => ({ source: `part-${i % 5000}`, target: "c3:services/orders/src/history", description: `Asks ${i}` }));
+    const { file, warnings } = await timedBest("merge one large part", BUDGET.mergeLargePart, () => mergedImport([{ index: 1, file: importFile("c3", objects, lines) }], env.project.workspace, setup));
+    expect(file.objects).toHaveLength(5000);
+    expect(file.relationships).toEqual([]);
+    expect(warnings).toHaveLength(8000);
   });
 
   it("merges 20 parts with 1,000 objects and 2,000 relationships between them", { timeout: TIMEOUT }, async () => {

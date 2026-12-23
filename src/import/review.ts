@@ -45,6 +45,7 @@ import { redactText } from "../assistant/redact.js";
 import { typedAnswers } from "../core/checklist.js";
 import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, sha1, type CodeSource } from "../core/codeFiles.js";
+import { withoutOwnFolders } from "../core/codeView.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
 import { ImportReader, type ImportEdge } from "../core/importReader.js";
@@ -559,6 +560,9 @@ export function typedTextsAt(modelDir: string, sourceText: string | null, draftF
   return out;
 }
 
+/** The code an item is checked against: never the project's own folders, as a check says whether a file there holds the quoted words. */
+const codeOf = (drafts: Drafts, draftId: string, opts: ReviewOptions): CodeSource => withoutOwnFolders(drafts.main, opts.code ?? drafts.code(draftId));
+
 function load(drafts: Drafts, draftId: string, opts: ReviewOptions): Loaded {
   drafts.info(draftId); // NotFound for an unknown draft
   const dir = drafts.main.dir;
@@ -570,7 +574,7 @@ function load(drafts: Drafts, draftId: string, opts: ReviewOptions): Loaded {
     state,
     file,
     view: viewOf(drafts, draftId),
-    code: opts.code ?? drafts.code(draftId),
+    code: codeOf(drafts, draftId, opts),
     evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root),
     typed: typedTexts(dir, draftId, state),
   };
@@ -648,7 +652,7 @@ export function createReview(drafts: Drafts, draftId: string, file: ImportFile, 
       state,
       file,
       view: viewOf(drafts, draftId),
-      code: opts.code ?? drafts.code(draftId),
+      code: codeOf(drafts, draftId, opts),
       evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root),
       typed: typedTexts(dir, draftId, state),
     },
@@ -731,7 +735,7 @@ export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptio
   const text = stableJson(file);
   const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
   recheck(
-    { state, file, view, code: opts.code ?? drafts.code(draftId), evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root), typed: typedTexts(dir, draftId, state) },
+    { state, file, view, code: codeOf(drafts, draftId, opts), evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root), typed: typedTexts(dir, draftId, state) },
     null,
   );
   writeReview(dir, draftId, state);

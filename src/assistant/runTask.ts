@@ -36,6 +36,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { cleanRel, filesOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { withoutOwnFolders } from "../core/codeView.js";
 import { ImportReader } from "../core/importReader.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
@@ -1043,7 +1044,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   const sizes = sizesOf(task, opts);
   const mainContext = (r: RedactionScope = redaction): TaskContext => ({
     model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions },
-    code: env.disk,
+    code: withoutOwnFolders(env.project, env.disk),
     variant,
     ...sizes,
     redaction: r,

@@ -636,7 +636,7 @@ const importLevel: Task<ImportLevelInput> = {
         ? [one("must-not-open", plainItem("must-not-open", "the must-not-open list", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n"))]
         : []),
       one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)),
-      ...(i.part ? [one("other-parts", modelItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
+      ...(i.part ? [one("other-parts", plainItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
     ];
     const b = built(t, t.system(variant, i.level), ctx, blocks);
     // The digest's excerpts are what the preview lists (the digest is one item of the pack).

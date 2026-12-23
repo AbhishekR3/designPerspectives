@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "../core/checklist.js";
 import { DiskCode, type CodeSource } from "../core/codeFiles.js";
+import { withoutOwnFolders } from "../core/codeView.js";
 import { createDecision, today } from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { createFlow, listFlows, updateFlow } from "../core/flows.js";
@@ -376,7 +377,7 @@ function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledg
 export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOptions): ImportResult {
   const main = drafts.main;
   main.reloadIfChanged();
-  const check = checkImport(file, main, opts.code ?? new DiskCode(main.codeRoot));
+  const check = checkImport(file, main, withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot)));
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
   const date = opts.date ?? today();

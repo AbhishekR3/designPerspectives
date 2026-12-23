@@ -96,6 +96,9 @@ function legsOf(r: ImportRelationship): Leg[] {
 /** How a flow or a decision names a relationship of the file (checks.ts `PlannedRel.key`). */
 const nameOfLeg = (r: ImportRelationship, l: Pick<Leg, "source" | "target">): string => r.id ?? `${l.source}--${l.target}`;
 
+/** Where an object is and what it is called there: a file with two of one place would be refused. */
+const placeOf = (o: ImportObject): string => JSON.stringify([o.type, o.parent ?? null, o.name.trim()]);
+
 const evidenceKey = (e: ImportEvidence): string => JSON.stringify(e.kind === "file" ? [e.kind, e.path, e.lines ?? null, e.text ?? null] : e.kind === "user" ? [e.kind, e.note] : [e.kind, e.fact]);
 
 class Merger {
@@ -106,6 +109,8 @@ class Merger {
   /** What `resolve` is given: the objects once none is added or left out any more. */
   #proposed: ImportObject[] | null = null;
   #byId = new Map<string, KeptObject>();
+  /** The objects by their place and their name there (`placeOf`). */
+  readonly #places = new Map<string, KeptObject[]>();
   readonly #rels: KeptRel[] = [];
   /** Warnings with what they are about: where that is in the file is known at the end. */
   readonly #warnings: { message: string; about?: KeptObject | KeptRel; field?: string }[] = [];
@@ -171,11 +176,14 @@ class Merger {
         };
         this.#byId.set(o.id, made);
         this.#objects.push(made);
+        this.#placed(made);
         this.#joinEvidence(made, o.evidence, what);
         continue;
       }
       ids.set(o.id, kept.value.id);
+      const was = placeOf(kept.value);
       this.#join(kept, o, OBJECT_FIELDS, index, what);
+      this.#placed(kept, was);
       for (const [group, v] of Object.entries(o.tags ?? {})) {
         const tags = (kept.value.tags ??= {});
         if (!Object.hasOwn(tags, group)) {
@@ -196,8 +204,21 @@ class Merger {
 
   /** Another object the parts before this one gave, with the same name in the same place. */
   #twin(o: ImportObject): KeptObject | undefined {
-    const place = (x: ImportObject) => JSON.stringify([x.type, x.parent ?? null, x.name.trim()]);
-    return this.#objects.find((k) => k.value.id !== o.id && place(k.value) === place(o));
+    return this.#places.get(placeOf(o))?.find((k) => k.value.id !== o.id);
+  }
+
+  /** An object is new, or a part said where it is: it was at `was`. */
+  #placed(k: KeptObject, was?: string): void {
+    const at = placeOf(k.value);
+    if (at === was) return;
+    if (was !== undefined)
+      this.#places.set(
+        was,
+        this.#places.get(was)!.filter((x) => x !== k),
+      );
+    const there = this.#places.get(at);
+    if (there) there.push(k);
+    else this.#places.set(at, [k]);
   }
 
   /** An object of the model that a part gives a name another part's object has: a file with both would be refused, so it keeps the name it has. */
@@ -251,13 +272,13 @@ class Merger {
   /** Objects whose parent no part proposes and the model does not have, and then what was inside them. */
   dropOrphans(): void {
     for (;;) {
-      const lost = this.#objects.filter((k) => k.value.parent !== undefined && !this.#known(k.value.parent));
-      if (!lost.length) return;
+      const lost = new Set(this.#objects.filter((k) => k.value.parent !== undefined && !this.#known(k.value.parent)));
+      if (!lost.size) return;
       for (const { value: o, from } of lost) {
         this.#warn(`The ${o.type} ${quoted(o.name)} of part ${from.get("type")} is left out: its parent ${quoted(o.parent)} is neither in the answers of the parts nor in the model.`);
         this.#byId.delete(o.id);
       }
-      this.#objects = this.#objects.filter((k) => !lost.includes(k));
+      this.#objects = this.#objects.filter((k) => !lost.has(k));
     }
   }
 

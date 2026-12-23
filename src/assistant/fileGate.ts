@@ -19,10 +19,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { DiskCode, inFolders, type CodeGate, type CodeSource, type SkipTest } from "../core/codeFiles.js";
-import { hiddenBy } from "../core/codeView.js";
-import { ownFolders } from "../core/project.js";
-import { realLoose } from "../core/util.js";
+import { DiskCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { ownFolderTest } from "../core/codeView.js";
 import { readIgnore } from "../import/analysis.js";
 import { importDir, intakePath, readIntake, type Intake } from "../import/intake.js";
 import { redactText, selectFiles, type FileSelector } from "./redact.js";
@@ -32,6 +30,9 @@ export interface GateEnv {
   project: { readonly root: string; readonly codeRoot: string };
   view: { readonly code: CodeSource };
 }
+
+// The rule is in core, as the import needs it too; kept here for its importers.
+export { ownFolderTest };
 
 const PROBLEM = "the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.";
 
@@ -52,17 +53,6 @@ function cannotRead(file: string): boolean {
   } catch {
     return true;
   }
-}
-
-/** Whether a path of `code` (relative to the code root) lies in the project's own folders (see the top of this file). */
-export function ownFolderTest(project: GateEnv["project"], code: CodeSource): SkipTest {
-  const hidden = hiddenBy(code);
-  if (hidden) return hidden;
-  const codeRoot = realLoose(project.codeRoot);
-  const folders = ownFolders(realLoose(project.root), codeRoot);
-  // Where a folder really is, asked of the disk too: a source says nothing about a link into a dot folder, which its rule may open.
-  const real = folders.map((f) => path.relative(codeRoot, realLoose(path.join(codeRoot, f))));
-  return inFolders(code, [...folders, ...real]);
 }
 
 /** The file gate of a project (the same as the import digest's), or why there is none. `own`: the gate's own-folder test, for the excerpt builders. */

@@ -105,6 +105,13 @@ describe("objects", () => {
     expect(merge(importFile("c2", [web]), importFile("c2", [orders])).file.objects.map((o) => o.id)).toEqual(["web-app"]);
   });
 
+  it("an object whose place only a later part says is the one of that name there from then on", () => {
+    const inShop = { id: "web-app", type: "container", name: "Web App" } as ImportObject;
+    const r = merge(importFile("c2", [inShop]), importFile("c2", [{ ...inShop, parent: "shop" }]), importFile("c2", [serviceObject("site", { name: "Web App", codePaths: ["web"] })]));
+    expect(r.file.objects.map((o) => [o.id, o.parent, o.codePaths])).toEqual([["web-app", "shop", ["web"]]]);
+    expect(messages(r)).toContain('Part 3 calls the container "Web App" "site-service", part 1 "web-app": they are taken as one object, "web-app".');
+  });
+
   it("two objects of different parts with one code path: both stay, and a warning says they may be one", () => {
     const r = merge(importFile("c2", [orders]), importFile("c2", [serviceObject("orders", { id: "order-api", name: "Order API", codePaths: ["services/orders/"] })]));
     expect(r.file.objects).toHaveLength(2);

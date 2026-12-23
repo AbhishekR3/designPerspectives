@@ -25,6 +25,55 @@ async function runTask(c: Client, body: Record<string, unknown>): Promise<string
 
 const levels = async (c: Client, id: string) => Object.fromEntries(Object.entries((await ok(c.at(`draft:${id}`).get("/api/import/review"))).review.items).map(([k, i]: [string, any]) => [k, i.level]));
 
+describe("evidence and the project's own folders", () => {
+  // The checks say whether a quoted text is in a file, and on which line: a handoff prompt there can be another person's.
+  const PROMPT = "architecture/import/handoff/bmo/prompt.md";
+  const asking = (paths: string[], text: string) =>
+    json({
+      schemaVersion: 1,
+      level: "c1",
+      objects: paths.map((path, i) => ({ id: `guess-${i}`, type: "system", name: `Guess ${i}`, external: true, evidence: [{ kind: "file", path, text }] })),
+      relationships: [],
+    });
+
+  it("a check never says whether a file there exists or holds the quoted words, also through a link, checked again, or on a review made again", async () => {
+    const dir = demoDir();
+    const c = client(dir, {});
+    fs.mkdirSync(path.dirname(path.join(dir, PROMPT)), { recursive: true });
+    fs.writeFileSync(path.join(dir, PROMPT), "Plan of the takeover\n");
+    fs.symlinkSync(path.join(dir, "architecture"), path.join(dir, "notes"));
+    fs.writeFileSync(path.join(dir, "plain.md"), "Plan of the takeover\n");
+    const files = [PROMPT, "architecture/workspace.json", PROMPT.replace("architecture", "notes"), ".dp/bmo.json", "plain.md"];
+    const text = asking(files, "takeover");
+    const { warnings } = await ok(c.post("/api/import/check", { text }));
+    expect(warnings.filter((w: any) => /is not a file in the code folder|cannot be checked/.test(w.message))).toHaveLength(4);
+
+    const { draftId } = await ok(c.post("/api/import/file", { text }));
+    const d = c.at(`draft:${draftId}`);
+    const said = async () => {
+      const { items } = (await ok(d.get("/api/import/review"))).review;
+      return files.map((_, i) => items[`object:guess-${i}`].checks.some((x: any) => x.ok || x.rule === "text-found" || x.line !== undefined));
+    };
+    expect(await said()).toEqual([false, false, false, false, true]);
+    await ok(d.post("/api/import/review/verify", {}));
+    expect(await said()).toEqual([false, false, false, false, true]);
+    fs.rmSync(path.join(importDir(dir), "reviews", `${draftId}.json`));
+    await ok(d.post("/api/import/review/verify", {}));
+    expect(await said()).toEqual([false, false, false, false, true]);
+  });
+
+  it("a code path there is one that does not exist, whether it does or not", async () => {
+    const dir = demoDir();
+    const c = client(dir, {});
+    const errorsOf = async (p: string) => {
+      const text = json({ schemaVersion: 1, level: "c1", objects: [{ id: "x", type: "system", name: "X", codePaths: [p] }], relationships: [] });
+      return (await ok(c.post("/api/import/check", { text }))).errors.map((e: any) => e.message);
+    };
+    expect(await errorsOf("architecture/workspace.json")).toEqual(['"architecture/workspace.json" does not exist in the code folder.']);
+    expect(await errorsOf("architecture/nothing.json")).toEqual(['"architecture/nothing.json" does not exist in the code folder.']);
+  });
+});
+
 describe("a model cannot mark its own output verified", () => {
   const invented = json({
     schemaVersion: 1,

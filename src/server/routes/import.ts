@@ -14,7 +14,7 @@ import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
-import { ownFolderTest } from "../../assistant/fileGate.js";
+import { ownFolderTest, withoutOwnFolders } from "../../core/codeView.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
@@ -98,7 +98,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const { file: parsed } = parseImportFile(text);
     if (!parsed) return c.json({ available: false, text: "" } satisfies ImportExample);
     project.reloadIfChanged();
-    const available = checkImport(parsed, project, disk).errors.length === 0;
+    const available = checkImport(parsed, project, withoutOwnFolders(project, disk)).errors.length === 0;
     return c.json({ available, text: available ? text : "" } satisfies ImportExample);
   });
 
@@ -131,7 +131,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const { file, errors } = parseImportFile(needStr(b, "text"));
     if (!file) return c.json({ errors, warnings: [] });
     project.reloadIfChanged();
-    const check = checkImport(file, project, disk);
+    const check = checkImport(file, project, withoutOwnFolders(project, disk));
     return c.json({ errors: check.errors, warnings: [...check.warnings, ...containerWarnings(file)] });
   });
 

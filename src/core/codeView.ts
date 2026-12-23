@@ -1,11 +1,15 @@
 /**
  * A code source with some paths taken out (Wave 5a, owner answer 5): the project's own folders (`ownFolders`: its model folder,
  * the handoff folder and `.dp/`) are not code, so the code viewer, the tree, the code diagram, code search and BMO's reads do not
- * see them. Under `hideFolders` a hidden path, and everything below it, does not exist for `kind`, `list`, `read`, `sizeOf`,
+ * see them, and an import's checks and review do not either (evidence that quotes a file says whether the words are in it, and a
+ * handoff prompt there can be another person's). Under `hideFolders` a hidden path, and everything below it, does not exist for `kind`, `list`, `read`, `sizeOf`,
  * `resolved`, `files` and `readMany`. Pure: no server imports. Writes do not go through a CodeSource, so they are unchanged.
  */
 
-import type { CodeEntry, CodeSource, FileListOptions, SkipTest } from "./codeFiles.js";
+import path from "node:path";
+import { inFolders, type CodeEntry, type CodeSource, type FileListOptions, type SkipTest } from "./codeFiles.js";
+import { ownFolders } from "./project.js";
+import { realLoose } from "./util.js";
 
 /** The test each `hideFolders` source hides by. */
 const HIDDEN = new WeakMap<CodeSource, SkipTest>();
@@ -70,3 +74,18 @@ export function hideFolders(source: CodeSource, hidden: SkipTest): CodeSource {
   HIDDEN.set(out, hidden);
   return out;
 }
+
+/** Whether a path of `code` (relative to the code root) lies in the project's own folders. */
+export function ownFolderTest(project: { readonly root: string; readonly codeRoot: string }, code: CodeSource): SkipTest {
+  const hidden = hiddenBy(code);
+  if (hidden) return hidden;
+  const codeRoot = realLoose(project.codeRoot);
+  const folders = ownFolders(realLoose(project.root), codeRoot);
+  // Where a folder really is, asked of the disk too: a source says nothing about a link into a dot folder, which its rule may open.
+  const real = folders.map((f) => path.relative(codeRoot, realLoose(path.join(codeRoot, f))));
+  return inFolders(code, [...folders, ...real]);
+}
+
+/** `code` without the project's own folders. Made for each use: a folder made since still counts. */
+export const withoutOwnFolders = (project: { readonly root: string; readonly codeRoot: string }, code: CodeSource): CodeSource =>
+  hiddenBy(code) ? code : hideFolders(code, ownFolderTest(project, code));
