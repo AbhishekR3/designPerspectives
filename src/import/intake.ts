@@ -56,12 +56,18 @@ export function importDir(projectDir: string): string {
 /** What `architecture/import/.gitignore` lists: the handoff folder and the typed description hold excerpts of the code and of what a person wrote, which should not be committed by accident. The import files and reviews stay committable (they are the record of a review; `checkImport` keeps secrets out of them). */
 export const IMPORT_GITIGNORE = ["handoff/", "handoff-description.txt", "files/*.source.txt"];
 
-/** Make sure `<importDir>/.gitignore` lists `IMPORT_GITIGNORE` (created on the first write; lines a person added are kept). */
+/**
+ * Make sure `<importDir>/.gitignore` lists `IMPORT_GITIGNORE` (created on the first write; lines a person added are kept). A
+ * repository can hold a link there: what it leads to is never read, since its text would then stand in a file that is
+ * committed, and never written. The link gives way to a file with dp's own lines. Where the folder itself leads out of the
+ * project (`leavesProject`), nothing is written and this throws a ModelError.
+ */
 export function ensureImportGitignore(dir: string): void {
+  if (leadsOut(path.resolve(dir, ".."), realLoose(dir))) throw new ModelError("architecture/import leads out of the project through a link, so dp writes nothing there.");
   const file = path.join(dir, ".gitignore");
   let text = "";
   try {
-    text = fs.readFileSync(file, "utf-8");
+    if (!fs.lstatSync(file).isSymbolicLink()) text = fs.readFileSync(file, "utf-8");
   } catch {
     // Not there yet.
   }
@@ -69,6 +75,7 @@ export function ensureImportGitignore(dir: string): void {
   const missing = IMPORT_GITIGNORE.filter((l) => !have.has(l));
   if (!missing.length) return;
   fs.mkdirSync(dir, { recursive: true });
+  // The rename at the end of an atomic write puts the new file in the place of a link.
   atomicWrite(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "" : "# Written by dp: excerpts of the code and what people typed. Do not commit.\n"}${missing.join("\n")}\n`);
 }
 
@@ -295,11 +302,10 @@ export const OUTSIDE = "it leads out of the project through a link";
  * to everyone who may open this project, and write into it. An `architecture/` that is itself a link is the project's own
  * choice, and dp follows it for the model too: what is really in there counts as inside.
  */
-export function leavesProject(file: string): boolean {
-  const architecture = path.resolve(path.dirname(file), "..");
-  const real = realLoose(file);
-  return !insideFolder(realLoose(path.dirname(architecture)), real) && !insideFolder(realLoose(architecture), real);
-}
+export const leavesProject = (file: string): boolean => leadsOut(path.resolve(path.dirname(file), ".."), realLoose(file));
+
+/** `real`: a real path. Outside the project of the folder `architecture`, and outside the folder that one really is. */
+const leadsOut = (architecture: string, real: string): boolean => !insideFolder(realLoose(path.dirname(architecture)), real) && !insideFolder(realLoose(architecture), real);
 
 /**
  * Why a file of `architecture/import/` cannot be read although something is there (no read permission, a folder by that name, a

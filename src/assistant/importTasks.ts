@@ -18,7 +18,7 @@ import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { analyse, defaultState, snapshotModel } from "../import/analysis.js";
 import { interviewOutcomes } from "../import/importStatus.js";
-import { importDir, readIntake, type Intake } from "../import/intake.js";
+import { importDir, leavesProject, readIntake, type Intake } from "../import/intake.js";
 import { openOnly } from "../import/openOnly.js";
 import { readReview } from "../import/review.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
@@ -28,7 +28,7 @@ import { buildDigest, type DigestScope } from "./codeExcerpts.js";
 import { limitsFor } from "./contextWindow.js";
 import { fileGate } from "./fileGate.js";
 import { importHintOf, importUnits } from "./importParts.js";
-import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
+import { handoffPrompt, openHandoffDir, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
 import { HANDOFF_FOLDER } from "./prompts.js";
@@ -59,6 +59,8 @@ export interface HandoffRequest {
   container?: string;
   /** describe-to-model: the description. */
   text?: string;
+  /** The prompt is for a chat app that cannot open files (Wave 15b): it holds everything in its own text and asks for the reply in the chat. */
+  chat?: true;
 }
 
 /** One line to give a coding agent. */
@@ -67,8 +69,24 @@ export const HANDOFF_INSTRUCTION = `Read ${HANDOFF_FOLDER}/prompt.md and follow 
 const requestPath = (root: string): string => path.join(importDir(root), "handoff-request.json");
 const descriptionPath = (root: string): string => path.join(importDir(root), "handoff-description.txt");
 
-/** The description of the last describe-to-model handoff, or undefined (another task, or none yet). */
+/**
+ * Refuses (a ModelError) when the handoff folder is not a plain folder of the project, or when one of the two files beside it
+ * leads out of the project through a link: asked before anything is written, and before an answer is read.
+ */
+function checkHandoffPlaces(root: string): void {
+  try {
+    openHandoffDir(root, false);
+  } catch (e) {
+    if (e instanceof BmoError) throw new ModelError(e.message);
+    throw e;
+  }
+  const out = [requestPath(root), descriptionPath(root)].find(leavesProject);
+  if (out) throw new ModelError(`architecture/import/${path.basename(out)} leads out of the project through a link, so dp neither reads nor writes it. Remove it, then create the prompt again.`);
+}
+
+/** The description of the last describe-to-model handoff, or undefined (another task, none yet, or a link out of the project). */
 export function readHandoffDescription(root: string): string | undefined {
+  if (leavesProject(descriptionPath(root))) return undefined;
   try {
     return fs.readFileSync(descriptionPath(root), "utf-8");
   } catch {
@@ -271,6 +289,7 @@ export function fitInputs(
  * `split`: what the prompt loses for its size, when the parts of the level or the list would hold it (Wave 33).
  */
 export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, settings?: BmoSettings): HandoffOffer {
+  checkHandoffPlaces(project.root);
   const task = getTask(req.task) as Task<unknown>;
   // The project's "not a secret" list applies here as in a BMO run (Wave 25a). "Send as it is" does not: this handoff has no
   // preview whose hash a person confirms, so everything else stays masked.
@@ -313,7 +332,9 @@ interface StoredRequest extends Omit<HandoffRequest, "text"> {
   hash: string;
 }
 
+/** What the last handoff asked for, or null: none yet, not one dp wrote, or a link out of the project. */
 export function readRequest(root: string): StoredRequest | null {
+  if (leavesProject(requestPath(root))) return null;
   try {
     const v: unknown = JSON.parse(fs.readFileSync(requestPath(root), "utf-8"));
     if (!isObj(v) || typeof v.hash !== "string" || !(HANDOFF_TASKS as readonly string[]).includes(v.task as string)) return null;
@@ -334,6 +355,7 @@ export function readRequest(root: string): StoredRequest | null {
  * (levels, evidence, the import checks) come back as `{ok: false, errors, pasteBack}`.
  */
 export function checkHandoffResult(project: Project, drafts: Drafts, code: CodeSource, text?: string): { task: HandoffTask; request: StoredRequest; result: TaskResult } {
+  checkHandoffPlaces(project.root);
   const req = readRequest(project.root);
   if (!req || !readManifest(project.root)) throw new ModelError("No handoff has been written yet: create the prompt first.");
   let raw = text;
