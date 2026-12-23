@@ -67,6 +67,7 @@ import {
   isEmptyValue,
   keyCodeField,
   keyCodeOf,
+  refuseLinkedOut,
   relationshipFields,
   sameValue,
   settleLedger,
@@ -468,6 +469,7 @@ export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOpti
   const code = withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot));
   const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
+  refuseLinkedOut(main.dir); // before the draft: a refusal leaves nothing behind
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
   const date = opts.date ?? today();
   const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);

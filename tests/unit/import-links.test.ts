@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ensureImportGitignore, IMPORT_GITIGNORE } from "../../src/import/intake.js";
+import { openPaths } from "../../src/import/openOnly.js";
 import { client, demoDir, ok, tmpDir, type Client, type Res } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
 
@@ -179,5 +180,59 @@ describe("the folder of the Import page's handoff", () => {
     link(outside, path.join(kept, "import", "handoff"));
     expect(said(await c.post("/api/import/handoff", C2))).toEqual([422, sentence("architecture/import/handoff")]);
     expect(tree(outside)).toEqual(before);
+  });
+});
+
+describe("the files of an import draft", () => {
+  /** What another project of the hub keeps under the same names: the state of its own draft import-c2. */
+  const theirs = (): string => elsewhere({ "import-c2.json": '{"theirs":true}\n', "gone.json": '{"theirs":true}\n', "import-c2.source.txt": "theirs\n", "ledger.json": '{"theirs":true}\n' });
+  const FILE = { ...sampleImport(), level: "c2" };
+
+  it("through a link out of the project no draft is made, and nothing there is written or removed", async () => {
+    for (const name of ["pending", "reviews", "files", "ledger.json"]) {
+      const { dir, c } = await scanned();
+      const outside = theirs();
+      const before = tree(outside);
+      link(name === "ledger.json" ? path.join(outside, name) : outside, path.join(importDir(dir), name));
+      const refused = [422, `architecture/import/${name} leads out of the project through a link, so dp writes nothing there. Remove the link, then try again.`];
+      expect(said(await c.post("/api/import/file", { text: JSON.stringify(FILE) })), name).toEqual(refused);
+      expect(fs.existsSync(path.join(dir, "architecture", "drafts", "import-c2")), name).toBe(false);
+      expect(tree(outside), name).toEqual(before);
+    }
+  });
+
+  it("a link that comes later: the review is not read, nothing is applied, and discarding the draft leaves the files there alone", async () => {
+    for (const name of ["pending", "reviews", "files"]) {
+      const { dir, c } = await scanned();
+      const { draftId } = await ok(c.post("/api/import/file", { text: JSON.stringify(FILE) }));
+      expect(draftId).toBe("import-c2");
+      const draft = c.at("draft:import-c2");
+      await ok(draft.post("/api/import/review/accept-all"));
+      const outside = theirs();
+      // The draft's own file is there too: what is refused is the link, not a file that is missing.
+      const own = name === "files" ? ["import-c2.json"] : fs.readdirSync(path.join(importDir(dir), name));
+      for (const f of own) fs.copyFileSync(path.join(importDir(dir), name, f), path.join(outside, f));
+      const before = tree(outside);
+      link(outside, path.join(importDir(dir), name));
+      const main = fs.readFileSync(path.join(dir, "architecture", "workspace.json"), "utf-8");
+      expect((await draft.post("/api/import/review/accept-all")).status, name).toBe(422);
+      expect((await draft.post("/api/import/review/verify")).status, name).toBe(422);
+      expect((await c.post("/api/drafts/import-c2/apply", {})).status, name).toBe(422);
+      expect(fs.readFileSync(path.join(dir, "architecture", "workspace.json"), "utf-8"), name).toBe(main);
+      expect(tree(outside), name).toEqual(before);
+      await ok(c.delete("/api/drafts/import-c2"));
+      expect(tree(outside), name).toEqual(before);
+    }
+  });
+});
+
+describe("openPaths", () => {
+  it("is the rule of openOnly for one path: closed globs, the scope, and folders on the way to it", () => {
+    const { file, folder } = openPaths({ mustNotOpen: ["secret/**", "**/*.pem"], scope: { include: ["src/**"], exclude: ["src/old/**"] } } as never);
+    expect(["src/a.ts", "src/old/a.ts", "secret/a.ts", "src/key.pem", "other/a.ts"].map(file)).toEqual([true, false, false, false, false]);
+    expect(["", ".", "src", "src/web", "src/old/x", "other", "secret/x"].map(folder)).toEqual([true, true, true, true, false, false, false]);
+    expect(file(`src/${"a".repeat(5000)}`)).toBe(false);
+    const all = openPaths({ mustNotOpen: [], scope: { include: [], exclude: [] } } as never);
+    expect([all.file("x/y.ts"), all.folder("x")]).toEqual([true, true]);
   });
 });

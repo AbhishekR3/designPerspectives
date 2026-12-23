@@ -18,6 +18,37 @@ const dirOf = (rel: string): string => {
   return d === "." || d === "/" ? "" : d;
 };
 
+/** The top of the code folder: it is never closed as a whole. */
+const top = (rel: string): boolean => rel === "" || rel === ".";
+
+/**
+ * The rule of this file for one path: whether the intake leaves it open. `file` for a file; `folder` for a folder, and for a path that
+ * can be either (a code path): it is entered when something below it can still be in the scope. For whatever names paths and is no
+ * scan, as an answer of BMO's that was stored before a path was closed. Each path is judged once.
+ */
+export function openPaths(intake: Pick<Intake, "mustNotOpen" | "scope">): { file: (rel: string) => boolean; folder: (rel: string) => boolean } {
+  return pathRule([...intake.mustNotOpen, ...intake.scope.exclude], intake.scope.include);
+}
+
+function pathRule(closes: readonly string[], includes: readonly string[]): ReturnType<typeof openPaths> {
+  const closed = closes.map((g) => compileGlob(g));
+  const include = includes.map((g) => compileGlob(g));
+  // Many facts name one file, so each path is judged once.
+  const once = (judge: (rel: string) => boolean): ((rel: string) => boolean) => {
+    const known = new Map<string, boolean>();
+    return (rel) => {
+      let is = known.get(rel);
+      if (is === undefined) known.set(rel, (is = rel.length <= PATH_MAX && judge(rel)));
+      return is;
+    };
+  };
+  return {
+    file: once((rel) => !closed.some((g) => globMatches(g, rel)) && (!include.length || include.some((g) => globMatches(g, rel)))),
+    // As in the walk: a folder is entered when something below it can still be in the scope.
+    folder: once((rel) => top(rel) || (!closed.some((g) => globMatches(g, rel)) && (!include.length || include.some((g) => globMatches(g, rel) || globCouldMatchUnder(g, rel))))),
+  };
+}
+
 /** The last answer for each scan: one look at the page asks several times with the same globs, and a scan can have 20,000 paths. Nobody changes a scan. */
 const last = new WeakMap<Evidence, { closes: string; open: Evidence }>();
 
@@ -41,22 +72,7 @@ export function openOnly(evidence: Evidence, intake: Pick<Intake, "mustNotOpen" 
 }
 
 function filtered(evidence: Evidence, closes: readonly string[], includes: readonly string[]): Evidence {
-  const closed = closes.map((g) => compileGlob(g));
-  const include = includes.map((g) => compileGlob(g));
-
-  // Many facts name one file, so each path is judged once.
-  const once = (judge: (rel: string) => boolean): ((rel: string) => boolean) => {
-    const known = new Map<string, boolean>();
-    return (rel) => {
-      let is = known.get(rel);
-      if (is === undefined) known.set(rel, (is = rel.length <= PATH_MAX && judge(rel)));
-      return is;
-    };
-  };
-  const top = (rel: string) => rel === "" || rel === ".";
-  const file = once((rel) => !closed.some((g) => globMatches(g, rel)) && (!include.length || include.some((g) => globMatches(g, rel))));
-  // As in the walk: a folder is entered when something below it can still be in the scope.
-  const folder = once((rel) => top(rel) || (!closed.some((g) => globMatches(g, rel)) && (!include.length || include.some((g) => globMatches(g, rel) || globCouldMatchUnder(g, rel)))));
+  const { file, folder } = pathRule(closes, includes);
 
   /** Folders with source files right in them, and those that still have one. */
   const [had, has] = [new Set<string>(), new Set<string>()];
