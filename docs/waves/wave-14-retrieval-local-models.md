@@ -244,11 +244,12 @@ Built on `feat/w14a-local-runtimes` from `dfe7d7a`. The plan above stays as the 
 - Added: the check for a silently cut prompt, `truncate` and `shift`, the retry, `too-large` in the evaluation, and the connection test of the new provider.
 - Added after the security review: another provider keeps neither the typed address nor the named credential (page and CLI), a test that sent a key to a typed address names it, and a server's texts are cleaned before `dp bmo run` and `dp bmo eval` print them.
 - Added after the code review: with a small window a prompt never goes out without what it is about (code is cut to the room the window leaves, where a long file was left out whole; the first object a question names always goes in; a code task with no room for code is refused); the preview shows the refusal's own words (`tooLarge`); an answer cut off at the window's share for the reply says so; the evaluation tells a prompt it did not send from one the model's server refused or read only in part.
+- Added after the final code review: the field and the flags for the handoff's own window; code left out for the intake's code budget is no longer blamed on the window.
 - Added after the accessibility review: when the preview arrives the focus goes to the dialog, not to Send, so a held Enter sends nothing; a Send or **Write the files** that is off because the prompt is too large can still be reached and says why.
 
 ### How it was checked
 
-- Unit tests: `tests/unit/bmo-window.test.ts`, `bmo-window-api.test.ts`, `bmo-small-window.test.ts`, `local-runtime.test.ts`, and new cases in `bmo-direct`, `bmo-providers`, `bmo-settings`, `bmo-command`, `bmo-eval-scorer`, `cli-bmo` and `credential-test`. Browser tests: `tests/browser/bmo-window.spec.ts`. TBD-COUNTS
+- Unit tests: `tests/unit/bmo-window.test.ts`, `bmo-window-api.test.ts`, `bmo-small-window.test.ts`, `local-runtime.test.ts`, and new cases in `bmo-direct`, `bmo-providers`, `bmo-settings`, `bmo-command`, `bmo-eval-scorer`, `cli-bmo` and `credential-test`. Browser tests: `tests/browser/bmo-window.spec.ts`. The full `npm run ci` passed on 2026-12-22: 4,437 unit, API and CLI tests and 603 browser tests, `make-demo` left `demo/` unchanged. The canned evaluation scored all 152 answers as expected.
 - Real run, measured on a local Ollama 0.40.23 with `gemma3:1b` on 2026-12-22: the results are in the U27 row of [manual-test-plan.md](../manual-test-plan.md).
 - The `openai-compatible` provider was run for real only against Ollama's own `/v1`. No other local server was run. The Claude API and the OpenAI API were not called.
 

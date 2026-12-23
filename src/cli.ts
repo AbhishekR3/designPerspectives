@@ -1745,7 +1745,9 @@ function bmoCommands(p: Command): void {
         const tooLarge = report.rows.filter((r) => r.reply === "too-large" && !r.sent).length;
         const notRead = report.rows.filter((r) => r.reply === "too-large" && r.sent).length;
         const why = [
-          ...(report.stopped ? [`The run stopped at ${report.stopped.case}: ${report.stopped.kind === "off" ? "BMO cannot run" : "the backend failed twice in a row"} (${report.stopped.error})`] : []),
+          ...(report.stopped
+            ? [`The run stopped at ${report.stopped.case}: ${report.stopped.kind === "off" ? "BMO cannot run" : "the backend failed twice in a row"} (${terminalLine(report.stopped.error)})`]
+            : []),
           ...(failed ? [`${failed} case${failed === 1 ? "" : "s"} ended in a backend error`] : []),
           ...(notRun ? [`${notRun} case${notRun === 1 ? " was" : "s were"} not run`] : []),
         ];
