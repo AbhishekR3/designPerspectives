@@ -2707,8 +2707,8 @@ export interface InterviewAnswer {
   all?: true;
   /** Only on the "yes" of a `bmo:` card, and set by the server only. Any other answer to one holds the choice alone: what BMO proposed and nobody wants stays out of git. */
   bmo?: InterviewFromBmo;
-  /** Set by the server only, on an answer that a rejection in a review replaced: what was there. Its values stay where they are. When the item is accepted after all, it comes back. */
-  was?: Pick<InterviewAnswer, "choice" | "all" | "by" | "at">;
+  /** Set by the server only, on an answer that a rejection in a review replaced: what was there, or null when there was no answer. Its values stay where they are. When the item is accepted after all, it comes back. */
+  was?: Pick<InterviewAnswer, "choice" | "all" | "by" | "at"> | null;
   by: string | null;
   at: string;
 }
@@ -2850,7 +2850,7 @@ export interface InterviewSuggestion {
   value?: string | { tick: string } | KeyCodeEntry[];
   /** BMO says itself that it is not sure. */
   unsure?: true;
-  /** What BMO points to: at most 3, and only files that are open now. */
+  /** Where BMO points to, by file or by a fact of the scan: at most 3, and only files that are open now. */
   cites: { path: string; line?: number }[];
 }
 
@@ -3674,8 +3674,10 @@ export interface BmoRunFailure {
   errors: FieldError[];
   pasteBack: string;
   warnings?: FieldError[];
-  /** A pasted reply that is not usable as JSON at all (Wave 25b): what is wrong with it (see `assistant/pasteCheck.ts`). */
+  /** A pasted reply that is not usable as JSON at all (Wave 25b), or one an LLM gave to dp itself (Wave 15b): what is wrong with it (see `assistant/pasteCheck.ts`). */
   problem?: "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
+  /** `problem` in a whole sentence, for a reply an LLM gave to dp itself. For a pasted one `detail` says it, and what to say to the chat app. */
+  problemText?: string;
 }
 
 /** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */

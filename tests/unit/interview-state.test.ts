@@ -690,7 +690,7 @@ describe("a rejection in the review", () => {
     const { choice, all, by, at } = FULL.answers["c1:system:Stripe"]!;
     const WAS = { choice, by, at, ...(all ? { all } : {}) };
     expect(next.answers["c1:system:Stripe"]).toEqual({ choice: REJECTED_IN_REVIEW, values: { description: "Payments service" }, taken: { description: "scan" }, note: "Card payments only", files: FULL.answers["c1:system:Stripe"]!.files, of: OF, was: WAS, by: "Bob", at: LATER }); // prettier-ignore
-    expect(next.answers["c1:line:none"]).toEqual({ choice: REJECTED_IN_REVIEW, by: "Bob", at: LATER });
+    expect(next.answers["c1:line:none"]).toEqual({ choice: REJECTED_IN_REVIEW, was: null, by: "Bob", at: LATER });
     expect(withRejected(next, ["c1:system:Stripe"], "Eve", LATER).answers["c1:system:Stripe"]!.by).toBe("Bob");
     expect(() => interviewText(next)).not.toThrow();
   });

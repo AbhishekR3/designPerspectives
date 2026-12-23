@@ -190,7 +190,7 @@ describe("the file of BMO's answers", () => {
   it("says why nothing can be kept when the key cannot be used, and leaves the key as it is", () => {
     fs.mkdirSync(keys, { recursive: true });
     fs.writeFileSync(keyFile(), "broken", { mode: 0o600 });
-    expect(() => writeRun(root, "c2", run(1))).toThrow(/bmo-conversations\.key \(next to dp's key file\) is damaged, so BMO's answers for the cards are not kept/);
+    expect(() => writeRun(root, "c2", run(1))).toThrow(/bmo-conversations\.key \(next to dp's key file\) is damaged, so BMO's suggestions are not kept/);
     expect(fs.readFileSync(keyFile(), "utf-8")).toBe("broken");
     fs.writeFileSync(keyFile(), `${crypto.randomBytes(32).toString("base64")}\n`);
     fs.chmodSync(keyFile(), 0o644);
@@ -316,10 +316,55 @@ describe("an answer of BMO's goes onto the cards", () => {
     expect(madeText(3, 1, 2)).toBe("BMO made 3 suggestions and found 1 more thing. 2 questions were added.");
     expect(madeText(1, 0, 1)).toBe("BMO made 1 suggestion. 1 question was added.");
     expect(madeText(0, 2, 0)).toBe("BMO found 2 more things.");
-    expect(madeText(0, 0, 0)).toBe("BMO's answer has nothing new for the cards.");
-    expect(madeText(0, 0, 1)).toBe("BMO's answer has nothing new for the cards. 1 question was added.");
+    expect(madeText(0, 0, 0)).toBe("BMO's answer has no new suggestions.");
+    expect(madeText(0, 0, 1)).toBe("BMO made no suggestions. It asks 1 question.");
+    expect(madeText(0, 0, 3)).toBe("BMO made no suggestions. It asks 3 questions.");
     const w = new Kept();
-    expect(w.keep(file())).toMatchObject({ stored: true, text: "BMO's answer has nothing new for the cards.", first: null });
+    expect(w.keep(file())).toMatchObject({ stored: true, text: "BMO's answer has no new suggestions.", first: null });
+  });
+
+  it("leaves the earlier answer of the part in place when it gives nothing itself; its questions still come", () => {
+    const w = new Kept();
+    w.keep(file({ objects: [web, search] }));
+    w.keep(file({ level: "c1", objects: [part("Bank", { type: "system", description: "Takes the money." })] }), { run: { level: "c1" } });
+    const seen = w.bmo;
+    const ids = w.ids("c2");
+    const bytes = fs.readFileSync(bmoSuggestionsPath(w.dir));
+    expect(seen!.suggestions.length).toBeGreaterThan(0);
+    expect(ids).toContain("bmo:c2:object:search");
+    const nothing = { stored: true, section: "c2", suggestions: 0, extras: 0 };
+    expect(w.keep(file())).toMatchObject({ ...nothing, text: "This answer adds nothing new. BMO's earlier suggestions stay.", questionsAdded: 0, first: null });
+    // Something dp has already, or could not place, is nothing either.
+    expect(w.keep(file({ objects: [part("API", { codePaths: ["api"] })] }))).toMatchObject({ ...nothing, text: "This answer adds nothing new. BMO's earlier suggestions stay." });
+    expect(w.keep(file({ questions: ["Who runs Search?"], assumptions: ["The web part is public."] }))).toMatchObject({
+      ...nothing,
+      text: "BMO made no new suggestions. Its earlier ones stay. It asks 2 questions.",
+      questionsAdded: 2,
+      first: { section: "bmo" },
+    });
+    expect(w.bmo).toEqual(seen);
+    expect(w.ids("c2")).toEqual(ids);
+    expect(fs.readFileSync(bmoSuggestionsPath(w.dir))).toEqual(bytes);
+    // An answer with something in it takes the place of the last one, as before.
+    expect(w.keep(file({ objects: [part("Mail")] }))).toMatchObject({ stored: true, extras: 1, text: "BMO found 1 more thing." });
+    expect(w.ids("c2").filter((x) => x.startsWith("bmo:"))).toEqual(["bmo:c2:object:mail"]);
+    expect(w.bmo!.suggestions).toEqual([]);
+  });
+
+  it("is kept when the earlier one has nothing left to say, or none was for this part", () => {
+    const w = new Kept();
+    w.keep(file({ level: "c1", objects: [part("Bank", { type: "system", description: "Takes the money." })] }), { run: { level: "c1" } });
+    expect(w.keep(file())).toMatchObject({ text: "BMO's answer has no new suggestions." });
+    w.keep(file({ objects: [search] }));
+    w.say("bmo:c2:object:search", "no");
+    const { at: before } = readKept(w.dir).runs.c2!;
+    vi.useFakeTimers({ now: Date.parse(before) + 1000, toFake: ["Date"] });
+    try {
+      expect(w.keep(file())).toMatchObject({ text: "BMO's answer has no new suggestions." });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(readKept(w.dir).runs.c2!.at > before).toBe(true);
   });
 
   it("opens the page of its questions when that is all it brought", () => {
@@ -497,7 +542,7 @@ describe("the page with BMO's answers", () => {
     w.scan();
     expect(w.bmo).toMatchObject({ notes: [], runs: { c2: { old: false } } }); // the same code, so the same bytes
     w.change({ "jobs/run.ts": "export {};\n" });
-    expect(w.bmo).toMatchObject({ notes: [{ section: "c2", text: "BMO answered before the last scan." }], runs: { c2: { old: true } } });
+    expect(w.bmo).toMatchObject({ notes: [{ section: "c2", text: "BMO's answer is older than the last scan. Ask again if the code has changed." }], runs: { c2: { old: true } } });
   });
 
   it("takes a path a person closes off the page at once, before a new scan", () => {
@@ -508,6 +553,22 @@ describe("the page with BMO's answers", () => {
     writeIntake(w.dir, { ...intake, mustNotOpen: [...intake.mustNotOpen, "tools/"] });
     expect(w.ids("c2").filter((x) => x.startsWith("bmo:"))).toEqual([]);
     expect(JSON.stringify(w.bmo)).not.toMatch(/tools|Search/);
+  });
+
+  it("offers no key code whose file is gone since, which dp would not save", () => {
+    const w = new Kept();
+    w.change({ "api/src/orders/take.ts": "export {};\n", "api/src/prices/list.ts": "export {};\n", "api/src/prices/sale.ts": "export {};\n" });
+    w.say("c2:api", "yes").bring("c2");
+    const keyCode = [{ path: "api/src/prices/list.ts" }, { path: "api/src/prices/sale.ts" }];
+    const prices = part("Prices", { type: "component", parent: "api", codePaths: ["api/src/prices"], keyCode });
+    w.keep(file({ level: "c3", objects: [prices] }), { run: { level: "c3", container: "api" } });
+    const code = (): unknown => w.bmo!.suggestions.find((s) => s.field === "code");
+    expect(code()).toMatchObject({ card: "c3:api/src/prices~files", value: keyCode });
+    fs.renameSync(path.join(w.dir, "api/src/prices/list.ts"), path.join(w.dir, "api/src/prices/index.ts"));
+    w.scan();
+    expect(code()).toMatchObject({ card: "c3:api/src/prices~files", value: [{ path: "api/src/prices/sale.ts" }] });
+    fs.rmSync(path.join(w.dir, "api/src/prices/sale.ts"));
+    expect(code()).toBeUndefined();
   });
 
   it("says that a file cannot be read, and goes on without it", () => {

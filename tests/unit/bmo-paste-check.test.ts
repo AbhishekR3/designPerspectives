@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
+import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE, replyProblemText } from "../../src/assistant/pasteCheck.js";
 import { pasteExpected } from "../../src/assistant/importTasks.js";
 import { MAX_ANSWER_BYTES } from "../../src/assistant/tasks.js";
 import { client, demoDir, ok } from "./helpers.js";
@@ -146,6 +146,19 @@ describe("checkPaste", () => {
 
   it("too large", () => {
     expect(fail("{" + " ".repeat(MAX_ANSWER_BYTES) + "}").problem).toBe("too-large");
+  });
+
+  it("the same for a reply nobody pasted: no chat app to say something to, and the person did not write it", () => {
+    const of = (text: string): string => {
+      const r = checkPaste(text, { output: "import-file" });
+      return r.ok ? "" : replyProblemText(r);
+    };
+    expect(of('{"schemaVersion": 1, "objects": [')).toBe("The reply looks cut off: it ends at line 1 with brackets still open.");
+    expect(of("```json\n{}\n```\nor\n```json\n{}\n```")).toBe("The reply has 2 separate JSON blocks, and dp cannot tell which one is the answer.");
+    expect(of(" ")).toBe("The reply is empty.");
+    expect(of("x".repeat(3 * 1024 * 1024))).toMatch(/^The reply is over \d+ KB, more than dp reads\.$/);
+    // A line of the reply is quoted as it is.
+    expect(of('{"a": Your reply, Say to the chat app: "no"}')).toBe('The JSON in the reply is not valid: line 1, column 7 ({"a": Your reply, Say to the chat app: "no"}).');
   });
 
   it("every failure message ends with a sentence to paste back to the chat app", () => {

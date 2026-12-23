@@ -32,7 +32,7 @@ export function intoCards(b: Obj): boolean {
 
 /** 422 for a task whose answer no card has a place for. */
 export function needCardsTask(task: unknown): asserts task is CardsTask {
-  if (!isCardsTask(task)) throw new HttpError(422, "Only a level import and label suggestions can go onto the cards.");
+  if (!isCardsTask(task)) throw new HttpError(422, "Only the answer to a level import or to label suggestions can be added to the questions of the guided import.");
 }
 
 /** 422 when an answer could not go onto the cards now. Asked before anything is sent, so that nobody pays for an answer that dp then refuses. */

@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
-import type { CodeSource } from "../core/codeFiles.js";
+import { DiskCode, type CodeSource } from "../core/codeFiles.js";
 import { atomicWrite, isHidden, lineBreaksAsSpaces, terminalLine, trimSlashes } from "../core/util.js";
 import { logError } from "../core/logContext.js";
 import type { Drafts } from "../core/drafts.js";
@@ -316,14 +316,15 @@ function withBmo(project: Project, inputs: InterviewInputs, base: InterviewPlan)
   const some = Object.keys(kept.runs).length > 0;
   if (!some && !kept.problem && !questions.length && !Object.keys(inputs.file.answers).some((id) => id.startsWith("bmo:"))) return {};
   const scan = some ? scanMark(root) : "";
+  const code = new DiskCode(project.codeRoot);
   try {
-    const { bmo, found, made } = suggest({ base, inputs, kept, workspace: project.workspace, scan });
+    const { bmo, found, made } = suggest({ base, inputs, kept, workspace: project.workspace, scan, there: (rel) => code.kind(rel) === "file" });
     if (!questions.length && !Object.keys(found).length) return { bmo, made };
     const now: InterviewInputs = { ...inputs, bmo: { found, questions } };
     return { inputs: now, plan: planInterview(now), bmo, made };
   } catch (e) {
     // dp's own questions go on without BMO.
-    logError("What BMO said could not be put on the cards of the interview.", e);
+    logError("What BMO said could not be added to the questions of the guided import.", e);
     return { bmo: notShown({ kept, scan }, "What BMO said cannot be shown on these questions now. Ask BMO again to replace it.") };
   }
 }
@@ -509,9 +510,9 @@ export function reopenCards(project: Project, cards: readonly string[], who: str
   if (cards.length) changeAnswers(project, (file) => withRejected(file, cards, who, now));
 }
 
-/** They accepted it after all, or it waits again: these cards have the answers again that the rejection replaced. */
+/** They accepted it after all, or it waits again: these cards have the answers again that the rejection replaced. Answers that cannot be read stop no accept. */
 export function giveBackAnswers(project: Project, cards: readonly string[]): void {
-  if (cards.length) changeAnswers(project, (file) => withoutRejection(file, cards));
+  if (cards.length && !readInterview(project.root).problem) changeAnswers(project, (file) => withoutRejection(file, cards));
 }
 
 function changeAnswers(project: Project, change: (file: InterviewFile) => InterviewFile): void {

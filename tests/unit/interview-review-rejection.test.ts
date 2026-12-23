@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { interviewForPrompt } from "../../src/import/interviewPrompt.js";
 import { loadInterview } from "../../src/import/importStatus.js";
+import { readIntake, writeIntake } from "../../src/import/intake.js";
 import { cardIds } from "../../src/import/interviewFamilies.js";
 import { interviewPath, interviewText, parseInterview, readInterview, withoutRejection, withRejected, writeInterview, type InterviewFile } from "../../src/import/interviewState.js";
 import { REJECTED_IN_REVIEW, type InterviewAnswer, type InterviewBuildResult, type InterviewSection, type ReviewActionResult, type ReviewItem } from "../../src/shared/types.js";
@@ -188,18 +189,31 @@ describe("accepted after it was rejected", () => {
     expect((await r.section("c1")).cards.find((c) => c.id === foo)).toMatchObject({ state: "answered" });
   });
 
-  it("with an interview.json that cannot be read, a rejected item stays rejected, and any other can be accepted", async () => {
+  it("a question that had no answer of its own has none again", async () => {
+    // The name of the system stands in the intake, from before there were questions.
+    const w = new Walk(tmpDir(), REPO).scan();
+    writeIntake(w.dir, { ...readIntake(w.dir).intake, system: { ...readIntake(w.dir).intake.system, name: "Shop", purpose: "Sells tea online." } });
+    const r = new Reviewed(w);
+    expect(r.answers("about:name")).toEqual([undefined]);
+    await r.build("c1");
+    await r.decide("object:shop", "reject");
+    expect(r.choices("about:name")).toEqual([REJECTED_IN_REVIEW]);
+    await r.undo();
+    await r.decide("object:shop", "accept");
+    expect(r.answers("about:name")).toEqual([undefined]);
+    expect((await r.section("about")).cards.find((c) => c.id === "about:name")).toMatchObject({ state: "answered" });
+  });
+
+  it("an interview.json that cannot be read stops no accept, and is not written over", async () => {
     const r = Reviewed.shop();
     await r.build("c1");
     await r.decide("object:stripe", "reject");
     await r.undo();
     fs.writeFileSync(interviewPath(r.w.dir), "{ not json");
-    const at = r.c.at(`draft:${r.draft}`);
-    const no = await at.post("/api/import/review/items/object:stripe", { action: "accept" });
-    expect(no.status).toBe(422);
-    expect(no.json().detail).toContain("interview.json cannot be read");
-    expect((await r.items())["object:stripe"]!.decision).toBe("rejected");
+    await r.decide("object:stripe", "accept");
     await r.decide("object:shop", "accept");
+    const items = await r.items();
+    expect(["object:stripe", "object:shop", "relationship:shop--stripe"].map((k) => items[k]!.decision)).toEqual(["accepted", "accepted", "rejected"]);
     expect(fs.readFileSync(interviewPath(r.w.dir), "utf-8")).toBe("{ not json");
   });
 });
@@ -235,12 +249,17 @@ describe("what a rejection keeps of the answer", () => {
     expect(interviewText(withoutRejection(file, [STRIPE]))).toBe(interviewText(FILE));
   });
 
-  it("stays through a second rejection, and is not made up for a card that had no answer", () => {
+  it("stays through a second rejection, and says of a card that had no answer that it had none", () => {
     expect(withRejected(rejected, [STRIPE], "Eve", "2026-12-23T12:00:00.000Z")).toEqual(rejected);
     const none = withRejected(FILE, [LINE], "Bob", LATER);
-    expect(none.answers[LINE]).toEqual({ choice: REJECTED_IN_REVIEW, by: "Bob", at: LATER });
-    expect(withoutRejection(none, [LINE])).toEqual(none);
+    expect(none.answers[LINE]).toEqual({ choice: REJECTED_IN_REVIEW, was: null, by: "Bob", at: LATER });
+    expect(parseInterview(JSON.parse(interviewText(none)))).toEqual({ file: none, errors: [] });
+    expect(withoutRejection(none, [LINE])).toEqual(FILE);
     expect(withoutRejection(FILE, [STRIPE, "c1:system:Nobody"])).toEqual(FILE);
+    // One of an earlier dp says nothing of what was there.
+    const { was: _was, ...old } = none.answers[LINE]!;
+    const before = { ...FILE, answers: { [LINE]: old } };
+    expect(withoutRejection(before, [LINE])).toEqual(before);
   });
 
   it("is read strictly, and belongs to a rejection alone", () => {
@@ -249,6 +268,7 @@ describe("what a rejection keeps of the answer", () => {
       return parseInterview({ schemaVersion: 1, answers: { [STRIPE]: { ...answers[STRIPE], was } } }).errors.map((e) => `${e.path.replace(`answers.${STRIPE}.`, "")} ${e.message}`);
     };
     expect(problems({ choice: "yes", by: null, at: NOW })).toEqual([]);
+    expect(problems(null)).toEqual([]);
     expect(problems("yes")).toEqual(["was must be an object"]);
     expect(problems({ choice: "yes", by: "Ann", at: NOW, values: {} })).toEqual(["was.values unknown field"]);
     expect(problems({ choice: 1, by: 2, at: "" })).toEqual(["was.choice must be text", "was.by must be text", "was.at must not be empty"]);

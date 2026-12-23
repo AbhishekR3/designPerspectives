@@ -983,9 +983,17 @@ class Build {
     return isUses(label) ? this.#hold(card, TEXTS.notUses) : label.trim();
   }
 
+  /** Whether the card that made the thing at an end asks about it again: that one says that the thing is gone. */
+  #askedAgain(ref: string): boolean {
+    const again = (card: string): boolean => this.#cards.get(card)?.state === "changed";
+    return ref.startsWith("card:") ? again(ref.slice(5)) : Object.entries(this.i.file.made).some(([card, id]) => `el:${id}` === ref && again(card));
+  }
+
   #line(w: Wanted): void {
-    // Gone with the thing it went to: the card of that one says so.
-    if (this.#built(w.source) && [w.from, w.to].some((x) => this.#idOf(x) === null) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim()).length) return;
+    const gone = [w.from, w.to].filter((x) => this.#idOf(x) === null);
+    // Gone with the thing it went to. A line of dp's has no card without that one; the card of a line of BMO's stays, and has to say so.
+    const quiet = familyOf(w.card.id)!.family.key !== "bmo:line" || gone.every((x) => this.#askedAgain(x));
+    if (quiet && gone.length && this.#built(w.source) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim()).length) return;
     const source = this.#idOrHold(w.from, w.card.id);
     const target = source === null ? null : this.#idOrHold(w.to, w.card.id);
     if (source === null || target === null) return;

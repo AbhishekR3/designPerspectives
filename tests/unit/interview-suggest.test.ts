@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FOUND_MAX, suggest, type Suggested } from "../../src/assistant/interviewSuggest.js";
 import type { BmoRunKept } from "../../src/assistant/interviewBmo.js";
 import { toWorkspace } from "../../src/core/workspace.js";
-import { planInterview, type InterviewInputs } from "../../src/import/interview.js";
+import { planInterview, type InterviewInputs, type InterviewObject } from "../../src/import/interview.js";
 import type { Intake } from "../../src/import/intake.js";
 import type { ImportFile, ImportObject, ImportRelationship, InterviewAnswer, InterviewSuggestion } from "../../src/shared/types.js";
 import {
@@ -30,6 +30,7 @@ import {
   unknown,
   uses,
   webhook,
+  workload,
   type Options,
 } from "./interviewPlanFixture.js";
 
@@ -304,6 +305,27 @@ describe("C2: the parts", () => {
     expect(found(r)).toEqual(["bmo:c2:object:cache"]);
   });
 
+  it("gives a card what it was given before the part next to it came to the model under another name", () => {
+    const at = (...parts: InterviewObject[]) =>
+      new Interview([service("web", 2, { folder: "web" }), service("cache", 6, { image: "redis" }), service("db", 10, { image: "postgres" })], { model: modelOf(shop, ...parts) });
+    const said = {
+      objects: [
+        web,
+        part("Order store", { evidence: [inFile("compose.yml", 2), inFile("compose.yml", 10)] }),
+        part("Quick memory", { evidence: [inFile("compose.yml", 6), inFile("compose.yml", 10)] }),
+      ],
+    };
+    const name = ["c2:db / rename / name = Order store"];
+    expect(all(asked(at(), "c2", said))).toEqual(name);
+    expect(all(asked(at(container("cache", [], { name: "Fast store" })), "c2", said))).toEqual(name);
+  });
+
+  it("keeps apart a part of the model that BMO names by its ID and another one in the same folder", () => {
+    const i = c2({ model: modelOf(shop, container("backend", ["api"], { name: "Backend" })) });
+    const r = asked(i, "c2", { objects: [part("Price worker", { codePaths: ["api"] }), part("Backend", { codePaths: ["api"] })] });
+    expect(outcome(r)).toEqual({ ...nothing, found: ["bmo:c2:object:price-worker"] });
+  });
+
   it("takes a Dockerfile in the folder of a service for that service, as dp does, until a person says that they are two", () => {
     const i = new Interview(
       [service("api", 2, { folder: "code/api" }), service("db", 6, { image: "postgres" }), link("api", "db", 3), dockerfile("code-api", "code/api/Dockerfile"), files("code/api/a.ts")],
@@ -351,6 +373,19 @@ describe("C2: the parts", () => {
     expect(outcome(asked(i, "c2", said))).toEqual(nothing);
     i.say("c2:shared:.", "each");
     expect(all(asked(i, "c2", said))).toEqual(["c2:worker / description = Sends the letters."]);
+  });
+
+  it("knows a job that shares image and folder with a service by the workload it points to, whatever BMO calls it", () => {
+    const runs = [dockerfile("booking", "booking/Dockerfile"), workload("booking", "k8s/booking.yaml", "kind=Deployment", "ferry/booking")];
+    const i = new Interview([...runs, workload("nightly-refunds", "k8s/refunds.yaml", "kind=CronJob", "ferry/booking")], { model: modelOf(shop) });
+    const shared = i.ids("c2").find((id) => id.startsWith("c2:shared:"))!;
+    const job = part("Refund job", { codePaths: ["booking"], description: "Pays refunds at night.", evidence: [inFile("k8s/refunds.yaml", 4)] });
+    const said = { objects: [part("Booking", { codePaths: ["booking"] }), job] };
+    // Nobody has said yet whether the two are one part.
+    expect(outcome(asked(i, "c2", said))).toEqual(nothing);
+    const r = asked(i.say(shared, "each"), "c2", said);
+    expect(all(r)).toEqual(["c2:nightly-refunds / description = Pays refunds at night.", "c2:nightly-refunds / rename / name = Refund job"]);
+    expect(found(r)).toEqual([]);
   });
 
   it("does not bring back a part a person rejected or left out, nor its lines", () => {
@@ -698,6 +733,28 @@ describe("what only BMO found", () => {
   });
 });
 
+// ---------------------------------------------------------------- what BMO points to
+
+describe("what BMO points to", () => {
+  const cites = (evidence: ImportObject["evidence"], o: Options = {}): unknown => asked(c2(o), "c2", { objects: [part("Web", { description: "Shows the tea.", evidence })] }).bmo.suggestions[0]?.cites;
+
+  it("is the file and the line of a fact of the scan, as of a file", () => {
+    expect(cites([scanFact("f1"), scanFact("f4"), inFile("web/src/a.ts", 3, 9)])).toEqual([{ path: "compose.yml", line: 2 }, { path: "web/Dockerfile" }, { path: "web/src/a.ts", line: 3 }]);
+  });
+
+  it("is there once, at most three times, and never a fact that no scan has or a file that is closed", () => {
+    expect(cites([inFile("compose.yml", 2), scanFact("f1"), scanFact("f99"), scanFact("f2"), scanFact("f3"), scanFact("f4")])).toEqual([2, 6, 10].map((line) => ({ path: "compose.yml", line })));
+    expect(cites([scanFact("f4"), scanFact("f1")], { intake: (x) => void x.mustNotOpen.push("**/Dockerfile") })).toEqual([{ path: "compose.yml", line: 2 }]);
+  });
+
+  it("is no folder: the card has that", () => {
+    const i = c3();
+    const folder = i.inputs().evidence.facts.find((f) => f.kind === "component-dir" && f.path === "api/src/orders")!;
+    const r = asked(i, SECTION, { level: "c3", objects: [{ ...orders, description: "Takes the orders.", evidence: [scanFact(folder.id)] }] });
+    expect(r.bmo.suggestions).toMatchObject([{ value: "Takes the orders.", cites: [] }]);
+  });
+});
+
 // ---------------------------------------------------------------- closed paths (S8)
 
 describe("a path that was closed after BMO answered", () => {
@@ -751,7 +808,7 @@ describe("all answers together", () => {
 
   it("says once for each section that BMO answered before the last scan, and keeps who asked", () => {
     const r = from(c2().inputs(), { c2: run({}, { scan: "b".repeat(40) }), labels: run({}, { task: "suggest-labels", scan: "", by: null }), c1: run({}) });
-    expect(notes(r)).toEqual([": BMO answered before the last scan.", "c2: BMO answered before the last scan."]);
+    expect(notes(r)).toEqual(["", "c2"].map((s) => `${s}: BMO's answer is older than the last scan. Ask again if the code has changed.`));
     expect(r.bmo.runs).toEqual({
       c1: { at: at(1), by: "Ann", model: "a model", old: false },
       c2: { at: at(1), by: "Ann", model: "a model", old: true },
@@ -763,11 +820,12 @@ describe("all answers together", () => {
     const flow = { title: "Order", steps: [] };
     const decision = { title: "Queue", status: "proposed" as const, context: "", decision: "" };
     const on = (o: Said) => notes(asked(c2(), "c2", o));
+    const WHERE = "open the Import page, then Advanced, then Bring in a level.";
     expect(on({ flows: [flow], objects: [part("Web", { owner: "Team A", tags: { Zone: "Inner" } }), part("API", { owner: "Team B" })] })).toEqual([
-      "c2: BMO also proposed 1 flow, 2 owners and 1 tag. Cards do not take those: ask through Bring in a level under Advanced.",
+      `c2: BMO also proposed 1 flow, 2 owners and 1 tag. There is no question here for those. To get them, ${WHERE}`,
     ]);
-    expect(on({ decisions: [decision] })).toEqual(["c2: BMO also proposed 1 decision. Cards do not take it: ask through Bring in a level under Advanced."]);
-    expect(on({ flows: [flow, flow], decisions: [decision] })).toEqual(["c2: BMO also proposed 2 flows and 1 decision. Cards do not take those: ask through Bring in a level under Advanced."]);
+    expect(on({ decisions: [decision] })).toEqual([`c2: BMO also proposed 1 decision. There is no question here for it. To get it, ${WHERE}`]);
+    expect(on({ flows: [flow, flow], decisions: [decision] })).toEqual([`c2: BMO also proposed 2 flows and 1 decision. There is no question here for those. To get them, ${WHERE}`]);
   });
 
   it("counts an answer about a container nobody looks inside any more", () => {

@@ -303,3 +303,16 @@ export const pasteProblemBack = (taskId: string, promptVersion: string, message:
   if (say && message.startsWith("There is nothing to check")) return `${say}\n`;
   return `dp could not use your answer (task ${taskId}, prompt ${promptVersion}). ${say ?? message}\n`;
 };
+
+/**
+ * What is wrong with a reply that an LLM gave to dp itself: the sentence of `checkPaste` (without `parts`) with nothing to say to a chat
+ * app, and without "your", since nobody pasted it.
+ */
+export function replyProblemText({ problem, message }: Extract<PasteCheck, { ok: false }>): string {
+  if (problem === "empty") return "The reply is empty.";
+  // The last one is dp's own: a line of the reply that is quoted before it can hold the same words.
+  return message
+    .slice(0, message.lastIndexOf(" Say to the chat app: "))
+    .replace(/^Your reply\b/, "The reply")
+    .replace(/^The JSON in your reply\b/, "The JSON in the reply");
+}

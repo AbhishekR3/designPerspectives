@@ -481,6 +481,36 @@ describe("what a candidate became", () => {
     expect(both.map((id) => resolve(id, [checkout]))).toEqual(["checkout-service", "checkout-service"]);
   });
 
+  it("C2: a job that runs from the image or the folder of a service, called otherwise, is the object that cites what runs it", () => {
+    const workload = (kind: string, name: string) =>
+      `apiVersion: v1\nkind: ${kind}\nmetadata:\n  name: ${name}\nspec:\n  template:\n    spec:\n      containers:\n        - name: ${name}\n          image: shop/payments:1.8\n`;
+    const image = shopWith("c2", { "k8s/payments.yaml": workload("Deployment", "payments"), "k8s/refunds.yaml": workload("CronJob", "nightly-refunds") });
+    const folder = shopWith("c2", {
+      "docker-compose.yml": "services:\n  payments:\n    build: ./services/payments\n  nightly-refunds:\n    build: ./services/payments\n    command: refunds\n  db:\n    image: postgres:16\n",
+    });
+    const job = "c2:nightly-refunds";
+    const payments = serviceObject("payments", { name: "Payment Service", evidence: [] });
+    for (const { sure, resolve, ids, fact } of [image, folder]) {
+      expect(ids).toEqual(expect.arrayContaining(["c2:services-payments", job]));
+      const cites = [fact(ids.includes("c2:db") ? "compose-service" : "k8s-workload", "nightly-refunds")];
+      const refunds = serviceObject("payments", { id: "refund-job", name: "Refund job", evidence: cites });
+      expect([sure(job, [payments, refunds]), resolve(job, [payments, refunds])]).toEqual(["refund-job", "refund-job"]);
+      expect(sure("c2:services-payments", [payments, refunds])).toBe("payments-service");
+      // Nothing else has the service's folder: then this is the service, which cites its job too.
+      expect([sure("c2:services-payments", [refunds]), sure(job, [refunds])]).toEqual(["refund-job", null]);
+      // Two that could be it; one that cites the service too; one with the folder of a service that has nothing to do with the job.
+      expect(sure(job, [payments, refunds, { ...refunds, id: "other", name: "Other job" }])).toBeNull();
+      expect(sure(job, [payments, { ...refunds, evidence: [...cites, { kind: "file", path: "services/payments/package.json" }] }])).toBeNull();
+      expect(sure(job, [payments, { ...refunds, codePaths: ["services/orders"] }])).toBeNull();
+      // What was found without its folder is found as before.
+      const plain = { ...refunds, id: "plain", name: "Plain job", codePaths: ["jobs"] };
+      expect(sure(job, [payments, refunds, plain])).toBe("plain");
+    }
+    // A worker of a service that cites the database it uses is not the database.
+    const worker = serviceObject("payments", { id: "worker", name: "Payment Worker", evidence: [folder.fact("datastore", "db")] });
+    expect([folder.sure("c2:db", [payments, worker]), folder.resolve("c2:db", [payments, worker])]).toEqual([null, null]);
+  });
+
   it("C3: the component with the folder's name comes before one that only cites the folder", () => {
     const { resolve, fact } = shopWith("c3", {});
     const booking = componentOf("booking");

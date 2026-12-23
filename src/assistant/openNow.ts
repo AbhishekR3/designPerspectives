@@ -1,0 +1,65 @@
+/**
+ * What may be named to BMO now (SEC-02, COD-17): a path in an answer of BMO's is judged as a file dp opens for it, by the rules at the
+ * moment it is stored or sent. A path can be closed after a question that names it came onto the checklist.
+ */
+
+import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { isHidden } from "../core/util.js";
+import type { Intake } from "../import/intake.js";
+import { openPaths } from "../import/openOnly.js";
+import type { withoutClosedPaths } from "./importParts.js";
+import { selectFiles } from "./redact.js";
+
+/** The rules of the file gate (`fileGate`). */
+export interface Gate {
+  intake: Intake;
+  ignore: string[];
+  own: (rel: string) => boolean;
+}
+type OpenNow = Parameters<typeof withoutClosedPaths>[1];
+
+/** What may be named: as for any file dp opens for BMO, with a folder open when something in it can be. */
+export function openNow(code: CodeSource, g: Gate): OpenNow {
+  const paths = openPaths(g.intake);
+  const file = selectFiles(code, g.intake, g.ignore, g.own);
+  // A folder above the ones in the scope is in it: `openPaths` judges that, so the gate is asked about the rest.
+  const folder = selectFiles(code, { ...g.intake, scope: { ...g.intake.scope, include: [] } }, g.ignore, g.own);
+  return {
+    file: (rel) => file.closedBy(rel) === null,
+    folder: (rel) => {
+      if (rel === "" || rel === ".") return true;
+      if (!paths.folder(rel)) return false;
+      // The rules are for files, by name too: a folder is judged by a file in it, so that `src/credentials` can be a part.
+      return folder.closedBy(code.kind(rel) === "dir" ? `${rel}/_` : rel) === null;
+    },
+  };
+}
+
+/** What stands around a path in a text: quotes, a list, a line number, a setting, the marks of Markdown. */
+const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
+
+/**
+ * Whether a text names a path that is closed now. A word with a slash is a path when it starts in a folder of the code, and one with a
+ * dot when it is a file at the top; both are when a glob of the intake or of the ignore list closes them. So "and/or" and "Node.js" are none.
+ */
+export function namesClosed(code: CodeSource, g: Gate, open: OpenNow = openNow(code, g)): (text: string) => boolean {
+  const { mustNotOpen, scope } = g.intake;
+  const globs = openPaths({ mustNotOpen: [...mustNotOpen, ...scope.exclude, ...g.ignore.filter((x) => !x.includes(":"))], scope: { ...scope, include: [], exclude: [] } });
+  const closed = (written: string): boolean => {
+    let [from, to] = [0, written.length];
+    while (to > 0 && written[to - 1] === ".") to--;
+    while (from < to && written[from] === "/") from++;
+    const rel = cleanRel(written.slice(from, to));
+    if (!rel || !/[/\\.]/.test(written.slice(0, to))) return false;
+    if (!globs.folder(rel)) return true;
+    const top = rel.split("/")[0]!;
+    if (code.kind(top) !== "dir") return rel === top && code.kind(rel) === "file" && !open.file(rel);
+    if (isHidden(rel)) return !open.file(rel);
+    // Where nothing has this name it can be an address ("api/credentials"): the folder it would be in says whether it is closed.
+    let at = rel;
+    while (at !== top && code.kind(at) === null) at = at.slice(0, at.lastIndexOf("/"));
+    return code.kind(at) === "file" ? !open.file(at) : !open.folder(at);
+  };
+  // A folder can have brackets in its name, and a path can stand in brackets.
+  return (text) => text.split(AROUND).some((word) => [word, ...word.split(/[()[\]]+/)].some(closed));
+}

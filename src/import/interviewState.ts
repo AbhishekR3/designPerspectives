@@ -221,7 +221,7 @@ function shapeOfBmo(s: Shape, v: unknown, at: string): InterviewFromBmo | null {
 
 /** What was chosen, by whom and when. */
 function shapeOfGiven(s: Shape, o: Record<string, unknown>, at: string): NonNullable<InterviewAnswer["was"]> {
-  const out: NonNullable<InterviewAnswer["was"]> = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
+  const out: ReturnType<typeof shapeOfGiven> = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
   if (o.all === true) out.all = true;
   else if (o.all !== undefined) s.err(`${at}.all`, "must be true, or left out");
   return out;
@@ -242,7 +242,8 @@ function shapeOfAnswer(s: Shape, v: unknown, at: string): InterviewAnswer | null
     const bmo = shapeOfBmo(s, o.bmo, `${at}.bmo`);
     if (bmo) out.bmo = bmo;
   }
-  if (o.was !== undefined) {
+  if (o.was === null) out.was = null;
+  else if (o.was !== undefined) {
     const was = s.object(o.was, `${at}.was`, ["choice", "by", "at", "all"]);
     if (was) out.was = shapeOfGiven(s, was, `${at}.was`);
   }
@@ -313,7 +314,7 @@ const answerData = (a: InterviewAnswer): Record<string, unknown> => ({
   ...(a.all ? { all: true } : {}),
   // What BMO proposed and nobody wants stays out of git, whoever put it into the file.
   ...(a.bmo && (a.choice === "yes" || a.choice === REJECTED_IN_REVIEW) ? { bmo: bmoData(a.bmo) } : {}),
-  ...(a.was && a.choice === REJECTED_IN_REVIEW ? { was: { choice: a.was.choice, by: a.was.by, at: a.was.at, ...(a.was.all ? { all: true } : {}) } } : {}),
+  ...(a.was !== undefined && a.choice === REJECTED_IN_REVIEW ? { was: a.was && { choice: a.was.choice, by: a.was.by, at: a.was.at, ...(a.was.all ? { all: true } : {}) } } : {}),
   by: a.by,
   at: a.at,
 });
@@ -1231,7 +1232,7 @@ export function withRejected(file: InterviewFile, cards: readonly string[], who:
     if (given?.choice === REJECTED_IN_REVIEW) continue;
     const no = { choice: REJECTED_IN_REVIEW, by: who, at: now };
     if (!given) {
-      answers.set(id, no);
+      answers.set(id, { ...no, was: null });
       continue;
     }
     // What was typed stays, so the page can show it again.
@@ -1246,9 +1247,10 @@ export function withoutRejection(file: InterviewFile, cards: readonly string[]):
   const answers = new Map(Object.entries(file.answers));
   for (const id of withTwins(answers, cards)) {
     const a = answers.get(id);
-    if (a?.choice !== REJECTED_IN_REVIEW || !a.was) continue;
+    if (a?.choice !== REJECTED_IN_REVIEW || a.was === undefined) continue;
     const { was, all: _all, ...rest } = a;
-    answers.set(id, { ...rest, ...was });
+    if (was) answers.set(id, { ...rest, ...was });
+    else answers.delete(id);
   }
   return { ...file, answers: record(answers) };
 }

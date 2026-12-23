@@ -10,8 +10,10 @@ import { bmoSuggestionsPath } from "../../src/assistant/interviewBmo.js";
 import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { PICK_DIRECT_ONLY } from "../../src/assistant/packAttachments.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
-import { createElement, createRelationship } from "../../src/core/modelEdits.js";
+import { createElement, createRelationship, deleteElement, updateElement } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import { readIntake, writeIntake } from "../../src/import/intake.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import { interviewPath } from "../../src/import/interviewState.js";
 import type { AppOptions } from "../../src/server/app.js";
@@ -313,7 +315,7 @@ describe("`into`", () => {
     const { c, backend } = start({ window: WINDOW });
     const { id } = await split(c);
     const turn = { conversation: id, turn: 1 };
-    const ONLY = "Only a level import and label suggestions can go onto the cards.";
+    const ONLY = "Only the answer to a level import or to label suggestions can be added to the questions of the guided import.";
     for (const into of ["draft", true, null, ["cards"]])
       await allRefused(
         [
@@ -343,6 +345,88 @@ describe("`into`", () => {
     await ok(c.post("/api/import/handoff", { task: "describe-to-model", text: "A shop with a till." }));
     await refused(c.post("/api/import/handoff/result", { text: "{}", ...CARDS }), 422, ONLY);
     expect(backend.calls).toEqual([]);
+  });
+});
+
+describe("a reply to the prompt of another part", () => {
+  const HANDOFF = "/api/import/handoff";
+  const RESULT = "/api/import/handoff/result";
+  const C1 = { task: "import-level", level: "c1" };
+  const C3 = { task: "import-level", level: "c3", container: "orders" };
+  const pasteAgain = (part: string) => `The last prompt dp wrote was for ${part}. Press “Write the prompt” here, then paste this answer again.`;
+  const other = async (r: Promise<Res>, detail: string) => {
+    const res = await r;
+    expect([res.status, res.json()]).toEqual([409, { detail }]);
+  };
+
+  it("is refused with the name of the part the last prompt was for, before anything else is looked at, and changes nothing", async () => {
+    const { c, dir } = start();
+    new Project(dir).edit((ws, sc) => {
+      updateElement(ws, sc, "orders", { name: "Order desk" });
+      createRelationship(ws, { sourceId: "customer", destinationId: "orders", description: "Uses" });
+    });
+    const parts: [object, string][] = [
+      [C1, "people and systems"],
+      [C2, "the containers"],
+      [C3, "inside Order desk"],
+      [LABELS, "the labels"],
+      [{ task: "describe-to-model", text: "A shop with a till." }, "a description of the system"],
+    ];
+    for (const [written, words] of parts) {
+      await ok(c.post(HANDOFF, written));
+      for (const [here] of parts.filter(([p]) => p !== written)) {
+        const { text: _text, ...asked } = here as { text?: string };
+        // What would be refused, and for which other reason, does not matter: it is not the answer to this prompt.
+        for (const text of [JSON.stringify(WHOLE), JSON.stringify(WHOLE).slice(0, 900), "Sorry, I cannot do that."])
+          for (const into of [CARDS, {}]) await other(c.post(RESULT, { text, for: asked, ...into }), pasteAgain(words));
+      }
+    }
+    fs.writeFileSync(interviewPath(dir), "{ not json");
+    await other(c.post(RESULT, { text: "{}", for: C2, ...CARDS }), pasteAgain("a description of the system"));
+    expect(fs.existsSync(bmoSuggestionsPath(dir))).toBe(false);
+    expect(draftFolders(dir)).toEqual([]);
+  });
+
+  it("without a pasted reply the file of the person's agent is for that part too, so the way there comes first", async () => {
+    const { c, dir } = start();
+    await ok(c.post(HANDOFF, C2));
+    fs.writeFileSync(path.join(dir, "architecture", "import", "handoff", "result.json"), JSON.stringify(WHOLE));
+    const detail = "The last prompt dp wrote was for the containers. Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.";
+    for (const into of [CARDS, {}]) await other(c.post(RESULT, { for: C3, ...into }), detail);
+    expect((await ok(c.post(RESULT, { for: C2, ...CARDS }))).cards).toMatchObject({ stored: true, section: "c2" });
+  });
+
+  it("the advice works: once the prompt of this part is written again, the same reply is taken, whichever way it goes", async () => {
+    const { c, dir } = start();
+    await ok(c.post(HANDOFF, C2));
+    await ok(c.post(HANDOFF, C3));
+    const body = { text: JSON.stringify(WHOLE), for: C2 };
+    await other(c.post(RESULT, { ...body, ...CARDS }), pasteAgain("inside Orders"));
+    await ok(c.post(HANDOFF, { ...C2, chat: true }));
+    expect((await ok(c.post(RESULT, { ...body, ...CARDS }))).cards).toMatchObject({ stored: true, section: "c2" });
+    const { draftId } = await ok(c.post(RESULT, body));
+    expect(draftFolders(dir)).toEqual([draftId]);
+  });
+
+  it("a container that was deleted since is not named by an ID nobody knows", async () => {
+    const { c, dir } = start();
+    await ok(c.post(HANDOFF, C3));
+    new Project(dir).edit((ws) => void deleteElement(ws, "orders"));
+    await other(c.post(RESULT, { text: "{}", for: C2, ...CARDS }), pasteAgain("a container that is not in the model any more"));
+  });
+
+  it("the part is said in full and nothing else beside it; without it a reply goes to the last prompt, as before", async () => {
+    const { c } = start();
+    await ok(c.post(HANDOFF, C2));
+    const send = (part: unknown) => () => c.post(RESULT, { text: JSON.stringify(WHOLE), for: part, ...CARDS });
+    await allRefused([null, "c2", ["import-level"]].map(send), 422, '"for" must be an object with "task", and "level" and "container" where the task has them.');
+    await allRefused([send({ ...C2, chat: true })], 422, 'Unknown field "chat" in "for"; send only "task", "level" and "container".');
+    await allRefused([send({ ...C2, "a b": 1 })], 422, 'Unknown field in "for"; send only "task", "level" and "container".');
+    await allRefused([send({ task: "explain" }), send({})], 422, /"task" must be one of/);
+    await allRefused([send({ task: "import-level" })], 422, /needs a "level"/);
+    await allRefused([send({ task: "import-level", level: "c4" })], 422, /"level" must be c1, c2 or c3/);
+    await allRefused([send({ task: "import-level", level: "c3" }), send({ ...C3, container: 4 })], 422, /"container"/);
+    expect((await ok(c.post(RESULT, { text: JSON.stringify(WHOLE), ...CARDS }))).cards.stored).toBe(true);
   });
 });
 
@@ -515,12 +599,12 @@ describe("what is refused", () => {
       return JSON.stringify(file);
     };
     const { c, dir, backend } = start({ shop: withSecret, answer: said });
-    await refused(c.post("/api/bmo/preview", { ...C2, ...CARDS, sendAsIs: "all" }), 422, /"sendAsIs": "all" is not taken for an answer that goes onto the cards/);
+    await refused(c.post("/api/bmo/preview", { ...C2, ...CARDS, sendAsIs: "all" }), 422, /"sendAsIs": "all" is not taken for an answer that is added to the questions of the guided import/);
     expect((await preview(c, { ...C2, sendAsIs: "all" })).user).toContain(SECRET);
     const body = { ...C2, ...CARDS, sendAsIs: [item] };
     const run = await send(c, body);
     expect(backend.calls[0]!.user).toContain(SECRET);
-    expect(run).toMatchObject({ output: "import-cards", stored: false, section: "c2", reason: expect.stringMatching(/not put on the cards/) });
+    expect(run).toMatchObject({ output: "import-cards", stored: false, section: "c2", reason: expect.stringMatching(/dp does not keep it/) });
     expect(run.proposal.objects.length).toBeGreaterThan(0);
     expect(fs.existsSync(bmoSuggestionsPath(dir))).toBe(false);
     expect(checks(dir)).toEqual([]);
@@ -574,7 +658,7 @@ describe("what is refused", () => {
     const { c, backend, dir } = start({ window: WINDOW });
     const { id } = await split(c, { ...C2, ...CARDS });
     await refused(c.post(`${LIST}/${id}/cards`, { parts: [1] }), 422, /Unknown field "parts"; send an empty object/);
-    await refused(c.post(`${LIST}/${id}/cards`, {}), 409, "No part of this import has an answer yet, so there is nothing to put onto the cards.");
+    await refused(c.post(`${LIST}/${id}/cards`, {}), 409, "No part of this import has an answer yet, so there is nothing to add to the questions.");
     await refused(c.post(`${LIST}/no-such-id/cards`, {}), 404, "There is no such conversation.");
     expect(backend.calls).toEqual([]);
     expect(fs.existsSync(bmoSuggestionsPath(dir))).toBe(false);
@@ -698,6 +782,24 @@ describe("the parts of an import on the cards", () => {
       expect((await toCards(c, id)).cards.stored, what).toBe(true);
       expect(draftFolders(dir)).toEqual([]);
     }
+  });
+
+  it("an answer to a question of BMO's that names a closed file is counted in the prompt of a part, and its reply is still read when another one is answered meanwhile", async () => {
+    const { c, dir } = start({ window: WINDOW });
+    const { intake } = readIntake(dir);
+    writeIntake(dir, { ...intake, mustNotOpen: [...intake.mustNotOpen, "keys/"] });
+    new ChecklistStore(checklistPath(dir)).addFromImport(null, ["Is keys/till.pem still used?", "Is keys/old.pem still used?"], []);
+    const [till, old] = (await ok(c.get("/api/checklist"))).items;
+    await ok(c.patch(`/api/checklist/${till.id}`, { answer: "Yes, by the till." }));
+    const { id } = await split(c, { ...C2, ...CARDS, route: "handoff" });
+    const body = { conversation: id, turn: 1, ...CARDS };
+    const prompt = await written(c, body);
+    expect(block(prompt, "feedback")).toBe("1 more answer is not listed.");
+    expect(fs.readFileSync(told(dir), "utf-8")).not.toContain("till");
+    await ok(c.patch(`/api/checklist/${old.id}`, { status: "skipped" }));
+    expect(await ok(c.post("/api/bmo/handoff/result", { ...body, reply: reply(prompt) }))).toMatchObject({ output: "import-part", conversation: { stored: true, turn: 1 } });
+    // The next one is told of neither, and says how many.
+    expect(block(await written(c, { ...body, turn: 2 }), "feedback")).toBe("2 more answers are not listed.");
   });
 });
 

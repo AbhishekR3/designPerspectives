@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createElement, deleteElement } from "../../src/core/modelEdits.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
+import { InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import { bmoIds, cardIds, familyOf } from "../../src/import/interviewFamilies.js";
 import { interviewPath, parseInterview, readInterview } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
@@ -388,6 +389,59 @@ describe("the ends of a line (S4)", () => {
     w.edit((ws) => void deleteElement(ws, "sentry"));
     expect(w.card(l.id).question).toContain('"sentry"');
     expect(w.build("c2").held.map((h) => h.card)).toContain(l.id);
+  });
+
+  /** What a build with nothing to write says. */
+  const held = (w: BmoWalk, section: string): unknown => {
+    try {
+      return w.build(section).report;
+    } catch (e) {
+      if (e instanceof InterviewBuildRefused) return e.body.held ?? e.message;
+      throw e;
+    }
+  };
+
+  it("nor is a line that was in the model forgotten, once the thing at its end is gone and not wanted any more", () => {
+    const w = start();
+    w.found = { c1: [warehouse, out] };
+    yes(w, warehouse.id);
+    yes(w, out.id).bring("c1");
+    expect(w.section("c1").ready).toBe(0);
+    w.edit((ws) => void deleteElement(ws, "warehouse"));
+    // The card of the thing says that it is gone, and its line goes with it.
+    expect(w.card(warehouse.id).state).toBe("changed");
+    expect(w.section("c1").ready).toBe(0);
+    expect(held(w, "c1")).toBe(TEXTS.nothingNew);
+    // With a "No" to the thing nothing but the build can say that the line is not in the model.
+    w.say(warehouse.id, "no");
+    expect(w.section("c1").ready).toBe(1);
+    expect(held(w, "c1")).toEqual([{ card: out.id, why: "warehouse is not approved and not in the model." }]);
+    // With the "No" taken back and a "Yes" both are there again.
+    w.save({ answers: { [warehouse.id]: null } });
+    yes(w, warehouse.id).bring("c1");
+    expect(w.lines()).toEqual(["Shop -> Warehouse: Sends orders to"]);
+    expect(w.section("c1").ready).toBe(0);
+  });
+
+  it("nor one to a thing that a person drew by hand and deleted, which has no card of its own", () => {
+    const w = inC2().edit((ws) => void createElement(ws, { kind: "softwareSystem", name: "Bank", id: "bank" }));
+    const lines = ["el:bank", "el:sentry"].map((to) => between("c2", "card:c2:shop-api", to as `el:${string}`, "Tells of an order"));
+    w.found = { c2: lines };
+    w.say("c2:shop-api", "yes");
+    for (const l of lines) yes(w, l.id);
+    w.bring("c2");
+    expect(w.lines()).toEqual(expect.arrayContaining(["@shop/api -> Bank: Tells of an order", "@shop/api -> Sentry: Tells of an order"]));
+    expect(w.section("c2").ready).toBe(0);
+    for (const id of ["bank", "sentry"]) w.edit((ws) => void deleteElement(ws, id));
+    // Sentry came from a card, which asks about it again.
+    expect(
+      w
+        .section("c1")
+        .cards.filter((c) => c.state === "changed")
+        .map((c) => c.modelId ?? c.id),
+    ).toEqual(["c1:system:Sentry"]);
+    expect(w.section("c2").ready).toBe(1);
+    expect(held(w, "c2")).toEqual([{ card: lines[0]!.id, why: "bank is not approved and not in the model." }]);
   });
 });
 

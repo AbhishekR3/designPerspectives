@@ -227,7 +227,7 @@ describe("checklist items", () => {
     });
     fs.writeFileSync(legacy, text);
     expect(typedAnswers(dir)).toEqual(["Team A"]);
-    expect(answerNotes(dir)).toEqual([{ id: null, text: 'Answer to the question "Who owns it?": Team A' }]);
+    expect(answerNotes(dir).notes).toEqual([{ id: null, text: 'Answer to the question "Who owns it?": Team A' }]);
     expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
     expect(fs.existsSync(checklistPath(dir))).toBe(false);
   });
@@ -255,7 +255,7 @@ describe("checklist items", () => {
     expect(() => store.update(a.id, { kind: "task" }, "Sam")).toThrow(/Only an assumption/);
     expect(new ChecklistStore(checklistPath(dir)).get(a.id)!.status).toBe("wrong");
     expect(wrongAssumptionIds(dir)).toEqual(new Set([a.id]));
-    expect(answerNotes(dir)).toContainEqual({ id: null, text: 'The person marked the assumption "The ledger runs next to the API" as wrong: it does not hold.' });
+    expect(answerNotes(dir).notes).toContainEqual({ id: null, text: 'The person marked the assumption "The ledger runs next to the API" as wrong: it does not hold.' });
     // A task file that says "wrong" (written by hand) is read as open.
     const f = path.join(checklistPath(dir), `${task.id}.json`);
     fs.writeFileSync(f, fs.readFileSync(f, "utf-8").replace('"status": "open"', '"status": "wrong"'));
@@ -409,7 +409,7 @@ describe("BMO's questions and the answers", () => {
     const notes = importFeedback(new Drafts(new Project(dir)));
     expect(notes).toContainEqual({ id: null, text: 'Answer to the question "Is the ledger its own deployable?": Yes: ledger writes go through their own service, deployed alone.' });
     expect(notes).toContainEqual({ id: null, text: 'The person confirmed the assumption "The ledger runs next to the API.".' });
-    expect(answerNotes(dir)).toHaveLength(2);
+    expect(answerNotes(dir).notes).toHaveLength(2);
   });
 
   it("has the questions of an answer that made no draft, and gives BMO's own to the cards in their order", () => {
@@ -440,7 +440,7 @@ describe("BMO's questions and the answers", () => {
     store.update(sure!.id, { status: "done" }, "Ann");
     store.update(wrong!.id, { status: "wrong" }, "Ann");
     const text = store.fromBmo()[0]!.text;
-    const notes = answerNotes(dir).map((n) => n.text);
+    const notes = answerNotes(dir).notes.map((n) => n.text);
     expect(notes).toEqual([
       `Answer to the question ${JSON.stringify(text)}: No.`,
       'The person does not know the answer to "Is \\"x\\" in use?"; do not ask it again.',

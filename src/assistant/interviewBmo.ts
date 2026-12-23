@@ -50,7 +50,7 @@ export const CANNOT_READ = "BMO's suggestions cannot be read, so none are shown.
 export const TOO_LARGE = "The answer is too large to keep.";
 
 const PURPOSE = "dp-bmo-suggestions\u0000";
-const WORDS: KeyWords = { not: "BMO's answers for the cards are not kept", gone: "the conversations and suggestions kept so far are then not shown" };
+const WORDS: KeyWords = { not: "BMO's suggestions are not kept", gone: "the conversations and suggestions kept so far are then not shown" };
 const NAME = "architecture/import/bmo-suggestions.json";
 
 export const bmoSuggestionsPath = (root: string): string => path.join(importDir(root), "bmo-suggestions.json");

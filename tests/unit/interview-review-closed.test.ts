@@ -1,13 +1,37 @@
 /** What BMO said from files that were closed since stays off dp's own cards too (COD-17, Wave 15b): texts, labels, directions and ticks, on C1, C2 and C3; what is on main keeps what the store keeps. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BmoRunKept } from "../../src/assistant/interviewBmo.js";
+import { keepForCards } from "../../src/assistant/interviewKeep.js";
 import { suggest } from "../../src/assistant/interviewSuggest.js";
+import { DiskCode } from "../../src/core/codeFiles.js";
+import { deleteElement, deleteRelationship } from "../../src/core/modelEdits.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { planInterview } from "../../src/import/interview.js";
-import type { Intake } from "../../src/import/intake.js";
+import { readIntake, writeIntake, type Intake } from "../../src/import/intake.js";
 import type { ImportEvidence, ImportFile, ImportObject, ImportRelationship, InterviewSuggestion } from "../../src/shared/types.js";
-import { at, container, files, folders, imports, Interview, line, link, modelOf, outside, person, service, startedPackage, system, ticks, uses, type Options } from "./interviewPlanFixture.js";
+import { client, tmpDir } from "./helpers.js";
+import {
+  at,
+  container,
+  files,
+  folders,
+  imports,
+  Interview,
+  line,
+  link,
+  modelOf,
+  outside,
+  person,
+  service,
+  setting,
+  startedPackage,
+  system,
+  ticks,
+  uses,
+  type Options,
+} from "./interviewPlanFixture.js";
+import { Walk } from "./interviewWalkFixture.js";
 
 const SCAN = "a".repeat(40);
 const NOTHING = toWorkspace({ name: "Shop", model: {}, views: {} });
@@ -99,20 +123,17 @@ describe("a text that rests on closed files alone", () => {
   });
 
   it("is said of nothing around our system on C1, and does not make a line go both ways", () => {
-    const stripe = thing("system", "Stripe", { external: true, description: "Keeps the card numbers.", evidence: HIDDEN });
-    const r = both(c1, {
-      c1: run({
-        level: "c1",
-        objects: [thing("system", "Shop"), stripe],
-        relationships: [rel("stripe", "shop", "Sends the card number to", { evidence: HIDDEN }), rel("shop", "stripe", "Charges cards with", { evidence: SEEN })],
-      }),
-    });
-    expect(r.before.filter((x) => x.startsWith("c1:system:Stripe"))).toEqual([
-      "c1:system:Stripe / description = Keeps the card numbers.",
-      "c1:system:Stripe~line / label = Charges cards with",
-      "c1:system:Stripe~line / way = [both]",
-    ]);
-    expect(r.after.filter((x) => x.startsWith("c1:system:Stripe"))).toEqual(["c1:system:Stripe~line / label = Charges cards with"]);
+    const said = (evidence: ImportEvidence[]) =>
+      both(c1, {
+        c1: run({
+          level: "c1",
+          objects: [thing("system", "Shop"), thing("system", "Stripe", { external: true, description: "Takes the money.", evidence })],
+          relationships: [rel("stripe", "shop", "Sends the card number to", { evidence: HIDDEN }), rel("shop", "stripe", "Charges cards with", { evidence: SEEN })],
+        }),
+      });
+    const [description, label] = ["c1:system:Stripe / description = Takes the money.", "c1:system:Stripe~line / label = Charges cards with"];
+    expect(said(SEEN)).toEqual({ before: [description, label, "c1:system:Stripe~line / way = [both]"], after: [description, label] });
+    expect(said(HIDDEN)).toEqual({ before: said(SEEN).before, after: [] });
   });
 
   it("is said of no component and no line on C3", () => {
@@ -128,13 +149,108 @@ describe("a text that rests on closed files alone", () => {
     expect(r.after).toEqual(["c3:api/src/prices / description = Knows the prices."]);
   });
 
-  it("takes a line with it that says nothing of where it comes from", () => {
+  it("takes its lines with it, as when an answer is stored", () => {
     const o = (evidence: ImportRelationship["evidence"]) => ({
       c2: run({ objects: [api!, { ...payments!, evidence: HIDDEN }], relationships: [rel("api", "payments", "Sends the card number to", evidence ? { evidence } : {})] }),
     });
     const label = ["c2:line:api>payments / label = Sends the card number to"];
-    expect(both(c2, o(undefined))).toEqual({ before: label, after: [] });
-    expect(both(c2, o(SEEN))).toEqual({ before: label, after: label });
+    for (const evidence of [undefined, HIDDEN, SEEN]) expect(both(c2, o(evidence))).toEqual({ before: label, after: [] });
+  });
+
+  it("is no other name for a thing, and no line is said to end at one of that name", () => {
+    const named = { ...thing("container", "Card vault"), id: "payments", evidence: HIDDEN };
+    const runs = { c2: run({ objects: [web!, named], relationships: [rel("web", "payments", "Shows the state of", { evidence: SEEN })] }) };
+    expect(both(c2, runs)).toEqual({ before: ["c2:payments / rename / name = Card vault"], after: [] });
+    const found = (o: Options): unknown => {
+      const inputs = c2(o).inputs();
+      return suggest({ base: planInterview(inputs), inputs, kept: { runs, problem: null }, workspace: NOTHING, scan: SCAN }).found;
+    };
+    expect(found({})).toMatchObject({ c2: [{ id: "bmo:c2:line:web>card-vault" }] });
+    expect(found({ intake: (x) => void x.mustNotOpen.push("api/vault/") })).toEqual({});
+  });
+
+  it("is a text also when BMO points to a fact of the scan, not to the file it stands in", () => {
+    const at = (path: string) => (o: Options) =>
+      new Interview([service("payments", 2, { image: "acme/payments" }), setting("HSM_URL", path, 3), files("api/src/a.ts")], { model: modelOf(shop), ...o });
+    const said = (...facts: string[]) => ({
+      c2: run({ objects: [thing("container", "Payments", { description: "Keeps the card numbers.", evidence: facts.map((fact) => ({ kind: "scan", fact })) })] }),
+    });
+    const text = ["c2:payments / description = Keeps the card numbers."];
+    expect(both(at("api/vault/a.ts"), said("f2"))).toEqual({ before: text, after: [] });
+    expect(both(at("api/src/a.ts"), said("f2"))).toEqual({ before: text, after: text });
+    expect(both(at("api/vault/a.ts"), said("f2", "f1"))).toEqual({ before: text, after: text });
+    // One of an earlier scan says nothing of a path.
+    expect(both(at("api/vault/a.ts"), said("f99"))).toEqual({ before: text, after: text });
+    expect(both(at("api/vault/a.ts"), said("f2", "f99"))).toEqual({ before: text, after: [] });
+  });
+
+  it("is nothing dp finds new either when main has its ID by now for something of another kind", () => {
+    const o = { model: modelOf(shop, outside("safe", { name: "Safe" })) };
+    const found = (closed: boolean): string[] => {
+      const inputs = c2({ ...o, ...(closed ? { intake: (x: Intake) => void x.mustNotOpen.push("api/vault/") } : {}) }).inputs();
+      const runs = { c2: run({ objects: [{ ...thing("container", "Card vault"), id: "safe", evidence: HIDDEN }] }) };
+      return Object.values(suggest({ base: planInterview(inputs), inputs, kept: { runs, problem: null }, workspace: NOTHING, scan: SCAN }).found).flatMap((l) => l.map((f) => f.id));
+    };
+    expect(found(false)).toEqual(["bmo:c2:object:card-vault"]);
+    expect(found(true)).toEqual([]);
+  });
+
+  it("leaves a part whose code is the top of the code folder", () => {
+    const top = (o: Options) => new Interview([files("src/a.ts", "src/b.ts")], { model: modelOf(shop), ...o });
+    const r = both(top, { c2: run({ objects: [thing("container", "Tea machine", { codePaths: ["."] })] }) });
+    expect(r.before).toEqual(["c2:ask:root / one / name = Tea machine"]);
+    expect(r.after).toEqual(r.before);
+  });
+});
+
+describe("an answer whose thing or line left main", () => {
+  const [BANK, LINE] = ["bmo:c1:object:bank", "bmo:c1:line:own>bank"];
+  const gone: [string, string, (w: Walk) => void][] = [
+    ["thing", BANK, (w) => w.edit((ws) => deleteElement(ws, w.element("Bank").id))],
+    [
+      "line",
+      LINE,
+      (w) =>
+        w.edit((ws) =>
+          deleteRelationship(
+            ws,
+            w
+              .elements()
+              .flatMap((e) => e.relationships ?? [])
+              .find((r) => r.destinationId === w.element("Bank").id)!.id,
+          ),
+        ),
+    ],
+  ];
+
+  it.each(gone)("shows and sends nothing of a file that was closed since: a %s", async (_, id, remove) => {
+    // The key of the suggestions is made in the settings folder of the account.
+    vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
+    try {
+      const w = new Walk(tmpDir(), { "src/a.ts": "export const a = 1;\n", "vault/pay.ts": "// 1\nexport const bank = 'https://bank.example';\n" }).begin();
+      const evidence: ImportEvidence[] = [inFile("src/a.ts", 1), { kind: "file", path: "vault/pay.ts", lines: [2, 2], text: "export const bank" }];
+      const file: ImportFile = {
+        schemaVersion: 1,
+        level: "c1",
+        objects: [thing("system", "Shop"), thing("system", "Bank", { external: true, evidence })],
+        relationships: [rel("shop", "bank", "Pays with", { evidence })],
+      };
+      const asked = { task: "import-level", level: "c1", by: "Ann", template: "import-level@4.0.0", backend: "api", model: "a model" } as const;
+      keepForCards({ project: w.main, drafts: w.drafts, disk: new DiskCode(w.dir) }, asked, file, [], { values: [], complete: true });
+      w.say(BANK, "yes").say(LINE, "yes").bring("c1");
+      remove(w);
+      const { intake } = readIntake(w.dir);
+      const page = async (): Promise<string> => (await client(w.dir).get("/api/import/interview")).text;
+      expect(w.card(id).state).toBe("changed");
+      expect(await page()).toContain("vault/pay.ts");
+      writeIntake(w.dir, { ...intake, mustNotOpen: ["vault/"] });
+      expect(w.card(id)).toMatchObject({ state: "changed", saw: [{ path: "src/a.ts" }], answer: { choice: "yes", bmo: { cites: [{ path: "src/a.ts" }] } } });
+      expect(await page()).not.toMatch(/vault\/pay|export const bank/);
+      // The answer itself is as it was: the path can be opened again.
+      expect(w.answer(id)!.bmo!.cites).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

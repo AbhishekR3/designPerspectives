@@ -131,7 +131,7 @@ const filledWith = (fields: readonly { key: string; kind: string; value?: unknow
 
 function checkImportReply({ project, drafts, disk }: ImportEnv, asked: unknown): void {
   const stored = readRequest(project.root);
-  if (stored && !CARD_TASKS.includes(stored.task)) fail(`The last import prompt is for ${stored.task}, whose answer has no place on the cards.`);
+  if (stored && !CARD_TASKS.includes(stored.task)) fail(`The last import prompt is for ${stored.task}, whose answer adds nothing to the questions of the guided import.`);
   if (stored && asked !== undefined && asked !== stored.task) fail(`The last import prompt is for ${stored.task}, not for ${String(asked)}.`);
   // A chat app's reply can stand in prose and in a fence: it is read as the page reads what a person pastes.
   let text: string | undefined;

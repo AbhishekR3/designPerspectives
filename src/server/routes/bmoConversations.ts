@@ -685,7 +685,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
   const ofParts =
     <T>(what: "draft" | "cards", use: (c: Context, store: ConversationStore, conv: StoredConversation) => T) =>
     async (c: Context): Promise<T> => {
-      const words = what === "draft" ? "the draft is made from the answers of the conversation" : "the answers of the conversation go onto the cards";
+      const words = what === "draft" ? "the draft is made from the answers of the conversation" : "the answers of the conversation are added to the questions of the guided import";
       for (const k of Object.keys(await objBody(c))) throw new HttpError(422, `Unknown field "${k}"; send an empty object: ${words}.`);
       p.mayUse(c, what === "draft" ? "draft.create" : "import");
       const { store, owner } = chats.storeFor(c);
@@ -693,7 +693,10 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       const conv = store.get(id);
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
       if (!conv.turns.some(isImportTurn))
-        throw new HttpError(409, `This conversation holds a question: ${what === "draft" ? "a draft is made from the parts of an import" : "only the parts of an import go onto the cards"}.`);
+        throw new HttpError(
+          409,
+          `This conversation holds a question: ${what === "draft" ? "a draft is made from the parts of an import" : "only the parts of an import are added to the questions of the guided import"}.`,
+        );
       const held: (() => void)[] = [];
       try {
         // A part whose answer is on its way would be missing from the result without a word.
@@ -709,7 +712,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
    * left of it. The paths in it are not looked at: a draft and the cards each have their own rule.
    */
   const mergedAnswer = (conv: StoredConversation, what: "draft" | "cards") => {
-    const nothing = `so there is nothing to ${what === "draft" ? "make a draft of" : "put onto the cards"}.`;
+    const nothing = `so there is nothing to ${what === "draft" ? "make a draft of" : "add to the questions"}.`;
     const answered = conv.turns.filter((t) => t.file);
     if (!answered.length) throw new HttpError(409, `No part of this import has an answer yet, ${nothing}`);
     const { task, level, container } = answered[0]!.selectors;

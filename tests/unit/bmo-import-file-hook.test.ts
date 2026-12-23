@@ -80,7 +80,7 @@ describe("values that are sent as they are, for an answer that everyone in the p
     const { env } = shop();
     const ask = (cards: boolean) => () => previewOf(plan(env, "all", cards), s, destinationOf(s, null));
     expect(ask(true)).toThrow(
-      "What BMO answers here goes onto the cards, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. It cannot do that for all of them at once. Pick the items one by one, or leave them masked.",
+      "What BMO answers here is added to the questions of the guided import, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. It cannot do that for all of them at once. Pick the items one by one, or leave them masked.",
     );
     expect(ask(false)().user).toContain("hunter2horse");
   });

@@ -600,21 +600,31 @@ const FROM_INTERVIEW = "interview:";
  * interview: their questions hold names from the repository (a folder's path), also of a folder that was closed since, and the
  * prompt takes what stands here as said by the person. The item's own text is a JSON string: BMO wrote it from the repository, and a
  * quote in it must not end it and go on as the person's words. `quote` makes that string: a prompt masks the text first, since a
- * value whose quote is escaped is not found after.
+ * value whose quote is escaped is not found after. `closed`: whether a text names a path that is closed now. A question of BMO's that
+ * does stays on the checklist, for a person to answer, and is only counted here (`leftOut`), with its answer.
  */
-export function answerNotes(root: string, quote: (text: string) => string = JSON.stringify): { id: string | null; text: string }[] {
+export function answerNotes(
+  root: string,
+  quote: (text: string) => string = JSON.stringify,
+  closed: (text: string) => boolean = () => false,
+): { notes: { id: string | null; text: string }[]; leftOut: number } {
   const items = readItems(root);
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
-  const out: { id: string | null; text: string }[] = [];
+  const notes: { id: string | null; text: string }[] = [];
+  let leftOut = 0;
   for (const i of items) {
     if (i.starter?.startsWith(FROM_INTERVIEW)) continue;
     const id = i.target && i.target.type !== "diagram" ? i.target.id : null;
     const item = quote(i.text);
-    if (i.answer) out.push({ id, text: `${label[i.kind]} ${item}: ${i.answer}` });
+    const add = (text: string): void => {
+      if (i.source === "bmo" && closed(i.text)) leftOut++;
+      else notes.push({ id, text });
+    };
+    if (i.answer) add(`${label[i.kind]} ${item}: ${i.answer}`);
     // Not typed by the person, so never evidence; still worth telling BMO so it neither asks again nor doubts it.
-    else if (i.kind === "assumption" && i.status === "done") out.push({ id, text: `The person confirmed the assumption ${item}.` });
-    else if (i.kind === "assumption" && i.status === "wrong") out.push({ id, text: `The person marked the assumption ${item} as wrong: it does not hold.` });
-    else if (i.kind === "question" && i.status === "skipped") out.push({ id, text: `The person does not know the answer to ${item}; do not ask it again.` });
+    else if (i.kind === "assumption" && i.status === "done") add(`The person confirmed the assumption ${item}.`);
+    else if (i.kind === "assumption" && i.status === "wrong") add(`The person marked the assumption ${item} as wrong: it does not hold.`);
+    else if (i.kind === "question" && i.status === "skipped") add(`The person does not know the answer to ${item}; do not ask it again.`);
   }
-  return out;
+  return { notes, leftOut };
 }

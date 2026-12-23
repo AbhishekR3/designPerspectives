@@ -15,6 +15,7 @@
 import { pathsCover, slugify, splitTech } from "../core/modelEdits.js";
 import {
   DONT_KNOW,
+  REJECTED_IN_REVIEW,
   type ImportEvidence,
   type InterviewAnswer,
   type InterviewCard,
@@ -157,6 +158,14 @@ const textIn = (v: InterviewValue | undefined): string | undefined => (typeof v 
 export const ticksIn = (v: InterviewValue | undefined): InterviewTicks | null => {
   const t = v as Partial<InterviewTicks> | undefined;
   return typeof t === "object" && !Array.isArray(t) && Array.isArray(t.yes) && Array.isArray(t.no) ? (t as InterviewTicks) : null;
+};
+/**
+ * The parts a person ticked on a card that asks which ones a person or a system has to do with, or null: it is done once main has a
+ * line of each of these, not with a line of any part. One that is asked again (rejected in a review, or its line left main) has them still.
+ */
+const partsTicked = (a: InterviewAnswer | undefined): string[] | null => {
+  const yes = ticksIn(a?.values?.parts)?.yes ?? [];
+  return a?.choice === "parts" || (a?.choice === REJECTED_IN_REVIEW && yes.length) ? yes : null;
 };
 const byName = (a: InterviewOption, b: InterviewOption): number => cmp(a.label.toLowerCase(), b.label.toLowerCase()) || cmp(a.id, b.id);
 const words = (text: string): string => `-${slugify(text)}-`;
@@ -1637,7 +1646,7 @@ function c2Section(s: Scope): SectionBuild {
     if (!uses.length || !things.size) continue;
     const id = cardIds.uses(p.id);
     const a = s.stored(id);
-    const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []) : null;
+    const picked = partsTicked(a);
     const line = (e: InterviewObject | null | undefined) => (e ? model.lines(p.id, e.id)[0] : undefined);
     const lines = picked ? picked.map((ref) => line(end(ref)?.el)) : [[...things.values()].map((t) => line(t.el)).find(Boolean)];
     const label = uses.map((r) => r.description).find(saysWhat);
@@ -1955,7 +1964,7 @@ function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, l
       if (!a && !parts.length && at.some(places.waits)) return null;
       const [label, other] = [labelOf(ways.out ? out : back), ways.out && ways.back ? labelOf(back) : null];
       // What a person ticked is done once main has every line of it.
-      const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []).map((ref) => end(ref)?.el?.id ?? "") : null;
+      const picked = partsTicked(a)?.map((ref) => end(ref)?.el?.id ?? "") ?? null;
       const drawn = [ways.out, ...(other !== null && (textIn(a?.values?.back) ?? other).trim() ? [false] : [])];
       const lines =
         picked?.flatMap((part) => drawn.map((outward) => model.lines(outward ? part : system.id, outward ? system.id : part)[0]?.id)) ??

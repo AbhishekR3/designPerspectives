@@ -27,6 +27,7 @@ import type { Workspace } from "../core/workspace.js";
 import { analyse, defaultState, related, snapshotModel, type Candidate, type ModelObject, type ModelSnapshot } from "../import/analysis.js";
 import { checkImport, KIND_OF, type ModelView } from "../import/checks.js";
 import { applyImport } from "../import/importer.js";
+import { evidenceIndex, type SharedCode } from "../import/interviewGround.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
 import { pointer } from "../import/schema.js";
@@ -122,6 +123,7 @@ export class LevelUnits<S extends UnitSetup = LevelSetup> {
   readonly #owners = new Map<string, Owner>();
   #sizes: Map<string, UnitSize> | null = null;
   #bytes: Map<string, number> | null = null;
+  #shared: readonly SharedCode[] | null = null;
 
   constructor(setup: S) {
     this.setup = setup;
@@ -182,6 +184,13 @@ export class LevelUnits<S extends UnitSetup = LevelSetup> {
   /** Whether a folder is that of another candidate than `id`. */
   isAnothers(folder: string, id: string): boolean {
     return [...(this.#byCode.get(folder) ?? [])].some((other) => other !== id);
+  }
+
+  /** C2: the candidates with the same code as this one: they run from one image or one folder, or are what is in that folder. */
+  sameCode(id: string): string[] {
+    this.#shared ??= evidenceIndex(this.setup.evidence).shared;
+    const parts = this.#shared.find((g) => g.parts.some((p) => p.id === id))?.parts ?? [];
+    return [...new Set(parts.flatMap((p) => [p.id, ...(p.folder === null ? [] : (this.#byCode.get(p.folder) ?? []))]))].filter((x) => x !== id);
   }
 
   /** The known product a candidate alone runs, as a slug. */
@@ -466,7 +475,8 @@ interface Known {
  * 2. its evidence (`citedBy`), only for a candidate with no folder: a database of a compose file, seldom called what its service is
  *    ("db"), or a package at the top. What cites code can as well be a neighbour (a database cites the package file of its service),
  *    so where there is code only an object with code is taken. Not an object that is another candidate, and not when it could be
- *    several;
+ *    several. One on the folder of another candidate is taken only when nothing else could be it, it names this candidate alone, and
+ *    the two run the same code, of which the other is an object already: a job from the image of a service;
  * 3. (`resolve` only) the product it alone runs, and the closest folder above its code, or the only one below it.
  *
  * `sure`: only the first two. What cannot be told is not guessed: a line that is left out is named in a warning, one to the wrong
@@ -511,13 +521,24 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
     return t.all.find((o) => names.includes(o.slug) && !mapsAnother(o, id));
   };
   const plain = (t: Together, id: string): Known | undefined => (c3 ? byFolder(t, id) : (byName(t, id) ?? byFolder(t, id)));
+  /** Whether an object is on the folder of another one because their candidates run the same code. */
+  const isBeside = (t: Together, o: Known, id: string): boolean =>
+    level.sameCode(id).some((other) => {
+      const is = plain(t, other);
+      if (!is || is === o) return false;
+      const theirs = new Set([...is.codePaths.map(trimSlashes), ...level.codeFolders(other)]);
+      return o.codePaths.map(trimSlashes).every((p) => theirs.has(p) || !level.isAnothers(p, id));
+    });
   const byEvidence = (t: Together, id: string): Known | undefined => {
     if (level.codeFolders(id).length) return undefined;
     const taken = (t.taken ??= new Set(level.units.flatMap((u) => plain(t, u.id) ?? [])));
     const code = level.hasCode(id);
     const citing = t.all.filter((o) => o.cites.has(id) && (!code || o.codePaths.length > 0) && !taken.has(o) && !mapsAnother(o, id) && [...o.cites].every((x) => x === id || plain(t, x)));
     const only = citing.filter((o) => o.cites.size === 1);
-    return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
+    // What runs a known product is found by that (`byProductOrNear`), and is no second program of a service.
+    if (citing.length || level.productOf(id) !== undefined) return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
+    const beside = t.all.filter((o) => o.cites.size === 1 && o.cites.has(id) && !taken.has(o) && isBeside(t, o, id));
+    return beside.length === 1 ? beside[0] : undefined;
   };
   const byProductOrNear = (t: Together, id: string): Known | undefined => {
     const runs = t.named.get(level.productOf(id) ?? "");
@@ -703,7 +724,7 @@ export function withoutGonePaths(file: ImportFile, code: CodeSource | null): { f
 interface KeepPaths {
   codePaths?: (p: string) => boolean;
   keyCode?: (p: string) => boolean;
-  evidence?: (p: string) => boolean;
+  evidence?: (e: ImportEvidence) => boolean;
 }
 
 /** `x` with the paths that stay; a list with none left goes. The same object when nothing goes. */
@@ -721,19 +742,21 @@ function withPaths<T extends ImportObject | ImportRelationship>(x: T, keep: Keep
   const { keyCode } = x as Partial<ImportObject>;
   if (keep.codePaths && codePaths) put("codePaths", codePaths, keep.codePaths);
   if (keep.keyCode && keyCode) put("keyCode", keyCode, (k: KeyCodeEntry) => keep.keyCode!(k.path));
-  if (keep.evidence && evidence) put("evidence", evidence, (e: ImportEvidence) => e.kind !== "file" || keep.evidence!(e.path));
+  if (keep.evidence && evidence) put("evidence", evidence, keep.evidence);
   return changed ? (out as T) : x;
 }
 
 /**
  * The file without the paths that are closed to BMO, and without the objects and relationships that have no other: a person's own agent can
- * read what dp would not send. One warning says how many, and never which. `open`: whether dp may open a path for BMO, as `openPaths`
- * says it. `onMain`: what the model has is no secret of a closed folder, so only its paths go.
+ * read what dp would not send. One warning says how many, and never which. The one rule for the moment an answer is stored and for every look
+ * at the page after it (interviewSuggest.ts), since a path can be closed later. `open`: whether dp may open a path for BMO, as `openPaths`
+ * says it; `fact`: whether it may open the file a fact of the scan stands in, undefined for one no scan has, which says nothing.
+ * `onMain`: what the model has is no secret of a closed folder, so only its paths go.
  */
 export function withoutClosedPaths(
   file: ImportFile,
-  open: { file: (rel: string) => boolean; folder: (rel: string) => boolean },
-  onMain: (id: string) => boolean,
+  open: { file: (rel: string) => boolean; folder: (rel: string) => boolean; fact?: (id: string) => boolean | undefined },
+  onMain: (id: string, x: ImportObject | ImportRelationship) => boolean,
 ): { file: ImportFile; warnings: FieldError[] } {
   const gone = new Set<string>();
   const stays = (is: (rel: string) => boolean) => (p: string) => {
@@ -742,21 +765,29 @@ export function withoutClosedPaths(
     gone.add(rel ?? p);
     return false;
   };
-  const keep: KeepPaths = { codePaths: stays(open.folder), keyCode: stays(open.file), evidence: stays(open.file) };
+  const fileStays = stays(open.file);
+  /** Whether evidence stays; undefined: it names no path. */
+  const evidence = (e: ImportEvidence): boolean | undefined => {
+    if (e.kind !== "scan") return e.kind === "file" ? fileStays(e.path) : undefined;
+    const is = open.fact?.(e.fact);
+    if (is === false) gone.add(e.fact);
+    return is;
+  };
+  const keep: KeepPaths = { codePaths: stays(open.folder), keyCode: fileStays, evidence: (e) => evidence(e) !== false };
   const paths = (x: ImportObject | ImportRelationship): number =>
-    (x.codePaths?.length ?? 0) + ((x as Partial<ImportObject>).keyCode?.length ?? 0) + (x.evidence ?? []).filter((e) => e.kind === "file").length;
+    (x.codePaths?.length ?? 0) + ((x as Partial<ImportObject>).keyCode?.length ?? 0) + (x.evidence ?? []).filter((e) => evidence(e) !== undefined).length;
   /** Nothing is left of what it had. */
   const emptied = (was: ImportObject | ImportRelationship, now: typeof was): boolean => paths(was) > 0 && paths(now) === 0;
   const left = new Set<string>();
   const objects = file.objects.flatMap((o) => {
     const now = withPaths(o, keep);
-    if (!emptied(o, now) || onMain(o.id)) return [now];
+    if (!emptied(o, now) || onMain(o.id, o)) return [now];
     left.add(o.id);
     return [];
   });
   const relationships = file.relationships.flatMap((r) => {
     const now = withPaths(r, keep);
-    return [r.source, r.target, r.via].some((e) => e !== undefined && left.has(e)) || (emptied(r, now) && !(r.id !== undefined && onMain(r.id))) ? [] : [now];
+    return [r.source, r.target, r.via].some((e) => e !== undefined && left.has(e)) || (emptied(r, now) && !(r.id !== undefined && onMain(r.id, r))) ? [] : [now];
   });
   if (!gone.size) return { file, warnings: [] };
   const message = `The answer names ${plural(gone.size, "file or folder", "files or folders")} that dp may not open for BMO. dp leaves out ${gone.size === 1 ? "that one" : "those"}, and what stands only there.`;

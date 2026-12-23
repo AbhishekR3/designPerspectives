@@ -505,7 +505,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const w = who(c);
     if (cards) {
       const why = decide("import", w, "main");
-      if (why) throw new HttpError(403, `${why} The answer would be stored for the cards of the guided import.`);
+      if (why) throw new HttpError(403, `${why} The answer would be stored for the questions of the guided import.`);
     } else if (effect === "new-draft") {
       const why = decide("draft.create", w, "main");
       if (why) throw new HttpError(403, `${why} This task makes a draft. ${HANDOFF_HINT}`);
@@ -555,7 +555,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (selectors.sendAsIs === "all")
         throw new HttpError(
           422,
-          '"sendAsIs": "all" is not taken for an answer that goes onto the cards: everyone in the project can open them, so dp has to keep those values out of it. Choose the masked items one by one.',
+          '"sendAsIs": "all" is not taken for an answer that is added to the questions of the guided import: everyone in the project can open them, so dp has to keep those values out of it. Choose the masked items one by one.',
         );
       needCards(ctx);
     }
@@ -615,7 +615,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   /** BmoError and a refused build as JSON answers with the right status. */
   const fail = (c: Context, e: unknown): Response => {
     if (e instanceof StalePreview) return c.json({ detail: e.message, stale: true } satisfies BmoStaleFailure, 409);
-    if (e instanceof BmoInvalid) return c.json({ detail: e.message, errors: e.errors, pasteBack: e.pasteBack, warnings: e.warnings } satisfies BmoRunFailure, 422);
+    if (e instanceof BmoInvalid) return c.json({ detail: e.message, errors: e.errors, pasteBack: e.pasteBack, warnings: e.warnings, ...e.reply } satisfies BmoRunFailure, 422);
     if (e instanceof BmoError && e.kind === "too-large") return c.json({ detail: e.message, suggestedWindow: e.tooLarge?.suggestedWindow ?? null } satisfies BmoTooLongFailure, 413);
     if (e instanceof BmoError) return c.json({ detail: e.message }, KIND_STATUS[e.kind] as 409);
     throw e;

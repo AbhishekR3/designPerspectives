@@ -11,19 +11,18 @@ import type { Drafts } from "../core/drafts.js";
 import { checkKeyCode, keyCodeListText } from "../core/keyCode.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
-import { isHidden } from "../core/util.js";
 import { isMissingLine } from "../import/checks.js";
 import { loadInterview, scanMark, type LoadedInterview } from "../import/importStatus.js";
 import { bmoIds } from "../import/interviewFamilies.js";
-import type { Intake } from "../import/intake.js";
-import { openPaths } from "../import/openOnly.js";
 import { pointer } from "../import/schema.js";
 import type { BmoCardsMade, FieldError, ImportFile } from "../shared/types.js";
 import { importToStore } from "./conversations.js";
 import { fileGate, searchGate, type GateEnv } from "./fileGate.js";
 import { proposalOf, withoutClosedPaths, withoutGonePaths } from "./importParts.js";
-import { runSection, writeRun, type BmoRunKept } from "./interviewBmo.js";
-import { selectFiles, type SentValues } from "./redact.js";
+import { readKept, runSection, writeRun, type BmoKept, type BmoRunKept } from "./interviewBmo.js";
+import { suggest } from "./interviewSuggest.js";
+import { namesClosed, openNow } from "./openNow.js";
+import type { SentValues } from "./redact.js";
 
 /** Who asked what. The time and the scan are the ones of now. */
 export interface KeepRun extends Omit<BmoRunKept, "at" | "scan" | "file"> {
@@ -31,7 +30,7 @@ export interface KeepRun extends Omit<BmoRunKept, "at" | "scan" | "file"> {
   container?: string;
 }
 
-export const NOT_KEPT = "The answer holds a value that this run sent as it is, or something that looks like a secret, so it is not put on the cards.";
+export const NOT_KEPT = "The answer holds a value that this run sent as it is, or something that looks like a secret, so dp does not keep it.";
 
 /** `sent`: what the run let through as it is; `{ values: [], complete: true }` for an answer dp sent nothing for. */
 export function keepForCards(env: { project: Project; drafts: Drafts; disk: CodeSource }, run: KeepRun, file: ImportFile, warnings: FieldError[], sent: SentValues): BmoCardsMade {
@@ -51,14 +50,11 @@ export function keepForCards(env: { project: Project; drafts: Drafts; disk: Code
   const [files, code] = [fileGate(gateEnv), searchGate(gateEnv)];
   // What is closed is not known, so nothing of the answer can be trusted to be open.
   if ("problem" in files || "problem" in code)
-    return refused("The answer is not put on the cards: the import intake or the ignore list has problems, so dp cannot tell which files are closed. Fix them under Advanced.");
+    return refused("The import intake or the ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page, under Advanced.");
   const { elements, relationships } = buildIndex(project.workspace);
   const now = openNow(gateEnv.view.code, files);
   const closed = namesClosed(gateEnv.view.code, files, now);
-  const open = withoutClosedQuestions(
-    withoutClosedPaths(kept.file, now, (id) => elements.has(id) || relationships.has(id)),
-    closed,
-  );
+  const open = withoutClosedPaths(kept.file, now, (id) => elements.has(id) || relationships.has(id));
   const there = withoutGonePaths(open.file, gateEnv.view.code);
   const found = withoutLostKeyCode(there.file, gateEnv.view.code, code);
   // The check of the answer names what it did not find, also where dp may not look.
@@ -67,13 +63,16 @@ export function keepForCards(env: { project: Project; drafts: Drafts; disk: Code
     return !closed(w.message) && (file === undefined || now.file(cleanRel(file) ?? ""));
   });
   const said = [...warned, ...open.warnings, ...there.warnings, ...found.warnings];
+  const next: BmoRunKept = { ...who, at: new Date().toISOString(), scan: scanMark(project.root), file: found.file };
+  const stays = addsNothing(env, section, next);
   try {
-    writeRun(project.root, section, { ...who, at: new Date().toISOString(), scan: scanMark(project.root), file: found.file });
+    if (!stays) writeRun(project.root, section, next);
   } catch (e) {
     if (e instanceof ModelError) return refused(e.message);
     throw e;
   }
 
+  // A question that names what is closed is kept too: a person can answer it, and `answerNotes` says no word of it to BMO.
   const checklist = new ChecklistStore(checklistPath(project.root));
   const before = new Set(checklist.fromBmo().map((i) => i.id));
   let questionsAdded = 0;
@@ -85,13 +84,13 @@ export function keepForCards(env: { project: Project; drafts: Drafts; disk: Code
     said.push({ pointer: "/questions", message: `BMO's questions are not on the checklist: ${e.message}` });
   }
   const cards = loadInterview(project, drafts);
-  const made = cards.made?.get(section);
+  const made = stays ? undefined : cards.made?.get(section);
   const questions = checklist.fromBmo().flatMap((i) => (before.has(i.id) ? [] : [bmoIds.check(i.id)]));
   const [suggestions, extras] = [made?.suggestions ?? 0, made?.extras ?? 0];
   return {
     stored: true,
     section,
-    text: madeText(suggestions, extras, questionsAdded),
+    text: madeText(suggestions, extras, questionsAdded, stays),
     suggestions,
     extras,
     questionsAdded,
@@ -100,71 +99,25 @@ export function keepForCards(env: { project: Project; drafts: Drafts; disk: Code
   };
 }
 
-interface Gate {
-  intake: Intake;
-  ignore: string[];
-  own: (rel: string) => boolean;
-}
-type OpenNow = Parameters<typeof withoutClosedPaths>[1];
-
-/** What may be named: as for any file dp opens for BMO, with a folder open when something in it can be. */
-function openNow(code: CodeSource, g: Gate): OpenNow {
-  const paths = openPaths(g.intake);
-  const file = selectFiles(code, g.intake, g.ignore, g.own);
-  // A folder above the ones in the scope is in it: `openPaths` judges that, so the gate is asked about the rest.
-  const folder = selectFiles(code, { ...g.intake, scope: { ...g.intake.scope, include: [] } }, g.ignore, g.own);
-  return {
-    file: (rel) => file.closedBy(rel) === null,
-    folder: (rel) => {
-      if (rel === "" || rel === ".") return true;
-      if (!paths.folder(rel)) return false;
-      // The rules are for files, by name too: a folder is judged by a file in it, so that `src/credentials` can be a part.
-      return folder.closedBy(code.kind(rel) === "dir" ? `${rel}/_` : rel) === null;
-    },
-  };
-}
-
-/** What stands around a path in a text: quotes, a list, a line number, a setting, the marks of Markdown. */
-const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
-
 /**
- * Whether a text names a path that is closed now. A word with a slash is a path when it starts in a folder of the code, and one with a
- * dot when it is a file at the top; both are when a glob of the intake or of the ignore list closes them. So "and/or" and "Node.js" are none.
+ * Whether an answer gives nothing while the one before still has something to say. It would take the place of that one, and nobody
+ * can bring back what is gone: so the earlier one stays.
  */
-function namesClosed(code: CodeSource, g: Gate, open: OpenNow): (text: string) => boolean {
-  const { mustNotOpen, scope } = g.intake;
-  const globs = openPaths({ mustNotOpen: [...mustNotOpen, ...scope.exclude, ...g.ignore.filter((x) => !x.includes(":"))], scope: { ...scope, include: [], exclude: [] } });
-  const closed = (written: string): boolean => {
-    let [from, to] = [0, written.length];
-    while (to > 0 && written[to - 1] === ".") to--;
-    while (from < to && written[from] === "/") from++;
-    const rel = cleanRel(written.slice(from, to));
-    if (!rel || !/[/\\.]/.test(written.slice(0, to))) return false;
-    if (!globs.folder(rel)) return true;
-    const top = rel.split("/")[0]!;
-    if (code.kind(top) !== "dir") return rel === top && code.kind(rel) === "file" && !open.file(rel);
-    if (isHidden(rel)) return !open.file(rel);
-    // Where nothing has this name it can be an address ("api/credentials"): the folder it would be in says whether it is closed.
-    let at = rel;
-    while (at !== top && code.kind(at) === null) at = at.slice(0, at.lastIndexOf("/"));
-    return code.kind(at) === "file" ? !open.file(at) : !open.folder(at);
+function addsNothing({ project, drafts }: { project: Project; drafts: Drafts }, section: string, run: BmoRunKept): boolean {
+  const { root, workspace } = project;
+  const kept = readKept(root);
+  if (!kept.runs[section]) return false;
+  const { plan, inputs } = loadInterview(project, drafts, { bmo: false });
+  if (!plan || !inputs) return false;
+  const gives = (runs: BmoKept["runs"]): boolean => {
+    const made = suggest({ base: plan, inputs, kept: { runs, problem: null }, workspace, scan: scanMark(root) }).made.get(section);
+    return !!made && made.suggestions + made.extras > 0;
   };
-  // A folder can have brackets in its name, and a path can stand in brackets.
-  return (text) => text.split(AROUND).some((word) => [word, ...word.split(/[()[\]]+/)].some(closed));
-}
-
-/** What `withoutClosedPaths` gave, without the questions and assumptions that name a closed path. Its one warning counts them too, and does not say which. */
-function withoutClosedQuestions({ file, warnings }: ReturnType<typeof withoutClosedPaths>, closed: (text: string) => boolean): ReturnType<typeof withoutClosedPaths> {
-  const { questions = [], assumptions = [] } = file;
-  const n = [...questions, ...assumptions].filter(closed).length;
-  if (!n) return { file, warnings };
-  const keep = (texts: readonly string[]): string[] => texts.filter((t) => !closed(t));
-  const them = counted(n, "question or assumption", "questions or assumptions");
-  const [first] = warnings;
-  const message = first
-    ? `${first.message} ${them} that ${n === 1 ? "names one is" : "name one are"} left out too.`
-    : `${them} ${n === 1 ? "names a file or folder that dp may not open for BMO, and is left out." : "name files or folders that dp may not open for BMO, and are left out."}`;
-  return { file: { ...file, questions: keep(questions), assumptions: keep(assumptions) }, warnings: [{ pointer: "", message }] };
+  try {
+    return gives(kept.runs) && !gives({ ...kept.runs, [section]: run });
+  } catch {
+    return false; // the page says that it cannot be shown
+  }
 }
 
 /** The file that a warning about evidence is about. */
@@ -195,11 +148,12 @@ function withoutLostKeyCode(file: ImportFile, code: CodeSource, gate: CodeGate):
 
 const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** What became of the answer, in whole sentences. */
-export function madeText(suggestions: number, extras: number, questions: number): string {
+/** What became of the answer, in whole sentences. `stays`: the answer before it is still the one that is shown. */
+export function madeText(suggestions: number, extras: number, questions: number, stays = false): string {
   const made = [...(suggestions ? [`made ${counted(suggestions, "suggestion")}`] : []), ...(extras ? [`found ${extras} more ${extras === 1 ? "thing" : "things"}`] : [])];
-  const first = made.length ? `BMO ${made.join(" and ")}.` : "BMO's answer has nothing new for the cards.";
-  return questions ? `${first} ${counted(questions, "question")} ${questions === 1 ? "was" : "were"} added.` : first;
+  if (made.length) return `BMO ${made.join(" and ")}.${questions ? ` ${counted(questions, "question")} ${questions === 1 ? "was" : "were"} added.` : ""}`;
+  if (questions) return `BMO made no ${stays ? "new suggestions. Its earlier ones stay" : "suggestions"}. It asks ${counted(questions, "question")}.`;
+  return stays ? "This answer adds nothing new. BMO's earlier suggestions stay." : "BMO's answer has no new suggestions.";
 }
 
 /** The first page with one of these cards, in the order the pages are asked. */

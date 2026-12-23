@@ -69,6 +69,7 @@ import {
   type BmoPickableThread,
   type BmoDestination,
   type BmoPreview,
+  type BmoRunFailure,
   type BmoRunLimits,
   type BmoRunResult,
   type BmoSendAsIs,
@@ -93,6 +94,7 @@ import { importExcerptOptions, importFiles } from "./importChoices.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
+import { checkPaste, replyProblemText } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
@@ -1929,7 +1931,7 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
   if (plan.cards && !scope.sentValues().complete)
     throw new BmoError(
       "refused",
-      `What BMO answers here goes onto the cards, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. ${
+      `What BMO answers here is added to the questions of the guided import, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. ${
         scope.sendAsIs === "all"
           ? "It cannot do that for all of them at once. Pick the items one by one, or leave them masked."
           : "It cannot tell one of them from the text around it. Leave that item masked."
@@ -1986,12 +1988,16 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
   };
 }
 
-/** The answer was not usable: what is wrong, by JSON pointer, and the text to paste back to BMO. */
+/**
+ * The answer was not usable: what is wrong, by JSON pointer, and the text to paste back to BMO. `reply`: the reply has no JSON answer
+ * that dp can read, in the words of the paste box.
+ */
 export class BmoInvalid extends Error {
   constructor(
     readonly errors: FieldError[],
     readonly pasteBack: string,
     readonly warnings: FieldError[] = [],
+    readonly reply: Pick<BmoRunFailure, "problem" | "problemText"> = {},
   ) {
     super(
       `The answer could not be used: ${errors.length} problem${errors.length === 1 ? "" : "s"}.${errors[0] ? ` First: ${errors[0].pointer ? `${errors[0].pointer}: ` : ""}${errors[0].message}` : ""}`,
@@ -2122,8 +2128,17 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   };
 
   let outcome;
+  let raw = "";
+  const backend: Backend = {
+    id: deps.backend.id,
+    run: async (req) => {
+      const r = await deps.backend.run(req);
+      raw = typeof r?.text === "string" ? r.text : "";
+      return r;
+    },
+  };
   try {
-    outcome = await runTask(plan.task, plan.inputs, plan.context, deps.backend, p.hash, deps.signal ? { signal: deps.signal } : {});
+    outcome = await runTask(plan.task, plan.inputs, plan.context, backend, p.hash, deps.signal ? { signal: deps.signal } : {});
   } catch (e) {
     const err = asBmoError(e);
     log(err.kind, { error: err.message });
@@ -2134,7 +2149,9 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   const res = outcome.result;
   if (!res.ok) {
     log("invalid", { ...(usage ? { usage } : {}), error: `The answer had ${res.errors.length} problem${res.errors.length === 1 ? "" : "s"}.` });
-    throw new BmoInvalid(res.errors, res.pasteBack);
+    // The answer to a handoff goes back to the agent that wrote it, with every problem; one that was pasted was looked at before.
+    const pc = backend.id === "handoff" ? null : checkPaste(raw, { output: plan.task.output });
+    throw new BmoInvalid(res.errors, res.pasteBack, [], pc && !pc.ok ? { problem: pc.problem, problemText: replyProblemText(pc) } : {});
   }
   try {
     let result: BmoRunResult;

@@ -6,7 +6,7 @@
  * a card that waits for another answer. Only what has none of these is something BMO found and dp did not. What waits, and what a
  * person said no to, is held back without a word. What has no place is counted in a note.
  *
- * Every path goes through `openPaths` here, on every read: one that was closed after BMO answered is not shown (S8).
+ * Every path goes through `openPaths` here, on every read: one that was closed after BMO answered is not shown, nor what stands only there (S8).
  */
 
 import { cleanRel } from "../core/codeFiles.js";
@@ -35,6 +35,7 @@ import {
   typedThings,
 } from "../import/interviewFamilies.js";
 import { openPaths } from "../import/openOnly.js";
+import type { Fact } from "../import/scan.js";
 import { optionsOf } from "../shared/interviewOptions.js";
 import {
   DONT_KNOW,
@@ -55,7 +56,7 @@ import {
   type InterviewSuggestion,
   type KeyCodeEntry,
 } from "../shared/types.js";
-import { LevelUnits, resolver, type UnitSetup } from "./importParts.js";
+import { LevelUnits, resolver, withoutClosedPaths, type UnitSetup } from "./importParts.js";
 import type { BmoKept, BmoRunKept } from "./interviewBmo.js";
 import { secretIn } from "./redact.js";
 
@@ -67,6 +68,8 @@ export interface SuggestInput {
   workspace: Workspace;
   /** sha1 of the bytes of evidence.json now (`BmoRunKept.scan`). */
   scan: string;
+  /** Whether a file is in the code folder now: dp saves no key code without its file. Without this nothing is left out for it. */
+  there?: (rel: string) => boolean;
 }
 
 /** What one answer of BMO's gave: for the message after it was asked. */
@@ -110,8 +113,9 @@ export function suggest(i: SuggestInput): Suggested {
   const all = new Cards(i);
   // The newest answer comes first: where two speak of one field, it is the one that is shown.
   const runs = Object.entries(i.kept.runs).sort(([a, x], [b, y]) => cmp(y.at, x.at) || cmp(a, b));
-  for (const [key, run] of runs) {
-    if (run.scan !== i.scan) all.note(key, "BMO answered before the last scan.");
+  for (const [key, stored] of runs) {
+    const run = { ...stored, file: all.open(stored.file) };
+    if (run.scan !== i.scan) all.note(key, "BMO's answer is older than the last scan. Ask again if the code has changed.");
     if (key === "labels") {
       all.labels(run);
       continue;
@@ -151,8 +155,6 @@ interface By {
   file: ImportFile;
   unsure: boolean;
   evidence: readonly ImportEvidence[];
-  /** Every file it rests on is closed now, so it is not said. */
-  closed: boolean;
 }
 
 type FieldOf<K extends InterviewField["kind"]> = Extract<InterviewField, { kind: K }>;
@@ -177,9 +179,13 @@ function spotOf<K extends InterviewField["kind"]>(card: InterviewCard, key: stri
 
 /** Whether a text looks like a secret, once for each text of an answer: the same answer is read on every look at the page. */
 const secrets = new WeakMap<ImportFile, Map<string, boolean>>();
-function isSecret(file: ImportFile, text: string): boolean {
+function secretsOf(file: ImportFile): Map<string, boolean> {
   let known = secrets.get(file);
   if (!known) secrets.set(file, (known = new Map()));
+  return known;
+}
+function isSecret(file: ImportFile, text: string): boolean {
+  const known = secretsOf(file);
   let is = known.get(text);
   if (is === undefined) known.set(text, (is = secretIn(text) !== null));
   return is;
@@ -192,8 +198,8 @@ class Cards {
   readonly byId: ReadonlyMap<string, InterviewObject>;
   readonly found: Record<string, BmoFound[]> = {};
   readonly #open: ReturnType<typeof openPaths>;
-  /** The facts of the scan: whether each is open now. */
-  readonly #facts: ReadonlyMap<string, boolean>;
+  /** The facts of the scan. null: the file it stands in is closed now. */
+  readonly #facts: ReadonlyMap<string, Fact | null>;
   readonly #cards = new Map<string, At>();
   readonly #lines = new Map<string, InterviewRel[]>();
   readonly #relationships: ReadonlyMap<string, InterviewRel>;
@@ -206,6 +212,7 @@ class Cards {
   readonly #notes: { section: string; rank: number; text: string }[] = [];
   readonly #kept: BmoKept;
   readonly #scan: string;
+  readonly #there: (rel: string) => boolean;
   #later: ReturnType<typeof laterCards> | null = null;
 
   constructor(i: SuggestInput) {
@@ -214,13 +221,13 @@ class Cards {
     this.workspace = i.workspace;
     this.#kept = i.kept;
     this.#scan = i.scan;
+    this.#there = i.there ?? (() => true);
     this.#open = openPaths(i.inputs.intake);
     const { elements, relationships } = i.inputs.model;
     this.byId = new Map(elements.map((e) => [e.id, e]));
     this.#relationships = new Map(relationships.map((r) => [r.id, r]));
     for (const r of relationships) this.#lines.set(pair(r.source, r.target), [...this.between(r.source, r.target), r]);
-    const open = new Set(i.inputs.open.facts.map((f) => f.id));
-    this.#facts = new Map(i.inputs.evidence.facts.map((f) => [f.id, open.has(f.id)]));
+    this.#facts = new Map<string, Fact | null>([...i.inputs.evidence.facts.map((f) => [f.id, null] as const), ...i.inputs.open.facts.map((f) => [f.id, f] as const)]);
     let n = 0;
     for (const section of i.base.sections) for (const card of section.cards) this.#cards.set(card.id, { card, section, n: n++ });
   }
@@ -267,40 +274,42 @@ class Cards {
     }
   }
 
-  /** What of a new thing's paths may be shown now. null: it has some that are closed, and no other, so it is not named either. */
-  shown(file: ImportFile, evidence: readonly ImportEvidence[] = [], codePaths: readonly string[] = []): { codePaths: string[]; cites: NonNullable<InterviewFromBmo["cites"]> } | null {
-    const paths = [...new Set(codePaths.flatMap((p) => this.folder(p) ?? []))];
-    let closed = codePaths.some((p) => this.folder(p) === null);
-    const cites: NonNullable<InterviewFromBmo["cites"]> = [];
-    for (const e of evidence) {
-      if (e.kind === "user") continue;
-      const rel = e.kind === "file" ? this.file(e.path) : null;
-      if (e.kind === "scan" ? this.#facts.get(e.fact) === false : rel === null) closed = true;
-      else if (e.kind === "scan" ? this.#facts.has(e.fact) : !(e.text && isSecret(file, e.text))) cites.push(e.kind === "file" ? { ...e, path: rel! } : e);
-    }
-    return closed && !paths.length && !cites.length ? null : { codePaths: paths, cites: cites.slice(0, CITES_FOUND) };
+  /** An answer without what is closed now, and without what rests on that alone: the rule of the moment it was stored (`withoutClosedPaths`), for the paths that were closed since. */
+  open(stored: ImportFile): ImportFile {
+    const fact = (id: string): boolean | undefined => {
+      const there = this.#facts.get(id);
+      return there === undefined ? undefined : there !== null;
+    };
+    const { file } = withoutClosedPaths(stored, { file: (rel) => this.file(rel) !== null, folder: (rel) => this.folder(rel || ".") !== null, fact }, (id, x) =>
+      "type" in x ? this.byId.get(id)?.kind === KIND_OF[x.type] : this.#relationships.has(id),
+    );
+    if (file !== stored) secrets.set(file, secretsOf(stored));
+    return file;
   }
 
-  /**
-   * Who says this. As when an answer is stored (`withoutClosedPaths`), what main has under this very ID goes on without the paths
-   * that are closed, and nothing else rests on those alone.
-   */
-  by(run: string, file: ImportFile, x: ImportObject | ImportRelationship): By {
-    const { id, evidence = [] } = x;
-    const onMain = id !== undefined && (this.byId.has(id) || this.#relationships.has(id));
-    const code = ((x as Partial<ImportObject>).keyCode ?? []).map(({ path }) => ({ kind: "file", path }) as const);
-    return { run, file, unsure: x.confidence === "low", evidence, closed: !onMain && this.shown(file, [...evidence, ...code], x.codePaths) === null };
+  /** The code of a new thing, and what BMO points to, as an answer keeps them. */
+  shown(file: ImportFile, evidence: readonly ImportEvidence[] = [], codePaths: readonly string[] = []): { codePaths: string[]; cites: NonNullable<InterviewFromBmo["cites"]> } {
+    const cites = evidence.flatMap((e): NonNullable<InterviewFromBmo["cites"]> => {
+      if (e.kind === "scan") return this.#facts.get(e.fact) ? [e] : [];
+      const path = e.kind === "file" ? this.file(e.path) : null;
+      return e.kind !== "file" || path === null || (e.text && isSecret(file, e.text)) ? [] : [{ ...e, path }];
+    });
+    return { codePaths: [...new Set(codePaths.flatMap((p) => this.folder(p) ?? []))], cites: cites.slice(0, CITES_FOUND) };
   }
 
-  /** The files BMO points to that are open. */
+  /** Who says this. */
+  by(run: string, file: ImportFile, { confidence, evidence = [] }: ImportObject | ImportRelationship): By {
+    return { run, file, unsure: confidence === "low", evidence };
+  }
+
+  /** The places BMO points to that are open: in a file, or where a fact of the scan stands. A folder is no place to look at. */
   #cites(evidence: readonly ImportEvidence[]): InterviewSuggestion["cites"] {
     const out = new Map<string, { path: string; line?: number }>();
     for (const e of evidence) {
-      if (e.kind !== "file") continue;
-      const path = this.file(e.path);
-      if (path === null) continue;
-      const line = e.lines?.[0];
-      out.set(pair(path, String(line)), { path, ...(line === undefined ? {} : { line }) });
+      const at = e.kind === "file" ? { path: e.path, line: e.lines?.[0] } : e.kind === "scan" ? this.#facts.get(e.fact) : null;
+      const path = !at || ("kind" in at && at.kind === "component-dir") ? null : this.file(at.path);
+      if (!at || path === null) continue;
+      out.set(pair(path, String(at.line)), { path, ...(at.line === undefined ? {} : { line: at.line }) });
       if (out.size === CITES_SUGGESTED) break;
     }
     return [...out.values()];
@@ -339,7 +348,7 @@ class Cards {
     const spot = at && spotOf(at.card, key, "text", choice);
     if (!at || !spot) return false;
     const text = oneLine(value ?? "");
-    if (!text || by.closed || !this.#claim(id, spot, key)) return true;
+    if (!text || !this.#claim(id, spot, key)) return true;
     const { card } = at;
     if (card.state === "inModel" || text.length > spot.field.max || ((key === "label" || key === "back") && isUses(text)) || isSecret(by.file, text)) return true;
     const now = [spot.field.value, ...(spot.field.offers ?? []).map((o) => o.text), card.answer?.values?.[key], key === "name" ? card.name : undefined];
@@ -379,7 +388,7 @@ class Cards {
     const value = code
       .flatMap((k) => {
         const path = this.file(k.path);
-        return path === null || !pathsCover(spot.field.paths, path) || [k.name, k.note].some((t) => t !== undefined && isSecret(by.file, t)) ? [] : [{ ...k, path }];
+        return path === null || !pathsCover(spot.field.paths, path) || [k.name, k.note].some((t) => t !== undefined && isSecret(by.file, t)) || !this.#there(path) ? [] : [{ ...k, path }];
       })
       .slice(0, spot.field.max);
     if (!value.length || !this.#claim(id, spot, "code")) return;
@@ -444,7 +453,7 @@ class Cards {
     if (!this.#notes.some((n) => n.section === section && n.text === text)) this.#notes.push({ section, rank, text });
   }
 
-  /** What an answer can hold and no card takes. What there is none of is not named. */
+  /** What an answer can hold and no card takes, and where a person gets it. What there is none of is not named. */
   notTaken(key: string, file: ImportFile): void {
     const sum = (of: (o: ImportObject) => number): number => file.objects.reduce((n, o) => n + of(o), 0);
     const all: [n: number, one: string][] = [
@@ -456,8 +465,8 @@ class Cards {
     const what = all.filter(([n]) => n > 0).map(([n, one]) => `${n} ${n === 1 ? one : `${one}s`}`);
     if (!what.length) return;
     const list = [what.slice(0, -1).join(", "), what.at(-1)!].filter(Boolean).join(" and ");
-    const them = all.reduce((n, [x]) => n + x, 0) === 1 ? "it" : "those";
-    this.note(key, `BMO also proposed ${list}. Cards do not take ${them}: ask through Bring in a level under Advanced.`, 3);
+    const [those, them] = all.reduce((n, [x]) => n + x, 0) === 1 ? ["it", "it"] : ["those", "them"];
+    this.note(key, `BMO also proposed ${list}. There is no question here for ${those}. To get ${them}, open the Import page, then Advanced, then Bring in a level.`, 3);
   }
 
   result(): Suggested {
@@ -486,8 +495,8 @@ class Cards {
 // ------------------------------------------------------------------ the answer about one level
 
 /**
- * Why a thing of the answer can be no end of a line: it `waits` for another answer, is `gone` (a person said no, or all of it is
- * closed), is `more` than is shown, or is `lost` (dp cannot tell what it is).
+ * Why a thing of the answer can be no end of a line: it `waits` for another answer, is `gone` (a person said no), is `more` than is
+ * shown, or is `lost` (dp cannot tell what it is).
  */
 type Not = "waits" | "gone" | "more" | "lost";
 
@@ -568,8 +577,8 @@ class Level {
   /** The cards that ask about a line, by its ends, and the lines a person drew in a row. */
   readonly #lines = new Map<string, string>();
   readonly #drawn = new Set<string>();
-  /** The lines only BMO found, by their ends: those somebody answered, then those of this answer. An ID alone does not tell them: an end is in it by BMO's name until main has it. */
-  readonly #answered = new Set<string>();
+  /** The lines only BMO found, by their ends: the card of those somebody answered, then those of this answer. An ID alone does not tell them: an end is in it by BMO's name until main has it. */
+  readonly #answered = new Map<string, string>();
   readonly #shown = new Set<string>();
   /** The things only BMO found that a person approved: the card of each by its kind and the name the person gave it, and the name in that card's ID by the thing. */
   readonly #approved = new Map<string, string>();
@@ -603,7 +612,7 @@ class Level {
     for (const c of this.#cards) this.#index(c);
     for (const [id, { bmo, values }] of Object.entries(all.inputs.file.answers)) {
       const known = bmo ? readBmoId(id) : null;
-      if (known?.kind === "line" && known.section === section.id && bmo?.kind === "line") this.#answered.add(pair(this.#there(bmo.from), this.#there(bmo.to)));
+      if (known?.kind === "line" && known.section === section.id && bmo?.kind === "line") this.#answered.set(pair(this.#there(bmo.from), this.#there(bmo.to)), id);
       if (known?.kind !== "object" || known.section !== section.id || bmo?.kind !== "object") continue;
       const typed = typeof values?.name === "string" ? values.name.trim() : "";
       this.#approved.set(pair(bmo.type, nameSlug(typed || bmo.name)), id);
@@ -623,12 +632,8 @@ class Level {
     if (this.section.state !== "open" && this.section.state !== "final") return;
     const { objects, relationships } = this.run.file;
     this.#place(objects);
-    const closed = new Set(objects.flatMap((o) => (this.#by(o).closed ? [o.id] : [])));
     const legs = relationships.flatMap((r): Leg[] => {
-      const by = this.#by(r);
-      // One that does not say where it stands is known from its ends.
-      if (by.closed || (!by.evidence.length && [r.source, r.target, r.via].some((end) => end !== undefined && closed.has(end)))) return [];
-      const one = { technologies: r.technologies ?? [], by };
+      const one = { technologies: r.technologies ?? [], by: this.#by(r) };
       if (r.via === undefined) return [{ ...one, from: r.source, to: r.target, label: r.description }];
       return [
         { ...one, from: r.source, to: r.via, label: r.description },
@@ -741,8 +746,8 @@ class Level {
     const of = new Map<string, string[]>();
     for (const id of level.folders.keys()) {
       const hit = sure(id, objects);
-      // On main it can have another name than BMO's. Unless the answer has that very thing too, what BMO found there is that one.
-      const o = hit === null || said.has(hit) ? hit : alone(id, objects);
+      // On main it, or one next to it, can have another name than BMO's. Unless the answer has that very thing of main too, what BMO found there is that one.
+      const o = hit !== null && said.has(hit) ? hit : alone(id, objects);
       if (o !== null) of.set(o, [...(of.get(o) ?? []), id]);
     }
     return { units: level, of };
@@ -976,10 +981,13 @@ class Level {
     if (asked !== undefined) {
       const { choice, bmo } = answers[asked]!;
       if (asked !== id && bmo?.kind === "object" && this.#apart(o, bmo.codePaths)) return this.#lost(o);
-      return choice === "no" ? this.#not(o, "gone") : this.#at(o, `card:${asked}`);
+      if (choice === "no") return this.#not(o, "gone");
+      // Where a person wrote something else, the card says what BMO said, as a card of dp's does. So a text they put back is known as BMO's.
+      this.all.text(this.#by(o), asked, "name", o.name);
+      this.#values(o, [asked], null);
+      return this.#at(o, `card:${asked}`);
     }
     const shown = this.all.shown(this.run.file, o.evidence, o.codePaths);
-    if (!shown) return this.#not(o, "gone");
     const by = this.#by(o);
     const bmo: InterviewFromBmo = {
       kind: "object",
@@ -1129,14 +1137,18 @@ class Level {
     if (!readBmoId(id)) return this.all.more(this.#key);
     const ends = pair(this.#there(a.ref!), this.#there(b.ref!));
     const { answers } = this.all.inputs.file;
-    if (Object.hasOwn(answers, id) || this.#answered.has(ends)) return;
+    const answered = this.#answered.get(ends);
+    if (answered !== undefined) {
+      this.all.text(l.by, answered, "label", l.label);
+      this.all.text(l.by, answered, "technology", l.technologies.join(", "));
+    }
+    if (answered !== undefined || Object.hasOwn(answers, id)) return;
     // "No" and "I don't know" hold no ends, and the ID of such a card has the names of its time.
     const names = (t: Thing): string[] => [t.key, t.said, this.#slugs.get(this.#there(t.ref!)) ?? t.key];
     const before = names(a).flatMap((from) => names(b).map((to) => bmoIds.line(this.#key, from, to)));
     if (before.some((x) => Object.hasOwn(answers, x) && !answers[x]!.bmo)) return;
     if (this.#shown.has(ends)) return this.all.more(this.#key);
     const shown = this.all.shown(this.run.file, l.by.evidence);
-    if (!shown) return;
     // The ID on main where it has one: the card of its candidate can be gone after the next scan.
     const end = ({ ref, main }: Thing): InterviewEnd => (ref === "own" || main === undefined ? ref! : `el:${main}`);
     const bmo: InterviewFromBmo = { kind: "line", from: end(a), to: end(b), ...(shown.cites.length ? { cites: shown.cites } : {}) };

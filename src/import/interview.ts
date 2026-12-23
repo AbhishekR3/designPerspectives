@@ -233,11 +233,14 @@ function settled(i: InterviewInputs): { plan: InterviewPlan; answers: InterviewF
 export function planInterview(i: InterviewInputs): InterviewPlan {
   const { undone, ...now } = settled(i);
   if (!undone.size) return now.plan;
-  const sections = now.plan.sections.map((s) => ({
-    ...s,
-    cards: s.cards.map((c) => (undone.has(c.id) && c.state === "changed" ? { ...c, note: undone.get(c.id)!, answer: answerNow(c, i.file.answers[c.id]!, s.lists, now.plan.listedAs.get(s.id)!) } : c)),
-  }));
-  return { ...now.plan, sections };
+  const again = (s: InterviewSection, c: InterviewCard): InterviewCard => {
+    const note = c.state === "changed" ? undone.get(c.id) : undefined;
+    if (note === undefined) return c;
+    // Their choice as it was. What is BMO's in it stays as the card shows it (`finished`), without what was closed since.
+    const { bmo: _bmo, ...answer } = answerNow(c, i.file.answers[c.id]!, s.lists, now.plan.listedAs.get(s.id)!);
+    return { ...c, note, answer: { ...answer, ...(c.answer?.bmo ? { bmo: c.answer.bmo } : {}) } };
+  };
+  return { ...now.plan, sections: now.plan.sections.map((s) => ({ ...s, cards: s.cards.map((c) => again(s, c)) })) };
 }
 
 /**

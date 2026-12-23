@@ -1,14 +1,17 @@
 /** Whose text it is when a person takes a value of BMO's on a card of the import interview (COD-17, COD-03, Wave 15b): marked "bmo", kept so after BMO's file is gone, never taken for a person's words, and never something a page can claim. */
 
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cardIds, OTHER_CATEGORY } from "../../src/import/interviewFamilies.js";
 import { readIntake, writeIntake } from "../../src/import/intake.js";
 import { takenIntake } from "../../src/import/interviewState.js";
 import { typedTextsAt } from "../../src/import/review.js";
-import type { ImportEvidence, InterviewAnswerInput, InterviewSuggestion } from "../../src/shared/types.js";
+import type { ImportEvidence, ImportFile, InterviewAnswerInput, InterviewSuggestion } from "../../src/shared/types.js";
+import { bmoSuggestionsPath, writeRun } from "../../src/assistant/interviewBmo.js";
+import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { tmpDir } from "./helpers.js";
 import { BmoWalk, Refused, says } from "./interviewBmoFixture.js";
-import { REPOS } from "./interviewWalkFixture.js";
+import { REPOS, Walk } from "./interviewWalkFixture.js";
 
 const stripe = cardIds.system("Stripe");
 const api = "c2:shop-api";
@@ -165,6 +168,76 @@ describe("the draft", () => {
   });
 });
 
+describe("what only BMO found", () => {
+  const depot = "bmo:c1:object:parcel-depot";
+  const line = "bmo:c1:line:own>parcel-depot";
+  const TAKES = "Takes the parcels to the customers.";
+  const file: ImportFile = {
+    schemaVersion: 1,
+    level: "c1",
+    objects: [
+      { id: "shop", type: "system", name: "Shop" },
+      { id: "depot", type: "system", name: "Parcel depot", external: true, description: TAKES },
+    ],
+    relationships: [{ source: "shop", target: "depot", description: "Sends the orders to", technologies: ["HTTPS"] }],
+  };
+  /** With the real file of BMO's answers, and the real save. */
+  const withFile = (): Walk => {
+    vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
+    const w = new Walk(tmpDir(), REPOS["a monorepo"]!).begin({ who: ["customers"] });
+    writeRun(w.dir, "c1", { at: w.now(), by: "Ann", task: "import-level", template: "import-level@2.0.0", backend: "api", model: "a model", scan: scanMark(w.dir), file });
+    return w;
+  };
+  const suggested = (w: Walk) => loadInterview(w.main, w.drafts).bmo!.suggestions.filter((s) => s.card === depot || s.card === line);
+  afterEach(() => void vi.unstubAllEnvs());
+
+  it("is BMO's again when a person puts back what BMO says, and is never said by a person then", () => {
+    const w = withFile();
+    const [thing, along] = [
+      { name: "Parcel depot", description: TAKES },
+      { label: "Sends the orders to", technology: "HTTPS" },
+    ];
+    w.say(depot, "yes", thing).say(line, "yes", along);
+    expect([w.answer(depot)!.taken, w.answer(line)!.taken]).toEqual([
+      { name: "bmo", description: "bmo" },
+      { label: "bmo", technology: "bmo" },
+    ]);
+    expect(suggested(w)).toEqual([]);
+    w.say(depot, "yes", { name: "Depot", description: "Ours." }).say(line, "yes", { label: "Tells of orders", technology: "Fax" });
+    expect([w.answer(depot)!.taken, w.answer(line)!.taken]).toEqual([undefined, undefined]);
+    // Where they wrote something else the card says what BMO said, as a card of dp's does. The name it has is on the card.
+    expect(suggested(w).map((s) => [s.card, s.choice, s.field, s.value])).toEqual([
+      [depot, "yes", "description", TAKES],
+      [line, "yes", "label", "Sends the orders to"],
+      [line, "yes", "technology", "HTTPS"],
+    ]);
+    w.say(depot, "yes", thing).say(line, "yes", along);
+    expect([w.answer(depot)!.taken, w.answer(line)!.taken]).toEqual([
+      { name: "bmo", description: "bmo" },
+      { label: "bmo", technology: "bmo" },
+    ]);
+    const r = w.build("c1");
+    const made = w.importFile(r.draftId);
+    expect(said([...made.objects, ...made.relationships].flatMap((x) => x.evidence ?? []))).toEqual([]);
+    const items = Object.values(w.review(r.draftId)).filter((i) => i.cards?.some((c) => c === depot || c === line));
+    expect(items.map((i) => [i.kind, i.level, i.typed ?? []])).toEqual([
+      ["object", "unverified", []],
+      ["relationship", "unverified", []],
+    ]);
+    // A “No” takes nothing.
+    w.say(depot, "no").say(line, "no");
+    expect(suggested(w)).toEqual([]);
+  });
+
+  it("keeps its name as BMO's after a change and back, also when BMO's file is gone", () => {
+    const w = withFile();
+    w.say(depot, "yes", { name: "Parcel depot", description: TAKES });
+    fs.rmSync(bmoSuggestionsPath(w.dir));
+    expect(w.say(depot, "yes", { name: "Depot", description: TAKES }).answer(depot)!.taken).toEqual({ description: "bmo" });
+    expect(w.say(depot, "yes", { name: "Parcel depot", description: TAKES }).answer(depot)!.taken).toEqual({ name: "bmo", description: "bmo" });
+  });
+});
+
 describe("step 1", () => {
   const purpose = "about:purpose";
   const PURPOSE = "Sells tea to people at home.";
@@ -210,6 +283,18 @@ describe("step 1", () => {
     theirs.say(purpose, "set", { purpose: PURPOSE }, { note: "Checked." });
     expect(theirs.answer(purpose)!.taken).toBeUndefined();
     expect(typed(theirs)).toContain(PURPOSE);
+  });
+
+  it("is BMO's when the page says that it filled it in, also when the intake has that very text already", () => {
+    const w = start();
+    const i = structuredClone(intake(w));
+    i.system.purpose = PURPOSE;
+    writeIntake(w.dir, i);
+    w.say(purpose, "set", { purpose: PURPOSE });
+    expect(w.answer(purpose)!.taken).toBeUndefined();
+    w.say(purpose, "set", { purpose: PURPOSE }, { filled: ["purpose"] });
+    expect(w.answer(purpose)!.taken).toEqual({ purpose: "bmo" });
+    expect(typed(w)).not.toContain(PURPOSE);
   });
 });
 

@@ -16,6 +16,7 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import type { Workspace } from "../core/workspace.js";
 import { analyse, defaultState, snapshotModel } from "../import/analysis.js";
 import { interviewOutcomes, loadInterview } from "../import/importStatus.js";
 import { importDir, leavesProject, readIntake, type Intake } from "../import/intake.js";
@@ -33,6 +34,7 @@ import { importHintOf, importUnits } from "./importParts.js";
 import { handoffPrompt, openHandoffDir, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
+import { namesClosed } from "./openNow.js";
 import { PICK_DIRECT_ONLY, plainText, type PickedFile } from "./packAttachments.js";
 import type { PasteExpected } from "./pasteCheck.js";
 import { CONTEXT_REASONS, contextFileKey, personContext } from "./personContext.js";
@@ -100,20 +102,30 @@ export function readHandoffDescription(root: string): string | undefined {
   }
 }
 
-/** Check a request body ({task, level?, container?, text?, chat?}); a ModelError says what is wrong. */
-export function parseHandoffRequest(b: unknown): HandoffRequest {
-  if (!isObj(b)) throw new ModelError("The request body must be a JSON object.");
+/** Which part of the model a prompt or an answer is about. */
+type HandoffPart = Pick<HandoffRequest, "task" | "level" | "container">;
+
+/** `task`, `level` and `container` of a body, checked. */
+function partIn(b: Record<string, unknown>): HandoffPart {
   const task = b.task;
   if (typeof task !== "string" || !(HANDOFF_TASKS as readonly string[]).includes(task)) throw new ModelError(`"task" must be one of ${HANDOFF_TASKS.join(", ")}.`);
-  const req: HandoffRequest = { task: task as HandoffTask };
+  const part: HandoffPart = { task: task as HandoffTask };
   if (b.level !== undefined) {
     if (b.level !== "c1" && b.level !== "c2" && b.level !== "c3") throw new ModelError('"level" must be c1, c2 or c3.');
-    req.level = b.level;
+    part.level = b.level;
   }
   if (b.container !== undefined) {
     if (typeof b.container !== "string" || !b.container.trim()) throw new ModelError('"container" must be a container ID.');
-    req.container = b.container.trim();
+    part.container = b.container.trim();
   }
+  if (task === "import-level" && !part.level) throw new ModelError('The task "import-level" needs a "level" (c1, c2 or c3).');
+  return part;
+}
+
+/** Check a request body ({task, level?, container?, text?, chat?}); a ModelError says what is wrong. */
+export function parseHandoffRequest(b: unknown): HandoffRequest {
+  if (!isObj(b)) throw new ModelError("The request body must be a JSON object.");
+  const req: HandoffRequest = partIn(b);
   if (b.text !== undefined) {
     if (typeof b.text !== "string") throw new ModelError('"text" must be text.');
     req.text = b.text;
@@ -123,13 +135,45 @@ export function parseHandoffRequest(b: unknown): HandoffRequest {
     req.chat = true;
   }
   if (b.localFile !== undefined) throw new ModelError(PICK_DIRECT_ONLY);
-  if (task === "import-level" && !req.level) throw new ModelError('The task "import-level" needs a "level" (c1, c2 or c3).');
-  if (task === "describe-to-model" && !req.text?.trim()) throw new ModelError('The task "describe-to-model" needs the description as "text".');
+  if (req.task === "describe-to-model" && !req.text?.trim()) throw new ModelError('The task "describe-to-model" needs the description as "text".');
   return req;
 }
 
-/** Typed feedback on the import drafts' review items and drafts, then the answers on the checklist (REC-05), for the next turn. */
-export function importFeedback(drafts: Drafts): FeedbackNote[] {
+/** `for` of an answer that is brought back: the part it is meant for. Strict: a ModelError says what is wrong, an unknown field too. */
+export function parseAnswerFor(v: unknown): HandoffPart {
+  if (!isObj(v)) throw new ModelError('"for" must be an object with "task", and "level" and "container" where the task has them.');
+  const extra = Object.keys(v).find((k) => !["task", "level", "container"].includes(k));
+  // Named only when it can be a field someone tried: any other text of a body is not repeated.
+  if (extra !== undefined) throw new ModelError(`Unknown field ${/^\w{1,30}$/.test(extra) ? `"${extra}" ` : ""}in "for"; send only "task", "level" and "container".`);
+  const part = partIn(v);
+  if (part.level === "c3" && !part.container) throw new ModelError('"for" needs the "container" at C3.');
+  return part;
+}
+
+/** Whether two are about the same part. A level counts for the import of one only, and a container only at C3. */
+export function samePart(a: HandoffPart, b: HandoffPart): boolean {
+  return a.task === b.task && (a.task !== "import-level" || interviewSection(a) === interviewSection(b));
+}
+
+/** The part of a prompt in the words of the guided import, as they stand behind "was for". */
+export function partWords({ task, level, container }: HandoffPart, ws: Workspace): string {
+  if (task === "suggest-labels") return "the labels";
+  if (task === "describe-to-model") return "a description of the system";
+  if (level === "c1") return "people and systems";
+  if (level === "c2") return "the containers";
+  const idx = buildIndex(ws);
+  const known = container !== undefined && idx.elements.has(container) && idx.kindOf(container) === "container";
+  return known ? `inside ${idx.el(container).name}` : "a container that is not in the model any more";
+}
+
+/**
+ * The answers on the checklist (REC-05) for the prompt of a level. One to a question of BMO's that names a path that is closed now is
+ * left out and counted: the question was written before it was closed, or by an agent that opens what dp does not.
+ */
+const checklistNotes = (project: Project, code: CodeSource, setup: LevelSetup): ReturnType<typeof answerNotes> => answerNotes(project.root, quoted, namesClosed(code, setup));
+
+/** Typed feedback on the import drafts' review items and drafts, then the answers on the checklist (`onList`), for the next turn. */
+export function importFeedback(drafts: Drafts, onList: readonly FeedbackNote[] = answerNotes(drafts.main.root, quoted).notes): FeedbackNote[] {
   const out: FeedbackNote[] = [];
   for (const d of drafts.list()) {
     let review;
@@ -147,7 +191,7 @@ export function importFeedback(drafts: Drafts): FeedbackNote[] {
     }
   }
   // Kept outside any draft, so an answer outlives the draft whose file asked the question.
-  out.push(...answerNotes(drafts.main.root, quoted));
+  out.push(...onList);
   return out;
 }
 
@@ -299,12 +343,15 @@ export function buildInputs(
   const ignore = [...setup.ignore, ...setup.rejected];
   const budgetTokens = Math.min(intake.settings.passBudgetTokens, opts.maxDigestTokens ?? Infinity);
   const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore, own, ...(container ? { container } : {}), ...(part?.scope ? { scope: part.scope } : {}) });
+  // The reply to a written prompt is read with the feedback that prompt had, and the number of answers left out of it.
+  const had = told?.interview.feedback;
+  const onList = had ? { notes: [], leftOut: 0 } : checklistNotes(project, code, setup);
   return {
     level,
     digest,
     intake,
-    feedback: told?.interview.feedback ?? importFeedback(drafts),
-    ...(told ? { interview: told.interview, personContext: peopleBlock(told, setup.gate, digest) } : {}),
+    feedback: had ?? importFeedback(drafts, onList.notes),
+    ...(told ? { interview: { ...told.interview, more: told.interview.more + onList.leftOut }, personContext: peopleBlock(told, setup.gate, digest) } : {}),
     modelSummary: summary(container?.id),
     ignore,
     ...(container ? { container: { id: container.id, name: container.name } } : {}),
@@ -409,7 +456,7 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
     folder: HANDOFF_FOLDER,
     instruction: HANDOFF_INSTRUCTION,
     estTokens: built.estTokens,
-    ...(told ? { told: toldText(told.interview, inputs as ImportLevelInput, built.pack, { chat: !!req.chat, onList: answerNotes(project.root).length }) } : {}),
+    ...(told ? { told: toldText(told.interview, inputs as ImportLevelInput, built.pack, { chat: !!req.chat, onList: checklistNotes(project, code, setup!).notes.length }) } : {}),
     ...(split ? { split } : {}),
   };
 }

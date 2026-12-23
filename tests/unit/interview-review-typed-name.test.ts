@@ -69,6 +69,16 @@ describe.each(LEVELS)("a part of BMO's that a person approved under a name of th
   const [part, line] = [`bmo:${section}:object:mailer`, `bmo:${section}:line:${slug}>mailer`];
   const says = (name: string): [ImportObject[], ImportRelationship[]] => [[end, found(name)], [rel(end.id, found(name).id, `Sends letters with ${name}`)]];
 
+  it("is known by it also after it was rejected in the review of the draft", () => {
+    const w = at(level);
+    keep(w, level, ...says("Mailer"));
+    w.say(part, "yes", { name: "Mail sender" }).say(line, "yes").approve(section);
+    const { draftId } = w.build(section);
+    w.reject(draftId, Object.entries(w.review(draftId)).find(([, i]) => i.name === "Mail sender")![0]);
+    keep(w, level, ...says("Mail sender"));
+    expect(cards(w, section)).toEqual([`${part} changed`, `${line} changed`]);
+  });
+
   it("is known by that name in BMO's next answer, and so is its line", () => {
     const w = at(level);
     keep(w, level, ...says("Mailer"));

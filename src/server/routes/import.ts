@@ -25,7 +25,9 @@
  *
  * The Import page's own prompt (Wave 15b): `POST /api/import/handoff` takes `chat: true`, for a chat app that cannot open files. `POST
  * /api/import/handoff/result` takes `into: "cards"`: the answer goes onto the interview's cards as BMO's suggestions, no draft is made,
- * and an ImportCardsResult says what came of it (bmoCards.ts). Both need `import` and nothing more, as before.
+ * and an ImportCardsResult says what came of it (bmoCards.ts). Both need `import` and nothing more, as before. dp keeps one prompt, and
+ * an answer is checked against it: `for: {task, level?, container?}` says which part the person is looking at, and a 409 names the part
+ * of the last prompt when that is another one. Without it nothing is compared.
  */
 
 import fs from "node:fs";
@@ -33,7 +35,18 @@ import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { parseHandoffRequest, pasteExpected, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult, type HandoffTask } from "../../assistant/importTasks.js";
+import {
+  parseAnswerFor,
+  parseHandoffRequest,
+  partWords,
+  pasteExpected,
+  readHandoffDescription,
+  readRequest,
+  samePart,
+  writeImportHandoff,
+  checkHandoffResult,
+  type HandoffTask,
+} from "../../assistant/importTasks.js";
 import { readManifest } from "../../assistant/handoffBackend.js";
 import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
 import { cleanRel } from "../../core/codeFiles.js";
@@ -360,7 +373,16 @@ export function registerImport(app: Hono, ctx: Ctx): void {
   app.post("/api/import/handoff/result", async (c) => {
     const b = await objBody(c);
     const cards = intoCards(b);
+    const here = b.for === undefined ? null : parseAnswerFor(b.for);
     const asked = readRequest(project.root);
+    // dp keeps one prompt. Checked against another part than the one it was written for, a right answer is refused, or lands there.
+    if (here && asked && !samePart(here, asked)) {
+      project.reloadIfChanged();
+      const last = `The last prompt dp wrote was for ${partWords(asked, project.workspace)}.`;
+      if (b.text !== undefined && b.text !== null) throw new HttpError(409, `${last} Press “Write the prompt” here, then paste this answer again.`);
+      // Writing one here removes the file of the person's agent, which is that part's answer.
+      throw new HttpError(409, `${last} Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.`);
+    }
     if (cards && asked) {
       needCardsTask(asked.task);
       needCards(ctx);
@@ -417,23 +439,19 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     return review;
   };
 
-  /**
-   * Rejecting an item of an interview's draft writes interview.json, and so does accepting one that was rejected: an unreadable one
-   * refuses the decision before anything changes. Returns whether the item is a rejected one now.
-   */
-  const needOpenInterview = (id: string, key: string, decision: ReviewDecision): boolean => {
-    let items: ReviewState["items"] = {};
+  const reviewItems = (id: string): ReviewState["items"] => {
     try {
-      items = readReview(drafts.main.dir, id)?.items ?? {};
+      return readReview(drafts.main.dir, id)?.items ?? {};
     } catch {
-      // setDecision says what is wrong with the review
+      return {}; // setDecision says what is wrong with the review
     }
-    const wasRejected = items[key]?.decision === "rejected";
-    if (decision === "rejected" ? Object.values(items).some((i) => i.cards?.length) : wasRejected && items[key]!.cards?.length) {
-      const { problem } = readInterview(project.root);
-      if (problem) throw new HttpError(422, problem);
-    }
-    return wasRejected;
+  };
+
+  /** Rejecting an item of an interview's draft writes interview.json, so an unreadable one refuses the rejection before anything changes. */
+  const needOpenInterview = (items: ReviewState["items"]): void => {
+    if (!Object.values(items).some((i) => i.cards?.length)) return;
+    const { problem } = readInterview(project.root);
+    if (problem) throw new HttpError(422, problem);
   };
 
   app.get("/api/import/review", (c) => {
@@ -451,13 +469,14 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     if (action === "verify") return c.json({ review: verifyAgain(drafts, id, key), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
     if (action === "feedback") return c.json({ review: setFeedback(drafts, id, key, optStr(b, "text") ?? ""), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
     const decision = DECISION_OF[action]!;
-    const wasRejected = needOpenInterview(id, key, decision);
+    const before = reviewItems(id);
+    if (decision === "rejected") needOpenInterview(before);
     const r = setDecision(drafts, id, key, decision, by(c));
     if (decision === "rejected") {
       // Whoever rejects, with `import` or without: otherwise the next build of the interview would bring the item back, accepted.
       const cards = cardsOf(r.review, [key, ...r.alsoRejected]);
       if (cards.length) reopenCards(project, cards, by(c), now());
-    } else if (wasRejected) {
+    } else if (before[key]?.decision === "rejected") {
       // One answer can be behind several items. While one of them is rejected, so is the answer.
       const still = new Set(Object.values(r.review.items).flatMap((i) => (i.decision === "rejected" ? (i.cards ?? []) : [])));
       const cards = cardsOf(r.review, [key]).filter((card) => !still.has(card));
