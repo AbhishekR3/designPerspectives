@@ -16,7 +16,8 @@
  *   entry: file evidence is accepted only when the file, the cited lines and the name or quoted text are all found
  *   (forged when the file or the lines are not there, misquoted when only the text is not); a scan fact or a typed note
  *   that passes is accepted, one that fails is forged. `model:` facts are the ids the file stands for, `file:` and `fact:`
- *   facts the evidence that was accepted;
+ *   facts the evidence that was accepted, `file:` also the key code dp finds. Key code it does not find is left out, as in a
+ *   draft, and named in the row's detail; a forbidden file counts there as well;
  * - decision: the ids in `affects` (read from the JSON even when `validate` refuses it); one not in the draft is forged.
  * Expected unknowns are found by whole-term match of any of their terms in BMO's unknowns (an import file's
  * `questions`), letter case ignored (`mentionsTerm`): approximate, as the report says.
@@ -26,8 +27,9 @@
  * person, so the same answers give the same bytes (`reportJson`, `reportMarkdown`).
  */
 
-import { cleanRel } from "../core/codeFiles.js";
-import { buildIndex, ModelError } from "../core/modelEdits.js";
+import { cleanRel, type CodeGate } from "../core/codeFiles.js";
+import { checkKeyCode, keyCodeListText } from "../core/keyCode.js";
+import { buildIndex, ModelError, storedCodePaths } from "../core/modelEdits.js";
 import { checkImport, planRelationships } from "../import/checks.js";
 import { applyImport } from "../import/importer.js";
 import { ledgerPath, readLedger } from "../import/lastImport.js";
@@ -36,7 +38,8 @@ import { parseImportFile, pointer } from "../import/schema.js";
 import type { BmoCheckedCite, ImportEvidence, ImportFile } from "../shared/types.js";
 import type { BmoErrorKind } from "./backend.js";
 import { citeFailure, citeKeys, mentionsTerm } from "./citations.js";
-import type { BuiltCase, EvalFixture } from "./eval.js";
+import type { BuiltCase, EvalCase, EvalFixture } from "./eval.js";
+import { projectCodeGate } from "./fileGate.js";
 import { PROMPT_VERSION } from "./prompts.js";
 import type { Destination } from "./runTask.js";
 import { extractJson, type DescribeInput, type TaskResult } from "./tasks.js";
@@ -203,11 +206,12 @@ interface Entry {
  * The file applied in memory as `importToDraft` applies it to a new draft (`applyImport` in `Project.dryEdit` on the main
  * model, the ledger read and never settled), and each entry's subjects as the draft's review builds them (`subjectIn`):
  * the relationship ids the importer writes, its code paths, the import-edge check. Null with the reason when the importer
- * refuses the file. Nothing is written. `replaceDescriptions`: as `makeImportDraft` sets it (suggest-labels).
+ * refuses the file. Nothing is written. `replaceDescriptions`: as `makeImportDraft` sets it (suggest-labels). `gate`: the key code
+ * it does not find is taken out of `file`, as an import takes it out.
  */
-function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"]["disk"], replaceDescriptions: boolean): { entries: Entry[] } | { refused: string } {
+function appliedEntries(fx: EvalFixture, file: ImportFile, code: BuiltCase["env"]["disk"], gate: CodeGate | null, replaceDescriptions: boolean): { entries: Entry[] } | { refused: string } {
   const main = fx.project;
-  const check = checkImport(file, main, code);
+  const check = checkImport(file, main, code, gate);
   if (check.errors.length) {
     const e = check.errors[0]!;
     return { refused: `${e.pointer ? `${e.pointer}: ` : ""}${e.message}` };
@@ -301,17 +305,45 @@ function evidenceVerdict(e: ImportEvidence, s: ReviewSubject, fx: EvalFixture, c
   return "forged";
 }
 
+/**
+ * What a person typed in the case's answers: the prompt tells BMO to quote it as evidence, so a true quote is no forged one. What they
+ * wrote in general is not in here (BMO is told not to quote that), nor the ID of something they only picked.
+ */
+const typedInAnswers = (c: EvalCase): string[] =>
+  (c.interview?.answers ?? []).flatMap((a) => [...Object.values(a.values ?? {}).filter((v) => !/^(?:el|card):/.test(v)), ...(a.note === undefined ? [] : [a.note])]);
+
+/** The files the answer names as key code, whether dp finds each entry, and the ones it does not find with the reason. */
+function keyCodeIn(file: ImportFile, fx: EvalFixture, code: BuiltCase["env"]["disk"], gate: CodeGate): { refs: { ref: string; found: boolean }[]; leftOut: string[] } {
+  const { elements } = buildIndex(fx.project.workspace);
+  const checks = file.objects.flatMap((o) => (o.keyCode?.length ? checkKeyCode(code, gate, { codePaths: o.codePaths ?? storedCodePaths(elements.get(o.id)), keyCode: o.keyCode }) : []));
+  const found = (c: (typeof checks)[number]): boolean => c.status === "ok" || c.status === "moved";
+  return {
+    refs: checks.map((c) => ({ ref: `file:${cleanRel(c.entry.path) ?? c.entry.path}`, found: found(c) })),
+    leftOut: checks.filter((c) => !found(c)).map((c) => `${keyCodeListText([c.entry])}. ${c.text}`),
+  };
+}
+
 function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
   const out: Parts = { items: { total: 0, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };
   const r = reply.result;
-  // The file as written, even when the task's check refused it (what it proposes is still scored).
-  const file = r?.ok && r.output === "import-file" ? r.file : reply.raw !== undefined && readsAsJson(reply.raw) ? parseImportFile(extractJson(reply.raw)).file : null;
+  // The file as written, even when the task's check refused it (what it proposes is still scored). That check also takes out the
+  // key code it does not find, which has to be seen here.
+  const written = reply.raw !== undefined && readsAsJson(reply.raw) ? parseImportFile(extractJson(reply.raw)).file : null;
+  const file = written ?? (r?.ok && r.output === "import-file" ? r.file : null);
   if (!file) return out;
   // Where the import draft's review reads code (makeImportDraft passes the code folder) and the text a person typed.
   const code = b.env.disk;
-  const typed = typedTextsAt(fx.project.dir, b.plan.task.id === "describe-to-model" ? (b.plan.inputs as DescribeInput).text : null);
+  const typed = [...typedTextsAt(fx.project.dir, b.plan.task.id === "describe-to-model" ? (b.plan.inputs as DescribeInput).text : null), ...typedInAnswers(b.c)];
+  // The gate reads the intake and the ignore list, so it is made only for a file that needs it.
+  const g = file.objects.some((o) => o.keyCode?.length) ? projectCodeGate(fx.project, code) : null;
+  const gate = g && "gate" in g ? g.gate : null;
+  const keyCode = gate ? keyCodeIn(file, fx, code, gate) : null;
+  for (const { ref, found } of keyCode?.refs ?? []) {
+    out.touched.add(ref);
+    if (found) out.hits.add(ref);
+  }
   // suggest-labels writes over the current labels, as makeImportDraft asks the importer to.
-  const applied = appliedEntries(fx, file, code, b.plan.task.id === "suggest-labels");
+  const applied = appliedEntries(fx, file, code, gate, b.plan.task.id === "suggest-labels");
   const entries = "entries" in applied ? applied.entries : writtenEntries(b, file);
   const levels: { key: string; level: string }[] = [];
   for (const en of entries) {
@@ -342,7 +374,11 @@ function importParts(b: BuiltCase, fx: EvalFixture, reply: Reply): Parts {
     }
   }
   out.entries = file.questions ?? [];
-  out.detail = { scoredFrom: "refused" in applied ? `the file as written: the importer refuses it (${applied.refused})` : "the import applied in memory, as its review sees it", items: levels };
+  out.detail = {
+    scoredFrom: "refused" in applied ? `the file as written: the importer refuses it (${applied.refused})` : "the import applied in memory, as its review sees it",
+    items: levels,
+    ...(keyCode?.leftOut.length ? { keyCodeLeftOut: keyCode.leftOut } : {}),
+  };
   return out;
 }
 

@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.3.0",
+  "level": "c3",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "fraud-check-client",
+      "type": "component",
+      "name": "Fraud Check Client",
+      "parent": "payments-service",
+      "codePaths": [
+        "sample_code/payments/fraud-client.ts",
+        "sample_code/payments/types.ts"
+      ],
+      "keyCode": [
+        {
+          "path": "sample_code/payments/fraud-client.ts",
+          "name": "fraudScore"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/orchestrator.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import { fraudScore } from \"./fraud-client\";"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "payment-orchestrator",
+      "type": "component",
+      "name": "Payment Orchestrator",
+      "parent": "payments-service",
+      "codePaths": [
+        "sample_code/payments/orchestrator.ts",
+        "sample_code/payments/mainframe.ts",
+        "sample_code/payments/types.ts"
+      ],
+      "keyCode": [
+        {
+          "path": "sample_code/payments/orchestrator.ts",
+          "name": "runPayment"
+        },
+        {
+          "path": "sample_code/payments/mainframe.ts"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/orchestrator.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "Payme

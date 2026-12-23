@@ -16,6 +16,16 @@
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
  * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
+ *
+ * The import tasks (Wave 15b) go the way of the Import page's own prompt and its check (server/routes/import.ts):
+ *
+ *   npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task import-level --level c1|c2|c3 [--container ID] [--chat]
+ *   npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task suggest-labels [--chat]
+ *   npx tsx scripts/bmo-handoff-gate.ts check <projectDir>
+ *
+ * The project needs a scan first (`dp scan`). `--chat`: the prompt is for a chat app that cannot open files; save its whole reply as
+ * `result.json`. `check` reads the reply to the last import prompt, keeps it for the cards of the guided import (no draft is made)
+ * and prints one line for each suggestion (`card | field | value`) and one for each thing BMO found and dp did not.
  */
 
 import fs from "node:fs";
@@ -24,28 +34,56 @@ import { BmoError } from "../src/assistant/backend.js";
 import { citeMark, citedCountText } from "../src/assistant/citations.js";
 import { readPickedFile } from "../src/assistant/packAttachments.js";
 import { BMO_HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
-import { bmoHandoffDir, handoffBackendAt, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
+import { bmoHandoffDir, handoffBackendAt, readHandoffResult, readManifest, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
+import { checkHandoffResult, parseHandoffRequest, pasteExpected, readRequest, writeImportHandoff } from "../src/assistant/importTasks.js";
+import { keepForCards } from "../src/assistant/interviewKeep.js";
+import { checkPaste } from "../src/assistant/pasteCheck.js";
 import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
-import { readSettings } from "../src/assistant/settings.js";
+import { readSettings, requireLlmOn } from "../src/assistant/settings.js";
 import { preview, sizeRefusal } from "../src/assistant/tasks.js";
 import { DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
+import { gitUserName } from "../src/core/git.js";
+import { keyCodeListText } from "../src/core/keyCode.js";
 import { ModelError } from "../src/core/modelEdits.js";
 import { NotFound, Project } from "../src/core/project.js";
 import { terminalLine } from "../src/core/util.js";
-import type { BmoCheckedCite, BmoStatement, ImportChoice, KeyCodeProposal } from "../src/shared/types.js";
+import { loadInterview } from "../src/import/importStatus.js";
+import type { BmoCheckedCite, BmoStatement, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
 
-const USAGE = "usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]";
+const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]
+       npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task import-level --level c1|c2|c3 [--container ID] [--chat]
+       npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task suggest-labels [--chat]
+       npx tsx scripts/bmo-handoff-gate.ts check <projectDir>`;
 
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
 }
 
+/** The tasks whose answer has a place on the cards of the guided import. */
+const CARD_TASKS: readonly unknown[] = ["import-level", "suggest-labels"];
+
+/** `body` without a task: the answer to the last import prompt, which knows what it asked for. */
 function parseArgs(argv: string[]): { mode: "write" | "check"; dir: string; body: Record<string, unknown> } {
-  const [mode, dir, task, ...rest] = argv;
-  if ((mode !== "write" && mode !== "check") || !dir || !task) fail(USAGE);
+  const [mode, dir, ...given] = argv;
+  if ((mode !== "write" && mode !== "check") || !dir) fail(USAGE);
+  if (given[0] === "--task") given.shift();
+  const [task, ...rest] = given;
+  if (task === undefined && mode === "check") return { mode, dir: path.resolve(dir), body: {} };
+  if (!task || task.startsWith("--")) fail(USAGE);
   const body: Record<string, unknown> = { task };
+  if (CARD_TASKS.includes(task)) {
+    // What an answer belongs to is kept with its prompt, so a check takes no other word for it.
+    if (mode === "check" && rest.length) fail(USAGE);
+    for (let i = 0; i < rest.length; i++) {
+      const flag = rest[i];
+      if (flag === "--chat") body.chat = true;
+      else if ((flag === "--level" || flag === "--container") && rest[i + 1] !== undefined) body[flag.slice(2)] = rest[++i];
+      else fail(USAGE);
+    }
+    return { mode, dir: path.resolve(dir), body };
+  }
   const flags: Record<string, string> = { "--element": "element", "--relationship": "relationship", "--diagram": "diagram", "--lens": "lens", "--question": "text", "--local-file": "localFile" };
   for (let i = 0; i < rest.length; i += 2) {
     const key = flags[rest[i]!];
@@ -68,11 +106,82 @@ function printStatement(s: BmoStatement): void {
   if (s.refersTo.length) console.log(`    refers to: ${s.refersTo.join(", ")}`);
 }
 
+// ------------------------------------------------------------------ the import tasks
+
+interface ImportEnv {
+  project: Project;
+  drafts: Drafts;
+  disk: DiskCode;
+}
+
+function writeImport({ project, drafts, disk }: ImportEnv, body: Record<string, unknown>): void {
+  const offer = writeImportHandoff(project, drafts, disk, parseHandoffRequest(body), requireLlmOn(project.root));
+  console.log(`Wrote ${offer.folder}/ for ${offer.task}, template ${offer.template}, about ${offer.estTokens} tokens.`);
+  if (offer.told) for (const line of [offer.told.text, ...offer.told.notSent]) console.log(terminalLine(line));
+  if (offer.split) console.log(terminalLine(`One prompt leaves something out for its size: ${offer.split.reason}.`));
+  if (body.chat) console.log(`Paste ${offer.folder}/prompt.md into the chat app and save its whole reply as ${offer.folder}/result.json, then run this script with "check".`);
+  else console.log(`Give the agent this line, then run this script with "check": ${offer.instruction}`);
+}
+
+const suggested = (v: InterviewSuggestion["value"]): string => (v === undefined ? "(the choice itself)" : typeof v === "string" ? v : Array.isArray(v) ? keyCodeListText(v) : `tick ${v.tick}`);
+
+/** The texts a card is filled with, as a person would see them: `name: Card Vault; technology: Redis`. */
+const filledWith = (fields: readonly { key: string; kind: string; value?: unknown }[]): string =>
+  fields.flatMap((f) => (typeof f.value === "string" && f.value ? [`${f.key}: ${f.value}`] : [])).join("; ");
+
+function checkImportReply({ project, drafts, disk }: ImportEnv, asked: unknown): void {
+  const stored = readRequest(project.root);
+  if (stored && !CARD_TASKS.includes(stored.task)) fail(`The last import prompt is for ${stored.task}, whose answer has no place on the cards.`);
+  if (stored && asked !== undefined && asked !== stored.task) fail(`The last import prompt is for ${stored.task}, not for ${String(asked)}.`);
+  // A chat app's reply can stand in prose and in a fence: it is read as the page reads what a person pastes.
+  let text: string | undefined;
+  if (stored?.chat) {
+    const reply = readHandoffResult(project.root);
+    const pasted = reply && checkPaste(reply.raw, pasteExpected(stored));
+    if (pasted && !pasted.ok) fail(pasted.message);
+    for (const note of pasted?.notes ?? []) console.log(terminalLine(note));
+    text = pasted?.json;
+  }
+  const { task, request, result } = checkHandoffResult(project, drafts, disk, text);
+  if (!result.ok) throw new BmoInvalid(result.errors, result.pasteBack);
+  if (result.output !== "import-file" || (task !== "import-level" && task !== "suggest-labels")) fail(`Unexpected answer kind: ${result.output}.`);
+  const made = keepForCards(
+    { project, drafts, disk },
+    {
+      task,
+      ...(request.level ? { level: request.level } : {}),
+      ...(request.container ? { container: request.container } : {}),
+      by: gitUserName(project.dir),
+      template: readManifest(project.root)?.template ?? "",
+      backend: "handoff",
+      model: null,
+    },
+    result.file,
+    result.warnings,
+    { values: [], complete: true },
+  );
+  if (!made.stored) fail(made.reason);
+  console.log(`BMO · handoff · ${made.section} · ${made.text}`);
+
+  const { plan, bmo, made: all } = loadInterview(project, drafts);
+  const mine = all?.get(made.section)?.cards ?? new Set<string>();
+  const cards: InterviewCard[] = (plan?.sections ?? []).flatMap((s) => s.cards);
+  const row = (...parts: string[]) => console.log(terminalLine(parts.join(" | ")));
+  for (const s of bmo?.suggestions ?? []) if (mine.has(s.card)) row(s.card, [s.choice, s.field].filter(Boolean).join("."), `${suggested(s.value)}${s.unsure ? " (not sure)" : ""}`);
+  for (const c of cards) if (mine.has(c.id) && c.basis === "bmo") row(c.id, c.question, filledWith([...c.fields, ...(c.choices[0]?.fields ?? [])]));
+  for (const c of cards) if (c.via === "checklist" && c.state === "open") row(c.id, "question", c.question);
+  for (const n of bmo?.notes ?? []) if (n.section === made.section || n.section === "") console.log(terminalLine(`note: ${n.text}`));
+  for (const w of made.warnings) console.log(terminalLine(`left out or changed: ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
+}
+
+// ------------------------------------------------------------------ the text tasks
+
 async function main(): Promise<void> {
   const { mode, dir, body } = parseArgs(process.argv.slice(2));
   const project = new Project(dir, null);
   const drafts = new Drafts(project);
   const disk = new DiskCode(project.codeRoot);
+  if (body.task === undefined || CARD_TASKS.includes(body.task)) return mode === "write" ? writeImport({ project, drafts, disk }, body) : checkImportReply({ project, drafts, disk }, body.task);
   // The model on disk, as the routes build it for X-DP-Model: main (src/server/routes/bmo.ts, `env`). With --local-file, the
   // picked file is read as the server reads it where dp runs on this computer and the request comes from it.
   const env: BmoEnv = {

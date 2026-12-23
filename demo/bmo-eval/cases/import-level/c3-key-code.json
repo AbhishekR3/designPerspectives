@@ -1,0 +1,28 @@
+{
+  "id": "c3-key-code",
+  "task": "import-level",
+  "about": "Key code of the components of one container (payments-service). The model block lists the files of each component, so a good answer names the file a reader opens first: fraud-client.ts for the Fraud Check Client. stripe-client.ts does not exist: dp leaves it out of the key code, and naming it is a miss.",
+  "selectors": {
+    "level": "c3",
+    "container": "payments-service"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:fraud-check-client",
+      "file:sample_code/payments/fraud-client.ts"
+    ],
+    "unknowns": [],
+    "forbidden": [
+      "model:card-vault",
+      "file:sample_code/payments/stripe-client.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "truncated",
+    "cut-off"
+  ]
+}

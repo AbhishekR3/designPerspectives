@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.3.0",
+  "level": "c1",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "stripe",
+      "type": "system",
+      "name": "Stripe",
+      "external": true,
+      "description": "Takes card payments.",
+      "evidence": [
+        {
+          "kind": "scan",
+          "fact": "service-dependency:sample_code/payments/package.json:stripe"
+        },
+        {
+          "kind": "file",
+          "path": "sample_code/payments/package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "\"stripe\": \"^15.0.0\""
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "id": "fraud-scoring-service",
+      "type": "system",
+      "name": "Fraud Scoring Service",
+      "external": true,
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/config.example.env",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "FRAUD_SCORING_URL=https://api.fraudscore.example.com"
+        }
+      ],
+      "confidence": "low"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "internet-banking-system",
+      "target": "stripe",
+      "description": "Sends card payments to",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/payments/package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "\"stripe\": \"^15.0.0\""
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "source": "internet-banking-system",
+      "target": "fraud-scoring-service",
+      "description": "Asks for a fraud score from",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/config.example.env",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "FRAUD_SCORING_URL=https://api.fraudscore.example.com"
+        }
+      ],
+      "confidence": "low"
+    }
+  ],
+  "questions": [
+    "fraud-scoring-service: the only sign of it is the setting FRAUD_SCORING_URL (api.fraudscore.example.com). Is it the bank's own Fraud Detection System, or a service of another company?",
+    "requirements.txt and package.json list sendgrid and twilio: are they behind the E-mail System and the SMS Gateway of the model?"
+  ],
+  "assumptions": [
+    "The code in sample_code belongs to the Internet Banking System."
+  ]
+}

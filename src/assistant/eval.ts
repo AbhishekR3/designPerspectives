@@ -20,6 +20,10 @@
  * known before anything is sent. Each is planned and its reply checked as in a real run; a reply that no longer passes makes
  * the case unusable.
  *
+ * A level's case may carry `interview` (Wave 15b): what a person wrote and answered in the guided import before they asked. The
+ * answers are given to the questions dp asks in the fixture, by the rules of the page, and kept in memory: the fixture is the same
+ * for every case. What the prompt says of them is made where a real prompt makes it (`interviewForPrompt`).
+ *
  * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
  *
  * Nothing is sent without the combined hash: one sha1 over every case's key and confirm hash (`combinedHash`), shown
@@ -43,9 +47,13 @@ import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
-import { scanProject } from "../import/importStatus.js";
+import { analyse, snapshotModel } from "../import/analysis.js";
+import { loadInterview, scanProject } from "../import/importStatus.js";
+import { outcomesOf, planInterview } from "../import/interview.js";
+import { interviewForPrompt, interviewSection } from "../import/interviewPrompt.js";
+import { mergeInterview } from "../import/interviewState.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
-import { BMO_CONVERSATION_LIMITS, type ChangeSet } from "../shared/types.js";
+import { BMO_CONVERSATION_LIMITS, type ChangeSet, type InterviewSave } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { citeKeys, type CombineInput } from "./citations.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
@@ -54,7 +62,8 @@ import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
-import type { EarlierPart } from "./importParts.js";
+import { importUnits, type EarlierPart } from "./importParts.js";
+import { levelSetup } from "./importTasks.js";
 import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
@@ -121,6 +130,19 @@ export interface EvalAfter {
   /** The candidates it covers itself. */
   ids: string[];
 }
+/** What the guided import holds when the case's question is asked. */
+export interface EvalInterview {
+  /** What a person wrote in general, by section ("about", "c1", "c2", "c3", "c3:<container ID>"). */
+  context?: Record<string, string>;
+  /** Their answers, given one after another: one can open the question of the next. */
+  answers?: EvalAnswer[];
+}
+export interface EvalAnswer {
+  card: string;
+  choice: string;
+  values?: Record<string, string>;
+  note?: string;
+}
 const fixedParts = (t: EvalTurn): EvalPart[] => ("combine" in t ? t.combine : t.after);
 
 export interface EvalCase {
@@ -144,6 +166,8 @@ export interface EvalCase {
   files?: Record<string, string>;
   /** Missing when the case is one question in one turn. */
   turn?: EvalTurn;
+  /** import-level only. Missing when nobody answered or wrote anything yet. */
+  interview?: EvalInterview;
   /** The texts of the parts' replies by their names, read by `loadCases`. */
   replies?: Record<string, string>;
 }
@@ -163,6 +187,8 @@ const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 /** The most files one case lays over the sample code, and the most characters of each. */
 const CASE_FILES_MAX = 20;
 const CASE_FILE_CHARS = 20_000;
+/** The most answers of the guided import one case holds. */
+const CASE_ANSWERS_MAX = 50;
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
 const REF = /^(model|note|file|doc|decision|fact|sticky|comment|attachment):\S.*$/;
 
@@ -182,7 +208,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, turn: fixed, ...required } = v;
+  const { files: laid, turn: fixed, interview: told, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
   const parts = rel.split("/");
@@ -231,6 +257,7 @@ export function parseCase(text: string, rel: string): EvalCase {
   const turn =
     fixed === undefined ? undefined : v.task === "ask" ? combineTurn(fixed, bad) : v.task === "import-level" ? afterTurn(fixed, bad) : bad('"turn" is only for the tasks "ask" and "import-level"');
   if (!(turn && "combine" in turn) && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn" that combines');
+  const interview = told === undefined ? undefined : v.task === "import-level" ? caseInterview(told, bad) : bad('"interview" is only for the task "import-level"');
   const { task: _task, ...selectors } = sel;
   void _task;
   return {
@@ -244,6 +271,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     canned: CANNED_KINDS.filter((k) => canned.includes(k)),
     ...(files ? { files } : {}),
     ...(turn ? { turn } : {}),
+    ...(interview ? { interview } : {}),
   };
 }
 
@@ -302,6 +330,39 @@ function caseFiles(v: unknown, bad: (m: string) => never): Record<string, string
     if (!safeCasePath(p)) bad(`"files": "${p}" is not a safe path under sample_code/`);
     if (typeof text !== "string" || text.length > CASE_FILE_CHARS) return bad(`"files": "${p}" must be text of at most ${CASE_FILE_CHARS} characters`);
     out[p] = text;
+  }
+  return out;
+}
+
+/** `interview` by its shape. Whether dp asks these questions and takes these answers is known only in the fixture (`toldBy`). */
+function caseInterview(v: unknown, bad: (m: string) => never): EvalInterview {
+  const named = (o: Record<string, unknown>, keys: string[], at: string): void => {
+    for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}.${k}" (allowed: ${keys.join(", ")})`);
+  };
+  const text = (x: unknown, at: string): string => (typeof x === "string" && x.trim() ? x : bad(`"${at}" must be text`));
+  const texts = (x: unknown, at: string): Record<string, string> => {
+    if (!isObj(x) || !Object.keys(x).length) return bad(`"${at}" must be an object of one or more texts`);
+    return Object.fromEntries(Object.entries(x).map(([k, t]) => [k, text(t, `${at}.${k}`)]));
+  };
+  if (!isObj(v)) return bad('"interview" must be an object');
+  named(v, ["context", "answers"], "interview");
+  if (v.context === undefined && v.answers === undefined) return bad('"interview" must hold "context", "answers" or both');
+  const out: EvalInterview = {};
+  if (v.context !== undefined) out.context = texts(v.context, "interview.context");
+  if (v.answers !== undefined) {
+    if (!Array.isArray(v.answers) || !v.answers.length || v.answers.length > CASE_ANSWERS_MAX) return bad(`"interview.answers" must list 1 to ${CASE_ANSWERS_MAX} answers`);
+    out.answers = v.answers.map((a: unknown, i): EvalAnswer => {
+      const at = `interview.answers[${i}]`;
+      if (!isObj(a)) return bad(`"${at}" must be an object`);
+      named(a, ["card", "choice", "values", "note"], at);
+      return {
+        card: text(a.card, `${at}.card`),
+        choice: text(a.choice, `${at}.choice`),
+        ...(a.values === undefined ? {} : { values: texts(a.values, `${at}.values`) }),
+        ...(a.note === undefined ? {} : { note: text(a.note, `${at}.note`) }),
+      };
+    });
+    if (new Set(out.answers.map((a) => a.card)).size !== out.answers.length) bad('"interview.answers" answers a question twice');
   }
   return out;
 }
@@ -588,14 +649,60 @@ function answeredParts(env: BmoEnv, c: EvalCase, turn: EvalCombine): CombineInpu
   });
 }
 
+/** When a case's answers were given: nothing of it is in a prompt. */
+const ANSWERED_AT = "2000-01-01T00:00:00.000Z";
+
+/**
+ * What the prompt of a case is told of its `interview`, made as the guided import makes it: each answer goes to the question dp asks
+ * at that moment, and what a person said no to is taken off the level. Everything the case gives must reach the prompt; only an
+ * answer of step 1 without a note need not, since it can be there to open a level. Throws EvalError.
+ */
+function toldBy(fx: EvalFixture, c: EvalCase, said: EvalInterview): Pick<PlanOptions, "interview" | "importUnits"> {
+  const no = (why: string): never => {
+    throw new EvalError(`"interview": ${why}`);
+  };
+  const loaded = loadInterview(fx.project, fx.drafts, { bmo: false });
+  const { inputs } = loaded;
+  let { file, plan } = loaded;
+  if (!plan || !inputs) return no(loaded.problem ?? "there is no scan to ask about");
+  const { open, model, intake, levels, ignore } = inputs;
+  const snapshot = snapshotModel(fx.project.workspace);
+  let analysis = inputs.analysis;
+  const save = (given: InterviewSave, what: string): void => {
+    const r = mergeInterview(file, given, { plan: plan!, intake, who: null, now: ANSWERED_AT });
+    if (r.errors[0]) no(`${what}: ${r.errors[0].message}`);
+    // `mergeInterview` gives the same object back when an answer leaves the intake alone.
+    if (r.intake !== intake) no(`${what}: this answer changes the import intake, which is the same for every case`);
+    file = r.file;
+    analysis = analyse(open, snapshot, intake, { levels, ignore: [...ignore], outcomes: outcomesOf(file, open, model) });
+    plan = planInterview({ ...inputs, file, analysis });
+  };
+  for (const { card, ...answer } of said.answers ?? []) {
+    const asked = plan.sections.flatMap((s) => s.cards).find((x) => x.id === card);
+    if (!asked) return no(`dp does not ask ${JSON.stringify(card)} here`);
+    save({ answers: { [card]: { ...answer, of: asked.of } } }, `the answer to ${JSON.stringify(card)}`);
+  }
+  if (said.context) save({ context: Object.fromEntries(Object.entries(said.context).map(([id, text]) => [id, { text }])) }, "the context");
+
+  const interview = interviewForPrompt({ problem: null, file, inputs, plan }, interviewSection(c.selectors));
+  const sent = new Set(interview.notes.map((n) => n.id));
+  const lost = (said.answers ?? []).find((a) => !sent.has(a.card) && (a.note !== undefined || !a.card.startsWith("about:")));
+  if (lost) no(`the answer to ${JSON.stringify(lost.card)} does not reach the prompt of ${interviewSection(c.selectors)}`);
+  if (interview.contexts.length !== Object.keys(said.context ?? {}).length) no(`a text of "context" does not reach the prompt of ${interviewSection(c.selectors)}`);
+  const rejected = analysis.levels.flatMap((l) => l.items.filter((x) => x.status === "rejected").map((x) => x.id));
+  // Null for C1, which has no parts: there a "no" stands in the answers alone.
+  const units = importUnits({ setup: { ...levelSetup(fx.project, fx.disk, c.selectors), rejected } });
+  return { interview, ...(units ? { importUnits: units } : {}) };
+}
+
 /**
  * The selectors of a case that is the last part of a level: the parts before it are planned one after another as a run plans them,
  * and each fixed reply is checked as a run checks it. The scorer applies the answer to the main model, so a fixed reply may only
- * propose objects the model has. Throws EvalError.
+ * propose objects the model has. `told`: every part of a level is told the same. Throws EvalError.
  */
-function afterParts(env: BmoEnv, c: EvalCase, turn: EvalAfter): Pick<Selectors, "part" | "earlier"> {
+function afterParts(env: BmoEnv, c: EvalCase, turn: EvalAfter, told: Pick<PlanOptions, "interview" | "importUnits">): Pick<Selectors, "part" | "earlier"> {
   const level: Selectors = { task: c.task, ...c.selectors };
-  const opts: PlanOptions = { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", fixedPrompt: true };
+  const opts: PlanOptions = { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", fixedPrompt: true, ...told };
   const units = planTask(env, level, opts).importUnits;
   if (!units) throw new EvalError('"turn": this level cannot be split into parts');
   const all = units.units.map((u) => u.id);
@@ -654,7 +761,8 @@ export function buildCases(
         problems.push(`${c.key}: ${missing.join("; ")}`);
         continue;
       }
-      const turn = !c.turn ? {} : "combine" in c.turn ? { combine: { parts: answeredParts(env, c, c.turn) } } : afterParts(env, c, c.turn);
+      const told = c.interview ? toldBy(fx, c, c.interview) : {};
+      const turn = !c.turn ? {} : "combine" in c.turn ? { combine: { parts: answeredParts(env, c, c.turn) } } : afterParts(env, c, c.turn, told);
       const plan = planTask(
         env,
         { task: c.task, ...s, ...turn },
@@ -662,6 +770,7 @@ export function buildCases(
           passBudgetTokens: EVAL_BUDGET_TOKENS,
           variant: "direct",
           fixedPrompt: true,
+          ...told,
           ...(model ? windowOptionsOf(model.settings, { reported: model.reported ?? null }) : {}),
           ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}),
         },
@@ -686,10 +795,17 @@ export function buildCases(
 /** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
 export function combinedHash(built: BuiltCase[]): string {
   // A case's own files are hashed with it (a prompt holds only a part of them), and so are a turn's parts and their replies
-  // (the prompt drops the quotes of their cites). A case with neither keeps its two-part row.
+  // (the prompt drops the quotes of their cites) and the answers of the guided import (one can only open a level). A case with
+  // none of them keeps its two-part row.
   const rows = [...built]
     .sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0))
-    .map((b) => [b.c.key, b.confirmHash, ...(b.c.files ? [stableJson(b.c.files)] : []), ...(b.c.turn ? [stableJson({ turn: b.c.turn, replies: b.c.replies })] : [])]);
+    .map((b) => [
+      b.c.key,
+      b.confirmHash,
+      ...(b.c.files ? [stableJson(b.c.files)] : []),
+      ...(b.c.turn ? [stableJson({ turn: b.c.turn, replies: b.c.replies })] : []),
+      ...(b.c.interview ? [stableJson({ interview: b.c.interview })] : []),
+    ]);
   return createHash("sha1")
     .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify(rows)}`, "utf-8")
     .digest("hex");
