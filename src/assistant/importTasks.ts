@@ -16,7 +16,10 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { analyse, defaultState, snapshotModel } from "../import/analysis.js";
+import { interviewOutcomes } from "../import/importStatus.js";
 import { importDir, readIntake, type Intake } from "../import/intake.js";
+import { openOnly } from "../import/openOnly.js";
 import { readReview } from "../import/review.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
 import type { HandoffOffer } from "../shared/types.js";
@@ -126,9 +129,12 @@ function taskContext(project: Project, code: CodeSource): TaskContext {
 /** What the digest of a level is made from: the scan, the intake, what BMO may not open and, at C3, the container. */
 export interface LevelSetup {
   level: "c1" | "c2" | "c3";
+  /** The scan without what the intake closed since (`openOnly`). */
   evidence: Evidence;
   intake: Intake;
   ignore: string[];
+  /** The candidates a person rejected in the interview, by ID: BMO is asked about none of them, as if they were on the ignore list. */
+  rejected: string[];
   /** Whether a path lies in the project's own folders. */
   own: (rel: string) => boolean;
   container?: { id: string; name: string; codePaths: string[] };
@@ -158,7 +164,16 @@ export function levelSetup(project: Project, code: CodeSource, req: Pick<Handoff
     }
     container = { id: req.container, name: idx.el(req.container).name, codePaths: getJson<string>(idx.el(req.container), CODE_KEY).map(String) };
   }
-  return { level, evidence, intake, ignore, own: files.own, ...(container ? { container } : {}) };
+  const open = openOnly(evidence, intake);
+  return { level, evidence: open, intake, ignore, rejected: rejectedCandidates(project, open, intake, ignore), own: files.own, ...(container ? { container } : {}) };
+}
+
+/** The candidates a person said no to in the interview: not those on the ignore list, nor one that is in the model all the same. */
+function rejectedCandidates(project: Project, open: Evidence, intake: Intake, ignore: string[]): string[] {
+  const outcomes = interviewOutcomes(project, open);
+  if (!Object.values(outcomes).includes("rejected")) return [];
+  const { levels } = analyse(open, snapshotModel(project.workspace), intake, { ...defaultState(), ignore, outcomes });
+  return levels.flatMap((l) => l.items.filter((c) => c.status === "rejected").map((c) => c.id));
 }
 
 /** One part of a level, or of the labels (Wave 33, `importParts.ts`). */
@@ -193,7 +208,8 @@ export function buildInputs(
     const all = unlabelledRelationships(ws);
     return part?.only ? { relationships: all.filter((r) => part.only!.has(r.id)), part: true } : { relationships: all };
   }
-  const { level, evidence, intake, ignore, own, container } = setup;
+  const { level, evidence, intake, own, container } = setup;
+  const ignore = [...setup.ignore, ...setup.rejected];
   const budgetTokens = Math.min(intake.settings.passBudgetTokens, opts.maxDigestTokens ?? Infinity);
   const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore, own, ...(container ? { container } : {}), ...(part?.scope ? { scope: part.scope } : {}) });
   return {

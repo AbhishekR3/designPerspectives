@@ -7,14 +7,36 @@
  * The review routes work on the draft the request selects (`X-DP-Model: draft:<id>`), so an engineer can
  * review only their own drafts. Item keys hold a ":" (`object:foo`, `relationship:a--b`); the item route takes
  * the rest of the path as the key.
+ *
+ * The guided interview (COD-17), always about main, whatever version the request shows:
+ *
+ *   GET  /api/import/interview           open    InterviewResponse: the sections, pages and cards, made from what is stored
+ *   PUT  /api/import/interview/answers   import  InterviewSave -> InterviewSaveResult; an answer that would loosen what may be
+ *                                                opened needs `import.final` too
+ *   POST /api/import/interview/build     import  {section} -> InterviewBuildResult; it makes a draft and accepts what people
+ *                                                answered, so it needs `draft.create` and `draft.edit` as well. 409 while the
+ *                                                section's last draft is open
+ *   GET  /api/import/interview/files     open    card: dp's suggestions and the files for the card's key code
+ *   GET  /api/import/interview/search    open    card, q: code search for the same field
+ *
+ * The last two take a card, never a path: where they may look is what the plan says of that card, so no request widens it. They
+ * read through the same gate as code search, and a file it closes is left out of every answer and every count, as if it were
+ * not there. No GET writes anything.
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
+import { cleanRel } from "../../core/codeFiles.js";
+import { noCodeToSearch, pathsOf, searchCode, searchQuery } from "../../core/codeSearch.js";
 import { ownFolderTest, withoutOwnFolders } from "../../core/codeView.js";
+import { KEY_CODE_HINTS_MAX, keyCodeHints } from "../../core/keyCode.js";
+import { withRealpathMemo } from "../../core/util.js";
+import { projectCodeGate, searchGate } from "../../assistant/fileGate.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
@@ -22,19 +44,61 @@ import { pasteBackText } from "../../assistant/tasks.js";
 import { LEVELS, readEvidence, type Level } from "../../import/scan.js";
 import { checkImport, missingContainers } from "../../import/checks.js";
 import { ImportRejected, importToDraft } from "../../import/importer.js";
-import { intakeLoosened, parseIntake, readIntake, writeIntake } from "../../import/intake.js";
-import { changeIgnore, buildOverview, FinalizeRefused, lowConfidenceByLevel, scanProject, setLevelFinal } from "../../import/importStatus.js";
+import { intakeErrorText, intakeLoosened, parseIntake, readIntake, writeIntake } from "../../import/intake.js";
+import {
+  buildOverview,
+  changeIgnore,
+  FinalizeRefused,
+  interviewResponse,
+  InterviewRefused,
+  loadInterview,
+  lowConfidenceByLevel,
+  reopenCards,
+  saveInterview,
+  scanProject,
+  setLevelFinal,
+} from "../../import/importStatus.js";
+import { buildInterviewDraft, InterviewBuildRefused } from "../../import/interviewBuild.js";
+import { readInterview } from "../../import/interviewState.js";
+import { standingOf } from "../../import/interviewFamilies.js";
+import { TEXTS } from "../../import/interviewTexts.js";
+import { openOnly } from "../../import/openOnly.js";
 import { parseImportFile } from "../../import/schema.js";
 import { acceptAll, isImportDraft, lowConfidence, readReview, setDecision, setFeedback, verifyAgain } from "../../import/review.js";
-import { snapshotModel } from "../../import/analysis.js";
+import { readState, snapshotModel } from "../../import/analysis.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { DEMO_DIR } from "../../core/project.js";
-import type { AcceptAllResult, FieldError, ImportDraftResult, ImportExample, ImportFile, ImportReviewResponse, ReviewActionResult, ReviewDecision } from "../../shared/types.js";
+import type {
+  AcceptAllResult,
+  CodeSearchResult,
+  FieldError,
+  ImportDraftResult,
+  ImportExample,
+  ImportFile,
+  ImportReviewResponse,
+  InterviewBuildResult,
+  InterviewField,
+  InterviewFilesAnswer,
+  InterviewResponse,
+  InterviewSaveResult,
+  KeyCodeHint,
+  ReviewActionResult,
+  ReviewDecision,
+  ReviewState,
+} from "../../shared/types.js";
 import { decide } from "../auth.js";
+import { canOpenHere } from "../openLocal.js";
 import { body, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 
 const ITEM_ACTIONS = ["verify", "accept", "reject", "pending", "feedback"] as const;
 const DECISION_OF: Record<string, ReviewDecision> = { accept: "accepted", reject: "rejected", pending: "pending" };
+/** How many files `GET /api/import/interview/files` lists (the rest is counted). */
+const INTERVIEW_FILES_MAX = 500;
+
+type KeyCodeField = Extract<InterviewField, { kind: "keyCode" }>;
+
+/** The interview cards these review items come from, each once. */
+const cardsOf = (review: ReviewState, keys: readonly string[]): string[] => [...new Set(keys.flatMap((k) => review.items[k]?.cards ?? []))].sort();
 
 export function registerImport(app: Hono, ctx: Ctx): void {
   const { project, drafts, disk } = ctx;
@@ -50,18 +114,23 @@ export function registerImport(app: Hono, ctx: Ctx): void {
   /** Who a decision is recorded for: the signed-in user, else the git user name. */
   const by = (c: Context): string | null => ctx.who(c).user?.name ?? gitUserName(project.dir);
   const author = (c: Context): string | undefined => ctx.who(c).user?.name;
+  const now = (): string => new Date(ctx.now()).toISOString();
+  /** The import page's overview. The BMO settings it asks about are the hub's in a hub. */
+  const overview = () => buildOverview(project, drafts, { creds: ctx.credentials, root: ctx.credentials.root });
 
   /** 422 with the problems as a list as well as the sentence. */
   const refuse = (c: Context, detail: string, extra: Record<string, unknown>) => c.json({ detail, ...extra }, 422);
   const rejected = (c: Context, e: ImportRejected, extra: Record<string, unknown> = {}) => refuse(c, e.message, { errors: e.errors, warnings: e.warnings, ...extra });
 
   const containerWarnings = (file: ImportFile): FieldError[] => {
-    const evidence = readEvidence(project.root);
-    if (!evidence) return [];
+    const scanned = readEvidence(project.root);
+    if (!scanned) return [];
+    // Without what the intake closed since the scan: a closed folder is not named here either.
+    const evidence = openOnly(scanned, readIntake(project.root).intake);
     const existing = snapshotModel(project.workspace)
       .elements.filter((e) => e.kind === "container")
       .map((e) => ({ id: e.id, name: e.name, codePaths: e.codePaths }));
-    return missingContainers(file, evidence, { ignore: buildOverview(project, drafts).state.ignore, existing });
+    return missingContainers(file, evidence, { ignore: readState(project.root).ignore, existing });
   };
 
   /** A draft title nobody uses yet: `base`, then `base (2)`, ... */
@@ -86,9 +155,17 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     return { draftId: r.draftId, report: r.report, warnings: [...r.warnings, ...extra], checklistAdded: r.checklistAdded };
   };
 
+  /** The code folder without the project's own folders: what the checks and the interview read, on main. */
+  const code = (): CodeSource => withoutOwnFolders(project, disk);
+  /** The file gate for the key code of an import file, or null when the gate cannot be made (the check then says so). */
+  const importGate = (): CodeGate | null => {
+    const g = projectCodeGate(project, disk);
+    return "gate" in g ? g.gate : null;
+  };
+
   // ---------------------------------------------------------------- the page
 
-  app.get("/api/import", (c) => c.json(buildOverview(project, drafts)));
+  app.get("/api/import", (c) => c.json(overview()));
 
   /** The demo's ready-to-paste import file, offered only when it passes the check against this project's model (so: a project made from the demo). */
   app.get("/api/import/example", (c) => {
@@ -98,29 +175,134 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const { file: parsed } = parseImportFile(text);
     if (!parsed) return c.json({ available: false, text: "" } satisfies ImportExample);
     project.reloadIfChanged();
-    const available = checkImport(parsed, project, withoutOwnFolders(project, disk)).errors.length === 0;
+    const available = checkImport(parsed, project, code(), importGate()).errors.length === 0;
     return c.json({ available, text: available ? text : "" } satisfies ImportExample);
   });
 
   app.post("/api/import/scan", (c) => {
     scanProject(project, drafts, disk, ownFolderTest(project, disk));
-    return c.json(buildOverview(project, drafts));
+    return c.json(overview());
   });
 
   app.put("/api/import/intake", async (c) => {
     const b = await body(c);
     const { errors } = parseIntake(b);
-    if (errors.length) return refuse(c, `The intake is not valid: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`, { errors });
+    if (errors.length) return refuse(c, `The intake is not valid: ${intakeErrorText(errors)}`, { errors });
     // What the scan and BMO must not open, and how much they read, is loosened only with `import.final`; anyone who may edit the intake can tighten it.
-    const loosened = intakeLoosened(readIntake(project.root).intake, parseIntake(b).intake);
-    if (loosened.length && decide("import.final", ctx.who(c), "main", null) !== null) {
+    const stored = readIntake(project.root);
+    const loosened = intakeLoosened(stored.intake, parseIntake(b).intake);
+    const mayLoosen = decide("import.final", ctx.who(c), "main", null) === null;
+    // One with problems is read only in part (nothing of it when it is no JSON), so what it closes is not known. One that cannot be
+    // read at all is never written over, by anyone (`writeIntake`).
+    if (stored.errors.length && !mayLoosen) {
+      throw new HttpError(
+        403,
+        `The stored intake has problems, so dp cannot tell whether this loosens what the scan and BMO may open: ${intakeErrorText(stored.errors)}. Fix architecture/import/intake.json, or ask someone who holds \`import.final\` to save the intake.`,
+      );
+    }
+    if (loosened.length && !mayLoosen) {
       throw new HttpError(
         403,
         `Loosening what the scan and BMO may open needs \`import.final\`: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask someone who holds it for the rest.`,
       );
     }
     writeIntake(project.root, b);
-    return c.json(buildOverview(project, drafts));
+    return c.json(overview());
+  });
+
+  // ---------------------------------------------------------------- the guided interview (COD-17)
+
+  /** The plan as it is now. `X-DP-Model` can name a draft: then only that one was read again, and the plan is about main. */
+  const interview = () => {
+    project.reloadIfChanged();
+    return loadInterview(project, drafts);
+  };
+
+  app.get("/api/import/interview", (c) => c.json(interviewResponse(interview()) satisfies InterviewResponse));
+
+  app.put("/api/import/interview/answers", async (c) => {
+    const b = await objBody(c);
+    project.reloadIfChanged();
+    try {
+      const mayLoosen = decide("import.final", ctx.who(c), "main", null) === null;
+      return c.json(saveInterview(project, drafts, b, { who: by(c), now: now(), mayLoosen, ...(canOpenHere(ctx.opener, c) && { home: os.homedir() }) }) satisfies InterviewSaveResult);
+    } catch (e) {
+      if (e instanceof InterviewRefused) return c.json({ detail: e.message, errors: e.errors }, e.status);
+      throw e;
+    }
+  });
+
+  app.post("/api/import/interview/build", async (c) => {
+    // `import` is the route's rule (auth.ts). The build also makes a draft and records accepts in its review, which is what
+    // a person does in a draft of their own.
+    const who = ctx.who(c);
+    const why = decide("draft.create", who, "main") ?? decide("draft.edit", who, "main", who.user?.name ?? null);
+    if (why) throw new HttpError(403, why);
+    const b = await objBody(c);
+    const extra = Object.keys(b).find((k) => k !== "section");
+    // The key is named only when it can be a field someone tried: any other text of a body is not repeated.
+    if (extra !== undefined) throw new HttpError(422, `${/^\w{1,30}$/.test(extra) ? `"${extra}"` : "What was sent"} is not part of a build: send "section" only.`);
+    const section = needStr(b, "section");
+    const signedIn = author(c);
+    project.reloadIfChanged();
+    try {
+      return c.json(buildInterviewDraft(project, drafts, code(), { section, by: by(c), now: now(), ...(signedIn === undefined ? {} : { author: signedIn }) }) satisfies InterviewBuildResult);
+    } catch (e) {
+      if (e instanceof InterviewBuildRefused) return c.json({ ...e.body, detail: e.message }, e.status);
+      if (e instanceof ImportRejected) return rejected(c, e);
+      throw e;
+    }
+  });
+
+  /**
+   * The key code field of the card a request names, with the code and the gate to look through. 404 for a card that is not in
+   * the plan and for one that asks for no files (a card in the model has no fields any more).
+   */
+  const keyCodeCard = (c: Context): { card: string; field: KeyCodeField; source: CodeSource; gate: CodeGate; mains: Map<string, string> } => {
+    const id = c.req.query("card") ?? "";
+    const { plan, inputs } = interview();
+    if (!plan) throw new HttpError(404, TEXTS.noScan);
+    const card = plan.sections.flatMap((s) => s.cards).find((x) => x.id === id);
+    if (!card) throw new HttpError(404, TEXTS.noSuchCard);
+    const field = [...card.fields, ...card.choices.flatMap((ch) => ch.fields ?? [])].find((f): f is KeyCodeField => f.kind === "keyCode");
+    if (!field) throw new HttpError(404, "This question does not ask for files.");
+    const source = code();
+    const gate = searchGate({ project, view: { code: source } });
+    if ("problem" in gate) throw new HttpError(422, `The code cannot be searched: ${gate.problem}`);
+    // "Where does a run start": the main file of a package, with the package.json that names it.
+    const mains = new Map<string, string>();
+    if (standingOf(id)?.key === "start")
+      for (const f of inputs?.open.facts ?? []) {
+        const main = f.kind === "package-entry" ? /(?:^|; )main=([^;]+)/.exec(f.detail ?? "")?.[1] : undefined;
+        if (main) mains.set(path.posix.join(path.posix.dirname(f.path), main), f.path);
+      }
+    return { card: id, field, source, gate, mains };
+  };
+
+  app.get("/api/import/interview/files", (c) => {
+    const { card, field, source, gate, mains } = keyCodeCard(c);
+    // One memo for both, so the disk is asked once for the real path of each file.
+    const answer = withRealpathMemo((): InterviewFilesAnswer => {
+      const { hints, cut } = keyCodeHints(source, gate, { name: field.name, codePaths: field.paths, keyCode: [] });
+      const listed = source.hasRoot ? pathsOf(source, { id: card, paths: field.paths }).paths : [];
+      // A name `cleanRel` would change is judged by the gate as another file (readGated in codeSearch.ts), and no answer could name it.
+      const open = listed.filter((p) => cleanRel(p) === p && gate.allows(p));
+      const first = open.filter((p) => mains.has(p)).map((p): KeyCodeHint => ({ path: p, signal: "entry", why: `Named as the main file in ${mains.get(p)!}.` }));
+      return {
+        hints: [...first, ...hints.filter((h) => !mains.has(h.path))].slice(0, KEY_CODE_HINTS_MAX),
+        cut,
+        files: open.slice(0, INTERVIEW_FILES_MAX),
+        more: Math.max(0, open.length - INTERVIEW_FILES_MAX),
+      };
+    });
+    return c.json(answer);
+  });
+
+  app.get("/api/import/interview/search", (c) => {
+    const { card, field, source, gate } = keyCodeCard(c);
+    const q = searchQuery(c.req.query("q") ?? "");
+    if (!field.paths.length) throw new HttpError(422, noCodeToSearch(field.name));
+    return c.json(searchCode(source, gate, q, { scope: { id: card, paths: field.paths } }) satisfies CodeSearchResult);
   });
 
   // ---------------------------------------------------------------- an import file
@@ -131,7 +313,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const { file, errors } = parseImportFile(needStr(b, "text"));
     if (!file) return c.json({ errors, warnings: [] });
     project.reloadIfChanged();
-    const check = checkImport(file, project, withoutOwnFolders(project, disk));
+    const check = checkImport(file, project, code(), importGate());
     return c.json({ errors: check.errors, warnings: [...check.warnings, ...containerWarnings(file)] });
   });
 
@@ -202,6 +384,19 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     return review;
   };
 
+  /** Rejecting an item of an interview's draft writes interview.json, so an unreadable one refuses the rejection before anything changes. */
+  const needOpenInterview = (id: string): void => {
+    let review: ReviewState | null;
+    try {
+      review = readReview(drafts.main.dir, id);
+    } catch {
+      return; // setDecision says what is wrong with the review
+    }
+    if (!review || !Object.values(review.items).some((i) => i.cards?.length)) return;
+    const { problem } = readInterview(project.root);
+    if (problem) throw new HttpError(422, problem);
+  };
+
   app.get("/api/import/review", (c) => {
     const review = reviewOf(draftOf());
     const keys = lowConfidence(review);
@@ -216,7 +411,13 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const id = draftOf();
     if (action === "verify") return c.json({ review: verifyAgain(drafts, id, key), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
     if (action === "feedback") return c.json({ review: setFeedback(drafts, id, key, optStr(b, "text") ?? ""), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
+    if (action === "reject") needOpenInterview(id);
     const r = setDecision(drafts, id, key, DECISION_OF[action]!, by(c));
+    if (action === "reject") {
+      // Whoever rejects, with `import` or without: otherwise the next build of the interview would bring the item back, accepted.
+      const cards = cardsOf(r.review, [key, ...r.alsoRejected]);
+      if (cards.length) reopenCards(project, cards, by(c), now());
+    }
     return c.json({ review: r.review, reverted: r.reverted, alsoRejected: r.alsoRejected } satisfies ReviewActionResult);
   });
 
@@ -238,7 +439,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     if (b.remove !== undefined && typeof b.remove !== "boolean") throw new HttpError(422, '"remove" must be true or false.');
     changeIgnore(project, needStr(b, "path"), b.remove === true);
-    return c.json(buildOverview(project, drafts));
+    return c.json(overview());
   });
 
   app.post("/api/import/levels/:level", async (c) => {
@@ -252,6 +453,6 @@ export function registerImport(app: Hono, ctx: Ctx): void {
       if (e instanceof FinalizeRefused) return refuse(c, e.message, { unmet: e.unmet, lowConfidence: lowConfidenceByLevel(drafts)[level] ?? 0 });
       throw e;
     }
-    return c.json(buildOverview(project, drafts));
+    return c.json(overview());
   });
 }

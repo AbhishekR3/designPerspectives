@@ -3,7 +3,7 @@
  * too large for one prompt is asked in several, and dp puts the answers together into one draft (`mergeParts`), with no LLM.
  * This file has what a level is split by and what one part of it is told; `turns.ts` has the loop that makes the parts.
  *
- * - **Units.** The candidates of the readiness analysis (`analyse`), without the ignored ones: at C2 `c2:<name>`, with its facts,
+ * - **Units.** The candidates of the readiness analysis (`analyse`), without the ignored ones and those rejected in the interview: at C2 `c2:<name>`, with its facts,
  *   the files these name and the files under its folders; at C3 `c3:<folder>`, with the files whose closest component folder it is.
  *   For labels the relationships. What belongs to no unit (a README at the top, a config file, other files of the container) is
  *   the `rest`: it goes with one part, the first. What only ignored candidates have goes nowhere.
@@ -122,7 +122,7 @@ export class LevelUnits {
 
   constructor(setup: LevelSetup) {
     this.setup = setup;
-    const all = candidatesOf(setup, { elements: [], relationships: [] }, setup.ignore);
+    const all = candidatesOf(setup, { elements: [], relationships: [] }, [...setup.ignore, ...setup.rejected]);
     this.#ignored = new Set(all.filter((c) => c.status === "ignored").map((c) => c.id));
     const add = (m: Map<string, Set<string>>, k: string, id: string) => m.set(k, (m.get(k) ?? new Set()).add(id));
     const paths = new Map(setup.evidence.facts.map((f) => [f.id, f.path]));

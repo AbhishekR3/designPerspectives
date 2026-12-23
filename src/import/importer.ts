@@ -14,9 +14,11 @@
  * Re-import (an ID, or a relationship's source, target and description, already in the model): each field
  * is a three-way with base = the ledger (lastImport.ts), ours = the model, theirs = the file. Equal: nothing to
  * do. Ours differs from base: a person edited it; kept. No ledger value: only an empty field is filled.
- * Otherwise the file's value is written. One exception, chosen by the server and never by the file:
+ * Otherwise the file's value is written. Two exceptions, chosen by the server and never by the file:
  * `replaceDescriptions` (BMO's suggest-labels, COD-02) writes an existing relationship's description over the
  * current one, whatever it is; the review item keeps the old one (`oldDescription`), and a rejected item puts it back.
+ * `replaceFields` (the interview, COD-17) writes the fields a person answered for an object over what it has. That an answer is
+ * written only once is the caller's rule (fromInterview.ts): only it knows when an answer was given.
  * Flows and decisions whose title is already there are kept as they
  * are. Nothing is ever deleted: objects an earlier import wrote that this file leaves out are listed.
  *
@@ -30,20 +32,51 @@
 import fs from "node:fs";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "../core/checklist.js";
-import { DiskCode, type CodeSource } from "../core/codeFiles.js";
+import { DiskCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { withoutOwnFolders } from "../core/codeView.js";
+import { projectCodeGate } from "../assistant/fileGate.js";
 import { createDecision, today } from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { createFlow, listFlows, updateFlow } from "../core/flows.js";
-import { buildIndex, CATALOG_KEY, cleanPaths, createElement, createRelationship, getProps, ModelError, splitTech, updateElement, updateRelationship, type Index } from "../core/modelEdits.js";
-import { WORKSPACE_FILE } from "../core/project.js";
+import {
+  buildIndex,
+  CATALOG_KEY,
+  cleanKeyCode,
+  cleanPaths,
+  createElement,
+  createRelationship,
+  getProps,
+  ModelError,
+  pathsCover,
+  splitTech,
+  storedCodePaths,
+  storedKeyCode,
+  updateElement,
+  updateRelationship,
+  type Index,
+} from "../core/modelEdits.js";
+import { WORKSPACE_FILE, type Project } from "../core/project.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import type { Kind, Workspace } from "../core/workspace.js";
+import type { Element, Kind, Relationship, Workspace } from "../core/workspace.js";
 import type { Decision, FieldError, ImportFile, ImportKept, ImportKeptReason, ImportLevel, ImportObject, ImportReport, ImportReportItem } from "../shared/types.js";
-import { checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
-import { elementFields, emptyLedger, fieldOf, isEmptyValue, relationshipFields, sameValue, settleLedger, writePending, type Ledger, type LedgerEntry, type LedgerValue } from "./lastImport.js";
+import { CATALOG_FIELDS, checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
+import {
+  elementFields,
+  emptyLedger,
+  fieldOf,
+  isEmptyValue,
+  keyCodeField,
+  keyCodeOf,
+  relationshipFields,
+  sameValue,
+  settleLedger,
+  writePending,
+  type Ledger,
+  type LedgerEntry,
+  type LedgerValue,
+} from "./lastImport.js";
 import { pointer } from "./schema.js";
-import { createReview, decisionSlug, itemKey, type ImportOrigin } from "./review.js";
+import { createReview, decisionSlug, itemKey, type ImportOrigin, type ReviewSeed } from "./review.js";
 import type { Evidence } from "./scan.js";
 
 /** The file was refused: every error (with its JSON pointer), plus the warnings found on the way. */
@@ -55,6 +88,17 @@ export class ImportRejected extends ModelError {
     const first = errors[0];
     super(`The import file was refused: ${errors.length} problem${errors.length === 1 ? "" : "s"}.${first ? ` First: ${first.pointer ? `${first.pointer}: ` : ""}${first.message}` : ""}`);
     this.name = "ImportRejected";
+  }
+}
+
+/** Nothing was created or updated (`refuseUnchanged`). `warnings`: what the checks left out, which can be why. */
+export class ImportUnchanged extends ModelError {
+  constructor(
+    message: string,
+    readonly warnings: FieldError[],
+  ) {
+    super(message);
+    this.name = "ImportUnchanged";
   }
 }
 
@@ -78,12 +122,23 @@ export interface ImportOptions {
    * from the import file, so a file cannot claim it. The draft's review is the approval: a rejected item keeps the old label.
    */
   replaceDescriptions?: boolean;
+  /** The interview's accepts (review.ts). */
+  seeds?: ReadonlyMap<string, ReviewSeed>;
+  /** Model or relationship ID to the fields a person answered for it: written over main's value. */
+  replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Pairs of components (`<ID>\u0000<ID>`) whose imports a person was asked about: no warning tells of them again. */
+  settled?: ReadonlySet<string>;
+  /** Refuse with this sentence, and keep no draft, when nothing was created or updated. */
+  refuseUnchanged?: string;
+  /** Runs last of what can fail, inside the same `try`: when it throws, the draft goes too, and nothing is on the checklist. */
+  finish?: (draftId: string) => void;
 }
 
 /** Options of `applyImport` (the part of `ImportOptions` that changes what is written). */
 export interface ApplyOptions {
   date?: string;
   replaceDescriptions?: boolean;
+  replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export interface ImportResult {
@@ -97,8 +152,6 @@ export interface ImportResult {
 
 const RANK: Record<Kind, number> = { person: 0, softwareSystem: 1, container: 2, component: 3 };
 const LEVEL_KINDS: Record<ImportLevel, Kind[]> = { c1: ["person", "softwareSystem"], c2: ["container"], c3: ["component"], all: ["person", "softwareSystem", "container", "component"] };
-/** Fields of a linked catalog copy that come from the catalog (HUB-06). */
-const CATALOG_FIELDS = new Set(["name", "description", "technologies"]);
 /** The fields `replaceDescriptions` writes over the model's value: an existing relationship's description only. */
 const REPLACED: ReadonlySet<string> = new Set(["description"]);
 
@@ -107,10 +160,11 @@ const KEPT_MESSAGE: Record<ImportKeptReason, string> = {
   "not-empty": "Kept the model's value: no earlier import of this field is recorded, so only empty fields are filled.",
   catalog: "Kept: this value comes from the shared catalog.",
   exists: "Kept: one with this title is already in the model.",
+  "outside-paths": "Kept: the file's key code lies outside the code paths the model has.",
 };
 
-/** The fields the file states for an object, as canonical values. */
-function objectFields(o: ImportObject, kind: Kind, norm: (t: string) => string): LedgerEntry {
+/** The fields the file states for an object, as canonical values. `el`: the model's own, whose hidden code paths and key code a file may repeat. */
+function objectFields(o: ImportObject, kind: Kind, norm: (t: string) => string, el?: Element): LedgerEntry {
   const out: LedgerEntry = { name: o.name.trim() };
   if (o.description !== undefined) out.description = o.description.trim();
   if ((kind === "person" || kind === "softwareSystem") && o.external !== undefined) out.external = o.external;
@@ -118,18 +172,26 @@ function objectFields(o: ImportObject, kind: Kind, norm: (t: string) => string):
   if (o.archType !== undefined) out.archType = o.archType === "box" ? "" : o.archType;
   if (o.owner !== undefined) out.owner = o.owner.trim();
   for (const g of Object.keys(o.tags ?? {}).sort()) out[`tag:${g}`] = o.tags![g]!;
-  if (o.codePaths !== undefined) out.codePaths = cleanPaths(o.codePaths);
+  if (o.codePaths !== undefined) out.codePaths = cleanPaths(o.codePaths, storedCodePaths(el));
+  // After the code paths: `merge` holds the key code against the ones that are kept.
+  if (o.keyCode !== undefined) out.keyCode = keyCodeField(cleanKeyCode(o.keyCode, storedKeyCode(el), o.codePaths ?? storedCodePaths(el)));
   return out;
 }
 
-/** The fields the file states for a relationship (description only when it is matched by ID, as it may change then). */
-function relFields(p: PlannedRel, norm: (t: string) => string, withDescription: boolean): LedgerEntry {
+/** The fields the file states for a relationship (description only when it is matched by ID, as it may change then). `r`: the model's own. */
+function relFields(p: PlannedRel, norm: (t: string) => string, withDescription: boolean, r?: Relationship): LedgerEntry {
   const out: LedgerEntry = {};
   if (withDescription) out.description = p.description;
   if (p.technologies !== undefined) out.technologies = splitTech(p.technologies.map(norm));
   if (p.kind !== undefined) out.kind = p.kind;
-  if (p.codePaths !== undefined) out.codePaths = cleanPaths(p.codePaths);
+  if (p.codePaths !== undefined) out.codePaths = cleanPaths(p.codePaths, storedCodePaths(r));
   return out;
+}
+
+/** Whether key code the file states lies outside the code paths the element keeps; entries it has already (`ours`) do not count. */
+function outsidePaths(theirs: LedgerValue, ours: LedgerValue, codePaths: readonly string[]): boolean {
+  const has = new Set(ours as string[]);
+  return codePaths.length > 0 && keyCodeOf((theirs as string[]).filter((x) => !has.has(x))).some((x) => !pathsCover(codePaths, x.path));
 }
 
 /** An element patch for `updateElement` from ledger fields. */
@@ -139,6 +201,7 @@ function elementPatch(fields: LedgerEntry): Record<string, unknown> {
   for (const [f, v] of Object.entries(fields)) {
     if (f.startsWith("tag:")) tags[f.slice(4)] = v as string;
     else if (f === "technologies") patch.technology = v;
+    else if (f === "keyCode") patch.keyCode = keyCodeOf(v as string[]);
     else patch[f] = v;
   }
   if (Object.keys(tags).length) patch.tags = tags;
@@ -179,7 +242,10 @@ export function applyImport(
   // What the review lists (review.ts): every object, relationship, flow and decision the import created or changed.
   const origins: ImportOrigin[] = [];
 
-  /** Three-way per field; returns the fields to write. `replace`: fields written over whatever the model has (suggest-labels). */
+  /**
+   * Three-way per field; returns the fields to write. `replace`: fields written over whatever the model has (suggest-labels).
+   * `answered`: fields a person answered, written over it too.
+   */
   const merge = (
     what: "element" | "relationship",
     id: string,
@@ -189,7 +255,7 @@ export function applyImport(
     base: LedgerEntry | undefined,
     linked: boolean,
     out: LedgerEntry,
-    replace: ReadonlySet<string> = new Set(),
+    { replace, answered }: { replace?: ReadonlySet<string> | undefined; answered?: ReadonlySet<string> | undefined } = {},
   ): LedgerEntry => {
     const write: LedgerEntry = {};
     const keep = (field: string, reason: ImportKeptReason) => report.kept.push({ id, what, name, field, reason, message: KEPT_MESSAGE[reason] } satisfies ImportKept);
@@ -204,8 +270,13 @@ export function applyImport(
         continue;
       }
       const b = base?.[field];
-      if (!replace.has(field) && (b === undefined ? !isEmptyValue(o) : !sameValue(o, b))) {
+      const forced = replace?.has(field) || answered?.has(field);
+      if (!forced && (b === undefined ? !isEmptyValue(o) : !sameValue(o, b))) {
         keep(field, b === undefined ? "not-empty" : "your-edit");
+        continue;
+      }
+      if (field === "keyCode" && outsidePaths(t, o, (write.codePaths ?? fieldOf(ours, "codePaths")) as string[])) {
+        keep(field, "outside-paths");
         continue;
       }
       write[field] = t;
@@ -219,9 +290,9 @@ export function applyImport(
   for (const { o, i } of order) {
     const at = pointer("/objects", i);
     const kind = KIND_OF[o.type];
-    const theirs = op(at, () => objectFields(o, kind, norm));
     const idx = buildIndex(ws);
     const el = idx.elements.get(o.id);
+    const theirs = op(at, () => objectFields(o, kind, norm, el));
     const out: LedgerEntry = {};
     if (!el) {
       op(at, () => {
@@ -243,7 +314,7 @@ export function applyImport(
       origins.push({ key: itemKey("object", o.id), kind: "object", pointer: at });
     } else {
       const linked = !!getProps(el)[CATALOG_KEY];
-      const write = merge("element", o.id, el.name, elementFields(el, kind), theirs, ledger.elements[o.id], linked, out);
+      const write = merge("element", o.id, el.name, elementFields(el, kind), theirs, ledger.elements[o.id], linked, out, { answered: opts.replaceFields?.get(o.id) });
       if (Object.keys(write).length) {
         op(at, () => updateElement(ws, sc, o.id, elementPatch(write)));
         report.updated.push({ id: o.id, what: "element", name: el.name, fields: Object.keys(write) });
@@ -260,7 +331,7 @@ export function applyImport(
   const reserved = new Set(planned.flatMap((p) => p.explicitId ?? []));
   for (const p of planned) {
     const out: LedgerEntry = {};
-    const label = `${p.source} → ${p.target}`;
+    const label = lineName(idx0, p.source, p.target);
     if (!p.match) {
       const theirs = op(p.pointer, () => relFields(p, norm, true));
       const id = op(p.pointer, () => {
@@ -286,9 +357,12 @@ export function applyImport(
     const id = p.match;
     actual.set(id, id);
     const r = buildIndex(ws).rel(id);
-    const theirs = op(p.pointer, () => relFields(p, norm, p.explicitId !== null));
+    const theirs = op(p.pointer, () => relFields(p, norm, p.explicitId !== null, r));
     const was = r.description || "";
-    const write = merge("relationship", id, `${label}: ${was}`, relationshipFields(r), theirs, ledger.relationships[id], false, out, opts.replaceDescriptions ? REPLACED : undefined);
+    const write = merge("relationship", id, `${label}: ${was}`, relationshipFields(r), theirs, ledger.relationships[id], false, out, {
+      replace: opts.replaceDescriptions ? REPLACED : undefined,
+      answered: opts.replaceFields?.get(id),
+    });
     if (Object.keys(write).length) {
       op(p.pointer, () => updateRelationship(ws, id, relPatch(write)));
       report.updated.push({ id, what: "relationship", name: `${label}: ${was}`, fields: Object.keys(write) });
@@ -350,12 +424,19 @@ export function applyImport(
   return { report, written, origins };
 }
 
+/** A line in the report, by the names of its two ends: an ID says little, least of all one made of a name in another alphabet. */
+const lineName = (idx: Index, ...ends: [source: string, target: string]): string => ends.map((id) => idx.elements.get(id)?.name ?? id).join(" → ");
+
 function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledger): ImportReportItem[] {
   const kinds = new Set(LEVEL_KINDS[file.level]);
   const inFile = new Set([...file.objects.map((o) => o.id), ...Object.keys(written.elements)]);
+  // A C3 file is about the containers it has a component or a line of: the parts of another container are not missing from it.
+  const isPart = (id: string): boolean => idx.elements.has(id) && idx.kindOf(id) === "component";
+  const about = new Set([...inFile, ...file.relationships.flatMap((r) => [r.source, r.target])].filter(isPart).map((id) => idx.parentOf(id)));
+  const elsewhere = (ids: readonly string[]): boolean => file.level === "c3" && ids.filter(isPart).every((id) => !about.has(idx.parentOf(id)));
   const out: ImportReportItem[] = [];
   for (const id of Object.keys(ledger.elements).sort()) {
-    if (inFile.has(id) || !idx.elements.has(id) || !kinds.has(idx.kindOf(id))) continue;
+    if (inFile.has(id) || !idx.elements.has(id) || !kinds.has(idx.kindOf(id)) || elsewhere([id])) continue;
     out.push({ id, what: "element", name: idx.elements.get(id)!.name, fields: [] });
   }
   for (const id of Object.keys(ledger.relationships).sort()) {
@@ -363,29 +444,41 @@ function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledg
     if (!r || id in written.relationships) continue;
     const ends = [r.sourceId, r.destinationId].filter((e) => idx.elements.has(e)).map((e) => idx.kindOf(e));
     const deepest = ends.sort((a, b) => RANK[b] - RANK[a])[0];
-    if (file.level !== "all" && (!deepest || !kinds.has(deepest))) continue;
-    out.push({ id, what: "relationship", name: `${r.sourceId} → ${r.destinationId}: ${r.description || ""}`, fields: [] });
+    if (file.level !== "all" && (!deepest || !kinds.has(deepest) || elsewhere([r.sourceId, r.destinationId]))) continue;
+    out.push({ id, what: "relationship", name: `${lineName(idx, r.sourceId, r.destinationId)}: ${r.description || ""}`, fields: [] });
   }
   return out;
+}
+
+/** The gate the key code of a file is checked with. Where there is none (the intake cannot be read) every file is closed, so what cannot be checked is left out. */
+function gateFor(main: Project, code: CodeSource): CodeGate {
+  const g = projectCodeGate(main, code);
+  return "problem" in g ? { allows: () => false, closed: () => g.problem.replace(/\.$/, ""), mask: () => null } : g.gate;
 }
 
 /**
  * Check `file` and bring it in as a new draft of `drafts.main`. Throws ImportRejected (a ModelError) when
  * the checks find errors, or when an operation refuses a value; the draft is then not kept. The ledger
- * is settled first (lastImport.ts) and a pending ledger is written for the new draft.
+ * is settled first (lastImport.ts) and a pending ledger is written for the new draft. Whatever fails after the draft is there
+ * (`refuseUnchanged` and `finish` too) takes the draft, its ledger, its review and its import file with it.
  */
 export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOptions): ImportResult {
   const main = drafts.main;
   main.reloadIfChanged();
-  const check = checkImport(file, main, withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot)));
+  const code = withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot));
+  const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
   const date = opts.date ?? today();
   const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);
   try {
-    const { report, written, origins } = drafts.get(id).edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true }));
+    const { report, written, origins } = drafts
+      .get(id)
+      .edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true, replaceFields: opts.replaceFields }));
+    if (opts.refuseUnchanged !== undefined && !report.created.length && !report.updated.length) throw new ImportUnchanged(opts.refuseUnchanged, check.warnings);
     writePending(main.dir, id, written);
-    createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
+    createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, seeds: opts.seeds, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
+    opts.finish?.(id);
     let checklistAdded = 0;
     try {
       checklistAdded = new ChecklistStore(checklistPath(main.root)).addFromImport(id, file.questions ?? [], file.assumptions ?? []);

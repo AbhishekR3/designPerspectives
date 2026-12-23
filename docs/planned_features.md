@@ -146,7 +146,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: M.
   - Links: COD-02, COD-03, COD-08; entry A2.
   - Context limits (COD-08, COD-16): built (Wave 14a) are one window per model and, when it is known, the refusal of a prompt that does not fit and the smaller of the chat app limit and the window in the paste box. Built (Wave 33): a chat question, an import of C2 or C3 or the label suggestions that do not fit are split into previewed parts.
-  - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt); how to keep a long import interview going across several replies.
+  - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt); how to keep a long import with a chat app going across several replies (the guided import, COD-17, asks the person and needs no replies; BMO's part of it is [Wave 15](waves/wave-15-guided-import-interview.md), part 15b).
 - Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dp, so it is the number the person types.
 
 ---
@@ -298,8 +298,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: A guided first run: set up an LLM (or skip), create the first project, choose how to start (from code, by hand, with LLM help), add people and permissions.
 - Feature Value to this tool: A new user reaches a useful model without finding each setting.
-- Current Implementation: Parts only. The "How do you want to start?" step of the New project dialog (from code with an LLM, from code without one, by hand, by hand with LLM help, the demo, a copy of another project) is built in Waves 15 and 24 and is not the wizard. New project (Blank, Demo, Adopt an existing folder) and the empty-landscape card exist (`ui/src/pages/HomePage.tsx`, `ui/src/common/EmptyState.tsx`); BMO setup is on the Credentials page (`ui/src/pages/BmoSettings.tsx`); nothing asks for an LLM at start.
-- Proposal: [interpretation] Build after BMO is on by default (A2) and the start step exists, so the wizard only links existing steps. Validate with a browser test of a clean install taking each path, including "skip the LLM".
+- Current Implementation: Parts only. The "How do you want to start?" step is built (Wave 15a, HUB-01; the copy of another project since Wave 24) and is not the wizard: from code with or without an LLM, by hand, by hand with LLM help, the demo, a model in a folder, a copy of another project, in the New project dialog (`ui/src/pages/NewProjectDialog.tsx`, rules in `ui/src/startChoice.ts`) and, without the last three, on an empty landscape (`ui/src/common/EmptyState.tsx`). A choice that uses an LLM offers to connect one. The guided import (COD-17) leads from the scan to the first drafts. BMO setup is also on the Credentials page (`ui/src/pages/BmoSettings.tsx`). Missing: one flow that joins these steps with people and permissions.
+- Proposal: [interpretation] BMO is on by default (A2) and the start step exists, so the wizard only links existing steps. Validate with a browser test of a clean install taking each path, including "skip the LLM".
 - Technical Notes:
   - Size: M.
   - Links: HUB-01, A2, Wave 26 (the People and permissions page).
@@ -667,6 +667,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Current Implementation: Partly, by accident; nothing is repo-aware.
   - Works: one code root is scanned as one tree (`scanRepo`, `src/import/scan.ts`), so a parent folder holding several repos is scanned; each fact carries its path (for example `orders/package.json`); `dp.code.paths` holds root-relative paths (`src/core/modelEdits.ts`, `CODE_KEY`), so a container can point at `orders/`; a relationship can already hold `dp.endpoints`, `dp.code.from` and `dp.code.to`.
   - Missing: a list of repos with a name each; a repo-to-container mapping and one C2 candidate per repo; cross-repo relationship candidates (an env host, compose service name, port or route in repo A that matches repo B); per-repo git refs (`GitCode` reads one repo, `src/core/codeFiles.ts`), so `dp diff --code`, the coding plan's progress check and drift are single-repo; per-repo scan limits and per-repo "unmapped code" warnings (`src/import/unmappedCode.ts`); a place on the Import page and in the settings to add repos. `--code-root` is one folder in every command that reads code (`serve`, `check`, `diff`, `scan`, `import`, `plan`, `context`, `find`, `bmo run`, `export html`).
+  - By hand today: the guided import asks whether the code is one repository of several and which parts live in another one, and adds those as containers without code (Wave 15a, COD-17).
   - Left out on purpose: "Scanning more than one repository at a time" is out of scope in `docs/waves/wave-15-guided-import-interview.md`. A hub of one project per repo gives separate models, not one combined model.
 - Proposal: [interpretation] Three steps, each useful alone.
   1. A `repos` list (name and folder under the code root). The common parent stays the code root, so `CodeSource` and every stored path stay as they are. The scan tags each fact with its repo and proposes one C2 candidate per repo. Validate on the demo plus a three-repo fixture (`tests/unit/importFixture.ts` style).

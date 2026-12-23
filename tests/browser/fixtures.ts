@@ -217,6 +217,14 @@ export async function clickEmptyCanvas(page: Page): Promise<void> {
   await page.getByTestId("canvas").click({ position: { x: box.width - 15, y: box.height / 2 } });
 }
 
+/** On the Import page: open the fold with the manual steps (the scan, the readiness report, "Bring in a level" ...), if it is closed. */
+export async function openAdvanced(page: Page): Promise<void> {
+  const fold = page.getByTestId("import-advanced");
+  await fold.waitFor();
+  if ((await fold.getAttribute("open")) === null) await fold.locator(":scope > summary").click();
+  await expect(fold).toHaveAttribute("open", "");
+}
+
 /** Poll until `check` returns a truthy value (saves are asynchronous); return that value. */
 export async function waitUntil<T>(check: () => Promise<T>, timeout = 5000): Promise<NonNullable<T>> {
   const end = Date.now() + timeout;

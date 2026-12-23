@@ -7,8 +7,8 @@ import { run } from "../common/notify";
 import { useLocalFiles } from "../common/LocalFiles";
 import { extOf, neverReason, SOURCE_TEXT } from "../../../src/shared/openLists";
 
-/** Browse the code folder and pick a file or folder. */
-export function CodePicker({ onPick, onClose }: { onPick(path: string): void; onClose(): void }) {
+/** Browse the code folder and pick a file or folder. `filesOnly`: a folder can only be opened. */
+export function CodePicker({ onPick, onClose, filesOnly = false }: { onPick(path: string): void; onClose(): void; filesOnly?: boolean }) {
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<{ name: string; path: string; type: "dir" | "file" }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -21,27 +21,39 @@ export function CodePicker({ onPick, onClose }: { onPick(path: string): void; on
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [path]);
+  // The button that opened a folder is not in the next list: the focus goes to the first one there.
+  const list = useRef<HTMLUListElement>(null);
+  const walked = useRef(false);
+  const walk = (to: string) => {
+    walked.current = true;
+    setPath(to);
+  };
+  useEffect(() => {
+    if (walked.current) list.current?.querySelector("button")?.focus();
+  }, [entries]);
   const up = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   return (
-    <Modal title="Choose code" onClose={onClose}>
+    <Modal title={filesOnly ? "Choose a file of this code" : "Choose code"} onClose={onClose}>
       <div className="muted small">Folder: /{path}</div>
       {error && <div className="error">{error}</div>}
-      <ul className="picker" data-testid="code-picker">
+      <ul className="picker" data-testid="code-picker" ref={list}>
         {path && (
           <li>
-            <button className="link" onClick={() => setPath(up)}>
+            <button className="link" onClick={() => walk(up)}>
               ↑ ..
             </button>
           </li>
         )}
         {entries.map((e) => (
           <li key={e.path} className="row between">
-            <button className="link" onClick={() => (e.type === "dir" ? setPath(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
+            <button className="link" onClick={() => (e.type === "dir" ? walk(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
               {e.type === "dir" ? "📁" : "📄"} {e.name}
             </button>
-            <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
-              Select
-            </button>
+            {(e.type === "file" || !filesOnly) && (
+              <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
+                Select
+              </button>
+            )}
           </li>
         ))}
         {entries.length === 0 && !error && <li className="muted">Empty folder</li>}

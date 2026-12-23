@@ -1,5 +1,6 @@
 import { notify } from "./common/notify";
 import { isExport, snapshotAnswer } from "./exportMode";
+import type { NewProjectBody } from "./startChoice";
 import type {
   AttachmentChange,
   AttachmentsAnswer,
@@ -22,6 +23,7 @@ import type {
   HistoryList,
   HomeNotices,
   HomeSummary,
+  HubFoldersAnswer,
   HubInfo,
   NewProjectAnswer,
   NoticeList,
@@ -67,6 +69,11 @@ import type {
   ImportExample,
   ImportOverview,
   ImportReviewResponse,
+  InterviewBuildResult,
+  InterviewFilesAnswer,
+  InterviewResponse,
+  InterviewSave,
+  InterviewSaveResult,
   ReviewActionResult,
   ScanLevel,
   ChecklistItem,
@@ -392,6 +399,8 @@ export const api = {
   updateFlow: (key: string, body: object) => request("PUT", `/flows/${enc(key)}`, body),
   deleteFlow: (key: string) => request("DELETE", `/flows/${enc(key)}`),
   changes: () => request<ChangeSet>("GET", "/changes"),
+  /** What a draft changes, whatever version is shown. */
+  draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
@@ -417,8 +426,9 @@ export const api = {
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
-  addProject: (body: { id: string; name: string; template: "empty" | "demo" | "copy"; from?: string; adopt?: boolean; onlyPeopleIAdd?: boolean }) =>
-    request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  // A new project (HUB-01): what the server asks back is a 409 with `existing` or `brought` (`createProject` in startChoice.ts).
+  addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  hubFolders: () => request<HubFoldersAnswer>("GET", "/hub/folders", undefined, { project: null, hubLevel: true }),
   // Remove a project from the hub (Wave 24): the preview lists what "delete the files" would delete.
   removalPreview: (id: string) => request<ProjectRemovalPreview>("GET", `/hub/projects/${enc(id)}/removal`, undefined, { project: null, hubLevel: true }),
   removeProject: (id: string, body: { deleteFiles?: boolean; paths?: string[] }) => request<ProjectRemovalAnswer>("DELETE", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true }),
@@ -471,6 +481,12 @@ export const api = {
   importHandoffResult: (text?: string) => request<ImportDraftResult>("POST", "/import/handoff/result", text === undefined ? {} : { text }),
   importIgnore: (path: string, remove = false) => request<ImportOverview>("POST", "/import/ignore", { path, ...(remove ? { remove: true } : {}) }),
   importLevel: (level: ScanLevel, final: boolean) => request<ImportOverview>("POST", `/import/levels/${level}`, { final }),
+  // The guided import (COD-17): always about the main model. The files and the search are for the card's own key code field.
+  interview: () => request<InterviewResponse>("GET", "/import/interview", undefined, { main: true }),
+  interviewSave: (body: InterviewSave) => request<InterviewSaveResult>("PUT", "/import/interview/answers", body, { main: true }),
+  interviewBuild: (section: string) => request<InterviewBuildResult>("POST", "/import/interview/build", { section }, { main: true }),
+  interviewFiles: (card: string) => request<InterviewFilesAnswer>("GET", `/import/interview/files?card=${enc(card)}`, undefined, { main: true }),
+  interviewSearch: (card: string, q: string) => request<CodeSearchResult>("GET", `/import/interview/search?card=${enc(card)}&q=${enc(q)}`, undefined, { main: true }),
   importReview: () => request<ImportReviewResponse>("GET", "/import/review"),
   /** One review item: `key` is `object:<id>`, `relationship:<id>`, ... (the ":" stays as it is in the path). */
   reviewItem: (key: string, body: { action: "verify" | "accept" | "reject" | "pending" | "feedback"; text?: string }) =>

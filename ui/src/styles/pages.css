@@ -569,6 +569,468 @@
   margin: var(--space-1) 0;
   padding-left: 18px;
 }
+/* The way in is above; the manual steps are folded below it. */
+.import-advanced > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: var(--space-2) 0;
+}
+.import-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+.import-badge {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+/* ---------------------------------------------------------------- the guided import (COD-17) */
+
+.iv-page:focus-visible,
+.iv-built:focus-visible {
+  outline: none;
+}
+.iv-page p,
+.iv-page h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.iv-page h3 {
+  font-size: 13px;
+}
+.iv-page .iv-note {
+  margin: var(--space-3) var(--space-5) 0;
+}
+.iv-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+.iv-nav {
+  border-right: 1px solid var(--line);
+  padding: var(--space-4);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.iv-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.iv-part {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-2);
+  align-items: baseline;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+}
+.iv-part.active {
+  background: #142a31;
+  border-color: #1e5670;
+}
+.iv-part-name {
+  overflow-wrap: anywhere;
+}
+.iv-part .cl-bar {
+  grid-column: 1 / -1;
+}
+.iv-nav-note {
+  display: grid;
+  gap: var(--space-2);
+}
+.iv-main {
+  min-width: 0;
+  overflow-y: auto;
+  scroll-padding: var(--space-5) 0 88px; /* what the focus moves to is not left behind the bar at the bottom */
+  padding: var(--space-5) clamp(16px, 3vw, 40px) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+/* Always there, so that a screen reader says what comes into them; without a gap of their own while they are empty. */
+.iv-said:empty,
+.iv-typed:empty {
+  margin-bottom: calc(-1 * var(--space-4));
+}
+.iv-said {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--green);
+}
+.iv-said ul {
+  max-width: 72ch;
+}
+/* The room below belongs to the view, not to its scroll box: the bar that sticks below a page of rows reaches the edge. */
+.iv-card {
+  width: 100%;
+  max-width: 72ch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: 64px;
+}
+.iv-card.iv-wide {
+  max-width: 1200px;
+  padding-bottom: 0;
+}
+.iv-question {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.iv-question:focus-visible {
+  outline-width: 1px;
+  outline-offset: 5px;
+  border-radius: var(--radius-sm);
+}
+.iv-page .iv-pill {
+  align-self: flex-start;
+  justify-self: start;
+  margin-left: 0;
+}
+.iv-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.iv-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.iv-field legend,
+.iv-field .field > label {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0;
+}
+.iv-field legend {
+  margin-bottom: var(--space-1);
+}
+.iv-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.iv-lines {
+  margin: 0;
+  padding-left: 18px;
+}
+.iv-path {
+  overflow-wrap: anywhere;
+}
+.iv-offer {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+}
+.iv-offer > button {
+  flex: none;
+}
+.iv-grow {
+  flex: 1;
+  min-width: 180px;
+}
+/* A button beside a field with its label above stands on the line of the field. */
+.iv-field .row:has(> .iv-grow) {
+  align-items: flex-end;
+}
+.iv-page .key-code-search {
+  display: grid;
+  gap: var(--space-2);
+}
+/* Targets of at least 24px (WCAG 2.2, 2.5.8). */
+.iv-page button.tiny {
+  min-height: 24px;
+}
+.iv-tick-list {
+  display: grid;
+  gap: var(--space-1);
+}
+.iv-tick {
+  align-items: flex-start;
+  min-height: 24px;
+}
+.iv-tick > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.iv-add input,
+.iv-filter input {
+  flex: 1;
+}
+.iv-each,
+.iv-rows,
+.iv-table {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.iv-each > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
+  gap: var(--space-3);
+  align-items: center;
+}
+.iv-each-pick {
+  display: grid;
+}
+.iv-rows > li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+.iv-row-fields {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+/* A field left alone on its line takes all of it: "What passes" under the two ends. */
+.iv-row-fields > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.iv-add-row {
+  align-self: flex-start;
+}
+.iv-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+.iv-choice {
+  width: 100%;
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  text-align: left;
+  padding: var(--space-3) var(--space-4);
+}
+.iv-choice.on {
+  background: #142a31;
+  border-color: var(--accent);
+}
+/* The answers start on one line, whatever the width of a digit. */
+.iv-choice > kbd {
+  flex: none;
+  min-width: 20px;
+  text-align: center;
+}
+/* The picked answer has a mark too: colour alone does not say it. */
+.iv-choice > svg {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  color: var(--accent);
+}
+/* A save takes a moment: the answers do not go dim and come back for it. */
+.iv-choice[aria-disabled="true"] {
+  opacity: 1;
+}
+.iv-choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.iv-choice .iv-hint {
+  display: block;
+}
+/* The drawings say what the words beside them say: they stay quiet, and in the picked answer they take its colour. */
+.iv-picture {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+  line-height: 0;
+}
+.iv-choice.on .iv-picture {
+  color: var(--accent);
+}
+.iv-unknown {
+  color: var(--muted);
+}
+.iv-choice-fields {
+  border-left: 2px solid var(--line-strong);
+  margin: var(--space-3) 0 var(--space-3) var(--space-3);
+  padding-left: var(--space-4);
+}
+.iv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: var(--space-3) 0;
+  background: var(--bg);
+}
+/* A long page of rows: its Save stays in reach. */
+.iv-wide .iv-foot {
+  position: sticky;
+  bottom: 0;
+}
+.iv-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-4);
+  min-width: 0;
+}
+.iv-group .row,
+.iv-built {
+  min-width: 0;
+}
+.iv-built {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.iv-page .iv-list {
+  margin: 0;
+}
+.iv-list li {
+  min-height: 24px;
+}
+/* How each stands, beside its name: short for most, a few words where the answer holds some. A long question takes the room that is left. */
+.iv-list li > :first-child {
+  flex: 1 1 0;
+}
+.iv-list li > :last-child {
+  flex: 0 1 auto;
+  max-width: 55%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.iv-again {
+  color: var(--amber);
+}
+.iv-tr {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 2.2fr) minmax(140px, 180px) auto;
+  gap: var(--space-3);
+  align-items: start;
+}
+/* The hints of a page's fields are the same in every row: they are read out for each, and shown once. */
+.iv-tr:not(:first-child) .iv-td-fields .iv-field-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.iv-tr.changed {
+  border-color: #1e5670;
+}
+.iv-td-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Wide enough for "Sends payment requests to", the longest label dp proposes. */
+.iv-td-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+/* A list of boxes or of rows needs the width: under the short fields, in as many columns as there is room for. */
+.iv-td-fields > .iv-field-slot:not([data-kind="text"], [data-kind="pick"]) {
+  grid-column: 1 / -1;
+}
+:is(.iv-td-fields, .iv-td-wide) .iv-tick-list {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+:is(.iv-td-fields, .iv-td-wide) .iv-tick-list > details {
+  grid-column: 1 / -1;
+}
+.iv-tr.read .iv-td-fields {
+  grid-column: 2 / 4;
+}
+.iv-td-more {
+  align-self: start;
+}
+/* Beside the panels there is no room for four columns: the name, then what dp would write, then the answer. The answer and
+   "Details" share the last line, so the order on screen is the order of the Tab key. */
+.canvas-wrap:not([data-cw="lg"]) .iv-tr {
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+}
+.canvas-wrap:not([data-cw="lg"]) .iv-td-name,
+.canvas-wrap:not([data-cw="lg"]) .iv-td-fields {
+  grid-column: 1 / -1;
+}
+.canvas-wrap:not([data-cw="lg"]) .iv-td-more {
+  grid-column: 2;
+  align-self: end;
+  justify-self: end;
+}
+.iv-td-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.iv-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.iv-read {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* A narrow window: the parts stand above the question as a wrapping row, and the way on stays in reach. */
+:where(:root[data-narrow]) .iv-body {
+  display: block;
+  overflow-y: auto;
+  scroll-padding: var(--space-5) 0 88px; /* here it scrolls, not .iv-main: the same room for the bar at the bottom */
+}
+:where(:root[data-narrow]) .iv-main {
+  overflow: visible;
+  padding-bottom: 0;
+}
+:where(:root[data-narrow]) .iv-nav {
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+  overflow: visible;
+}
+:where(:root[data-narrow]) .iv-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+}
+:where(:root[data-narrow]) .iv-foot {
+  position: sticky;
+  bottom: 0;
+}
+:where(:root[data-narrow]) .iv-each > li {
+  grid-template-columns: minmax(0, 1fr);
+}
 .intake-form {
   display: flex;
   flex-direction: column;

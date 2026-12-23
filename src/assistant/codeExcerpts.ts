@@ -24,6 +24,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { trimSlashes } from "../core/util.js";
 import { MASK } from "../shared/secretFields.js";
 import type { Intake } from "../import/intake.js";
+import { openOnly } from "../import/openOnly.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
 import { selectFiles } from "./redact.js";
@@ -124,8 +125,9 @@ function cutLines(text: string, max: number): { lines: string[]; total: number }
   return { lines, total: all.length };
 }
 
-/** Build the digest for one level. */
-export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, opts: DigestOptions): Digest {
+/** Build the digest for one level. A path the intake closed since the scan is in none of it (`openOnly`). */
+export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, opts: DigestOptions): Digest {
+  const evidence = openOnly(scanned, intake);
   const level = opts.level;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   const maxFile = opts.maxFileBytes ?? DIGEST_FILE_BYTES;

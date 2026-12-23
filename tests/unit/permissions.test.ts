@@ -5,7 +5,7 @@ import { parseRoles, presetRoles, saveRoles } from "../../src/core/roles.js";
 import { HUB_PERMISSIONS, PERMISSION_INFO, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef } from "../../src/shared/permissions.js";
 import { decide, defaultLensFor, heldPermissions, permissions, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, type Who } from "../../src/server/auth.js";
 import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
-import { canFinalizeImport } from "../../ui/src/pages/importPermissions.js";
+import { canFinalizeImport, needsText } from "../../ui/src/pages/importPermissions.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
 const role = (id: string, perms: readonly ProjectPermission[], defaultLens = "architect"): RoleDef => ({
@@ -167,6 +167,14 @@ describe("import.final without edit (the Import page)", () => {
     // Without import.final, or on a read-only server, the page does not offer it.
     expect(canFinalizeImport({ ...st, permissions: st.permissions.filter((p: string) => p !== "import.final") })).toBe(false);
     expect(canFinalizeImport({ ...st, readOnlyServer: true })).toBe(false);
+  });
+
+  it("the Import page names a missing permission in words, and only where people sign in", () => {
+    const me = { name: "bo" } as never;
+    expect(needsText({ me }, "import.final")).toBe(" That needs the permission “Finalize or reopen an import level; change what the import ignores”.");
+    expect(needsText({ me }, "import")).toMatch(/“Scan code, .*”\.$/);
+    expect(needsText({ me: null }, "import.final")).toBe("");
+    for (const p of PERMISSION_INFO.filter((x) => x.name.includes("."))) expect(needsText({ me }, p.name), p.name).not.toContain(p.name);
   });
 });
 

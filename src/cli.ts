@@ -114,7 +114,9 @@ import { preview as buildPreview, sizeRefusal, TASK_IDS } from "./assistant/task
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
 import { ImportRejected, importToDraft } from "./import/importer.js";
-import { analysisTable, evidenceSummary, firstOpenLevel, scanProject } from "./import/importStatus.js";
+import { readIntake } from "./import/intake.js";
+import { openOnly } from "./import/openOnly.js";
+import { analysisTable, bmoSizeFor, evidenceSummary, firstOpenLevel, interviewOverview, loadInterview, scanProject } from "./import/importStatus.js";
 import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
@@ -688,7 +690,7 @@ export function program(): Command {
     )
     .addOption(new Option("--level <level>", "With --prompt: the level (default: the first of c1 to c3 that is not final).").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "With --prompt --level c3: the ID of the container whose components are proposed.")
-    .option("--json", "Print the scan summary, the analysis and the handoff as JSON instead of text.")
+    .option("--json", "Print the scan summary, the analysis, the handoff and how many questions the interview has as JSON instead of text.")
     .action((dir: string, o: { codeRoot?: string; plan?: boolean; prompt?: boolean; level?: "c1" | "c2" | "c3"; container?: string; json?: boolean }) => {
       if ((o.level || o.container) && !o.prompt) {
         console.error("--level and --container only work with --prompt.");
@@ -714,6 +716,7 @@ export function program(): Command {
       try {
         const { evidence, analysis } = scanProject(project, drafts, code, ownFolderTest(project, code));
         const summary = evidenceSummary(evidence);
+        const { interview } = interviewOverview(loadInterview(project, drafts));
         let offer: Omit<HandoffOffer, "prompt"> | null = null;
         if (o.prompt) {
           const level = o.level ?? firstOpenLevel(project);
@@ -722,7 +725,7 @@ export function program(): Command {
           offer = rest;
         }
         if (o.json) {
-          console.log(JSON.stringify({ evidence: summary, analysis, handoff: offer }, null, 2));
+          console.log(JSON.stringify({ evidence: summary, analysis, handoff: offer, interview: interview && { questions: interview.questions, levels: interview.levels } }, null, 2));
           return;
         }
         const f = summary.files;
@@ -740,7 +743,9 @@ export function program(): Command {
         for (const l of summary.limits) console.log(terminalLine(`! Scan limit: ${l.detail}${l.path ? ` (${l.path})` : ""}`));
         for (const n of summary.notParsed) console.log(terminalLine(`! Not parsed: ${n.path}: ${n.reason}`));
         console.log(`Wrote ${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json.`);
-        if (o.plan) process.stdout.write(`\n${analysisTable(analysis)}`);
+        if (interview?.problem) console.log(terminalLine(`! ${interview.problem}`));
+        else if (interview?.questions) console.log(`${interview.questions} question${interview.questions === 1 ? "" : "s"}; open the Import page (dp serve).`);
+        if (o.plan) process.stdout.write(`\n${analysisTable(analysis, bmoSizeFor(analysis, { creds: credentialStore(project.root), root: project.root }))}`);
         if (offer) {
           console.log(`\nWrote the ${offer.task} prompt (${offer.promptVersion}, about ${offer.estTokens} tokens) to ${offer.folder}/:`);
           for (const name of offer.files) console.log(`  ${name}`);
@@ -804,9 +809,11 @@ export function program(): Command {
       const existing = snapshotModel(project.workspace)
         .elements.filter((e) => e.kind === "container")
         .map((e) => ({ id: e.id, name: e.name, codePaths: e.codePaths }));
-      const extra = evidence ? missingContainers(parsed, evidence, { ignore: readState(project.root).ignore, existing }) : [];
+      // Without what the intake closed since the scan: a closed folder is not named here either.
+      const extra = evidence ? missingContainers(parsed, openOnly(evidence, readIntake(project.root).intake), { ignore: readState(project.root).ignore, existing }) : [];
       if (o.check) {
-        const check = checkImport(parsed, project, withoutOwnFolders(project, code));
+        const g = projectCodeGate(project, code);
+        const check = checkImport(parsed, project, withoutOwnFolders(project, code), "gate" in g ? g.gate : null);
         show(check.errors, "-");
         show([...check.warnings, ...extra], "!");
         if (check.errors.length) process.exit(1);

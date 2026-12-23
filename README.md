@@ -6,6 +6,7 @@ connections between them. Every diagram is a view of that model, so a change mad
 everywhere.
 
 - **Start from an empty canvas.** Build the model by adding and connecting boxes.
+- **Or start from your code.** dp scans it, shows what it found and asks you about the rest, one question at a time. Your answers become a draft. No LLM is needed.
 - **Plan a change in a draft.** Edit a copy of the model, see what was added, changed and removed,
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences.
@@ -80,36 +81,47 @@ Then try three things:
 [demo/README.md](demo/README.md) is a guided tour of the demo, about 30 minutes, with a stop for
 each feature.
 
-To start your own model, run `dp serve` in your project folder. It starts empty and shows a
-"Start your architecture" card with three steps. `dp serve PATH` does the same in another folder.
+To start your own model, run `dp serve` in your project folder. It starts empty and asks "How do you want to
+start?": from the code in that folder, or by hand. `dp serve PATH` does the same in another folder.
 
 ## Bring in an existing codebase
 
-`dp scan` reads a code folder and records what it can see: dependencies (from the build and package files of
-JavaScript, Python, Go, Java, Kotlin, Rust, Ruby, PHP and .NET), Dockerfiles, compose services, code owners,
-folders and imports. It uses no network and no model. Folders more than two deep under a container are not
-proposed as components unless you raise `settings.componentDepth` in the intake; the scan says when that
-happens. A folder that only leads to one other folder is not counted, so long package paths need no setting. Then:
+You do not have to draw a system that exists already. dp reads its code, shows what it found and asks you about
+the rest. No LLM is needed for this, and nothing leaves your computer.
 
-1. **Scan.** Run `dp scan`, or **Run scan** on the Import code page. A readiness table shows, per C4
-   level, the candidates, what is decided, what is left and the order to go in.
-2. **Intake.** Answer what the code cannot tell you: the system's name and purpose, who uses it, what
-   to leave out. The answers go into every prompt.
-3. **Bring in one level at a time.** Start with C1 (people and systems), then C2 (containers), then C3
-   (components). Either give the level to your own coding agent (dp writes the prompt and the files),
-   or paste an import file (`dp import FILE`). Either way the result is a draft, not the model.
-4. **Review.** Each item is marked _verified_, _partly verified_ or _unverified_, from what dp can check
-   in the files. Accept all verified items at once. Go through the low-confidence items one at a time:
-   accept, reject, verify again, or tell BMO what is wrong.
-5. **Apply.** The accepted items go into the model. The rest stay in the draft; accept them later and
-   apply again.
+1. **Scan.** Run `dp serve` in the folder with the code, press **Import code**, then **Guide me**, then
+   **Scan the code**. dp reads build and package files (JavaScript, Python, Go, Java, Kotlin, Rust, Ruby, PHP
+   and .NET), Dockerfiles, compose and Kubernetes files, code owners, folders and imports.
+2. **Answer the questions.** They come one page at a time ("Question 3 of 12"). First what no code can say: what the
+   system is called, what it is for, who uses it. Then what dp found: is this a part of the system, what is it, what
+   passes along this line? dp shows the file and line behind each proposal. Approve it, correct it, or say
+   **I don't know**; an open fact then goes onto your checklist. A long list of similar things shares one page, and
+   **Approve all of these** takes what the code backs. You can stop and come back at any time.
+3. **Build a draft.** Do it once for the people and systems (C1), then for the containers (C2), then inside
+   each container you choose (C3). The draft holds what you approved.
+4. **Review it.** Each item is marked _verified_, _partly verified_ or _unverified_, from what dp can check
+   in the files. What you answered one by one is accepted already, and the review says what dp could not check.
+   Reject what looks wrong; its question opens again.
+5. **Apply.** The accepted items go into the model, and dp offers the next level. What is not accepted stays in the
+   draft; accept it later and apply again.
 
-Add the **Importing a codebase** checklist (press **L**, or use the Import code page) to follow these steps.
-The questions and assumptions in an import file go onto the checklist. Your answers count as typed text
-in the review and go to BMO in its next turn.
+Your answers are kept in `architecture/import/interview.json`, with the names of the people who answered, and the facts
+about the system itself in `intake.json` beside it. Both go into git. dp refuses a text that looks like a password or a key.
+
+**More control.** The Import code page has the rest under **Advanced**: the scan report, a readiness table (per
+level what is decided and what is left), and other ways to bring in a level: give it to your own coding agent (dp
+writes the prompt and the files), paste an import file, or ask BMO. These end in a draft too.
+
+- Folders more than two deep under a container are not proposed as components unless you raise
+  `settings.componentDepth` in `architecture/import/intake.json`; the scan says when that happens. A folder that only
+  leads to one other folder is not counted, so long package paths need no setting.
+- Folders named as tests, docs, examples, scripts, migrations, fixtures, generated or third-party code are not proposed
+  either. The page lists them, and you can add one back.
+- The questions and assumptions in an import file go onto the checklist. Your answers count as typed text
+  in the review and go to BMO in its next turn. The **Importing a codebase** checklist (press **L**) follows the steps.
 
 Nothing imported is labelled in the model: there is no "imported" or "confidence" field. What came from
-the code, and the review, is kept in `architecture/import/`. Commands: `dp scan [PATH]`, `dp import FILE`,
+the code, and the review, is kept in `architecture/import/`. Commands: `dp scan [PATH]`, which also says how many questions wait, `dp import FILE`,
 and `dp import --schema`, which prints the JSON Schema of the import file.
 
 ## BMO, the optional assistant
@@ -135,7 +147,7 @@ file is meant when an import matches several. The chat
 
 A question stays one turn unless you split it. When material would be left out for its size, the preview offers **Split into turns**. When one turn would be refused, or would lose an object you named, the chat plans the turns first. Each part is previewed and sent on its own, with every way of reaching a model, and a last turn combines the parts' cited statements into one answer. Your chats are kept as past conversations under `.dp/`, with secret-looking values masked. Only you can open them in dp; the newest 50 per project are kept, and you can delete any of them ([security model](docs/CONTRIBUTING.md#code-import-and-bmo)).
 
-An import of C2 or C3, and the label suggestions, can be asked in parts when one request is too small. The preview says when parts are needed or would help, and **Use your own coding agent** has **Split into parts**. Each part is previewed and sent, or written for your own agent, on its own. **Make the draft** then puts the answers together with no LLM, from all the parts or from those answered so far. Where two parts give different values, the first wins and a warning says so. Your imports in parts are listed on the Import code page and count among your past conversations. C1, a description and the other tasks are still one request. The command line does not split.
+An import of C2 or C3, and the label suggestions (all on the Import code page, under **Advanced**), can be asked in parts when one request is too small. The preview says when parts are needed or would help, and **Use your own coding agent** has **Split into parts**. Each part is previewed and sent, or written for your own agent, on its own. **Make the draft** then puts the answers together with no LLM, from all the parts or from those answered so far. Where two parts give different values, the first wins and a warning says so. Your imports in parts are listed on the Import code page and count among your past conversations. C1, a description and the other tasks are still one request. The command line does not split.
 
 With **Use an LLM** off in the BMO settings, BMO builds no prompt, sends nothing and writes no handoff file. Its commands need no LLM: `find` searches the model, notes, comments, roles, decisions and dp's own docs, `help` searches the docs, and `show`, `notes` and `decisions about` read one object. `where NAME` lists the files of the code that hold a name, with their lines. With no LLM the chat answers by search. The help card has a search box over the same docs.
 
@@ -192,7 +204,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
-| `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
+| `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`, and says how many questions of the guided import wait. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
 | `dp bmo status [PATH]`                | Show the BMO settings, the context window dp knows and whether a run is possible. Never prints a key. | `--runtime` (also ask Ollama for the window and the share on the GPU); `--json` |
 | `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama\|openai-compatible`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--context-window N`; `--clear-context-window`; `--handoff-window N`; `--clear-handoff-window`; `--keep-alive SECONDS`; `--clear-keep-alive`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`                                               |
@@ -278,9 +290,12 @@ A **hub** serves several projects from one folder:
 }
 ```
 
-Each project is an ordinary project folder, inside the hub folder. Architects can add one from the
-home page (blank, the demo, or a copy of another project's model), and it is created as a folder
-inside the hub. An architect (the hub permission `hub.admin`) can remove a project from the home
+Each project is an ordinary project folder, inside the hub folder. Architects add one from the
+home page with **New project**. It asks how to start: from existing code (with or without an LLM), by hand (with
+or without LLM help), the demo, a model that is already in a folder, or a copy of another project's model. For existing
+code or an existing model, put its folder into the hub's folder first, and pick it from the list. Every other start
+makes a new folder. When a folder brings settings of its own (roles, a "not a secret" list), dp says what they
+change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
 files can be deleted too. Only a folder dp made inside the hub goes whole; for any other project only
 `architecture/` and `.dp/` are deleted, and links are never followed. A `hub.json` you write by
@@ -373,7 +388,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `.dp/bmo/runs/`                        | A record of each direct BMO run. Not in git; it holds code excerpts.                                                                                                                                                                                                                                                                                                                                                                  |
 | `.dp/bmo/conversations/`               | Past BMO chats and imports in parts, one folder per person, the newest 50 each. Not in git; only their owner can open them in dp. Their key is outside the project, so chats copied to another computer cannot be read there.                                                                                                                                                                                                                               |
 | `architecture/roles.json`              | The project's roles: permissions, default lens, the "cannot see" list. In git; dp uses it after `dp roles accept`.                                                                                                                                                                                                                                                                                                                    |
-| `architecture/import/`                 | Code import review data, kept out of the model: `evidence.json`, `analysis.json`, `intake.json`, `ignore.json`, `levels.json`, `ledger.json`, `reviews/`, `files/`. Committable, except `handoff/` and the typed description, which `.gitignore` lists.                                                                                                                                                                               |
+| `architecture/import/`                 | Code import review data, kept out of the model: `evidence.json`, `analysis.json`, `intake.json`, `interview.json` (the answers of the guided import, with who gave them), `ignore.json`, `levels.json`, `ledger.json`, `reviews/`, `files/`. Committable, except `handoff/` and the typed description, which `.gitignore` lists.                                                                                                                                                                               |
 
 The workspace file uses Structurizr's format. Opening dp's files in Structurizr's own tools is checked once before 1.0.0 and has not been
 checked yet; this page will state what that check found.
@@ -435,7 +450,8 @@ connector and code diagrams).
 
 ### Editing on the canvas
 
-- Start empty. A new landscape shows a "Start your architecture" card. `dp serve --demo` loads the sample.
+- Start empty. A new landscape asks "How do you want to start?" and has buttons to add a person or a software
+  system. `dp serve --demo` loads the sample.
 - Add palette (left of the canvas): Container, Service / API, Web app, Mobile app, Database, Cache,
   Queue / stream, Pipeline / job, File storage, Cloud service, Document, and, where they fit, Component,
   Software system, External system, Person, Stage. Drag one onto the diagram, or click it to add it in
@@ -691,7 +707,7 @@ Layout:
 | `src/shared/types.ts` | API types and constants used by both the server and the UI                                                                                                                                                                                                                                                                                                                                                                     |
 | `src/core/`           | The model: `workspace.ts` file format, `designPerspectivesFile.ts` (designperspectives.json), `modelEdits.ts` all edits and rules, `diagrams.ts` what each level shows, `connectors.ts`, `flows.ts`, `validate.ts`, `project.ts` files and undo, `drafts.ts`, `merge.ts`, `diff.ts`, `codeMap.ts` code mapping, `codeReader.ts`, `importReader.ts`, `languagePacks/` imports and definitions by pattern, `codeFiles.ts`, `decisions.ts`, `catalog.ts`, `credentials.ts`, `users.ts`, `history.ts`, `git.ts` (read-only) |
 | `src/server/`         | `app.ts` the HTTP app (Hono), `routeContext.ts` the shared context, `requestProtection.ts` request checks, `auth.ts` sign-in and roles, `hub.ts` the hub of projects, `interceptProxy.ts` and `testSession.ts` System Testing, `routes/` one module per area (readModel, drafts, model, sidecar, code, decisions, traces, testing, comments, checklist, hub, import, bmo, ui)                                                  |
-| `src/import/`         | Codebase import (COD-02): `scan.ts`, `knownServices.ts`, `intake.ts`, `analysis.ts`, `schema.ts`, `checks.ts`, `importer.ts`, `lastImport.ts`, `review.ts`, `importStatus.ts`, `unmappedCode.ts`                                                                                                                                                                                                                               |
+| `src/import/`         | Codebase import (COD-02): `scan.ts`, `knownServices.ts`, `intake.ts`, `analysis.ts`, `interview*.ts` and `fromInterview.ts` (the guided import, COD-17), `schema.ts`, `checks.ts`, `importer.ts`, `lastImport.ts`, `review.ts`, `importStatus.ts`, `unmappedCode.ts`                                                                                                                                                                                                                               |
 | `src/assistant/`      | BMO, the optional assistant: `tasks.ts`, `prompts.ts`, `runTask.ts`, `backend.ts`, `handoffBackend.ts`, `providerBackend.ts` (Claude API, OpenAI API, Ollama, OpenAI-compatible servers), `contextWindow.ts`, `localRuntime.ts`, `settings.ts`, `redact.ts`, `codeExcerpts.ts`, `modelText.ts`, `importTasks.ts`, `fakeBackend.ts` (tests)                                                                                                                                                       |
 | `src/cli.ts`          | the `dp` command                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `src/demo/`           | the made-up git history of the demo                                                                                                                                                                                                                                                                                                                                                                                            |

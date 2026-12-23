@@ -229,8 +229,10 @@ describe("the digest and prompts never carry a secret or a refused file", () => 
       for (const p of ["secrets.yaml", "keys/server.pem", "id_rsa", "prod.env", "credentials.json", "private/main.py"]) expect(sent).not.toContain(p);
       if (level === "c2") {
         expect(sent).toEqual(expect.arrayContaining(["api/main.py", "web/package.json", "docker-compose.yml", "deploy/api.yaml", "web/index.ts"]));
-        expect(d.leftOut.map((l) => l.path)).toEqual(expect.arrayContaining(["secrets.yaml", "id_rsa", "private/main.py"]));
-        expect(d.leftOut.find((l) => l.path === "private/main.py")!.reason).toMatch(/must-not-open/);
+        expect(d.leftOut.map((l) => l.path)).toEqual(expect.arrayContaining(["secrets.yaml", "id_rsa"]));
+        // Closed by the intake after the scan (Wave 15a): the prompt does not even name it.
+        expect(d.leftOut.map((l) => l.path)).not.toContain("private/main.py");
+        expect(d.text).not.toContain("private/");
         expect(d.attachments.find((a) => a.path === "api/main.py")!.redactions).toBeGreaterThanOrEqual(3);
       }
     }

@@ -37,12 +37,13 @@ export function problemsOf(e: unknown): Problems {
   };
 }
 
-const FieldList = ({ items, testId, tone }: { items: FieldError[]; testId: string; tone: "error" | "warning" }) =>
+/** `pointers`: where each stands in the import file. Without a file in hand it says nothing to a person. */
+const FieldList = ({ items, testId, tone, pointers = true }: { items: FieldError[]; testId: string; tone: "error" | "warning"; pointers?: boolean }) =>
   items.length === 0 ? null : (
     <ul className={`field-problems ${tone}`} data-testid={testId}>
       {items.map((e, i) => (
         <li key={i}>
-          {e.pointer && <code>{e.pointer}</code>} {e.message}
+          {pointers && e.pointer && <code>{e.pointer}</code>} {e.message}
         </li>
       ))}
     </ul>
@@ -69,7 +70,18 @@ export function ProblemsView({ problems, testId }: { problems: Problems; testId:
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What an import did, and the way into the draft. */
-export function ResultNotice({ result, onOpenDraft, onOpenChecklist }: { result: ImportDraftResult; onOpenDraft(id: string): void; onOpenChecklist?(): void }) {
+export function ResultNotice({
+  result,
+  onOpenDraft,
+  onOpenChecklist,
+  pointers,
+}: {
+  result: ImportDraftResult;
+  onOpenDraft(id: string): void;
+  onOpenChecklist?(): void;
+  /** False where dp wrote the import file itself (the guided import): the person never sees it. */
+  pointers?: boolean;
+}) {
   const r: ImportReport = result.report;
   const list = (title: string, names: string[], id: string) =>
     names.length > 0 && (
@@ -122,7 +134,7 @@ export function ResultNotice({ result, onOpenDraft, onOpenChecklist }: { result:
       {result.warnings.length > 0 && (
         <details data-testid="import-report-warnings">
           <summary>Warnings ({result.warnings.length})</summary>
-          <FieldList items={result.warnings} tone="warning" testId="import-result-warnings" />
+          <FieldList items={result.warnings} tone="warning" testId="import-result-warnings" pointers={pointers} />
         </details>
       )}
       {result.checklistAdded > 0 && (

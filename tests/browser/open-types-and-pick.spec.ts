@@ -147,7 +147,8 @@ test.describe("BMO and a picked file", () => {
   test("a pick BMO refuses (too large) can be dropped in the sheet, and the preview comes back without it", async ({ page, server }) => {
     const big = await setup(server, "big-notes.md", TOO_LARGE);
     await openExplain(page);
-    await page.getByTestId(`bmo-local-pick-${big}`).check();
+    // Not check(): the refusal takes the preview's place, with the box in it, often before the box could be read again.
+    await page.getByTestId(`bmo-local-pick-${big}`).click();
     await expect(page.getByTestId("bmo-explainer-reason")).toHaveText(PICK_TOO_LARGE);
     await expect(page.getByTestId("bmo-preview")).toHaveCount(0);
     await page.getByTestId("bmo-local-clear").click();

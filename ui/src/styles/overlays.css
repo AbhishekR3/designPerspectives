@@ -330,3 +330,38 @@
   margin-right: 6px;
   vertical-align: middle;
 }
+
+/* "How do you want to start?" on an empty landscape (HUB-01). */
+.empty-start.ask {
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+}
+.empty-start.ask h2,
+.empty-start.ask p {
+  margin: 0;
+}
+.start-choice,
+.start-hand {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+.start-choice {
+  width: 100%;
+  text-align: left;
+}
+.start-hand .empty-start-actions {
+  margin-top: var(--space-2);
+}
+/* The card beside the open BMO chat, on a canvas wide enough for both. */
+.free-area.beside-chat {
+  right: calc(420px + 2 * var(--gutter));
+}

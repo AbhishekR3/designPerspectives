@@ -207,9 +207,23 @@ Sign in as **engineer**: you can read everything and make drafts, but you cannot
 
 ### 14. Import code
 
-The demo's example code has a Compose file, a Dockerfile, two manifests and a sample configuration, so a scan has something to find. Press **Import code** next to **Decisions**.
+The demo's example code has a Compose file, a Dockerfile, two manifests and a sample configuration, so a scan has something to find.
 
-1. **Run scan.** It reads only files, never BMO. You see how many facts it found at each level (C1 context, C2 containers, C3 components, C4 code), the limits it hit, the files it could not parse, and what it cannot see. The table below shows what is decided and what is left, with the rules behind the advice to go one level at a time.
+**Start a model from code.** The demo has a model already, so do this in a new folder beside it. Leave the demo running, and run this in the demo folder:
+
+```bash
+dp serve ../bank-from-code --code-root sample_code --port 8766
+```
+
+1. The empty landscape asks "How do you want to start?". Press **From existing code, without an LLM**, then **Scan the code**. dp reads the files in `sample_code/` and sends nothing.
+2. **About the system.** Give it a name and one sentence, then for "Who uses it?" press 1 and tick **Customers or the public** and **Staff or admins**. For the rest press **I don't know**, or the key 0. The page counts the questions ("Question 3 of 12"), and the keys 1 to 4 pick an answer.
+3. **People and systems.** dp found SendGrid, Sentry, Stripe and Twilio in the build files, and a setting called `FRAUD_SCORING_URL`. "What dp saw" names the file and the line. Say what each one is. Then come questions about what no code shows, such as who else calls the system, and one page about what passes between your system and each of the others.
+4. Press **Build the draft**, then **Open the draft**. Your system, its people and the systems around it are drawn. In the review, what you answered is accepted already. What rests only on a word or two of yours, such as a person called "Customer", says "You accepted this; dp could not check it". **Apply** it.
+5. Press **Go on with the containers (C2)**. dp asks about the two programs, the database, the cache and the message broker of the Compose file, and which of them talk to each other. Stop when you have seen enough: your answers stay in `bank-from-code/architecture/import/interview.json`.
+
+**The manual steps.** Back in the demo, press **Import code** next to **Decisions**, and open **Advanced: the scan, the readiness report and the manual steps**.
+
+1. **Run scan.** It reads only files, never BMO. You see how many facts it found at each level (C1 context, C2 containers, C3 components, C4 code), the limits it hit, the files it could not parse, and what it cannot see. The table below shows what is decided and, in words, what is left, with the rules behind the advice to go one level at a time.
 2. **About this system.** Fill in a name and a purpose; a mistake is shown at its field.
 3. **Bring in a level.** Under **Paste an import file**, press **Try the example**, then **Check**, then **Create draft**. The draft report says what was created, updated, kept as you had it, or not in the import. **Open the draft**.
 4. **Review import** (in the diagram's side panel while a draft is open). Items are _verified_, _partly verified_ or _unverified_, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the _Low confidence_ items need one decision each. Reject one, accept another, and note something for BMO.
@@ -225,7 +239,7 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
 - **Propose with BMO** in a component's **Key code** section: BMO proposes main files and names, and dp checks every row against the code that was sent. Only a checked row has **Pin**; a row whose file, lines or name do not hold says why.
-- **Ask BMO** under **From a description** on the Import page makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
+- **Ask BMO** under **From a description** on the Import code page (under **Advanced**) makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
 
 - **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@6`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.
 
@@ -272,7 +286,7 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 2. On the **Demo bank** card, press **Remove…** and choose **Remove from this hub** only. The project leaves the hub; its files stay: look at the folder.
 3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
 4. Press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. (To see the whole folder go instead, skip steps 2 and 3 in a second new hub folder: on the demo card, choose **Remove…**, then **also delete the files** in the same dialog. The demo folder dp made is then deleted completely.)
-5. Press **New project**, then **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
+5. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
 
 ### 19. Export a read-only snapshot
 
@@ -342,7 +356,7 @@ The demo has three comment threads. One is the question on the containers diagra
 
 ### Start your own
 
-When you are done, run `dp serve` in your own project folder. It starts from an empty model with a three-step "Start your architecture" card. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
+When you are done, run `dp serve` in your own project folder. It starts from an empty model and asks "How do you want to start?": from the code in that folder (stop 14), or by hand. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.
 
 ## Credits
 

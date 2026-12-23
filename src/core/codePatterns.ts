@@ -16,9 +16,10 @@
 
 /**
  * Goes up when a pack, the engine or the scan's component folder rule (scan.ts) changes what is found, so that a stored
- * result can say it is older. 2: a folder that only leads to one other folder does not count toward the depth.
+ * result can say it is older. 2: a folder that only leads to one other folder does not count toward the depth. 3: a folder of
+ * tests, docs or the like, and the root of another container, is no component; the evidence holds the lists the interview reads.
  */
-export const READER_VERSION = 2;
+export const READER_VERSION = 3;
 
 /** One language of a pack: a row of the file type table (fileTypes.ts). */
 export interface Language {

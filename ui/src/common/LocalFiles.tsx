@@ -29,7 +29,18 @@ export const lastPart = (p: string): string =>
  * "Reference a file on this computer": a button and a small dialog with a path and a name. `onAdd` gets the path and
  * name; the server checks the path text and its sentence is shown as it comes.
  */
-export function ReferenceLocalButton({ onAdd, disabled, className = "small" }: { onAdd(local: { local: string; name: string }): unknown; disabled?: boolean; className?: string }) {
+export function ReferenceLocalButton({
+  onAdd,
+  disabled,
+  className = "small",
+  note,
+}: {
+  onAdd(local: { local: string; name: string }): unknown;
+  disabled?: boolean;
+  className?: string;
+  /** What happens to the path where this reference is kept, one more sentence in the dialog. */
+  note?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
@@ -69,6 +80,11 @@ export function ReferenceLocalButton({ onAdd, disabled, className = "small" }: {
           <p className="muted small">
             dp keeps the path only and never copies the file. A teammate's computer may not have it. On a Mac, select the file in Finder, then press Option-Command-C to copy its path.
           </p>
+          {note && (
+            <p className="muted small" data-testid="reference-local-note">
+              {note}
+            </p>
+          )}
           <label className="field">
             <span>Path</span>
             <input

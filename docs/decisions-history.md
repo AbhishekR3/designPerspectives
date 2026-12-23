@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15 and COD-16 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16 and COD-17 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -627,6 +627,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: one click opens; a link whose label differs from its path shows the path beside it; document types are a built-in list plus types added per project, and a never list (programs, scripts, shortcuts) cannot be overridden; on Windows only "Copy path" until the opener is tested there; BMO reads a local file only when the person picks that one file for one run. |
 | 2026-12-15 | Changed: the file opener uses `open` on macOS and `xdg-open` on Linux; the "Copy path only on Windows" rule is gone because Windows is not supported.                                                                                                                                                                                                                          |
 | 2026-12-19 | Built (Wave 16b): Open beside Copy path where `dp serve` serves one project on this computer, on macOS and Linux, for a request from this computer; the never list (seven groups) and the built-in list; content, link, execute-bit and macOS "Open with" and alias checks; added types per project in `.dp/open-types.json`, counted only while a record outside every project matches; the limits are written in the entry. Not changed: "Copy path only" everywhere else. |
+| 2026-12-23 | Changed (Wave 15a): the path of a file on this computer that a person names in the guided import is no reference in this sense and has Copy path only. |
 
 ## SEC-04 - Optional sign-in with three roles; edit rights enforced on the server
 
@@ -732,6 +733,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-084 to REC-05 (commit 3038bbe).                                                                                                                                                               |
 | 2026-12-14 | Kept: access as the checklist permission; assumptions, the "wrong" state and citations as "Not built" (Wave 3); CI reach via Wave 8; UI detail dropped.                                                           |
 | 2026-12-15 | Changed: the checklist has its own permission per role, one file per item, and a read-only `dp checklist` listing after Wave 8.                                                                                   |
+| 2026-12-23 | Changed (Wave 15a): a question of the guided import that a person answers with "I don't know" becomes an item in the section "Import interview"; its text is no typed text, and BMO is told neither the question nor its answer. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -741,6 +743,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-036 to HUB-01 (commit 3038bbe).                                                                                                                                                |
 | 2026-12-14 | Kept; takes in HUB-02.                                                                                                                                                                             |
 | 2026-12-15 | Changed: takes in HUB-02; a "How do you want to start?" step offers code with an LLM, code without one, by hand, by hand with LLM help, the demo, adopting a folder, or a copy of another project. |
+| 2026-12-23 | Built (Wave 15a): "How do you want to start?" in the New project dialog and on an empty landscape; a start from code or from a model in a folder uses a folder inside the hub (`GET /api/hub/folders`). Changed: Adopt refuses a folder without a model (`expectModel`), a folder with a link that leads out of it is refused, and a folder that brings its own accepted roles or "not a secret" list asks first (`brought`). |
 
 ## HUB-02 - New project asks before it uses a model that is already in the folder
 
@@ -824,6 +827,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): the scan reads imports with the one pattern table, so every language with import patterns gives lines between components; `evidence.json` is version 2 (the version of the patterns, the imports that match several files), and a version 1 file says to scan again; project files of Maven, Gradle, Cargo, Bundler, Composer and .NET are read; the scan says when source folders lie deeper than `componentDepth` allows. |
 | 2026-12-22 | Changed (owner's answer to OQ-COD-3): a folder that only leads to one other folder (tests and data aside) and holds no source file does not count toward `componentDepth`; the version in `evidence.json` goes up, so an older scan says to scan again. |
 | 2026-12-22 | Changed (Wave 33b): a C2 or C3 level and the label suggestions can be asked in parts; dp merges the answers by fixed rules into one draft (the first value wins, each difference is a warning), also from some of the parts. |
+| 2026-12-23 | Changed (Wave 15a): the guided interview is an entry of its own (COD-17). Built: the folders that are no components, the question when folders look like layers, the "no LLM" and "needs an LLM" badges, the readiness report without minutes and percent, and BMO's size with the cost of its input only with an LLM. A field a person answered in the interview is written over main, once; `keyCode` in an import file; a candidate rejected in the interview counts as decided; the version in `evidence.json` goes up. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -838,6 +842,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): "no import found" counts against a proposed relationship only when dp could have found one; a hidden path is opened only where the allow-list covers it (SEC-02); password values in CI files are masked in more forms. |
 | 2026-12-22 | Changed (owner's answer to OQ-COD-2): a data item, or any other object in a text that is JSON as a whole, named like a secret is a name and no secret, unless the text holds a value it could be about; the value of an object that names a secret is masked wherever it stands in the object (before, it got through when another member stood between them). |
 | 2026-12-22 | Changed (Wave 33b): the answer to a part of an import is stored whole, or not at all when it holds what looks like a secret or a value sent as it is. |
+| 2026-12-23 | Changed (Wave 15a): the entry names which intake texts count as typed, and a text that dp or the repository wrote and a person only took is none of them; a path closed in the intake takes effect without a new scan; files of `architecture/import/` that lead out of the project through a link are neither read nor written; an intake that cannot be read is never written over. Built: the review says "You accepted this; dp could not check it". |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -927,6 +932,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 14a): a server that speaks the OpenAI chat API gets temperature 0 and a seed; an evaluation case over the context window is not sent and counts as `too-large`. |
 | 2026-12-22 | Changed (Wave 33a): the templates `ask-part@1` and `ask-combine@1` are new; the combining turn cites the parts' statements with the cite kind `answer`. |
 | 2026-12-22 | Changed (Wave 33b): the template `import-level-part@1` is new; merging the parts calls no LLM; an evaluation case can be the last part of a level. |
+| 2026-12-23 | Changed (Wave 15a): the questions of the guided import and the draft from their answers call no LLM; BMO's import tasks leave out the candidates a person rejected there. The prompts are unchanged. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1089,6 +1095,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: each part of a long prompt is previewed; the turn mechanism is built in Wave 33.                                    |
 | 2026-12-22 | Changed (Wave 33a): turns and numbered parts are built for chat questions; import levels and label suggestions in parts are part b of Wave 33.                              |
 | 2026-12-22 | Changed (Wave 33b): import levels C2 and C3 and label suggestions in parts are built, merged into one draft. |
+| 2026-12-23 | Changed (Wave 15a): a candidate rejected in the guided import is no unit of a part any more. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1150,6 +1157,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-21 | Added as a new entry and built (Wave 5a): `dp.code.key` on an element (at most 12 `{path, name?, line?, note?}`), the checks (ok, moved, file-missing, name-missing, not-checked, outside-paths) with the stable rule IDs of Wave 6, `dp check` lines, `GET /api/code/key`, dp's hints, the Key code section of the element panel, BMO's `propose-key-code@1` with every row verified, and `--without keycode` in the export. It was part of COD-06 (key code, "not built (Wave 5)"). The definition cue and files per language stay not built (Wave 5b). |
 | 2026-12-22 | Changed (Wave 5b): the checks go by the definition of the name when the file has one; the hint signal `entry` (looks like an entry point) is new and test files are never suggested as the longest; the section counts the element's code files per language. |
+| 2026-12-23 | Changed (Wave 15a): the guided import asks for the files to open first, and an object of an import file may carry `keyCode`; dp checks every entry and leaves out what it does not find. |
 
 ## COD-16 - Local model runtimes are supported, and each model has one context window
 
@@ -1158,6 +1166,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Added as a new entry and built (Wave 14a), from the owner's answers on local runtimes and the context window rule of the wave: the `openai-compatible` provider, one context window per model, Ollama's settings against silent cutting, the runtime's report of window and GPU share. |
 | 2026-12-22 | Changed (Wave 33a): a chat question over the limit can be split into turns, and a turn refused as too long by the server stays open with the lower window shown. |
 | 2026-12-22 | Changed (Wave 33b): an import or a label list over the limit can be asked in parts, which are also offered when material would be left out or the reply would be too long. |
+
+## COD-17 - The guided import: dp asks questions about what the scan found, and the answers become a draft
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-23 | Added as a new entry and built (Wave 15a), from the owner's answers Q15.1 to Q15.5 in the [wave file](waves/wave-15-guided-import-interview.md); it was part of COD-02 (the guided interview, "not built (Wave 15)"). Not built: BMO's proposals as cards and BMO's own questions as the last group (part 15b). |
 
 ## Answered questions and where they went
 
@@ -1180,12 +1194,12 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | **D4** the scope of 1.0.0, item by item                                                                                                                            | The PRO-20 row of this file lists where each item went; the short form is "The line, item by item" in [product-vision.md](product-vision.md); the one new piece of work is planned_features.md A8                         |
 | **D6** credentials in plain text without a key (answered: encrypted)                                                                                               | SEC-07; planned as planned_features.md A7                                                                                                                                                                                 |
 | **D16** release for the static export, **D17** what it includes by default, **D18** single-file shape, **D19** hub export                                          | PRO-18 (defaults, folder and single file from one second build target, one project per export); the hub export as one site is in planned_features.md; detail in [Wave 21](waves/wave-21-static-export.md)                 |
-| **N1** skip folders, **N3** layered folders, **N6** readiness report                                                                                               | COD-02 (Wave 15)                                                                                                                                                                                                          |
+| **N1** skip folders, **N3** layered folders, **N6** readiness report                                                                                               | COD-02, and COD-17 for the question about layers (built, Wave 15a)                                                                                                                                                                                                          |
 | **N2** entry points, **N4** manifests, **N5** extension list                                                                                                       | COD-06 (Wave 5)                                                                                                                                                                                                           |
 | **N7** who owns the level rules                                                                                                                                    | [import-design.md](import-design.md)                                                                                                                                                                                      |
 | **N8** pinned key code that stops matching                                                                                                                         | [Wave 6](waves/wave-06-findings.md)                                                                                                                                                                                       |
 | **N9** Wave 14, **N10** the 0.8.0 split                                                                                                                            | history; release groups are in waves/README.md                                                                                                                                                                            |
-| **N11** "needs an LLM" labels                                                                                                                                      | COD-10 (Wave 15)                                                                                                                                                                                                          |
+| **N11** "needs an LLM" labels                                                                                                                                      | COD-02 (built, Wave 15a)                                                                                                                                                                                                          |
 | **N12**, **N15** context limits and where the window comes from                                                                                                    | COD-08                                                                                                                                                                                                                    |
 | **N13** digests                                                                                                                                                    | COD-13 ([Wave 22](waves/wave-22-digests.md))                                                                                                                                                                              |
 | **N14** the assumption work                                                                                                                                        | REC-05 and REC-04 (Wave 3)                                                                                                                                                                                                |

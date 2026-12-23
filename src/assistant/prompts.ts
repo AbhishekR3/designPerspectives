@@ -27,7 +27,7 @@ import { stableJson } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import type { BmoCiteKind } from "../shared/types.js";
 import { trimTrailingNewlines } from "../shared/text.js";
-import { IMPORT_SCHEMA } from "../import/schema.js";
+import { BMO_IMPORT_SCHEMA } from "../import/schema.js";
 import { BmoError } from "./backend.js";
 import { DENY_NAMES, redactAgain } from "./redact.js";
 import type { TaskId, TaskOutput } from "./tasks.js";
@@ -168,7 +168,7 @@ export function importLevelSystem(level: "c1" | "c2" | "c3", variant: Variant, p
     variant === "handoff" ? HANDOFF_READING : DIRECT_READING,
     IMPORT_RULES,
     `The "level" of this file is "${level}".`,
-    schemaText(IMPORT_SCHEMA),
+    schemaText(BMO_IMPORT_SCHEMA),
     variant === "handoff" ? answerJsonHandoff("the import file", part ? BMO_HANDOFF_FOLDER : HANDOFF_FOLDER) : ANSWER_JSON_DIRECT,
   ]);
 }
@@ -187,7 +187,7 @@ export function describeSystem(variant: Variant): string {
       '- Only what the description says. Put gaps in "questions" and your reading of unclear parts in "assumptions".',
     ].join("\n"),
     IMPORT_RULES,
-    schemaText(IMPORT_SCHEMA),
+    schemaText(BMO_IMPORT_SCHEMA),
     variant === "handoff" ? answerJsonHandoff("the import file") : ANSWER_JSON_DIRECT,
   ]);
 }
@@ -208,7 +208,7 @@ export function suggestLabelsSystem(variant: Variant, folder: string = HANDOFF_F
         : "- You cannot open files: work from the material below only.",
     ].join("\n"),
     IMPORT_RULES,
-    schemaText(IMPORT_SCHEMA),
+    schemaText(BMO_IMPORT_SCHEMA),
     variant === "handoff" ? answerJsonHandoff("the import file", folder) : ANSWER_JSON_DIRECT,
   ]);
 }
@@ -575,7 +575,7 @@ export const DECISION_FIELDS = ["title", "context", "decision", "alternatives", 
 
 /** The JSON Schema of the `decision-from-draft` answer (the import file's decision, without status and evidence). */
 export const DECISION_SCHEMA: Record<string, unknown> = (() => {
-  const def = (IMPORT_SCHEMA.$defs as Record<string, Record<string, unknown>>).decision!;
+  const def = (BMO_IMPORT_SCHEMA.$defs as Record<string, Record<string, unknown>>).decision!;
   const props = def.properties as Record<string, unknown>;
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -830,7 +830,7 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     system: (v, level) => importLevelSystem(level, v),
     blocks: ["manifest", "intake", "container", "model", "feedback", "must-not-open", "evidence-digest"],
     shares: {},
-    schema: IMPORT_SCHEMA,
+    schema: BMO_IMPORT_SCHEMA,
   },
   // import-level-part@1 (Wave 33): one part of a level: the digest of its candidates, and what the other parts have.
   "import-level-part": {
@@ -841,7 +841,7 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     system: (v, level) => importLevelSystem(level, v, true),
     blocks: ["manifest", "intake", "container", "model", "feedback", "must-not-open", "evidence-digest", "other-parts", "part"],
     shares: {},
-    schema: IMPORT_SCHEMA,
+    schema: BMO_IMPORT_SCHEMA,
   },
   "describe-to-model": {
     // 2: PROMPT_VERSION 2.1.0 in the import rules (Wave 2b). 3: PROMPT_VERSION 2.2.0 (Wave 16a).
@@ -852,7 +852,7 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     system: (v) => describeSystem(v),
     blocks: ["manifest", "model", "description"],
     shares: {},
-    schema: IMPORT_SCHEMA,
+    schema: BMO_IMPORT_SCHEMA,
   },
   "suggest-labels": {
     // 2: PROMPT_VERSION 2.1.0 in the import rules (Wave 2b). 3: PROMPT_VERSION 2.2.0 (Wave 16a).
@@ -863,7 +863,7 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     system: (v) => suggestLabelsSystem(v),
     blocks: ["manifest", "relationships", "evidence-digest"],
     shares: {},
-    schema: IMPORT_SCHEMA,
+    schema: BMO_IMPORT_SCHEMA,
   },
 };
 

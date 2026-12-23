@@ -1,3 +1,4 @@
+import { PERMISSION_INFO, type Permission } from "../../../src/shared/permissions.js";
 import type { AppState } from "../../../src/shared/types.js";
 
 /**
@@ -6,3 +7,12 @@ import type { AppState } from "../../../src/shared/types.js";
  * server refuses it.
  */
 export const canFinalizeImport = (state: Pick<AppState, "permissions" | "readOnly" | "readOnlyServer">): boolean => state.permissions.includes("import.final") && !state.readOnlyServer;
+
+/**
+ * What a person would need, in words: the permission's own sentence, not its name. Only where people sign in; without that there
+ * are no roles to ask for. Starts with a space, to follow another sentence.
+ */
+export const needsText = (state: Pick<AppState, "me">, name: Permission): string => {
+  const info = state.me && PERMISSION_INFO.find((p) => p.name === name);
+  return info ? ` That needs the permission “${info.text.replace(/\.$/, "")}”.` : "";
+};

@@ -36,11 +36,22 @@ import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
+import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
-import type { CatalogUpdate, CommentCounts, Decision, ExistingModelAnswer, NewProjectAnswer, ProjectRemovalAnswer, ProjectRemovalPreview } from "../shared/types.js";
+import type {
+  BroughtSettingsAnswer,
+  CatalogUpdate,
+  CommentCounts,
+  Decision,
+  ExistingModelAnswer,
+  HubFoldersAnswer,
+  NewProjectAnswer,
+  ProjectRemovalAnswer,
+  ProjectRemovalPreview,
+} from "../shared/types.js";
 import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
 import { DECISIONS_DIR } from "../core/decisions.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
@@ -52,6 +63,9 @@ import { logPerson, markForwarded, requestLog } from "./requestLog.js";
 import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
+import { readNotSecret } from "../assistant/notSecret.js";
+import { fill } from "../import/interviewFamilies.js";
+import { TEXTS } from "../import/interviewTexts.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
@@ -76,6 +90,17 @@ export class ExistingModel extends Error {
     readonly workspaceName: string,
   ) {
     super(`The folder "${folder}" already holds a model${workspaceName ? ` ("${workspaceName}")` : ""}.`);
+  }
+}
+
+/** New project on a folder whose `.dp/` holds settings dp would act on: refused until the caller confirms exactly these (`brought`). */
+export class BroughtSettings extends Error {
+  constructor(
+    readonly folder: string,
+    readonly what: Brought,
+  ) {
+    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : [])];
+    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${parts.join(" and ")}. They would count as if someone had accepted them here, so look at them first.`);
   }
 }
 
@@ -155,6 +180,59 @@ export function folderProblem(dir: string, p: string, strict: boolean): string |
   if (isHidden(belowCommon(hub, real, ci))) return "leads into a hidden folder (through a link)";
   if (inPrivateFolder(real)) return "leads into a .dp or .git folder";
   return null;
+}
+
+/** The folders of a project that are dp's own: the model, and the accounts, roles and settings. */
+const DP_FOLDERS = [ARCH_DIR, ".dp"];
+
+/** What is at `p` with links followed: a folder, something else (also when a part of the path above it is a file), or nothing. */
+function kindAt(p: string): "dir" | "other" | null {
+  try {
+    return fs.statSync(p).isDirectory() ? "dir" : "other";
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : "other";
+  }
+}
+
+/**
+ * Why `p` cannot be added from the browser, or null: the rules of `folderProblem`, and no link in dp's own folders in it, at any
+ * depth, may lead out of it. A repository cloned into the hub can hold such a link (`architecture/workspace.json` is enough), and
+ * dp would then show and write another project's model or roles, or a file outside the hub. (Someone with the hub folder can still
+ * list such a project by hand.)
+ */
+function addProblem(dir: string, p: string): string | null {
+  const why = folderProblem(dir, p, true);
+  if (why) return why;
+  const root = path.resolve(dir, p.trim());
+  const there = kindAt(root);
+  if (there !== "dir") return there && "is not a folder";
+  const real = realLoose(root);
+  const ci = caseInsensitiveDisk(dir);
+  const seen = new Set<string>();
+  /** What is wrong with the first link below `at` (itself included) that leads out, or with the first folder that cannot be looked through. */
+  const leadsOut = (at: string): string | null => {
+    const to = realLoose(path.join(root, at));
+    if (!inside(real, to, ci)) return `holds "${at}" as a link that leads out of the folder`;
+    if (seen.has(to) || kindAt(to) !== "dir") return null;
+    seen.add(to);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(to, { withFileTypes: true });
+    } catch {
+      return `holds "${at}", which dp cannot read`;
+    }
+    for (const e of entries) {
+      const out = e.isDirectory() || e.isSymbolicLink() ? leadsOut(`${at}/${e.name}`) : null;
+      if (out) return out;
+    }
+    return null;
+  };
+  for (const f of DP_FOLDERS) {
+    const out = leadsOut(f);
+    if (out) return out;
+    if (kindAt(path.join(root, f)) === "other") return `holds "${f}" as a file, where dp needs a folder`;
+  }
+  return kindAt(path.join(root, ARCH_DIR, WORKSPACE_FILE)) === "dir" ? `holds "${ARCH_DIR}/${WORKSPACE_FILE}" as a folder, where dp needs a file` : null;
 }
 
 /** Why the hub-wide reference notes are off for this hub (a project or the catalog is in the folder "reference"), or null. */
@@ -521,6 +599,12 @@ export class Hub {
     return result;
   }
 
+  /** The folders a new project can start from (HUB-01): none that `addProject` would refuse, and none of a listed project or the catalog. */
+  folders(): HubFoldersAnswer {
+    this.reload();
+    return hubFolders(this.dir, (p) => addProblem(this.dir, p), [...this.file.projects.map((p) => p.path), ...(this.file.catalog ? [this.file.catalog] : [])]);
+  }
+
   /** The main model of project `id` (not the catalog), as its routes read it: what "Start from a copy" copies. */
   sourceModel(id: string): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[]; root: string } {
     const p = this.listed(id, "copied");
@@ -543,6 +627,10 @@ export class Hub {
    * used); without it `ExistingModel` is thrown, so a person is asked first. A copy never adopts: a folder with a model is
    * refused. `onlyPeopleIAdd`: the project is listed with `"onlyPeopleIAdd": true` (people without a role of their own
    * there have no access). The project is listed with `"madeByDp": true` only when its folder did not exist before.
+   *
+   * `expectModel`: the caller means to use the model that is there, so a folder without one is refused. `brought`: the hash of
+   * the settings in the folder's `.dp/` the person confirmed (`broughtSettings`); while the folder brings some and it is not
+   * their hash, `BroughtSettings` is thrown, whatever the template. Every refusal comes before anything is written.
    *
    * `"copy"` copies only the model: the workspace, the sidecar and the decision records, written as any edit writes them.
    * Not the role definitions (the copy starts with the starter roles), comments, checklist, drafts, import review, `.dp/`,
@@ -568,7 +656,13 @@ export class Hub {
     template: "empty" | "demo" | "copy",
     adopt = false,
     beforeListing?: (root: string, adopted: boolean) => void,
-    opts: { onlyPeopleIAdd?: boolean; keepFiles?: readonly string[]; copyFrom?: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } } = {},
+    opts: {
+      onlyPeopleIAdd?: boolean;
+      keepFiles?: readonly string[];
+      copyFrom?: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] };
+      expectModel?: boolean;
+      brought?: string | null;
+    } = {},
   ): void {
     this.reload();
     if (template === "copy" && !opts.copyFrom) throw new ModelError("A copy needs the project to copy from.");
@@ -576,7 +670,7 @@ export class Hub {
     if (id === CATALOG_ID || this.file.projects.some((p) => p.id === id)) throw new ModelError(`There is already a project "${id}".`);
     const rel = folder?.trim() || id;
     // From the browser: a new folder inside the hub only (hub.json itself may list folders elsewhere).
-    const why = folderProblem(this.dir, rel, true);
+    const why = addProblem(this.dir, rel);
     if (why) throw new ModelError(`The project folder "${rel}" ${why}.`);
     const root = path.resolve(this.dir, rel);
     const entry: HubProject = {
@@ -598,6 +692,19 @@ export class Hub {
     const wsFile = path.join(root, ARCH_DIR, WORKSPACE_FILE);
     let made: string[] = [];
     const adopted = fs.existsSync(wsFile);
+    if (opts.expectModel && !adopted) throw new ModelError(fill(TEXTS.noModel, { folder: rel }));
+    if (adopted && template === "copy") throw new ModelError(`The folder "${rel}" already holds a model; a copy needs a new folder.`);
+    if (adopted && !adopt) {
+      let found = "";
+      try {
+        found = shownModelName(JSON.parse(fs.readFileSync(wsFile, "utf-8")));
+      } catch {
+        /* an unreadable model is still a model in the way */
+      }
+      throw new ExistingModel(rel, found);
+    }
+    const brings = broughtSettings(root, readNotSecret(root).entries);
+    if (brings && opts.brought !== brings.hash) throw new BroughtSettings(rel, brings);
     if (!adopted) {
       made = newPaths(this.dir, root);
       try {
@@ -609,17 +716,6 @@ export class Hub {
         removePaths(made);
         throw e;
       }
-    } else if (template === "copy") {
-      throw new ModelError(`The folder "${rel}" already holds a model; a copy needs a new folder.`);
-    } else if (!adopt) {
-      let found = "";
-      try {
-        const n = (JSON.parse(fs.readFileSync(wsFile, "utf-8")) as { name?: unknown }).name;
-        if (typeof n === "string") found = n;
-      } catch {
-        /* an unreadable model is still a model in the way */
-      }
-      throw new ExistingModel(rel, found);
     }
     const usersFile = this.auth.file;
     const keep = [...new Set([...(opts.keepFiles ?? []), ...(fs.existsSync(usersFile) ? [usersFile] : [])])];
@@ -711,6 +807,9 @@ function removePaths(paths: readonly string[]): void {
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** What a new project can start with (`template` of `POST /api/hub/projects`; left out: empty). */
+const TEMPLATES = ["empty", "demo", "copy"] as const;
+
 /** The hub's app: sign-in, hub routes and the UI here; project routes passed on by `X-DP-Project`. `opts.requestLog`: this
  *  app writes the lines of the requests it answers itself, and each project's app those of the requests passed on to it. */
 export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono; hub: Hub } {
@@ -743,6 +842,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     entries: () => hub.entries(),
     sync: (projects) => hub.syncCatalog(projects),
     updates: () => hub.updates,
+    folders: () => hub.folders(),
     now: opts.now ?? Date.now,
     get catalogId() {
       return hub.catalogId;
@@ -759,7 +859,10 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     needAdmin(hubCtx, c);
     const b = await objBody(c);
     const id = typeof b.id === "string" ? b.id.trim() : "";
-    const template = b.template === "demo" ? "demo" : b.template === "copy" ? "copy" : "empty";
+    const template = TEMPLATES.find((t) => t === (b.template ?? "empty"));
+    if (!template) throw new HttpError(422, `"template" must be one of ${TEMPLATES.join(", ")}.`);
+    if (b.expectModel !== undefined && typeof b.expectModel !== "boolean") throw new HttpError(422, '"expectModel" must be true or false.');
+    if (b.brought !== undefined && b.brought !== null && typeof b.brought !== "string") throw new HttpError(422, '"brought" must be the hash the answer about the folder\'s settings gave.');
     const copyFrom = template === "copy" ? copySource(c, b.from) : undefined;
     if (b.onlyPeopleIAdd !== undefined && typeof b.onlyPeopleIAdd !== "boolean") throw new HttpError(422, '"onlyPeopleIAdd" must be true or false.');
     // "Only people I add" (SEC-05): refused with sign-in off, where there are no people to keep out (the option would
@@ -786,10 +889,14 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
         onlyPeopleIAdd: !!creator,
         keepFiles: creator ? [auth.file] : [],
         copyFrom,
+        expectModel: b.expectModel === true,
+        brought: typeof b.brought === "string" ? b.brought : null,
       });
     } catch (e) {
       // The page asks the person and sends the request again with `adopt`.
       if (e instanceof ExistingModel) return c.json({ detail: e.message, existing: true, folder: e.folder, workspaceName: e.workspaceName } satisfies ExistingModelAnswer, 409);
+      // ... and again with `brought`, once the person has seen what the folder's own settings change.
+      if (e instanceof BroughtSettings) return c.json({ detail: e.message, brought: true, folder: e.folder, ...e.what } satisfies BroughtSettingsAnswer, 409);
       throw e;
     }
     const o = done.only;

@@ -16,6 +16,7 @@ import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
+import { draftDiagram } from "./drafts/draftDiagram";
 import { DraftDialog, DraftList, VersionStrip } from "./drafts/DraftList";
 import { ImportReview } from "./drafts/ImportReview";
 import { BmoSheet } from "./common/BmoSheet";
@@ -23,6 +24,7 @@ import { BmoChat, type BmoChatSeed } from "./common/BmoChat";
 import { mentionTargets } from "./common/bmoChatText";
 import { useBmoChatLog, type BmoRequest } from "./hooks/useBmo";
 import { ImportPage } from "./pages/ImportPage";
+import { importRoute, interviewPath } from "./pages/importRoute";
 import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
@@ -51,6 +53,7 @@ import { canMove, MoveDialog } from "./common/MoveDialog";
 import { Backtrack } from "./inspect/Backtrack";
 import type { BacktrackQuery } from "./api";
 import { EmptyStart, emptyHint } from "./common/EmptyState";
+import { emptyCard, takeStart } from "./startChoice";
 import { Palette, paletteItems } from "./canvas/Palette";
 import { formatMoney, overlayable } from "./colourOverlays";
 import { diagramCost } from "./diagramCost";
@@ -182,7 +185,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const referenceShown = !isExport() || inSnapshot("/reference");
   const referenceOpen = page === "reference" && referenceShown;
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
-  const importOpen = page === "import";
+  /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
+  const importAt = importRoute(page);
+  const importOpen = importAt !== null;
   const { recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -492,19 +497,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen || accessOpen });
+      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || page === "import" || referenceOpen });
+      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" || accessOpen });
+      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
@@ -526,11 +531,38 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       setSelection(null);
       setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen });
     });
-  /** From the import page or a BMO result: open an import draft with its changes shown. */
+  /**
+   * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
+   * once an answer is stored): no question is asked, and nothing moves while there is unsaved work.
+   */
+  const openImportAt = (next: string, o: { replace?: boolean; app?: boolean } = {}): Promise<boolean> => {
+    const to = { page: next, selection: null };
+    const go = () => {
+      setSelection(null);
+      setPage(next, { replace: o.replace ?? false });
+    };
+    if (!o.app) return move(to, go);
+    if (!mayMove(to)) return Promise.resolve(false);
+    go();
+    return Promise.resolve(true);
+  };
+  /** The import draft that was just opened, until its review has taken the focus. */
+  const [reviewFocus, setReviewFocus] = useState<string | null>(null);
+  /**
+   * From the import page or a BMO result: open an import draft with its changes shown, at the diagram that holds what it adds. The
+   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next.
+   */
   const openImportDraft = (id: string) =>
     void move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
-      setPage(null, { replace: true });
-      void switchVersion(`draft:${id}`, "base");
+      void api
+        .draftChanges(id)
+        .then(draftDiagram, () => null)
+        .then((key) => {
+          setPage(null, { replace: true });
+          if (!rightOpen) toggleRight();
+          setReviewFocus(id);
+          return switchVersion(`draft:${id}`, "base", { key });
+        });
     });
   /** From the decisions page: show an element or relationship (by its source) on its diagram. */
   const revealFromPage = (id: string) => {
@@ -561,6 +593,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setChecklistOpen(false);
     setChatOpen(true);
   };
+  // "By hand, with LLM help" in the New project dialog (HUB-01): the project just made opens with the chat.
+  useEffect(() => {
+    if (takeStart(project) === "hand-llm") openChat();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
+  }, []);
   /** Show an object's discussion: select it and open the details panel (with `compose`, a new comment box too). */
   const showComments = (target: CommentTarget, selectAs: Selection, compose: boolean) =>
     void select(selectAs).then((ok) => {
@@ -620,9 +657,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
+    const at = importRoute(page);
     const name =
-      page === "import"
-        ? "Import code"
+      at !== null
+        ? at.view === "interview"
+          ? "Guided import"
+          : "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
           : page === "access"
@@ -733,6 +773,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         : "Your role cannot change code files here: read-only.";
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
+  /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
+  const startCard =
+    diagram?.level === "landscape" && !testingOn && !diagram.compare?.removed && !exportView && !state.readOnlyServer
+      ? emptyCard({
+          main: state.model.ref === "main",
+          catalog: hub?.catalog != null && hub.catalog === project,
+          mayEdit: !state.readOnly,
+          mayImport: state.can.import,
+          mayDraft: state.can.createDraft,
+          mayBmo: state.permissions.includes("bmo.run"),
+        })
+      : null;
+  /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
+  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -920,7 +974,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       key={draftId}
       draftId={draftId}
       canEdit={state.can.editThis}
+      me={state.me?.name ?? null}
       version={state.version}
+      // Once the diagram is there too: another level can put the review in another place of the panel.
+      takeFocus={reviewFocus === draftId && diagram?.key === key}
+      onFocused={() => setReviewFocus(null)}
       onPick={pickReviewItem}
       onChanged={() =>
         refresh().then(
@@ -1559,7 +1617,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 </Toasts>
               </div>
 
-              {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+              {importAt && !exportView && (
+                <ImportPage
+                  route={importAt}
+                  go={openImportAt}
+                  state={panelState}
+                  refresh={refresh}
+                  onClose={closePage}
+                  onOpenDraft={openImportDraft}
+                  checklist={checklist}
+                  onOpenChecklist={openChecklist}
+                  onOpenFile={openFileViewOnly}
+                />
+              )}
               {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
               {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
@@ -1575,14 +1645,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 />
               )}
               {diagram && !diagramGone && diagram.nodes.length === 0 && (
-                <div className="free-area">
-                  {diagram.level === "landscape" && !state.readOnly && !testingOn && !diagram.compare?.removed ? (
-                    <EmptyStart
-                      onAdd={(testId) => {
-                        const item = paletteItems(diagram).find((it) => it.testId === testId);
-                        if (item) void addItem(item);
-                      }}
-                    />
+                <div className={`free-area${chatOpen && cw === "lg" ? " beside-chat" : ""}`}>
+                  {startCard ? (
+                    !startCovered && (
+                      <EmptyStart
+                        card={startCard}
+                        onAdd={(testId) => {
+                          const item = paletteItems(diagram).find((it) => it.testId === testId);
+                          if (item) void addItem(item);
+                        }}
+                        onImport={() => void openImportAt(interviewPath())}
+                        onChat={openChat}
+                        elsewhere={!hub ? null : hub.mode === "single" ? "folder" : hub.canAdmin ? "home" : null}
+                      />
+                    )
                   ) : (
                     <div className="empty-hint" data-testid="empty-hint">
                       {emptyHint(diagram.level, state.readOnly)}
@@ -1859,8 +1935,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               draftId={modal.draftId}
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
+              guided={state.can.import}
               onClose={() => setModal(null)}
-              onApplied={(r, accepted) => {
+              onApplied={(r, accepted, next) => {
                 setModal(null);
                 if (r.kept) {
                   // An import draft with items that are not accepted stays open, with only those items left in it.
@@ -1870,8 +1947,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   void refresh().catch(() => undefined);
                   return;
                 }
-                notify.success(`Applied "${modal.title}" to the main model.`);
-                void switchVersion("main", null);
+                if (!next) notify.success(`Applied "${modal.title}" to the main model.`);
+                void switchVersion("main", null).then(() => (next ? openImportAt(next) : undefined));
               }}
             />
           )}

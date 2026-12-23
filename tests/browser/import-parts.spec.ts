@@ -10,7 +10,7 @@ import { createElement, createRelationship } from "../../src/core/modelEdits.js"
 import { Project } from "../../src/core/project.js";
 import { scanProject } from "../../src/import/importStatus.js";
 import { block, hold } from "./bmoTurnsHelpers.js";
-import { confirmDialog, expect, test, type Server } from "./fixtures.js";
+import { confirmDialog, expect, openAdvanced, test, type Server } from "./fixtures.js";
 
 const SERVICES = ["accounts", "baskets", "catalog", "delivery", "invoices", "loyalty", "orders", "payments", "pricing", "returns", "search", "stock"];
 const serviceObject = (s: string) => ({
@@ -98,6 +98,7 @@ async function openImport(page: Page) {
   await page.getByTestId("breadcrumb").waitFor();
   // The address may hold the page already; the button would close it then.
   if (!page.url().includes("p=import")) await page.getByTestId("open-import").click();
+  await openAdvanced(page);
   await page.getByTestId("bring-level").selectOption("c2");
 }
 
@@ -368,6 +369,7 @@ test.describe("on a read-only server", () => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import"));
     await expect(page.getByTestId("import-readonly")).toContainText("Your role cannot scan or import here");
+    await openAdvanced(page);
     await expect(page.getByTestId("split-by-agent-button").first()).toBeDisabled();
     await page.getByTestId("suggest-labels").click();
     await expect(page.getByTestId("bmo-explainer-reason")).toContainText("This task makes a draft");

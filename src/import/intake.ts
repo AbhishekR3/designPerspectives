@@ -11,7 +11,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "../core/modelEdits.js";
-import { atomicWrite, isObj, stableJson, type Obj } from "../core/util.js";
+import { insideFolder } from "../core/projectRemoval.js";
+import { atomicWrite, isObj, realLoose, stableJson, type Obj } from "../core/util.js";
+import { fill } from "./interviewFamilies.js";
+import { TEXTS } from "./interviewTexts.js";
 import type { Intake, IntakeDepth, IntakeError, IntakeSettings, KnownService } from "../shared/types.js";
 
 export type { Intake, IntakeError, IntakeSettings };
@@ -284,8 +287,66 @@ export function intakeData(i: Intake): Obj {
 
 export const intakePath = (projectDir: string): string => path.join(importDir(projectDir), "intake.json");
 
-/** The intake of a project folder: defaults when there is no file; `errors` when the file is not valid JSON or fails the checks. */
+export const OUTSIDE = "it leads out of the project through a link";
+
+/**
+ * Whether a file of `architecture/import/` is really somewhere outside its project. A repository can hold a link there, as the
+ * file or as the folder `import/`, that leads into another project of the hub or to any file of this computer: dp would show it
+ * to everyone who may open this project, and write into it. An `architecture/` that is itself a link is the project's own
+ * choice, and dp follows it for the model too: what is really in there counts as inside.
+ */
+export function leavesProject(file: string): boolean {
+  const architecture = path.resolve(path.dirname(file), "..");
+  const real = realLoose(file);
+  return !insideFolder(realLoose(path.dirname(architecture)), real) && !insideFolder(realLoose(architecture), real);
+}
+
+/**
+ * Why a file of `architecture/import/` cannot be read although something is there (no read permission, a folder by that name, a
+ * link that leads nowhere), or must not be (`leavesProject`), or null: it can be read, or nothing is there. `readIntake` takes
+ * one that cannot be read for none, so without this question a save would write a fresh one over it and lose every closed path.
+ */
+export function unreadableFile(file: string): string | null {
+  if (leavesProject(file)) return OUTSIDE;
+  const reason = (e: unknown): string => (e instanceof Error && "code" in e && typeof e.code === "string" ? (REASONS[e.code] ?? e.code) : "it cannot be read");
+  try {
+    fs.lstatSync(file);
+  } catch (e) {
+    return e instanceof Error && "code" in e && e.code === "ENOENT" ? null : reason(e);
+  }
+  try {
+    if (!fs.statSync(file).isFile()) return "it is not a file";
+    fs.accessSync(file, fs.constants.R_OK);
+    return null;
+  } catch (e) {
+    return reason(e);
+  }
+}
+const REASONS: Readonly<Record<string, string>> = {
+  EACCES: "dp has no permission to read it",
+  EPERM: "dp has no permission to read it",
+  ENOENT: "it is a link to a file that is not there",
+  ENOTDIR: "a folder above it is a file",
+  ELOOP: "it is a link to itself",
+};
+
+/**
+ * What is wrong with a stored text that is no JSON, without the piece of it that `JSON.parse` quotes: that can be a secret, or a
+ * line of another file when the stored one is a link. Instead, the line it is near.
+ */
+export function notJson(e: unknown, text: string): string {
+  const said = e instanceof Error ? e.message : "";
+  const at = /at position (\d+)/.exec(said)?.[1];
+  // V8 quotes 10 characters on each side of the place; dots stand where the text goes on.
+  const [, before, piece = "", after] = /, (\.{3})?"(.*)"(\.{3})? is not valid JSON$/s.exec(said) ?? [];
+  const place = at !== undefined ? Number(at) : before ? text.indexOf(piece) + 10 : after ? piece.length - 10 : null;
+  return place === null ? "not valid JSON" : `not valid JSON (near line ${text.slice(0, Math.max(place, 0)).split("\n").length})`;
+}
+
+/** The intake of a project folder: defaults when there is no file (or none that can be read: ask `unreadableFile`); `errors` when the file is not valid JSON or fails the checks. */
 export function readIntake(projectDir: string): { intake: Intake; errors: IntakeError[] } {
+  // Not taken for none: what the project has closed is not known then.
+  if (leavesProject(intakePath(projectDir))) return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is not read: ${OUTSIDE}` }] };
   let text: string;
   try {
     text = fs.readFileSync(intakePath(projectDir), "utf-8");
@@ -296,7 +357,7 @@ export function readIntake(projectDir: string): { intake: Intake; errors: Intake
   try {
     data = JSON.parse(text);
   } catch (e) {
-    return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is not valid JSON (${(e as Error).message})` }] };
+    return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is ${notJson(e, text)}` }] };
   }
   return parseIntake(data);
 }
@@ -337,10 +398,23 @@ export function intakeLoosened(old: Intake, next: Intake): string[] {
   return out;
 }
 
-/** Check and write the intake (atomic, stable key order). Throws a `ModelError` listing the field errors. */
+/** Why someone without `import.final` may not save an intake that loosens (`intakeLoosened`). */
+export const loosenedText = (loosened: readonly string[]): string =>
+  `Loosening what the scan and BMO may open needs \`import.final\`: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask someone who holds it for the rest.`;
+
+/** The field errors of an intake in one sentence. */
+export const intakeErrorText = (errors: readonly IntakeError[]): string => errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ");
+
+/**
+ * Check and write the intake (atomic, stable key order). Throws a `ModelError` listing the field errors, or when the file that
+ * is there cannot be read: what it closes is not known then, so it is not written over. A file that can be read and has
+ * problems is replaced: that is how a person mends it on the page.
+ */
 export function writeIntake(projectDir: string, intake: unknown): Intake {
   const { intake: clean, errors } = parseIntake(intake);
-  if (errors.length) throw new ModelError(`The intake is not valid: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
+  if (errors.length) throw new ModelError(`The intake is not valid: ${intakeErrorText(errors)}`);
+  const reason = unreadableFile(intakePath(projectDir));
+  if (reason) throw new ModelError(fill(TEXTS.unreadable, { file: "intake.json", reason }));
   atomicWrite(intakePath(projectDir), stableJson(intakeData(clean)));
   return clean;
 }

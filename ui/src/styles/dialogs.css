@@ -340,6 +340,7 @@ kbd {
   max-height: calc(100vh - 2 * var(--space-5));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding: 48px 0 64px; /* what the focus moves to is not left behind the title or the buttons, which stay in view */
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -466,6 +467,15 @@ kbd {
   margin: 0;
   color: var(--muted);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dialog-list h3 {
+  margin: var(--space-1) 0;
+  font-size: 13px;
+}
+.dialog-list ul {
+  margin: 0;
+  padding-left: 18px;
   overflow-wrap: anywhere;
 }
 .dialog-error {

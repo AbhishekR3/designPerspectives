@@ -13,14 +13,31 @@
  */
 
 import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
-import { cleanRel, type CodeSource } from "../core/codeFiles.js";
-import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
+import { cleanRel, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { checkKeyCode, keyCodeListText } from "../core/keyCode.js";
+import {
+  buildIndex,
+  CATALOG_KEY,
+  CHILD_KIND,
+  cleanKeyCode,
+  cleanPaths,
+  CODE_KEY,
+  getJson,
+  getProps,
+  isCleanId,
+  ModelError,
+  slugify,
+  storedCodePaths,
+  storedKeyCode,
+  technologyCatalog,
+  type Index,
+} from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { ImportReader } from "../core/importReader.js";
 import { trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
+import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType, KeyCodeCheck, KeyCodeEntry } from "../shared/types.js";
 import { secretIn } from "../assistant/redact.js";
 import { pointer } from "./schema.js";
 import { compileGlob, globMatches } from "./globs.js";
@@ -28,6 +45,9 @@ import { type Evidence, type Fact } from "./scan.js";
 
 /** The model's kind for each object type of the file. */
 export const KIND_OF: Record<ImportObjectType, Kind> = { person: "person", system: "softwareSystem", container: "container", component: "component" };
+
+/** Fields of a linked catalog copy that come from the catalog (HUB-06): the importer keeps them, whatever a file says. */
+export const CATALOG_FIELDS: ReadonlySet<string> = new Set(["name", "description", "technologies"]);
 
 /** The parts of a model version the checks read. */
 export interface ModelView {
@@ -115,11 +135,17 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) strings(x, pointer(at, k), out);
 }
 
+const NONE_SETTLED: ReadonlySet<string> = new Set();
+
 /**
  * Check an import file (already through `parseImportFile`) against a model version and the code.
  * `code`: where code paths are looked up (null or no root: paths are not checked, and a warning says so).
+ * `gate`: the file gate over that code (`projectCodeGate`), for `keyCode`: an entry `checkKeyCode` does not find is left out of
+ * `file` with a warning (COD-15); with no gate every entry stays and a warning says that they were not checked. `importToDraft`
+ * always gives one, so nothing reaches a draft unchecked.
+ * `settled`: see `importEdges`.
  */
-export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null): ImportCheck {
+export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, gate: CodeGate | null = null, settled: ReadonlySet<string> = NONE_SETTLED): ImportCheck {
   const errors: FieldError[] = [];
   const warnings: FieldError[] = [];
   const err = (p: string, message: string) => errors.push({ pointer: p, message });
@@ -219,8 +245,10 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
 
   // ---- code paths
   let noCodeWarned = false;
-  const checkPaths = (at: string, paths: string[] | undefined) => {
+  /** `stored`: what the model's own element or relationship has already: a file may repeat it, whatever became of the folder (`dp check` says that). */
+  const checkPaths = (at: string, paths: string[] | undefined, stored: readonly string[]) => {
     (paths ?? []).forEach((p, j) => {
+      if (stored.includes(p)) return;
       const pp = pointer(pointer(at, "codePaths"), j);
       let clean: string;
       try {
@@ -238,8 +266,36 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
       if (clean !== "." && !code!.kind(clean)) err(pp, `"${p}" does not exist in ${code!.label}.`);
     });
   };
-  file.objects.forEach((o, i) => checkPaths(pointer("/objects", i), o.codePaths));
-  file.relationships.forEach((r, i) => checkPaths(pointer("/relationships", i), r.codePaths));
+  file.objects.forEach((o, i) => checkPaths(pointer("/objects", i), o.codePaths, storedCodePaths(idx.elements.get(o.id))));
+  file.relationships.forEach((r, i) => checkPaths(pointer("/relationships", i), r.codePaths, storedCodePaths(r.id === undefined ? undefined : idx.relationships.get(r.id))));
+
+  // ---- key code: the rules of the model, then whether each new entry is found (COD-15)
+  file.objects.forEach((o, i) => {
+    if (!o.keyCode?.length) return;
+    const at = pointer(pointer("/objects", i), "keyCode");
+    const kind = KIND_OF[o.type];
+    if (kind !== "container" && kind !== "component") return err(at, "Only containers and components have key code.");
+    const el = idx.elements.get(o.id);
+    const stored = storedKeyCode(el);
+    const codePaths = o.codePaths ?? storedCodePaths(el);
+    let entries: KeyCodeEntry[];
+    try {
+      entries = cleanKeyCode(o.keyCode, stored, codePaths);
+    } catch (e) {
+      if (e instanceof ModelError) return err(at, e.message);
+      throw e;
+    }
+    // What the model has already stays: the file only repeats it, and leaving it out would take it from the element.
+    const fresh = entries.filter((x) => !stored.some((s) => s.path === x.path && s.name === x.name));
+    if (!code || !gate) {
+      if (fresh.length) warn(at, "The key code was not checked against the code.");
+      return;
+    }
+    const lost = new Map<KeyCodeEntry, KeyCodeCheck>();
+    for (const c of checkKeyCode(code, gate, { codePaths, keyCode: fresh })) if (c.status !== "ok" && c.status !== "moved") lost.set(c.entry, c);
+    for (const [x, c] of lost) warn(pointer(at, entries.indexOf(x)), `Left out of the key code: ${keyCodeListText([x])}. ${c.text}`);
+    if (lost.size) o.keyCode = entries.filter((x) => !lost.has(x));
+  });
 
   // ---- relationships
   const elementExists = (id: string) => kindOf(id) !== null;
@@ -338,7 +394,7 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
   }
 
   // ---- import edges between mapped components
-  if (hasCode) importEdges(file, idx, code!, planned, fileObj, warn);
+  if (hasCode) importEdges(file, idx, code!, planned, fileObj, settled, warn);
 
   return { errors, warnings };
 }
@@ -347,9 +403,10 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
  * Claimed relationships between two components whose code is mapped, checked against the imports in that
  * code: a claimed one with no import is a warning (it may be a call that is not an import), unless dp cannot
  * tell whether there is one, and imports between components of the file with no relationship either way are
- * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full.
+ * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full. Nothing is said of a
+ * `settled` pair (`<ID>\u0000<ID>`): a person was asked about its imports and answered.
  */
-function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, warn: (p: string, m: string) => void): void {
+function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, settled: ReadonlySet<string>, warn: (p: string, m: string) => void): void {
   const pathsOf = new Map<string, string[]>();
   /** The components with more files than are read. */
   const more = new Set<string>();
@@ -403,6 +460,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
     if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target) || more.has(p.source) || more.has(p.target)) continue;
+    if (settled.has(`${p.source}\u0000${p.target}`)) continue;
     if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) === null) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }
@@ -410,7 +468,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const claimed = new Set(planned.map((p) => `${p.source}\u0000${p.target}`));
   for (const r of idx.relationships.values()) claimed.add(`${r.sourceId}\u0000${r.destinationId}`);
   for (const [k, found] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    if (claimed.has(k)) continue;
+    if (claimed.has(k) || settled.has(k)) continue;
     const [a, b] = k.split("\u0000") as [string, string];
     const at = fileObj.has(a) ? pointer("/objects", fileObj.get(a)!) : fileObj.has(b) ? pointer("/objects", fileObj.get(b)!) : null;
     if (!at) continue;

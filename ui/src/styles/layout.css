@@ -242,6 +242,8 @@ button.link.tree-link .tree-mark {
   right: var(--inset-right, 0);
   bottom: var(--inset-bottom, 0);
   display: grid;
+  /* No higher than the free area: a tall card scrolls instead of being cut off. */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   pointer-events: none;
   overflow: hidden;

@@ -1,4 +1,4 @@
-/** The small globs of the intake, the ignore list and the closed file names: `*`, `**` and `?`, matched in time linear in the name. */
+/** The small globs of the intake, the ignore list, the closed file names and CODEOWNERS: `*`, `**` and `?`, never matched in exponential time. */
 
 import { trimEndSlashes } from "../core/util.js";
 
@@ -145,3 +145,38 @@ export function globCouldMatchUnder(g: Glob, dir: string): boolean {
   }
   return true;
 }
+
+/**
+ * Whether `items` match `parts`, where `star` stands for any number of items. When something does not match, only the last star
+ * is tried again: an earlier one that took more would leave less for the rest. So no star multiplies the work of another, as it
+ * does in a backtracking regular expression.
+ */
+function matchRun(parts: ArrayLike<string>, items: ArrayLike<string>, star: string, same: (part: string, item: string) => boolean): boolean {
+  let p = 0;
+  let i = 0;
+  let last = -1;
+  let from = 0;
+  while (i < items.length) {
+    if (p < parts.length && parts[p] === star) {
+      last = p++;
+      from = i;
+    } else if (p < parts.length && same(parts[p]!, items[i]!)) {
+      p++;
+      i++;
+    } else if (last >= 0) {
+      p = last + 1;
+      i = ++from;
+    } else return false;
+  }
+  while (p < parts.length && parts[p] === star) p++;
+  return p === parts.length;
+}
+
+const nameMatches = (pattern: string, name: string): boolean => (/[*?]/.test(pattern) ? matchRun(pattern, name, "*", (p, c) => p === "?" || p === c) : pattern === name);
+
+/**
+ * Whether the names of a path match the parts of a pattern, one part for one name: `*` (within a name), `?`, and `**` as a whole
+ * part for any number of names, none included. For patterns a repository holds by the thousand (CODEOWNERS): most end at the
+ * first name, and the automaton above looks at every part for every letter.
+ */
+export const namesMatch = (parts: readonly string[], names: readonly string[]): boolean => matchRun(parts, names, "**", nameMatches);

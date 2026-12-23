@@ -1,7 +1,7 @@
 /** The unsaved-work guard (CAN-11): a form with a Save button asks before its unsaved text is lost, and is quiet once saved. */
 
 import type { Page } from "@playwright/test";
-import { api, clickEmptyCanvas, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
@@ -75,6 +75,7 @@ test.describe("unsaved-work guard", () => {
     await openDiagram(page, "containers-internet-banking-system");
     await page.getByTestId("open-import").click();
     await expect(page.getByTestId("import-page")).toBeVisible();
+    await openAdvanced(page);
     await page.getByTestId("intake-name").fill("Internet Banking");
     await page.locator('[data-testid^="diagram-components-"]').first().click();
     await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
@@ -104,6 +105,7 @@ test.describe("unsaved-work guard", () => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-import").click();
     await expect(page.getByTestId("import-page")).toBeVisible();
+    await openAdvanced(page);
     const onPage = await hash(page);
     await page.getByTestId("intake-name").fill("Internet Banking");
 
@@ -158,6 +160,7 @@ test.describe("unsaved-work guard", () => {
   test("the Import code button asks before it closes the page with unsaved answers", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("intake-name").fill("Internet Banking");
     // The page covers the top bar: the button is used from the keyboard.
     await page.getByTestId("open-import").focus();

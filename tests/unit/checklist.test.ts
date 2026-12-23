@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerNotes, ChecklistStore, checklistPath, MAX_ITEMS, STARTERS, TEXT_MAX, typedAnswers, wrongAssumptionIds } from "../../src/core/checklist.js";
+import { answerNotes, ChecklistStore, checklistPath, INTERVIEW_SECTION, MAX_ITEMS, STARTERS, TEXT_MAX, typedAnswers, wrongAssumptionIds } from "../../src/core/checklist.js";
 import { stableJson } from "../../src/core/util.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
@@ -420,5 +420,47 @@ describe("BMO's questions and the answers", () => {
     await ok(c.patch(`/api/checklist/${q.id}`, { text: "Is the ledger deployed alone?" }));
     await ok(c.post("/api/checklist", { text: "The ledger is owned by the payments team" }));
     expect(typedAnswers(dir)).toEqual(["The ledger is owned by the payments team"]);
+  });
+});
+
+describe("questions of the import interview nobody could answer", () => {
+  const store = (dir: string) => new ChecklistStore(file(dir));
+  const ask = (key: string, text = "What does it write?") => ({ key, text });
+
+  it("each is on the checklist once, in dp's words, and its text never counts as typed", () => {
+    const dir = demoDir();
+    expect(store(dir).syncInterview([ask("c2:ask:stores", "Is there a database?"), ask("c1:person:customers")], [], "Ann")).toEqual({ added: 2, removed: 0 });
+    const items = store(dir).list();
+    expect(items).toMatchObject([
+      { kind: "question", section: INTERVIEW_SECTION, text: "Is there a database?", status: "open", source: "starter", starter: expect.stringMatching(/^interview:[0-9a-f]{16}$/), author: "Ann" },
+      { text: "What does it write?" },
+    ]);
+    // The same key again, in any status, adds nothing: a person who deleted or skipped it is not asked again by the next save.
+    expect(store(dir).syncInterview([ask("c2:ask:stores", "Another wording")], [], "Ben")).toEqual({ added: 0, removed: 0 });
+    store(dir).update(items[0]!.id, { status: "skipped" }, "Ann");
+    expect(store(dir).syncInterview([ask("c2:ask:stores")], [], "Ben")).toEqual({ added: 0, removed: 0 });
+    expect(typedAnswers(dir)).toEqual([]);
+  });
+
+  it("goes away when the card is answered, but not one a person wrote on or closed", () => {
+    const dir = demoDir();
+    const s = store(dir);
+    s.syncInterview([ask("a"), ask("b"), ask("c")], [], "Ann");
+    const [, b, c] = s.list();
+    s.update(b!.id, { answer: "It writes the nightly report" }, "Ben");
+    s.update(c!.id, { status: "skipped" }, "Ben");
+    expect(s.syncInterview([], ["a", "b", "c", "never asked"], "Ann")).toEqual({ added: 0, removed: 1 });
+    expect(store(dir).list()).toHaveLength(2);
+    expect(typedAnswers(dir)).toEqual(["It writes the nightly report"]);
+  });
+
+  it("cuts a long question, keeps the object it is about, and changes nothing when it is refused", () => {
+    const dir = demoDir();
+    const s = store(dir);
+    s.syncInterview([{ key: "k", text: "x".repeat(TEXT_MAX + 50), target: { type: "element", id: "database" } }], [], "Ann");
+    expect(s.list()[0]).toMatchObject({ text: "x".repeat(TEXT_MAX), target: { type: "element", id: "database" } });
+    expect(() => s.syncInterview([ask("new"), { key: "bad", text: " " }], ["k"], "Ann")).toThrow();
+    expect(store(dir).list()).toHaveLength(1);
+    expect(s.syncInterview([], [], "Ann")).toEqual({ added: 0, removed: 0 });
   });
 });

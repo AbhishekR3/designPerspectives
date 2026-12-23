@@ -11,9 +11,10 @@ import { buildIndex, updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { addedErrors, errors } from "../../src/core/validate.js";
 import { importToDraft } from "../../src/import/importer.js";
+import { defaultIntake } from "../../src/import/intake.js";
 import { importFilePath, ledgerPath, pendingPath, readLedger, reviewPath } from "../../src/import/lastImport.js";
 import { acceptAll, lowConfidence, MAX_FEEDBACK, readReview, reviewHooks, reviewLevel, setDecision, setFeedback, verifyAgain, type ReviewSubject } from "../../src/import/review.js";
-import type { Evidence, Fact } from "../../src/import/scan.js";
+import { scanRepo, type Evidence, type Fact } from "../../src/import/scan.js";
 import type { ImportFile } from "../../src/shared/types.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 import { sampleImport, SAMPLE_NOTES, typeIntake } from "./importFixture.js";
@@ -339,6 +340,34 @@ describe("review state", () => {
     expect(r.items["relationship:ledger-runner--ledger-api"]!.checks).toContainEqual(expect.objectContaining({ rule: "import-edge", ok: false }));
   });
 
+  it("walks the code of a component once for its level, however many lines it has", () => {
+    const s = setup();
+    const names = Array.from({ length: 12 }, (_, n) => `part${n}`);
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(s.dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(s.dir, rel), text);
+    };
+    write("src/core/base.ts", "export const base = 1;\n");
+    for (const n of names) write(`src/${n}/a.ts`, 'import { base } from "../core/base";\nexport const a = base;\n');
+    const file: ImportFile = {
+      schemaVersion: 1,
+      level: "c3",
+      objects: ["core", ...names].map((n) => ({ id: `x-${n}`, type: "component", name: `The ${n}`, parent: "payments-service", codePaths: [`src/${n}`] })),
+      relationships: names.map((n) => ({ source: `x-${n}`, target: "x-core", description: "Calls" })),
+    };
+    /** How often the folder that every line leads to is listed while the draft is made. */
+    const listed = (lines: number): number => {
+      const list = vi.spyOn(DiskCode.prototype, "list");
+      const { draftId } = importToDraft(s.drafts, { ...file, relationships: file.relationships.slice(0, lines) }, { title: `${lines} lines`, evidence: null });
+      const calls = list.mock.calls.filter(([rel]) => rel === "src/core").length;
+      list.mockRestore();
+      const levels = Object.entries(readReview(s.main.dir, draftId)!.items).flatMap(([k, i]) => (k.startsWith("relationship:") ? [i.level] : []));
+      expect(levels).toEqual(Array.from({ length: lines }, () => "verified"));
+      return calls;
+    };
+    expect(listed(12)).toBe(listed(1));
+  });
+
   it("feedback is stored as written, per item and for the draft, and has a maximum length", () => {
     const s = setup();
     const id = run(s, sampleImport());
@@ -351,6 +380,50 @@ describe("review state", () => {
     setFeedback(s.drafts, id, "object:ledger-service", "   ");
     expect(readReview(s.main.dir, id)!.items["object:ledger-service"]!.feedback).toBeUndefined();
     expect(() => setFeedback(s.drafts, id, "object:nope", "x")).toThrow(/No review item/);
+  });
+
+  it("the cards an item comes from, what was typed on them and who answered survive a read, a write and an apply of other items", () => {
+    const s = setup();
+    const seed = { cards: ["c2:ask:stores", "c2:ledger"], by: "Ann", answeredBy: ["Ben"], typed: ["Keeps every posted entry"] };
+    const { draftId } = importToDraft(s.drafts, sampleImport(), { title: "With seeds", seeds: new Map([["/objects/0", seed]]) });
+    const item = () => readReview(s.main.dir, draftId)!.items["object:ledger-service"]!;
+    expect(item()).toMatchObject({ decision: "accepted", ...seed });
+    // An item with no seed has none of the keys and waits.
+    const other = readReview(s.main.dir, draftId)!.items["object:ledger-events"]!;
+    expect(["cards", "typed", "answeredBy", "by"].filter((k) => k in other)).toEqual([]);
+    expect(other.decision).toBe("pending");
+    setFeedback(s.drafts, draftId, "object:ledger-service", "Look again.");
+    verifyAgain(s.drafts, draftId, "object:ledger-service");
+    expect(item()).toMatchObject({ ...seed, feedback: "Look again.", decision: "accepted" });
+    // Anything else in the lists is left out, and an empty list is no list.
+    const file = reviewPath(s.main.dir, draftId);
+    const data = JSON.parse(fs.readFileSync(file, "utf-8"));
+    Object.assign(data.items["object:ledger-service"], { cards: ["c2:ledger", 5, ""], typed: [], answeredBy: "Ben" });
+    fs.writeFileSync(file, JSON.stringify(data));
+    expect(item().cards).toEqual(["c2:ledger"]);
+    expect("typed" in item() || "answeredBy" in item()).toBe(false);
+  });
+
+  it("an item of Approve all waits when dp could not check it, and is accepted when it could", () => {
+    const s = setup();
+    const seed = { cards: ["c2:x"], by: null, answeredBy: [], typed: [], all: true as const };
+    const f = sampleImport();
+    f.objects[0]!.evidence = [];
+    delete f.objects[0]!.codePaths;
+    f.objects[1]!.evidence = [{ kind: "file", path: "sample_code/payments/controller.ts" }];
+    f.objects[1]!.codePaths = ["sample_code/payments"];
+    const { draftId } = importToDraft(s.drafts, f, {
+      title: "All",
+      evidence: scanRepo(new DiskCode(s.dir), defaultIntake()),
+      seeds: new Map([
+        ["/objects/0", seed],
+        ["/relationships/1", seed],
+      ]),
+    });
+    const items = readReview(s.main.dir, draftId)!.items;
+    expect(items["object:ledger-service"]).toMatchObject({ level: "unverified", decision: "pending", cards: ["c2:x"] });
+    // Both halves of a `via` relationship come from one entry of the file.
+    expect(Object.values(items).filter((x) => x.pointer === "/relationships/1")).toMatchObject([{ decision: "pending" }, { decision: "pending" }]);
   });
 });
 

@@ -1180,6 +1180,11 @@
   },
   "hubRoutes": [
     {
+      "method": "GET",
+      "path": "/api/hub/folders",
+      "permission": "open"
+    },
+    {
       "method": "POST",
       "path": "/api/hub/projects",
       "permission": "handler"
@@ -1912,6 +1917,31 @@
       "method": "PUT",
       "path": "/api/import/intake",
       "permission": "import"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import/interview",
+      "permission": "open"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/import/interview/answers",
+      "permission": "import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/import/interview/build",
+      "permission": "import"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import/interview/files",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/import/interview/search",
+      "permission": "open"
     },
     {
       "method": "POST",
