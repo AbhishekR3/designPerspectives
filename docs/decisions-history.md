@@ -640,6 +640,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Owner answers to OQ-SEC-1 to OQ-SEC-3: every account name is visible to anyone who holds `people.manage` in a project (roles only for projects they manage); a broken accepted roles copy fails closed; role definitions, `cannotSee` included, are readable by everyone who can open the project. |
 | 2026-12-17 | Built in Wave 26b: the People and permissions page (a People tab and a Roles tab, changes shown in words before they are sent, "What can I do here?", the accept panel, a bell notice for role definitions changed on disk); no new route or command. |
 | 2026-12-22 | Changed (Wave 5b): `people.manage` also covers the hidden paths dp may read (SEC-02): `PUT /api/code/dot-paths`. |
+| 2026-12-22 | Changed (Wave 33a): removing a person also deletes their stored BMO conversations (COD-09). |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -651,6 +652,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: a new hub project starts from the person's hub-wide role unless the creator picks "only people I add". |
 | 2026-12-17 | Built in Wave 26a: a role in the users file is a role ID (any a project defines; one it does not define is no access); hub permissions are held in the `hub` list; "only people I add" stays planned with the page (Wave 26b). |
 | 2026-12-17 | Built in Wave 26b: "Only people I add" is the flag `"onlyPeopleIAdd": true` on the project in hub.json (a person with no role of their own there has no access, people added later included) with an entry for the creator, not a `none` per person; refused with sign-in off. |
+| 2026-12-22 | Changed (Wave 33a): each new account gets a random `id` in the users file, so a later account of the same name does not get the earlier person's BMO conversations. |
 
 ## SEC-06 - Integration credentials: kept by the server, outside git, write-only, optionally encrypted
 
@@ -889,6 +891,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26a: `bmo.run` replaces `allowedRoles`; an old list is moved into the roles once at a writable start (unfinished until every project is moved); `bmo set --roles` removed; settings change with the hub permission `bmo.settings`. |
 | 2026-12-19 | Changed (security review of Wave 25b): a command in `.dp/bmo.json` runs only once it was accepted on this machine for that folder (`dp bmo set --accept-command`, the settings page's accept, or a command typed and saved here); one a cloned or copied folder brings is no route. |
 | 2026-12-22 | Changed (Wave 14a): the context window is built, and a known window replaces the pass-budget refusal (which stays while no window is known); the direct backend includes a server that speaks the OpenAI chat API; the one call made before a confirmation (Ollama's model window, the model's name only) is named; the hash also covers the keep-alive and the window's limits. The window's details moved to the new entry COD-16. |
+| 2026-12-22    | Changed (Wave 33a): turns are built for chat questions, so a question too large for one prompt is split instead of refused; a too-long reply from a provider carries the window to try. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -902,6 +905,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: diagram and lens are optional and the preview names them; the 10-object limit becomes a size-only rule once the window exists; the 24,000-token code cap is removed. |
 | 2026-12-18 | Built (Wave 1): the preview names the diagram, the lens and the template; the answer is cited statements. The chat by handoff stays in Wave 25. |
 | 2026-12-22 | Changed (Wave 14a): what dp fills a message up to follows the model's context window; the chat app limit is shown as the smaller of the typed number and what the window leaves; the 24,000-token code cap and the 10-object limit stay until Wave 33 (the entry had said there was no cap on code). |
+| 2026-12-22    | Changed (Wave 33a): the 24,000-token code cap is removed (with no window known only the run budget and the intake's budget limit code, "limit not set") and up to 50 objects may be named (was 10); a large question is split into turns, each previewed; conversations are stored, private to the person, the newest 50 per person and project, with secrets masked (before: the answer was not stored and a reload lost the chat). Owner's answers: stored and private as stated; one turn stays the default with an offer to split, and the plan comes first only when one turn would be refused or would lose an object the person named; with no known window both old fixed limits go. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -916,6 +920,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands that need no LLM (`/where NAME` with an LLM on); `propose-key-code@1` is a BMO task whose rows dp verifies one by one before a person can pin them (COD-15). The template versions are corrected to the code: the text templates are `@6` and `help@4` since Wave 16b (the entry still said `@5` and `help@3`). |
 | 2026-12-22 | Changed (Wave 5b): BMO's task `resolve-imports@1` is built: which file an import means when it matches several; dp checks each row and only shows it. |
 | 2026-12-22 | Changed (Wave 14a): a server that speaks the OpenAI chat API gets temperature 0 and a seed; an evaluation case over the context window is not sent and counts as `too-large`. |
+| 2026-12-22 | Changed (Wave 33a): the templates `ask-part@1` and `ask-combine@1` are new; the combining turn cites the parts' statements with the cite kind `answer`. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1076,6 +1081,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-14 | Added as a new entry: rounds (Wave 20), digests (Wave 22, from PRO-19 N13) and long prompts in numbered parts for chat apps. |
 | 2026-12-15 | Changed: each part of a long prompt is previewed; the turn mechanism is built in Wave 33.                                    |
+| 2026-12-22 | Changed (Wave 33a): turns and numbered parts are built for chat questions; import levels and label suggestions in parts are part b of Wave 33.                              |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1143,6 +1149,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-22 | Added as a new entry and built (Wave 14a), from the owner's answers on local runtimes and the context window rule of the wave: the `openai-compatible` provider, one context window per model, Ollama's settings against silent cutting, the runtime's report of window and GPU share. |
+| 2026-12-22 | Changed (Wave 33a): a chat question over the limit can be split into turns, and a turn refused as too long by the server stays open with the lower window shown. |
 
 ## Answered questions and where they went
 
@@ -1151,7 +1158,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | Question                                                                                                                                                           | Where it is now                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Q-K1, Q-K2, Q-K3 (checklist: viewers, assumptions, CI reach)                                                                                                       | REC-05 (the permission in SEC-04; decisions citing assumptions in REC-04); assumptions and the "wrong" state are not built (Wave 3)                                                                                       |
-| Q-C1, Q-C1b (no fixed token cap in chat; refuse only above the context window)                                                                                     | COD-09 (size shown before sending) and COD-08 (typed context window); not built                                                                                                                                           |
+| Q-C1, Q-C1b (no fixed token cap in chat; refuse only above the context window)                                                                                     | COD-09 (size shown before sending, no fixed cap) and COD-16 (the context window)                                                                                                                                          |
 | Q-C3 (flow-step chaining kept)                                                                                                                                     | deleted; the behaviour is in the code                                                                                                                                                                                     |
 | Q-T4 (saved test cases)                                                                                                                                            | private local notes; they stay after 1.0.0                                                                                                                                                                                |
 | Q-O3 (no next routing stage until a real diagram shows a problem)                                                                                                  | planned_features.md (line routing, stage 2) and "Later features" in waves/README.md                                                                                                                                       |

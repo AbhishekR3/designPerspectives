@@ -162,7 +162,7 @@ A **false positive** is something in the model that isn't true. A **false negati
   - adding a "typical" piece that isn't there, such as a gateway or a cache;
   - merging two things with similar names.
 - **False negatives:**
-  - files left out because of the token budget: the run size limit (COD-08) and the chat's code cap of 24,000 tokens (`src/assistant/runTask.ts:324`);
+  - files left out because of the token budget: the run size limit (COD-08) and the model's context window (COD-16);
   - "minor" dependencies summarised away;
   - wiring the LLM can't see either.
 - **Variation:** the same prompt can group components differently on different runs or model versions. Temperature 0 reduces this but doesn't remove it, and the Anthropic API has no seed.
