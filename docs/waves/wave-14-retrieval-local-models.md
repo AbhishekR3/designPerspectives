@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w14a-local-runtimes` and, later, `feat/w14b-word-index`, each from `main` after its predecessors are merged                                                                                                                                                                                                                                                                                                                             |
 | **Size**        | M in all: 14a S–M (steps 2 and 4a), 14b M (steps 3 and 4b). The file stays until both parts are built; write "14a built" in the README table in between                                                                                                                                                                                                                                                                                       |
 | **Release**     | **14a: 0.10.0 (with Waves 5, 33 and 15; runs before Wave 33 and Wave 15). 14b: 0.13.0 (with Waves 13, 22, 20; runs before Wave 22 and Wave 20)**                                                                                                                                                                                                                                                                                              |
-| **Depends on**  | **14a:** Wave 1 only (settings, the BMO sheet, packs). **14b:** Wave 1 (packs), Wave 2 (the BM25 module built for help search); Wave 5's code search, file gate and definition patterns are reused (Wave 5 is merged by then). Code is split into chunks the same way for every language (no language modules exist). [Wave 33](wave-33-bmo-in-pieces.md) (turns and window-driven splitting) builds on 14a's window                          |
+| **Depends on**  | **14a:** Wave 1 only (settings, the BMO sheet, packs). **14b:** Wave 1 (packs), Wave 2 (the BM25 module built for help search); Wave 5's code search, file gate and definition patterns are reused (Wave 5 is merged by then). Code is split into chunks the same way for every language (no language modules exist). [Wave 33](wave-33-review.md) (turns and window-driven splitting) builds on 14a's window                          |
 | **Owner items** | 16, 15 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -202,7 +202,7 @@ dp's own work is scanning files, import graphs, metrics, diffs and layout. That 
 
 ## Context window rule
 
-One rule, shared with [Wave 33](wave-33-bmo-in-pieces.md) (which builds the turns on it) and Wave 22 (the digest budget).
+One rule, shared with [Wave 33](wave-33-review.md) (which builds the turns on it) and Wave 22 (the digest budget).
 
 1. **Where the number comes from, in this order:** the value the person typed for the model; else the value read from a local runtime that reports it (checked against a real server before it is trusted, manual test plan U27); else a small table of known model ids shipped with dp (it goes stale and needs upkeep each release); else "limit not set" and a warning. A typed value always wins.
 2. **One window per model.** It counts input plus reply. The reply reserve is a stated number (shown in the settings and the preview); the output cap and the headroom are shares of the window.
@@ -340,7 +340,7 @@ Part A (**14a**) and Part B (**14b**) are two runs on two branches in two releas
 - CUDA or MPS code in dp.
 - Models running in the browser on WebGPU.
 - Database servers.
-- Splitting runs into turns and conversations ([Wave 33](wave-33-bmo-in-pieces.md)).
+- Splitting runs into turns and conversations ([Wave 33](wave-33-review.md)).
 
 ## Start prompt
 
