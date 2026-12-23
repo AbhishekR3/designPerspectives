@@ -127,6 +127,13 @@ export function setProject(id: string | null): void {
   project = id;
 }
 
+/** What a prompt for the person's own agent is about. */
+export interface HandoffPart {
+  task: "import-level" | "describe-to-model" | "suggest-labels";
+  level?: "c1" | "c2" | "c3";
+  container?: string;
+}
+
 /** An error from the server; `conflicts` is set when applying a draft was refused; `data` is the whole JSON answer (import and BMO refusals carry `errors`, `pasteBack`, `unmet`). */
 export class ApiError extends Error {
   constructor(
@@ -478,11 +485,13 @@ export const api = {
   importCheck: (text: string) => request<ImportCheck>("POST", "/import/check", { text }),
   importFile: (text: string, title?: string) => request<ImportDraftResult>("POST", "/import/file", { text, ...(title ? { title } : {}) }),
   /** `chat`: for a chat app that cannot open files. `main`: the guided import, which is about the main model whatever version is shown. */
-  importHandoff: (body: { task: "import-level" | "describe-to-model" | "suggest-labels"; level?: "c1" | "c2" | "c3"; container?: string; text?: string; chat?: true }, main = false) =>
-    request<HandoffOffer>("POST", "/import/handoff", body, { main }),
-  importHandoffResult: (text?: string, main = false) => request<ImportDraftResult>("POST", "/import/handoff/result", text === undefined ? {} : { text }, { main }),
-  /** The same answer, onto the cards of the guided import: no draft is made. */
-  importHandoffCards: (text?: string) => request<ImportCardsResult>("POST", "/import/handoff/result", { ...(text === undefined ? {} : { text }), into: "cards" }, { main: true }),
+  importHandoff: (body: HandoffPart & { text?: string; chat?: true }, main = false) => request<HandoffOffer>("POST", "/import/handoff", body, { main }),
+  /** `part`: what the answer is about. The server refuses it when the last prompt it wrote was about something else. */
+  importHandoffResult: (part: HandoffPart, text?: string, main = false) =>
+    request<ImportDraftResult>("POST", "/import/handoff/result", { ...(text === undefined ? {} : { text }), for: part }, { main }),
+  /** The same answer, beside the questions of the guided import: no draft is made. */
+  importHandoffCards: (part: HandoffPart, text?: string) =>
+    request<ImportCardsResult>("POST", "/import/handoff/result", { ...(text === undefined ? {} : { text }), into: "cards", for: part }, { main: true }),
   importIgnore: (path: string, remove = false) => request<ImportOverview>("POST", "/import/ignore", { path, ...(remove ? { remove: true } : {}) }),
   importLevel: (level: ScanLevel, final: boolean) => request<ImportOverview>("POST", `/import/levels/${level}`, { final }),
   // The guided import (COD-17): always about the main model. The files and the search are for the card's own key code field.

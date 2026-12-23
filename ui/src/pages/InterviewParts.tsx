@@ -38,6 +38,7 @@ import {
   hintPlaces,
   hintRead,
   isBmoCard,
+  mayAskBmo,
   NO_HINTS,
   NOT_CHECKED,
   PATHS_SHOWN,
@@ -50,21 +51,21 @@ import {
 } from "./interviewBmoText";
 import { FieldText, FieldView, FileRefs, PathLink, type OpenFile } from "./InterviewFields";
 import {
+  ABOUT_SECTION,
   BMO_SECTION,
+  bmoWords,
   byWhom,
   choiceLabel,
   draftOf,
   fieldProblems,
   fieldsWith,
   fieldValue,
-  isFilled,
   newOptions,
   nextOpen,
   NOTE_MAX,
   positionText,
   problemsByCard,
   proposalText,
-  sameValue,
   type CardDraft,
   type KeyAction,
   type KeyState,
@@ -97,8 +98,10 @@ export interface ViewSave {
 
 /** The way through the person's own agent or chat app, as far as they went it: by what BMO is asked. */
 export interface OwnAsk {
-  /** Written in this visit, and whether it is for a chat app. */
-  prompt: { offer: HandoffOffer; chat: boolean } | null;
+  /** Written in this visit, whether it is for a chat app, and what it asks about in words. */
+  prompt: { offer: HandoffOffer; chat: boolean; about: string } | null;
+  /** The prompt here made room for one about something else (its words): dp keeps one at a time. */
+  gone: string | null;
   reply: string;
   busy: "write" | "cards" | "draft" | null;
   /** Why the last try did not work. */
@@ -108,6 +111,8 @@ export interface OwnAsk {
 export interface AskResult {
   /** What was asked, where the answer came through the person's own agent: the steps for it are over. */
   own: string | null;
+  /** What was asked, as the result names it: the part, or the labels. */
+  about: string;
   made: ImportCardsResult | null;
   draft: ImportDraftResult | null;
 }
@@ -262,7 +267,7 @@ export const Alarm = ({ told }: { told: Told | null }) =>
 export function Position({ id, v, page, at }: { id: string; v: View; page: InterviewPage; at: number }) {
   const { section, toAsk } = v;
   const group = section.groups.find((g) => g.id === page.group)?.title;
-  const ask = !!v.bmo?.enabled && v.state.can.import && askable(section) && !v.data.bmo?.runs[section.id];
+  const ask = mayAskBmo(v.bmo, v.state) && askable(section) && !v.data.bmo?.runs[section.id];
   const go = () => {
     toAsk.current = true;
     // The move can be stopped, by text that is not saved: the next look at the part's page is then a plain one.
@@ -279,9 +284,19 @@ export function Position({ id, v, page, at }: { id: string; v: View; page: Inter
           Ask BMO about this level
         </button>
       )}
+      <AskLater v={v} />
     </div>
   );
 }
+
+/** The first part has no button: who looks for BMO there is told where it comes. */
+export const AskLater = ({ v }: { v: View }) =>
+  v.section.id === ABOUT_SECTION &&
+  mayAskBmo(v.bmo, v.state) && (
+    <p className="muted small" data-testid="iv-ask-later">
+      You can ask BMO from the next part on. It reads these answers.
+    </p>
+  );
 
 /** The question with the name it is about in bold. Plain text: a name in a repository is never read as markup. */
 export function Question({ card }: { card: Pick<FilledCard, "question" | "name"> }) {
@@ -327,9 +342,15 @@ export function Saw({ card, onOpenFile }: { card: FilledCard; onOpenFile: OpenFi
 // ---------------------------------------------------------------- what BMO says
 
 /** The pill on a card that is BMO's own. */
-export function BmoPill({ card }: { card: FilledCard }) {
+export function BmoPill({ card, id }: { card: FilledCard; id?: string }) {
   const text = bmoPill(card);
-  return text && <span className="pill-badge iv-pill">{text}</span>;
+  return (
+    text && (
+      <span className="pill-badge iv-pill" id={id}>
+        {text}
+      </span>
+    )
+  );
 }
 
 /** Paths as text: one can be a folder, which nothing here opens. All of them where they are few, else the first ones and the others folded. */
@@ -415,16 +436,17 @@ export function Hints({
   onTake(p: PlacedSuggestion): void;
   onOpenFile: OpenFile;
 }) {
+  const id = useId();
   return list.map(
     (p, i) =>
       !heldBy(draft, p) && (
         <div key={i} className="iv-offer iv-hint-line small" data-testid={`iv-hint-${p.s.field ?? p.s.choice}`}>
-          <span>
+          <span id={`${id}-${i}`}>
             {under === "field" ? hintLine(p) : hintRead(p, under === "answer")} <HintBasis p={p} onOpenFile={onOpenFile} />
             {!hasRoom(draft, p) && <span className="muted"> The list is full.</span>}
           </span>
           {hasRoom(draft, p) && (
-            <button type="button" className="tiny" onClick={() => onTake(p)} aria-label={hintName(p, of)}>
+            <button type="button" className="tiny" onClick={() => onTake(p)} aria-label={hintName(p, of)} aria-describedby={`${id}-${i}`}>
               {hintButton(p)}
             </button>
           )}
@@ -591,9 +613,8 @@ export function CardFields({
 }) {
   const stored = card.answer?.values;
   const mark = (f: FilledField): string | null => {
-    if (isFilled(f, draft)) return marks ? "from BMO, not saved" : null;
-    const was = card.answer?.taken?.[f.key] === "bmo" ? stored?.[f.key] : undefined;
-    return was !== undefined && sameValue(f, was, fieldValue(f, draft.values)) ? "from BMO" : null;
+    const words = bmoWords(card, f, draft);
+    return words === "filled" ? (marks ? "from BMO, not saved" : null) : words && "from BMO";
   };
   return fields.map((f) => (
     <div key={f.key} data-field={f.key} data-kind={f.kind} className="iv-field-slot">

@@ -1,4 +1,4 @@
-/** What became of an answer of BMO's that was asked for the cards of the guided import (COD-17). The words are the server's; plain text only. */
+/** What became of an answer of BMO's that was asked for the questions of the guided import (COD-17). The words are the server's; plain text only. */
 
 import type { BmoCardsMade } from "../types";
 import { BmoProposal } from "./BmoProposal";
@@ -9,6 +9,7 @@ export function BmoCardsResult({
   notes = [],
   modelName,
   onGoTo,
+  part,
 }: {
   made: BmoCardsMade;
   /** What dp says about a pasted reply. */
@@ -17,7 +18,10 @@ export function BmoCardsResult({
   modelName?(id: string): string | undefined;
   /** To the first page with something of this answer. */
   onGoTo?(section: string, page: string): void;
+  /** What was asked, where nothing else beside the result names it. */
+  part?: string;
 }) {
+  const about = part ? `${part}: ` : "";
   const said = notes.map((n, i) => (
     <p key={i} className="muted small">
       {n}
@@ -26,7 +30,9 @@ export function BmoCardsResult({
   if (!made.stored)
     return (
       <div className="stack" data-testid="bmo-cards" data-stored="false">
-        <p className="warn-note">BMO's answer is not on the cards: {made.reason}</p>
+        <p className="warn-note">
+          {about}BMO's answer was not added to the questions. {made.reason}
+        </p>
         {said}
         <BmoProposal proposal={made.proposal} pointers={false} nameOf={(id) => made.proposal.objects.find((o) => o.id === id)?.name ?? modelName?.(id) ?? id} />
       </div>
@@ -34,12 +40,15 @@ export function BmoCardsResult({
   const { first, warnings } = made;
   return (
     <div className="stack" data-testid="bmo-cards" data-stored="true">
-      <p>{made.text}</p>
+      <p>
+        {about}
+        {made.text}
+      </p>
       {said}
       {first && onGoTo && (
         <div className="row">
           <button type="button" className="primary" onClick={() => onGoTo(first.section, first.page)} data-testid="bmo-cards-first">
-            Go to the first suggestion
+            {made.suggestions + made.extras > 0 ? "Go to the first suggestion" : "Go to BMO's first question"}
           </button>
         </div>
       )}

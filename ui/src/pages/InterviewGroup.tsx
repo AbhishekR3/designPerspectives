@@ -1,9 +1,9 @@
 /** A group of questions of the guided import (COD-17): how far it is, what dp would write for each, and one press for those dp can back. */
 
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import type { InterviewPage, InterviewSection } from "../types";
 import { interviewPath } from "./importRoute";
-import { pageMark } from "./interviewBmoText";
+import { pageMark, TAKES_DPS, takesDpsTexts } from "./interviewBmoText";
 import { Refused, type View } from "./InterviewParts";
 import { cardNames, cardsOf, groupText, isLeft, ownAnswerText, pageBody, pageState, pageWords, wouldText, type CardDraft } from "./interviewText";
 
@@ -30,6 +30,7 @@ export function GroupPanel({
 }) {
   const { section, locked, busy, iv } = v;
   const box = useRef<HTMLElement>(null);
+  const id = useId();
   const pages = section.pages.filter((p) => p.group === group);
   if (pages.length < 2 || pages.some((p) => p.rows)) return null;
   const title = section.groups.find((g) => g.id === group)?.title ?? "";
@@ -37,6 +38,7 @@ export function GroupPanel({
   const all = pageBody(cards, drafts, true);
   // The question on screen alone is what its own Save is for.
   const some = !locked && !!all.body.approve;
+  const dps = some && all.wrong.length === 0 && takesDpsTexts(all.body.approve, v.hints);
   const own = ownAnswerText(all.own);
   const at = `group:${group}`;
   const failed = iv.failed?.at === at ? iv.failed : null;
@@ -50,12 +52,17 @@ export function GroupPanel({
         <h3>{title}</h3>
         <span className="muted small">{groupText(cards)}</span>
         {some && all.wrong.length === 0 && (
-          <button type="button" onClick={approve} aria-disabled={busy || undefined} data-testid="iv-approve-all">
+          <button type="button" onClick={approve} aria-disabled={busy || undefined} aria-describedby={dps ? id : undefined} data-testid="iv-approve-all">
             Approve all of these ({all.count})
           </button>
         )}
       </div>
       {some && own && <p className="muted small">{own}</p>}
+      {dps && (
+        <p className="muted small" id={id} data-testid="iv-takes-dps">
+          {TAKES_DPS}
+        </p>
+      )}
       {failed && <Refused failed={failed} onRetry={approve} />}
       <details className="import-details" open={pages.length <= GROUP_OPEN}>
         <summary>All of them</summary>

@@ -48,7 +48,7 @@ export interface BmoRequest {
   again?: true;
   /** ask: left-out items that must be in the prompt (`BmoLeftOut.include`). */
   include?: string[];
-  /** A level or the labels (Wave 15b): the answer goes onto the cards of the guided import, and no draft is made. Not a selector: the prompt is the same. */
+  /** A level or the labels (Wave 15b): the answer goes beside the questions of the guided import, and no draft is made. Not a selector: the prompt is the same. */
   into?: "cards";
 }
 
@@ -191,7 +191,8 @@ export type BmoPhase =
   | { name: "preview"; preview: BmoPreview; cancelled: boolean }
   | { name: "running"; preview: BmoPreview }
   | { name: "done"; result: BmoRunResult }
-  | { name: "failed"; detail: string; errors: FieldError[]; pasteBack: string | null; stale: boolean };
+  /** `problem`: the whole reply cannot be read, in one plain sentence. */
+  | { name: "failed"; detail: string; problem: string | null; errors: FieldError[]; pasteBack: string | null; stale: boolean };
 
 const AbortLike = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
@@ -211,7 +212,7 @@ export function useBmoRun(request: BmoRequest, active: boolean) {
       (e) => {
         if (AbortLike(e)) return;
         if (e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 422)) setPhase({ name: "refused", detail: e.message });
-        else setPhase({ name: "failed", detail: errorMessage(e), errors: [], pasteBack: null, stale: false });
+        else setPhase({ name: "failed", detail: errorMessage(e), problem: null, errors: [], pasteBack: null, stale: false });
       },
     );
     return () => ctl.abort();
@@ -235,6 +236,7 @@ export function useBmoRun(request: BmoRequest, active: boolean) {
           setPhase({
             name: "failed",
             detail: errorMessage(e),
+            problem: typeof data?.problemText === "string" ? data.problemText : null,
             errors: Array.isArray(data?.errors) ? (data!.errors as FieldError[]) : [],
             pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : null,
             // Only an out-of-date preview: LLM use off or a settings problem is a 409 too, and says its own reason.

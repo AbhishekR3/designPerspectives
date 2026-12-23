@@ -72,7 +72,7 @@ interface Props {
   endName?(id: string): string;
   /** More to offer under a refusal. */
   refusedActions?(detail: string): ReactNode;
-  /** An answer for the cards of the guided import: to the first of them. The sheet closes first. */
+  /** An answer for the questions of the guided import: to the first of them. The sheet closes first. */
   onGoTo?(section: string, page: string): void;
 }
 
@@ -160,6 +160,10 @@ export function BmoSheet({
   const needed = hint?.level === "needed";
   const over = phase.name === "preview" && isTooLarge(phase.preview);
   const split = () => onSplit!(handoff ? "handoff" : "direct");
+  // The guided import says what is wrong once, in plain words where it has them, and asks again: there is no agent here to paste errors to.
+  const plain = !!request.into;
+  const problem = phase.name === "failed" && plain ? phase.problem : null;
+  const errors = phase.name !== "failed" || problem ? [] : phase.errors.slice(plain ? 1 : 0);
 
   return (
     <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
@@ -275,11 +279,11 @@ export function BmoSheet({
       {phase.name === "failed" && (
         <div data-testid="bmo-failed">
           <p className="error-text" role="alert" data-testid="bmo-failed-detail">
-            {phase.detail}
+            {problem ?? phase.detail}
           </p>
-          {phase.errors.length > 0 && (
+          {errors.length > 0 && (
             <ul className="bmo-errors" data-testid="bmo-errors">
-              {phase.errors.map((e, i) => (
+              {errors.map((e, i) => (
                 <li key={i}>
                   {e.pointer && <code>{e.pointer}</code>} {e.message}
                 </li>
@@ -319,13 +323,18 @@ export function BmoSheet({
         )}
         {phase.name === "failed" && (
           <>
-            {phase.pasteBack && <CopyButton text={phase.pasteBack} label="Copy these errors back to BMO" testId="bmo-copy-errors" />}
+            {phase.pasteBack && !plain && <CopyButton text={phase.pasteBack} label="Copy these errors back to BMO" testId="bmo-copy-errors" />}
             {phase.stale && (
               <button onClick={againClear} data-testid="bmo-preview-again">
                 Show the preview again
               </button>
             )}
-            <button className="primary" onClick={onClose} data-testid="bmo-close">
+            {plain && !phase.stale && (
+              <button className="primary" onClick={againClear} data-testid="bmo-ask-again">
+                Ask again
+              </button>
+            )}
+            <button className={plain && !phase.stale ? undefined : "primary"} onClick={onClose} data-testid="bmo-close">
               Close
             </button>
           </>
@@ -690,12 +699,12 @@ function ResultView({
           {/* Takes the keyboard from the Send button that went away, so what came of it is read. */}
           {result.conversation?.stored === false ? (
             <p className="warn-note" tabIndex={-1} ref={focusHere} data-testid="bmo-part-not-stored">
-              This answer is not stored, so it cannot go {into ? "onto the cards" : "into a draft"}: {result.conversation.reason}
+              This answer is not stored, so it cannot {into ? "be added to the questions" : "go into a draft"}: {result.conversation.reason}
             </p>
           ) : (
             <p tabIndex={-1} ref={focusHere} data-testid="bmo-part-kept">
               {into
-                ? "The answer to this part is kept. Nothing is on the cards yet: put the answers there when you have asked the parts you want."
+                ? "The answer to this part is kept. Nothing is added to the questions yet: do that when you have asked the parts you want."
                 : "The answer to this part is kept. No draft is made yet: make it from the parts on the Import page."}
             </p>
           )}

@@ -1,16 +1,18 @@
 /** BMO's suggestions in the guided import (COD-17, Wave 15b): they stand beside dp's proposal and count for nothing before a person saves them, by keyboard and in a narrow window too; what only BMO found; BMO's questions on the checklist; asking BMO, by dp or through the person's own chat app; and who only reads them. No model, no network: BMO's answers are written by hand and go in the way a person pastes them. */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
+import { createElement, createRelationship } from "../../src/core/modelEdits.js";
 import { acceptedPath, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
 import { scanProject } from "../../src/import/importStatus.js";
 import { createApp } from "../../src/server/app.js";
 import type { ChecklistItem, ImportFile, InterviewCard } from "../../src/shared/types.js";
 import { api, callAs, expect, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
-import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, row, scanned, STRIPE, type Said } from "./interviewHelpers.js";
+import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, row, scanned, STRIPE, tabTo, type Said } from "./interviewHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -76,10 +78,11 @@ async function post(server: Server, url: string, body: object, by?: string, meth
   expect(r.status, text).toBe(200);
   return JSON.parse(text);
 }
-/** BMO's answer on the cards, the way a person brings it: dp writes the prompt for a chat app, and the reply is pasted. */
+/** BMO's answer beside the questions, the way a person brings it: dp writes the prompt for a chat app, and the reply is pasted. */
 async function bmoSaid(server: Server, file: ImportFile, by?: string, container?: string): Promise<void> {
-  await post(server, "/import/handoff", { task: "import-level", level: file.level, ...(container ? { container } : {}), chat: true }, by);
-  const { cards } = await post(server, "/import/handoff/result", { text: JSON.stringify(file), into: "cards" }, by);
+  const about = { task: "import-level", level: file.level, ...(container ? { container } : {}) };
+  await post(server, "/import/handoff", { ...about, chat: true }, by);
+  const { cards } = await post(server, "/import/handoff/result", { text: JSON.stringify(file), into: "cards", for: about }, by);
   expect(cards).toMatchObject({ stored: true });
 }
 
@@ -93,6 +96,17 @@ const byBmo = async (server: Server, section: string): Promise<InterviewCard[]> 
 /** The buttons that fill something of BMO's in. */
 const takes = (page: Page) => page.getByRole("button", { name: /: what BMO suggests for / });
 const FILLED = "Filled in. Not saved yet.";
+const HINT = "BMO's suggestions appear next to dp's. You decide on each one. No draft is made.";
+const REPLACES = "A new answer replaces BMO's last one. Suggestions you have not used go away.";
+/** The containers are in the model, and the parts of api and web are asked about. */
+async function atParts(server: Server): Promise<void> {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  answered(server.root, ["c2:api", "yes"], ["c2:web", "yes"]);
+  brought(server.root, "c2");
+  answered(server.root, ["c3:ask:choose", "set", { containers: { yes: ["el:api", "el:web"], no: [] } }]);
+}
 
 /** Tab until the control with this name is reached: it shows that a keyboard gets there. */
 async function tabToName(page: Page, name: RegExp): Promise<void> {
@@ -123,6 +137,8 @@ test("what BMO said is an answer to nothing: it stands beside dp's text, and Ent
   await expect(takes(page)).toHaveCount(1);
   // The name of the button says which field and which card it is for.
   await expect(takes(page)).toHaveAccessibleName("Use this: what BMO suggests for What it does, in one sentence, Stripe");
+  // Its description says what it would fill in.
+  await expect(takes(page)).toHaveAccessibleDescription(new RegExp(REFUNDS));
 
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("iv-said")).toHaveText("Saved.");
@@ -138,10 +154,13 @@ test("with the keyboard: Use this fills the field and saves nothing, the next sa
   await bmoSaid(server, C1);
   await openAt(page, `c1|${STRIPE}`);
   await at(page, STRIPE);
+  const card = page.getByTestId("iv-card");
+  await expect(card).toContainText("dp would write this.");
   await tabToName(page, /^Use this: what BMO suggests/);
   await page.keyboard.press("Enter");
   const field = page.getByTestId("iv-field-description");
   await expect(field).toBeFocused();
+  await expect(card).not.toContainText("would write this");
   await expect(field).toHaveValue(REFUNDS);
   await expect(page.getByTestId("iv-aloud")).toHaveText(FILLED);
   await expect(page.getByTestId("iv-aloud")).toHaveAttribute("role", "status");
@@ -333,12 +352,12 @@ test("Use these files adds BMO's files to those a person picked", async ({ page,
   await expect(orders.getByRole("list", { name: "Chosen" }).locator(".key-code-chip")).toHaveText(["api/src/orders/store.ts", "api/src/orders/index.ts: orders"]);
   await expect(orders.getByTestId("iv-hint-code")).toHaveCount(0);
   await expect(page.getByTestId("iv-aloud")).toHaveText(FILLED);
-  // The list is not BMO's any more.
-  await expect(page.getByTestId(`iv-unsaved-${files.id}`)).toHaveText("not saved");
+  // Something in the list is BMO's until the person changes it.
+  await expect(page.getByTestId(`iv-unsaved-${files.id}`)).toHaveText("from BMO, not saved");
   await page.getByTestId("iv-save").click();
   const stored = async () => (await cardOf(server, files.id))!.answer;
   await expect.poll(stored).toMatchObject({ choice: "set", values: { code: [{ path: "api/src/orders/store.ts" }, { path: "api/src/orders/index.ts", name: "orders" }] } });
-  expect((await stored())!.taken?.code).toBeUndefined();
+  expect((await stored())!.taken?.code).toBe("bmo");
 });
 
 // ---------------------------------------------------------------- several at once
@@ -351,7 +370,10 @@ test("Approve all of these sends nothing of BMO's, on a page of rows and in a gr
   const line = `${STRIPE}~line`;
   await openAt(page, "c1|rows:lines");
   await expect(row(page, line).getByTestId("iv-hint-label")).toContainText("BMO suggests “Asks to take card payments”");
-  await page.getByTestId("iv-approve-all").click();
+  const all = page.getByTestId("iv-approve-all");
+  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dp's texts. To use one of BMO's, press its button first.");
+  await expect(all).toHaveAccessibleDescription("This takes dp's texts. To use one of BMO's, press its button first.");
+  await all.click();
   await expect.poll(async () => (await cardOf(server, line))!.answer?.all).toBe(true);
   expect(JSON.stringify((await cardOf(server, line))!.answer)).not.toContain("Asks to take card payments");
 
@@ -363,11 +385,21 @@ test("Approve all of these sends nothing of BMO's, on a page of rows and in a gr
   await openAt(page, `c2|${stored}`);
   await at(page, stored);
   await expect(page.getByTestId("iv-hint-label")).toContainText("Keeps the orders in");
-  await page.getByTestId("iv-approve-all").click();
+  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dp's texts. To use one of BMO's, open its question.");
+  await expect(all).toHaveAccessibleDescription("This takes dp's texts. To use one of BMO's, open its question.");
+  await all.click();
   await expect.poll(async () => (await cardOf(server, stored))!.answer?.all).toBe(true);
   expect(JSON.stringify((await cardOf(server, stored))!.answer)).not.toContain("Keeps the orders in");
   // What only BMO found is still to answer.
   expect((await byBmo(server, "c2")).some((c) => c.answer)).toBe(false);
+});
+
+test("Approve all of these says nothing of BMO where BMO said nothing", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  await openAt(page, "c1|rows:lines");
+  await expect(page.getByTestId("iv-approve-all")).toBeVisible();
+  await expect(page.getByTestId("iv-takes-dps")).toHaveCount(0);
 });
 
 test("in a row, Use this makes an answer that says it is from BMO and not saved", async ({ page, server }) => {
@@ -413,6 +445,11 @@ test("what only BMO found: everything a yes would write is in view, Enter and Ap
   await expect(warehouse.getByTestId("iv-saw")).not.toContainText("What dp saw");
   await expect(sends.getByTestId("iv-field-label")).toHaveValue("Sends orders to pack to");
   await expect(sends.getByTestId("iv-field-technology")).toHaveValue("HTTPS");
+  // What is asked comes before what a yes would write, and the answer says it to a screen reader.
+  const answer = page.getByTestId(`iv-answer-${thing.id}`);
+  await expect(answer).toHaveAccessibleDescription(/^BMO suggests .* Is it part of the picture\? BMO is not sure about this one/);
+  const [asks, name] = [warehouse.getByText("Is it part of the picture?"), warehouse.getByTestId("iv-field-name")];
+  expect((await asks.boundingBox())!.y).toBeLessThan((await name.boundingBox())!.y);
 
   await expect(page.getByTestId("iv-question")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -494,13 +531,13 @@ test("a text a person wrote at a question of BMO's is not called BMO's when the 
   await field.fill("Cash");
   await expect(methods).toContainText("Written before: “Card and invoice”");
   await expect(methods).not.toContainText("BMO suggests");
-  await methods.getByRole("button", { name: "Use this: what was written before for My answer" }).click();
+  await methods.getByRole("button", { name: "Use it: what was written before for My answer" }).click();
   await expect(field).toHaveValue("Card and invoice");
 });
 
 // ---------------------------------------------------------------- asking
 
-test("through a chat app: the prompt, a reply that cannot be read, the reply on the cards, and the way to the first suggestion", async ({ page, server }) => {
+test("through a chat app: the prompt, a reply that cannot be read, the reply beside the questions, and the way to the first suggestion", async ({ page, server }) => {
   test.setTimeout(60_000);
   scanned(server.root);
   answered(server.root, SYSTEM);
@@ -512,7 +549,9 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply on 
   const ask = page.getByTestId("iv-ask");
   await expect(ask).toBeFocused();
   await expect(ask).toHaveText("Ask BMO about this level");
-  await expect(ask).toHaveAccessibleDescription("BMO's suggestions appear next to dp's. You decide on each one. No draft is made.");
+  await expect(ask).toHaveAccessibleDescription(HINT);
+  await expect(page.getByTestId("iv-ask-bmo").locator(".pill-badge").first()).toHaveText("needs an LLM");
+  await expect(page.getByTestId("iv-ask-again")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(ask).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("iv-own-why")).toHaveText("No LLM is connected. Use your own coding agent or chat app here, or connect an LLM.");
@@ -522,11 +561,13 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply on 
   await chat.check();
   await page.getByTestId("iv-own-write").click();
   await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  await expect(page.getByTestId("handoff-told")).toHaveText("BMO is told your answers about the system.");
   // A chat app gets the prompt itself, an agent one line: the other way needs another prompt.
   await chat.uncheck();
   await expect(page.getByTestId("iv-own-copy-prompt")).toHaveCount(0);
   await page.getByTestId("iv-own-write").click();
   await expect(page.getByTestId("iv-own-line")).toContainText("prompt.md");
+  await expect(page.getByTestId("iv-own")).toContainText("2. When it is done, add its answer to the questions.");
   await chat.check();
   await page.getByTestId("iv-own-write").click();
   await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
@@ -545,13 +586,19 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply on 
   await expect(page.getByTestId("iv-own-paste-problem")).toBeVisible();
   await expect(reply).toHaveValue("Sure! I will look at it.");
   await expect(page.getByTestId("iv-own-draft")).toHaveText("Make a draft instead");
+  await expect(page.getByTestId("iv-own-cards")).toHaveText("Add it to the questions");
 
   await reply.fill(JSON.stringify(C1));
   await page.getByTestId("iv-own-cards").click();
   await expect(page.getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
   await expect(page.getByTestId("iv-own")).toHaveCount(0);
   await expect(page.getByTestId("iv-ask-run")).toContainText("BMO's last answer:");
+  await expect(page.getByTestId("bmo-cards")).toContainText("People and systems: BMO made");
+  // The next answer takes the place of this one.
+  await expect(page.getByTestId("iv-ask-again")).toHaveText(REPLACES);
+  await expect(ask).toHaveAccessibleDescription(`${HINT} ${REPLACES}`);
   const first = page.getByTestId("bmo-cards-first");
+  await expect(first).toHaveText("Go to the first suggestion");
   await expect(first).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(takes(page).first()).toBeVisible();
@@ -559,6 +606,69 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply on 
   await expect(page.getByTestId("iv-ask-link")).toHaveCount(0);
   expect(await answersOf(server)).toEqual(before);
   expect(await draftsOf(server)).toEqual([]);
+});
+
+test("an answer with questions only: the result says so, and leads to BMO's first question", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  await page.getByTestId("iv-own-write").click();
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify({ schemaVersion: 1, level: "c1", objects: [], relationships: [], questions: C1.questions } satisfies ImportFile));
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("bmo-cards")).toContainText("BMO made no suggestions. It asks 1 question.");
+  const first = page.getByTestId("bmo-cards-first");
+  await expect(first).toHaveText("Go to BMO's first question");
+  await first.click();
+  await expect(page.getByTestId("iv-rows")).toContainText("Which payment methods does the shop take?");
+});
+
+test("a draft instead: the reply goes with what it is about, and the result names the part and is read out once", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  await page.getByTestId("iv-own-write").click();
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C1));
+  const sent = page.waitForRequest("**/api/import/handoff/result");
+  await page.getByTestId("iv-own-draft").click();
+  expect((await sent).postDataJSON().for).toEqual({ task: "import-level", level: "c1" });
+  const result = page.getByTestId("iv-ask-result");
+  await expect(result).toContainText("People and systems: the draft is ready.");
+  await expect(result).toHaveAttribute("role", "status");
+  await expect(result.getByRole("status")).toHaveCount(0);
+  await expect(page.getByTestId("iv-ask-hint")).toHaveText("BMO's suggestions appear next to dp's. You decide on each one.");
+});
+
+test("a prompt for another part takes the place of this one: its place says so, and a reply for it is not added", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  await atParts(server);
+  await chatSteps(page, "c3:api");
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C3));
+  await openAt(page, "c3:web");
+  await page.getByTestId("iv-ask").click();
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+
+  await openAt(page, "c3:api");
+  await expect(page.getByTestId("iv-own-gone")).toHaveText(
+    "The prompt you wrote here is gone: dp keeps one at a time, and the last one was for inside web. Press “Write the prompt” here first. An answer you have already can be pasted after that.",
+  );
+  await expect(page.getByTestId("iv-own-copy-prompt")).toHaveCount(0);
+  const reply = page.getByTestId("iv-own-reply");
+  await expect(reply).toHaveValue(JSON.stringify(C3));
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("iv-own-problems-detail")).toHaveText("The last prompt dp wrote was for inside web. Press “Write the prompt” here, then paste this answer again.");
+  await expect(page.getByTestId("iv-own-problems-copy")).toHaveCount(0);
+  await expect(reply).toHaveValue(JSON.stringify(C3));
+  expect((await interview(server)).bmo?.runs ?? {}).toEqual({});
+
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  await expect(page.getByTestId("iv-own-gone")).toHaveCount(0);
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("bmo-cards")).toContainText("Inside api: BMO made");
+  expect(Object.keys((await interview(server)).bmo!.runs)).toEqual(["c3:api"]);
 });
 
 /** The steps for a chat app, open at the part. */
@@ -654,23 +764,130 @@ test("an answer that is read while the person is at a question is on the part's 
   await expect(takes(page).first()).toBeVisible();
 });
 
-test("text above the buttons that is not saved: a line says that BMO does not get it", async ({ page, server }) => {
+test("text above the buttons that is not saved: a line says that BMO does not get it, and saves it", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM);
   await openAt(page, "c1");
+  const NOT_SAVED = "What you typed above is not saved, so BMO does not get it.";
   const line = page.getByTestId("iv-ask-unsaved");
   const ask = page.getByTestId("iv-ask");
   await expect(ask).toBeVisible();
   await expect(line).toHaveCount(0);
   await page.getByTestId("iv-context-text").fill("Another firm runs the warehouse.");
-  await expect(line).toHaveText("The text above is not saved, so BMO does not get it.");
-  await expect(ask).toHaveAccessibleDescription("BMO's suggestions appear next to dp's. You decide on each one. No draft is made. The text above is not saved, so BMO does not get it.");
+  await expect(line).toHaveText(NOT_SAVED);
+  await expect(ask).toHaveAccessibleDescription(`${HINT} ${NOT_SAVED}`);
   await ask.click();
   await expect(page.getByTestId("iv-own")).toBeVisible();
   await expect(line).toBeVisible();
-  await page.getByTestId("iv-context-save").click();
+  // The button goes with the line, so the focus goes to the one the line is about.
+  await tabTo(page, "iv-ask-save");
+  await page.keyboard.press("Enter");
   await expect(line).toHaveCount(0);
-  await expect(ask).toHaveAccessibleDescription("BMO's suggestions appear next to dp's. You decide on each one. No draft is made.");
+  await expect(ask).toBeFocused();
+  await expect(ask).toHaveAccessibleDescription(HINT);
+  await expect(page.getByTestId("iv-said")).toHaveText("The context is saved.");
+  expect((await interview(server)).context?.c1?.text).toBe("Another firm runs the warehouse.");
+});
+
+test("text typed while the line's Save runs: the person stays in it, and the line stays for it", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await openAt(page, "c1");
+  const text = page.getByTestId("iv-context-text");
+  let go: () => void = () => undefined;
+  const open = new Promise<void>((done) => (go = done));
+  await page.route("**/api/import/interview/answers", async (route) => {
+    await open;
+    await route.continue();
+  });
+  await text.fill("Another firm runs the warehouse.");
+  await page.getByTestId("iv-ask-save").click();
+  await text.fill("Another firm runs the warehouse. It is in Utrecht.");
+  go();
+  await expect(page.getByTestId("iv-said")).toHaveText("The context is saved.");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue("Another firm runs the warehouse. It is in Utrecht.");
+  await expect(page.getByTestId("iv-ask-unsaved")).toBeVisible();
+});
+
+test("a save from the line that is refused: the reason is at the text, and the line stays", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await openAt(page, "c1");
+  await page.getByTestId("iv-context-text").fill("Another firm runs the warehouse.");
+  await page.route("**/api/import/interview/answers", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "The disk is full." }) }));
+  await page.getByTestId("iv-ask-save").click();
+  await expect(page.getByTestId("iv-context")).toContainText("The disk is full.");
+  await expect(page.getByTestId("iv-ask-unsaved")).toBeVisible();
+  await expect(page.getByTestId("iv-context-text")).toHaveValue("Another firm runs the warehouse.");
+});
+
+test("the question about lines dp did not see leads to those BMO found, until they are answered", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  answered(server.root, ["c2:api", "yes"], ["c2:web", "yes"], ["c2:orders-db", "yes"]);
+  const calls = "c2:ask:calls";
+  await openAt(page, `c2|${calls}`);
+  await at(page, calls);
+  await expect(page.getByTestId("iv-bmo-lines")).toHaveCount(0);
+
+  await bmoSaid(server, { ...C2, relationships: [{ source: "web", target: "orders-db", description: "Counts the orders in" }] });
+  await page.reload();
+  await openAt(page, `c2|${calls}`);
+  await at(page, calls);
+  const { pages } = await part(server, "c2");
+  const line = page.getByTestId("iv-bmo-lines");
+  await expect(line).toHaveText(`BMO found 1 line. It is on the page “${pages.find((p) => p.id === "rows:bmo")!.title}”.`);
+  await line.getByRole("button").click();
+  await expect(page.getByTestId("iv-rows")).toContainText("BMO suggests");
+  const found = (await byBmo(server, "c2")).find((c) => c.id.includes(":line:"))!;
+  await page.getByTestId(`iv-answer-${found.id}`).selectOption("no");
+  await page.getByTestId("iv-save").click();
+  await expect.poll(async () => (await cardOf(server, found.id))!.answer?.choice).toBe("no");
+  await openAt(page, `c2|${calls}`);
+  await at(page, calls);
+  await expect(line).toHaveCount(0);
+});
+
+test("About the system says when BMO can be asked, and that it reads these answers", async ({ page, server }) => {
+  scanned(server.root);
+  const LATER = "You can ask BMO from the next part on. It reads these answers.";
+  await openAt(page, "about|about:name");
+  await at(page, "about:name");
+  await expect(page.getByTestId("iv-ask-later")).toHaveText(LATER);
+  await openAt(page, "about");
+  await expect(page.getByTestId("iv-section")).toBeVisible();
+  await expect(page.getByTestId("iv-ask-later")).toHaveText(LATER);
+  answered(server.root, SYSTEM);
+  await page.reload();
+  await openAt(page, "c1");
+  await expect(page.getByTestId("iv-ask")).toBeVisible();
+  await expect(page.getByTestId("iv-ask-later")).toHaveCount(0);
+});
+
+test("BMO is asked for labels: the suggestions are at the lines, and the result says what it is about", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  // Two containers and a line somebody drew by hand, with words that say nothing.
+  let line = { id: "", source: "", target: "" };
+  opened(server.root).main.edit((ws) => {
+    const [source, target] = ["Billing", "Queue"].map((name) => createElement(ws, { kind: "container", parentId: "shop", name })) as [string, string];
+    line = { id: createRelationship(ws, { sourceId: source, destinationId: target, description: "Uses" }), source, target };
+  });
+  await openAt(page, "c2");
+  await page.getByTestId("iv-ask-labels").click();
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-line")).toContainText("prompt.md");
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify({ schemaVersion: 1, level: "c2", objects: [], relationships: [{ ...line, description: "Puts the bills on" }] } satisfies ImportFile));
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("bmo-cards")).toContainText("Labels: BMO made 1 suggestion.");
+  // What the next answer replaces is the labels, not an answer about the level.
+  await expect(page.getByTestId("iv-ask-labels")).toHaveAccessibleDescription(`${HINT} ${REPLACES}`);
+  await expect(page.getByTestId("iv-ask")).toHaveAccessibleDescription(HINT);
+  await page.getByTestId("bmo-cards-first").click();
+  await expect(page.getByTestId("iv-hint-label")).toContainText("BMO suggests “Puts the bills on”");
 });
 
 test("the list of the questions says where BMO suggests something", async ({ page, server }) => {
@@ -707,8 +924,12 @@ test("LLM use is off: BMO cannot be asked, and what it said before is still ther
   await bmoSaid(server, C1);
   fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
   fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), JSON.stringify({ enabled: false }));
+  await openAt(page, "about");
+  await expect(page.getByTestId("iv-section")).toBeVisible();
+  await expect(page.getByTestId("iv-ask-later")).toHaveCount(0);
   await openAt(page, "c1");
   const ask = page.getByTestId("iv-ask");
+  await expect(page.getByTestId("iv-ask-again")).toHaveCount(0);
   await expect(ask).toHaveAttribute("aria-disabled", "true");
   await expect(ask).toHaveAccessibleDescription("LLM use is off in the BMO settings.");
   await ask.focus();
@@ -722,7 +943,7 @@ test("LLM use is off: BMO cannot be asked, and what it said before is still ther
 
 test.describe("dp asks the LLM itself", () => {
   test.use({ bmoFake: { answers: { "import-level": () => JSON.stringify(C1) } } });
-  test("the preview, the answer on the cards, and the way to the first suggestion", async ({ page, server }) => {
+  test("the preview, the answer beside the questions, and the way to the first suggestion", async ({ page, server }) => {
     scanned(server.root);
     answered(server.root, SYSTEM);
     const before = await answersOf(server);
@@ -740,6 +961,102 @@ test.describe("dp asks the LLM itself", () => {
     await expect(takes(page).first()).toBeVisible();
     expect(await answersOf(server)).toEqual(before);
     expect(await draftsOf(server)).toEqual([]);
+  });
+});
+
+/** What the fake LLM answers, in this order; the last one stays. */
+let answers: string[] = [];
+test.describe("dp asks the LLM itself, and the answer is not a plain one", () => {
+  test.use({ opener: "stub", bmoFake: { answers: { "import-level": () => (answers.length > 1 ? answers.shift()! : answers[0]!) } } });
+  const ask = async (page: Page) => {
+    await page.getByTestId("iv-ask").click();
+    await expect(page.getByTestId("bmo-preview")).toBeVisible();
+  };
+
+  test("a reply that cannot be used is said once, in plain words, and BMO can be asked again", async ({ page, server }) => {
+    const wrong = { ...C1, objects: [{ ...C1.objects[0]!, type: "planet" }] };
+    answers = ["Sure! I will look at it.", JSON.stringify(wrong), JSON.stringify(C1)];
+    scanned(server.root);
+    answered(server.root, SYSTEM);
+    await openAt(page, "c1");
+    await ask(page);
+    await page.getByTestId("bmo-send").click();
+    const detail = page.getByTestId("bmo-failed-detail");
+    await expect(detail).toHaveText("There is no JSON answer in this reply: it is text only. dp needs the answer as a JSON object.");
+    await expect(page.getByTestId("bmo-errors")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-copy-errors")).toHaveCount(0);
+    const again = page.getByTestId("bmo-ask-again");
+    await expect(again).toHaveText("Ask again");
+    await again.click();
+    // Asked again is shown again before it goes.
+    await expect(page.getByTestId("bmo-preview")).toBeVisible();
+    expect(server.bmo!.calls).toHaveLength(1);
+
+    // A reply that can be read, with one thing wrong: that is said once too.
+    await page.getByTestId("bmo-send").click();
+    await expect(detail).toContainText("Must be one of: person,");
+    expect((await page.getByTestId("bmo-failed").innerText()).split("Must be one of")).toHaveLength(2);
+    await again.click();
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-cards-made")).toContainText("BMO made");
+  });
+
+  test("with a picked file on this computer: the sheet says who sees what comes of it, once it is picked", async ({ page, server }) => {
+    answers = [JSON.stringify(C1)];
+    scanned(server.root);
+    answered(server.root, SYSTEM);
+    const notes = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-iv-")), "on-call.md");
+    fs.writeFileSync(notes, "Page the stock lead after 15 minutes.\n");
+    const saved = await fetch(`${server.url}api/import/interview/answers`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context: { c1: { text: "See the notes.", files: [{ local: notes, name: "on-call.md" }] } } }),
+    });
+    expect(saved.status, await saved.text()).toBe(200);
+    await openAt(page, "c1");
+    await ask(page);
+    await expect(page.getByTestId("bmo-local-files")).toBeVisible();
+    const shown = page.getByTestId("bmo-local-shown");
+    await expect(shown).toHaveCount(0);
+    await page.getByTestId(`bmo-local-pick-${notes}`).check();
+    await expect(page.getByTestId("bmo-local-file")).toContainText("Goes with the prompt: on-call.md");
+    await expect(shown).toHaveText("BMO's suggestions from this file are shown to everyone who can open this project.");
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-cards-made")).toContainText("BMO made");
+    expect(server.bmo!.calls[0]!.user).toContain("Page the stock lead");
+    expect((await interview(server)).bmo!.suggestions.length).toBeGreaterThan(0);
+  });
+
+  test("what BMO proposed and no question takes is a note of the part, and an answer that dp does not keep is shown with the reason", async ({ page, server }) => {
+    const SECRET = "hunter2-card-value";
+    answers = [
+      JSON.stringify({ ...C1, objects: C1.objects.map((o) => (o.id === "stripe" ? { ...o, owner: "Payments team" } : o)) }),
+      JSON.stringify({ ...C1, objects: C1.objects.map((o) => (o.id === "stripe" ? { ...o, description: `Signs in with ${SECRET}` } : o)) }),
+    ];
+    scanned(server.root);
+    fs.appendFileSync(path.join(server.root, "README.md"), `\nDB_PASSWORD="${SECRET}"\n`);
+    answered(server.root, SYSTEM);
+    await openAt(page, "c1");
+    await ask(page);
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-cards-made")).toBeFocused();
+    await page.getByTestId("bmo-close").click();
+    const notes = page.getByTestId("iv-bmo-notes");
+    await expect(notes).toHaveAccessibleName("About BMO's answers");
+    await expect(notes).toContainText("BMO also proposed 1 owner.");
+
+    await ask(page);
+    await page.getByTestId("bmo-send-as-is").first().check();
+    await expect(page.getByTestId("bmo-send-as-is").first()).toBeChecked();
+    await page.getByTestId("bmo-send").click();
+    const made = page.getByTestId("bmo-sheet").getByTestId("bmo-cards");
+    await expect(made).toHaveAttribute("data-stored", "false");
+    await expect(made).toContainText("BMO's answer was not added to the questions.");
+    await expect(made).toContainText("Warehouse");
+    await page.getByTestId("bmo-close").click();
+    await expect(page.getByTestId("iv-ask-result").getByTestId("bmo-cards")).toContainText("People and systems: BMO's answer was not added to the questions.");
+    // The answer before it is still there.
+    expect((await interview(server)).bmo!.suggestions.map((x) => JSON.stringify(x)).join()).toContain(REFUNDS);
   });
 });
 
@@ -780,7 +1097,7 @@ test.describe("a viewer", () => {
 
 test.describe("a role that imports, with no run of BMO, no draft and no checklist", () => {
   test.use({ users: { list: [...ROLE_USERS, { name: "keeper", role: "keeper" }] } });
-  test("takes suggestions and asks through its own agent, for the cards only; BMO's questions are for others", async ({ page, server }) => {
+  test("takes suggestions and asks through its own agent, for suggestions only; BMO's questions are for others", async ({ page, server }) => {
     const roles = serializeRoles([...presetRoles(), { id: "keeper", name: "Keeper", permissions: ["open", "import"], defaultLens: "architect", cannotSee: [] }]);
     for (const f of [rolesPath(server.root), acceptedPath(server.root)]) {
       fs.mkdirSync(path.dirname(f), { recursive: true });

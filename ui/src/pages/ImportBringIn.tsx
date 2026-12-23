@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, type HandoffPart } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { splitReason } from "../common/importPartsText";
 import { errorMessage } from "../common/notify";
@@ -84,12 +84,18 @@ export function ResultNotice({
   onOpenDraft,
   onOpenChecklist,
   pointers,
+  part,
+  live = true,
 }: {
   result: ImportDraftResult;
   onOpenDraft(id: string): void;
   onOpenChecklist?(): void;
   /** False where dp wrote the import file itself (the guided import): the person never sees it. */
   pointers?: boolean;
+  /** The part of the guided import it is of. */
+  part?: string;
+  /** False inside a status region of the page: one in another may be read out twice. */
+  live?: boolean;
 }) {
   const r: ImportReport = result.report;
   const list = (title: string, names: string[], id: string) =>
@@ -106,9 +112,9 @@ export function ResultNotice({
       </details>
     );
   return (
-    <div className="import-result" role="status" data-testid="import-result">
+    <div className="import-result" role={live ? "status" : undefined} data-testid="import-result">
       <p>
-        <strong>The draft is ready.</strong> Nothing is in the main model until you review it and apply it.
+        <strong>{part ? `${part}: the draft is ready.` : "The draft is ready."}</strong> Nothing is in the main model until you review it and apply it.
       </p>
       {result.pasteNotes?.map((n, i) => (
         <p key={i} className="muted small" data-testid="import-paste-note">
@@ -165,13 +171,7 @@ export function ResultNotice({
 
 // ---------------------------------------------------------------- the handoff
 
-export type HandoffRequest = {
-  task: "import-level" | "describe-to-model" | "suggest-labels";
-  level?: "c1" | "c2" | "c3";
-  container?: string;
-  text?: string;
-  /** For a chat app that cannot open files. */ chat?: true;
-};
+export type HandoffRequest = HandoffPart & { text?: string };
 
 /** What of the guided import is in the prompt, and what is not: whole sentences of the server. */
 export function ToldView({ told }: { told: HandoffTold }) {
@@ -218,7 +218,8 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
     setBusy("read");
     setProblems(null);
     try {
-      onDraft(await api.importHandoffResult(pasted.trim() ? pasted : undefined));
+      const { task, level, container } = request;
+      onDraft(await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined));
     } catch (e) {
       setProblems(problemsOf(e));
     } finally {

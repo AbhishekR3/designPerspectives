@@ -877,6 +877,10 @@ describe("enterDoes", () => {
     // In a list, a tick or a large text box Enter alone does not save.
     expect(keysText("save", 2, true)).toBe("Enter: save · Ctrl/Cmd+Enter: save from any field · 1 to 2: pick · 0: I don't know · ← →: other questions");
     expect(keysText("next", 2, true)).not.toMatch(/Ctrl/);
+    // In a text of several lines Enter, the digits and the arrows belong to the text.
+    expect(keysText("first", 4, true, true)).toBe("Ctrl/Cmd+Enter: save as the first answer");
+    expect(keysText("save", 4, true, true)).toBe("Ctrl/Cmd+Enter: save");
+    expect([keysText("next", 4, true, true), keysText(null, 4, true, true)]).toEqual(["", ""]);
   });
 });
 

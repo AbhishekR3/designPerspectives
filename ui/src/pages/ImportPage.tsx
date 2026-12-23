@@ -19,8 +19,10 @@ import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./I
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
+import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";
 import { canFinalizeImport, needsText } from "./importPermissions";
 import { importPagePath, interviewPath, opensAtLevel, type ImportLevelId, type ImportRoute } from "./importRoute";
+import { mayAskBmo } from "./interviewBmoText";
 import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText, waitingText } from "./interviewText";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
@@ -30,8 +32,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** Whether the manual steps were open when this browser last left them. */
 const ADVANCED_KEY = "dp.importAdvanced";
-const NO_LLM = "no LLM";
-const NEEDS_LLM = "needs an LLM";
 
 type Props = Omit<InterviewPageProps, "route"> & {
   route: ImportRoute;
@@ -136,7 +136,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
     onChanged: changed,
     onOpenDraft,
     onOpenChecklist,
-    // The same answers can go onto the cards of the guided import instead: no draft, and everyone in the project sees them.
+    // The same answers can go beside the questions of the guided import instead: no draft, and everyone in the project sees them.
     ...(canImport ? { cards: { into: false, onMade: () => void checklist.reload(), onGoTo: (section: string, page: string) => void go(interviewPath(section, page)) } } : {}),
   };
   /** Run a route that answers with the overview (scan, ignore, finalize). */
@@ -203,7 +203,14 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
         )}
         {overview && (
           <>
-            <Section id="guide" title="Guided import" badge={NO_LLM} intro="dp reads the code, shows what it found and asks you about the rest. Your answers become a draft that you review.">
+            <Section
+              id="guide"
+              title="Guided import"
+              badge={WITHOUT_LLM_BADGE}
+              intro={`dp reads the code, shows what it found and asks you about the rest. Your answers become a draft that you review.${
+                mayAskBmo(bmo, state) ? " You can ask BMO for suggestions along the way." : ""
+              }`}
+            >
               <div className="row wrap">
                 <button className="primary" onClick={() => void go(interviewPath())} data-testid="import-guide">
                   Guide me
@@ -214,7 +221,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
               </div>
             </Section>
 
-            <Section id="drafts" title="Import drafts" badge={NO_LLM}>
+            <Section id="drafts" title="Import drafts" badge={NO_LLM_BADGE}>
               {overview.importDrafts.length === 0 ? (
                 <p className="empty-note" data-testid="import-drafts-empty">
                   No import drafts yet.
@@ -257,7 +264,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
             >
               <summary>Advanced: the scan, the readiness report and the manual steps</summary>
               <div className="import-advanced-body">
-                <Section id="scan" title="What the scan found" badge={NO_LLM} intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
+                <Section id="scan" title="What the scan found" badge={NO_LLM_BADGE} intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
                   <div className="row wrap">
                     <button className="primary" onClick={() => void scan()} disabled={!canImport || scanning} aria-busy={scanning} data-testid="import-scan">
                       {ev ? "Scan again" : "Run scan"}
@@ -271,7 +278,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   <Section
                     id="ready"
                     title="How much is left"
-                    badge={NO_LLM}
+                    badge={NO_LLM_BADGE}
                     intro="Done means decided: in the model, rejected in the guided import, or ignored. Finalizing a level says you are happy with it."
                   >
                     <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
@@ -286,7 +293,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   </Section>
                 )}
 
-                <Section id="about" title="About this system" badge={NO_LLM} intro="Answers the code cannot give. They go into every prompt, so BMO does not have to guess them.">
+                <Section id="about" title="About this system" badge={NO_LLM_BADGE} intro="Answers the code cannot give. They go into every prompt, so BMO does not have to guess them.">
                   <ImportIntake key={JSON.stringify(overview.intake)} intake={overview.intake} storedErrors={overview.intakeErrors} disabled={!canImport} onSaved={() => void load()} />
                 </Section>
 
@@ -312,11 +319,11 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   </Section>
                 </div>
 
-                <Section id="describe" title="From a description" badge={NEEDS_LLM} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
+                <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
                   <Describe disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
                 </Section>
 
-                <Section id="labels" title="Better labels" badge={NEEDS_LLM} intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
+                <Section id="labels" title="Better labels" badge={NEEDS_LLM_BADGE} intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
                   <Labels parts={parts} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
                 </Section>
               </div>
@@ -763,20 +770,20 @@ function BringIn({
       <div role="tabpanel" className="import-panel">
         {tab === "handoff" && (
           <>
-            <span className="pill-badge import-badge">{NEEDS_LLM}: your own agent or chat app</span>
+            <span className="pill-badge import-badge">{NEEDS_LLM_BADGE}: your own agent or chat app</span>
             <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={onDraft} idPrefix="bring" />
             {splitOf && <SplitByAgent disabled={disabled} onSplit={() => partsRef.current?.plan("handoff")} />}
           </>
         )}
         {tab === "paste" && (
           <>
-            <span className="pill-badge import-badge">{NO_LLM}</span>
+            <span className="pill-badge import-badge">{NO_LLM_BADGE}</span>
             <PastePanel example={example} disabled={disabled} onDraft={onDraft} />
           </>
         )}
         {tab === "bmo" && (
           <div data-testid="bmo-panel">
-            <span className="pill-badge import-badge">{NEEDS_LLM}</span>
+            <span className="pill-badge import-badge">{NEEDS_LLM_BADGE}</span>
             <p className="muted small">BMO reads the files the scan found for this level and writes an import file. You see exactly what is sent before it goes.</p>
             <button className="primary" onClick={() => setSheet(true)} disabled={needsContainer && !chosen} data-testid="bmo-import-level">
               Ask BMO to import {level.toUpperCase()}

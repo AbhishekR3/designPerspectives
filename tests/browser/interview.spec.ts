@@ -10,7 +10,7 @@ import { deleteElement } from "../../src/core/modelEdits.js";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { scanProject } from "../../src/import/importStatus.js";
-import { api, callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
+import { api, callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
 import {
   ACME,
   answered,
@@ -237,6 +237,35 @@ test("digits and arrows typed in a text stay text", async ({ page, server }) => 
   await at(page, "about:repos");
   await expect(repos).toHaveValue("shop-2, shop-3");
 });
+test("in a text of several lines the line of keys says what works there, and nothing moves", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, FIRST[0]!);
+  await openAt(page, `c1|${STRIPE}`);
+  await at(page, STRIPE);
+  await page.getByTestId("iv-note-fold").locator("summary").click();
+  const keys = page.getByTestId("iv-keys");
+  const note = page.getByTestId("iv-note");
+  // Within their row and with its height: the page may scroll to what has the focus, and in a narrow window the row stays in view.
+  const where = async () => {
+    const [foot, next] = [(await page.locator(".iv-foot").boundingBox())!, (await page.getByTestId("iv-next").boundingBox())!];
+    return [next.x - foot.x, next.y - foot.y, foot.height].map(Math.round);
+  };
+  for (const width of [1280, 320]) {
+    await sizeTo(page, width, 640);
+    await page.getByTestId("iv-question").focus();
+    await expect(keys).toContainText("Enter: save");
+    await expect(keys).toContainText("1 to ");
+    const before = await where();
+    await note.focus();
+    // Enter is a new line, a digit is text and the arrows move in it.
+    await expect(keys).toHaveText("Ctrl/Cmd+Enter: save as the first answer");
+    expect(await where()).toEqual(before);
+  }
+  await note.fill("They changed the contract.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(async () => (await cardOf(server, STRIPE))!.answer).toMatchObject({ choice: "yes", note: "They changed the contract." });
+});
+
 test.describe("over a diagram", () => {
   test.use({ project: "demo" });
   test("keys in the interview never reach the diagram below it", async ({ page, server }) => {

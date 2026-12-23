@@ -149,10 +149,17 @@ function TextInput({ field: f, value, onChange, of, problems, from = "dp", onOpe
       <Problem id={`${id}-p`} text={problem} />
       {proposed !== null && (
         <p className="iv-offer small">
-          <span className="muted">
+          <span className="muted" id={`${id}-o`}>
             {PROPOSED[from].line} “{proposed}”
           </span>
-          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`${PROPOSED[from].name} ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
+          <button
+            type="button"
+            className="tiny"
+            onClick={() => onChange(proposed)}
+            aria-label={`${PROPOSED[from].name} ${nameOf(f.label, of)}`}
+            aria-describedby={`${id}-o`}
+            data-testid={`iv-proposed-${f.key}`}
+          >
             {PROPOSED[from].button}
           </button>
         </p>

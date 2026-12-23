@@ -550,14 +550,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [reviewFocus, setReviewFocus] = useState<string | null>(null);
   /**
    * From the import page or a BMO result: open an import draft with its changes shown, at the diagram that holds what it adds. The
-   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next. Which diagram it is, is
-   * asked first: what is typed until the answer is there is asked about too, and a person who went elsewhere stays there.
+   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next. Which diagram it is has
+   * to be read first: what is typed until then is asked about as well, and a person who went elsewhere meanwhile stays there.
    */
   const openImportDraft = async (id: string) => {
+    const to = { version: versionKey(`draft:${id}`, "base"), page: null, selection: null };
+    if (!(await confirmMove(to))) return;
     const from = placeOf(window.location.href);
     const key = await api.draftChanges(id).then(draftDiagram, () => null);
     if (leaves(from, placeOf(window.location.href)).length > 0) return;
-    await move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
+    await move(to, () => {
       setPage(null, { replace: true });
       if (!rightOpen) toggleRight();
       setReviewFocus(id);

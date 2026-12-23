@@ -176,6 +176,16 @@ test("what is typed while the draft is opened is asked about, and a person who w
   const text = page.getByTestId("iv-context-text");
   // Which diagram the draft opens at.
   const CHANGES = "**/api/changes*";
+  // What is there at the press is asked about at once, before anything is read.
+  let reads = 0;
+  page.on("request", (r) => void (/\/api\/changes/.test(r.url()) && reads++));
+  await text.fill("Typed before");
+  await page.getByTestId("iv-open-draft").click();
+  await expect(page.getByTestId("dialog")).toContainText("The context is not saved.");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(text).toHaveValue("Typed before");
+  expect(reads).toBe(0);
+  await text.fill("");
 
   let release = await hold(page, CHANGES);
   await page.getByTestId("iv-open-draft").click();

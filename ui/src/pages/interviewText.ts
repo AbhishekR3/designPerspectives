@@ -33,6 +33,8 @@ import { keyCodeLabel, sameEntry } from "../panels/keyCodeText.js";
 
 /** The label of the answer every card takes too (the server's `DONT_KNOW_LABEL`; a test keeps them the same). */
 export const DONT_KNOW_LABEL = "I don't know";
+/** The part about the system as a whole: no level, so BMO is not asked about it. */
+export const ABOUT_SECTION = "about";
 /** The part with BMO's questions: they are items of the checklist, and no draft is made of it. */
 export const BMO_SECTION = "bmo";
 /** Limits of the server (`INTERVIEW_LIMITS`; a test keeps them the same). */
@@ -475,6 +477,13 @@ export const isFilled = (f: FilledField, draft: Pick<CardDraft, "values" | "fill
 export const fromBmo = (card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft): boolean =>
   (draft.picked !== undefined && draft.picked === draft.choice) || fieldsWith(card, draft.choice).some((f) => isFilled(f, draft));
 
+/** Whose words a field holds, where they are BMO's: put there by a button and not saved, or stored and left as they are. */
+export function bmoWords(card: Pick<FilledCard, "answer">, f: FilledField, draft: Pick<CardDraft, "values" | "filled">): "filled" | "stored" | null {
+  if (isFilled(f, draft)) return "filled";
+  const was = card.answer?.taken?.[f.key] === "bmo" ? card.answer.values?.[f.key] : undefined;
+  return was !== undefined && sameValue(f, was, fieldValue(f, draft.values)) ? "stored" : null;
+}
+
 /** The body for one card. "I don't know" takes no values; every other answer sends each value the page shows, dp's own too. */
 export function answerOf(card: FilledCard, draft: CardDraft & { choice: string }): InterviewAnswerInput {
   const all = withPending(card, draft).values;
@@ -586,6 +595,10 @@ export const pageWords = (cards: readonly FilledCard[], rows: boolean): string =
 
 /** What dp would write for a card, in short: for the list beside "Approve all of these". A field with a choice per item is a list of its own. */
 export const proposalText = (card: Pick<FilledCard, "fields">): string => card.fields.flatMap((f) => (f.kind === "each" ? [] : valueLines(f, prefillOf(f)))).join(" · ");
+
+/** Whether what stands in the card's own fields is still dp's proposal: not on an answered question, and not above words of BMO's. */
+export const dpWould = (card: Pick<FilledCard, "answer" | "fields" | "state">, draft: Pick<CardDraft, "values" | "filled">): boolean =>
+  isLeft(card) && proposalText(card) !== "" && !card.fields.some((f) => bmoWords(card, f, draft));
 
 /** The same for a list of open cards, where one that dp would leave out, or has nothing to write for, says which answer it would take. */
 export const wouldText = (card: Pick<FilledCard, "fields" | "backed" | "choices" | "name">): string =>
@@ -800,8 +813,12 @@ export function interviewKey(e: KeyPress, s: KeyState): KeyResult {
   return pass;
 }
 
-/** The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save (`enterKept`). */
-export function keysText(enter: EnterDoes, choices: number, fields = false): string {
+/**
+ * The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save
+ * (`enterKept`). `area`: the focus is in a text of several lines, which has Enter, the digits and the arrows for itself.
+ */
+export function keysText(enter: EnterDoes, choices: number, fields = false, area = false): string {
+  if (area) return enter === "first" ? "Ctrl/Cmd+Enter: save as the first answer" : enter === "save" ? "Ctrl/Cmd+Enter: save" : "";
   const n = Math.min(choices, 4);
   return [
     ...(enter === "first" ? ["Enter: first answer"] : enter === "save" ? ["Enter: save"] : enter === "next" ? ["Enter: go on"] : []),

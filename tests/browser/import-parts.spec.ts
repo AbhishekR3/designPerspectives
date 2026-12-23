@@ -250,14 +250,14 @@ test("a part goes through your own agent: write the files, paste the answer; it 
   }
 });
 
-test("the answers of some parts go onto the cards of the guided import, and no draft is made", async ({ page, server }) => {
+test("the answers of some parts go beside the questions of the guided import, and no draft is made", async ({ page, server }) => {
   useShop(server);
   await openImport(page);
   await plan(page);
   await expect(page.getByTestId("parts-on-cards")).toHaveCount(0);
   await runNext(page, server);
   const put = page.getByTestId("parts-on-cards");
-  await expect(put).toHaveText("Put the answers on the cards");
+  await expect(put).toHaveText("Add the answers to the questions");
   await expect(put).toHaveAccessibleDescription(/Everyone who can open this project sees them\./);
   await put.click();
   await expect(page.getByTestId("parts-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");

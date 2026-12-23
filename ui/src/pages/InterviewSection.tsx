@@ -1,6 +1,6 @@
 /** The own page of a part of the guided import (COD-17): how far it is, what to know besides, the draft, and every question of it. */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { cardWords } from "../../../src/shared/interviewWords";
 import { plural } from "../common/plural";
@@ -12,12 +12,12 @@ import { AskBmo } from "./InterviewBmo";
 import { askable, CHECK_END, notesOf } from "./interviewBmoText";
 import { FileRefs } from "./InterviewFields";
 import { GroupPanel, PageList } from "./InterviewGroup";
-import { NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
+import { AskLater, NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
 import { BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
 
 export interface BuildHooks {
   onBuilt(): void;
-  /** BMO's answer is on the cards, and its questions are on the checklist. */
+  /** BMO's answer is beside the questions, and what it asks is on the checklist. */
   onCards(): void;
   onOpenChecklist(): void;
 }
@@ -28,6 +28,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
   const box = useRef<HTMLElement>(null);
   const ask = useRef<HTMLButtonElement>(null);
   const [unsaved, setUnsaved] = useState(false);
+  const saveContext = useRef<ContextSave>(() => undefined);
   // After the heading took the focus: who asked for BMO on a question's page comes for its button.
   useEffect(() => {
     if (!toAsk.current) return;
@@ -90,8 +91,9 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
           ) : (
             <>
               <BuildPanel v={v} {...build} />
-              <ContextBox v={v} onDirty={setUnsaved} />
-              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} unsaved={unsaved} />}
+              <AskLater v={v} />
+              <ContextBox v={v} onDirty={setUnsaved} save={saveContext} />
+              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} unsaved={unsaved} onSave={(next) => saveContext.current(next)} />}
             </>
           )}
           {section.groups.map((g) => {
@@ -177,8 +179,11 @@ interface ContextDraft {
 }
 const differs = (a: ContextDraft, b: ContextDraft) => a.text.trim() !== b.text.trim() || JSON.stringify(a.files) !== JSON.stringify(b.files);
 
+/** Save the box. `next`: once it is stored, where the page is still the same. */
+type ContextSave = (next?: () => void) => void;
+
 /** Text and files about the whole part: for the reader and for BMO, never proof of an item. */
-function ContextBox({ v, onDirty }: { v: View; /** It holds something that is not saved, or does not any more. */ onDirty(dirty: boolean): void }) {
+function ContextBox({ v, onDirty, save }: { v: View; /** It holds something that is not saved, or does not any more. */ onDirty(dirty: boolean): void; save: RefObject<ContextSave> }) {
   const { iv, section, busy, locked } = v;
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -211,7 +216,7 @@ function ContextBox({ v, onDirty }: { v: View; /** It holds something that is no
         <p className="muted small">{byWhom("Written", stored!.by, when(stored!.at))}</p>
       </div>
     );
-  const store = () => {
+  const store: ContextSave = (next) => {
     if (busy || !dirty) return;
     const text = draft.text.trim();
     v.save({
@@ -226,9 +231,11 @@ function ContextBox({ v, onDirty }: { v: View; /** It holds something that is no
         if (latest.current === draft) flushSync(() => setDraft({ text: now?.text ?? "", files: now?.files ?? [] }));
         return true;
       },
+      next,
       refused: () => showRefused(box.current),
     });
   };
+  save.current = store;
   return (
     <div className="iv-group" ref={box} data-testid="iv-context">
       <label className="field" htmlFor={id}>
@@ -252,9 +259,9 @@ function ContextBox({ v, onDirty }: { v: View; /** It holds something that is no
         {draft.text.length.toLocaleString("en-US")} of {CONTEXT_MAX.toLocaleString("en-US")} characters. Saved in the project and committed with it. dp never uses it as proof of anything.
       </p>
       <FileRefs files={draft.files} onChange={(files) => change({ ...draft, files })} onOpenFile={v.onOpenFile} />
-      {failed && <Refused failed={failed} onRetry={store} />}
+      {failed && <Refused failed={failed} onRetry={() => store()} />}
       <div className="row">
-        <button type="button" onClick={store} aria-disabled={busy || !dirty || undefined} data-testid="iv-context-save">
+        <button type="button" onClick={() => store()} aria-disabled={busy || !dirty || undefined} data-testid="iv-context-save">
           Save
         </button>
       </div>

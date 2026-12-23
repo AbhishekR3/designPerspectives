@@ -916,6 +916,16 @@ ul.warn-note.stack {
   padding: var(--space-3) 0;
   background: var(--bg);
 }
+.iv-keys {
+  display: grid;
+  flex: 0 1 auto;
+}
+.iv-keys > * {
+  grid-area: 1 / 1;
+}
+.iv-keys > [aria-hidden] {
+  visibility: hidden;
+}
 /* A long page of rows: its Save stays in reach. */
 .iv-wide .iv-foot {
   position: sticky;
@@ -990,6 +1000,13 @@ ul.warn-note.stack {
   gap: var(--space-3);
   min-width: 0;
 }
+.iv-td-asks {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* A list of boxes or of rows needs the width: under the short fields, in as many columns as there is room for. */
 .iv-td-fields > .iv-field-slot:not([data-kind="text"], [data-kind="pick"]) {
   grid-column: 1 / -1;
@@ -1033,7 +1050,7 @@ ul.warn-note.stack {
   border-top: 1px solid var(--line);
   padding-top: var(--space-3);
 }
-/* On a card of BMO's own: the question, the files and the lines BMO points to, before the answer is given. */
+/* On a card of BMO's own: the files and the lines BMO points to, in view before the answer is given. */
 .iv-its {
   display: flex;
   flex-direction: column;

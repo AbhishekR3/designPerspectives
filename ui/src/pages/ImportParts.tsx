@@ -294,7 +294,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     </button>
   );
   const draftButton = !noDraft && endButton("draft", draftLabel(answered, total, !!draft), !cards?.into || noCards, "parts-make-draft");
-  const cardsButton = !noCards && endButton("cards", "Put the answers on the cards", !!cards?.into || !!noDraft, "parts-on-cards");
+  const cardsButton = !noCards && endButton("cards", "Add the answers to the questions", !!cards?.into || !!noDraft, "parts-on-cards");
 
   // Still mounted: it takes a plan asked for from above.
   if (nothing) return null;
@@ -457,7 +457,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
               {noDraft}
             </p>
           ) : (
-            answered === 0 && <p className="muted small">{cards?.into ? "The answers can go onto the cards once one part is answered." : "A draft can be made once one part is answered."}</p>
+            answered === 0 && <p className="muted small">{cards?.into ? "The answers can be added to the questions once one part is answered." : "A draft can be made once one part is answered."}</p>
           )}
           <div className="row wrap">
             {/* The one the page is about comes first, and takes the keyboard once every part is answered. */}

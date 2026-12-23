@@ -1,7 +1,7 @@
 /**
  * Asking BMO about a part of the guided import (COD-17, Wave 15b). dp sends the question (the BMO sheet), or writes it for the
- * person's own coding agent or chat app (`OwnAgent`). Either way the answer goes onto the cards as suggestions: no draft is made,
- * and nothing counts before a person answers a card. An import in parts (`ImportParts`) ends the same way.
+ * person's own coding agent or chat app (`OwnAgent`). Either way the answer goes beside the questions as suggestions: no draft is made,
+ * and nothing counts before a person answers a question. An import in parts (`ImportParts`) ends the same way.
  */
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -17,15 +17,16 @@ import { LLM_OFF } from "../types";
 import { ProblemsView, problemsOf, ResultNotice, ToldView, type Problems } from "./ImportBringIn";
 import { ImportParts, type ImportPartsHandle } from "./ImportParts";
 import { interviewPath } from "./importRoute";
-import { askMode, askOf, asksLabels, NO_LLM, partsOf, runText, type AskMode, type AskWhat } from "./interviewBmoText";
+import { NEEDS_LLM_BADGE } from "./importBadges";
+import { askMode, askOf, asksLabels, NO_LLM, partsOf, partWords, runText, type AskMode, type AskWhat } from "./interviewBmoText";
 import { when, type Asks, type AskResult, type OwnAsk, type View } from "./InterviewParts";
 import type { BuildHooks } from "./InterviewSection";
 
 const keyOf = (w: AskWhat): string => JSON.stringify(w);
 
-const NOTHING: OwnAsk = { prompt: null, reply: "", busy: null, problems: null };
+const NOTHING: OwnAsk = { prompt: null, gone: null, reply: "", busy: null, problems: null };
 /** There is something to come back to. */
-const isKept = (a: OwnAsk | undefined): boolean => !!a && (a.prompt !== null || a.reply.trim() !== "" || a.busy !== null || a.problems !== null);
+const isKept = (a: OwnAsk | undefined): boolean => !!a && (a.prompt !== null || a.gone !== null || a.reply.trim() !== "" || a.busy !== null || a.problems !== null);
 
 /** What the page keeps of asking BMO, for as long as it is open. */
 export function useAsks(): Asks {
@@ -35,8 +36,9 @@ export function useAsks(): Asks {
   const change = useCallback<Asks["change"]>(
     (key, now) =>
       setOwn((all) => {
-        // dp keeps one written prompt at a time: an older one of another part has no answer to come any more. A pasted reply stays.
-        const next = new Map(now?.prompt ? [...all].map(([k, a]) => [k, { ...a, prompt: null }] as const) : all);
+        // dp keeps one written prompt at a time: an older one of another part is gone, and its place says so. A pasted reply stays.
+        const about = now?.prompt?.about;
+        const next = new Map(about ? [...all].map(([k, a]) => [k, a.prompt ? { ...a, prompt: null, gone: about } : a] as const) : all);
         if (now) next.set(key, { ...(all.get(key) ?? NOTHING), ...now });
         else next.delete(key);
         return next;
@@ -56,8 +58,8 @@ export function useAsks(): Asks {
   return { own, results, change, end, read };
 }
 
-/** `button`: a question's page leads to it. `unsaved`: the box above holds text that is not saved. */
-export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHooks; button: RefObject<HTMLButtonElement | null>; unsaved: boolean }) {
+/** `button`: a question's page leads to it. `unsaved`: the box above holds text that is not saved, and `onSave` saves it. */
+export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: BuildHooks; button: RefObject<HTMLButtonElement | null>; unsaved: boolean; onSave(next: () => void): void }) {
   const { state, section, bmo, asks } = v;
   const level = askOf(section);
   const labels: AskWhat | null = asksLabels(section) ? { task: "suggest-labels" } : null;
@@ -67,6 +69,7 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
   const levelParts = useRef<ImportPartsHandle>(null);
   const labelParts = useRef<ImportPartsHandle>(null);
   const result = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLDivElement>(null);
   const id = useId();
   // The steps close when their answer is there, also for a person who went to a question meanwhile and came back first.
   const [seen, setSeen] = useState(came);
@@ -108,6 +111,15 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
     (w.task === "suggest-labels" ? labelParts : levelParts).current?.plan(route);
   };
   const missed = unsaved && mode.how !== "off";
+  /** The line and its button go with the save, so the focus goes to the button the line is about. A person who went on typing stays there. */
+  const saveBox = () =>
+    onSave(() => {
+      const at = document.activeElement;
+      if (at === document.body || line.current?.contains(at)) button.current?.focus();
+    });
+  const aboutOf = (w: AskWhat) => (w.task === "suggest-labels" ? "Labels" : section.title);
+  /** BMO answered it before, and dp keeps one answer of each. */
+  const again = (w: AskWhat) => mode.how !== "off" && !!(w.task === "suggest-labels" ? runs.labels : run);
   const inParts = (w: AskWhat | null) => (w && mayRun ? partsOf(w) : null);
   const askButton = (w: AskWhat, text: string, testId: string, ref?: RefObject<HTMLButtonElement | null>) => (
     <button
@@ -116,7 +128,7 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
       onClick={() => press(w)}
       aria-disabled={mode.how === "off" || undefined}
       aria-expanded={mode.how === "own" ? !!asked && keyOf(asked) === keyOf(w) : undefined}
-      aria-describedby={missed ? `${id}-w ${id}-u` : `${id}-w`}
+      aria-describedby={[`${id}-w`, again(w) && `${id}-r`, missed && `${id}-u`].filter(Boolean).join(" ")}
       data-testid={testId}
     >
       {text}
@@ -141,31 +153,46 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
   };
   return (
     <div className="iv-group" data-testid="iv-ask-bmo">
-      <h3>BMO</h3>
+      <div className="row wrap">
+        <h3>BMO</h3>
+        <span className="pill-badge">{NEEDS_LLM_BADGE}</span>
+      </div>
       <div className="row wrap">
         {askButton(level, "Ask BMO about this level", "iv-ask", button)}
         {labels && askButton(labels, "Ask BMO for labels", "iv-ask-labels")}
       </div>
       <p className="muted small" id={`${id}-w`} data-testid="iv-ask-hint">
-        {mode.how === "off" ? LLM_OFF : "BMO's suggestions appear next to dp's. You decide on each one. No draft is made."}
+        {mode.how === "off" ? LLM_OFF : `BMO's suggestions appear next to dp's. You decide on each one.${came?.draft ? "" : " No draft is made."}`}
       </p>
       {missed && (
-        <p className="small" id={`${id}-u`} data-testid="iv-ask-unsaved">
-          {UNSAVED_TEXT}
-        </p>
+        <div className="row wrap" ref={line}>
+          <p className="small" id={`${id}-u`} data-testid="iv-ask-unsaved">
+            {UNSAVED_TEXT}
+          </p>
+          <button type="button" className="tiny" onClick={saveBox} aria-disabled={v.busy || undefined} aria-describedby={`${id}-u`} data-testid="iv-ask-save">
+            Save
+          </button>
+        </div>
       )}
       {run && (
         <p className="muted small" data-testid="iv-ask-run">
           {runText(run, when(run.at))}
         </p>
       )}
-      {asked && mode.how === "own" && <OwnAgent key={keyOf(asked)} v={v} what={asked} mode={mode} onSplit={inParts(asked) ? () => split(asked, "handoff") : undefined} onDone={took} />}
+      {(again(level) || (labels && again(labels))) && (
+        <p className="muted small" id={`${id}-r`} data-testid="iv-ask-again">
+          A new answer replaces BMO's last one. Suggestions you have not used go away.
+        </p>
+      )}
+      {asked && mode.how === "own" && (
+        <OwnAgent key={keyOf(asked)} v={v} what={asked} about={aboutOf(asked)} mode={mode} onSplit={inParts(asked) ? () => split(asked, "handoff") : undefined} onDone={took} />
+      )}
       {/* Always there, so that what comes into it is read out. */}
       <div role="status" data-testid="iv-ask-result">
         {came && (
           <div ref={result} tabIndex={-1} className="iv-built">
-            {came.made && <BmoCardsResult made={came.made.cards} notes={came.made.pasteNotes} modelName={modelName} onGoTo={goTo} />}
-            {came.draft && <ResultNotice result={came.draft} onOpenDraft={v.onOpenDraft} onOpenChecklist={build.onOpenChecklist} pointers={false} />}
+            {came.made && <BmoCardsResult made={came.made.cards} notes={came.made.pasteNotes} part={came.about} modelName={modelName} onGoTo={goTo} />}
+            {came.draft && <ResultNotice result={came.draft} part={came.about} live={false} onOpenDraft={v.onOpenDraft} onOpenChecklist={build.onOpenChecklist} pointers={false} />}
           </div>
         )}
       </div>
@@ -177,7 +204,7 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
           request={{ ...asked, into: "cards" }}
           onClose={() => setAsked(null)}
           onSplit={inParts(asked) ? (route) => split(asked, route) : undefined}
-          onDone={(r) => r.output === "import-cards" && took({ own: null, made: { cards: r }, draft: null })}
+          onDone={(r) => r.output === "import-cards" && took({ own: null, about: aboutOf(asked), made: { cards: r }, draft: null })}
           onGoTo={goTo}
           endName={(x) => modelName(x) ?? x}
         />
@@ -187,19 +214,22 @@ export function AskBmo({ v, build, button, unsaved }: { v: View; build: BuildHoo
 }
 
 /** BMO is told what is stored. */
-const UNSAVED_TEXT = "The text above is not saved, so BMO does not get it.";
+const UNSAVED_TEXT = "What you typed above is not saved, so BMO does not get it.";
 const NOTHING_PASTED: Problems = { detail: "Paste the reply first.", errors: [], warnings: [], pasteBack: null };
 
 /** The way through the person's own coding agent or chat app: write the prompt, copy it, bring the answer back. dp sends nothing. */
 function OwnAgent({
   v,
   what,
+  about,
   mode,
   onSplit,
   onDone,
 }: {
   v: View;
   what: AskWhat;
+  /** What the result calls it. */
+  about: string;
   mode: Extract<AskMode, { how: "own" }>;
   /** Ask in several smaller prompts; absent where there are none. */
   onSplit?(): void;
@@ -210,7 +240,7 @@ function OwnAgent({
   const [app, setApp] = useChatApp();
   const chat = app === "chat";
   // All of it is the page's: what a request brings is kept there also when these steps are not on screen any more.
-  const { prompt: written, reply, busy, problems } = asks.own.get(key) ?? NOTHING;
+  const { prompt: written, gone, reply, busy, problems } = asks.own.get(key) ?? NOTHING;
   const change = (now: Partial<OwnAsk>) => asks.change(key, now);
   const prompt = written && written.chat === chat ? written.offer : null;
   const [pasted] = useState(reply !== "");
@@ -223,7 +253,7 @@ function OwnAgent({
     change({ busy: "write", problems: null });
     try {
       const offer = await api.importHandoff({ ...what, ...(chat ? { chat: true as const } : {}) }, true);
-      change({ prompt: { offer, chat }, busy: null });
+      change({ prompt: { offer, chat, about: partWords(what, v.section.container?.name) }, gone: null, busy: null });
     } catch (e) {
       change({ prompt: null, busy: null, problems: problemsOf(e) });
     }
@@ -239,7 +269,8 @@ function OwnAgent({
     }
     change({ busy: to, problems: null });
     try {
-      const r: AskResult = to === "cards" ? { own: key, made: await api.importHandoffCards(text), draft: null } : { own: key, made: null, draft: await api.importHandoffResult(text, true) };
+      const r: AskResult =
+        to === "cards" ? { own: key, about, made: await api.importHandoffCards(what, text), draft: null } : { own: key, about, made: null, draft: await api.importHandoffResult(what, text, true) };
       asks.change(key, null);
       onDone(r);
     } catch (e) {
@@ -285,7 +316,7 @@ function OwnAgent({
           aria-busy={busy === "cards"}
           data-testid={t("cards")}
         >
-          {busy === "cards" ? "Reading…" : "Put it on the cards"}
+          {busy === "cards" ? "Reading…" : "Add it to the questions"}
         </button>
         {v.state.permissions.includes("draft.create") && (
           <button type="button" onClick={() => void bring("draft")} aria-disabled={busy !== null || undefined} aria-busy={busy === "draft"} data-testid={t("draft")}>
@@ -322,6 +353,11 @@ function OwnAgent({
       </div>
       <div role="status">{prompt?.told && <ToldView told={prompt.told} />}</div>
       {!prompt && trouble}
+      {!prompt && !problems && gone && (
+        <p className="warn-note small" data-testid={t("gone")}>
+          The prompt you wrote here is gone: dp keeps one at a time, and the last one was for {gone}. Press “Write the prompt” here first. An answer you have already can be pasted after that.
+        </p>
+      )}
       {prompt ? (
         <>
           {prompt.split && (
@@ -344,7 +380,7 @@ function OwnAgent({
                 </code>
                 <CopyButton text={prompt.instruction} label="Copy the line" testId={t("copy-line")} />
               </div>
-              <p className="small">2. When it is done, put its answer on the cards.</p>
+              <p className="small">2. When it is done, add its answer to the questions.</p>
             </>
           )}
           {answer}

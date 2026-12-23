@@ -67,7 +67,10 @@ test.describe("the import page", () => {
 
     // Each step says whether it needs an LLM, always in the same words.
     const badge = (id: string) => page.getByTestId(`import-section-${id}`).locator(".pill-badge").first();
-    for (const id of ["guide", "drafts", "scan", "about"]) await expect(badge(id), id).toHaveText("no LLM");
+    for (const id of ["drafts", "scan", "about"]) await expect(badge(id), id).toHaveText("no LLM");
+    // BMO can help with this one, and nothing of it waits for BMO.
+    await expect(badge("guide")).toHaveText("works without an LLM");
+    await expect(page.getByTestId("import-section-guide")).toContainText("Your answers become a draft that you review. You can ask BMO for suggestions along the way.");
     for (const id of ["describe", "labels"]) await expect(badge(id), id).toHaveText("needs an LLM");
     const way = page.getByTestId("bring-in").locator(".import-badge");
     await page.getByTestId("tab-handoff").click();
@@ -260,6 +263,24 @@ test.describe("the import page", () => {
     await page.getByTestId("bring-handoff-read").click();
     await expect(page.getByTestId("import-result")).toContainText("The draft is ready");
     await waitUntil(async () => (await mainIds(server)).drafts.length === 2);
+  });
+
+  test("a result for a prompt that was replaced by one of another part is refused, and makes no draft", async ({ page, server }) => {
+    await openImport(page);
+    await page.getByTestId("import-scan").click();
+    await expect(page.getByTestId("scan-result")).toBeVisible();
+    await page.getByTestId("bring-level").selectOption("c2");
+    await page.getByTestId("bring-handoff-write").click();
+    await expect(page.getByTestId("bring-handoff-offer")).toBeVisible();
+    // Meanwhile, in another window.
+    const other = await fetch(`${server.url}api/import/handoff`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "suggest-labels" }) });
+    expect(other.status, await other.text()).toBe(200);
+    await page.getByTestId("bring-handoff-result-text").fill(json(importFile()));
+    await page.getByTestId("bring-handoff-read").click();
+    await expect(page.getByTestId("bring-handoff-problems-detail")).toHaveText("The last prompt dp wrote was for the labels. Press “Write the prompt” here, then paste this answer again.");
+    await expect(page.getByTestId("bring-handoff-problems-copy")).toHaveCount(0);
+    await expect(page.getByTestId("bring-handoff-result-text")).toHaveValue(json(importFile()));
+    expect((await mainIds(server)).drafts).toHaveLength(0);
   });
 
   test("a bad import file shows its errors by field and the text to copy back", async ({ page, context }) => {

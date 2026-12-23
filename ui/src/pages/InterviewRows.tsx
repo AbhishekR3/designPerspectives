@@ -11,7 +11,7 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewFailure } from "../hooks/useInterview";
 import { DONT_KNOW, type FieldError, type FilledCard, type InterviewPage, type InterviewSection, type InterviewValue } from "../types";
 import { interviewPath } from "./importRoute";
-import { FILLED_TEXT, isBmoCard, isCheckCard, NO_HINTS, takeHint, type CardHints, type PlacedSuggestion } from "./interviewBmoText";
+import { FILLED_TEXT, isBmoCard, isCheckCard, NO_HINTS, TAKES_DPS_ROWS, takeHint, takesDpsTexts, type CardHints, type PlacedSuggestion } from "./interviewBmoText";
 import type { OpenFile } from "./InterviewFields";
 import {
   Alarm,
@@ -203,6 +203,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
     act: (a) => (a.do === "save" ? send("mine") : a.do === "previous" || a.do === "next" ? step(a.do === "next" ? 1 : -1) : undefined),
   });
   const own = ownAnswerText(all.own);
+  const dps = takesDpsTexts(all.body.approve, v.hints);
   const suggested = cards.find((c) => (v.hints.get(c.id)?.list.length ?? 0) > 0);
   /** Once every row is in the model there is nothing to save here. */
   const canAnswer = !locked && cards.some((c) => c.state !== "inModel");
@@ -220,7 +221,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
           {rowsText(cards)}
         </span>
         {!locked && all.count > mine.count && (
-          <button type="button" onClick={() => send("all")} aria-disabled={busy || undefined} data-testid="iv-approve-all">
+          <button type="button" onClick={() => send("all")} aria-disabled={busy || undefined} aria-describedby={dps ? `${id}-d` : undefined} data-testid="iv-approve-all">
             Approve all of these ({all.count})
           </button>
         )}
@@ -241,6 +242,11 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
         )}
       </div>
       {!locked && all.count > mine.count && own && <p className="muted small">{own}</p>}
+      {!locked && all.count > mine.count && dps && (
+        <p className="muted small" id={`${id}-d`} data-testid="iv-takes-dps">
+          {TAKES_DPS_ROWS}
+        </p>
+      )}
       <ul className="iv-table" aria-label={page.title}>
         {cards.map((c) => (
           <Row
@@ -363,6 +369,17 @@ const Row = memo(function Row({
     />
   );
   const saw = card.saw[0];
+  /** What only BMO found is asked before the fields, with what BMO says of it itself. */
+  const asks = byBmo && !check && (
+    <div className="iv-td-asks" id={`${id}-q`}>
+      {name !== card.question && (
+        <p>
+          <Question card={card} />
+        </p>
+      )}
+      {card.why && <p className="muted small">{card.why}</p>}
+    </div>
+  );
   const whole = problems[""] ?? ofCard(errors, card.id).find((e) => !e.pointer.includes("/values/"))?.message;
   return (
     <li ref={row} className={`iv-tr${readOnly ? " read" : changed ? " changed" : ""}`} data-card={card.id} data-state={card.state} data-testid={`iv-tr-${card.id}`}>
@@ -375,7 +392,7 @@ const Row = memo(function Row({
             {fromBmo(card, d) ? "from BMO, not saved" : "not saved"}
           </span>
         )}
-        <BmoPill card={card} />
+        <BmoPill card={card} id={`${id}-b`} />
         {taken && <span className="pill-badge iv-pill">backed by the code</span>}
         {saw && !open && !byBmo && (
           <span className="muted small">
@@ -386,12 +403,14 @@ const Row = memo(function Row({
       </div>
       {readOnly ? (
         <div className="iv-td-fields">
+          {asks}
           <ReadAnswer card={card} onOpenFile={onOpenFile} />
           <ReadHints card={card} hints={hints} onOpenFile={onOpenFile} />
         </div>
       ) : (
         <>
           <div className="iv-td-fields">
+            {asks}
             {fields(first)}
             <Hints list={place.answers} draft={d} of={name} under="answers" onTake={take} onOpenFile={onOpenFile} />
           </div>
@@ -402,7 +421,7 @@ const Row = memo(function Row({
               onChange={(e) => set({ ...d, choice: e.target.value || null })}
               aria-label={`Answer, ${name}`}
               aria-invalid={whole ? true : undefined}
-              aria-describedby={whole ? `${id}-w` : undefined}
+              aria-describedby={[byBmo && `${id}-b`, asks && `${id}-q`, whole && `${id}-w`].filter(Boolean).join(" ") || undefined}
               data-row-answer
               data-testid={`iv-answer-${card.id}`}
             >
@@ -429,15 +448,8 @@ const Row = memo(function Row({
         </button>
       )}
       {!readOnly && !first && hasFields(choice) && <div className="iv-fields iv-td-wide">{fields(choice)}</div>}
-      {byBmo && !check && (
+      {byBmo && !check && (!!card.codePaths?.length || card.saw.length > 0) && (
         <div className="iv-td-wide iv-its" data-testid={`iv-its-${card.id}`}>
-          {name !== card.question && (
-            <p>
-              <Question card={card} />
-            </p>
-          )}
-          {/* Where BMO is not sure itself, this is what says so. */}
-          {card.why && <p className="muted small">{card.why}</p>}
           <ItsFiles card={card} />
           <Saw card={card} onOpenFile={onOpenFile} />
         </div>
