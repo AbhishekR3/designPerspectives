@@ -2,11 +2,12 @@
  * What of the guided import goes into BMO's prompt for a level (COD-17, Wave 15b): the answers of the section, and the general context with the
  * files it names. Pure, plain data: it is stored beside a written handoff, so that the prompt can be built again as it was sent.
  *
- * An answer is one line: `about "c3:src/pay": answer rename; name: "Payments"; note "Asks the bank first"`. A folder can be called
- * anything, so everything that is not dp's own word is a JSON string, and the form says whose it is: a text after `field:` or `note`
- * was typed by a person, a string after a field without the colon (`system "el:payments"`) is the ID of something they picked.
+ * An answer is one line: `about "c3:src/pay": asked (Is … a part of its own in …?); answer rename (Yes, under another name); name:
+ * "Payments"; note "Asks the bank first"`. A folder can be called anything, so everything that is not dp's own word is a JSON string,
+ * and the form says whose it is: a text after `field:` or `note` was typed by a person, a string after a field without the colon
+ * (`system "el:payments"`) is the ID of something they picked, and what stands in parentheses is dp's, with no name of the repository.
  *
- * What nobody typed or decided is not sent: dp's questions and proposals, and every text of dp's or BMO's that a person only took
+ * What nobody typed or decided is not sent: dp's proposals and what it saw, and every text of dp's or BMO's that a person only took
  * (`InterviewAnswer.taken`). BMO is told that it may quote what stands here as a person's words.
  *
  * Secret values are masked here, each text before it is quoted: a mask over `"password=\"abc def\""` stops at the escaped quote, leaves
@@ -22,7 +23,7 @@ import { MASK } from "../shared/secretFields.js";
 import type { InterviewAnswer, InterviewCard, InterviewFileRef, InterviewSection, InterviewValue } from "../shared/types.js";
 import type { LoadedInterview } from "./importStatus.js";
 import { ticksIn } from "./interviewCards.js";
-import { familyOf, fieldsAsked, rowCard, rowIn, standingOf } from "./interviewFamilies.js";
+import { familyOf, fieldsAsked, rowCard, rowIn, standingOf, unfilledWords } from "./interviewFamilies.js";
 import { openPaths } from "./openOnly.js";
 
 export interface InterviewForPrompt {
@@ -44,8 +45,8 @@ export interface InterviewForPrompt {
   feedback?: FeedbackNote[];
 }
 
-/** The most characters of answers in one prompt. */
-export const ANSWERS_MAX = 20_000;
+/** The most characters of answers in one prompt, dp's own words in them included. */
+export const ANSWERS_MAX = 30_000;
 
 type Rule = ReturnType<typeof openPaths>;
 
@@ -119,7 +120,8 @@ const noteOf = (a: InterviewAnswer): string | null => (a.note?.trim() && !own(a.
 // ---------------------------------------------------------------- one answer as text
 
 function answerText(card: InterviewCard, a: InterviewAnswer): string {
-  const out = [`answer ${a.choice}`];
+  const words = unfilledWords(card, a.choice);
+  const out = [...(words.question ? [`asked (${words.question})`] : []), `answer ${a.choice}${words.answer ? ` (${words.answer})` : ""}`];
   const choice = card.choices.find((c) => c.key === a.choice);
   for (const f of choice ? fieldsAsked(card, choice) : []) {
     const v = own(a.values, f.key);
@@ -149,14 +151,14 @@ function valueText(f: ReturnType<typeof fieldsAsked>[number], v: InterviewValue)
       const typed = yes.filter((id) => id.startsWith(TYPED));
       const ids = yes.filter((id) => !id.startsWith(TYPED));
       return [
-        ...(ids.length ? [`${f.key} yes ${list(ids)}`] : []),
+        ...(ids.length ? [`${f.key} ticked ${list(ids)}`] : []),
         ...(typed.length ? [`${f.key}: ${list(typed.map((id) => id.slice(TYPED.length)))}`] : []),
-        ...(t.no.length ? [`${f.key} no ${list(texts(t.no))}`] : []),
+        ...(t.no.length ? [`${f.key} not ticked ${list(texts(t.no))}`] : []),
       ];
     }
     case "each": {
       const items = isObj(v) ? Object.entries(v).filter(([, option]) => typeof option === "string" && option !== f.value) : [];
-      return items.length ? [`${f.key} ${items.map(([item, option]) => `${quoted(item)}: ${quoted(option as string)}`).join(", ")}`] : [];
+      return items.length ? [`${f.key} ${items.map(([item, option]) => `${quoted(item)} as ${quoted(option as string)}`).join(", ")}`] : [];
     }
     case "rows": {
       const lists = new Set(f.columns.filter((c) => c.options).map((c) => c.key));
@@ -169,9 +171,10 @@ function valueText(f: ReturnType<typeof fieldsAsked>[number], v: InterviewValue)
       });
     }
     case "keyCode": {
+      // Its note is left out: no card asks for one, so it is BMO's, also in a list that a person changed.
       const entries = (Array.isArray(v) ? v : []).flatMap((e) => {
-        const { path, name, note } = e as Record<string, unknown>;
-        return typeof path === "string" ? [`${quoted(path)}${typeof name === "string" && name ? ` (${quoted(name)})` : ""}${typeof note === "string" && note ? ` note ${quoted(note)}` : ""}`] : [];
+        const { path, name } = e as Record<string, unknown>;
+        return typeof path === "string" ? [`${quoted(path)}${typeof name === "string" && name ? ` at ${quoted(name)}` : ""}`] : [];
       });
       return entries.length ? [`${f.key} ${entries.join(", ")}`] : [];
     }

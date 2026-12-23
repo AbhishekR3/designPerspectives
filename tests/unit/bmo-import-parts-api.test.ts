@@ -17,7 +17,7 @@ const LIST = "/api/bmo/conversations";
 const C2 = { task: "import-level", level: "c2" };
 const C3 = { task: "import-level", level: "c3", container: "orders" };
 const LABELS = { task: "suggest-labels" };
-const WINDOW = 20_000;
+const WINDOW = 20_300;
 const GONE = { detail: "There is no such conversation." };
 
 const block = (user: string, name: string): string => new RegExp(`<<<DATA name="${name}" fence="([0-9a-f]{16})">>>\\n([\\s\\S]*?)\\n<<<END DATA fence="\\1">>>`).exec(user)?.[2] ?? "";

@@ -284,7 +284,9 @@ describe("the shipped cases", () => {
     });
     expect(fs.existsSync(interviewPath(fx.root))).toBe(false);
     expect(mine[0]).toContain('- about "about:owner": note "Two teams share it at the moment."');
-    expect(mine[1]).toContain('- about "c2:cache": answer rename; name: "Session Cache"; note "It holds the sessions of people who are signed in."');
+    expect(mine[1]).toContain(
+      '- about "c2:cache": asked (Does … (…) belong to this system?); answer rename (Yes, under another name); name: "Session Cache"; note "It holds the sessions of people who are signed in."',
+    );
     expect(mine[1]).toContain("What a person wrote about C2:\n> Every part runs in a container of its own.");
 
     for (const [n, level] of (["c1", "c2"] as const).entries()) {
@@ -329,7 +331,7 @@ describe("the shipped cases", () => {
     };
     const { built: b, problems: none } = buildCases(fx, [c], DEST);
     expect(none).toEqual([]);
-    expect(b[0]!.prompt.user).toContain('- about "c2:broker": answer rename; name: "Payment Events"');
+    expect(b[0]!.prompt.user).toContain('- about "c2:broker": asked (Does … (…) belong to this system?); answer rename (Yes, under another name); name: "Payment Events"');
     expect(b[0]!.prompt.user).toContain("> The online bank.");
     // The part before it covers the cache: with a "no" there is one candidate less to cover.
     const off = { ...c, interview: { answers: [OWN, { card: "c2:cache", choice: "no" }] } };

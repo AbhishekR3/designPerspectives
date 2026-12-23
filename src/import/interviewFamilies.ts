@@ -1671,6 +1671,49 @@ export function choiceOf(cardId: string, choice: string): ChoiceSpec | null {
   return choices.find((c) => c.key === choice) ?? null;
 }
 
+/** dp's own words of a template: "…" stands for each name, with the quotation marks around it. */
+const unfilled = (template: string): string => template.replace(/"\{\w+\}"|\{\w+\}/g, "…");
+
+/** Whether a text can be this template, filled. */
+function filledFrom(template: string, text: string): boolean {
+  const [first, ...rest] = template.split(/\{\w+\}/);
+  if (!text.startsWith(first!)) return false;
+  if (!rest.length) return text === first;
+  let at = first!.length;
+  for (const piece of rest.slice(0, -1)) {
+    const i = text.indexOf(piece, at);
+    if (i < 0) return false;
+    at = i + piece.length;
+  }
+  const last = rest.at(-1)!;
+  return text.length - last.length >= at && text.endsWith(last);
+}
+
+/**
+ * What a card asked and what an answer to it means, in dp's own words: names of the repository are left out ("…"). An empty text says
+ * nothing that the ID or the answer's key does not say already.
+ */
+export function unfilledWords(card: Pick<InterviewCard, "id" | "question" | "choices">, choice: string): { question: string; answer: string } {
+  const spec = choiceOf(card.id, choice);
+  const standing = standingOf(card.id);
+  const ref = familyOf(card.id);
+  const label = card.choices.find((c) => c.key === choice)?.label ?? "";
+  const labelIn = (w: Wording): string => w.labels?.[choice] ?? spec?.label ?? "";
+  // The card does not say which of its family's wordings it has: it is the one that its texts can come from, the longest where two can.
+  const asked =
+    standing || !ref
+      ? []
+      : Object.values(ref.family.variants)
+          .filter((w) => filledFrom(w.question, card.question))
+          .sort((a, b) => unfilled(b.question).length - unfilled(a.question).length);
+  const wording = asked.find((w) => filledFrom(labelIn(w), label)) ?? asked[0];
+  const answer = unfilled(wording ? labelIn(wording) : (spec?.label ?? ""));
+  return {
+    question: unfilled(standing ? standing.question : (wording?.question ?? "")),
+    answer: answer.toLowerCase() === choice ? "" : answer,
+  };
+}
+
 /** What a file is built with, as the scan would say. Nothing for a folder: that one is asked about. */
 export function languagesOf(path: string): string[] {
   const language = languageOf(path);

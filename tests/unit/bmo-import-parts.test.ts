@@ -62,7 +62,7 @@ const outside = (user: string): string => user.replace(/<<<DATA name="[^"]+" fen
 const C2: Selectors = { task: "import-level", level: "c2" };
 const C3: Selectors = { task: "import-level", level: "c3", container: "orders" };
 const LABELS: Selectors = { task: "suggest-labels" };
-const WINDOW = 20_000;
+const WINDOW = 20_300;
 
 const digestOf = (p: Planned) => (p.inputs as ImportLevelInput).digest;
 const coveredBy = (s: SplitPlan): string[] => s.parts.flatMap((p) => p.covers.map((c) => c.id));

@@ -12,9 +12,11 @@ import { checklistPath, ChecklistStore } from "../../src/core/checklist.js";
 import { createRelationship } from "../../src/core/modelEdits.js";
 import { loadInterview, saveInterview, type LoadedInterview } from "../../src/import/importStatus.js";
 import { planInterview } from "../../src/import/interview.js";
+import { STANDING, type StandingQuestion } from "../../src/import/interviewBank.js";
+import { cardIds, FAMILIES, unfilledWords } from "../../src/import/interviewFamilies.js";
 import { ANSWERS_MAX, interviewData, interviewForPrompt, interviewSection, parseInterviewData, type InterviewForPrompt } from "../../src/import/interviewPrompt.js";
 import { emptyInterview, interviewPath } from "../../src/import/interviewState.js";
-import type { BmoPreview, InterviewAnswer, InterviewValue } from "../../src/shared/types.js";
+import type { BmoPreview, InterviewAnswer, InterviewLevel, InterviewValue } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
 import { envOf, shopDir } from "./importPartsFixture.js";
 import { SHOP_CODE } from "./interviewDraftFixture.js";
@@ -32,7 +34,9 @@ function told(i: Interview, section: string, context: Context = {}): InterviewFo
   const inputs = i.inputs();
   return interviewForPrompt({ problem: null, file: { ...inputs.file, context: context as LoadedInterview["file"]["context"] }, inputs, plan: planInterview(inputs) }, section);
 }
-const lines = (p: InterviewForPrompt): string[] => p.notes.map((n) => `${n.id} | ${n.text}`);
+/** An answer without what dp says about it in parentheses, which has tests of its own. No string stands before it. */
+const bare = (text: string): string => text.replace(/(^|: )(?:asked \([^"]*?\); )?answer ([a-z-]+)(?: \([^"]*?\))?(?=;|$)/, "$1answer $2");
+const lines = (p: InterviewForPrompt): string[] => p.notes.map((n) => `${n.id} | ${bare(n.text)}`);
 const C2: Selectors = { task: "import-level", level: "c2" };
 /** Changes a stored answer as only the server or a hand edit does. */
 const change = (i: Interview, id: string, more: Partial<InterviewAnswer>): void => {
@@ -55,7 +59,12 @@ const block = (user: string, name: string): string | undefined => new RegExp(`<<
 const blockNames = (user: string): string[] => [...user.matchAll(/^<<<DATA name="([^"]+)"/gm)].map((m) => m[1]!);
 const outside = (user: string): string => user.replace(/<<<DATA name="[^"]+" fence="([0-9a-f]{16})">>>[\s\S]*?<<<END DATA fence="\1">>>/g, "");
 /** What a line says outside its strings: dp's own words. */
-const own = (text: string): string => text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+const own = (text: string): string =>
+  text
+    .split("\n")
+    .map(bare)
+    .join("\n")
+    .replace(/"(?:[^"\\]|\\.)*"/g, '""');
 
 const walk = (more: Record<string, string> = {}): Walk => new Walk(tmpDir(), { ...SHOP_CODE, ...more });
 /** A shop on main, with its answers to C2 open. */
@@ -98,14 +107,83 @@ describe("an answer as BMO reads it", () => {
       "c3:api/billing | answer no",
       "c3:api/orders | answer dont-know",
       'c3:api/util | answer part; which "card:c3:api/orders"',
-      'c3:api/orders~files | answer set; code "api/orders/a.ts" ("placeOrder") note "Start here", "api/orders/b.ts"',
+      'c3:api/orders~files | answer set; code "api/orders/a.ts" at "placeOrder", "api/orders/b.ts"',
     ]);
   });
 
   it("ticks: what was ticked, what was not, and what was typed", () => {
     const w = walk({ "api/package.json": '{ "name": "shop-api", "dependencies": { "@acme/lib": "1", "@acme/mail": "1" } }\n' }).begin();
     w.say("c1:deps:api", "some", { items: { yes: ["npm:@acme/lib"], no: ["npm:@acme/mail"] } });
-    expect(lines(interviewForPrompt(loadInterview(w.main, w.drafts), "c1"))).toEqual(['c1:deps:api | answer some; items yes "npm:@acme/lib"; items no "npm:@acme/mail"']);
+    expect(lines(interviewForPrompt(loadInterview(w.main, w.drafts), "c1"))).toEqual(['c1:deps:api | answer some; items ticked "npm:@acme/lib"; items not ticked "npm:@acme/mail"']);
+  });
+
+  it("what was asked and what the answer means, in dp's own words: a name of the repository is only in the ID", () => {
+    const i = new Interview([...API, folders("api/util")], onMain());
+    say(i, "c2:ask:stores", "none");
+    say(i, "c2:db", "yes");
+    say(i, "c3:api/util", "dont-know");
+    say(i, "c3:api/orders", "no");
+    const said = (section: string) => told(i, section).notes.map((n) => `${n.id} | ${n.text}`);
+    expect(said("c2")).toEqual([
+      "c2:db | asked (Does … (…) belong to this system?); answer yes (Yes, add it)",
+      "c2:ask:stores | asked (Is there a database, a queue or a cache that the code does not show?); answer none (No)",
+    ]);
+    expect(said("c3:api")).toEqual(["c3:api/orders | asked (Is … a part of its own in …?); answer no (Not a component)", "c3:api/util | asked (Is … a part of its own in …?); answer dont-know"]);
+  });
+
+  /** A card of each family that is not a single one (then the family's key is the card's ID). */
+  const CARD_OF: Readonly<Record<string, string>> = {
+    "c1:system": cardIds.system("Stripe"),
+    "c1:host": cardIds.host("api.x.io"),
+    "c1:var": cardIds.variable("X_URL"),
+    "c1:deps": cardIds.packages("api"),
+    "c1:dep": cardIds.package("npm", "x"),
+    "c1:webhook": cardIds.webhook("/hook"),
+    "c1:person": cardIds.person("customers"),
+    "c1:~line": cardIds.line(cardIds.system("Stripe")),
+    "c2:shared": cardIds.shared("api"),
+    "c2:part": cardIds.part("api"),
+    "c2:root": cardIds.root,
+    "c2:folder": cardIds.folder("api"),
+    "c2:line": cardIds.partLine("api", "db"),
+    "c2:from": cardIds.from("Stripe"),
+    "c2:uses": cardIds.uses("staff"),
+    "c2:touch": cardIds.touch("Stripe"),
+    "c3:choose": cardIds.choose,
+    "c3:layers": cardIds.layers("api"),
+    "c3:part": cardIds.component("api/a"),
+    "c3:line": cardIds.componentLine("api/a", "api/b"),
+    "c3:~files": cardIds.files(cardIds.component("api/a")),
+    "~owner": cardIds.owner(cardIds.part("api")),
+    "~about": cardIds.about(cardIds.part("api")),
+    "~label": cardIds.label("a-b"),
+    "bmo:object": "bmo:c2:object:mailer",
+    "bmo:line": "bmo:c2:line:api>mailer",
+  };
+
+  it("the words of every question and every choice hold no name, no quotation mark and nothing that redaction changes", () => {
+    let n = 0;
+    const check = (words: { question: string; answer: string }, of: string) => {
+      const text = `- about "x": asked (${words.question}); answer yes (${words.answer}); note "y"`;
+      expect(words.question, of).not.toBe("");
+      expect(words.question + words.answer, of).not.toMatch(/["{}\n]/);
+      expect(redactText(text).text, of).toBe(text);
+      expect(bare(text.slice('- about "x": '.length)), of).toBe('answer yes; note "y"');
+      n++;
+    };
+    for (const f of FAMILIES)
+      for (const [name, w] of Object.entries(f.variants))
+        for (const key of w.choices) {
+          if (f.key.startsWith("check:")) continue; // answered on the checklist, never in a section
+          const filled = (t: string): string => t.replace(/\{(\w+)\}/g, (_, k: string) => `the "${k}" (a: b) of x`);
+          const label = filled(w.labels?.[key] ?? f.choices.find((c) => c.key === key)!.label);
+          const words = unfilledWords({ id: CARD_OF[f.key] ?? f.key, question: filled(w.question), choices: [{ key, label, fields: [] }] as never }, key);
+          check(words, `${f.key} ${name} ${key}`);
+          expect(words.question, `${f.key} ${name}`).toBe(w.question.replace(/"\{\w+\}"|\{\w+\}/g, "…"));
+        }
+    for (const [level, questions] of Object.entries(STANDING) as [InterviewLevel, readonly StandingQuestion[]][])
+      for (const q of questions) for (const c of q.choices) check(unfilledWords({ id: cardIds.standing(level, q.key, "api"), question: "", choices: [] }, c.key), `${level} ${q.key} ${c.key}`);
+    expect(n).toBeGreaterThan(150);
   });
 
   it("the section of a request: C3 is one container's", () => {
@@ -127,13 +205,13 @@ describe("an answer as BMO reads it", () => {
 // ---------------------------------------------------------------- whose words
 
 describe("what is not sent", () => {
-  it("dp's question, its reasons, what it saw, its labels, and who answered when", () => {
+  it("dp's question with its names filled in, its reasons, what it saw, and who answered when", () => {
     const w = atC2();
     w.say("c2:worker", "library", undefined, {}, "Ann Example");
     const card = w.card("c2:worker");
     const all = JSON.stringify(interviewForPrompt(loadInterview(w.main, w.drafts), "c2"));
     expect(all).toContain("answer library");
-    for (const t of [card.question, card.why, card.saw[0]!.text, card.choices.find((c) => c.key === "library")!.label, "Ann Example", card.answer!.at]) expect(all, t).not.toContain(t);
+    for (const t of [card.question, card.why, card.saw[0]!.text, "Ann Example", card.answer!.at]) expect(all, t).not.toContain(t);
   });
 
   it("a text of dp's or BMO's that the person only took, its note too (S6); only what they typed themselves", () => {
@@ -214,7 +292,7 @@ describe("a name from the repository stays a name (S1)", () => {
       expect(notes.map((n) => own(n.text)).sort()).toEqual([
         'answer part; which ""',
         'answer rename; name: ""',
-        'answer set; code "" ("")',
+        'answer set; code "" at ""',
         'answer some; row name: "", path: "", about: ""',
         "answer turn",
       ]);
@@ -291,6 +369,7 @@ describe("what stays out", () => {
     const field = (key: string, kind: string) => ({ key, kind, label: "", max: 200, options: [] });
     const card = () => ({
       id: `c3:${text()}`,
+      question: "",
       state: "answered",
       choices: [{ key: "rename", label: "", fields: [field("name", "text"), field("who", "ticks")] }],
       fields: [],
@@ -305,7 +384,7 @@ describe("what stays out", () => {
       expect(redactText(again.text).text).toBe(again.text);
       for (const l of again.text.split("\n").filter(Boolean)) {
         sent++;
-        expect(own(l), l).toMatch(/^- about "": answer rename(; name: "")?(; who yes ""(, "")?)?(; who: ""(, "")?)?(; who no "")?(; note "")?$/);
+        expect(own(l), l).toMatch(/^- about "": answer rename(; name: "")?(; who ticked ""(, "")?)?(; who: ""(, "")?)?(; who not ticked "")?(; note "")?$/);
       }
     }
     expect(sent).toBeGreaterThan(1500);
@@ -318,7 +397,7 @@ describe("what stays out", () => {
     expect(told(i, "c3:api")).toMatchObject({ notes: [{ id: "c3:api/y" }], more: 1 });
   });
 
-  it("the cap: whole answers up to 20,000 characters, and the number of the rest", () => {
+  it("the cap: whole answers up to 30,000 characters, and the number of the rest", () => {
     const names = Array.from({ length: 60 }, (_, n) => `api/part${String(n).padStart(2, "0")}`);
     const i = new Interview([folders(...names), dockerfile("api", "api/Dockerfile")], onMain());
     for (const n of names) say(i, `c3:${n}`, "no", {}, { note: "x".repeat(n.endsWith("00") ? 30_000 : 900) });
@@ -329,7 +408,7 @@ describe("what stays out", () => {
     // The first is larger than all of the room: those after it still go.
     expect(p.notes[0]!.id).toBe("c3:api/part01");
     expect(p.notes.length + p.more).toBe(60);
-    for (const n of p.notes) expect(n.text).toBe(`answer no; note "${"x".repeat(900)}"`);
+    for (const n of p.notes) expect(bare(n.text)).toBe(`answer no; note "${"x".repeat(900)}"`);
   });
 
   it("the prompt says how many are not listed", () => {
@@ -453,7 +532,10 @@ describe("the prompt of a level", () => {
     list.update(list.add({ kind: "question", text: "Who runs it?", author: "Ann" }).id, { answer: "The shop team" }, "Ann");
     w.say("c2:worker", "rename", { name: "Night job" });
     const text = block(preview(w.dir, C2).user, "feedback")!.split("\n");
-    expect(text).toEqual(['- about the whole draft: Answer to the question "Who runs it?": The shop team', '- about "c2:worker": answer rename; name: "Night job"']);
+    expect(text).toEqual([
+      '- about the whole draft: Answer to the question "Who runs it?": The shop team',
+      '- about "c2:worker": asked (Is … a part you deploy on its own?); answer rename (Yes, under another name); name: "Night job"',
+    ]);
   });
 
   it("the other tasks get none of it", () => {
