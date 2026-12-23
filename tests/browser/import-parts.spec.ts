@@ -374,7 +374,7 @@ test("on the tab for your own agent the split is offered without a preview", asy
 });
 
 test("when a level does not fit one request, the split comes first", async ({ page, server }) => {
-  useShop(server, 9_800);
+  useShop(server, 10_400);
   await openImport(page);
   await openSheet(page);
   await expect(page.getByTestId("bmo-split-needed")).toContainText("Split it into parts");
