@@ -572,10 +572,10 @@ const NO_VALUE = /^(?:true|false|null|none|nil|undefined|\{\s*\}|\[\s*\])?$/i;
 const isNothing = (v: string): boolean => isSafe(v) || NO_VALUE.test(v.trim());
 /** A word of a text that can be a key. */
 const KEY_IN_TEXT = /[A-Za-z_][\w.-]*/g;
-/** What stands behind a word in plain words: nothing, or a blank and the next word; not `value: x`, `value[0]=x`, `"value" x` or `value 5`. */
-const PROSE_BEHIND = /^(?:'s)?[.,;)]?(?:$| (?![\s\d=:"'`[{<>$%&|\\/-]))/;
+/** What stands behind a word in plain words: nothing, or a blank and the next word; not `value: x`, `value[0]=x`, `value += x` or `value 5`. */
+const PROSE_BEHIND = /^(?:'s)?[.,;)]?(?:$| (?:& )?(?=[\p{L}(]))/u;
 /** A quote as other formats write it. */
-const QUOTE_WRITTEN = /\\+u0022|%22|&(?:quot|#34|#x22);/gi;
+const QUOTE_WRITTEN = /(?<!\\)\\+u0022|%22|&(?:quot|#34|#x22);/gi;
 /** The tokens of a text that is JSON; the key of a member with its colon. */
 const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]|[^\s{}[\]:,"]+/g;
 const NUMBER = /\d[\w.]*/y;
@@ -1122,6 +1122,8 @@ interface NamedObject {
   inner: string | null;
   /** It has a name: its values are not those of what is around it. */
   named: boolean;
+  /** Where the last name of a secret in it ends. */
+  nameEnd: number;
   /** A Kubernetes Secret (`"kind": "Secret"`): everything under its `data` is one. */
   isSecret: boolean;
   /** The value read now, when the key of the member is a value key. */
@@ -1144,9 +1146,11 @@ interface NamedValue {
  * around it (`{"name": "api_key", "schema": {"default": "…"}}`). Reads quoted keys only (JSON, a Python dict), from start to
  * end; its time is linear in the text.
  *
+ * `nextKeys`: the text is no plain data, so the key right behind the name of a secret counts as a key for values, as `KEYED_VALUE`
+ * took it (masked, or let through by a choice).
  * `rest`: the text with nothing in the place of these values, masked or let through by a choice (`isPlainData` asks what else is there).
  */
-function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string } {
+function maskNamedValues(text: string, nextKeys: boolean, hit: HitFn): { text: string; rest: string } {
   const parts: Part[] = [];
   /** In the order they start: one that holds others stands before them. */
   const values: NamedValue[] = [];
@@ -1248,7 +1252,7 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string
       } else if (c === "{" || c === "[" || c === "(") {
         let object = open.at(-1)?.object ?? null;
         if (c === "{") {
-          object = { parent: object, secret: null, byName: false, inner: null, named: false, isSecret: false, value: null, owner: null };
+          object = { parent: object, secret: null, byName: false, inner: null, named: false, nameEnd: -1, isSecret: false, value: null, owner: null };
           objects.push(object);
           depth++;
         }
@@ -1285,26 +1289,28 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string
         const colon = object ? behindGap(end) : -1;
         if (object && colon < to && text[colon] === ":") {
           const key = text.slice(i + 1, end - 1);
+          const isNext = nextKeys && object.nameEnd >= 0 && /^\s{0,4},\s{0,4}$/.test(text.slice(object.nameEnd, Math.min(i, object.nameEnd + 10)));
           i = colon + 1;
           const v = behindBlanks(i);
-          // A key that is masked stood behind a name: its value can be the secret as well.
-          if (key === MASK || isValueKey(key)) {
-            object.value = { object, first: parts.length, end: parts.length, data: text[v] === "{" && /data$/i.test(key) };
+          const wordEnd = v < to && isQuote(text[v]) && !shut.includes(text[v]!) ? endOfText(v, to) : -1;
+          const word = wordEnd < 0 ? "" : text.slice(v + 1, wordEnd - 1);
+          const isName = NAME.test(word);
+          object.nameEnd = isName && isSecretName(word) ? wordEnd : -1;
+          if (isNext || isValueKey(key)) {
+            object.value = { object, first: parts.length, end: parts.length, data: !isNext && text[v] === "{" && /data$/i.test(key) };
             values.push(object.value);
             inValue++;
           } else if (v < to && isQuote(text[v]) && !shut.includes(text[v]!)) {
-            const nameEnd = endOfText(v, to);
-            const word = nameEnd < 0 ? "" : text.slice(v + 1, nameEnd - 1);
             const byName = XML_KEY_ATTR.test(key);
             if (byName) object.named = true;
-            if (!NAME.test(word)) continue; // read as any text, from the colon on
-            if (inValue) parts.push({ from: v, to: nameEnd });
+            if (!isName) continue; // read as any text, from the colon on
+            if (inValue) parts.push({ from: v, to: wordEnd });
             if (key === "kind" && word === "Secret") object.isSecret = true;
-            if (isSecretName(word) && (object.secret === null || (byName && !object.byName))) {
+            if (object.nameEnd >= 0 && (object.secret === null || (byName && !object.byName))) {
               object.secret = word;
               object.byName = byName;
             }
-            i = nameEnd;
+            i = wordEnd;
           }
           continue;
         }
@@ -1375,7 +1381,7 @@ function givesValue(member: string): boolean {
   const text = member.replace(QUOTE_WRITTEN, '"');
   for (const { 0: word, index } of text.matchAll(KEY_IN_TEXT)) {
     const end = index + word.length;
-    if ((isValueKey(word) || isSecretName(word.slice(-80))) && (/[-$<]/.test(text.charAt(index - 1)) || !PROSE_BEHIND.test(text.slice(end, end + 5) + (text.length > end + 5 ? "x" : "")))) return true;
+    if ((isValueKey(word) || isSecretName(word.slice(-80))) && (/[-$<]/.test(text.charAt(index - 1)) || !PROSE_BEHIND.test(text.slice(end, end + 8)))) return true;
   }
   return false;
 }
@@ -1403,7 +1409,7 @@ function isPlainData(text: string): boolean {
     else if (token === "}" || token === "]") open.pop();
     else {
       const word = quoted ? (JSON.parse(quoted) as string) : token;
-      if (quoted && !isNothing(word) && givesValue(word)) return false;
+      if (quoted && (!isNothing(word) || /[=:]/.test(word)) && givesValue(word)) return false;
       if (isKey) {
         if (top!.value) return false;
         valueKey = isValueKey(word);
@@ -1462,14 +1468,16 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   t = maskDsn(t, hit);
   t = redactLines(t, hit);
   t = maskXml(t, hit);
-  const before = t;
-  /** Whether a name with another key behind it is only a name. A text that was redacted before was judged then, when it was whole. */
-  let onlyNames: boolean | null = again || null;
+  /**
+   * Whether a name with another key behind it is only a name. Judged on the text as it came: a mask can end what makes it JSON, and
+   * then a choice would change what the preview lists. A text that was redacted before was judged then, when it was whole.
+   */
+  let onlyNames = (again || null) as boolean | null;
   const at2 = lineFinder(t);
   t = t.replace(KEYED_VALUE, (m, q: string, key: string, sep: string, value: string, off: number, all: string) => {
     if (!isSecretName(key) || isSafe(value)) return m;
     // `{"name": "credentials", "kind": "table"}`: a name in a list and the next key, no name and its value.
-    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 80)) && (onlyNames ??= isPlainData(maskNamedValues(before, () => true).rest))) return m;
+    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 80)) && (onlyNames ??= isPlainData(maskNamedValues(text, false, () => true).rest))) return m;
     if (!hit("key value", value, at2(off + m.length - value.length), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   });
@@ -1526,7 +1534,7 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     })
     .join("\n");
   // Behind all the others, so that it can only hide more: with its masks in the text they would find less.
-  const read = again ? t : maskNamedValues(t, hit).text;
+  const read = again ? t : maskNamedValues(t, onlyNames === false, hit).text;
   // With those masks in it, the others may read the text another way: once more, so that a later pass finds nothing new.
   const last = read === t ? null : redactUnsafe(read, policy, true);
   if (last) {

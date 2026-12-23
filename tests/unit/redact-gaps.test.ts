@@ -293,6 +293,9 @@ const NOT_SURE: string[] = [
     "run --value V",
     "value          = 'V'",
     "--set values[0]=V",
+    "<add key='Db' value='V'/>",
+    "o.value += 'V'",
+    "o.value ??= 'V'",
     '{\\"value\\" /* real */ : \\"V\\"}',
     "&#34;value&#34;:&#34;V&#34;",
     "%22value%22:%22V%22",
@@ -337,6 +340,7 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
       '{"name":"credentials","kind":"table","default":true,"example":"${EXAMPLE}"}',
       '[{"id":"rotate-credentials","name":"Rotate","technologies":["SFTP","Go"],"description":"The app\'s {one}, 3 a day: \\"hashed\\""}]',
       '[{"name":"credentials","kind":"table","description":"Customer data, hashed. The raw values (salted) and default. No example"}]',
+      '[{"name":"credentials","kind":"table","description":"Raw data & logs","owner":"<payee IBAN>"}]',
       '[{"name":"credentials","kind":"table","description":"The data\'s owner keeps the current value."}]',
     ])
       expect(redactText(text), text).toEqual({ text, count: 0, items: [] });
@@ -357,6 +361,23 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
   });
   it("a value that a choice lets through is no value left: the name beside it stays too", () => {
     const text = `{"name":"DB_PASSWORD","type":"x","values":["${V}"]}`;
+    // Each item of the preview can be chosen, whatever else is: in code, what the next key holds is an item too.
+    const code = 'const t = {\n  "name": "credentials",\n  "columns": {\n    "id": "uuid",\n    "email": "citext"\n  }\n};';
+    // A mask that takes the last bracket along ends the JSON: the text is judged as it came.
+    const data = `{\n  "label": "apiKey",\n  "password": "${V}"}`;
+    for (const [whole, lines] of [
+      [code, [3, 5]],
+      [data, [3]],
+    ] as const) {
+      const send = (sendAsIs: { file: string; line: number; key: string }[]) => {
+        const s = new RedactionScope({ sendAsIs });
+        return { text: withRedaction(s, () => redactItem({ key: "note", kind: "note" }, whole)).text, report: s.report(new Set(["note"]), []) };
+      };
+      const listed = send([]).report.masked.map(({ file, line, key }) => ({ file, line, key: key! }));
+      expect(listed.map((x) => x.line)).toEqual(lines);
+      for (const chosen of [listed, ...listed.map((x) => [x])]) expect(send(chosen).report).toMatchObject({ unknown: [], sentAsIs: chosen });
+      expect(send(listed).text).toBe(whole);
+    }
     const scope = new RedactionScope({ notSecret: [{ pattern: "DB_*" }] });
     expect(withRedaction(scope, () => redactItem({ key: "note", kind: "note" }, text))).toEqual({ text, count: 0, items: [] });
   });
@@ -425,6 +446,7 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
       `'{"//' `.repeat(1.2e5),
       '{"value":' + " ".repeat(4e5) + "1:".repeat(3e5),
       `{"id":"token",${'"x":{"id":"token"},'.repeat(2e4)}${'"data":{"x":"y"},'.repeat(2e4)}}`,
+      `[{"name":"token","type":"x"},{"n":"${"\\\\".repeat(4e5)}"}]`,
       ...['"value" /**/', "/*x/**/", '/**//*"x"', '"value"' + " ".repeat(50), "\"\"\"'''`", '{"value":"""'].map((x) => `{"name":"token","type":"x",${x.repeat(Math.floor(8e5 / x.length))}`),
       // JSON as a whole, which is looked at once more for values.
       ...['"a:":"value:"', '{"a":[[]]}', '"\\u0022value"', "1", '"' + "a.".repeat(500) + '"'].map(
