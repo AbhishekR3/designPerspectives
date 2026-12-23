@@ -1,15 +1,16 @@
 /**
  * The connection test for a stored credential (Wave 23): one request to the provider, no retry, that says
  * whether the key is accepted. It sends the model-list request: one free call (the model list, no tokens).
- * The key goes only to the provider's pinned address (Ollama: the address in the BMO settings when they name
- * one), redirects are not followed, and nothing in the answer, a log or an error holds the value.
+ * The key goes only to the provider's pinned address (Ollama, which gets none: the address in the BMO settings when they name
+ * one; a server that speaks the OpenAI chat API: the address the BMO settings pair with exactly this credential, else no call
+ * is made), redirects are not followed, and nothing in the answer, a log or an error holds the value.
  */
 
 import { ModelError } from "../core/modelEdits.js";
 import type { CredentialStore } from "../core/credentials.js";
 import type { CredentialProvider, CredentialTestAnswer, CredentialTestResult } from "../shared/types.js";
-import { ANTHROPIC_VERSION, cleanError, readCapped, type DirectFetch } from "./providerBackend.js";
-import { credentialFor, destination, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
+import { ANTHROPIC_VERSION, cleanError, keyAskedFor, NAME_A_CREDENTIAL, readCapped, type DirectFetch } from "./providerBackend.js";
+import { credentialFor, destination, needsNoKey, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
 
 export interface TestRequest {
   base: string;
@@ -20,33 +21,37 @@ export interface TestRequest {
 export interface Tester {
   /** The provider's name in sentences. */
   label: string;
-  request(key: string, root: string): TestRequest;
+  /** Where the test of the stored credential `name` goes; null: nowhere, since the BMO settings (`s`; null: they cannot be read) pair no address with it. */
+  base(s: BmoSettings | null, name: string): string | null;
+  path: string;
+  headers(key: string): Record<string, string>;
   /** No key is needed (Ollama): the credential only has to open. */
   keyless?: boolean;
 }
 
+const bearer = (key: string): Record<string, string> => (key ? { authorization: `Bearer ${key}` } : {});
+
 export const TESTERS: Partial<Record<CredentialProvider, Tester>> = {
   anthropic: {
     label: "the Claude API",
-    request: (key) => ({ base: PROVIDER_BASE.anthropic, path: "/v1/models", headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION } }),
+    base: () => PROVIDER_BASE.anthropic,
+    path: "/v1/models",
+    headers: (key) => ({ "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION }),
   },
-  openai: {
-    label: "the OpenAI API",
-    request: (key) => ({ base: PROVIDER_BASE.openai, path: "/v1/models", headers: { authorization: `Bearer ${key}` } }),
-  },
+  openai: { label: "the OpenAI API", base: () => PROVIDER_BASE.openai, path: "/v1/models", headers: bearer },
   ollama: {
     label: "Ollama",
     keyless: true,
-    request: (_key, root) => {
-      let base = PROVIDER_BASE.ollama;
-      try {
-        const s = readSettings(root);
-        if (s.provider === "ollama") base = destination(s) ?? base;
-      } catch {
-        /* unreadable settings: the default address */
-      }
-      return { base, path: "/api/tags", headers: {} };
-    },
+    base: (s) => (s?.provider === "ollama" ? destination(s) : null) ?? PROVIDER_BASE.ollama,
+    path: "/api/tags",
+    headers: () => ({}),
+  },
+  "openai-compatible": {
+    label: "the model server",
+    // The address is one a person typed: a stored key goes there only when the settings name that key for it.
+    base: (s, name) => (s?.provider === "openai-compatible" && s.credential === name ? destination(s) : null),
+    path: "/v1/models",
+    headers: bearer,
   },
 };
 
@@ -68,6 +73,15 @@ export async function testCredential(store: CredentialStore, name: string, opts:
     return { name, result, reason: cleanError(reason, key), at: at(), saved };
   };
 
+  let settings: BmoSettings | null = null;
+  try {
+    settings = readSettings(opts.root);
+  } catch {
+    /* unreadable settings: Ollama's default address, and no address for a server of the person's own */
+  }
+  const base = tester.base(settings, name);
+  if (!base) throw new ModelError(`Choose "${name}" in the BMO settings first, with the address of your model server: dp sends a stored key only to the address it is chosen for.`);
+
   let key: string | null;
   try {
     key = store.peek(name);
@@ -75,19 +89,21 @@ export async function testCredential(store: CredentialStore, name: string, opts:
     key = null;
   }
   if (key === null) return finish("locked", "The credential is sealed with another key, so dp cannot open it to test it.", "");
-  const req = tester.request(tester.keyless ? "" : key, opts.root);
-  const r = await probe(req, opts);
+  const r = await probe({ base, path: tester.path, headers: tester.headers(tester.keyless ? "" : key) }, opts);
   return finish(r.result, r.reason, key);
 }
 
 /**
  * One GET of the test request: the address must stay on the request's base host, no redirects are followed, and nothing of
- * the answer is repeated.
+ * the answer is repeated. `noKey`: the server's name when the request carries no key, so the reason does not speak of one.
  */
-async function probe(req: TestRequest, opts: { fetch: DirectFetch; timeoutMs?: number }): Promise<{ result: CredentialTestResult; reason: string }> {
+async function probe(req: TestRequest, opts: { fetch: DirectFetch; timeoutMs?: number; noKey?: string }): Promise<{ result: CredentialTestResult; reason: string }> {
   const url = req.base.replace(/\/+$/, "") + req.path;
   const host = new URL(url).host;
   if (host !== new URL(req.base).host) return { result: "unreachable", reason: "The test address does not match the provider's address." };
+  // A key that went to an address a person typed: the answer names it, so a wrong address is seen.
+  const own = Object.keys(req.headers).length > 0 && !Object.values(PROVIDER_BASE).some((b) => new URL(b).host === host);
+  const who = own ? `The server at ${host}` : "The provider";
   try {
     const res = await opts.fetch(url, { method: "GET", headers: req.headers, signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000), redirect: "error" });
     if (res.ok) {
@@ -96,7 +112,7 @@ async function probe(req: TestRequest, opts: { fetch: DirectFetch; timeoutMs?: n
       } catch {
         /* ignored */
       }
-      return { result: "works", reason: "The provider accepted the key." };
+      return { result: "works", reason: opts.noKey ? `${opts.noKey} answered at ${host}.` : `${who} accepted the key.` };
     }
     // The body is not repeated: only its size is checked (64 KB), and the status says it.
     try {
@@ -105,9 +121,9 @@ async function probe(req: TestRequest, opts: { fetch: DirectFetch; timeoutMs?: n
       /* ignored */
     }
     const s = res.status;
-    if (s === 401 || s === 402 || s === 403) return { result: "refused", reason: `The provider refused the key (HTTP ${s}).` };
+    if (s === 401 || s === 402 || s === 403) return { result: "refused", reason: opts.noKey ? keyAskedFor(opts.noKey, s) : `${who} refused the key (HTTP ${s}).` };
     if (s >= 300 && s < 400) return { result: "unreachable", reason: `${host} answered with a redirect (HTTP ${s}); redirects are not followed.` };
-    return { result: "unreachable", reason: `${host} answered HTTP ${s}, so the key could not be checked.` };
+    return { result: "unreachable", reason: `${host} answered HTTP ${s}${opts.noKey ? "" : ", so the key could not be checked"}.` };
   } catch (e) {
     const timedOut = (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError";
     const msg = timedOut ? "it gave no answer in time" : String((e as Error)?.message ?? e);
@@ -130,8 +146,10 @@ export async function testDirectRoute(
   const base = destination(s);
   if (!tester || !base) return { result: "refused", reason: "The endpoint in the BMO settings is not allowed." };
   let key = "";
-  if (!tester.keyless) {
+  const keyless = needsNoKey(s);
+  if (!keyless) {
     const c = credentialFor(s, store);
+    if (!c && s.provider === "openai-compatible" && !s.credential) return { result: "refused", reason: NAME_A_CREDENTIAL };
     if (!c) return { result: "refused", reason: s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${tester.label}.` };
     let v: string | null;
     try {
@@ -143,7 +161,7 @@ export async function testDirectRoute(
       return { result: "locked", reason: `The credential "${c.name}" cannot be opened with this server's key (DP_SECRET_KEY or dp's key file), or is for another provider.` };
     key = v;
   }
-  const r = await probe({ ...tester.request(key, opts.root), base }, opts);
-  const reason = tester.keyless && r.result === "works" ? `${tester.label} answered at ${new URL(base).host}.` : r.reason;
-  return { result: r.result, reason: cleanError(reason, key) };
+  const noKey = keyless ? `${tester.label[0]!.toUpperCase()}${tester.label.slice(1)}` : undefined;
+  const r = await probe({ base, path: tester.path, headers: tester.headers(key) }, { ...opts, noKey });
+  return { result: r.result, reason: cleanError(r.reason, key) };
 }

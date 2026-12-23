@@ -1,19 +1,24 @@
 /**
- * The direct backend (COD-02, plan section 5): dp calls a model itself, opt in, through one of three
- * providers: the Claude API, the OpenAI API, or Ollama on this computer. Plain `fetch` (injectable), no SDK,
- * no new dependency: each provider is one small request shape.
+ * The direct backend (COD-02, plan section 5): dp calls a model itself, opt in, through one of four
+ * providers: the Claude API, the OpenAI API, Ollama on this computer, or a server of the person's own that speaks
+ * the OpenAI chat API (`openai-compatible`, Wave 14a). Plain `fetch` (injectable), no SDK, no new dependency: each
+ * provider is one small request shape.
  *
  * Common rules:
  * - the address comes from the settings only (settings.ts pins the cloud hosts and checks every endpoint);
  *   nothing in a prompt or an answer can change the URL, the headers or which files are read;
  * - `redirect: "error"`: the key never follows an answer to another address; a 3xx is an error;
  * - one deadline (`timeoutSeconds`) for the whole run, combined with the caller's signal;
- * - ONE retry on 429, 5xx or a network error, after `retry-after` (at most 10 s) or 1 s;
+ * - ONE retry on 429, 5xx or a network error, after `retry-after` (at most 10 s) or 1 s; for Ollama also at once, with twice
+ *   the `num_ctx` (never over the model's window), when the one dp asked for was too small;
  * - a request body over `MAX_REQUEST_BYTES` is refused before anything is sent;
  * - structured output is requested with the task's schema, adapted to what each provider accepts
  *   (`providerSchema`), and the answer is turned back into the original shape (`restoreAnswer`); the task's
  *   own `validate` still checks it;
- * - errors carry the provider's message cut to 300 characters, never a header, the key or the prompt.
+ * - errors carry the provider's message cut to 300 characters, never a header, the key or the prompt; a server at an
+ *   address a person typed is not repeated at all (`openai-compatible`: the status only; Ollama: only its own error shape);
+ * - a prompt the model's server refuses as too long is `too-large` with the window to try (`tooLongReply`), and so is a local
+ *   server's answer to a prompt it seems to have cut without saying so (`checkWholePromptRead`).
  *
  * `logRun` keeps a record of each run in `.dp/bmo/runs/<n>.json` (not in `architecture/`: prompts hold code
  * excerpts): the task, the template and prompt version, the prompt's hash, provider, model, host, the sampling
@@ -28,8 +33,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
-import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, type BmoSettings, type Credentials, type Provider } from "./settings.js";
-import type { BmoMaskedItem, BmoNotMaskedItem } from "../shared/types.js";
+import { suggestedWindow, WINDOW_LIMITS } from "./contextWindow.js";
+import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, needsNoKey, type BmoSettings, type Credentials, type Provider } from "./settings.js";
+import type { BmoMaskedItem, BmoNotMaskedItem, BmoRunLimits } from "../shared/types.js";
 
 /** The `fetch` the direct backend uses (the global `fetch` fits; tests inject a stub). */
 export type DirectFetch = (
@@ -55,9 +61,18 @@ const MAX_RETRY_WAIT_MS = 10_000;
 const ERROR_TEXT = 300;
 
 /** The path added to the base address, per provider. */
-export const PROVIDER_PATH: Record<Provider, string> = { anthropic: "/v1/messages", openai: "/v1/chat/completions", ollama: "/api/chat" };
+export const PROVIDER_PATH: Record<Provider, string> = {
+  anthropic: "/v1/messages",
+  openai: "/v1/chat/completions",
+  ollama: "/api/chat",
+  "openai-compatible": "/v1/chat/completions",
+};
 
-const PROVIDER_NAME: Record<Provider, string> = { anthropic: "The Claude API", openai: "The OpenAI API", ollama: "Ollama" };
+const PROVIDER_NAME: Record<Provider, string> = { anthropic: "The Claude API", openai: "The OpenAI API", ollama: "Ollama", "openai-compatible": "The model server" };
+
+/** A model server of the person's own. It takes the JSON Schema nearly as it is (no strict form to turn back), temperature 0
+ *  and a seed, and may cut a prompt that is too long without saying so. */
+const isOwnServer = (provider: Provider | string | null | undefined): boolean => provider === "ollama" || provider === "openai-compatible";
 
 /** API version sent to the Claude API (verified 2026-11-16 against the claude-api reference). */
 export const ANTHROPIC_VERSION = "2026-10-21";
@@ -99,6 +114,8 @@ const DROP: Record<Provider, Set<string>> = {
   openai: new Set(["$schema", "$id", "title", "minLength", "maxLength", "uniqueItems", "prefixItems", "propertyNames", "minProperties", "maxProperties", "patternProperties"]),
   // Ollama takes a JSON Schema as `format`; only the document's own metadata is left out (and see OLLAMA_MAX_ITEMS).
   ollama: new Set(["$schema", "$id"]),
+  // A server that speaks the OpenAI chat API: as Ollama (checked 2026-12-22 against Ollama's own /v1); most build the same kind of grammar.
+  "openai-compatible": new Set(["$schema", "$id"]),
 };
 
 /** Ollama writes a list's bounds out in its grammar: above about 1,000 items it fails ("failed to parse grammar",
@@ -109,7 +126,7 @@ const isMapNode = (s: S): boolean => isObj(s.additionalProperties);
 
 function adapt(provider: Provider, node: unknown): unknown {
   if (!isObj(node)) return node;
-  const strict = provider !== "ollama";
+  const strict = !isOwnServer(provider);
   if (strict && isMapNode(node)) {
     // A map (name → value) cannot be described when every object must have additionalProperties false, so it
     // becomes a list of {key, value} pairs; restoreAnswer turns it back.
@@ -129,7 +146,7 @@ function adapt(provider: Provider, node: unknown): unknown {
   const out: S = {};
   for (const [k, v] of Object.entries(node)) {
     if (DROP[provider].has(k)) continue;
-    if (provider === "ollama" && k === "maxItems" && typeof v === "number" && v > OLLAMA_MAX_ITEMS) continue;
+    if (!strict && k === "maxItems" && typeof v === "number" && v > OLLAMA_MAX_ITEMS) continue;
     if (k === "properties" && isObj(v)) out.properties = Object.fromEntries(Object.entries(v).map(([p, s]) => [p, adapt(provider, s)]));
     else if (k === "$defs" && isObj(v)) out.$defs = Object.fromEntries(Object.entries(v).map(([p, s]) => [p, adapt(provider, s)]));
     else if ((k === "oneOf" || k === "anyOf" || k === "allOf") && Array.isArray(v)) out[strict && k === "oneOf" ? "anyOf" : k] = v.map((s) => adapt(provider, s));
@@ -214,7 +231,7 @@ function back(provider: Provider, root: S, node: unknown, value: unknown): unkno
 
 /** An answer written against `providerSchema` turned back into the original schema's shape (text that is not JSON is returned as is). */
 export function restoreAnswer(provider: Provider, schema: object, text: string): string {
-  if (provider === "ollama") return text;
+  if (isOwnServer(provider)) return text;
   let v: unknown;
   try {
     v = JSON.parse(text);
@@ -228,7 +245,7 @@ export function restoreAnswer(provider: Provider, schema: object, text: string):
 export function toProviderValue(provider: Provider, schema: object, value: unknown): unknown {
   const root = schema as S;
   const fwd = (node: unknown, v: unknown): unknown => {
-    if (!isObj(node) || provider === "ollama") return v;
+    if (!isObj(node) || isOwnServer(provider)) return v;
     const n = resolve(root, node);
     if (isMapNode(n)) return isObj(v) ? Object.entries(v).map(([key, x]) => ({ key, value: fwd(n.additionalProperties, x) })) : v;
     const alts = Array.isArray(n.oneOf) ? n.oneOf : Array.isArray(n.anyOf) ? n.anyOf : null;
@@ -252,7 +269,7 @@ export function toProviderValue(provider: Provider, schema: object, value: unkno
 
 // ------------------------------------------------------------------ sampling (Q1.4)
 
-/** The seed sent where the API has one (OpenAI, Ollama). A seed makes a repeat more likely, never certain. */
+/** The seed sent where the API has one (OpenAI, the local servers). A seed makes a repeat more likely, never certain. */
 export const BMO_SEED = 1;
 
 /** What a run asks for: temperature and seed, or null where the request leaves it out (the run log records both). */
@@ -275,10 +292,11 @@ const OPENAI_SAMPLING_MODELS = /^(gpt-4o|gpt-4\.1)(?:-|$)/;
  *   `top_k` is refused (400) on every model, and the API has no seed (claude-api reference, checked 2026-12-18).
  * - OpenAI: temperature 0 and `BMO_SEED` for the models in `OPENAI_SAMPLING_MODELS` only.
  * - Ollama: `options.temperature` 0 and `options.seed` (docs.ollama.com /api/chat ModelOptions, checked 2026-12-18).
+ * - A server that speaks the OpenAI chat API: `temperature` 0 and `seed` (checked 2026-12-22 against Ollama's own /v1).
  * - Anything else (the handoff, a fake backend): none.
  */
 export function samplingFor(provider: Provider | string | null | undefined, model: string | null | undefined): Sampling {
-  if (provider === "ollama") return { temperature: 0, seed: BMO_SEED };
+  if (isOwnServer(provider)) return { temperature: 0, seed: BMO_SEED };
   if (provider === "openai" && model && OPENAI_SAMPLING_MODELS.test(model)) return { temperature: 0, seed: BMO_SEED };
   return { temperature: null, seed: null };
 }
@@ -290,6 +308,10 @@ interface Call {
   headers: Record<string, string>;
   body: S;
   parse(text: string): BmoResult;
+  /** Ollama: the context size asked for (`num_ctx`). */
+  numCtx?: number;
+  /** Ollama: the same request with twice the `num_ctx` (at most the model's window), when this one asked for less than the window. */
+  wider?: Call;
 }
 
 /** Thrown by an attempt that may be tried once more. */
@@ -298,6 +320,13 @@ class Retryable extends Error {
     readonly waitMs: number,
     readonly final: BmoError,
   ) {
+    super(final.message);
+  }
+}
+
+/** Thrown by an attempt that ran out of context; it is tried once more only when the call has a `wider` form. */
+class OutOfContext extends Error {
+  constructor(readonly final: BmoError) {
     super(final.message);
   }
 }
@@ -331,7 +360,6 @@ function jsonOrNull(text: string): unknown {
   }
 }
 
-/** The provider's own error message from an error body (`{error: {message}}` or `{error: "..."}`). */
 /**
  * The answer's text, read as a stream and cut off at `max` bytes: a server that sends more than that (or never
  * stops) is not read to the end. A declared length over the limit is refused before reading. Falls back to `text()` for
@@ -363,6 +391,7 @@ export async function readCapped(res: Awaited<ReturnType<DirectFetch>>, max: num
   return out + decoder.decode();
 }
 
+/** The provider's own error message from an error body (`{error: {message}}` or `{error: "..."}`). */
 function providerMessage(body: string): string {
   const j = jsonOrNull(body);
   if (isObj(j)) {
@@ -377,8 +406,114 @@ function providerMessage(body: string): string {
 /** An answer cut off at the output limit; `who` names what stopped ("Ollama", "The Claude API"). Marked `cutOff`, so the evaluation tells it from other failures. */
 export const cutOffError = (who: string): BmoError =>
   new BmoError("invalid-output", `The answer was cut off at the output limit (${who} stopped before it was complete). Ask for less, or raise the output limit.`, { cutOff: true });
-const cutOff = (provider: Provider) => cutOffError(PROVIDER_NAME[provider]);
+/** An answer that stopped at the output limit. When the context window set that limit, raising `maxOutputTokens` changes nothing, so the text does not say it. */
+function cutOff(provider: Provider, limits?: BmoRunLimits): BmoError {
+  if (!limits || limits.replyTokens < Math.floor(limits.window.tokens / 4)) return cutOffError(PROVIDER_NAME[provider]);
+  return new BmoError(
+    "invalid-output",
+    `The answer was cut off (${PROVIDER_NAME[provider]} stopped before it was complete): the model's context window of ${fmt(limits.window.tokens)} tokens leaves ${fmt(limits.replyTokens)} for the reply. Ask for less, or use a model with a larger context window.`,
+    { cutOff: true },
+  );
+}
 const refused = (provider: Provider, detail?: string) => new BmoError("refused", `${PROVIDER_NAME[provider]} declined to answer${detail ? ` (${cut(detail)})` : ""}.`);
+
+// ------------------------------------------------------------------ the context window (Wave 14a)
+
+const fmt = (n: number): string => n.toLocaleString("en-US");
+const promptTokens = (req: Pick<BmoRequest, "system" | "user">): number => estimateTokens(req.system) + estimateTokens(req.user);
+
+/** An answer that stopped because the context window was full, not at the output limit: raising that limit would not help. */
+const windowFull = (windowTokens?: number): BmoError =>
+  new BmoError("invalid-output", `The answer was cut off: the model's context window${windowTokens ? ` (${fmt(windowTokens)} tokens)` : ""} was full. Send a smaller prompt or ask for less.`, {
+    cutOff: true,
+  });
+
+/** Whether a local server stopped at the end of its context: it wrote clearly fewer tokens than it was allowed to (at the output
+ *  limit the two are the same, measured on Ollama 0.40.23; the 10% is for servers that count a little differently). */
+const stoppedAtWindow = (written: number | undefined, maxOut: number): boolean => written !== undefined && written < maxOut * 0.9;
+
+/** What a server says about a prompt that is too long, in its own token counts (null: it gives none). */
+interface TooLong {
+  tokens: number | null;
+  window: number | null;
+}
+
+/** The part of an error body that is looked at for the words of a "too long" reply. */
+const TOO_LONG_TEXT = 8_192;
+const TOKENS = String.raw`(\d[\d,]{2,10})`;
+const CONTEXT = String.raw`(?:context[ _-]?(?:length|size|window|limit)|maximum model length|max_seq_len|n_ctx)`;
+const NAMES_CONTEXT = new RegExp(CONTEXT, "i");
+const SAYS_OVER = /exceed|too long|too large|(?:longer|larger|greater|more) than|overflow|maximum context length is/i;
+const UNDER = new RegExp(`(?:\\d|tokens) ?> ?${TOKENS}\\b`);
+const WINDOW_IS = new RegExp(`${CONTEXT}(?: is| of|:)?(?: only| at most)? ?\\(?${TOKENS}\\b`, "i");
+const PROMPT_IS = new RegExp(`(?:request(?!ed)|prompt|input|messages)\\D{0,30}${TOKENS} (?:input )?tokens`, "i");
+/** A token count a server gave: a whole number up to the largest window there can be, else null. */
+const tokenCount = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= WINDOW_LIMITS.max ? v : null);
+const countIn = (re: RegExp, text: string): number | null => tokenCount(Number(re.exec(text)?.[1]?.replace(/,/g, "")));
+
+/**
+ * Whether an error answer means "the prompt is too long for the model": by its code or type first (OpenAI and vLLM
+ * `context_length_exceeded`, llama-server `exceed_context_size_error` with its counts), else by its words, since the Claude
+ * API, Ollama and most local servers only say it in a sentence. Null: something else. Only numbers are taken from the body.
+ */
+function tooLongReply(status: number, body: string): TooLong | null {
+  const j = body.length <= MAX_REQUEST_BYTES ? jsonOrNull(body) : null;
+  const e: S = isObj(j) ? (isObj(j.error) ? j.error : j) : {};
+  const coded = [e.type, e.code].some((c) => c === "context_length_exceeded" || c === "exceed_context_size_error");
+  // Of a JSON answer only its message: another part of it can repeat the request, whose words say nothing about the error.
+  const text = (isObj(j) ? providerMessage(body) || (typeof j.detail === "string" ? j.detail : "") : body).slice(0, TOO_LONG_TEXT);
+  if (!coded) {
+    if (![400, 413, 422, 500].includes(status)) return null;
+    if (!/prompt is too long/i.test(text) && !(NAMES_CONTEXT.test(text) && SAYS_OVER.test(text))) return null;
+  }
+  // "... 208310 tokens > 200000 maximum", else "maximum context length is 4096 tokens", "available context size (2048 tokens)".
+  const window = tokenCount(e.n_ctx) ?? countIn(UNDER, text) ?? countIn(WINDOW_IS, text);
+  const tokens = tokenCount(e.n_prompt_tokens) ?? countIn(PROMPT_IS, text);
+  return { window, tokens: tokens !== null && (window === null || tokens > window) ? tokens : null };
+}
+
+const SMALLER_PROMPT = "Send a smaller prompt.";
+
+/** What to do about a prompt that is too long. `refused`: the context that was too small, the known window unless dp asked for less (Ollama); null: not known. */
+function windowAdvice(limits: BmoRunLimits | undefined, server: number | null, refused: number | null = limits?.window.tokens ?? null): { text: string; suggested: number | null } {
+  const suggested = suggestedWindow(refused, server);
+  if (suggested !== null) return { suggested, text: `Set the ${limits ? "" : "model's "}context window to ${fmt(suggested)} or lower in the BMO settings, or send a smaller prompt.` };
+  return { suggested, text: limits ? SMALLER_PROMPT : "Set the model's context window in the BMO settings, or send a smaller prompt." };
+}
+
+/** The `too-large` error of a prompt the model's server did not take whole; `limit` null: nobody gave a number. */
+function tooLargeError(message: string, req: BmoRequest, estTokens: number, limit: number | null, suggested: number | null): BmoError {
+  return new BmoError("too-large", message, { tooLarge: { estTokens, limit, limits: req.limits ?? null, narrow: "", ...(suggested !== null ? { suggestedWindow: suggested } : {}) } });
+}
+
+/** A prompt the server refused as too long, in plain words: who refused it, its size and the window to try. */
+function refusedAsTooLong(provider: Provider, model: string, req: BmoRequest, call: Call, said: TooLong): BmoError {
+  // Ollama's number is news only when it is below the num_ctx dp asked for: the model's own maximum, since Ollama lowers num_ctx to it.
+  const server = said.window !== null && said.window < (call.numCtx ?? Infinity) ? said.window : null;
+  const tokens = said.tokens ?? promptTokens(req);
+  // A context that could still have been doubled says nothing about the window (the one retry went to another failure). One that
+  // could not does: it was the whole window, or about three times the estimate, so the model reads less than it (a window typed too high).
+  const advice = call.wider && server === null ? { suggested: null, text: SMALLER_PROMPT } : windowAdvice(req.limits, server, call.numCtx);
+  const reads = server !== null ? `; it reads at most ${fmt(server)}` : "";
+  const message = `${PROVIDER_NAME[provider]} refused the prompt as too long for ${model}: it is about ${fmt(tokens)} tokens${reads}. ${advice.text}`;
+  return tooLargeError(message, req, tokens, server ?? call.numCtx ?? req.limits?.window.tokens ?? null, advice.suggested);
+}
+
+/**
+ * Refuse a local server's answer when it says it read less than half of what dp estimates it was sent: it cut the prompt
+ * without an error (Ollama's /v1 does: a 60,000-token prompt came back as 16,387 with a 200). Approximate: dp's estimate is
+ * bytes ÷ 4 and was measured 30% low, so a small cut is not noticed. A missing count or 0 is "not reported": no check.
+ * `read`: the server's count. Asked before a cut-off answer is told, since the cut prompt is then the thing to fix.
+ */
+function checkWholePromptRead(provider: Provider, req: BmoRequest, read: number | undefined): void {
+  const sent = promptTokens(req);
+  if (!isOwnServer(provider) || read === undefined || read <= 0 || read >= sent / 2) return;
+  const advice = windowAdvice(req.limits, read);
+  const message = `${PROVIDER_NAME[provider]} seems to have read only part of the prompt (about ${fmt(read)} of ${fmt(sent)} tokens), so its answer is not used. ${advice.text}`;
+  throw tooLargeError(message, req, sent, read, advice.suggested);
+}
+
+// ------------------------------------------------------------------ one request shape per provider
 
 function anthropicCall(base: string, model: string, key: string, req: BmoRequest, maxOut: number, s: BmoSettings): Call {
   // Verified 2026-11-16 (claude-api reference: curl/examples.md, shared/tool-use-concepts.md, error-codes.md):
@@ -398,7 +533,7 @@ function anthropicCall(base: string, model: string, key: string, req: BmoRequest
 }
 
 /** The Claude API's answer: a server-sent event stream (or one JSON message, from a proxy that does not stream). */
-export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema">): BmoResult {
+export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "limits">): BmoResult {
   const blocks: { type: string; text: string }[] = [];
   let stop: string | null = null;
   let model: string | undefined;
@@ -476,7 +611,8 @@ export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema">): B
     if (!sawStart) throw new BmoError("invalid-output", "The Claude API sent no message.");
   }
   if (stop === "refusal") throw refused("anthropic", detail);
-  if (stop === "max_tokens") throw cutOff("anthropic");
+  if (stop === "max_tokens") throw cutOff("anthropic", req.limits);
+  if (stop === "model_context_window_exceeded") throw windowFull(req.limits?.window.tokens);
   if (stop === null) throw new BmoError("invalid-output", "The Claude API's answer ended before it was complete.");
   // After a server-side fallback, only the text after the last switch point is the answer.
   const lastFallback = blocks.reduce((at, b, i) => (b?.type === "fallback" ? i : at), -1);
@@ -518,37 +654,89 @@ function openaiCall(base: string, model: string, key: string, req: BmoRequest, m
     url: `${base}${PROVIDER_PATH.openai}`,
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body,
-    parse: (text) => parseOpenai(text, req),
+    parse: (text) => parseOpenai(text, req, "openai", maxOut),
   };
 }
 
-export function parseOpenai(text: string, req: Pick<BmoRequest, "schema">): BmoResult {
+function compatibleCall(base: string, model: string, key: string, req: BmoRequest, maxOut: number): Call {
+  // The part of the Chat Completions API that local servers share: `system` (not `developer`), `max_tokens` (not
+  // max_completion_tokens), no `store`. Checked 2026-12-22 against Ollama 0.40.23's own /v1/chat/completions, json_schema
+  // response_format included; it takes `strict` with a schema that is not in OpenAI's strict form. The key goes only to a
+  // server the settings name a credential for (`needsNoKey`).
+  const sampling = samplingFor("openai-compatible", model);
+  const body: S = {
+    model,
+    messages: [
+      { role: "system", content: req.system },
+      { role: "user", content: req.user },
+    ],
+    max_tokens: maxOut,
+    stream: false,
+    temperature: sampling.temperature,
+    seed: sampling.seed,
+  };
+  if (req.schema) body.response_format = { type: "json_schema", json_schema: { name: "dp_answer", strict: true, schema: providerSchema("openai-compatible", req.schema) } };
+  return {
+    url: `${base}${PROVIDER_PATH["openai-compatible"]}`,
+    headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
+    body,
+    parse: (text) => parseOpenai(text, req, "openai-compatible", maxOut),
+  };
+}
+
+/** A chat completion, from the OpenAI API or from a server that speaks its chat API (of which nothing unexpected is repeated: the address is one a person typed). */
+export function parseOpenai(text: string, req: BmoRequest, provider: "openai" | "openai-compatible", maxOut: number): BmoResult {
+  const who = PROVIDER_NAME[provider];
+  const own = isOwnServer(provider);
   const j = jsonOrNull(text);
-  if (!isObj(j) || !Array.isArray(j.choices) || !isObj(j.choices[0])) throw new BmoError("invalid-output", "The OpenAI API sent an answer that is not a chat completion.");
+  if (!isObj(j) || !Array.isArray(j.choices) || !isObj(j.choices[0])) throw new BmoError("invalid-output", `${who} sent an answer that is not a chat completion.`);
   const c = j.choices[0];
   const msg = isObj(c.message) ? c.message : {};
-  if (typeof msg.refusal === "string" && msg.refusal) throw refused("openai", msg.refusal);
-  if (c.finish_reason === "content_filter") throw refused("openai", "content filter");
-  if (c.finish_reason === "length") throw cutOff("openai");
-  if (typeof msg.content !== "string" || !msg.content.trim()) throw new BmoError("invalid-output", "The OpenAI API sent no text.");
-  const result: BmoResult = { text: req.schema ? restoreAnswer("openai", req.schema, msg.content) : msg.content, usage: {} };
-  if (isObj(j.usage)) {
-    const i = num(j.usage.prompt_tokens);
-    const o = num(j.usage.completion_tokens);
-    if (i !== undefined) result.usage!.inputTokens = i;
-    if (o !== undefined) result.usage!.outputTokens = o;
-  }
-  if (typeof j.model === "string") result.model = j.model;
+  const usage = isObj(j.usage) ? j.usage : {};
+  const i = num(usage.prompt_tokens);
+  const o = num(usage.completion_tokens);
+  checkWholePromptRead(provider, req, i);
+  if (typeof msg.refusal === "string" && msg.refusal) throw refused(provider, own ? undefined : msg.refusal);
+  if (c.finish_reason === "content_filter") throw refused(provider, "content filter");
+  if (c.finish_reason === "length") throw own && stoppedAtWindow(o, maxOut) ? windowFull(req.limits?.window.tokens) : cutOff(provider, req.limits);
+  if (typeof msg.content !== "string" || !msg.content.trim()) throw new BmoError("invalid-output", `${who} sent no text.`);
+  const result: BmoResult = { text: req.schema ? restoreAnswer(provider, req.schema, msg.content) : msg.content, usage: {} };
+  if (i !== undefined) result.usage!.inputTokens = i;
+  if (o !== undefined) result.usage!.outputTokens = o;
+  if (isModelName(j.model)) result.model = j.model;
   return result;
 }
 
-function ollamaCall(base: string, model: string, req: BmoRequest, maxOut: number): Call {
+/** The most `num_ctx` asked for when no window is known. */
+const OLLAMA_MAX_CTX = 262_144;
+/** Room for an estimate that is too low: bytes ÷ 4 gave 5,790 for a JSON-like text of 7,558 tokens (gemma3:1b, 2026-12-22). */
+const ESTIMATE_SLACK = 1.5;
+/** Ollama loads the model again whenever `num_ctx` changes (measured 2026-12-22), so runs of a similar size ask for the same one. */
+const CTX_STEP = 4_096;
+
+/**
+ * The `num_ctx` for a prompt of about `estimate` tokens and a reply of at most `maxOut`: both, with room for an estimate that is
+ * too low and for the chat's own tokens, rounded up to a step and never over the model's window (null: not known).
+ */
+export function ollamaContext(estimate: number, maxOut: number, window: number | null): number {
+  const need = Math.ceil(estimate * ESTIMATE_SLACK) + maxOut + 1024;
+  return Math.min(window ?? OLLAMA_MAX_CTX, Math.ceil(need / CTX_STEP) * CTX_STEP);
+}
+
+function ollamaCall(base: string, model: string, req: BmoRequest, maxOut: number, s: BmoSettings): Call {
   // Verified 2026-11-16 (docs.ollama.com: /api/chat, structured outputs, errors): POST /api/chat with model,
   // messages, stream false, `format` a JSON schema, options.num_predict; message.content, done, done_reason,
-  // prompt_eval_count, eval_count; errors {error: "..."}. Not verified: done_reason "length" at num_predict,
-  // and options.num_ctx (set so a long prompt is not cut silently at the small default context).
-  // options.temperature and options.seed: checked 2026-12-18 (ModelOptions of /api/chat).
+  // prompt_eval_count, eval_count; errors {error: "..."}. options.temperature and options.seed: checked 2026-12-18
+  // (ModelOptions of /api/chat). Measured 2026-12-22 on 0.40.23:
+  // - a prompt over num_ctx is cut with a 200 unless `truncate` is false (then a 400);
+  // - with `shift` left on, a reply that reaches the end of num_ctx drops the start of the prompt; with false it stops
+  //   (done_reason "length"), so both are sent as false;
+  // - done_reason is "length" at num_predict too, with eval_count = num_predict; num_ctx over the model's maximum is lowered to it;
+  // - prompt_eval_count is the full count, also for a cached prompt.
   const sampling = samplingFor("ollama", model);
+  const window = req.limits?.window.tokens ?? null;
+  const numCtx = ollamaContext(promptTokens(req), maxOut, window);
+  const most = window ?? OLLAMA_MAX_CTX;
   const body: S = {
     model,
     messages: [
@@ -556,15 +744,20 @@ function ollamaCall(base: string, model: string, req: BmoRequest, maxOut: number
       { role: "user", content: req.user },
     ],
     stream: false,
-    options: {
-      num_predict: maxOut,
-      num_ctx: Math.min(262_144, estimateTokens(req.system) + estimateTokens(req.user) + maxOut + 1024),
-      temperature: sampling.temperature,
-      seed: sampling.seed,
-    },
+    truncate: false,
+    shift: false,
+    options: { num_predict: maxOut, num_ctx: numCtx, temperature: sampling.temperature, seed: sampling.seed },
   };
+  if (s.keepAliveSeconds !== undefined) body.keep_alive = s.keepAliveSeconds;
   if (req.schema) body.format = providerSchema("ollama", req.schema);
-  return { url: `${base}${PROVIDER_PATH.ollama}`, headers: { "content-type": "application/json" }, body, parse: (text) => parseOllama(text) };
+  const callFor = (ctx: number): Call => ({
+    url: `${base}${PROVIDER_PATH.ollama}`,
+    headers: { "content-type": "application/json" },
+    body: { ...body, options: { ...(body.options as S), num_ctx: ctx } },
+    parse: (text) => parseOllama(text, req, maxOut, ctx),
+    numCtx: ctx,
+  });
+  return { ...callFor(numCtx), ...(numCtx < most ? { wider: callFor(Math.min(most, numCtx * 2)) } : {}) };
 }
 
 /** What an Ollama error says, when the body is exactly `{"error": "<short text>"}`; otherwise "" (the body is not repeated). */
@@ -575,21 +768,31 @@ function ollamaErrorText(body: string): string {
 
 const NOT_EXPECTED = "The model server did not answer in the expected format.";
 
-export function parseOllama(text: string): BmoResult {
+/** Is what a server names as its model a name to keep? It is shown and logged, so a long text or one with control characters is not. */
+const isModelName = (v: unknown): v is string => typeof v === "string" && /^[^\p{Cc}]{1,200}$/u.test(v);
+/** An `openai-compatible` server that needs a key none was named for: dp never picks one (settings.ts). */
+export const NAME_A_CREDENTIAL = "The model server is not this computer, so name the stored credential to use for it in the BMO settings.";
+/** A server that asks for a key when none was sent (`who`: its name). Ollama never gets one, so naming one would not help there. */
+export const keyAskedFor = (who: string, status: number): string =>
+  `${who} asks for a key (HTTP ${status}). ${who === PROVIDER_NAME.ollama ? "dp sends no key to Ollama." : "Name the stored credential to use for it in the BMO settings."}`;
+
+/** Ollama's answer to a request with `numCtx` as its context size (named as the window only when it was all of it). */
+export function parseOllama(text: string, req: BmoRequest, maxOut: number, numCtx: number): BmoResult {
   const j = jsonOrNull(text);
   // Nothing of a reply in another shape is repeated: the endpoint is reached by the server, so a wrong address could otherwise show what is behind it.
   if (!isObj(j)) throw new BmoError("invalid-output", NOT_EXPECTED);
   const err = ollamaErrorText(text);
   if (err) throw new BmoError("backend", `Ollama failed: ${cut(err)}`);
-  if (j.done_reason === "length") throw cutOff("ollama");
+  const i = num(j.prompt_eval_count);
+  const o = num(j.eval_count);
+  checkWholePromptRead("ollama", req, i);
+  if (j.done_reason === "length") throw stoppedAtWindow(o, maxOut) ? new OutOfContext(windowFull(numCtx === req.limits?.window.tokens ? numCtx : undefined)) : cutOff("ollama", req.limits);
   const content = isObj(j.message) ? j.message.content : undefined;
   if (typeof content !== "string" || !content.trim()) throw new BmoError("invalid-output", NOT_EXPECTED);
   const result: BmoResult = { text: content, usage: {} };
-  const i = num(j.prompt_eval_count);
-  const o = num(j.eval_count);
   if (i !== undefined) result.usage!.inputTokens = i;
   if (o !== undefined) result.usage!.outputTokens = o;
-  if (typeof j.model === "string") result.model = j.model;
+  if (isModelName(j.model)) result.model = j.model;
   return result;
 }
 
@@ -633,21 +836,27 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
       if (!model) throw new BmoError("off", "Name the model to use in the BMO settings.");
       const host = new URL(base).host;
       let key = "";
-      if (provider !== "ollama") {
+      if (!needsNoKey(settings)) {
         const c = credentialFor(settings, credentials);
         const v = c?.usable ? credentials.get(c.name) : null;
-        if (!v) throw new BmoError("off", `There is no usable credential for ${PROVIDER_NAME[provider]}.`);
+        if (!v) {
+          if (provider !== "openai-compatible") throw new BmoError("off", `There is no usable credential for ${PROVIDER_NAME[provider]}.`);
+          throw new BmoError("off", settings.credential ? `The credential "${settings.credential}" cannot be used for the model server.` : NAME_A_CREDENTIAL);
+        }
         key = v;
       }
       /** Every message that leaves this function goes through here: no key, cut short. */
       const clean = (s: string) => cleanError(s, key);
-      const maxOut = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, MAX_OUTPUT_LIMIT));
-      const call =
-        provider === "anthropic" ? anthropicCall(base, model, key, req, maxOut, settings) : provider === "openai" ? openaiCall(base, model, key, req, maxOut) : ollamaCall(base, model, req, maxOut);
+      const maxOut = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, req.limits?.replyTokens ?? MAX_OUTPUT_LIMIT, MAX_OUTPUT_LIMIT));
+      const first = {
+        anthropic: () => anthropicCall(base, model, key, req, maxOut, settings),
+        openai: () => openaiCall(base, model, key, req, maxOut),
+        ollama: () => ollamaCall(base, model, req, maxOut, settings),
+        "openai-compatible": () => compatibleCall(base, model, key, req, maxOut),
+      }[provider]();
       // The address is the settings' destination and nothing else (a last check before the key goes out).
-      if (new URL(call.url).host !== host) throw new BmoError("refused", "The request address does not match the settings.");
-      const body = JSON.stringify(call.body);
-      if (Buffer.byteLength(body, "utf-8") > MAX_REQUEST_BYTES) {
+      if (new URL(first.url).host !== host) throw new BmoError("refused", "The request address does not match the settings.");
+      if (Buffer.byteLength(JSON.stringify(first.body), "utf-8") > MAX_REQUEST_BYTES) {
         throw new BmoError("too-large", `The request is over ${MAX_REQUEST_BYTES / (1024 * 1024)} MB; lower the digest budget or split the work.`);
       }
       const timeoutMs = settings.timeoutSeconds * 1000;
@@ -655,11 +864,11 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
       const stopped = () =>
         req.signal?.aborted ? new BmoError("backend", "The run was cancelled.") : new BmoError("backend", `${PROVIDER_NAME[provider]} gave no answer in ${settings.timeoutSeconds} seconds.`);
 
-      const attempt = async (): Promise<BmoResult> => {
+      const attempt = async (call: Call): Promise<BmoResult> => {
         let res;
         let text: string;
         try {
-          res = await doFetch(call.url, { method: "POST", headers: call.headers, body, signal, redirect: "error" });
+          res = await doFetch(call.url, { method: "POST", headers: call.headers, body: JSON.stringify(call.body), signal, redirect: "error" });
           text = await readCapped(res, MAX_RESPONSE_BYTES, host);
         } catch (e) {
           if (e instanceof BmoError) throw e;
@@ -668,9 +877,13 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
         }
         if (res.status >= 300 && res.status < 400) throw new BmoError("backend", `${host} answered with a redirect (${res.status}); redirects are not followed.`);
         if (!res.ok) {
-          // Ollama is on this computer or a machine the settings name: only its own error shape ({"error": "..."}) is repeated, never another body.
-          const msg = provider === "ollama" ? ollamaErrorText(text) : providerMessage(text);
-          if (res.status === 401 || res.status === 403) throw new BmoError("backend", `${PROVIDER_NAME[provider]} refused the credential (${res.status}).`);
+          const tooLong = tooLongReply(res.status, text);
+          if (tooLong) throw new OutOfContext(refusedAsTooLong(provider, model, req, call, tooLong));
+          // Ollama is on this computer or a machine the settings name: only its own error shape ({"error": "..."}) is repeated, never
+          // another body. An `openai-compatible` server has no shape of its own, so nothing of its body is.
+          const msg = provider === "ollama" ? ollamaErrorText(text) : provider === "openai-compatible" ? "" : providerMessage(text);
+          if (res.status === 401 || res.status === 403)
+            throw new BmoError("backend", key ? `${PROVIDER_NAME[provider]} refused the credential (${res.status}).` : keyAskedFor(PROVIDER_NAME[provider], res.status));
           const err = new BmoError("backend", clean(`${PROVIDER_NAME[provider]} answered ${res.status}${msg ? `: ${msg}` : ""}`));
           if (res.status === 429 || res.status >= 500) throw new Retryable(retryAfterMs(res.headers?.get("retry-after")), err);
           throw err;
@@ -678,26 +891,33 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
         try {
           return call.parse(text);
         } catch (e) {
+          if (e instanceof OutOfContext) throw e;
           if (e instanceof Retryable) throw new Retryable(e.waitMs, new BmoError(e.final.kind, clean(e.final.message)));
-          if (e instanceof BmoError) throw new BmoError(e.kind, clean(e.message), { cutOff: e.cutOff });
+          if (e instanceof BmoError) throw new BmoError(e.kind, clean(e.message), { cutOff: e.cutOff, tooLarge: e.tooLarge });
           throw new BmoError("invalid-output", `${PROVIDER_NAME[provider]} sent an answer that could not be read.`);
         }
       };
 
+      const final = (e: unknown) => (e instanceof Retryable || e instanceof OutOfContext ? e.final : e);
+      let second = first;
       try {
-        return await attempt();
+        return await attempt(first);
       } catch (e) {
-        if (!(e instanceof Retryable)) throw e;
-        try {
-          await sleep(e.waitMs, signal);
-        } catch {
-          throw stopped();
+        if (e instanceof OutOfContext && first.wider) {
+          second = first.wider;
+        } else {
+          if (!(e instanceof Retryable)) throw final(e);
+          try {
+            await sleep(e.waitMs, signal);
+          } catch {
+            throw stopped();
+          }
         }
-        try {
-          return await attempt();
-        } catch (e2) {
-          throw e2 instanceof Retryable ? e2.final : e2;
-        }
+      }
+      try {
+        return await attempt(second);
+      } catch (e) {
+        throw final(e);
       }
     },
   };
@@ -719,6 +939,10 @@ export interface RunLogEntry {
   host: string | null;
   /** What the run asked for (`samplingFor`): null where the request left it out. */
   sampling?: Sampling;
+  /** The model's context window and what it left for the prompt and the reply (Wave 14a), when it was known. */
+  limits?: BmoRunLimits;
+  /** Ollama only: how long the model was asked to stay loaded after the run (seconds), when the settings say so. */
+  keepAliveSeconds?: number;
   /** The signed-in user (or null with sign-in off). */
   who: string | null;
   /** ISO time the run started. */
@@ -768,6 +992,11 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
   record.model = entry.model;
   record.host = entry.host;
   if (entry.sampling) record.sampling = { temperature: entry.sampling.temperature, seed: entry.sampling.seed };
+  if (entry.limits) {
+    const l = entry.limits;
+    record.limits = { window: { tokens: l.window.tokens, source: l.window.source }, inputTokens: l.inputTokens, replyTokens: l.replyTokens, spareTokens: l.spareTokens };
+  }
+  if (entry.keepAliveSeconds !== undefined) record.keepAliveSeconds = entry.keepAliveSeconds;
   record.who = entry.who;
   record.when = entry.when;
   if (entry.conversation !== undefined) record.conversation = entry.conversation;

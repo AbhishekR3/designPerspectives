@@ -40,8 +40,11 @@ export function useChatLimit(): [number | null, string, (v: string) => void] {
 const sizeKb = (s: string): string => `${(new Blob([s]).size / 1024).toFixed(1)} KB`;
 
 /** "Copy the prompt" as one block, with its size and the limit field. `t` makes the test IDs. */
-export function PromptBlock({ prompt, estTokens, t }: { prompt: string; estTokens: number; t: (s: string) => string }) {
-  const [limit, limitText, setLimit] = useChatLimit();
+export function PromptBlock({ prompt, estTokens, modelLimit, t }: { prompt: string; estTokens: number; modelLimit: number | null; t: (s: string) => string }) {
+  const [chatLimit, limitText, setLimit] = useChatLimit();
+  // The smaller of the two counts: the chat app's, typed here, and what fits the model's window (from the preview).
+  const fromModel = modelLimit !== null && (chatLimit === null || modelLimit < chatLimit);
+  const limit = fromModel ? modelLimit : chatLimit;
   const over = limit !== null && estTokens > limit;
   return (
     <div className="prompt-block" data-testid={t("prompt-block")}>
@@ -49,7 +52,7 @@ export function PromptBlock({ prompt, estTokens, t }: { prompt: string; estToken
         <CopyButton text={prompt} label="Copy the prompt" testId={t("copy-prompt")} />
         <span className="muted small" data-testid={t("prompt-size")}>
           about {estTokens.toLocaleString()} tokens · {sizeKb(prompt)}
-          {limit === null && " · limit not set"}
+          {limit === null ? " · limit not set" : ` · limit ${limit.toLocaleString()} (${fromModel ? "from the model's context window" : "your chat app limit"})`}
         </span>
         <label className="small">
           Chat app limit (tokens) <input type="text" inputMode="numeric" size={8} value={limitText} placeholder="not set" onChange={(e) => setLimit(e.target.value)} data-testid={t("chat-limit")} />
@@ -57,8 +60,8 @@ export function PromptBlock({ prompt, estTokens, t }: { prompt: string; estToken
       </div>
       {over && (
         <p className="error-text small" role="alert" data-testid={t("chat-limit-warning")}>
-          This prompt is larger than your chat app limit ({limit.toLocaleString()} tokens): it may be cut off or refused. Pick a smaller diagram or a shorter question, or raise the limit if your chat
-          app takes more.
+          This prompt is larger than {fromModel ? "what fits the model's context window" : "your chat app limit"} ({limit.toLocaleString()} tokens): it may be cut off or refused. Pick a smaller
+          diagram or a shorter question{fromModel ? "." : ", or raise the limit if your chat app takes more."}
         </p>
       )}
     </div>

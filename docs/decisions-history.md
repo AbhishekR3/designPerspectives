@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14 and COD-15 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15 and COD-16 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -664,6 +664,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: each credential has a Test connection button and `dp credentials test NAME`, using free calls only.                                                                                                          |
 | 2026-12-16    | Built (Wave 23): Test connection for the Claude API, OpenAI API and Ollama credentials; no hint shown; `credentials` permission, with list and Test allowed on a read-only server; provider list for new credentials. |
 | 2026-12-17 | Credentials are managed with the `credentials` hub permission held by the person, not by the Architect role (Wave 26a). |
+| 2026-12-22 | Changed (Wave 14a): `openai-compatible` added to the providers of new credentials; its connection test goes to the BMO settings' address only when the settings name that credential. |
 
 ## SEC-07 - Credentials are always encrypted at rest
 
@@ -887,6 +888,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: the digest budget follows the context window; a `command` backend (dp runs the person's own agent tool) comes after the file route is proven; `bmo.run` is a per-role permission.                          |
 | 2026-12-17 | Built in Wave 26a: `bmo.run` replaces `allowedRoles`; an old list is moved into the roles once at a writable start (unfinished until every project is moved); `bmo set --roles` removed; settings change with the hub permission `bmo.settings`. |
 | 2026-12-19 | Changed (security review of Wave 25b): a command in `.dp/bmo.json` runs only once it was accepted on this machine for that folder (`dp bmo set --accept-command`, the settings page's accept, or a command typed and saved here); one a cloned or copied folder brings is no route. |
+| 2026-12-22 | Changed (Wave 14a): the context window is built, and a known window replaces the pass-budget refusal (which stays while no window is known); the direct backend includes a server that speaks the OpenAI chat API; the one call made before a confirmation (Ollama's model window, the model's name only) is named; the hash also covers the keep-alive and the window's limits. The window's details moved to the new entry COD-16. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -899,6 +901,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept: the dropped cap is shown as "Not built" (it is still in the code); provenance removed.                                                                                  |
 | 2026-12-15    | Changed: diagram and lens are optional and the preview names them; the 10-object limit becomes a size-only rule once the window exists; the 24,000-token code cap is removed. |
 | 2026-12-18 | Built (Wave 1): the preview names the diagram, the lens and the template; the answer is cited statements. The chat by handoff stays in Wave 25. |
+| 2026-12-22 | Changed (Wave 14a): what dp fills a message up to follows the model's context window; the chat app limit is shown as the smaller of the typed number and what the window leaves; the 24,000-token code cap and the 10-object limit stay until Wave 33 (the entry had said there was no cap on code). |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -912,6 +915,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Built (Wave 30): the evaluation: cases in `demo/bmo-eval/` over a temporary copy of the demo, `dp bmo eval` (`--canned`, `--preview` with one combined hash, `--yes-send HASH`), scored on ids and citations; expected unknowns by whole-term match (approximate). The commands are still not built. |
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands that need no LLM (`/where NAME` with an LLM on); `propose-key-code@1` is a BMO task whose rows dp verifies one by one before a person can pin them (COD-15). The template versions are corrected to the code: the text templates are `@6` and `help@4` since Wave 16b (the entry still said `@5` and `help@3`). |
 | 2026-12-22 | Changed (Wave 5b): BMO's task `resolve-imports@1` is built: which file an import means when it matches several; dp checks each row and only shows it. |
+| 2026-12-22 | Changed (Wave 14a): a server that speaks the OpenAI chat API gets temperature 0 and a seed; an evaluation case over the context window is not sent and counts as `too-large`. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1133,6 +1137,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-21 | Added as a new entry and built (Wave 5a): `dp.code.key` on an element (at most 12 `{path, name?, line?, note?}`), the checks (ok, moved, file-missing, name-missing, not-checked, outside-paths) with the stable rule IDs of Wave 6, `dp check` lines, `GET /api/code/key`, dp's hints, the Key code section of the element panel, BMO's `propose-key-code@1` with every row verified, and `--without keycode` in the export. It was part of COD-06 (key code, "not built (Wave 5)"). The definition cue and files per language stay not built (Wave 5b). |
 | 2026-12-22 | Changed (Wave 5b): the checks go by the definition of the name when the file has one; the hint signal `entry` (looks like an entry point) is new and test files are never suggested as the longest; the section counts the element's code files per language. |
+
+## COD-16 - Local model runtimes are supported, and each model has one context window
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-22 | Added as a new entry and built (Wave 14a), from the owner's answers on local runtimes and the context window rule of the wave: the `openai-compatible` provider, one context window per model, Ollama's settings against silent cutting, the runtime's report of window and GPU share. |
 
 ## Answered questions and where they went
 

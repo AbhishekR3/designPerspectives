@@ -229,6 +229,8 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 
 - **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@6`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.
 
+The sheet shows the size of the prompt. With no context window set it says "limit not set"; type one under **Context window (tokens)** in the BMO settings and the size is shown against it.
+
 `dp bmo eval --canned` scores BMO's shipped answers for the cases in `bmo-eval/` against this model, with no network call. `dp bmo eval --preview` then `--yes-send HASH` runs the same cases with your own LLM.
 
 When no LLM is connected, a run says "This needs an LLM: connect one", and when your role is not allowed to run BMO, these buttons still open a short note that says why.

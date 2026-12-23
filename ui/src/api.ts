@@ -49,6 +49,7 @@ import type {
   BmoNotSecretEntry,
   BmoNotSecretList,
   BmoRouteTest,
+  BmoRuntime,
   BmoRunResult,
   BmoSettingsData,
   BmoStatus,
@@ -499,5 +500,7 @@ export const api = {
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),
   bmoNotSecretSave: (entries: BmoNotSecretEntry[], project?: string | null) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }, { project }),
+  /** What the local runtime says about the saved settings' model (`bmo.settings`; Wave 14a). The hub's own settings, as `bmoHub`. */
+  bmoRuntime: () => request<BmoRuntime>("POST", "/bmo/runtime", {}, { project: null, hubLevel: true }),
   bmoTest: (route?: "direct" | "handoff" | "command", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),
 };

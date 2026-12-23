@@ -90,8 +90,11 @@ export const test = base.extend<{
   sampleRecords: boolean;
   bmoFake: BmoFakeOption | null;
   outsideStatus: OutsideStatusOption;
+  loopbackCalls: boolean;
 }>({
   outsideStatus: [{ status: 401 }, { option: true }],
+  /** Let the server's calls to 127.0.0.1 through, for a stand-in model server the test runs itself (every other call still ends in the stub). */
+  loopbackCalls: [false, { option: true }],
   opener: [null, { option: true }],
   project: ["demo", { option: true }],
   /** Keep the demo's shipped sample draft (default: left out, so tests start with no drafts). */
@@ -106,7 +109,7 @@ export const test = base.extend<{
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener }, use, testInfo) => {
+  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener, loopbackCalls }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
     initProject(root, { demo: project === "demo" });
@@ -127,6 +130,7 @@ export const test = base.extend<{
     // No test reaches a real host: every call the server makes to another service ends here.
     const fetchStub = async (url: string, init: { method?: string }) => {
       outgoing.push(`${init.method ?? "GET"} ${url}`);
+      if (loopbackCalls && new URL(url).hostname === "127.0.0.1") return fetch(url, init as RequestInit);
       return { ok: outsideStatus.status >= 200 && outsideStatus.status < 300, status: outsideStatus.status, json: async () => ({}), text: async () => "{}" };
     };
     const stub = opener === "stub" ? stubOpener() : undefined;

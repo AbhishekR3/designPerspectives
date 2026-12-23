@@ -352,17 +352,30 @@ describe("the end of a run (code review)", () => {
 
   it("runs one command at a time per project: a second run, or a Test, while one is going is refused with 409", async () => {
     const dir = demoDir();
-    writeAcceptedSettings(dir, commandSettings(fake(`setTimeout(()=>process.stdout.write(${JSON.stringify(GOOD)}),1000)`)));
+    // The program says it was started, then waits to be let go: nothing depends on how long anything takes.
+    const tmp = tmpDir();
+    const [started, release] = [path.join(tmp, "started"), path.join(tmp, "release")];
+    const gated = `const fs=require("fs");fs.writeFileSync(${JSON.stringify(started)},"");const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(release)})){clearInterval(t);process.stdout.write(${JSON.stringify(GOOD)});}},20);`;
+    writeAcceptedSettings(dir, commandSettings(fake(gated)));
     const c = client(dir);
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
-    const both = await Promise.all([c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }), c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash })]);
-    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
     const busy = "A command run is already going on in this project; wait for it to finish.";
-    expect(both.find((x) => x.status === 409)!.json().detail).toBe(busy);
-    const [run, test] = await Promise.all([c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash }), c.post("/api/bmo/test", { route: "command" })]);
-    expect(run.status).toBe(200);
+    const run = () => c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
+    const both = [run(), run()];
+    // Only the refused one can answer while the program waits.
+    const first = await Promise.race(both);
+    expect([first.status, first.json().detail]).toEqual([409, busy]);
+    fs.writeFileSync(release, "");
+    expect((await Promise.all(both)).map((x) => x.status).sort()).toEqual([200, 409]);
+    fs.rmSync(release);
+    fs.rmSync(started);
+    const going = run();
+    await vi.waitFor(() => expect(fs.existsSync(started)).toBe(true), { timeout: 5000 });
+    const test = await c.post("/api/bmo/test", { route: "command" });
     expect(test.status).toBe(409);
     expect(test.json().detail).toBe(busy);
+    fs.writeFileSync(release, "");
+    expect((await going).status).toBe(200);
     // Released afterwards: the next run goes.
     expect((await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash })).status).toBe(200);
   }, 20_000);

@@ -11,6 +11,8 @@
  * folder, scanned once (`makeFixture`). The person's own model is never read. Prompts are always the direct variant,
  * built with a fixed budget (EVAL_BUDGET_TOKENS), so canned, handoff and provider answers are scored against the same
  * prompt bytes; only the destination in the confirm hash differs. Prompts hold paths relative to the fixture only.
+ * The model's context window (Wave 14a) does not change a prompt either: with a known one a case that is over it is refused
+ * before anything is sent (its row says `too-large`), the reply is capped as in a run, and the confirm hash covers it.
  *
  * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
  *
@@ -45,8 +47,8 @@ import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
-import { confirmHashOf, parseSelectors, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
-import { DEFAULT_SETTINGS, type BmoSettings } from "./settings.js";
+import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
+import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
 export { CANNED_KINDS, type CannedKind };
@@ -359,7 +361,7 @@ export interface BuiltCase {
   env: BmoEnv;
   plan: Planned;
   prompt: Preview;
-  /** `confirmHashOf(prompt.hash, destination)`. */
+  /** `planHashOf(plan, prompt.hash, destination)`: the prompt, where it goes and the limits of a known context window. */
   confirmHash: string;
 }
 
@@ -448,9 +450,16 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
 /**
  * Build every case's prompt in the fixture (direct variant, EVAL_BUDGET_TOKENS) and check its expectations against the
  * model and the pack. `problems`: one line per case that cannot be used (its prompt cannot be built, an id does not
- * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key.
+ * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key. `model`: the BMO settings
+ * and what the local runtime reported (`reportedWindow`), for the model's context window; absent (the canned answers): no window.
  */
-export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination, helpCorpus?: HelpSection[]): { built: BuiltCase[]; problems: string[] } {
+export function buildCases(
+  fx: EvalFixture,
+  cases: EvalCase[],
+  dest: Destination,
+  helpCorpus?: HelpSection[],
+  model?: { settings: BmoSettings; reported?: number | null },
+): { built: BuiltCase[]; problems: string[] } {
   const built: BuiltCase[] = [];
   const problems: string[] = [];
   for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
@@ -473,7 +482,13 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
       const plan = planTask(
         env,
         { task: c.task, ...s },
-        { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}) },
+        {
+          passBudgetTokens: EVAL_BUDGET_TOKENS,
+          variant: "direct",
+          fixedPrompt: true,
+          ...(model ? windowOptionsOf(model.settings, { reported: model.reported ?? null }) : {}),
+          ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}),
+        },
       );
       const prompt = preview(plan.task, plan.inputs, plan.context);
       const b = { c, env, plan, prompt };
@@ -482,7 +497,7 @@ export function buildCases(fx: EvalFixture, cases: EvalCase[], dest: Destination
         problems.push(...more.map((m) => `${c.key}: ${m}`));
         continue;
       }
-      built.push({ ...b, confirmHash: confirmHashOf(prompt.hash, dest) });
+      built.push({ ...b, confirmHash: planHashOf(plan, prompt.hash, dest) });
     } catch (e) {
       if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) problems.push(`${c.key}: the prompt cannot be built: ${e.message}`);
       else throw e;
@@ -555,12 +570,12 @@ export async function runEval(o: RunOptions): Promise<EvalReport> {
     for (const answer of o.answers ? o.answers(b) : (["model"] as AnswerKind[])) {
       let reply: Reply;
       let usage: BmoResult["usage"] | undefined;
+      let called = false;
       if (stopped) reply = { status: "not-run" };
       else {
         const inner = o.backendFor(b, answer);
         let raw: string | undefined;
         let model: string | undefined;
-        let called = false;
         const rec: Backend = {
           id: inner.id,
           async run(req) {
@@ -580,14 +595,16 @@ export async function runEval(o: RunOptions): Promise<EvalReport> {
         } catch (e) {
           const err = e instanceof BmoError ? e : new BmoError("backend", e instanceof Error ? e.message : String(e));
           // invalid-output comes from the answer (cut off, no text, a body that cannot be read), not from the backend.
-          const status = err.cutOff ? "cut-off" : err.kind === "invalid-output" ? "not-json" : err.kind === "off" || err.kind === "refused" ? "no-answer" : "error";
+          const status = err.cutOff ? "cut-off" : err.tooLarge ? "too-large" : err.kind === "invalid-output" ? "not-json" : err.kind === "off" || err.kind === "refused" ? "no-answer" : "error";
           reply = { status, kind: err.kind, error: err.message, ...(raw !== undefined ? { raw } : {}), ...(model ? { model } : {}) };
-          down = err.kind === "backend" ? down + 1 : 0;
+          // A case over the model's context window was never sent, so it says nothing about the backend.
+          if (called || err.kind !== "too-large") down = err.kind === "backend" ? down + 1 : 0;
           if (o.stopOnBackendError && (err.kind === "off" || down >= 2)) stopped = { case: b.c.key, kind: err.kind === "off" ? "off" : "backend", error: err.message };
         }
         if (o.log && called) logEval(o.log, o.dest, b, reply, when, usage);
       }
       const row = scoreCase(b, o.fx, reply, answer);
+      if (reply.status === "too-large" && called) row.sent = true;
       if (answer === "model") row.model = o.label ?? reply.model ?? o.dest.model ?? o.dest.provider ?? "model";
       rows.push(row);
       o.onCase?.(row, usage);
@@ -611,6 +628,8 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
         template: p.template,
         promptVersion: p.promptVersion,
         sampling: samplingFor(dest.provider ?? "eval", dest.model),
+        ...(b.plan.context.limits ? { limits: b.plan.context.limits } : {}),
+        ...(dest.keepAliveSeconds === undefined ? {} : { keepAliveSeconds: dest.keepAliveSeconds }),
         pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
         promptHash: p.hash,
         provider: dest.provider ?? "eval",
@@ -705,7 +724,7 @@ function removeCaseFolder(dir: string): void {
 
 /**
  * Write the combined preview to `<dpDir>/bmo/eval/preview/`: `eval.json` (the combined hash, the destination, per case its
- * template, hashes, size and files) and one handoff folder per case (`<task>/<id>/`: prompt.md, handoff.json, schema.json).
+ * template, hashes, size, files and, with a known context window, the limits the hash covers) and one handoff folder per case (`<task>/<id>/`: prompt.md, handoff.json, schema.json).
  * A `result.json` written for the same prompt is kept. `only`: the filters of this preview (as `loadCases` takes them); a
  * folder is removed only when its case matches them and is not in this preview (a case that no longer exists), so a
  * filtered preview leaves the other cases' folders, and their `result.json`, as they are. `eval.json` describes this
@@ -737,7 +756,7 @@ export function writePreview(dpDir: string, built: BuiltCase[], dest: Destinatio
   const manifest = {
     format: EVAL_FORMAT,
     combinedHash: combined,
-    destination: { provider: dest.provider, model: dest.model, host: dest.host },
+    destination: { provider: dest.provider, model: dest.model, host: dest.host, ...(dest.keepAliveSeconds === undefined ? {} : { keepAliveSeconds: dest.keepAliveSeconds }) },
     budgetTokens: EVAL_BUDGET_TOKENS,
     cases: sorted.map((b) => ({
       case: b.c.key,
@@ -745,6 +764,7 @@ export function writePreview(dpDir: string, built: BuiltCase[], dest: Destinatio
       promptHash: b.prompt.hash,
       confirmHash: b.confirmHash,
       estTokens: b.prompt.estTokens,
+      ...(b.plan.context.limits ? { limits: b.plan.context.limits } : {}),
       files: b.prompt.attachments.map((a) => ({ path: a.path, bytes: a.bytes, lines: a.lines, redactions: a.redactions })),
     })),
   };

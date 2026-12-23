@@ -17,6 +17,11 @@
  * Every run that reached the backend is logged (`logRun`): who, task, template, hash, destination, sampling, usage, outcome,
  * the files sent and the pack; never the key, and the prompt only with `keepPrompts`.
  *
+ * The model's context window (Wave 14a, `contextWindow.ts`): `planOptionsOf` turns the settings, and what the local runtime
+ * reported, into plan options, so the routes, the CLI and the preview plan a run alike. With a known window the plan carries
+ * its limits: they replace the budget as the size over which a run is refused, the budget stays the most dp fills by
+ * itself, an import's digest is cut to what fits, and the confirm hash covers them. Without one nothing changes.
+ *
  * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
  * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
  */
@@ -48,7 +53,9 @@ import {
   type BmoLocalFileRead,
   type BmoPickableLocalFile,
   type BmoPickableThread,
+  type BmoDestination,
   type BmoPreview,
+  type BmoRunLimits,
   type BmoRunResult,
   type BmoSendAsIs,
   type CommentThread,
@@ -59,10 +66,11 @@ import {
   type Lens,
 } from "../shared/types.js";
 import { asBmoError, BmoError, type Backend } from "./backend.js";
+import { limitsFor } from "./contextWindow.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
-import { buildInputs, parseHandoffRequest } from "./importTasks.js";
+import { fitInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
-import { factLine, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
+import { factLine, OBJECT_FILE_BYTES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
@@ -74,14 +82,18 @@ import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { templateFor, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
-import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, destination as settingsBase, type BmoSettings } from "./settings.js";
+import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
   getTask,
   pasteBackText,
   preview,
   runTask,
+  STALE_PREVIEW,
   TASK_IDS,
   TASKS,
+  fillFor,
+  packBudget,
+  sizeRefusal,
   type AskInput,
   type AskTurn,
   type ChallengeInput,
@@ -357,14 +369,53 @@ const localFields = (env: BmoEnv, l: LocalState): Pick<Planned, "pickableLocalFi
   ...(l.read ? { localFile: l.read } : {}),
 });
 
-/** How a plan is built: the settings' budget (it caps the code and sets the size over which a run is refused) and the variant. */
+/** How a plan is built: the settings' budget, the model's context window and the variant. The callers with BMO settings make it with `planOptionsOf`. */
 export interface PlanOptions {
+  /** The settings' budget: it caps the code and what dp fills the prompt up to and, while no window is known, sets the size over which a run is refused. */
   passBudgetTokens?: number;
+  /** The context window of the model the prompt goes to (Wave 14a); null or absent: not known ("limit not set"). */
+  window?: WindowOptions["window"];
+  /** With a window: the caps on the reply besides the task's own. */
+  replyCaps?: WindowOptions["replyCaps"];
+  /**
+   * The evaluation only: the prompt is built from the budget alone, whatever the window (so every model gets the same prompts);
+   * a known window still sets the size over which it is refused and the reply's cap.
+   */
+  fixedPrompt?: boolean;
+  /** `planTask` only, with a window: fill up to this and no more (`refillFor`). */
+  fillTokens?: number;
   /** "direct" (default): the backend gets only the prompt. "handoff": the prompt is written for a person's own agent. */
   variant?: Variant;
   /** help: the help sections to search (default: `loadCorpus()`, dp's own docs). Tests give their own. */
   helpCorpus?: HelpSection[];
 }
+
+/**
+ * The plan options these settings give: the budget, the context window with its reply caps, and the variant. `handoff`: BMO's
+ * handoff writes the prompt for the person's own agent (the window typed for the handoff counts, whatever the settings'
+ * backend); `command`: the settings' own program runs it. `reported`: what the local runtime says of the model's window
+ * (localRuntime.ts `reportedWindow`), read again for every preview and every run.
+ */
+export function planOptionsOf(s: BmoSettings, o: { reported?: number | null; handoff?: boolean; command?: boolean } = {}): PlanOptions {
+  return {
+    passBudgetTokens: s.passBudgetTokens,
+    ...windowOptionsOf(s, { reported: o.reported ?? null, handoff: !!o.handoff }),
+    ...(o.handoff || o.command ? { variant: "handoff" as const } : {}),
+  };
+}
+
+/** The sizes a plan's context carries: the refusal limit, what dp fills up to and, with a known window, its limits. */
+type Sizes = Pick<TaskContext, "maxInputTokens" | "packTokens" | "limits">;
+
+function sizesOf(task: Task<unknown>, o: PlanOptions): Sizes {
+  const fill = o.passBudgetTokens === undefined ? undefined : runTokenLimit(o.passBudgetTokens);
+  if (!o.window) return fill === undefined ? {} : { maxInputTokens: fill };
+  const limits = limitsFor(o.window, { task: task.maxOutputTokens, ...o.replyCaps });
+  return { limits, maxInputTokens: limits.inputTokens, packTokens: o.fixedPrompt ? (fill ?? limits.inputTokens) : Math.min(fill ?? Infinity, limits.inputTokens, o.fillTokens ?? Infinity) };
+}
+
+/** Whether the context window is what limits a prompt, and not the settings' budget. */
+const windowBinds = (sizes: Sizes, o: PlanOptions): boolean => !!sizes.limits && (o.passBudgetTokens === undefined || sizes.limits.inputTokens < runTokenLimit(o.passBudgetTokens));
 
 /** The help task reads no model and no code: only the question ("text") is taken. */
 const HELP_SECTIONS = 6;
@@ -500,6 +551,8 @@ function extrasFor(
     docs: boolean;
     selectedDocs?: string[];
     codeCap?: number;
+    /** Tokens the context window leaves for the code block, when it is known (`codeRoomOf`). */
+    codeRoom?: number;
     /** Files to rank first among the code excerpts (propose-key-code: the pinned and the hinted files), before the code paths. */
     firstFiles?: string[];
     /** How the excerpts are cut (resolve-imports), from the code budget in tokens. */
@@ -523,12 +576,14 @@ function extrasFor(
     else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
-      const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens);
+      const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens, o.codeRoom ?? Infinity);
+      // In a small context window one file may take half of the room: a longer one is cut there, and not left out whole.
+      const half = cap === o.codeRoom && cap * 2 < OBJECT_FILE_BYTES ? { maxFileBytes: cap * 2 } : {};
       // Hint paths come from the file listing, but a stored key code path may be hand-edited, or left from code paths that
       // have changed since: each is made a clean relative path first, and only a file under the element's code paths is kept
       // (a path outside the code folder or the code paths, or a folder, is left out).
       const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p && pathsCover(o.codePaths, p) && env.view.code.kind(p) === "file");
-      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own, ...o.excerpts?.(cap) });
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own, ...half, ...o.excerpts?.(cap) });
       // A file may have further excerpts from later lines: each is an item of its own.
       out.code = ex.entries.map((e) => (e.sent.first === undefined ? fileItem(e) : { ...fileItem(e), key: `file:${e.sent.path}:${e.sent.first}` }));
       out.codeCapTokens = cap;
@@ -699,43 +754,125 @@ const diagramPeople = (d: Diagram): PeopleScope => ({
   diagram: d.key,
 });
 
-/** The pack a plan builds, or undefined when the prompt cannot be built (the preview says why). */
-function packOf(task: Task<unknown>, inputs: unknown, ctx: TaskContext): ContextPack | undefined {
-  try {
-    return buildWithRedaction(ctx.redaction, () => task.build(inputs, ctx)).pack;
-  } catch {
-    return undefined;
+/** How often `fitPack` halves the range between what fits and what does not. */
+const FIT_STEPS = 5;
+
+/** What the task reads code for, where the code is the whole of it: a prompt that holds none of it is not worth sending. */
+const ABOUT_CODE: Partial<Record<TaskId, string>> = { "propose-key-code": "any of the element's code", "resolve-imports": "any of the files the imports are in" };
+
+/** Tokens the code block of a template gets in a known context window: its share of what dp fills up to. Undefined: no window, or no such block. */
+function codeRoomOf(template: Template<never>, variant: Variant, sizes: Sizes, fixedPrompt = false): number | undefined {
+  const share = template.shares.code;
+  if (!sizes.limits || fixedPrompt || share === undefined) return undefined;
+  return Math.floor(share * packBudget((template as unknown as Template).system(variant), sizes)!);
+}
+
+/**
+ * The pack a plan builds (undefined when the prompt cannot be built: the preview says why) and the context it is built with.
+ *
+ * A template gives each optional block a share of the room, and the parts that always go in (the subject, the question) come
+ * on top. In a small context window the two together can be over the limit although the prompt fits with fewer notes, docs
+ * or excerpts, so dp then lowers what it fills up to (`packTokens`) until the prompt fits (Wave 14a). When it does not fit even
+ * with no optional block, that smallest prompt is the plan's, and the size check refuses it (`sizeRefusal`).
+ */
+function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPrompt = false): { context: TaskContext; pack?: ContextPack } {
+  const at = (context: TaskContext): { context: TaskContext; pack: ContextPack; estTokens: number } | null => {
+    try {
+      const { pack, estTokens } = buildWithRedaction(context.redaction, () => task.build(inputs, context));
+      return { context, pack, estTokens };
+    } catch {
+      return null;
+    }
+  };
+  const limit = fixedPrompt ? undefined : ctx.limits?.inputTokens;
+  let best = at(ctx);
+  if (best && limit !== undefined && best.estTokens > limit) {
+    let low = 0;
+    let high = ctx.packTokens ?? limit;
+    best = at({ ...ctx, packTokens: low });
+    // The list of what was left out is part of the prompt, so with many small items a fuller prompt can be the smaller one.
+    for (let n = 1; n <= FIT_STEPS && best && best.estTokens > limit; n++) {
+      const mid = Math.floor(high / 2 ** n);
+      const b = at({ ...ctx, packTokens: mid });
+      if (b && b.estTokens <= limit) [best, low, high] = [b, mid, mid * 2];
+    }
+    for (let n = 0; n < FIT_STEPS && best && best.estTokens <= limit; n++) {
+      const mid = Math.floor((low + high) / 2);
+      const b = at({ ...ctx, packTokens: mid });
+      if (b && b.estTokens <= limit) [best, low] = [b, mid];
+      else high = mid;
+    }
   }
+  return best ? { context: best.context, pack: best.pack } : { context: ctx };
 }
 
 /**
  * The task and its inputs, assembled from the selectors and the model: the one place that decides what a prompt
  * is made of. Throws ModelError / NotFound for a missing or wrong selector. `opts.passBudgetTokens`: the settings' budget,
- * which caps the code digest and sets the size over which a run is refused (`runTokenLimit`); the pack's budget is that
- * size minus the system text. `opts.variant`: "direct" (default) or "handoff".
+ * which caps the code digest and sets what dp fills the prompt up to (`runTokenLimit`; the pack's budget is that size minus the
+ * system text). The size over which a run is refused is the same, or what the context window leaves when it is known
+ * (`opts.window`), which then also lowers what dp fills up to. `opts.variant`: "direct" (default) or "handoff".
  */
 export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): Planned {
   // The build's redaction (Wave 25a): the person's choice and the project's own "not a secret" list (`.dp/` of the project,
   // in a hub too). Every file read and every build of this plan runs with it.
   const list = readNotSecret(env.project.root);
-  const scope = new RedactionScope({ sendAsIs: sel.sendAsIs ?? null, notSecret: list.entries, notSecretProblem: list.problem });
-  return withRedaction(scope, () => planIn(env, sel, opts, scope));
+  const fresh = () => new RedactionScope({ sendAsIs: sel.sendAsIs ?? null, notSecret: list.entries, notSecretProblem: list.problem });
+  const plan = (o: PlanOptions) => {
+    const scope = fresh();
+    return withRedaction(scope, () => planIn(env, sel, o, scope, fresh));
+  };
+  const first = plan(opts);
+  const fill = refillFor(first);
+  return fill === null ? first : plan({ ...opts, fillTokens: fill });
 }
 
-function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: RedactionScope): Planned {
+/**
+ * What dp should fill up to so that the code goes in cut and not left out, or null when the plan is right as it is (Wave 14a).
+ * The excerpts are cut to the code block's share before the parts that always go in are known. When those take so much of a
+ * small context window that `fitPack` had to drop code for it, the plan is made once more from the room that is left beside them.
+ */
+function refillFor(p: Planned): number | null {
+  const l = p.context.limits;
+  if (!l || !p.pack?.manifest.leftOut.some((x) => x.block === "code" && x.by === "share")) return null;
+  const bare = preview(p.task, p.inputs, { ...p.context, packTokens: 0 });
+  const room = l.inputTokens - bare.estTokens;
+  return room > 0 ? fillFor(bare.system, room) : null;
+}
+
+/** `redaction`: the plan's own; `fresh`: a new one like it, for a task whose inputs are read more than once (`fitInputs`). */
+function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: RedactionScope, fresh: () => RedactionScope): Planned {
   const { passBudgetTokens } = opts;
   const variant: Variant = opts.variant ?? "direct";
   const task = getTask(sel.task) as Task<unknown>;
   const template = templateFor(sel.task, sel);
   const effect = EFFECT[sel.task];
-  const maxInputTokens = passBudgetTokens === undefined ? undefined : runTokenLimit(passBudgetTokens);
-  const withMax = (c: TaskContext): TaskContext => (maxInputTokens === undefined ? { ...c, redaction } : { ...c, maxInputTokens, redaction });
-  const mainContext = (): TaskContext => withMax({ model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions }, code: env.disk, variant });
-  const viewContext = (): TaskContext => withMax({ model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions }, code: env.view.code, variant });
+  const sizes = sizesOf(task, opts);
+  const mainContext = (r: RedactionScope = redaction): TaskContext => ({
+    model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions },
+    code: env.disk,
+    variant,
+    ...sizes,
+    redaction: r,
+  });
+  const viewContext = (): TaskContext => ({
+    model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions },
+    code: env.view.code,
+    variant,
+    ...sizes,
+    redaction,
+  });
   const noScope: Planned["scope"] = { diagram: null, lens: null };
+  const codeRoom = codeRoomOf(template, variant, sizes, opts.fixedPrompt);
   const done = (p: Omit<Planned, "template" | "pack">): Planned => {
-    const pack = template.output === "text" ? packOf(p.task, p.inputs, p.context) : undefined;
-    return { ...p, template, ...(pack ? { pack } : {}) };
+    const plan: Planned = { ...p, template, ...(template.output === "text" ? fitPack(p.task, p.inputs, p.context, opts.fixedPrompt) : {}) };
+    const about = ABOUT_CODE[sel.task];
+    // No code was placed, and some was left out because of the window. Left out for the code budget of the intake, or closed or
+    // missing: the manifest says so, as before.
+    const cap = (p.inputs as { extras?: PackExtras }).extras?.codeCapTokens;
+    const forWindow = (l: LeftOut) => l.block === "code" && (l.by === "share" || (l.by === "cap" && cap === codeRoom));
+    if (about && windowBinds(sizes, opts) && plan.pack && !plan.pack.attachments.length && plan.pack.manifest.leftOut.some(forWindow)) plan.context = { ...plan.context, noRoomFor: about };
+    return plan;
   };
   const src = env.view.src;
   switch (sel.task) {
@@ -748,8 +885,13 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         ...(sel.container ? { container: sel.container } : {}),
         ...(sel.text !== undefined ? { text: sel.text } : {}),
       });
-      const inputs = buildInputs(env.project, env.drafts, env.disk, req, passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens });
-      return done({ task, inputs, context: mainContext(), effect, scope: noScope });
+      const fit = fitInputs(env.project, env.drafts, env.disk, req, {
+        ...(passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens }),
+        ...(sizes.limits && !opts.fixedPrompt ? { inputTokens: sizes.limits.inputTokens } : {}),
+        fresh,
+        context: mainContext,
+      });
+      return done({ task, inputs: fit.inputs, context: mainContext(fit.redaction), effect, scope: noScope });
     }
     case "explain": {
       const given = [sel.diagram, sel.element, sel.relationship].filter((x) => x !== undefined).length;
@@ -787,7 +929,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         const idx = buildIndex(src.workspace);
         if (!idx.elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
         const s = elementSummary(idx, sel.element);
-        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true });
+        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true, codeRoom });
         const people = peopleExtras(env, { noteIds: [sel.element], stickyOn: [sel.element], threadIds: [sel.element] }, sel.threads);
         pickable = people.pickable;
         inputs = {
@@ -809,6 +951,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           codePaths: [...r.codePaths, ...(r.codeFrom ? [r.codeFrom] : []), ...(r.codeTo ? [r.codeTo] : [])],
           terms: termsOf(src, [id]),
           code: true,
+          codeRoom,
           facts: false,
         });
         const people = peopleExtras(env, { noteIds: [id, ...ends], stickyOn: [id], threadIds: [id] }, sel.threads);
@@ -843,6 +986,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         fieldsOf: [sel.element],
         codePaths: s.codePaths,
         firstFiles: [...new Set([...s.keyCode.map((k) => k.path), ...hints.map((h) => h.path)])],
+        codeRoom,
         terms: [],
         sections: SECTIONS,
         lensName: null,
@@ -878,6 +1022,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         fieldsOf: [sel.element],
         codePaths: files,
         firstFiles: files,
+        codeRoom,
         terms: [],
         sections: SECTIONS,
         lensName: null,
@@ -938,7 +1083,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...(maxInputTokens === undefined ? {} : { maxInputTokens }), variant, redaction });
+      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction });
   }
 }
 
@@ -1028,20 +1173,22 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
 /**
  * The ask task: the question, the objects referred to (each with its neighbourhood), the context when none is,
  * decisions, scan facts and code excerpts of those objects (code when the lens shows it), doc sections that mention
- * them, and the earlier turns. The pack keeps each block within its share of the size limit (`maxInputTokens` minus
- * the system text): the turns kept are the newest, unbroken (from the newest turn that does not fit, every older turn
+ * them, and the earlier turns. The pack keeps each block within its share of the size limit (`packTokens`, else
+ * `maxInputTokens`, minus the system text): the turns kept are the newest, unbroken (from the newest turn that does not fit, every older turn
  * goes too), then the last-ranked excerpts go; the preview says what went, and the manifest names each turn left out.
  * `passBudgetTokens`: the settings' budget, which (with the intake's and ASK_CODE_TOKENS) caps the excerpts.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: number; maxInputTokens?: number; variant?: Variant; redaction?: RedactionScope } = {}): Planned {
+export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant"> & { redaction?: RedactionScope } = {}): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
-  const context: TaskContext = {
+  const full: TaskContext = {
     model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions },
     code: env.view.code,
     variant: opts.variant ?? "direct",
     ...(opts.maxInputTokens === undefined ? {} : { maxInputTokens: opts.maxInputTokens }),
+    ...(opts.packTokens === undefined ? {} : { packTokens: opts.packTokens }),
+    ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.redaction ? { redaction: opts.redaction } : {}),
   };
   const question = (sel.text ?? "").trim();
@@ -1102,6 +1249,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     facts: true,
     docs: true,
     codeCap,
+    codeRoom: codeRoomOf(templateFor("ask", sel), full.variant!, full, opts.fixedPrompt),
     ...(sel.docs ? { selectedDocs: sel.docs } : {}),
   });
   if (!refs.length && d) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(d)];
@@ -1127,7 +1275,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
     history: [...given],
     extras,
   };
-  const pack = packOf(task, inputs, context);
+  const { context, pack } = fitPack(task, inputs, full, opts.fixedPrompt);
   const droppedTurns = pack ? pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").length : 0;
   const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
   return {
@@ -1148,13 +1296,9 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: { passBudgetTokens?: 
 // ------------------------------------------------------------------ preview and run
 
 /** Where a run goes: the plugged-in backend (tests), or what the settings say. `command`: the command backend's program and
- *  arguments, exactly as configured, with its timeout (Wave 25b); the preview shows it and the hash covers it. */
-export interface Destination {
-  provider: string | null;
-  model: string | null;
-  host: string | null;
-  command?: { argv: string[]; timeoutSeconds: number };
-}
+ *  arguments, exactly as configured, with its timeout (Wave 25b); `keepAliveSeconds`: how long Ollama keeps the model loaded
+ *  after the run, when the settings say so (Wave 14a). The preview shows it and the hash covers it. */
+export type Destination = BmoDestination;
 
 export function destinationOf(s: BmoSettings, injected: Backend | null): Destination {
   if (injected) return { provider: injected.id, model: null, host: null };
@@ -1162,21 +1306,26 @@ export function destinationOf(s: BmoSettings, injected: Backend | null): Destina
   // The command backend: no host (the program runs on this machine); "model" names the program for the run log.
   if (cmd) return { provider: "command", model: path.posix.basename(cmd.argv[0]!), host: null, command: cmd };
   const base = settingsBase(s);
-  return { provider: s.provider ?? null, model: effectiveModel(s), host: base ? new URL(base).host : null };
+  const keep = s.backend === "direct" && s.provider === "ollama" ? s.keepAliveSeconds : undefined;
+  return { provider: s.provider ?? null, model: effectiveModel(s), host: base ? new URL(base).host : null, ...(keep === undefined ? {} : { keepAliveSeconds: keep }) };
 }
 
 /**
  * The hash a run must be confirmed with: the prompt's, where it goes, and the "send as it is" choice (Wave 25a, in its
  * canonical form; without one the hash is what it was before). A settings change between the preview and the run (another
  * provider, host or model) or another choice makes the hash differ, so the run is refused. The command backend's whole
- * argument list and its timeout are covered too (Wave 25b): another command, or another timeout, is another hash.
+ * argument list and its timeout are covered too (Wave 25b): another command, or another timeout, is another hash. So are
+ * how long the model stays loaded and the limits of a known context window (Wave 14a: its tokens, the reply's and the
+ * prompt's; not where it was found); without them the hash is what it was before.
  */
-export const confirmHashOf = (promptHash: string, dest: Destination, sendAsIs?: BmoSendAsIs | null): string => {
+export const confirmHashOf = (promptHash: string, dest: Destination, sendAsIs?: BmoSendAsIs | null, limits?: BmoRunLimits | null): string => {
   const h = createHash("sha1")
     .update(promptHash, "utf-8")
     .update("\u0000", "utf-8")
     .update(JSON.stringify([dest.provider, dest.host, dest.model]), "utf-8");
   if (dest.command) h.update("\u0000command\u0000", "utf-8").update(JSON.stringify([dest.command.argv, dest.command.timeoutSeconds]), "utf-8");
+  if (dest.keepAliveSeconds !== undefined) h.update("\u0000keepAlive\u0000", "utf-8").update(String(dest.keepAliveSeconds), "utf-8");
+  if (limits) h.update("\u0000window\u0000", "utf-8").update(JSON.stringify([limits.window.tokens, limits.replyTokens, limits.inputTokens]), "utf-8");
   if (sendAsIs) h.update("\u0000sendAsIs\u0000", "utf-8").update(JSON.stringify(canonicalSendAsIs(sendAsIs)), "utf-8");
   return h.digest("hex");
 };
@@ -1184,8 +1333,8 @@ export const confirmHashOf = (promptHash: string, dest: Destination, sendAsIs?: 
 /** The "send as it is" choice a plan was built with, or null. */
 export const sendAsIsOf = (plan: Planned): BmoSendAsIs | null => plan.context.redaction?.sendAsIs ?? null;
 
-/** The hash a plan's prompt is confirmed with: `confirmHashOf` with the plan's choice. */
-export const planHashOf = (plan: Planned, promptHash: string, dest: Destination): string => confirmHashOf(promptHash, dest, sendAsIsOf(plan));
+/** The hash a plan's prompt is confirmed with: `confirmHashOf` with the plan's choice and the limits of its context window. */
+export const planHashOf = (plan: Planned, promptHash: string, dest: Destination): string => confirmHashOf(promptHash, dest, sendAsIsOf(plan), plan.context.limits);
 
 /**
  * What a built prompt of `plan` masked and let through (Wave 25a), from its redaction; refused (`BmoError` "refused", 422)
@@ -1230,6 +1379,8 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     hash: planHashOf(plan, p.hash, dest),
     estTokens: p.estTokens,
     maxInputTokens: plan.context.maxInputTokens ?? null,
+    limits: plan.context.limits ?? null,
+    tooLarge: sizeRefusal(plan.task, p.estTokens, plan.context)?.message ?? null,
     destination: dest,
     files: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes, lines: a.lines, redactions: a.redactions })),
     redactions: p.redactions,
@@ -1263,10 +1414,11 @@ export class BmoInvalid extends Error {
   }
 }
 
-/** The run's hash is not the one that was shown: the model, the code or the inputs changed since the preview. */
+/** The run's hash is not the one that was shown: the model, the code, the inputs or the context window (one that Ollama reported
+ *  then and not now, too) changed since the preview. */
 export class StalePreview extends BmoError {
   constructor() {
-    super("refused", "The prompt is not the one that was shown (the model, the code or the inputs changed since the preview). Look at the preview again and confirm it.");
+    super("refused", STALE_PREVIEW);
     this.name = "StalePreview";
   }
 }
@@ -1344,6 +1496,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           template: p.template,
           promptVersion: plan.task.promptVersion,
           sampling: samplingFor(deps.dest.provider ?? deps.backend.id, deps.dest.model),
+          ...(plan.context.limits ? { limits: plan.context.limits } : {}),
+          ...(deps.dest.keepAliveSeconds === undefined ? {} : { keepAliveSeconds: deps.dest.keepAliveSeconds }),
           ...(plan.conversation ? { conversation: plan.conversation } : {}),
           pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
           promptHash: p.hash,

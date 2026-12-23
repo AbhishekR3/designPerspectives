@@ -18,6 +18,7 @@ import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo"
 import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { llmMode } from "./bmoConnect";
+import { isTooLarge, RequestSize } from "./RequestSize";
 import { ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer, chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { CommandShown, destinationText, Explainer, kb, MaskedValues, PreviewMeta } from "./BmoSheet";
@@ -340,7 +341,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       if (phase.name === "running" || phase.name === "previewing") return;
       if (asCommand) void runCommand(text);
       else if (previewShown) {
-        if (!handoff) void send(previewShown);
+        if (!handoff && !isTooLarge(previewShown.preview)) void send(previewShown);
       } else preview();
     }
   };
@@ -349,6 +350,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const warnings = resolved.tokens.filter((t) => t.status === "ambiguous" || t.status === "unknown");
   const chips = resolved.refs.map((id) => targets.find((t) => t.id === id)!).filter(Boolean);
   const running = phase.name === "running";
+  const overId = useId();
+  const tooLarge = !!previewShown && !asCommand && isTooLarge(previewShown.preview);
+  // Kept focusable (`aria-disabled`): while the preview is built, and when there is one that nothing sends.
+  const submitOff = phase.name === "previewing" || tooLarge || (!!previewShown && !asCommand && handoff);
 
   return (
     <section className="float bmo-chat" role="region" aria-label="Ask BMO" data-testid="bmo-chat">
@@ -461,6 +466,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           {previewShown && !asCommand && (
             <PreviewCard
               preview={previewShown.preview}
+              overId={overId}
+              canAdmin={status.canAdmin}
               diagram={diagram}
               onSend={() => void send(previewShown)}
               onDiscard={() => setPhase({ name: "idle" })}
@@ -547,6 +554,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               maxLength={BMO_ASK_LIMITS.questionChars}
               placeholder={blocked ? "find, help, show, notes, decisions about… or any words to search" : "Ask about the model… type [ to refer to an object"}
               aria-label="Message to BMO"
+              aria-describedby={tooLarge ? overId : undefined}
               aria-autocomplete="list"
               aria-haspopup="listbox"
               aria-controls={popupOpen ? listId : undefined}
@@ -566,8 +574,15 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             />
             <button
               className={previewShown && !asCommand ? "primary" : undefined}
-              disabled={!text.trim() || running || phase.name === "previewing" || (handoff && !!previewShown && !asCommand)}
-              onClick={() => (asCommand ? void runCommand(text) : previewShown ? (handoff ? undefined : void send(previewShown)) : preview())}
+              disabled={!text.trim() || running}
+              aria-disabled={submitOff || undefined}
+              aria-describedby={tooLarge ? overId : undefined}
+              onClick={() => {
+                if (submitOff) return;
+                if (asCommand) void runCommand(text);
+                else if (previewShown) void send(previewShown);
+                else preview();
+              }}
               data-testid="bmo-chat-submit"
             >
               {asCommand ? "Run" : previewShown ? (handoff ? "Previewed" : "Send") : "Preview"}
@@ -584,9 +599,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           <p className="muted small bmo-chat-keys">
             {asCommand
               ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
-              : previewShown
-                ? "Enter sends · editing the message discards this preview · Esc discards it"
-                : "Enter previews what will be sent · Shift+Enter: new line"}
+              : tooLarge
+                ? "Too large to send · editing the message discards this preview · Esc discards it"
+                : previewShown
+                  ? "Enter sends · editing the message discards this preview · Esc discards it"
+                  : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}
@@ -636,6 +653,8 @@ function CommandResult({ result, handlers }: { result: BmoCommandResult; handler
 
 function PreviewCard({
   preview,
+  overId,
+  canAdmin,
   diagram,
   onSend,
   onDiscard,
@@ -646,6 +665,8 @@ function PreviewCard({
   handoff,
 }: {
   preview: BmoPreview;
+  overId: string;
+  canAdmin: boolean;
   diagram: Diagram | null;
   onSend(): void;
   onDiscard(): void;
@@ -716,10 +737,9 @@ function PreviewCard({
         </ul>
       )}
       <MaskedValues preview={preview} onChange={onSendAsIs} />
-      <p className="small" data-testid="bmo-chat-size">
-        About {preview.estTokens.toLocaleString()} tokens{preview.maxInputTokens ? ` (a run takes at most ${preview.maxInputTokens.toLocaleString()})` : ""}.
+      <RequestSize preview={preview} canAdmin={canAdmin} handoff={!!handoff} testId="bmo-chat-size" overId={overId}>
         {preview.estCost && ` Estimated cost about ${preview.estCost.total.toFixed(4)} for the input.`}
-      </p>
+      </RequestSize>
       <details className="bmo-prompt small" data-testid="bmo-chat-prompt">
         <summary>Show the full prompt</summary>
         <pre className="bmo-text">{preview.system}</pre>
@@ -732,12 +752,18 @@ function PreviewCard({
           Discard
         </button>
         {!handoff && (
-          <button className="primary" onClick={onSend} data-testid="bmo-chat-send">
+          <button
+            className="primary"
+            onClick={isTooLarge(preview) ? undefined : onSend}
+            aria-disabled={isTooLarge(preview) || undefined}
+            aria-describedby={isTooLarge(preview) ? overId : undefined}
+            data-testid="bmo-chat-send"
+          >
             Send
           </button>
         )}
       </div>
-      {handoff && <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" />}
+      {handoff && <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} />}
     </div>
   );
 }

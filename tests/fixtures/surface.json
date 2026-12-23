@@ -177,7 +177,19 @@
           "value": "none"
         },
         {
+          "flags": "--clear-context-window",
+          "value": "none"
+        },
+        {
           "flags": "--clear-endpoint",
+          "value": "none"
+        },
+        {
+          "flags": "--clear-handoff-window",
+          "value": "none"
+        },
+        {
+          "flags": "--clear-keep-alive",
           "value": "none"
         },
         {
@@ -186,6 +198,10 @@
         },
         {
           "flags": "--command-timeout <seconds>",
+          "value": "required"
+        },
+        {
+          "flags": "--context-window <tokens>",
           "value": "required"
         },
         {
@@ -205,11 +221,19 @@
           "value": "required"
         },
         {
+          "flags": "--handoff-window <tokens>",
+          "value": "required"
+        },
+        {
+          "flags": "--keep-alive <seconds>",
+          "value": "required"
+        },
+        {
           "flags": "--model <name>",
           "value": "required"
         },
         {
-          "choices": ["anthropic", "openai", "ollama"],
+          "choices": ["anthropic", "openai", "ollama", "openai-compatible"],
           "flags": "--provider <provider>",
           "value": "required"
         }
@@ -226,6 +250,10 @@
       "options": [
         {
           "flags": "--json",
+          "value": "none"
+        },
+        {
+          "flags": "--runtime",
           "value": "none"
         }
       ]
@@ -1277,6 +1305,11 @@
       "method": "POST",
       "path": "/api/bmo/run",
       "permission": "bmo.run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/runtime",
+      "permission": "bmo.settings"
     },
     {
       "method": "PUT",

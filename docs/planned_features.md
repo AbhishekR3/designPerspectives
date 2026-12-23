@@ -145,7 +145,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Technical Notes:
   - Size: M.
   - Links: COD-02, COD-03, COD-08; entry A2.
-  - Context limits are decided (COD-08; Waves 14a and 33): the window is the one the person types, else the one a local runtime reports, else the one in a shipped table of known models, else "limit not set" with a warning; a known window is a limit (a larger request is refused, naming the window, the estimate and what to narrow) and sets the digest budget, with the pass budget as a ceiling. A chat app is the same case: the copy-button limit is the same number.
+  - Context limits (COD-08, COD-16): built (Wave 14a) are one window per model and, when it is known, the refusal of a prompt that does not fit and the smaller of the chat app limit and the window in the paste box. Planned (Wave 33): splitting a request that does not fit into previewed turns.
   - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt); how to keep a long import interview going across several replies.
 - Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dp, so it is the number the person types.
 

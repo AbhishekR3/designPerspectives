@@ -59,25 +59,48 @@ afterEach(() => {
   server = null;
 });
 
-/** Listens on a free local port; `answer` is the text it returns for each chat request. `status`: answer with this HTTP error instead. */
-async function ollama(answer: () => string, status?: number): Promise<{ endpoint: string; requests: { url: string; body: any }[] }> {
+/**
+ * Listens on a free local port; `answer` is the text it returns for each chat request. `status`: answer with this HTTP error
+ * instead. `runtime`: what `/api/show` and `/api/ps` say of the model (by default nothing). `requests`: the chat requests;
+ * `asked`: the others, which carry no prompt.
+ */
+async function ollama(
+  answer: () => string,
+  status?: number,
+  runtime: { window?: number; loaded?: { size: number; size_vram: number }; read?: number } = {},
+): Promise<{ endpoint: string; requests: { url: string; body: any }[]; asked: { url: string; body: any }[] }> {
   const requests: { url: string; body: any }[] = [];
+  const asked: { url: string; body: any }[] = [];
   server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += d));
     req.on("end", () => {
-      requests.push({ url: req.url ?? "", body: JSON.parse(raw || "null") });
+      const url = req.url ?? "";
       res.setHeader("content-type", "application/json");
+      const body = JSON.parse(raw || "null");
+      if (url === "/api/show" || url === "/api/ps") {
+        asked.push({ url, body });
+        const show = runtime.window === undefined ? {} : { model_info: { "general.architecture": "llama", "llama.context_length": runtime.window } };
+        res.end(JSON.stringify(url === "/api/show" ? show : { models: runtime.loaded ? [{ name: "llama3:latest", ...runtime.loaded }] : [] }));
+        return;
+      }
+      requests.push({ url, body });
       if (status) {
         res.statusCode = status;
         res.end(JSON.stringify({ error: "model not loaded" }));
         return;
       }
-      res.end(JSON.stringify({ model: "llama3", message: { role: "assistant", content: answer() }, done: true, done_reason: "stop", prompt_eval_count: 321, eval_count: 12 }));
+      const message = { role: "assistant", content: answer() };
+      if (url === "/v1/chat/completions") {
+        res.end(JSON.stringify({ model: "llama3", choices: [{ message, finish_reason: "stop" }], usage: { prompt_tokens: 9321, completion_tokens: 12 } }));
+        return;
+      }
+      // A count of well over half of any prompt here: dp refuses an answer when the server says it read less.
+      res.end(JSON.stringify({ model: "llama3", message, done: true, done_reason: "stop", prompt_eval_count: runtime.read ?? 9321, eval_count: 12 }));
     });
   });
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
-  return { endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
+  return { endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests, asked };
 }
 
 describe("dp bmo status and set", () => {
@@ -149,6 +172,210 @@ describe("dp bmo status and set", () => {
   });
 });
 
+const CASE_UNDER_A_WINDOW = "challenge/components-payments-service";
+
+describe("dp bmo and the model's context window (Wave 14a)", () => {
+  const line = (out: string) => out.split("\n").find((l) => l.startsWith("  context window:"));
+  async function ok(...args: string[]): Promise<Out> {
+    const r = await dp(...args);
+    expect(r.status, r.stderr).toBe(0);
+    return r;
+  }
+
+  it("set keeps a window for the model the settings have after the same command, and clears only that one", async () => {
+    const dir = demoDir();
+    const handoff = await ok("bmo", "set", dir, "--context-window", "200000");
+    expect(handoff.stdout).toContain("Context window of your own agent or chat app (handoff): 200,000 tokens.");
+    const r = await ok("bmo", "set", dir, "--backend", "direct", "--provider", "ollama", "--model", "gemma3:1b", "--context-window", "32768");
+    expect(r.stdout).toContain("Context window of ollama/gemma3:1b: 32,768 tokens.");
+    expect(readSettingsFile(dir).contextWindows).toEqual({ handoff: 200000, "ollama/gemma3:1b": 32768 });
+    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  32,768 tokens (set in the BMO settings)");
+    expect((await ok("bmo", "set", dir, "--clear-context-window")).stdout).toContain("Removed the context window typed for ollama/gemma3:1b.");
+    expect(readSettingsFile(dir).contextWindows).toEqual({ handoff: 200000 });
+    expect((await ok("bmo", "set", dir, "--clear-context-window")).stdout).toContain("No context window was typed for ollama/gemma3:1b.");
+  });
+
+  it("the window of the person's own agent is set and shown while the backend is another one", async () => {
+    const dir = demoDir();
+    const agent = (out: string) => out.split("\n").find((l) => l.startsWith("  handoff window:"));
+    expect(agent((await ok("bmo", "status", dir)).stdout)).toBeUndefined();
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "anthropic");
+    expect(agent((await ok("bmo", "status", dir)).stdout)).toBe("  handoff window:  limit not set (dp bmo set --handoff-window N), for a prompt written for your own agent");
+    const r = await ok("bmo", "set", dir, "--handoff-window", "8000", "--context-window", "500000");
+    expect(r.stdout).toContain("Context window of your own agent or chat app (handoff): 8,000 tokens.");
+    expect(readSettingsFile(dir).contextWindows).toEqual({ handoff: 8000, "anthropic/claude-opus-5-5": 500000 });
+    expect(agent((await ok("bmo", "status", dir)).stdout)).toBe("  handoff window:  8,000 tokens (set in the BMO settings), for a prompt written for your own agent");
+    expect(JSON.parse((await ok("bmo", "status", dir, "--json")).stdout)).toMatchObject({ handoffWindow: 8000, window: { tokens: 500000, source: "typed" } });
+
+    // The prompt for the person's own agent is held to it, and not to the window of the model dp calls.
+    await ok("scan", dir);
+    const small = await dp("scan", dir, "--prompt", "--level", "c1");
+    expect(small.status).toBe(1);
+    expect(small.stderr).toContain("The model's context window is 8,000 tokens (set in the BMO settings)");
+    expect((await ok("bmo", "set", dir, "--clear-handoff-window")).stdout).toContain("Removed the context window typed for your own agent or chat app (handoff).");
+    expect(readSettingsFile(dir).contextWindows).toEqual({ "anthropic/claude-opus-5-5": 500000 });
+    await ok("scan", dir, "--prompt", "--level", "c1");
+
+    expect((await dp("bmo", "set", dir, "--handoff-window", "12")).stderr).toContain("--handoff-window: a whole number of tokens from 1,024 to 10,000,000.");
+    expect((await dp("bmo", "set", dir, "--handoff-window", "4096", "--clear-handoff-window")).status).toBe(1);
+    const twice = await dp("bmo", "set", dir, "--backend", "handoff", "--handoff-window", "4096", "--context-window", "8192");
+    expect(twice.status).toBe(1);
+    expect(twice.stderr).toContain("both options are about your own agent or chat app");
+  });
+
+  it("set refuses a window with no model chosen or out of range, and leaves the file as it was", async () => {
+    const dir = demoDir();
+    const none = await dp("bmo", "set", dir, "--backend", "direct", "--context-window", "4096");
+    expect(none.status).toBe(1);
+    expect(none.stderr).toContain("No model is chosen, so there is nothing to keep a context window for");
+    for (const bad of ["12", "lots"]) {
+      const r = await dp("bmo", "set", dir, "--context-window", bad);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("--context-window: a whole number of tokens from 1,024 to 10,000,000.");
+    }
+    expect((await dp("bmo", "set", dir, "--context-window", "4096", "--clear-context-window")).status).toBe(1);
+    expect((await dp("bmo", "set", dir, "--keep-alive", "1", "--clear-keep-alive")).status).toBe(1);
+    expect((await dp("bmo", "set", dir, "--keep-alive", "100000")).stderr).toContain("/keepAliveSeconds: A whole number from 0 to 86400.");
+    expect(fs.existsSync(settingsFile(dir))).toBe(false);
+  });
+
+  it("status says where the window is from, and asks Ollama only with --runtime", async () => {
+    const dir = demoDir();
+    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  limit not set (dp bmo set --context-window N)");
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "anthropic");
+    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  1,000,000 tokens (from dp's table of known models)");
+
+    const stand = await ollama(() => "never asked", undefined, { window: 32768, loaded: { size: 100, size_vram: 60 } });
+    await ok("bmo", "set", dir, "--provider", "ollama", "--model", "llama3", "--endpoint", stand.endpoint, "--keep-alive", "600");
+    const plain = await ok("bmo", "status", dir);
+    expect(line(plain.stdout)).toBe("  context window:  not typed; what Ollama reports counts at a run (dp bmo status --runtime)");
+    expect(plain.stdout).toContain("  keep-alive:  600 s\n");
+    expect(stand.asked).toEqual([]);
+
+    const asked = await ok("bmo", "status", dir, "--runtime");
+    expect(line(asked.stdout)).toBe("  context window:  32,768 tokens (reported by Ollama)");
+    expect(asked.stdout).toContain("  runtime:     The model is loaded.\n");
+    expect(asked.stdout).toContain("  reported window:  32,768 tokens\n");
+    expect(asked.stdout).toContain("  GPU share:   about 60% (as reported by Ollama; it can be too low)");
+    const json = JSON.parse((await ok("bmo", "status", dir, "--runtime", "--json")).stdout);
+    expect(json).toMatchObject({ window: null, windowKey: "ollama/llama3", keepAliveSeconds: 600, runtime: { window: 32768, loaded: true, gpuPercent: 60 } });
+    expect(stand.requests).toEqual([]);
+
+    await ok("bmo", "set", dir, "--clear-keep-alive");
+    expect(readSettingsFile(dir).keepAliveSeconds).toBeUndefined();
+  });
+
+  it("run shows the prompt's size against the window Ollama reports, and sends what was shown", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => citedAnswer([{ text: "Two boxes talk to each other." }]), undefined, { window: 32768 });
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", stand.endpoint, "--keep-alive", "60");
+    const shown = await dp("bmo", "run", "explain", dir, "--diagram", "landscape");
+    expect(shown.status).toBe(1);
+    expect(shown.stderr).toMatch(/Estimated input: about [\d,]+ of [\d,]+ tokens; window 32,768 \(reported by Ollama\), [\d,]+ kept for the reply\./);
+    expect(shown.stderr).toContain("The model stays loaded 60 s after the run (keep-alive).");
+    expect(stand.requests).toEqual([]);
+    const sent = await ok("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+    expect(sent.stderr).toContain(/Preview hash: \w+/.exec(shown.stderr)![0]);
+    expect(stand.requests).toHaveLength(1);
+  });
+
+  it("a typed window too small for the prompt refuses a run and a handoff before anything is sent or written", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => "never asked");
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", stand.endpoint, "--context-window", "1024");
+    const direct = await dp("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+    expect(direct.status).toBe(1);
+    expect(direct.stderr).toContain("The model's context window is 1,024 tokens (set in the BMO settings)");
+    expect(direct.stderr).toContain("Nothing was sent.");
+    expect(stand.requests).toEqual([]);
+    expect(stand.asked).toEqual([]); // a typed window needs no question
+    expect(runFiles(dir)).toEqual([]);
+
+    await ok("bmo", "set", dir, "--backend", "handoff", "--context-window", "1024");
+    const handoff = await dp("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+    expect(handoff.status).toBe(1);
+    expect(handoff.stderr).toContain("The model's context window is 1,024 tokens (set in the BMO settings)");
+    expect(fs.existsSync(path.join(dir, "architecture", "import", "handoff"))).toBe(false);
+    await ok("bmo", "set", dir, "--clear-context-window");
+    await ok("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+  });
+
+  it("a window typed for the handoff limits dp scan --prompt, and not the canned evaluation", async () => {
+    const dir = demoDir();
+    await ok("bmo", "set", dir, "--context-window", "1024");
+    const prompt = path.join(dir, "architecture", "import", "handoff", "prompt.md");
+    const refused = await dp("scan", dir, "--prompt", "--level", "c2");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("The model's context window is 1,024 tokens (set in the BMO settings)");
+    expect(fs.existsSync(prompt)).toBe(false);
+    await ok("bmo", "eval", dir, "--canned", "--case", CASE_UNDER_A_WINDOW);
+    await ok("bmo", "set", dir, "--context-window", "200000");
+    await ok("scan", dir, "--prompt", "--level", "c2");
+    expect(fs.existsSync(prompt)).toBe(true);
+  });
+
+  it("set keeps a window for the command's arguments", async () => {
+    const dir = demoDir();
+    const r = await ok("bmo", "set", dir, "--backend", "command", "--command-arg", "my-agent", "--context-window", "8192");
+    expect(r.stdout).toContain("Context window of the command: 8,192 tokens.");
+    expect(Object.entries(readSettingsFile(dir).contextWindows)).toEqual([[expect.stringMatching(/^command\/[0-9a-f]{16}$/), 8192]]);
+    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  8,192 tokens (set in the BMO settings)");
+  });
+
+  it("another provider does not keep the address, so its key cannot go to the old one", async () => {
+    const dir = demoDir();
+    const file = () => JSON.parse(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8"));
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "openai-compatible", "--model", "m", "--endpoint", "https://gpu.example.com", "--allow-custom-endpoint");
+    // The same provider again: the address stays.
+    await ok("bmo", "set", dir, "--provider", "openai-compatible", "--budget", "50000");
+    expect(file()).toMatchObject({ endpoint: "https://gpu.example.com", allowCustomEndpoint: true });
+    const changed = await ok("bmo", "set", dir, "--provider", "openai");
+    expect(changed.stdout).toContain("The address https://gpu.example.com was for openai-compatible and is removed");
+    expect(file().endpoint).toBeUndefined();
+    expect(file().allowCustomEndpoint).toBeUndefined();
+    // An address given in the same command is the new provider's.
+    await ok("bmo", "set", dir, "--provider", "anthropic", "--endpoint", "https://gateway.example.com", "--allow-custom-endpoint");
+    expect(file()).toMatchObject({ provider: "anthropic", endpoint: "https://gateway.example.com", allowCustomEndpoint: true });
+  });
+
+  it("another provider does not keep the named credential, which would stop every run with it", async () => {
+    const dir = demoDir();
+    const file = () => JSON.parse(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8"));
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "openai", "--credential", "team-key");
+    await ok("bmo", "set", dir, "--provider", "openai", "--budget", "50000");
+    expect(file().credential).toBe("team-key");
+    const changed = await ok("bmo", "set", dir, "--provider", "openai-compatible", "--model", "m", "--endpoint", "http://127.0.0.1:8080");
+    expect(changed.stdout).toContain("The credential team-key was named for openai and is no longer (give --credential to name one). It stays in the store.");
+    expect(file().credential).toBeUndefined();
+    const st = await ok("bmo", "status", dir);
+    expect(st.stdout).toContain("credential:  (none needed)");
+    expect(st.stdout).toContain("A run is possible.");
+    // One given in the same command is the new provider's.
+    await ok("bmo", "set", dir, "--provider", "anthropic", "--credential", "claude-key");
+    expect(file()).toMatchObject({ provider: "anthropic", credential: "claude-key" });
+  });
+
+  it("takes a server that speaks the OpenAI chat API: it needs an address, and one on this computer no key", async () => {
+    const dir = demoDir();
+    const set = ["bmo", "set", dir, "--backend", "direct", "--provider", "openai-compatible", "--model", "llama3"];
+    const missing = await dp(...set);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("Give the address of the server");
+    const far = await dp(...set, "--endpoint", "https://models.example.com");
+    expect(far.status).toBe(1);
+    expect(far.stderr).toContain("allowCustomEndpoint");
+
+    const stand = await ollama(() => citedAnswer([{ text: "Two boxes talk to each other." }]));
+    await ok(...set, "--endpoint", `${stand.endpoint}/v1`);
+    const st = await ok("bmo", "status", dir);
+    expect(st.stdout).toContain("credential:  (none needed)");
+    expect(st.stdout).toContain("A run is possible.");
+    const r = await ok("bmo", "run", "explain", dir, "--diagram", "landscape", "--yes-send");
+    expect(r.stderr).toContain("Used 9321 input and 12 output tokens");
+    expect(stand.requests.map((q) => q.url)).toEqual(["/v1/chat/completions"]);
+  });
+});
+
 describe("dp bmo run", () => {
   async function enable(dir: string, endpoint: string, extra: string[] = []): Promise<void> {
     const r = await dp("bmo", "set", dir, "--enabled", "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", endpoint, ...extra);
@@ -181,7 +408,7 @@ describe("dp bmo run", () => {
     const host = new URL(stand.endpoint).host;
     expect(r.stderr).toContain(`task explain (template explain-diagram@${TEMPLATES["explain-diagram"].version}, prompt ${PROMPT_VERSION}) would be sent to ollama llama3 at ${host}.`);
     expect(r.stderr).toMatch(/Files in the prompt: 0\./);
-    expect(r.stderr).toMatch(/Estimated input: about \d+ tokens/);
+    expect(r.stderr).toMatch(/Estimated input: about [\d,]+ tokens; limit not set \(a run takes at most [\d,]+\)\./);
     expect(r.stderr).toContain("Nothing was sent. Run the same command with --yes-send");
     expect(r.stdout).toBe("");
     expect(stand.requests).toEqual([]);
@@ -209,7 +436,7 @@ describe("dp bmo run", () => {
     // Standard output: the statements shown, with their cite marks ("general": it names nothing from the material).
     expect(r.stdout).toBe("- Two boxes talk to each other. (general)\n");
     expect(r.stderr).toContain("BMO · ollama/llama3 · 0 of 1 statement cited · not checked by a person");
-    expect(r.stderr).toContain("Used 321 input and 12 output tokens");
+    expect(r.stderr).toContain("Used 9321 input and 12 output tokens");
     expect(stand.requests).toHaveLength(1);
     expect(stand.requests[0]!.url).toBe("/api/chat");
     expect(stand.requests[0]!.body.messages[1].content).toContain("Object: container api-application");
@@ -218,7 +445,7 @@ describe("dp bmo run", () => {
     const runs = runFiles(dir);
     expect(runs).toEqual(["1.json"]);
     const log = fs.readFileSync(path.join(dir, ".dp", "bmo", "runs", "1.json"), "utf-8");
-    expect(JSON.parse(log)).toMatchObject({ task: "explain", provider: "ollama", model: "llama3", outcome: "ok", usage: { inputTokens: 321, outputTokens: 12 } });
+    expect(JSON.parse(log)).toMatchObject({ task: "explain", provider: "ollama", model: "llama3", outcome: "ok", usage: { inputTokens: 9321, outputTokens: 12 } });
     expect(log).not.toContain("Two boxes");
     // The prompt is not in the log (the pack's manifest names what was left out, by ID, but not the text sent).
     expect(log).not.toContain("Object: container api-application");
@@ -360,6 +587,33 @@ describe("dp bmo eval", () => {
     expect(unknown.stderr).toContain("There is no case");
     expect(fs.existsSync(evalPath(dir))).toBe(false);
     expect(fs.existsSync(path.join(dir, ".dp", "bmo"))).toBe(false);
+  });
+
+  it("a case over the typed context window is said in the preview, is not sent and makes the send exit 1", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => "never asked");
+    await enable(dir, stand.endpoint);
+    expect((await dp("bmo", "set", dir, "--context-window", "1024")).status).toBe(0);
+    const pre = await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+    expect(pre.status, pre.stderr).toBe(0);
+    expect(pre.stderr).toContain("1 prompt is larger than the model's context window and will not be sent.");
+    const r = await dp("bmo", "eval", dir, "--case", CASE, "--yes-send", previewHash(dir), "--json");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("1 prompt is larger than the model's context window and was not sent.");
+    expect((JSON.parse(r.stdout).rows as { reply: string }[]).map((x) => x.reply)).toEqual(["too-large"]);
+    expect(stand.requests).toEqual([]);
+  });
+
+  it("a prompt the model's server read only in part is not called unsent", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => fs.readFileSync(GOOD("challenge/components-payments-service"), "utf-8"), undefined, { read: 50 });
+    await enable(dir, stand.endpoint);
+    await dp("bmo", "eval", dir, "--case", CASE, "--preview");
+    const r = await dp("bmo", "eval", dir, "--case", CASE, "--yes-send", previewHash(dir));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("The model's server refused 1 prompt as too long, or read only part of it.");
+    expect(r.stderr).not.toContain("was not sent");
+    expect(stand.requests).toHaveLength(1);
   });
 
   it("a wrong hash sends nothing; the right hash sends one request per case, writes a report and one run record each", async () => {

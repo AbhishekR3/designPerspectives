@@ -29,11 +29,12 @@ button {
   align-items: center;
   gap: 5px;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: #555c66;
   background: #2b3037;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
@@ -42,7 +43,7 @@ button.primary {
   border-color: #0e7490;
   color: #fff;
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: #0891b2;
 }
 button.danger {

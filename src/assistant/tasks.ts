@@ -15,6 +15,8 @@
  * (`contextPack.ts`): the template gives the system text, the block order and the budget shares; the pack the blocks.
  * Problems come back as `{ok: false, errors, pasteBack}`: the text a person copies back to BMO. Nothing is
  * ever repaired. `runTask` throws only `BmoError`.
+ * Size (Wave 14a): `sizeRefusal` is the one check of a prompt against its limit (the model's context window when it is
+ * known, else the settings' budget plus room for the rest), for a run, a handoff written and the CLI.
  */
 
 import type { CodeSource } from "../core/codeFiles.js";
@@ -24,10 +26,11 @@ import { checkImport, type ModelView } from "../import/checks.js";
 import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
-import type { AmbiguousImport, BmoCite, BmoCitedAnswer, ChangeSet, FieldError, ImportChoice, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
+import type { AmbiguousImport, BmoCite, BmoCitedAnswer, BmoRunLimits, ChangeSet, FieldError, ImportChoice, ImportFile, ImportObjectType, KeyCodeProposal } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
 import { verifyAnswer } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
+import { tooLargeText, type TooLarge } from "./contextWindow.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { choicesFrom, importsBlockText } from "./importChoices.js";
 import { proposalsFrom } from "./keyCodeProposals.js";
@@ -60,8 +63,17 @@ export interface TaskContext {
   code: CodeSource | null;
   /** "direct" (default): the backend gets only this prompt. "handoff": a person's own coding agent runs it. */
   variant?: Variant;
-  /** A run whose prompt is larger than this (estimated tokens) is refused as too large. The pack's budget is this minus the system text. */
+  /** A run whose prompt is larger than this (estimated tokens) is refused as too large (`sizeRefusal`). */
   maxInputTokens?: number;
+  /** What dp fills the prompt up to (estimated tokens); absent: `maxInputTokens`. The pack's budget is this minus the system text. */
+  packTokens?: number;
+  /**
+   * The model's context window and what it leaves (Wave 14a), when it is known: `maxInputTokens` is then its `inputTokens`.
+   * Put here by `planTask` only; the confirm hash, the run log and the request read it from here.
+   */
+  limits?: BmoRunLimits;
+  /** What the task is about and the window leaves no room for ("the element's code"): the prompt is refused (`sizeRefusal`), whatever its size. */
+  noRoomFor?: string;
   /** What the person may not see (Wave 19); empty until then. */
   hidden?: VisibilityRule;
   /**
@@ -303,11 +315,25 @@ export const MAX_ANSWER_BYTES = 2 * 1024 * 1024 + 64 * 1024;
 
 // ------------------------------------------------------------------ helpers
 
-/** The pack's budget: the run size limit minus the system text and the fixed lead line (null: no limit). */
-const packBudget = (system: string, ctx: TaskContext): number | null => (ctx.maxInputTokens === undefined ? null : Math.max(0, ctx.maxInputTokens - estimateTokens(system) - 20));
+/** Tokens kept for the fixed lead line of the user text. */
+const LEAD_TOKENS = 20;
+/** The pack's budget: what dp fills up to minus the system text and the fixed lead line (null: no limit). */
+export const packBudget = (system: string, ctx: Pick<TaskContext, "packTokens" | "maxInputTokens">): number | null => {
+  const fill = ctx.packTokens ?? ctx.maxInputTokens;
+  return fill === undefined ? null : Math.max(0, fill - estimateTokens(system) - LEAD_TOKENS);
+};
+/** What dp must fill up to for a pack's budget of `room` tokens (the reverse of `packBudget`). */
+export const fillFor = (system: string, room: number): number => room + estimateTokens(system) + LEAD_TOKENS;
+
+interface BuiltOptions {
+  extras?: PackExtras;
+  handoffFiles?: Record<string, string>;
+  /** The block whose first item always goes in when the context window is known (`PackInput.keepFirst`). */
+  keepFirst?: BlockName;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: { extras?: PackExtras; handoffFiles?: Record<string, string> } = {}): BuiltPrompt {
+function built(template: Template<any>, system: string, ctx: TaskContext, blocks: PackBlockInput[], opts: BuiltOptions = {}): BuiltPrompt {
   const x = opts.extras ?? {};
   const all = [...blocks];
   const extra = (name: BlockName, items: PackItem[] | undefined, head: string, joiner: string) => {
@@ -328,6 +354,8 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
     blocks: all,
     totalTokens: packBudget(system, ctx),
     codeCapTokens: x.codeCapTokens ?? null,
+    // Only with a known window: without one the prompts are what they were before Wave 14a.
+    ...(opts.keepFirst && ctx.limits ? { keepFirst: opts.keepFirst } : {}),
     hidden: ctx.hidden ?? NO_HIDDEN,
     leftOut: x.leftOut ?? [],
     workspace: ctx.model.workspace,
@@ -787,7 +815,8 @@ const ask: Task<AskInput> = {
       });
     if (i.context) blocks.push(one("context", modelItem("context", "the context", i.context)));
     blocks.push(one("question", { ...plainItem("question", "the question", i.question.trim() + "\n"), typed: true }));
-    return built(TEMPLATES.ask, TEMPLATES.ask.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
+    // A question about an object is never sent without it: with a small window the first one named goes in over the block's share.
+    return built(TEMPLATES.ask, TEMPLATES.ask.system(ctx.variant ?? "direct"), ctx, blocks, { ...(i.extras ? { extras: i.extras } : {}), keepFirst: "objects" });
   },
   validate: (raw, ctx, inputs, b) => textValidate(ask)(raw, ctx, inputs, b),
 };
@@ -907,7 +936,53 @@ export function answerSchema(output: TaskOutput): object | undefined {
   return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
 }
 
+// ------------------------------------------------------------------ the size of a prompt
+
+/**
+ * What a person can make smaller when a prompt of the task does not fit (`TooLarge.narrow`), a whole sentence each. Only the
+ * parts that are never left out count: notes, decisions, docs, code excerpts and earlier turns are cut to their share already.
+ */
+const NARROW: Record<TaskId, string> = {
+  "import-level": "Leave more folders out in the intake, lower its digest budget (settings.passBudgetTokens in architecture/import/intake.json) or, for C3, choose a smaller container.",
+  "describe-to-model": "Shorten the description or send it in parts; the whole model goes in with it.",
+  "suggest-labels": 'Give some of the lines a label yourself first: every line with no label, or only "Uses", is listed.',
+  explain: "Explain one object or a smaller diagram, or pick a lens that shows less.",
+  challenge: "Challenge a smaller diagram, such as the components of one container.",
+  "draft-summary": "Use a draft with fewer changes: split this one into smaller drafts.",
+  "decision-from-draft": "Use a draft with fewer changes: split this one into smaller drafts.",
+  ask: "Name the objects you mean in the question, so the whole diagram is not sent, or shorten the question.",
+  help: "Shorten the question.",
+  "propose-key-code": "Choose a smaller element, such as one component of it.",
+  "resolve-imports": "Choose a smaller element, such as one component of it.",
+};
+/** import-level with a known window: the digest is cut to what fits already (`fitInputs`), so only the rest can be made smaller. */
+const NARROW_IMPORT_WINDOW = "The model as text, the intake and the feedback always go in whole: shorten the intake or choose a smaller container for C3.";
+
+/**
+ * The refusal of a prompt over its limit (`TaskContext.maxInputTokens`), or of one the window leaves without what the task is
+ * about (`noRoomFor`); null when it fits or has no limit. Every place that shows, sends or writes a prompt asks this first:
+ * the preview, `runTask`, the handoff routes, the import handoff, the CLI.
+ */
+export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor">): BmoError | null {
+  const limit = ctx.maxInputTokens;
+  const over = limit !== undefined && estTokens > limit;
+  if (limit === undefined || (!over && !ctx.noRoomFor)) return null;
+  const limits = ctx.limits ?? null;
+  const x: TooLarge & { limit: number } = {
+    estTokens,
+    limit,
+    limits,
+    narrow: limits && task.id === "import-level" ? NARROW_IMPORT_WINDOW : NARROW[task.id],
+    ...(!over && ctx.noRoomFor ? { noRoomFor: ctx.noRoomFor } : {}),
+  };
+  return new BmoError("too-large", tooLargeText(x), { tooLarge: x });
+}
+
 // ------------------------------------------------------------------ preview and run
+
+/** Why a run is refused when its hash is not the preview's. */
+export const STALE_PREVIEW =
+  "The prompt is not the one that was shown (the model, the code, the inputs or the LLM's context window changed since the preview). Look at the preview again and confirm it.";
 
 function buildSafe<I>(task: Task<I>, inputs: I, ctx: TaskContext): BuiltPrompt {
   try {
@@ -940,18 +1015,22 @@ export interface RunOutcome {
 export async function runTask<I>(task: Task<I>, inputs: I, ctx: TaskContext, backend: Backend, confirmHash: string, opts: { signal?: AbortSignal } = {}): Promise<RunOutcome> {
   const p = preview(task, inputs, ctx);
   if (!confirmHash || confirmHash !== p.hash) {
-    throw new BmoError("refused", "The prompt is not the one that was shown (the model, the code or the inputs changed since the preview). Look at the preview again and confirm it.");
+    throw new BmoError("refused", STALE_PREVIEW);
   }
-  if (ctx.maxInputTokens !== undefined && p.estTokens > ctx.maxInputTokens) {
-    throw new BmoError(
-      "too-large",
-      `The prompt is about ${p.estTokens} tokens; a run takes at most ${ctx.maxInputTokens} (the budget in the BMO settings plus room for the fixed text and the model). Ask an architect to raise the budget, or ask about a smaller part of the model.`,
-    );
-  }
+  const tooLarge = sizeRefusal(task, p.estTokens, ctx);
+  if (tooLarge) throw tooLarge;
   let res;
   try {
     const schema = answerSchema(task.output);
-    res = await backend.run({ system: p.system, user: p.user, ...(schema ? { schema } : {}), maxOutputTokens: task.maxOutputTokens, ...(opts.signal ? { signal: opts.signal } : {}), task: task.id });
+    res = await backend.run({
+      system: p.system,
+      user: p.user,
+      ...(schema ? { schema } : {}),
+      maxOutputTokens: Math.min(task.maxOutputTokens, ctx.limits?.replyTokens ?? Infinity),
+      ...(ctx.limits ? { limits: ctx.limits } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      task: task.id,
+    });
   } catch (e) {
     throw asBmoError(e);
   }

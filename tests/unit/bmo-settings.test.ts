@@ -169,6 +169,51 @@ describe("endpoint rules", () => {
   });
 });
 
+describe("the context windows and keep-alive settings (Wave 14a)", () => {
+  const windows = (v: unknown) => pointers({ contextWindows: v });
+
+  it("takes a model, the handoff or a command's hash, in whole tokens from 1,024 to 10,000,000, kept in name order", () => {
+    const given = { "openai-compatible/org/m": 1_024, handoff: 10_000_000, "command/0123456789abcdef": 4_096 };
+    expect(Object.keys(settings({ contextWindows: given }).contextWindows!)).toEqual(["command/0123456789abcdef", "handoff", "openai-compatible/org/m"]);
+    expect(settings({ contextWindows: {} })).not.toHaveProperty("contextWindows");
+    for (const v of [[], "8192", null, 8192]) expect(windows(v), JSON.stringify(v)).toEqual(["/contextWindows"]);
+    for (const n of [1_023, 10_000_001, 8_192.5, "8192", null]) expect(windows({ handoff: n }), String(n)).toEqual(["/contextWindows/handoff"]);
+  });
+
+  it("refuses names that are not a model or a route, __proto__ and constructor included, and more than 50", () => {
+    for (const name of ["__proto__", "constructor", "toString", "ollama", "ollama/", "/m", "nope/m", "command/xyz", "command/0123456789ABCDEF", "handoff/x"]) {
+      expect(windows(JSON.parse(`{${JSON.stringify(name)}: 8192}`)), name).toEqual([`/contextWindows/${name.replace(/\//g, "~1")}`]);
+    }
+    expect(Object.prototype).not.toHaveProperty("handoff");
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`ollama/m${i}`, 8_192]));
+    expect(Object.keys(settings({ contextWindows: many(50) }).contextWindows!)).toHaveLength(50);
+    expect(windows(many(51))).toEqual(["/contextWindows"]);
+  });
+
+  it("keep-alive is a whole number of seconds from 0 to 86,400", () => {
+    for (const n of [0, 86_400]) expect(settings({ keepAliveSeconds: n }).keepAliveSeconds).toBe(n);
+    for (const n of [-1, 86_401, 1.5, "60", null]) expect(pointers({ keepAliveSeconds: n }), String(n)).toEqual(["/keepAliveSeconds"]);
+  });
+
+  it("an openai-compatible server: /v1 and /v1/ are accepted, elsewhere needs https and allowCustomEndpoint, and a model is required", () => {
+    const at = (endpoint: string | undefined, allow = false) => checkEndpoint("openai-compatible", endpoint, allow);
+    for (const tail of ["", "/", "/v1", "/v1/"]) expect(at(`http://127.0.0.1:8080${tail}`), tail).toEqual({ base: "http://127.0.0.1:8080" });
+    expect(at("https://gpu.example.com/llm/v1/", true)).toEqual({ base: "https://gpu.example.com/llm" });
+    for (const local of ["http://localhost:8080", "http://[::1]:8080"]) expect(at(local), local).toHaveProperty("base");
+    for (const [endpoint, allow] of [
+      [undefined, true],
+      ["https://gpu.example.com", false],
+      ["http://gpu.example.com", true],
+      ["http://user:pass@127.0.0.1:8080", true],
+    ] as const) {
+      expect(at(endpoint, allow), String(endpoint)).toHaveProperty("error");
+    }
+    const s = settings({ enabled: true, backend: "direct", provider: "openai-compatible", endpoint: "http://127.0.0.1:8080" });
+    expect(canRun(s, store())).toMatchObject({ ok: false, reason: expect.stringContaining("Name the model to use") });
+    expect(canRun({ ...s, model: "m" }, store())).toEqual({ ok: true });
+  });
+});
+
 describe("canRun gates", () => {
   const ready = { enabled: true, backend: "direct", provider: "anthropic", credential: "claude" };
 
@@ -190,7 +235,7 @@ describe("canRun gates", () => {
     expect(no({ ...ready, credential: "missing" })).toMatch(/no credential "missing"/);
     expect(no({ ...ready, credential: undefined }, store([]))).toMatch(/no stored credential/);
     expect(no({ ...ready, credential: "gh" }, store([{ name: "gh", provider: "github" }]))).toMatch(/cannot be used/);
-    expect(no({ enabled: true, backend: "direct", provider: "ollama" })).toMatch(/local model/);
+    expect(no({ enabled: true, backend: "direct", provider: "ollama" })).toMatch(/Name the model to use/);
   });
 
   it("refuses a credential sealed with another key", () => {
@@ -230,6 +275,8 @@ describe("publicStatus and cost", () => {
       hasCredential: true,
       passBudgetTokens: 100_000,
       maxOutputTokens: null,
+      windowKey: "anthropic/claude-opus-5-5",
+      window: { tokens: 1_000_000, source: "table" },
       timeoutSeconds: 180,
       pricePerMTok: { input: 4, output: 20 },
     });
