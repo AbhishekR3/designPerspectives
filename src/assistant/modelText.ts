@@ -159,7 +159,11 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
     for (const r of rels) {
       const other = r.sourceId === id ? r.destinationId : r.sourceId;
       const dir = r.sourceId === id ? "->" : "<-";
-      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}`);
+      const cond = conditionPhrase(conditionOf(r));
+      const acc = accessOf(r);
+      out.push(
+        `- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${acc.length ? ` (data: ${acc.map(accessPhrase).join("; ")})` : ""}`,
+      );
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);
