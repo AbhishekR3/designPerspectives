@@ -1007,8 +1007,12 @@
         "must": ["kind", "ok", "ref"]
       },
       "conversation": {
-        "may": [],
+        "may": ["draft"],
         "must": ["created", "id", "task", "title", "turns", "updated", "version"]
+      },
+      "draft": {
+        "may": [],
+        "must": ["at", "id", "parts"]
       },
       "file": {
         "may": [],
@@ -1030,8 +1034,12 @@
         "may": ["suggestedWindow"],
         "must": ["at", "kind"]
       },
+      "rest": {
+        "may": [],
+        "must": ["at", "n"]
+      },
       "selectors": {
-        "may": ["diagram", "docs", "include", "lens", "part", "refs", "text", "threads"],
+        "may": ["container", "diagram", "docs", "include", "lens", "level", "part", "refs", "text", "threads"],
         "must": ["task"]
       },
       "selectors.part": {
@@ -1083,8 +1091,12 @@
         "must": ["diagram", "id", "to"]
       },
       "turn": {
-        "may": ["answer", "at", "estTokens", "hash", "leftOut", "limits", "model", "problem", "provider", "split", "template", "version"],
+        "may": ["answer", "at", "estTokens", "file", "hash", "leftOut", "limits", "model", "problem", "provider", "rests", "split", "template", "version", "warnings"],
         "must": ["kind", "n", "selectors", "state"]
+      },
+      "warning": {
+        "may": [],
+        "must": ["message", "pointer"]
       }
     },
     "path": ".dp/bmo/conversations/<owner>/<id>.json",
@@ -1400,6 +1412,11 @@
       "method": "GET",
       "path": "/api/bmo/conversations/:id",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/conversations/:id/draft",
+      "permission": "draft.create"
     },
     {
       "method": "POST",

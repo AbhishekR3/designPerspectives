@@ -2787,12 +2787,13 @@ export const BMO_CONVERSATION_LIMITS = {
 
 /**
  * Whether a split into turns helps a request. "needed": in one turn it is refused as too large, or an object the person
- * named would be left out, so the plan of turns comes first. "offered": one turn works, but code or other material is left
- * out for its size. The number of turns is not known yet: `POST /api/bmo/conversations` plans them.
+ * named (an import: a scan fact) would be left out, so the plan of turns comes first. "offered": one turn works, but code or
+ * other material is left out for its size (an import: or its answer would be longer than the model may write). The number of
+ * turns is not known yet: `POST /api/bmo/conversations` plans them.
  */
 export interface BmoSplitHint {
   level: "needed" | "offered";
-  /** The units the parts would be made of (objects, children, boxes). */
+  /** The units the parts would be made of (objects, children, boxes; candidates of the scan; relationships without a label). */
   units: number;
   /** What is lost in one turn, in words ("12 files left out for size"). */
   reason: string;
@@ -2817,6 +2818,32 @@ export interface BmoTurnProblem {
   at: string;
   /** The provider refused the prompt as too long: a smaller context window to try for this model. */
   suggestedWindow?: number;
+}
+
+/**
+ * What one part of an import (or of the relationship labels) proposed, as the conversation shows it. dp keeps the checked import
+ * file itself and makes the draft from it (`POST /api/bmo/conversations/:id/draft`).
+ */
+export interface BmoPartProposal {
+  objects: { id: string; name: string; type: ImportObjectType }[];
+  /** An end may be a candidate of the scan (`c2:<name>`, `c3:<folder>`) that another part turns into an object. */
+  relationships: { source: string; target: string; description: string }[];
+  questions: string[];
+  /** What dp's checks said of the file. */
+  warnings: FieldError[];
+}
+
+/** What a conversation that imports in parts is about: the level, and at C3 the container. Relationship labels have neither. */
+export interface BmoImportAbout {
+  level?: "c2" | "c3";
+  container?: string;
+}
+
+/** The last draft made from the parts of an import: which parts were in it. */
+export interface BmoConversationDraft {
+  id: string;
+  at: string;
+  parts: number[];
 }
 
 /** One turn of a stored conversation, as its owner gets it. Values that looked secret are masked; a prompt is never stored. */
@@ -2849,6 +2876,10 @@ export interface BmoConversationTurn {
   estTokens?: number;
   /** An answered turn: the answer as dp checked it (cite quotes are not stored), and how it was made. */
   answer?: BmoCitedAnswer;
+  /** An answered part of an import: what it proposed, in place of `answer`. */
+  proposal?: BmoPartProposal;
+  /** An answered part of an import: an earlier part it was made with was asked again since. It still counts, and can be asked again. */
+  outdated?: true;
   at?: string;
   hash?: string;
   template?: string;
@@ -2873,6 +2904,9 @@ export interface BmoConversation {
   turns: BmoConversationTurn[];
   /** The next turn waiting for an answer, or null. A combine turn waits until every part of its split is answered. */
   next: number | null;
+  /** An import in parts, and the last draft made from it. */
+  about?: BmoImportAbout;
+  draft?: BmoConversationDraft;
 }
 
 /** One line of the conversation list. */
@@ -2886,6 +2920,9 @@ export interface BmoConversationSummary {
   turns: number;
   /** Turns still waiting for an answer. */
   waiting: number;
+  /** As in `BmoConversation`. */
+  about?: BmoImportAbout;
+  draft?: BmoConversationDraft;
 }
 
 /** `GET /api/bmo/conversations`: the caller's own, newest first. */
@@ -3007,7 +3044,7 @@ export interface BmoLeftOut {
   include?: string;
 }
 
-/** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft; a decision is written into the selected draft as proposed.
+/** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft, a part of one is kept in the conversation and makes no draft; a decision is written into the selected draft as proposed.
  *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
   (
@@ -3021,6 +3058,7 @@ export type BmoRunResult = BmoRunInfo &
         imports?: ImportChoice[];
       }
     | ({ output: "import-file" } & ImportDraftResult)
+    | { output: "import-part"; proposal: BmoPartProposal }
     | { output: "decision"; decision: { id: string; file: string; title: string } }
   );
 

@@ -13,12 +13,12 @@
  *   POST /api/bmo/handoff/result {task, ...selectors, reply?}: rebuilds the prompt, checks the folder's manifest was
  *                            written for it, then checks the answer (result.json, or the pasted `reply`) exactly as /run
  *                            checks a direct one: the same BmoRunResult, or 422 with the problems and the paste-back text
- *   preview, run, handoff and handoff/result also take, for the task ask, `conversation`: "new" or the ID of one of the caller's
+ *   preview, run, handoff and handoff/result also take a part of an import by `conversation` and `turn` (Wave 33), and, for the task ask, `conversation`: "new" or the ID of one of the caller's
  *                            stored conversations, and `turn`: the number of a stored turn, whose selectors then count (only
  *                            `sendAsIs` and `localFile` may be added, and `again: true` to ask an answered part once more). The
  *                            answer is stored there; the result's `conversation` says where, or why not (Wave 33,
  *                            bmoConversations.ts, which has the routes under /api/bmo/conversations: list, open, plan the
- *                            turns of a question, plan the rest again, delete)
+ *                            turns of a question or the parts of an import, plan the rest again, make the draft of the parts, delete)
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
@@ -62,7 +62,8 @@
  *   never writes it), its `allowedRoles` still refuses the roles it leaves out, as it did (`legacyRefusal`).
  * - The settings themselves: the hub permission `bmo.settings`, held by the person (not by a role in one project).
  * - BMO's handoff (Wave 25a) needs `bmo.run` and "Use an LLM" on, not the direct route; the import tasks keep the Import
- *   page's handoff (`/api/import/handoff`), so they are refused here. Writing the folder is refused on a read-only server,
+ *   page's handoff (`/api/import/handoff`), so they are refused here, except a stored part of one (Wave 33): its answer belongs
+ *   to a conversation. That needs `import` too, as the Import page's does. Writing the folder is refused on a read-only server,
  *   as the import handoff is; reading an answer back is not (it writes only the run log, like /run).
  * - A stored conversation (Wave 33) is its owner's alone: no permission opens another person's. Storing one is not a change of the
  *   project, so a read-only server does it too.
@@ -509,9 +510,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
    * Everything between the selectors and the prompt: the settings gate, then the refusals and the draft rights for these
    * selectors (the ones a stored turn has, when the request named one), then (Wave 14a) the model's context window, asked of
    * the local runtime when it is not in the settings. `handoff`: for BMO's handoff (the handoff variant; no direct route
-   * needed; not an import task; `write`: refused on a read-only server).
+   * needed; no import task but a part of one, which `parts` says is being planned; `write`: refused on a read-only server).
    */
-  const ready = async (c: Context, selectors: Selectors, handoff?: { write: boolean }): Promise<{ s: BmoSettings; options: PlanOptions }> => {
+  const ready = async (c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }): Promise<{ s: BmoSettings; options: PlanOptions }> => {
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
@@ -527,8 +528,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
     if (handoff) {
       if (handoff.write && ctx.readOnly) throw new HttpError(403, `${READ_ONLY_SERVER} BMO's handoff writes files in the project folder.`);
-      if ((HANDOFF_TASKS as readonly string[]).includes(selectors.task))
-        throw new HttpError(422, `The task "${selectors.task}" makes an import file: use the Import page's handoff (or dp scan --prompt).`);
+      if ((HANDOFF_TASKS as readonly string[]).includes(selectors.task)) {
+        if (!selectors.part && !handoff.parts) throw new HttpError(422, `The task "${selectors.task}" makes an import file: use the Import page's handoff (or dp scan --prompt).`);
+        const why = decide("import", who(c), "main");
+        if (why) throw new HttpError(403, `${why} The handoff of an import needs it.`);
+      }
     }
     needRights(c, selectors);
     // Read for this request and never kept: the run asks again, and another answer is another hash. It never throws. A handoff
@@ -695,10 +699,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const dest = destinationOf(s, backend);
       // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
       const confirmed = planHashOf(plan, built.hash, dest);
-      const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, () =>
-        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, confirmed),
+      const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, (onImportPart) =>
+        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, confirmed),
       );
-      if (asked.chat) clearFolder(built.hash, tag);
+      // The answer to a part of an import that could not be kept is still wanted: the page shows it in short only.
+      if (asked.chat && !(result.output === "import-part" && !result.conversation?.stored)) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       return fail(c, e);
@@ -717,8 +722,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const { asked, s, plan } = await prepare(c, b, ["hash"]);
       const w = who(c);
       const dest = destinationOf(s, ctx.bmoBackend);
-      const result = await chats.storing(c, asked, plan, { hash, dest }, () =>
-        runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, hash),
+      const result = await chats.storing(c, asked, plan, { hash, dest }, (onImportPart) =>
+        runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, hash),
       );
       // The command backend wrote the prompt's files in the handoff folder, as the handoff does.
       if (asked.chat && commandRoute(s)) clearFolder(preview(plan.task, plan.inputs, plan.context).hash);
@@ -730,5 +735,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
   });
 
-  registerBmoConversations(app, ctx, chats, { ready, env, routeOf, fail });
+  const mayDraft = (c: Context): void => {
+    const w = who(c);
+    const why = decide("bmo.run", w, "main") ?? legacyRefusal(settings().s, w, ctx.projectId) ?? decide("draft.create", w, "main");
+    if (why) throw new HttpError(403, why);
+  };
+
+  registerBmoConversations(app, ctx, chats, { ready, mayDraft, env, routeOf, fail });
 }

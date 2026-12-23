@@ -269,6 +269,20 @@ export function unlabelledRelationships(ws: Workspace): LabelCandidate[] {
   return out;
 }
 
+/** One relationship as the `suggest-labels` prompt lists it. */
+export function labelText(r: LabelCandidate): string {
+  const end = (e: LabelEnd) =>
+    `${e.kind} ${e.id} ${JSON.stringify(e.name)}${e.technologies.length ? ` [${e.technologies.join(", ")}]` : ""}${e.codePaths.length ? ` code: ${e.codePaths.join(", ")}` : ""}`;
+  return [
+    `- id: ${r.id}`,
+    `  source: ${end(r.source)}`,
+    `  target: ${end(r.target)}`,
+    `  current label: ${JSON.stringify(r.description)}`,
+    ...(r.technologies.length ? [`  technology: ${r.technologies.join(", ")}`] : []),
+    ...(r.codePaths.length ? [`  code: ${r.codePaths.join(", ")}`] : []),
+  ].join("\n");
+}
+
 export interface LabelEnd {
   id: string;
   name: string;

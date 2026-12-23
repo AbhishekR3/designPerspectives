@@ -1434,8 +1434,12 @@ function bmoCommands(p: Command): void {
           err(`Preview hash: ${pv.hash}`);
           // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
           const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
-          // The turns of a split question are previewed and confirmed one by one, which only the app does (Wave 33).
-          const split = pv.split ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.` : "";
+          // The turns of a split question and the parts of an import are previewed and confirmed one by one, which only the app does (Wave 33).
+          const split = !pv.split
+            ? ""
+            : plan.task.id === "ask"
+              ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.`
+              : `This can be asked in parts in the app (dp serve): in one request, ${pv.split.reason}.`;
           if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
           if (split) err(split);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
@@ -1559,7 +1563,7 @@ function bmoCommands(p: Command): void {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
             for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
             console.log(result.draftId);
-          } else {
+          } else if (result.output === "decision") {
             err(`Wrote the proposed decision ${result.decision.id} (${result.decision.file}) into draft ${o.draft}.`);
             console.log(result.decision.id);
           }

@@ -510,6 +510,7 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "draft-summary@6": "1baf542951ff98e7339e1168effffb35cc31b7c7",
   "decision-from-draft@2": "253b9c9acd1ca4fc6d8961f71d56e8e6d860ef8f",
   "import-level@3": "22eb4da096a357e134e40d8b90b540540b8d0ff1",
+  "import-level-part@1": "7e9404b7d59e36ed23cdc31216b902144be01c25",
   "describe-to-model@3": "53f70c4805307bbabdc64a596823b382a430b967",
   "suggest-labels@3": "24496c9cfe26f2b8acb0afd024bab8394af1cf4b",
   "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
@@ -520,13 +521,13 @@ const TEMPLATE_HASHES: Record<string, string> = {
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
   const t = TEMPLATES[id] as any;
-  const levels = id === "import-level" ? ["c1", "c2", "c3"] : [undefined];
+  const levels = id.startsWith("import-level") ? ["c1", "c2", "c3"] : [undefined];
   const text = levels.map((l) => `${t.system("direct", l)}\u0000${t.system("handoff", l)}`).join("\u0001");
   return createHash("sha1").update(text).digest("hex");
 }
 
 describe("the template registry", () => {
-  it("has the fifteen templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the sixteen templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "ask",
       "ask-combine",
@@ -540,6 +541,7 @@ describe("the template registry", () => {
       "explain-relationship",
       "help",
       "import-level",
+      "import-level-part",
       "propose-key-code",
       "resolve-imports",
       "suggest-labels",
@@ -557,6 +559,8 @@ describe("the template registry", () => {
     expect(templateFor("ask").id).toBe("ask");
     expect(templateFor("ask", { part: {} }).id).toBe("ask-part");
     expect(templateFor("ask", { combine: {} }).id).toBe("ask-combine");
+    expect(templateFor("import-level").id).toBe("import-level");
+    expect(templateFor("import-level", { part: {} }).id).toBe("import-level-part");
   });
 
   it("the system text of a template changes only with its version (the table is the version guard)", () => {
