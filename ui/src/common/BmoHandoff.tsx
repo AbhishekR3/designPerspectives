@@ -111,7 +111,7 @@ export function BmoHandoffSteps({
     <div className="bmo-handoff" data-testid={t("handoff")}>
       {request.turn !== undefined && preview.turn?.part && preview.turn.part.of > 1 && (
         <p className="muted small" data-testid="bmo-turns-one-at-a-time">
-          Several turns: write, answer and read one at a time.
+          Several {request.task === "ask" ? "turns" : "parts"}: write, answer and read one at a time.
         </p>
       )}
       <div className="row wrap">

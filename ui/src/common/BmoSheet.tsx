@@ -27,6 +27,9 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
+import { BmoProposal } from "./BmoProposal";
+import { noRepeat } from "./bmoTurnsText";
+import { inParts, splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
 import { llmMode } from "./bmoConnect";
@@ -58,6 +61,16 @@ interface Props {
   onOpenDoc?(id: string, heading: string): void;
   /** Pin a verified key-code proposal to the sheet's element; absent when the person cannot change it. Resolves true when it was saved. */
   onPinKeyCode?(elementId: string, entry: KeyCodeEntry): Promise<boolean>;
+  /** An import in one request that a split would help (Wave 33b): plan its parts. */
+  onSplit?(route: "direct" | "handoff"): void;
+  /** The route the person chose for the parts of an import, in place of the one set up on this machine. */
+  route?: "direct" | "handoff";
+  /** A part of an import: what the preview is called. The keyboard goes to this heading, never to Send. */
+  heading?: string;
+  /** A part's answer: what an end of a proposed relationship is called. */
+  endName?(id: string): string;
+  /** More to offer under a refusal. */
+  refusedActions?(detail: string): ReactNode;
 }
 
 export function BmoSheet({
@@ -76,11 +89,16 @@ export function BmoSheet({
   onOpenSticky,
   onOpenDoc,
   onPinKeyCode,
+  onSplit,
+  route,
+  heading,
+  endName,
+  refusedActions,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
   const [, chose] = useState(0);
-  const mode = status ? llmMode(status) : null;
+  const mode = !status ? null : route && status.enabled ? route : llmMode(status);
   const blocked = status && (mode === "off" || mode === "blocked") ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
   const handoff = mode === "handoff";
   // Threads the person picked in the preview: the preview is built again with them, so its hash covers them.
@@ -129,6 +147,15 @@ export function BmoSheet({
   useEffect(() => {
     if (phase.name === "preview" && document.activeElement === document.body) actions.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
   }, [phase]);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previewHash = phase.name === "preview" && !phase.cancelled ? phase.preview.hash : null;
+  useEffect(() => {
+    if (previewHash) headingRef.current?.focus();
+  }, [previewHash]);
+  const hint = onSplit && (phase.name === "preview" || phase.name === "running") ? phase.preview.split : undefined;
+  const needed = hint?.level === "needed";
+  const over = phase.name === "preview" && isTooLarge(phase.preview);
+  const split = () => onSplit!(handoff ? "handoff" : "direct");
 
   return (
     <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
@@ -152,7 +179,14 @@ export function BmoSheet({
       )}
       {status && !blocked && mode !== "connect" && phase.name === "refused" && (
         <>
-          <Explainer status={status} reason={phase.detail} handoffNote={handoffNote} />
+          <Explainer status={status} reason={request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail} handoffNote={handoffNote} />
+          {refusedActions?.(phase.detail)}
+          {/* Your own agent has no preview of a whole import that could offer the split. */}
+          {onSplit && handoff && (
+            <button type="button" onClick={split} data-testid="bmo-split">
+              Split into parts
+            </button>
+          )}
           {asIs && (
             <button onClick={() => setAsIs(undefined)} data-testid="bmo-clear-as-is">
               Clear the choice and preview again
@@ -166,7 +200,38 @@ export function BmoSheet({
         </>
       )}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
-        <PreviewView status={status} preview={phase.preview} cancelled={phase.name === "preview" && phase.cancelled} handoff={handoff} onSendAsIs={setAsIs} />
+        <>
+          {heading && (
+            <h3 ref={headingRef} tabIndex={-1} className="bmo-turns-heading" data-testid="bmo-part-heading">
+              {heading}
+            </h3>
+          )}
+          {/* At the top: the preview is long, and the split comes before anything else in it. */}
+          {needed && (
+            <div className="bmo-turns-needed" data-testid="bmo-split-needed">
+              <p>{splitReason(hint)}. Split it into parts: each one is shown before it is sent.</p>
+              <button type="button" className="primary" onClick={split} onKeyDown={noRepeat} data-testid="bmo-split">
+                Split into parts
+              </button>
+            </div>
+          )}
+          <PreviewView
+            status={status}
+            preview={phase.preview}
+            cancelled={phase.name === "preview" && phase.cancelled}
+            handoff={handoff}
+            onSendAsIs={setAsIs}
+            noAll={request.turn !== undefined ? "To store this answer, choose the hidden values one at a time." : undefined}
+          />
+          {hint?.level === "offered" && (
+            <p className="small" data-testid="bmo-split-offered">
+              {splitReason(hint)}.{" "}
+              <button type="button" className="small" onClick={split} onKeyDown={noRepeat} data-testid="bmo-split">
+                Split into parts
+              </button>
+            </p>
+          )}
+        </>
       )}
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {status && !blocked && phase.name === "preview" && (seenLocal.current.size > 0 || phase.preview.localFile) && (
@@ -180,6 +245,7 @@ export function BmoSheet({
       {phase.name === "done" && (
         <ResultView
           result={phase.result}
+          endName={endName}
           onClose={onClose}
           textActions={textActions}
           onOpenDraft={onOpenDraft}
@@ -211,7 +277,7 @@ export function BmoSheet({
         </div>
       )}
 
-      {handoff && phase.name === "preview" && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />}
+      {handoff && phase.name === "preview" && !(needed && over) && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />}
 
       <div className="modal-actions" ref={actions}>
         {phase.name === "preview" && status && !blocked && (
@@ -219,15 +285,16 @@ export function BmoSheet({
             <button onClick={onClose} data-testid="bmo-cancel">
               Cancel
             </button>
-            {!handoff && (
+            {!handoff && !(needed && over) && (
               <button
-                className="primary"
-                onClick={() => (isTooLarge(phase.preview) ? undefined : void send(phase.preview))}
-                aria-disabled={isTooLarge(phase.preview) || undefined}
-                aria-describedby={isTooLarge(phase.preview) ? "bmo-too-large" : undefined}
+                className={needed ? undefined : "primary"}
+                onClick={() => (over ? undefined : void send(phase.preview))}
+                onKeyDown={noRepeat}
+                aria-disabled={over || undefined}
+                aria-describedby={over ? "bmo-too-large" : undefined}
                 data-testid="bmo-send"
               >
-                Send to BMO
+                {needed ? "Send in one request anyway" : "Send to BMO"}
               </button>
             )}
           </>
@@ -324,12 +391,14 @@ function PreviewView({
   cancelled,
   handoff,
   onSendAsIs,
+  noAll,
 }: {
   status: BmoStatus;
   preview: BmoPreview;
   cancelled: boolean;
   handoff: boolean;
   onSendAsIs(choice: BmoSendAsIs | undefined): void;
+  noAll?: string;
 }) {
   const d = preview.destination;
   const where = destinationText(preview) || "a test backend";
@@ -383,7 +452,7 @@ function PreviewView({
           </table>
         </div>
       )}
-      <MaskedValues preview={preview} onChange={onSendAsIs} />
+      <MaskedValues preview={preview} onChange={onSendAsIs} noAll={noAll} />
       <RequestSize preview={preview} canAdmin={status.canAdmin} handoff={handoff} testId="bmo-size" overId="bmo-too-large">
         {" "}
         {preview.redactions} value{preview.redactions === 1 ? "" : "s"} hidden in the prompt.
@@ -511,6 +580,7 @@ function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpe
 
 function ResultView({
   result,
+  endName,
   onClose,
   textActions,
   onOpenDraft,
@@ -524,6 +594,7 @@ function ResultView({
   onPin,
 }: {
   result: BmoRunResult;
+  endName?(id: string): string;
   onPin?(entry: KeyCodeEntry): Promise<boolean>;
   onOpenComment?(id: string): void;
   onOpenSticky?(diagram: string, id: string): void;
@@ -588,6 +659,18 @@ function ResultView({
             </button>
           )}
         </>
+      )}
+      {result.output === "import-part" && (
+        <div data-testid="bmo-part-result">
+          {result.conversation?.stored === false ? (
+            <p className="warn-note" data-testid="bmo-part-not-stored">
+              This answer is not stored, so it cannot go into a draft: {result.conversation.reason}
+            </p>
+          ) : (
+            <p>The answer to this part is kept. No draft is made yet: make it from the parts on the Import page.</p>
+          )}
+          <BmoProposal proposal={result.proposal} nameOf={endName ?? ((id) => id)} />
+        </div>
       )}
       {result.output === "decision" && (
         <>

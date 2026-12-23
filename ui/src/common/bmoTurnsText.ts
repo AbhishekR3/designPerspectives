@@ -93,4 +93,9 @@ export function namedLeftOut(unknown: string, leftOut: readonly BmoLeftOut[], ob
   return named.filter((l, i) => named.findIndex((o) => o.include === l.include) === i);
 }
 
+/** A held Enter repeats: what was not read is never sent by it. */
+export const noRepeat = (e: { repeat: boolean; key: string; preventDefault(): void }) => {
+  if (e.repeat && e.key === "Enter") e.preventDefault();
+};
+
 export const tooManyRefs = (n: number, max: number): string | null => (n > max ? `A question can name at most ${max} objects; this one names ${n}. Remove some.` : null);

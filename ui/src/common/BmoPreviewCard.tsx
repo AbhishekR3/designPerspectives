@@ -8,12 +8,8 @@ import { BmoHandoffSteps } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
 import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
+import { noRepeat } from "./bmoTurnsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
-
-/** A held Enter repeats: what was not read is never sent by it. */
-export const noRepeat = (e: { repeat: boolean; key: string; preventDefault(): void }) => {
-  if (e.repeat && e.key === "Enter") e.preventDefault();
-};
 
 /** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
 export function CommandResult({ result, handlers }: { result: BmoCommandResult; handlers: ChipHandlers }) {
