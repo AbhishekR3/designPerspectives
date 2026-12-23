@@ -285,6 +285,23 @@ test("the keyboard is not lost or moved away: a closed preview, a sent part, the
   await expect(page.getByTestId("parts-removed")).toBeFocused();
 });
 
+test("a sheet closed the moment the answer is there gives the keyboard to the next part", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  await plan(page);
+  await page.locator('[data-focus="next"]').press("Enter");
+  await expect(heading(page)).toBeFocused();
+  await page.evaluate(() =>
+    document.addEventListener("focusin", (e) => {
+      if ((e.target as Element).getAttribute("data-testid") === "bmo-part-kept") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    }),
+  );
+  await page.getByTestId("bmo-send").press("Enter");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.locator('[data-focus="next"]')).toHaveText("Preview part 2");
+  await expect(page.locator('[data-focus="next"]')).toBeFocused();
+});
+
 test("an import deleted while other parts are planned does not leave the page planning", async ({ page, server }) => {
   useShop(server);
   await openImport(page);

@@ -89,8 +89,6 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const listHeading = useRef<HTMLHeadingElement>(null);
   const removedNote = useRef<HTMLParagraphElement>(null);
   const focusOn = useRef<"cancel" | "next" | "card" | "list" | "removed" | null>(null);
-  // Set when the open sheet brought an answer back; a sheet closed without one gives the keyboard back to its button.
-  const answeredNow = useRef(false);
   const planningId = useId();
   useEffect(() => {
     const want = focusOn.current;
@@ -125,11 +123,13 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     setRemoved(null);
   };
 
-  /** Read a conversation and show it, unless the person has moved on meanwhile. */
-  const read = async (id: string, at = latest.current) => {
+  /** Read a conversation and show it, unless the person has moved on meanwhile. Gives what is shown now. */
+  const read = async (id: string, at = latest.current): Promise<BmoConversation | undefined> => {
     try {
       const c = await api.bmoConversation(id);
-      if (at === latest.current) setConv(c);
+      if (at !== latest.current) return;
+      setConv(c);
+      return c;
     } catch (e) {
       if (at !== latest.current) return;
       if (e instanceof ApiError && e.status === 404) setConv(null);
@@ -209,11 +209,10 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
 
   /** The card is read again before the sheet goes, so after an answer the keyboard lands on the part that is next now. */
   const closeSheet = async () => {
-    // Cancelled, or an answered part asked again: the keyboard goes back to the button that opened the sheet.
-    if (answeredNow.current && !sheet?.again) focusOn.current = "next";
-    answeredNow.current = false;
     void conversations.reload();
-    if (conv) await read(conv.id);
+    const now = conv && (await read(conv.id));
+    // Closed with no answer, or an answered part asked again: the keyboard goes back to the button that opened the sheet.
+    if (sheet && !sheet.again && now?.turns.find((t) => t.n === sheet.turn.n)?.state === "answered") focusOn.current = "next";
     setSheet(null);
   };
 
@@ -444,7 +443,6 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           request={{ task: of.task, conversation: conv.id, turn: sheet.turn.n, ...(sheet.again ? { again: true as const } : {}) }}
           route={route}
           endName={nameOf}
-          onDone={() => (answeredNow.current = true)}
           onClose={() => void closeSheet()}
           refusedActions={(detail) =>
             asksToPlanAgain(detail) &&

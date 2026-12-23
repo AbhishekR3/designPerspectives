@@ -442,6 +442,51 @@ describe("what a candidate became", () => {
     expect(sure(of("services/orders"), objects)).toBe("orders");
     expect(sure(of("stock"), objects)).toBeNull();
   });
+
+  /** The shop with these files, and what `resolver` finds in it. */
+  function shopWith(level: "c2" | "c3", files: Record<string, string>) {
+    const env = envOf(shopDir({ services: ["orders", "payments"], files }));
+    const units = new LevelUnits(levelSetup(env.project, env.disk, level === "c3" ? { level, container: "orders" } : { level }));
+    const fact = (kind: string, name?: string) => ({ kind: "scan" as const, fact: units.setup.evidence.facts.find((f) => f.kind === kind && (name === undefined || f.name === name))!.id });
+    return { ...resolver(units, env.project.workspace), ids: units.units.map((u) => u.id), fact };
+  }
+
+  it("C2: a database that cites the package file of its service is not the service, and neither is one that cites it alone", () => {
+    const { resolve, sure, ids } = shopWith("c2", { "services/payments/package.json": '{ "name": "@shop/payments", "main": "src/index.js", "dependencies": { "pg": "8.11.0" } }\n' });
+    expect(ids).toEqual(expect.arrayContaining(["c2:shop-payments", "c2:services-payments"]));
+    const manifest = [{ kind: "file" as const, path: "services/payments/package.json", text: '"pg"' }];
+    const db = serviceObject("db", { id: "payments-db", name: "Payments Database", codePaths: undefined, evidence: manifest });
+    const service = serviceObject("payments", { id: "payment-service", name: "Payment Service", evidence: [] });
+    expect([resolve("c2:shop-payments", [service, db]), resolve("c2:services-payments", [service, db])]).toEqual(["payment-service", "payment-service"]);
+    expect(resolve("c2:shop-payments", [{ ...service, codePaths: ["services/payments/src"] }, db])).toBe("payment-service");
+    expect([sure("c2:shop-payments", [db]), resolve("c2:shop-payments", [db])]).toEqual([null, null]);
+  });
+
+  it("C2: a package at the top has no folder: an object with code that cites it is the one, a database that cites it is not", () => {
+    const { resolve, ids } = shopWith("c2", { "package.json": '{ "name": "storefront", "main": "src/index.js", "dependencies": { "pg": "8.11.0" } }\n' });
+    expect(ids).toContain("c2:storefront");
+    const evidence = [{ kind: "file" as const, path: "package.json" }];
+    const db = serviceObject("db", { id: "main-db", name: "Main Database", codePaths: undefined, evidence });
+    const web = serviceObject("web", { id: "web", name: "Web Shop", codePaths: ["src"], evidence });
+    expect([resolve("c2:storefront", [db]), resolve("c2:storefront", [db, web])]).toEqual([null, "web"]);
+  });
+
+  it("C2: the functions of one file are the one service on its folder", () => {
+    const { resolve, ids, fact } = shopWith("c2", {
+      "services/checkout/serverless.yml": "service: checkout\nprovider:\n  name: aws\nfunctions:\n  createOrder:\n    handler: src/create.handler\n  cancelOrder:\n    handler: src/cancel.handler\n",
+    });
+    const both = ["c2:createorder", "c2:cancelorder"];
+    expect(ids).toEqual(expect.arrayContaining(both));
+    const checkout = serviceObject("checkout", { name: "Checkout", evidence: [fact("serverless-function", "createOrder"), fact("serverless-function", "cancelOrder")] });
+    expect(both.map((id) => resolve(id, [checkout]))).toEqual(["checkout-service", "checkout-service"]);
+  });
+
+  it("C3: the component with the folder's name comes before one that only cites the folder", () => {
+    const { resolve, fact } = shopWith("c3", {});
+    const booking = componentOf("booking");
+    const cites = folderObject("store", { id: "store", name: "Store", codePaths: [], evidence: [fact("component-dir", booking.slice(3))] });
+    expect(resolve(booking, [cites, folderObject("booking", { codePaths: [], evidence: [] })])).toBe("booking-component");
+  });
 });
 
 describe("what a service of a compose file became", () => {

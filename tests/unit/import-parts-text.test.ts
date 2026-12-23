@@ -58,7 +58,7 @@ describe("the Import page's parts", () => {
       ]),
     ).toBe("Covers a, b");
     expect(covering([])).toBe("Covers what belongs to no candidate, such as a README.");
-    expect(covering([], "answered")).toBe("Covers no candidate of the scan as it is now. Its answer counts.");
+    expect(covering([], "answered")).toBe("Covers none of the candidates the scan has now. Its answer counts.");
     expect(covering(undefined)).toBeNull();
   });
 

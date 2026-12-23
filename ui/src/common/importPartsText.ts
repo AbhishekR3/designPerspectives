@@ -26,7 +26,7 @@ export function coversWords(t: Pick<BmoConversationTurn, "split" | "state">): st
   const covers = t.split?.covers;
   if (!covers) return null;
   if (covers.length) return `Covers ${covers.map((c) => c.name).join(", ")}`;
-  return t.state === "answered" ? "Covers no candidate of the scan as it is now. Its answer counts." : "Covers what belongs to no candidate, such as a README.";
+  return t.state === "answered" ? "Covers none of the candidates the scan has now. Its answer counts." : "Covers what belongs to no candidate, such as a README.";
 }
 
 export function partStateWords(t: Pick<BmoConversationTurn, "state" | "problem">): string {

@@ -110,6 +110,8 @@ export class LevelUnits {
   /** The folders that hold a candidate's own code, and the candidates of such a folder. */
   readonly #code = new Map<string, string[]>();
   readonly #byCode = new Map<string, Set<string>>();
+  /** The candidates that only run something: all their facts are of a compose file or the like. */
+  readonly #deployed = new Set<string>();
   /** At C2 the lines of each file that name a candidate, in order. */
   readonly #lines = new Map<string, { line: number; id: string }[]>();
   /** The known product each candidate runs ("PostgreSQL"), for those that alone run it. */
@@ -136,8 +138,9 @@ export class LevelUnits {
     const runs = new Map<string, Set<string>>();
     for (const c of all) {
       const own = c.factIds.map((id) => facts.get(id)!);
-      const code = setup.level === "c3" ? c.paths : [...new Set(own.filter((f) => !DEPLOYED.has(f.kind) && this.#byFile.get(f.path)!.size === 1).map((f) => dirOf(f.path)))].filter(Boolean);
+      const code = setup.level === "c3" ? c.paths : [...new Set(own.filter((f) => !DEPLOYED.has(f.kind)).map((f) => dirOf(f.path)))].filter(Boolean);
       this.#code.set(c.id, code);
+      if (own.length && own.every((f) => DEPLOYED.has(f.kind))) this.#deployed.add(c.id);
       for (const d of code) add(this.#byCode, d, c.id);
       if (setup.level === "c3") continue;
       for (const f of own) {
@@ -155,11 +158,17 @@ export class LevelUnits {
   }
 
   /**
-   * The folders with a candidate's own code: at C3 the folder it is, at C2 those of its package and its Dockerfile. The folder of a
-   * file that several candidates share, or that only says how something runs (a compose file), is not where its code is.
+   * The folders with a candidate's code: at C3 the folder it is, at C2 those of its package, its Dockerfile, or the file that names
+   * its function or script (several can share one). The folder of a file that only says how something runs (a compose file) is not
+   * where its code is.
    */
   codeFolders(id: string): readonly string[] {
     return this.#code.get(id) ?? [];
+  }
+
+  /** Whether a candidate has code of its own, also at the top, where it has no folder: it is more than a name in a compose file. */
+  hasCode(id: string): boolean {
+    return !this.#deployed.has(id);
   }
 
   /** The folders that say which object a candidate became: those it alone has, and the one it is named after (a Dockerfile's). */
@@ -451,8 +460,10 @@ interface Known {
  *
  * 1. its name (C2), or a folder of its own (`ownFolders`); at C3 the folder first, as folders often have the same last name ("api"),
  *    and a component that maps the folder of another candidate is not taken for its name;
- * 2. its evidence (`citedBy`): a database of a compose file has no folder, and is seldom called what its service is ("db"). Not an
- *    object that is another candidate, which only names this one as its neighbour, and not when it could be several;
+ * 2. its evidence (`citedBy`), only for a candidate with no folder: a database of a compose file, seldom called what its service is
+ *    ("db"), or a package at the top. What cites code can as well be a neighbour (a database cites the package file of its service),
+ *    so where there is code only an object with code is taken. Not an object that is another candidate, and not when it could be
+ *    several;
  * 3. (`resolve` only) the product it alone runs, and the closest folder above its code, or the only one below it.
  *
  * `sure`: only the first two. What cannot be told is not guessed: a line that is left out is named in a warning, one to the wrong
@@ -499,8 +510,10 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
   };
   const plain = (t: Together, id: string): Known | undefined => (c3 ? byFolder(t, id) : (byName(t, id) ?? byFolder(t, id)));
   const byEvidence = (t: Together, id: string): Known | undefined => {
+    if (level.codeFolders(id).length) return undefined;
     const taken = (t.taken ??= new Set(level.units.flatMap((u) => plain(t, u.id) ?? [])));
-    const citing = t.all.filter((o) => o.cites.has(id) && !taken.has(o) && !mapsAnother(o, id) && [...o.cites].every((x) => x === id || plain(t, x)));
+    const code = level.hasCode(id);
+    const citing = t.all.filter((o) => o.cites.has(id) && (!code || o.codePaths.length > 0) && !taken.has(o) && !mapsAnother(o, id) && [...o.cites].every((x) => x === id || plain(t, x)));
     const only = citing.filter((o) => o.cites.size === 1);
     return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
   };
