@@ -9,22 +9,31 @@ import { DONT_KNOW, type FilledCard, type FilledField, type InterviewPage, type 
 import { interviewPath } from "./importRoute";
 import { ChoicePicture } from "./InterviewPicture";
 import { GroupPanel } from "./InterviewGroup";
+import { cardLabel, FILLED_TEXT, isBmoCard, NO_HINTS, takeHint, type PlacedSuggestion } from "./interviewBmoText";
 import {
   Alarm,
+  Aloud,
+  AlsoFiles,
+  BmoPill,
   CardFields,
   focusField,
+  focusHint,
   Foot,
   goOn,
+  Hints,
+  ItsFiles,
   NO_DRAFTS,
   NoteAndFiles,
   pageAt,
   Position,
   Question,
   ReadAnswer,
+  ReadHints,
   Refused,
   Saw,
   showRefused,
   useHeadFocus,
+  useHints,
   useKeys,
   useTold,
   when,
@@ -44,6 +53,7 @@ import {
   fieldProblems,
   fieldsWith,
   firstProblem,
+  fromBmo,
   groupDraft,
   hasFields,
   hasUnsaved,
@@ -70,6 +80,8 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   /** An empty field the page found itself, and the sentence for it. */
   const [wrong, setWrong] = useState(NO_PROBLEMS);
   const [told, tell] = useTold();
+  /** What a button of BMO's did. */
+  const [said, say] = useTold();
   /** What was asked of the server last: "Try again" asks the same again. */
   const [tried, setTried] = useState<"answer" | "remove">("answer");
   // The card was read again (after a save, or because someone else answered it): what is typed here and not saved stays.
@@ -91,6 +103,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
     if (failed) iv.clearFailed();
     setWrong(NO_PROBLEMS);
     tell(null);
+    say(null);
   };
   useUnsavedGuard(unsaved, {
     scope: "page:import",
@@ -108,6 +121,18 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   };
   // "I don't know" writes nothing, so a value typed after it asks for another answer.
   const setField = (key: string, x: InterviewValue | undefined, pending?: string) => change({ ...withField(draft, key, x, pending), choice: draft.choice === DONT_KNOW ? null : draft.choice });
+
+  const hints = v.hints.get(card.id) ?? NO_HINTS;
+  const place = useHints(card, hints, draft.choice);
+  /** BMO's value goes into its field and nothing else happens: the person saves it, or does not. */
+  const take = (p: PlacedSuggestion) => {
+    flushSync(() => {
+      change(takeHint(card, draft, p));
+      say(FILLED_TEXT);
+    });
+    if (focusHint(p.choice && !p.own ? (box.current?.querySelector(".iv-choice-fields") ?? null) : box.current, p)) return;
+    [...(box.current?.querySelectorAll<HTMLElement>("[data-choice]") ?? [])].find((x) => x.dataset.choice === p.choice?.key)?.focus();
+  };
 
   /** Stored: the page and the guard know it before anything moves. False: more was typed after the press. */
   const settle = (now: InterviewSection, sent: CardDraft): boolean => {
@@ -137,6 +162,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
     }
     setWrong(NO_PROBLEMS);
     tell(null);
+    say(null);
     setTried("answer");
     v.save({
       body: { answers: { [card.id]: answerOf(card, { ...d, choice: d.choice }) } },
@@ -199,7 +225,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
 
   /** The answer that has to be given again, where the question still offers it. */
   const was = card.state === "changed" && card.answer ? choiceLabel(card, card.answer.choice) : null;
-  const canSave = draft.choice !== null && (hasFields(choice) || (settled && (unsaved || draft.choice !== base.choice)));
+  const canSave = draft.choice !== null && (hasFields(choice) || draft.picked === draft.choice || (settled && (unsaved || draft.choice !== base.choice)));
   const noFields = card.fields.length === 0 && card.choices.every((c) => !hasFields(c));
   const [noteOpen] = useState(noFields || !!base.note || base.files.length > 0);
   const typed = unsaved && draft.choice === null && (Object.keys(draft.values).length > 0 || !!draft.pending);
@@ -207,7 +233,9 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   const mine = readOnly ? null : groupDraft(card, draft);
   /** Text here that "Approve all of these" does not take: it stays, and so does the person. */
   const kept = unsaved && !mine;
-  const fields = (list: readonly FilledField[]) => <CardFields card={card} fields={list} draft={draft} problems={problems} onField={setField} onOpenFile={v.onOpenFile} />;
+  const fields = (list: readonly FilledField[], of: string | null) => (
+    <CardFields card={card} fields={list} draft={draft} problems={problems} hints={(key) => place.field(key, of)} marks onTake={take} onField={setField} onOpenFile={v.onOpenFile} />
+  );
   const saveButton = canSave && (
     <button type="button" className="primary" onClick={() => submit(draft)} aria-disabled={busy || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
       Save and go on
@@ -216,11 +244,11 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
 
   return (
     <article className="iv-card" ref={box} data-testid="iv-card" data-card={card.id} data-state={card.state}>
-      <Position id={`${id}-p`} section={section} page={page} at={at} />
+      <Position id={`${id}-p`} v={v} page={page} at={at} />
       <h2 className="iv-question" tabIndex={-1} ref={head} aria-describedby={`${id}-p`} data-testid="iv-question">
         <Question card={card} />
       </h2>
-      {card.basis === "bmo" && <span className="pill-badge iv-pill">BMO suggests</span>}
+      <BmoPill card={card} />
       {card.why && <p className="muted">{card.why}</p>}
       {card.note && (
         <p className={card.state === "changed" ? "warn-note" : "small"} data-testid="iv-card-note">
@@ -229,14 +257,20 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
         </p>
       )}
       <Saw card={card} onOpenFile={v.onOpenFile} />
+      <ItsFiles card={card} />
+      <AlsoFiles hints={hints} />
+      <Aloud told={said} />
       {readOnly ? (
-        <ReadAnswer card={card} onOpenFile={v.onOpenFile} />
+        <>
+          <ReadAnswer card={card} onOpenFile={v.onOpenFile} />
+          <ReadHints card={card} hints={hints} onOpenFile={v.onOpenFile} />
+        </>
       ) : (
         <>
           {card.fields.length > 0 && (
             <div className="iv-fields">
-              {proposes && <p className="muted small">dp would write this. Change what is wrong.</p>}
-              {fields(card.fields)}
+              {proposes && <p className="muted small">{isBmoCard(card) ? "BMO" : "dp"} would write this. Change what is wrong.</p>}
+              {fields(card.fields, null)}
             </div>
           )}
           <div className="iv-choices" role="group" aria-label="Answers">
@@ -248,6 +282,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
                   aria-pressed={draft.choice === c.key}
                   aria-disabled={busy || undefined}
                   onClick={() => choose(c.key)}
+                  data-choice={c.key}
                   data-testid={`iv-choice-${c.key}`}
                 >
                   <kbd aria-hidden="true">{i + 1}</kbd>
@@ -255,9 +290,10 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
                   <ChoiceText choice={c} open={draft.choice === c.key} />
                   {draft.choice === c.key && <Icon name="check" size={14} />}
                 </button>
+                <Hints list={place.answer(c.key)} draft={draft} of={cardLabel(card)} under="answer" onTake={take} onOpenFile={v.onOpenFile} />
                 {draft.choice === c.key && hasFields(c) && (
                   <div className="iv-fields iv-choice-fields" data-testid="iv-choice-fields">
-                    {fields(c.fields!)}
+                    {fields(c.fields!, c.key)}
                     <div className="row">{saveButton}</div>
                   </div>
                 )}
@@ -279,7 +315,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
             </div>
           </div>
           <div role="status" className="iv-typed">
-            {typed && <p className="small">Pick an answer to save what you typed.</p>}
+            {typed && <p className="small">Pick an answer to save what {fromBmo(card, draft) ? "is filled in here" : "you typed"}.</p>}
           </div>
           <Alarm told={told} />
           <details className="import-details" open={noteOpen} data-testid="iv-note-fold">

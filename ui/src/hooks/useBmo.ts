@@ -34,7 +34,7 @@ export interface BmoRequest {
   history?: BmoTurn[];
   /** explain, ask, challenge: comment threads the person picked in the preview (covered by the preview hash). */
   threads?: string[];
-  /** explain, ask, challenge: one file on this computer the person picked for this run (covered by the preview hash). */
+  /** explain, ask, challenge and a level of an import: one file on this computer the person picked for this run (covered by the preview hash). */
   localFile?: string;
   /** Wave 25a: "handoff" previews the prompt BMO writes for the person's own agent or chat app (nothing is sent by dp). */
   route?: "handoff";
@@ -48,6 +48,8 @@ export interface BmoRequest {
   again?: true;
   /** ask: left-out items that must be in the prompt (`BmoLeftOut.include`). */
   include?: string[];
+  /** A level or the labels (Wave 15b): the answer goes onto the cards of the guided import, and no draft is made. Not a selector: the prompt is the same. */
+  into?: "cards";
 }
 
 /** One line of the chat that is not (or not yet) a stored turn: a message, BMO's answer, or a note that is never sent back. */

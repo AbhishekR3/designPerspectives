@@ -25,6 +25,7 @@ import {
   type BmoLeftOut,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
+import { BmoCardsResult } from "./BmoCards";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
@@ -71,6 +72,8 @@ interface Props {
   endName?(id: string): string;
   /** More to offer under a refusal. */
   refusedActions?(detail: string): ReactNode;
+  /** An answer for the cards of the guided import: to the first of them. The sheet closes first. */
+  onGoTo?(section: string, page: string): void;
 }
 
 export function BmoSheet({
@@ -94,6 +97,7 @@ export function BmoSheet({
   heading,
   endName,
   refusedActions,
+  onGoTo,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -221,7 +225,7 @@ export function BmoSheet({
             cancelled={phase.name === "preview" && phase.cancelled}
             handoff={handoff}
             onSendAsIs={setAsIs}
-            noAll={request.turn !== undefined ? "To store this answer, choose the hidden values one at a time." : undefined}
+            noAll={request.turn !== undefined || request.into ? "To store this answer, choose the hidden values one at a time." : undefined}
           />
           {hint?.level === "offered" && (
             <p className="small" data-testid="bmo-split-offered">
@@ -235,7 +239,14 @@ export function BmoSheet({
       )}
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {status && !blocked && phase.name === "preview" && (seenLocal.current.size > 0 || phase.preview.localFile) && (
-        <BmoLocalFilePick files={[...seenLocal.current.values()]} picked={localPick} read={phase.preview.localFile} onPick={setLocalPick} />
+        <>
+          <BmoLocalFilePick files={[...seenLocal.current.values()]} picked={localPick} read={phase.preview.localFile} onPick={setLocalPick} />
+          {localPick && request.into && (
+            <p className="warn-note small" data-testid="bmo-local-shown">
+              BMO's suggestions from this file are shown to everyone who can open this project.
+            </p>
+          )}
+        </>
       )}
       {phase.name === "running" && (
         <p role="status" className="bmo-running" data-testid="bmo-running">
@@ -256,6 +267,8 @@ export function BmoSheet({
           onOpenComment={onOpenComment && ((id) => (onClose(), onOpenComment(id)))}
           onOpenSticky={onOpenSticky && ((d, id) => (onClose(), onOpenSticky(d, id)))}
           onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
+          onGoTo={onGoTo && ((section, page) => (onClose(), onGoTo(section, page)))}
+          into={request.into}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
@@ -594,8 +607,12 @@ function ResultView({
   onOpenSticky,
   onOpenDoc,
   onPin,
+  onGoTo,
+  into,
 }: {
   result: BmoRunResult;
+  onGoTo?(section: string, page: string): void;
+  into?: "cards";
   endName?(id: string): string;
   onPin?(entry: KeyCodeEntry): Promise<boolean>;
   onOpenComment?(id: string): void;
@@ -662,16 +679,24 @@ function ResultView({
           )}
         </>
       )}
+      {result.output === "import-cards" && (
+        // Takes the keyboard from the Send button that went away, so what came of it is read.
+        <div tabIndex={-1} ref={focusHere} data-testid="bmo-cards-made">
+          <BmoCardsResult made={result} modelName={endName} onGoTo={onGoTo} />
+        </div>
+      )}
       {result.output === "import-part" && (
         <div data-testid="bmo-part-result">
           {/* Takes the keyboard from the Send button that went away, so what came of it is read. */}
           {result.conversation?.stored === false ? (
             <p className="warn-note" tabIndex={-1} ref={focusHere} data-testid="bmo-part-not-stored">
-              This answer is not stored, so it cannot go into a draft: {result.conversation.reason}
+              This answer is not stored, so it cannot go {into ? "onto the cards" : "into a draft"}: {result.conversation.reason}
             </p>
           ) : (
             <p tabIndex={-1} ref={focusHere} data-testid="bmo-part-kept">
-              The answer to this part is kept. No draft is made yet: make it from the parts on the Import page.
+              {into
+                ? "The answer to this part is kept. Nothing is on the cards yet: put the answers there when you have asked the parts you want."
+                : "The answer to this part is kept. No draft is made yet: make it from the parts on the Import page."}
             </p>
           )}
           {/* The card has not read this answer yet, so its own objects name the ends first. */}

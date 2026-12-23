@@ -250,6 +250,28 @@ test("a part goes through your own agent: write the files, paste the answer; it 
   }
 });
 
+test("the answers of some parts go onto the cards of the guided import, and no draft is made", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  await plan(page);
+  await expect(page.getByTestId("parts-on-cards")).toHaveCount(0);
+  await runNext(page, server);
+  const put = page.getByTestId("parts-on-cards");
+  await expect(put).toHaveText("Put the answers on the cards");
+  await expect(put).toHaveAccessibleDescription(/Everyone who can open this project sees them\./);
+  await put.click();
+  await expect(page.getByTestId("parts-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+  await expect(page.getByTestId("parts-draft-made")).toHaveCount(0);
+  const read = async (p: string) => (await fetch(`${server.url}api${p}`)).json();
+  expect((await read("/state")).drafts).toEqual([]);
+  expect(Object.keys((await read("/import/interview")).bmo.runs)).toEqual(["c2"]);
+  // Again after another part: the new answer replaces the one before.
+  await page.locator('[data-focus="next"]').focus();
+  await runNext(page, server);
+  await put.click();
+  await expect(page.getByTestId("parts-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+});
+
 test("the keyboard is not lost or moved away: a closed preview, a sent part, the last import deleted", async ({ page, server }) => {
   useShop(server);
   await openImport(page);

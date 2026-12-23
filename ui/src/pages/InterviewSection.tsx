@@ -1,6 +1,6 @@
 /** The own page of a part of the guided import (COD-17): how far it is, what to know besides, the draft, and every question of it. */
 
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { cardWords } from "../../../src/shared/interviewWords";
 import { plural } from "../common/plural";
@@ -8,20 +8,33 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewBuildResult, InterviewFileRef } from "../types";
 import { ResultNotice } from "./ImportBringIn";
 import { interviewPath } from "./importRoute";
+import { AskBmo } from "./InterviewBmo";
+import { askable, CHECK_END, notesOf } from "./interviewBmoText";
 import { FileRefs } from "./InterviewFields";
 import { GroupPanel, PageList } from "./InterviewGroup";
 import { NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
-import { buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
+import { BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
 
 export interface BuildHooks {
   onBuilt(): void;
+  /** BMO's answer is on the cards, and its questions are on the checklist. */
+  onCards(): void;
   onOpenChecklist(): void;
 }
 
 export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build: BuildHooks }) {
-  const { data, section, go } = v;
+  const { data, section, go, toAsk } = v;
   const head = useHeadFocus();
   const box = useRef<HTMLElement>(null);
+  const ask = useRef<HTMLButtonElement>(null);
+  // After the heading took the focus: who asked for BMO on a question's page comes for its button.
+  useEffect(() => {
+    if (!toAsk.current) return;
+    ask.current?.focus();
+    ask.current?.scrollIntoView({ block: "center" });
+    toAsk.current = false;
+  }, [toAsk]);
+  const notes = notesOf(data.bmo, section.id);
   useKeys(v.keys, { state: { view: "section", locked: v.locked, choices: 0, enter: null }, act: () => undefined });
   const open = nextOpen(section, null);
   const asked = section.state === "open" || section.state === "final";
@@ -39,6 +52,13 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
         <p className="warn-note" role="alert" data-testid="iv-gone">
           That question is not in the list any more.
         </p>
+      )}
+      {notes.length > 0 && (
+        <ul className="warn-note stack small" aria-label="About BMO's answers" data-testid="iv-bmo-notes">
+          {notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
       )}
       {section.state !== "open" && (
         <p data-testid="iv-why-not">
@@ -64,8 +84,15 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
               </button>
             </div>
           )}
-          <BuildPanel v={v} {...build} />
-          <ContextBox v={v} />
+          {section.id === BMO_SECTION ? (
+            <CheckEnd v={v} />
+          ) : (
+            <>
+              <BuildPanel v={v} {...build} />
+              <ContextBox v={v} />
+              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} />}
+            </>
+          )}
           {section.groups.map((g) => {
             const pages = section.pages.filter((p) => p.group === g.id);
             if (pages.length === 0) return null;
@@ -121,6 +148,25 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
         </details>
       )}
     </section>
+  );
+}
+
+/** The end of BMO's own part: its questions are items of the checklist, so no draft is made of them and dp keeps no text about them here. */
+function CheckEnd({ v }: { v: View }) {
+  const { data, section, go } = v;
+  const after = nextSection(data.sections!, section.id);
+  const next = after?.id === section.id ? null : after;
+  return (
+    <div className="iv-group" data-testid="iv-check-end">
+      <p className="muted small">{CHECK_END}</p>
+      {next && (
+        <div className="row">
+          <button type="button" className={section.counts.left === 0 ? "primary" : undefined} onClick={() => void go(interviewPath(next.id, nextOpen(next, null)))} data-testid="iv-go-next">
+            {goOnText(next)}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -362,7 +408,7 @@ function Built({ built, cardLink }: { built: InterviewBuildResult; cardLink(card
         "Answers that are not in the draft",
         built.held.map((h) => (
           <>
-            {cardLink(h.card)}: {h.why}
+            {cardLink(h.card)} <span className="muted">{h.why}</span>
           </>
         )),
         true,

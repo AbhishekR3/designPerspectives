@@ -3,7 +3,7 @@
  * words of a part, what a part's relationship ends are called, and what the card may do.
  */
 
-import type { BmoConversationSummary, BmoConversationTurn, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
+import type { AppState, BmoConversationSummary, BmoConversationTurn, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
 import { problemWords } from "./bmoTurnsText.js";
 
 /** What the page shows parts of: a level (at C3 one container), or the relationship labels. */
@@ -14,6 +14,27 @@ export const isPartsOf = (c: Pick<BmoConversationSummary, "task" | "about">, of:
 
 /** dp may send a part itself. The command backend makes no import file, so the server refuses a part there: it goes by handoff. */
 export const sendsParts = (bmo: Pick<BmoStatus, "canRun" | "backend" | "fake">): boolean => bmo.canRun.ok && (bmo.fake || bmo.backend !== "command");
+
+/**
+ * What keeps this person from planning and sending (`send`), from making the draft, or from putting the answers on the cards of the
+ * guided import, in words; null: nothing. `into`: the parts are asked for the cards, so no right to make a draft is needed.
+ */
+export function partsRefusal(
+  state: Pick<AppState, "readOnlyServer" | "permissions">,
+  bmo: Pick<BmoStatus, "enabled"> | null,
+  what: "send" | "draft" | "cards",
+  route: "direct" | "handoff",
+  into = false,
+): string | null {
+  if (state.readOnlyServer) return "This server is read-only: parts cannot be sent and no draft can be made.";
+  const has = (p: AppState["permissions"][number]) => state.permissions.includes(p);
+  const needed = what === "cards" || (what === "send" && into) ? "import" : "draft.create";
+  if (!has("bmo.run") || !has(needed)) return `Your role cannot do this here: it needs the bmo.run and ${needed} permissions.`;
+  if (what !== "send") return null;
+  if (bmo && !bmo.enabled) return "LLM use is off in the BMO settings: no part can be sent.";
+  if (route === "handoff" && !has("import")) return "Your role cannot hand an import to your own agent: it needs the import permission.";
+  return null;
+}
 
 export const answeredCount = (turns: readonly Pick<BmoConversationTurn, "state">[]): number => turns.filter((t) => t.state === "answered").length;
 
@@ -26,7 +47,7 @@ export function coversWords(t: Pick<BmoConversationTurn, "split" | "state">): st
   const covers = t.split?.covers;
   if (!covers) return null;
   if (covers.length) return `Covers ${covers.map((c) => c.name).join(", ")}`;
-  return t.state === "answered" ? "Covers none of the candidates the scan has now. Its answer counts." : "Covers what belongs to no candidate, such as a README.";
+  return t.state === "answered" ? "Covers nothing that the scan finds now. Its answer counts." : "Covers what belongs to nothing dp found, such as a README.";
 }
 
 export function partStateWords(t: Pick<BmoConversationTurn, "state" | "problem">): string {

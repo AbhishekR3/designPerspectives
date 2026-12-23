@@ -533,6 +533,10 @@
   margin: 0;
   padding-left: 18px;
 }
+/* A list that is the note itself keeps its marks inside the box. */
+ul.warn-note.stack {
+  padding-left: calc(var(--space-3) + 18px);
+}
 .import-tabs {
   align-self: flex-start;
   flex-wrap: wrap;
@@ -743,6 +747,35 @@
 }
 .iv-offer > button {
   flex: none;
+}
+/* What BMO suggests: a sentence, the lines it points to, and the button, which goes below them where there is no room beside. */
+.iv-hint-line {
+  flex-wrap: wrap;
+}
+.iv-hint-line > span {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.iv-hint-line > button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.iv-td-fields > .iv-hint-line,
+.iv-td-fields > .iv-hints-read {
+  grid-column: 1 / -1;
+}
+.iv-choice-slot > .iv-hint-line {
+  padding: var(--space-2) 0 0 var(--space-4);
+}
+.iv-field-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.iv-where > button.link {
+  min-height: 24px;
 }
 .iv-grow {
   flex: 1;
@@ -977,7 +1010,8 @@
 /* Beside the panels there is no room for four columns: the name, then what dp would write, then the answer. The answer and
    "Details" share the last line, so the order on screen is the order of the Tab key. */
 .canvas-wrap:not([data-cw="lg"]) .iv-tr {
-  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  /* The second column always has the room of "Details", so on a phone the answer gets narrower and not covered. */
+  grid-template-columns: minmax(0, 260px) minmax(4.5rem, 1fr);
 }
 .canvas-wrap:not([data-cw="lg"]) .iv-td-name,
 .canvas-wrap:not([data-cw="lg"]) .iv-td-fields {
@@ -998,6 +1032,22 @@
   gap: var(--space-3);
   border-top: 1px solid var(--line);
   padding-top: var(--space-3);
+}
+/* On a card of BMO's own: the question, the files and the lines BMO points to, before the answer is given. */
+.iv-its {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.iv-group > [role="status"]:empty {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+.iv-own textarea {
+  width: 100%;
+}
+.iv-own .handoff-line {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .iv-read {
   display: grid;

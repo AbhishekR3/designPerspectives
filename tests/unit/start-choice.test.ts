@@ -53,6 +53,10 @@ describe("the choices", () => {
     for (const c of startChoices(true)) expect(`${c.label}${c.hint}`, c.id).not.toMatch(/[`*_]/);
   });
 
+  it("the start with an LLM says that BMO's part is optional and that a person decides", () => {
+    expect(startChoice("code-llm").hint).toBe("dp scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.");
+  });
+
   it("the code choices open the guided import; every other start opens its landscape", () => {
     expect(ALL.map((x) => [x, startPage(x)])).toEqual([
       ["code-llm", "import/interview"],

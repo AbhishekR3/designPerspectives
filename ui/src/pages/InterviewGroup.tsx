@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import type { InterviewPage, InterviewSection } from "../types";
 import { interviewPath } from "./importRoute";
+import { pageMark } from "./interviewBmoText";
 import { Refused, type View } from "./InterviewParts";
 import { cardNames, cardsOf, groupText, isLeft, ownAnswerText, pageBody, pageState, pageWords, wouldText, type CardDraft } from "./interviewText";
 
@@ -73,6 +74,7 @@ export function PageList({ v, pages, page = null }: { v: View; pages: readonly I
         const cards = cardsOf(section, p);
         const one = !p.rows && cards.length === 1 ? cards[0]! : null;
         const proposal = one && isLeft(one) ? wouldText(one) : "";
+        const mark = pageMark(section, p, v.hints);
         return (
           <li key={p.id} data-state={pageState(cards)}>
             <span>
@@ -86,6 +88,7 @@ export function PageList({ v, pages, page = null }: { v: View; pages: readonly I
                 {(one && names.get(one.id)) ?? p.title}
               </button>
               {proposal && <span className="muted small"> · {proposal}</span>}
+              {mark && <span className="pill-badge">{mark}</span>}
             </span>
             <span className="muted small">{pageWords(cards, p.rows)}</span>
           </li>

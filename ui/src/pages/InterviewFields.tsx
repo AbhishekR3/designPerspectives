@@ -34,6 +34,8 @@ export interface FieldProps {
   problems: Readonly<Record<string, string>>;
   /** Options that came with a later scan than the stored answer. */
   fresh?: ReadonlySet<string>;
+  /** The card is about something only BMO found: the value in the field at first is BMO's, not dp's. */
+  byBmo?: boolean;
   onOpenFile: OpenFile;
 }
 type Props<K extends FilledField["kind"]> = Omit<FieldProps, "field"> & { field: Of<K> };
@@ -66,11 +68,14 @@ export function FieldView(p: FieldProps) {
 }
 
 /** A value as text, where nothing can be changed. */
-export function FieldText({ field, value }: { field: FilledField; value: InterviewValue }) {
+export function FieldText({ field, value, byBmo = false }: { field: FilledField; value: InterviewValue; /** It is BMO's text, that a person approved. */ byBmo?: boolean }) {
   const lines = valueLines(field, value);
   return (
     <div className="iv-field" data-testid={`iv-value-${field.key}`}>
-      <span className="muted small">{field.label}</span>
+      <span className="muted small">
+        {field.label}
+        {byBmo && " (from BMO)"}
+      </span>
       {lines.length === 0 ? (
         <span className="muted">Nothing</span>
       ) : lines.length === 1 ? (
@@ -117,7 +122,7 @@ const describedBy = (...ids: (string | false | undefined)[]): string | undefined
 
 // ---------------------------------------------------------------- text
 
-function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Props<"text">) {
+function TextInput({ field: f, value, onChange, of, problems, byBmo, onOpenFile }: Props<"text">) {
   const id = useId();
   const v = value as string;
   const problem = problems[f.key];
@@ -143,9 +148,17 @@ function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Prop
       <Problem id={`${id}-p`} text={problem} />
       {proposed !== null && (
         <p className="iv-offer small">
-          <span className="muted">dp proposes “{proposed}”</span>
-          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`Use it: what dp proposes for ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
-            Use it
+          <span className="muted">
+            {byBmo ? "BMO suggests" : "dp proposes"} “{proposed}”
+          </span>
+          <button
+            type="button"
+            className="tiny"
+            onClick={() => onChange(proposed)}
+            aria-label={byBmo ? `Use this: what BMO suggests for ${nameOf(f.label, of)}` : `Use it: what dp proposes for ${nameOf(f.label, of)}`}
+            data-testid={`iv-proposed-${f.key}`}
+          >
+            {byBmo ? "Use this" : "Use it"}
           </button>
         </p>
       )}
@@ -344,7 +357,7 @@ function TicksInput({ field: f, value, onChange, pending, of, problems, fresh = 
   };
   const box = (o: InterviewOption) => (
     <label key={o.id} className="check iv-tick">
-      <input type="checkbox" checked={on.has(o.id)} onChange={() => toggle(o.id)} data-testid={`iv-tick-${o.id}`} />
+      <input type="checkbox" checked={on.has(o.id)} onChange={() => toggle(o.id)} data-option={o.id} data-testid={`iv-tick-${o.id}`} />
       <span>
         {o.label}
         {fresh.has(o.id) && <span className="pill-badge">new</span>}
@@ -627,6 +640,7 @@ function KeyCodeInput({ field: f, value, onChange, pending, card, of, problems, 
               <button type="button" className="tiny" onClick={() => onChange(entries.filter((_, k) => k !== i))} aria-label={`Remove ${keyCodeLabel(e)}`}>
                 Remove
               </button>
+              {e.note && <span className="muted small">{e.note}</span>}
               <Problem id={`${id}-${i}-p`} text={problemUnder(problems, `${f.key}/${i}`)} />
             </li>
           ))}

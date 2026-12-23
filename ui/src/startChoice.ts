@@ -27,8 +27,7 @@ const CHOICES: Record<StartId, StartChoice> = {
   "code-llm": {
     id: "code-llm",
     label: "From existing code, with an LLM",
-    // What is true today: BMO has no part in the questions themselves yet.
-    hint: "dp scans the code and asks you questions. BMO can propose a level as well: on the Import page, under Advanced.",
+    hint: "dp scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.",
     recommended: true,
     without: { start: "code", label: "Start without an LLM" },
     folder: "code",

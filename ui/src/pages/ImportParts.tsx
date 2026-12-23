@@ -1,21 +1,38 @@
 /**
  * An import of C2 or C3, or the relationship labels, in parts (Wave 33b): the person's stored imports of what the page shows, the
- * card of the open one with a preview for each part (the BMO sheet, as for one request), and the draft dp makes of the answers
- * with no LLM. What is shown comes from the server's conversation; nothing here sends a prompt.
+ * card of the open one with a preview for each part (the BMO sheet, as for one request), and what dp makes of the answers with no
+ * LLM: a draft, or suggestions on the cards of the guided import (Wave 15b). What is shown comes from the server's conversation;
+ * nothing here sends a prompt.
  */
 
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { api, ApiError } from "../api";
 import { llmMode } from "../common/bmoConnect";
+import { BmoCardsResult } from "../common/BmoCards";
 import { BmoProposal } from "../common/BmoProposal";
 import { BmoSheet } from "../common/BmoSheet";
 import { confirmDialog } from "../common/dialogs";
-import { answeredCount, asksToPlanAgain, coversWords, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, type PartsOf } from "../common/importPartsText";
+import {
+  answeredCount,
+  asksToPlanAgain,
+  coversWords,
+  draftLabel,
+  endName,
+  inParts,
+  isPartsOf,
+  outdatedWords,
+  partStateWords,
+  partsRefusal,
+  partTitle,
+  sendsParts,
+  type PartsOf,
+} from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { useBmoConversations } from "../hooks/useBmo";
-import type { AppState, BmoConversation, BmoConversationSummary, BmoConversationTurn, BmoStatus, ImportDraftResult } from "../types";
+import type { AppState, BmoConversation, BmoConversationSummary, BmoConversationTurn, BmoStatus, ImportCardsResult, ImportDraftResult } from "../types";
 import { ProblemsView, problemsOf, ResultNotice, type Problems } from "./ImportBringIn";
+import { SHOWN_TO_ALL } from "./interviewBmoText";
 
 type Route = "direct" | "handoff";
 
@@ -33,6 +50,13 @@ interface Props {
   onChanged(): void;
   onOpenDraft(id: string): void;
   onOpenChecklist(): void;
+  /** The way onto the cards of the guided import; absent: not offered. */
+  cards?: {
+    /** The parts are asked for the cards, inside the guided import: the right to make a draft is needed only for a draft. */
+    into: boolean;
+    onMade(r: ImportCardsResult): void;
+    onGoTo(section: string, page: string): void;
+  };
 }
 
 /** The way to parts for who uses their own agent: there is no preview that could offer it. */
@@ -50,18 +74,7 @@ export function SplitByAgent({ disabled, onSplit }: { disabled: boolean; onSplit
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-/** What keeps this person from planning and sending (`send`) or from making the draft, in words; null: nothing. */
-function refusal(state: AppState, bmo: BmoStatus | null, what: "send" | "draft", route: Route): string | null {
-  if (state.readOnlyServer) return "This server is read-only: parts cannot be sent and no draft can be made.";
-  const has = (p: AppState["permissions"][number]) => state.permissions.includes(p);
-  if (!has("bmo.run") || !has("draft.create")) return "Your role cannot do this here: it needs the bmo.run and draft.create permissions.";
-  if (what === "draft") return null;
-  if (bmo && !bmo.enabled) return "LLM use is off in the BMO settings: no part can be sent.";
-  if (route === "handoff" && !has("import")) return "Your role cannot hand an import to your own agent: it needs the import permission.";
-  return null;
-}
-
-export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpenChecklist }: Props) {
+export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpenChecklist, cards }: Props) {
   const ofKey = JSON.stringify(of);
   const keep = useCallback((c: BmoConversationSummary) => isPartsOf(c, JSON.parse(ofKey) as PartsOf), [ofKey]);
   const conversations = useBmoConversations(keep);
@@ -70,8 +83,10 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ turn: BmoConversationTurn; again: boolean } | null>(null);
-  const [drafting, setDrafting] = useState(false);
+  /** What is being made of the answers. */
+  const [making, setMaking] = useState<"draft" | "cards" | null>(null);
   const [made, setMade] = useState<ImportDraftResult | null>(null);
+  const [onCards, setOnCards] = useState<ImportCardsResult | null>(null);
   const [problems, setProblems] = useState<Problems | null>(null);
   const [removed, setRemoved] = useState<string | null>(null);
   // Every open, delete and plan takes the next number: what an older one brings back changes nothing. Leaving the page too.
@@ -112,14 +127,17 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const direct = !!bmo && sendsParts(bmo);
   const set = bmo ? llmMode(bmo) : null;
   const route: Route = chosen === "handoff" || !direct ? "handoff" : (chosen ?? (set === "handoff" ? "handoff" : "direct"));
-  const noSend = refusal(state, bmo, "send", route);
-  const noDraft = refusal(state, bmo, "draft", route);
+  const into = cards?.into ? { into: "cards" as const } : {};
+  const noSend = partsRefusal(state, bmo, "send", route, !!cards?.into);
+  const noDraft = partsRefusal(state, bmo, "draft", route);
+  const noCards = !cards || partsRefusal(state, bmo, "cards", route) !== null;
 
   const reset = () => {
     setError(null);
     setMade(null);
+    setOnCards(null);
     setProblems(null);
-    setDrafting(false);
+    setMaking(null);
     setRemoved(null);
   };
 
@@ -177,7 +195,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const runPlan = async (by: Route, again: string | null) => {
     if (planning) return;
     const at = ++latest.current;
-    const why = refusal(state, bmo, "send", by);
+    const why = partsRefusal(state, bmo, "send", by, !!cards?.into);
     reset();
     if (why) return setError(why);
     setChosen(by);
@@ -186,7 +204,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     abort.current = ctl;
     setPlanning(true);
     focusOn.current = "cancel";
-    const how = by === "handoff" ? { route: "handoff" as const } : {};
+    const how = { ...(by === "handoff" ? { route: "handoff" as const } : {}), ...into };
     try {
       const c = again ? await api.bmoPlanRest(again, how, ctl.signal) : await api.bmoPlanTurns({ ...of, ...how }, ctl.signal);
       if (at !== latest.current) return;
@@ -216,22 +234,30 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     setSheet(null);
   };
 
-  const makeDraft = async () => {
-    if (!conv || drafting || noDraft) return;
+  const make = async (what: "draft" | "cards") => {
+    if (!conv || making || (what === "draft" ? noDraft : noCards)) return;
     const at = latest.current;
     reset();
-    setDrafting(true);
+    setMaking(what);
     try {
-      const r = await api.bmoMakeDraft(conv.id);
-      if (at !== latest.current) return;
-      setMade(r);
-      onChanged();
+      if (what === "draft") {
+        const r = await api.bmoMakeDraft(conv.id);
+        if (at !== latest.current) return;
+        setMade(r);
+        onChanged();
+      } else {
+        const r = await api.bmoPutOnCards(conv.id);
+        // Stored for everyone, whether this card still shows that import or not.
+        cards?.onMade(r);
+        if (at !== latest.current) return;
+        setOnCards(r);
+      }
     } catch (e) {
       if (at !== latest.current) return;
       const p = problemsOf(e);
       setProblems({ ...p, detail: inParts(p.detail), pasteBack: null });
     }
-    setDrafting(false);
+    setMaking(null);
     void read(conv.id, at);
     void conversations.reload();
   };
@@ -251,6 +277,24 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
       Plan the parts again
     </button>
   );
+
+  const endButton = (what: "draft" | "cards", label: string, main: boolean, testId: string) => (
+    <button
+      key={what}
+      type="button"
+      className={main && !next ? "primary" : undefined}
+      data-focus={main ? "draft" : undefined}
+      aria-disabled={making !== null || planning || undefined}
+      aria-busy={making === what}
+      aria-describedby={what === "cards" ? `${planningId}-all` : undefined}
+      onClick={() => !planning && void make(what)}
+      data-testid={testId}
+    >
+      {label}
+    </button>
+  );
+  const draftButton = !noDraft && endButton("draft", draftLabel(answered, total, !!draft), !cards?.into || noCards, "parts-make-draft");
+  const cardsButton = !noCards && endButton("cards", "Put the answers on the cards", !!cards?.into || !!noDraft, "parts-on-cards");
 
   // Still mounted: it takes a plan asked for from above.
   if (nothing) return null;
@@ -329,7 +373,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           <h3 tabIndex={-1} data-focus="card">
             {conv.title}: {plural(total, "part")}, {answered} answered
           </h3>
-          <p className="muted small">Each part is shown before it is sent. dp puts the answers together into one draft, with no LLM.</p>
+          <p className="muted small">Each part is shown before it is sent. dp puts the answers together{cards?.into ? "" : " into one draft"}, with no LLM.</p>
           {direct && bmo?.enabled && (
             <label className="field inline small">
               <span>Each part goes</span>
@@ -380,8 +424,8 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
                       className={t.n === next?.n ? "primary small" : "small"}
                       data-focus={t.n === next?.n ? "next" : undefined}
                       aria-label={t.state === "answered" ? `Ask this part again: ${partTitle(t)}` : undefined}
-                      aria-disabled={planning || drafting || undefined}
-                      onClick={() => !planning && !drafting && setSheet({ turn: t, again: t.state === "answered" })}
+                      aria-disabled={planning || making !== null || undefined}
+                      onClick={() => !planning && !making && setSheet({ turn: t, again: t.state === "answered" })}
                       data-testid={t.state === "answered" ? "parts-again" : "parts-preview"}
                     >
                       {t.state === "answered" ? "Ask this part again" : `Preview part ${t.split?.index ?? t.n}`}
@@ -408,31 +452,28 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
               )}
             </p>
           )}
-          {noDraft ? (
+          {noDraft && noCards ? (
             <p className="warn-note small" data-testid="parts-no-draft">
               {noDraft}
             </p>
           ) : (
-            answered === 0 && <p className="muted small">A draft can be made once one part is answered.</p>
+            answered === 0 && <p className="muted small">{cards?.into ? "The answers can go onto the cards once one part is answered." : "A draft can be made once one part is answered."}</p>
           )}
           <div className="row wrap">
-            {!noDraft && answered > 0 && (
-              <button
-                type="button"
-                className={next ? undefined : "primary"}
-                data-focus="draft"
-                aria-disabled={drafting || planning || undefined}
-                aria-busy={drafting}
-                onClick={() => !planning && void makeDraft()}
-                data-testid="parts-make-draft"
-              >
-                {draftLabel(answered, total, !!draft)}
-              </button>
-            )}
+            {/* The one the page is about comes first, and takes the keyboard once every part is answered. */}
+            {answered > 0 && (cards?.into ? [cardsButton, draftButton] : [draftButton, cardsButton])}
             {/* With every part answered too: a new scan can bring what no part covers, and the server says when there is nothing. */}
             {!noSend && planAgainButton("ghost small", () => void runPlan(route, conv.id))}
           </div>
-          {problems && <ProblemsView problems={problems} testId="parts-problems" />}
+          {answered > 0 && !noCards && (
+            <p className="muted small" id={`${planningId}-all`}>
+              {SHOWN_TO_ALL}
+            </p>
+          )}
+          <div role="status" data-testid="parts-cards-made">
+            {onCards && <BmoCardsResult made={onCards.cards} notes={onCards.pasteNotes} modelName={elementName} onGoTo={cards?.onGoTo} />}
+          </div>
+          {problems && <ProblemsView problems={problems} testId="parts-problems" plain={cards?.into} />}
           {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
         </div>
       )}
@@ -440,7 +481,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
         <BmoSheet
           title={`Ask BMO: ${partTitle(sheet.turn).toLowerCase()}`}
           heading={`${partTitle(sheet.turn)} · ${conv.title}`}
-          request={{ task: of.task, conversation: conv.id, turn: sheet.turn.n, ...(sheet.again ? { again: true as const } : {}) }}
+          request={{ task: of.task, conversation: conv.id, turn: sheet.turn.n, ...(sheet.again ? { again: true as const } : {}), ...into }}
           route={route}
           endName={nameOf}
           onClose={() => void closeSheet()}

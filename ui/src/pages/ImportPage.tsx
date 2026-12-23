@@ -130,7 +130,15 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
     setMade(r);
     changed();
   };
-  const parts = { state, bmo, onChanged: changed, onOpenDraft, onOpenChecklist };
+  const parts = {
+    state,
+    bmo,
+    onChanged: changed,
+    onOpenDraft,
+    onOpenChecklist,
+    // The same answers can go onto the cards of the guided import instead: no draft, and everyone in the project sees them.
+    ...(canImport ? { cards: { into: false, onMade: () => void checklist.reload(), onGoTo: (section: string, page: string) => void go(interviewPath(section, page)) } } : {}),
+  };
   /** Run a route that answers with the overview (scan, ignore, finalize). */
   const act = async (fn: () => Promise<ImportOverview>): Promise<boolean> => {
     try {
