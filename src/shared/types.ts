@@ -2707,6 +2707,8 @@ export interface InterviewAnswer {
   all?: true;
   /** Only on the "yes" of a `bmo:` card, and set by the server only. Any other answer to one holds the choice alone: what BMO proposed and nobody wants stays out of git. */
   bmo?: InterviewFromBmo;
+  /** Set by the server only, on an answer that a rejection in a review replaced: what was there. Its values stay where they are. When the item is accepted after all, it comes back. */
+  was?: Pick<InterviewAnswer, "choice" | "all" | "by" | "at">;
   by: string | null;
   at: string;
 }

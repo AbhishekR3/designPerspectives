@@ -54,6 +54,7 @@ import {
   buildOverview,
   changeIgnore,
   FinalizeRefused,
+  giveBackAnswers,
   interviewResponse,
   InterviewRefused,
   loadInterview,
@@ -416,17 +417,23 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     return review;
   };
 
-  /** Rejecting an item of an interview's draft writes interview.json, so an unreadable one refuses the rejection before anything changes. */
-  const needOpenInterview = (id: string): void => {
-    let review: ReviewState | null;
+  /**
+   * Rejecting an item of an interview's draft writes interview.json, and so does accepting one that was rejected: an unreadable one
+   * refuses the decision before anything changes. Returns whether the item is a rejected one now.
+   */
+  const needOpenInterview = (id: string, key: string, decision: ReviewDecision): boolean => {
+    let items: ReviewState["items"] = {};
     try {
-      review = readReview(drafts.main.dir, id);
+      items = readReview(drafts.main.dir, id)?.items ?? {};
     } catch {
-      return; // setDecision says what is wrong with the review
+      // setDecision says what is wrong with the review
     }
-    if (!review || !Object.values(review.items).some((i) => i.cards?.length)) return;
-    const { problem } = readInterview(project.root);
-    if (problem) throw new HttpError(422, problem);
+    const wasRejected = items[key]?.decision === "rejected";
+    if (decision === "rejected" ? Object.values(items).some((i) => i.cards?.length) : wasRejected && items[key]!.cards?.length) {
+      const { problem } = readInterview(project.root);
+      if (problem) throw new HttpError(422, problem);
+    }
+    return wasRejected;
   };
 
   app.get("/api/import/review", (c) => {
@@ -443,12 +450,18 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const id = draftOf();
     if (action === "verify") return c.json({ review: verifyAgain(drafts, id, key), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
     if (action === "feedback") return c.json({ review: setFeedback(drafts, id, key, optStr(b, "text") ?? ""), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
-    if (action === "reject") needOpenInterview(id);
-    const r = setDecision(drafts, id, key, DECISION_OF[action]!, by(c));
-    if (action === "reject") {
+    const decision = DECISION_OF[action]!;
+    const wasRejected = needOpenInterview(id, key, decision);
+    const r = setDecision(drafts, id, key, decision, by(c));
+    if (decision === "rejected") {
       // Whoever rejects, with `import` or without: otherwise the next build of the interview would bring the item back, accepted.
       const cards = cardsOf(r.review, [key, ...r.alsoRejected]);
       if (cards.length) reopenCards(project, cards, by(c), now());
+    } else if (wasRejected) {
+      // One answer can be behind several items. While one of them is rejected, so is the answer.
+      const still = new Set(Object.values(r.review.items).flatMap((i) => (i.decision === "rejected" ? (i.cards ?? []) : [])));
+      const cards = cardsOf(r.review, [key]).filter((card) => !still.has(card));
+      if (cards.length) giveBackAnswers(project, cards);
     }
     return c.json({ review: r.review, reverted: r.reverted, alsoRejected: r.alsoRejected } satisfies ReviewActionResult);
   });

@@ -4,8 +4,8 @@
  * pure; importStatus.ts has the save that puts them together (`saveInterview`).
  *
  * A save is all or nothing: one value that does not hold and nothing of the body is stored. What a card offers comes from the plan
- * of this moment, so an answer to something the page no longer shows is refused, not guessed at. `by`, `at`, `taken`, `all` and `bmo`
- * are only ever set here.
+ * of this moment, so an answer to something the page no longer shows is refused, not guessed at. `by`, `at`, `taken`, `all`, `bmo`
+ * and `was` are only ever set here.
  */
 
 import fs from "node:fs";
@@ -42,7 +42,7 @@ import { filledCard, picksNow } from "../shared/interviewOptions.js";
 import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
 import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
-import type { InterviewPlan } from "./interview.js";
+import type { InterviewModel, InterviewPlan } from "./interview.js";
 import { CITES_MAX, fromBmo } from "./interviewBmoCards.js";
 import { BMO_SECTION, cardIds, endsProblem, familyOf, fieldsAsked, fill, isFromBmo, LIST_CHARS, NAME_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
@@ -219,24 +219,32 @@ function shapeOfBmo(s: Shape, v: unknown, at: string): InterviewFromBmo | null {
   return type === null || name === null ? null : { kind: "object", type, name, ...(v.external ? { external: true } : {}), ...(codePaths ? { codePaths } : {}), ...pointed };
 }
 
+/** What was chosen, by whom and when. */
+function shapeOfGiven(s: Shape, o: Record<string, unknown>, at: string): NonNullable<InterviewAnswer["was"]> {
+  const out: NonNullable<InterviewAnswer["was"]> = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
+  if (o.all === true) out.all = true;
+  else if (o.all !== undefined) s.err(`${at}.all`, "must be true, or left out");
+  return out;
+}
+
 function shapeOfAnswer(s: Shape, v: unknown, at: string): InterviewAnswer | null {
   const before = s.errors.length;
-  const o = s.object(v, at, ["choice", "values", "taken", "note", "files", "of", "all", "bmo", "by", "at"]);
+  const o = s.object(v, at, ["choice", "values", "taken", "note", "files", "of", "all", "bmo", "was", "by", "at"]);
   if (!o) return null;
-  const out: InterviewAnswer = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
+  const out: InterviewAnswer = shapeOfGiven(s, o, at);
   if (o.values !== undefined) out.values = s.map(o.values, `${at}.values`, KEY_CHARS, KEY_CHARS, (x, xat) => shapeOfValue(s, x, xat)) ?? {};
   if (o.taken !== undefined)
     out.taken = s.map(o.taken, `${at}.taken`, KEY_CHARS, KEY_CHARS, (x, xat): "scan" | "bmo" | null => (x === "scan" || x === "bmo" ? x : s.err(xat, 'must be "scan" or "bmo"'))) ?? {};
   if (o.note !== undefined) out.note = s.text(o.note, `${at}.note`, INTERVIEW_LIMITS.note) ?? "";
   if (o.files !== undefined) out.files = shapeOfFiles(s, o.files, `${at}.files`) ?? [];
   if (o.of !== undefined) out.of = s.text(o.of, `${at}.of`, KEY_CHARS) ?? "";
-  if (o.all !== undefined) {
-    if (o.all === true) out.all = true;
-    else s.err(`${at}.all`, "must be true, or left out");
-  }
   if (o.bmo !== undefined) {
     const bmo = shapeOfBmo(s, o.bmo, `${at}.bmo`);
     if (bmo) out.bmo = bmo;
+  }
+  if (o.was !== undefined) {
+    const was = s.object(o.was, `${at}.was`, ["choice", "by", "at", "all"]);
+    if (was) out.was = shapeOfGiven(s, was, `${at}.was`);
   }
   return s.errors.length === before ? out : null;
 }
@@ -305,6 +313,7 @@ const answerData = (a: InterviewAnswer): Record<string, unknown> => ({
   ...(a.all ? { all: true } : {}),
   // What BMO proposed and nobody wants stays out of git, whoever put it into the file.
   ...(a.bmo && (a.choice === "yes" || a.choice === REJECTED_IN_REVIEW) ? { bmo: bmoData(a.bmo) } : {}),
+  ...(a.was && a.choice === REJECTED_IN_REVIEW ? { was: { choice: a.was.choice, by: a.was.by, at: a.was.at, ...(a.was.all ? { all: true } : {}) } } : {}),
   by: a.by,
   at: a.at,
 });
@@ -1156,15 +1165,19 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
 /**
  * The answers after a scan that knows a package by what a person said of it ("know this package in every scan"). Its question gives
  * way to the one about the system, which has its answer already. What they said next, of the line and in words, moves to the cards of
- * the system. An answer that somebody gave there stays. `plan`: made from that scan.
+ * the system. An answer that somebody gave there stays. A line only BMO found that ends at the package ends at the system, unless what
+ * the package became is on main: that is the end then, whatever it is called by now. `plan` and `model`: made from that scan.
  */
-export function movedToSystems(file: InterviewFile, plan: InterviewPlan): InterviewFile {
+export function movedToSystems(file: InterviewFile, plan: InterviewPlan, model: InterviewModel): InterviewFile {
   const cards = new Map(plan.sections.flatMap((s) => s.cards.map((c) => [c.id, c] as const)));
   const answers = new Map(Object.entries(file.answers));
+  const onMain = new Set(model.elements.map((e) => e.id));
+  const ends = new Map<string, InterviewEnd>();
   for (const [id, a] of Object.entries(file.answers)) {
     const system = cards.has(id) ? undefined : knownBy(id, a)?.system;
     if (!system) continue;
     const to = cardIds.system(system);
+    if (cards.has(to) && !onMain.has(own(file.made, id) ?? "")) ends.set(`card:${id}`, `card:${to}`);
     const [line, about] = [answers.get(cardIds.line(id)), answers.get(cardIds.about(id))];
     const asked = cards.get(cardIds.line(to));
     if (asked && line && !answers.has(asked.id)) {
@@ -1196,21 +1209,46 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan): Interv
     });
     answers.delete(cardIds.about(id));
   }
+  for (const [id, a] of answers) {
+    if (a.bmo?.kind !== "line") continue;
+    const { from, to } = a.bmo;
+    if (ends.has(from) || ends.has(to)) answers.set(id, { ...a, bmo: { ...a.bmo, from: ends.get(from) ?? from, to: ends.get(to) ?? to } });
+  }
   return { ...file, answers: record(answers) };
 }
+
+/** These cards, and what dp answered itself for a package known in every scan: that is rejected with it, or the next scan would bring it back. */
+const withTwins = (answers: ReadonlyMap<string, InterviewAnswer>, cards: readonly string[]): Set<string> =>
+  new Set([...cards, ...cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))))]);
 
 /** The answers with these cards set to "rejected in the review": no card offers that choice, so each is asked again and never built. */
 export function withRejected(file: InterviewFile, cards: readonly string[], who: string | null, now: string): InterviewFile {
   const answers = new Map(Object.entries(file.answers));
-  // What dp answered itself for a package known in every scan is rejected with it, or the next scan would bring it back.
-  const twins = cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))));
-  for (const id of new Set([...cards, ...twins])) {
+  for (const id of withTwins(answers, cards)) {
     if (!id || id.length > INTERVIEW_LIMITS.cardId) continue; // from a review file: such a card cannot be stored, so it has no answer either
-    const was = answers.get(id);
-    if (was?.choice === REJECTED_IN_REVIEW) continue;
+    const given = answers.get(id);
+    // Rejected twice, the first answer is still the one that was given.
+    if (given?.choice === REJECTED_IN_REVIEW) continue;
+    const no = { choice: REJECTED_IN_REVIEW, by: who, at: now };
+    if (!given) {
+      answers.set(id, no);
+      continue;
+    }
     // What was typed stays, so the page can show it again.
-    const { all: _all, ...rest } = was ?? { by: null, at: "" };
-    answers.set(id, { ...rest, choice: REJECTED_IN_REVIEW, by: who, at: now });
+    const { choice, by, at, all, ...rest } = given;
+    answers.set(id, { ...rest, ...no, was: { choice, by, at, ...(all ? { all } : {}) } });
+  }
+  return { ...file, answers: record(answers) };
+}
+
+/** The answers with those back that a review rejected on these cards: what a person accepts after all is as it was. One given since then stays. */
+export function withoutRejection(file: InterviewFile, cards: readonly string[]): InterviewFile {
+  const answers = new Map(Object.entries(file.answers));
+  for (const id of withTwins(answers, cards)) {
+    const a = answers.get(id);
+    if (a?.choice !== REJECTED_IN_REVIEW || !a.was) continue;
+    const { was, all: _all, ...rest } = a;
+    answers.set(id, { ...rest, ...was });
   }
   return { ...file, answers: record(answers) };
 }

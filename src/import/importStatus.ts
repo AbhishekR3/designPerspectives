@@ -47,6 +47,7 @@ import {
   movedToSystems,
   parseSave,
   readInterview,
+  withoutRejection,
   withRejected,
   writeInterview,
   type CodeLook,
@@ -505,10 +506,18 @@ function withKnown({ bmo: _bmo, ...i }: InterviewInputs, file: InterviewFile, in
 
 /** A person rejected an item in the review of a draft: each of these cards gets the choice `rejected`, so it is asked again and never built. */
 export function reopenCards(project: Project, cards: readonly string[], who: string | null, now: string): void {
-  if (!cards.length) return;
+  if (cards.length) changeAnswers(project, (file) => withRejected(file, cards, who, now));
+}
+
+/** They accepted it after all, or it waits again: these cards have the answers again that the rejection replaced. */
+export function giveBackAnswers(project: Project, cards: readonly string[]): void {
+  if (cards.length) changeAnswers(project, (file) => withoutRejection(file, cards));
+}
+
+function changeAnswers(project: Project, change: (file: InterviewFile) => InterviewFile): void {
   const { file, problem } = readInterview(project.root);
   if (problem) throw new ModelError(problem);
-  const next = withRejected(file, cards, who, now);
+  const next = change(file);
   if (interviewText(next) !== interviewText(file)) writeInterview(project.root, next);
 }
 
@@ -561,8 +570,8 @@ export function scanProject(project: Project, drafts: Drafts, code: CodeSource, 
   writeEvidence(project.root, evidence);
   const analysis = currentAnalysis(project, drafts, intake)!.analysis;
   writeAnalysis(project.root, analysis);
-  const { problem, file, plan } = loadInterview(project, drafts, { bmo: false });
-  const moved = problem || !plan ? file : movedToSystems(file, plan);
+  const { problem, file, inputs, plan } = loadInterview(project, drafts, { bmo: false });
+  const moved = problem || !inputs || !plan ? file : movedToSystems(file, plan, inputs.model);
   if (interviewText(moved) !== interviewText(file)) writeInterview(project.root, moved);
   return { evidence, analysis };
 }
