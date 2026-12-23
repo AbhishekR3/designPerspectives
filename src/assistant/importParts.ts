@@ -263,13 +263,16 @@ export function importUnits(of: { setup: LevelSetup } | { labels: LabelCandidate
 
 // ------------------------------------------------------------------ how large the parts are
 
+/** What of a plan its size is read from: an import that is written for the handoff has no other. */
+export type Measured = Pick<Planned, "task" | "inputs" | "context" | "importUnits" | "importPart" | "digestCap">;
+
 export interface ImportMeasure {
   /** `rest`: the group also carries what belongs to no unit. */
   size(ids: readonly string[], rest: boolean): Size;
   /** Whether a part leaves out core material that a smaller part has room for, or has more to answer than its reply holds. */
-  loses(p: Planned, ids: readonly string[], rest: boolean): boolean;
+  loses(p: Measured, ids: readonly string[], rest: boolean): boolean;
   /** Whether it leaves out any core material for its size, or has more to answer than its reply holds. */
-  short(p: Planned, ids: readonly string[], rest: boolean): boolean;
+  short(p: Measured, ids: readonly string[], rest: boolean): boolean;
 }
 
 /** The digest's own lines (its title, the counts, the headings). */
@@ -279,16 +282,16 @@ const GROWTH = 100;
 const GROWTH_SHARE = 0.1;
 
 /** The reply a part may have, for `each` tokens per unit. A unit alone is always asked. */
-const replyFits = (p: Planned, units: number, each: number): boolean => units < 2 || units * each <= (p.context.limits?.replyTokens ?? p.task.maxOutputTokens);
+const replyFits = (p: Measured, units: number, each: number): boolean => units < 2 || units * each <= (p.context.limits?.replyTokens ?? p.task.maxOutputTokens);
 
 /** Whether a prompt has no room for facts, for import lines or for one of these files. */
-function leavesOut(p: Planned, files: ReadonlySet<string>): boolean {
+function leavesOut(p: Measured, files: ReadonlySet<string>): boolean {
   const d = (p.inputs as ImportLevelInput).digest;
   return d.facts.leftOut > 0 || d.edges.leftOut > 0 || d.leftOut.some((x) => x.bySize && files.has(x.path));
 }
 
 /** The sizes of a request's units, from its plan as one turn (`p`) and that prompt's estimate. */
-export function measureImport(p: Planned, estTokens: number, u: ImportUnits): ImportMeasure {
+export function measureImport(p: Measured, estTokens: number, u: ImportUnits): ImportMeasure {
   const limit = p.context.maxInputTokens ?? Infinity;
   if (!u.level) {
     const tokens = new Map(u.labels!.map((r) => [r.id, lineTokens(Buffer.byteLength(labelText(r), "utf-8"))]));
@@ -348,7 +351,7 @@ export function measureImport(p: Planned, estTokens: number, u: ImportUnits): Im
  * facts of the scan are left out. "offered": core files are left out, or the answer would be longer than the model may write.
  * Null too when no part of it could be sent either: then what every part carries is what is too large.
  */
-export function importHintOf(p: Planned, estTokens: number): BmoSplitHint | null {
+export function importHintOf(p: Measured, estTokens: number): BmoSplitHint | null {
   const u = p.importUnits;
   if (!u || p.importPart || u.units.length < 2) return null;
   const ids = u.units.map((x) => x.id);

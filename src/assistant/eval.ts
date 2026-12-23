@@ -15,9 +15,10 @@
  * The model's context window (Wave 14a) does not change a prompt either: with a known one a case that is over it is refused
  * before anything is sent (its row says `too-large`), the reply is capped as in a run, and the confirm hash covers it.
  *
- * A case may carry `turn` (Wave 33): it is then the turn that combines the parts of a split question. The parts are fixed
- * in the case, with their replies, so the prompt and the combined hash are known before anything is sent. Each part is
- * planned and its reply checked as in a real run; a reply that no longer passes makes the case unusable.
+ * A case may carry `turn` (Wave 33): it is then the turn that combines the parts of a split question, or the last part of a
+ * level, after the others. The other parts are fixed in the case, with their replies, so the prompt and the combined hash are
+ * known before anything is sent. Each is planned and its reply checked as in a real run; a reply that no longer passes makes
+ * the case unusable.
  *
  * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
  *
@@ -53,6 +54,7 @@ import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
+import type { EarlierPart } from "./importParts.js";
 import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
@@ -108,10 +110,18 @@ export interface EvalPart extends Pick<PartSelector, "by" | "ids" | "rest"> {
   reply: string;
 }
 
-/** Which turn of a split question a case is: so far only the one that combines the parts. */
-export interface EvalTurn {
+/** Which turn of a split request a case is: the one that combines the parts of a question, or the last part of a level, after the others. */
+export type EvalTurn = EvalCombine | EvalAfter;
+export interface EvalCombine {
   combine: EvalPart[];
 }
+export interface EvalAfter {
+  /** The parts before it, answered. */
+  after: EvalPart[];
+  /** The candidates it covers itself. */
+  ids: string[];
+}
+const fixedParts = (t: EvalTurn): EvalPart[] => ("combine" in t ? t.combine : t.after);
 
 export interface EvalCase {
   /** `<task>/<id>`. */
@@ -218,9 +228,9 @@ export function parseCase(text: string, rel: string): EvalCase {
   const canned = v.canned as CannedKind[];
   if (new Set(canned).size !== canned.length) bad('"canned" lists a kind twice');
   if (!canned.includes("good")) bad('"canned" must list "good"');
-  const turn = fixed === undefined ? undefined : caseTurn(fixed, bad);
-  if (turn && v.task !== "ask") bad('"turn" is only for the task "ask"');
-  if (!turn && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn"');
+  const turn =
+    fixed === undefined ? undefined : v.task === "ask" ? combineTurn(fixed, bad) : v.task === "import-level" ? afterTurn(fixed, bad) : bad('"turn" is only for the tasks "ask" and "import-level"');
+  if (!(turn && "combine" in turn) && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn" that combines');
   const { task: _task, ...selectors } = sel;
   void _task;
   return {
@@ -239,30 +249,44 @@ export function parseCase(text: string, rel: string): EvalCase {
 
 const PART_KEYS = ["by", "ids", "rest", "reply"];
 
-function caseTurn(v: unknown, bad: (m: string) => never): EvalTurn {
+function combineTurn(v: unknown, bad: (m: string) => never): EvalCombine {
   if (!isObj(v) || Object.keys(v).join() !== "combine") return bad('"turn" must be {"combine": [parts]}');
-  const max = BMO_CONVERSATION_LIMITS.parts;
-  const list = v.combine;
-  if (!Array.isArray(list) || list.length < 2 || list.length > max) return bad(`"turn.combine" must list 2 to ${max} parts`);
+  return { combine: turnParts(v.combine, "turn.combine", { by: ["refs", "children", "boxes"], rest: "children", least: 2, most: BMO_CONVERSATION_LIMITS.parts }, bad) };
+}
+
+function afterTurn(v: unknown, bad: (m: string) => never): EvalAfter {
+  if (!isObj(v) || Object.keys(v).sort().join() !== "after,ids") return bad('"turn" must be {"after": [parts], "ids": [candidates]}');
+  const after = turnParts(v.after, "turn.after", { by: ["candidates"], rest: "candidates", least: 1, most: BMO_CONVERSATION_LIMITS.parts - 1 }, bad);
+  const { ids } = v;
+  if (!Array.isArray(ids) || !ids.length || ids.some((x) => typeof x !== "string" || !x.trim())) return bad('"turn.ids" must be a list of candidate IDs');
+  // The first part has what belongs to no candidate, as the splitter gives it.
+  if (!after[0]!.rest) bad('"turn.after[0]" must have "rest": true');
+  // Every entry was checked to be a string above.
+  return { after, ids: ids as string[] };
+}
+
+function turnParts(list: unknown, name: string, o: { by: EvalPart["by"][]; rest: EvalPart["by"]; least: number; most: number }, bad: (m: string) => never): EvalPart[] {
+  if (!Array.isArray(list) || list.length < o.least || list.length > o.most) return bad(`"${name}" must list ${o.least} to ${o.most} parts`);
   const parts = list.map((p: unknown, i): EvalPart => {
-    const at = `turn.combine[${i}]`;
+    const at = `${name}[${i}]`;
     if (!isObj(p)) return bad(`"${at}" must be an object`);
     for (const k of Object.keys(p)) if (!PART_KEYS.includes(k)) bad(`unknown field "${at}.${k}" (allowed: ${PART_KEYS.join(", ")})`);
     const { by, ids, rest, reply } = p;
-    if (by !== "refs" && by !== "children" && by !== "boxes") return bad(`"${at}.by" must be refs, children or boxes`);
-    if (rest !== undefined && (rest !== true || by !== "children")) bad(`"${at}.rest" is only for children, and only true`);
+    const kind = o.by.find((b) => b === by);
+    if (!kind) return bad(`"${at}.by" must be one of ${o.by.join(", ")}`);
+    if (rest !== undefined && (rest !== true || by !== o.rest)) bad(`"${at}.rest" is only for ${o.rest}, and only true`);
     if (!Array.isArray(ids) || (!ids.length && rest !== true) || ids.some((x) => typeof x !== "string" || !x.trim())) return bad(`"${at}.ids" must be a list of IDs`);
     // A plain name, so the reply is always in the case's own answer folder.
     if (typeof reply !== "string" || !CASE_ID.test(reply)) return bad(`"${at}.reply" must be a file name without ".json": lower-case letters, digits and dashes`);
     // Every entry was checked to be a string above.
-    return { by, ids: ids as string[], ...(rest === true ? { rest } : {}), reply };
+    return { by: kind, ids: ids as string[], ...(rest === true ? { rest } : {}), reply };
   });
-  if (new Set(parts.map((p) => p.by)).size > 1) bad('"turn.combine": every part must have the same "by"');
+  if (new Set(parts.map((p) => p.by)).size > 1) bad(`"${name}": every part must have the same "by"`);
   const ids = parts.flatMap((p) => p.ids);
-  if (new Set(ids).size !== ids.length) bad('"turn.combine" names an ID twice');
-  if (parts.filter((p) => p.rest).length > 1) bad('"turn.combine": only one part may have "rest"');
-  if (new Set(parts.map((p) => p.reply)).size !== parts.length) bad('"turn.combine" names a reply file twice');
-  return { combine: parts };
+  if (new Set(ids).size !== ids.length) bad(`"${name}" names an ID twice`);
+  if (parts.filter((p) => p.rest).length > 1) bad(`"${name}": only one part may have "rest"`);
+  if (new Set(parts.map((p) => p.reply)).size !== parts.length) bad(`"${name}" names a reply file twice`);
+  return parts;
 }
 
 /** A path a case may lay over the sample code: a clean relative path under `sample_code/`, no dot name, no control character. */
@@ -334,7 +358,7 @@ class CaseCode implements CodeSource {
 function withReplies(dir: string, c: EvalCase): EvalCase {
   if (!c.turn) return c;
   const replies: Record<string, string> = {};
-  for (const { reply } of c.turn.combine) {
+  for (const { reply } of fixedParts(c.turn)) {
     try {
       replies[reply] = fs.readFileSync(path.join(dir, "answers", c.task, c.id, `${reply}.json`), "utf-8");
     } catch {
@@ -521,7 +545,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
  * one. A statement that is held back, or a cite that no longer holds, means the reply is older than the prompt. The parts are
  * built without a context window: their replies are fixed, so their material may not change with the model. Throws EvalError.
  */
-function answeredParts(env: BmoEnv, c: EvalCase, turn: EvalTurn): CombineInput["parts"] {
+function answeredParts(env: BmoEnv, c: EvalCase, turn: EvalCombine): CombineInput["parts"] {
   const question: Selectors = { task: c.task, ...c.selectors };
   const opts: PlanOptions = { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", fixedPrompt: true };
   const units = planTask(env, question, opts).units;
@@ -565,6 +589,40 @@ function answeredParts(env: BmoEnv, c: EvalCase, turn: EvalTurn): CombineInput["
 }
 
 /**
+ * The selectors of a case that is the last part of a level: the parts before it are planned one after another as a run plans them,
+ * and each fixed reply is checked as a run checks it. The scorer applies the answer to the main model, so a fixed reply may only
+ * propose objects the model has. Throws EvalError.
+ */
+function afterParts(env: BmoEnv, c: EvalCase, turn: EvalAfter): Pick<Selectors, "part" | "earlier"> {
+  const level: Selectors = { task: c.task, ...c.selectors };
+  const opts: PlanOptions = { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", fixedPrompt: true };
+  const units = planTask(env, level, opts).importUnits;
+  if (!units) throw new EvalError('"turn": this level cannot be split into parts');
+  const all = units.units.map((u) => u.id);
+  const named = [...turn.after.flatMap((p) => p.ids), ...turn.ids];
+  if (named.length !== all.length || all.some((id) => !named.includes(id))) throw new EvalError(`"turn": the parts must cover each of these once: ${all.join(", ")}`);
+  const of = turn.after.length + 1;
+  const partOf = (ids: string[], index: number, rest?: true): PartSelector => ({ by: "candidates", ids, ...(rest ? { rest } : {}), others: all.filter((id) => !ids.includes(id)), index, of });
+  const earlier: EarlierPart[] = [];
+  const has = buildIndex(env.view.src.workspace).elements;
+  for (const [n, p] of turn.after.entries()) {
+    const at = `part ${n + 1} (${p.reply}.json)`;
+    const plan = planTask(env, { ...level, part: partOf(p.ids, n + 1, p.rest), ...(earlier.length ? { earlier: [...earlier] } : {}) }, opts);
+    const reply = c.replies?.[p.reply];
+    if (reply === undefined) throw new EvalError(`${at}: the reply was not read (load the case with loadCases)`);
+    const out = plan.task.validate(reply, plan.context, plan.inputs, preview(plan.task, plan.inputs, plan.context));
+    if (!out.ok || out.output !== "import-file")
+      throw new EvalError(
+        `${at}: the fixed reply no longer passes for this part's prompt, so the case is stale: ${out.ok ? "it is not an import file" : (out.errors[0]?.message ?? "it is not a usable answer")}`,
+      );
+    const added = out.file.objects.find((o) => !has.has(o.id));
+    if (added) throw new EvalError(`${at}: the fixed reply proposes "${added.id}", which the model does not have; the answer is scored on the main model`);
+    earlier.push({ index: n + 1, file: out.file });
+  }
+  return { part: partOf(turn.ids, of), earlier };
+}
+
+/**
  * Build every case's prompt in the fixture (direct variant, EVAL_BUDGET_TOKENS) and check its expectations against the
  * model and the pack. `problems`: one line per case that cannot be used (its prompt cannot be built, an id does not
  * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key. `model`: the BMO settings
@@ -596,10 +654,10 @@ export function buildCases(
         problems.push(`${c.key}: ${missing.join("; ")}`);
         continue;
       }
-      const combine = c.turn ? { parts: answeredParts(env, c, c.turn) } : undefined;
+      const turn = !c.turn ? {} : "combine" in c.turn ? { combine: { parts: answeredParts(env, c, c.turn) } } : afterParts(env, c, c.turn);
       const plan = planTask(
         env,
-        { task: c.task, ...s, ...(combine ? { combine } : {}) },
+        { task: c.task, ...s, ...turn },
         {
           passBudgetTokens: EVAL_BUDGET_TOKENS,
           variant: "direct",

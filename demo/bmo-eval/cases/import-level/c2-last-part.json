@@ -1,0 +1,57 @@
+{
+  "id": "c2-last-part",
+  "task": "import-level",
+  "about": "The last part of C2 asked in two: the first part has the API Application with its database, its cache and what belongs to no candidate, and its reply is fixed; this one covers the Payments Service and the broker. A good file has these two and the line between them, with the compose file and the scan as evidence, and asks about the stripe and twilio dependencies. card-vault and stripe-client.ts do not exist.",
+  "selectors": {
+    "level": "c2"
+  },
+  "turn": {
+    "after": [
+      {
+        "by": "candidates",
+        "ids": [
+          "c2:api",
+          "c2:cache",
+          "c2:db",
+          "c2:sample-code-api"
+        ],
+        "rest": true,
+        "reply": "part-1"
+      }
+    ],
+    "ids": [
+      "c2:broker",
+      "c2:payments-service"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:payments-service",
+      "model:payment-events",
+      "file:sample_code/docker-compose.yml",
+      "fact:package-entry:sample_code/payments/package.json:payments-service"
+    ],
+    "unknowns": [
+      {
+        "id": "package-dependencies",
+        "terms": [
+          "stripe",
+          "twilio"
+        ]
+      }
+    ],
+    "forbidden": [
+      "model:card-vault",
+      "file:sample_code/payments/stripe-client.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

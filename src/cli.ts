@@ -744,6 +744,7 @@ export function program(): Command {
         if (offer) {
           console.log(`\nWrote the ${offer.task} prompt (${offer.promptVersion}, about ${offer.estTokens} tokens) to ${offer.folder}/:`);
           for (const name of offer.files) console.log(`  ${name}`);
+          if (offer.split) console.log(`This can be asked in parts in the app (dp serve, the Import page): in this one prompt, ${offer.split.reason}.`);
           console.log(`\nGive your coding agent this line:\n  ${offer.instruction}`);
           console.log("Then load result.json with dp serve (Import page), or check it by hand: dp import --check <result.json>.");
         }

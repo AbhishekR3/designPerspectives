@@ -24,6 +24,7 @@ import { BmoError } from "./backend.js";
 import { buildDigest, type DigestScope } from "./codeExcerpts.js";
 import { limitsFor } from "./contextWindow.js";
 import { fileGate } from "./fileGate.js";
+import { importHintOf, importUnits } from "./importParts.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
@@ -251,6 +252,7 @@ export function fitInputs(
  * Build the prompt for the handoff variant and write the handoff folder; returns what the page shows ("Copy prompt") and what the
  * CLI prints. `settings`: the BMO settings (`requireLlmOn` returns them). With a context window typed for the handoff the digest
  * is cut to fit it, and a prompt that is still over it is refused (a ModelError, nothing is written); without one there is no limit.
+ * `split`: what the prompt loses for its size, when the parts of the level or the list would hold it (Wave 33).
  */
 export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, settings?: BmoSettings): HandoffOffer {
   const task = getTask(req.task) as Task<unknown>;
@@ -262,7 +264,8 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const limits = w?.window ? limitsFor(w.window, { task: task.maxOutputTokens, ...w.replyCaps }) : null;
   const sizes: Pick<TaskContext, "limits" | "maxInputTokens"> = limits ? { limits, maxInputTokens: limits.inputTokens } : {};
   const context = (redaction: RedactionScope): TaskContext => ({ ...taskContext(project, code), ...sizes, redaction });
-  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
+  const setup = req.task === "import-level" ? levelSetup(project, code, req) : undefined;
+  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(setup ? { setup } : {}), ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
   let built;
   try {
     built = preview(task, inputs, context(redaction));
@@ -278,7 +281,16 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
   if (req.task === "describe-to-model") atomicWrite(descriptionPath(project.root), req.text ?? "");
   else fs.rmSync(descriptionPath(project.root), { force: true });
-  return { ...manifest, prompt: handoffPrompt(task, built, { template: built.template }), folder: HANDOFF_FOLDER, instruction: HANDOFF_INSTRUCTION, estTokens: built.estTokens };
+  const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
+  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units }, built.estTokens);
+  return {
+    ...manifest,
+    prompt: handoffPrompt(task, built, { template: built.template }),
+    folder: HANDOFF_FOLDER,
+    instruction: HANDOFF_INSTRUCTION,
+    estTokens: built.estTokens,
+    ...(split ? { split } : {}),
+  };
 }
 
 interface StoredRequest extends Omit<HandoffRequest, "text"> {

@@ -728,6 +728,16 @@ describe("a part handed to the person's own agent", () => {
     for (const r of [c.post("/api/bmo/preview", { ...C2, route: "handoff" }), c.post("/api/bmo/handoff", { ...C2, hash: "x" }), c.post("/api/bmo/handoff/result", C2)]) await refused(r, 422, /Import/);
   });
 
+  it("the Import page's own handoff says what its one prompt leaves out for its size, and that parts would hold it", async () => {
+    const small = await ok(start().c.post("/api/import/handoff", C2));
+    expect(small.split).toEqual({ level: expect.stringMatching(/^(needed|offered)$/), units: expect.any(Number), reason: expect.stringMatching(/left out for size$/) });
+    expect(small.split.units).toBeGreaterThan(SERVICES.length - 1);
+    // With no window typed the prompt holds it all, and so there is nothing to say; C1 has no parts.
+    const { c } = start({ window: 0 });
+    expect(await ok(c.post("/api/import/handoff", C2))).not.toHaveProperty("split");
+    expect(await ok(c.post("/api/import/handoff", { task: "import-level", level: "c1" }))).not.toHaveProperty("split");
+  });
+
   it("an answer may be pasted, and one the person's own agent gave needs its tag when others can write here too", async () => {
     const { c, dir } = start({ users: true });
     const eng = await c.as("engineer");

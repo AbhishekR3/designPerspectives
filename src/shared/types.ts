@@ -2363,6 +2363,8 @@ export interface HandoffOffer extends HandoffManifest {
   /** The one line to give a coding agent. */
   instruction: string;
   estTokens: number;
+  /** Wave 33, an import or labels asked in one prompt: it leaves something out for its size that parts would hold. */
+  split?: BmoSplitHint;
 }
 
 /** What `GET /api/import` says about an import draft. */
