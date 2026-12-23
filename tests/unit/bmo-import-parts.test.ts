@@ -1,5 +1,6 @@
 /** Wave 33b: an import or a list of labels asked in parts (src/assistant/importParts.ts, turns.ts): every candidate in one part and nothing of it left out, the scoped digest, what a part's prompt says of the other parts, and what its answer is checked against. */
 
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BmoError, type Backend } from "../../src/assistant/backend.js";
@@ -70,6 +71,16 @@ const unitsOf = (env: BmoEnv, sel: Selectors): string[] => planTask(env, sel, op
 const partWith = (s: SplitPlan, id: string, earlier?: Selectors["earlier"]): Selectors => ({ ...s.parts.find((p) => p.covers.some((c) => c.id === id))!.selectors, ...(earlier ? { earlier } : {}) });
 
 describe("the parts of a level", () => {
+  it("a changed evidence file with an absolute path in it is planned as any other: a walk up its folders ends", () => {
+    const dir = shopDir();
+    const file = path.join(dir, "architecture", "import", "evidence.json");
+    const evidence = JSON.parse(fs.readFileSync(file, "utf-8"));
+    const fact = evidence.facts.find((f: { level: string }) => f.level === "c4");
+    evidence.facts.push({ ...fact, id: "source-file:/etc/x.ts", path: "/etc/x.ts" });
+    fs.writeFileSync(file, JSON.stringify(evidence));
+    expect(unitsOf(envOf(dir), { task: "import-level", level: "c2" })).toContain(candidateOf("accounts"));
+  });
+
   for (const [name, sel] of [
     ["C2", C2],
     ["C3", C3],

@@ -86,6 +86,7 @@ import os from "node:os";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
 import { commandBackend, testCommand, withCommandLock, type CommandOptions } from "../../assistant/commandBackend.js";
 import { acceptCommand, commandAcceptance, forgetCommand, savingAccepts } from "../../assistant/commandAccept.js";
+import { FILE_NOT_STORED, NOT_STORED_AS_IS } from "../../assistant/conversations.js";
 import {
   BMO_HANDOFF_INSTRUCTION,
   bmoHandoffDir,
@@ -702,8 +703,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, (onImportPart) =>
         runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, confirmed),
       );
-      // The answer to a part of an import that could not be kept is still wanted: the page shows it in short only.
-      if (asked.chat && !(result.output === "import-part" && !result.conversation?.stored)) clearFolder(built.hash, tag);
+      // The answer to a part of an import that could not be kept is still wanted: the page shows it in short only. Not when it was
+      // not kept for a value in it: the prompt holds that value too.
+      const { conversation } = result;
+      const wanted = result.output === "import-part" && conversation?.stored === false && conversation.reason !== FILE_NOT_STORED && conversation.reason !== NOT_STORED_AS_IS;
+      if (asked.chat && !wanted) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       return fail(c, e);

@@ -101,7 +101,8 @@ export const CONVERSATION_KEY_FILE = "bmo-conversations.key";
 /** What the person is told when a run's answer cannot be stored because of a "send as it is" choice (`answerToStore` gave null). */
 export const NOT_STORED_AS_IS = "This run sent a value as it is that dp cannot take out of the answer with certainty, so the answer is shown but not stored.";
 /** The same for a part of an import, whose file is kept as it is or not at all. */
-const FILE_NOT_STORED = "The answer holds a value that this run sent as it is, or something that looks like a secret, so it is shown but not stored. Ask the part again without sending that value.";
+export const FILE_NOT_STORED =
+  "The answer holds a value that this run sent as it is, or something that looks like a secret, so it is shown but not stored. Ask the part again without sending that value.";
 
 const LIMITS = BMO_CONVERSATION_LIMITS;
 /** The owner of every conversation while sign-in is off. */

@@ -185,7 +185,11 @@ const covers = (codePath: string, rel: string): boolean => {
 };
 /** Two paths are the same, or one is inside the other. */
 const related = (a: string, b: string): boolean => covers(a, b) || covers(b, a);
-const dirOf = (rel: string): string => (path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel));
+/** The folder of a path, "" at the top. "/" is the top too: a path of a changed evidence file can be absolute, and a walk up has to end. */
+const dirOf = (rel: string): string => {
+  const d = path.posix.dirname(rel);
+  return d === "." || /^\/+$/.test(d) ? "" : d;
+};
 
 const C2_PRIORITY = ["datastore", "queue", "compose-service", "dockerfile", "k8s-workload", "serverless-function", "package-entry", "python-script"];
 

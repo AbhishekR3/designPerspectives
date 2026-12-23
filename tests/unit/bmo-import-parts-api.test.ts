@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Backend, BmoRequest } from "../../src/assistant/backend.js";
 import { fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
-import { createElement, createRelationship, deleteElement } from "../../src/core/modelEdits.js";
+import { createElement, createRelationship, deleteElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { removePermission } from "../../src/core/roles.js";
 import { usersPath, writeUsers } from "../../src/core/users.js";
 import type { AppOptions } from "../../src/server/app.js";
@@ -67,6 +67,12 @@ const labelling = (req: BmoRequest): string =>
       })),
     ),
   );
+
+/** A value a file of the first part holds. */
+const SECRET = "hunter2-part-value";
+const FILE = "services/accounts/src/server.ts";
+const withSecret = () => ({ files: { [FILE]: `export const DB_PASSWORD = "${SECRET}";\n` } });
+const item = { file: FILE, line: 1, key: "DB_PASSWORD" };
 
 interface Started {
   dir: string;
@@ -507,6 +513,35 @@ describe("relationship labels in parts", () => {
     await refused(c.post("/api/bmo/preview", { conversation: id, turn: 2 }), 422, /plan the turns again/);
     expect(coveredIds((await plan(c, id)).turns)).toHaveLength(129);
   });
+
+  it("a label a person wrote after its part was answered stays, and a relationship that is gone is not made again", async () => {
+    const dir = jobs(130);
+    const { c } = start({ dir, window: 16_384 });
+    const { id, turns } = await split(c, LABELS);
+    await sendAll(c, id);
+    const [mine, gone] = turns[0]!.split!.covers!.map((u) => u.id);
+    await ok(c.patch(`/api/relationships/${encodeURIComponent(mine!)}`, { description: "Books totals in" }));
+    await ok(c.delete(`/api/relationships/${encodeURIComponent(gone!)}`));
+    const made = await draft(c, id);
+    expect(made.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(/ has a label now, "Books totals in", so the suggested one, "Posts the totals of .* to", is left out\.$/),
+      expect.stringMatching(/ is no longer in the model, so its label is left out\.$/),
+    ]);
+    const { lines } = await drawn(c, made.draftId);
+    expect(lines).toHaveLength(129);
+    expect(lines.filter((l) => l.endsWith(": Books totals in"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes(": Posts the totals of"))).toHaveLength(128);
+  });
+
+  it("with no relationship left that needs a label there is no draft", async () => {
+    const dir = jobs(130);
+    const { c } = start({ dir, window: 16_384 });
+    const { id, turns } = await split(c, LABELS);
+    await send(c, { conversation: id, turn: 1 });
+    envOf(dir).project.edit((ws) => turns[0]!.split!.covers!.forEach((u, i) => updateRelationship(ws, u.id, { description: `Books total ${i} in` })));
+    await refused(c.post(`${LIST}/${id}/draft`, {}), 409, /None of these relationships needs a label any more/);
+    expect(await drafts(c)).toEqual([]);
+  });
 });
 
 describe("who may", () => {
@@ -589,11 +624,6 @@ describe("who may", () => {
 });
 
 describe("what is never stored", () => {
-  const SECRET = "hunter2-part-value";
-  const FILE = "services/accounts/src/server.ts";
-  const withSecret = () => ({ files: { [FILE]: `export const DB_PASSWORD = "${SECRET}";\n` } });
-  const item = { file: FILE, line: 1, key: "DB_PASSWORD" };
-
   it("a value the scan's files hold is masked in the prompt; what is stored is private to its owner and sealed", async () => {
     const { c, dir, backend } = start({ shop: withSecret() });
     const { id } = await split(c);
@@ -669,6 +699,18 @@ describe("a part handed to the person's own agent", () => {
     const made = await draft(c, id);
     expect(made.warnings).toEqual([]);
     expect((await drawn(c, made.draftId)).lines).toHaveLength(SERVICES.length);
+  });
+
+  it("an answer that is not kept for a value in it leaves no prompt with that value in the folder", async () => {
+    const { c, dir } = start({ shop: withSecret() });
+    const { id } = await split(c, { ...C2, route: "handoff" });
+    const body = { conversation: id, turn: 1, sendAsIs: [item] };
+    const { prompt } = await write(c, dir, body);
+    expect(prompt).toContain(SECRET);
+    const file = services(asRequest(prompt));
+    file.objects[0]!.description = `Signs in with ${SECRET}.`;
+    expect(await ok(c.post("/api/bmo/handoff/result", { ...body, reply: JSON.stringify(file) }))).toMatchObject({ output: "import-part", conversation: { stored: false } });
+    expect(files(dir)).toEqual([]);
   });
 
   it("a level in one request keeps the Import page's own handoff", async () => {

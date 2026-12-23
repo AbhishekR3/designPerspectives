@@ -20,7 +20,7 @@
  */
 
 import path from "node:path";
-import { ModelError, slugify } from "../core/modelEdits.js";
+import { buildIndex, ModelError, slugify } from "../core/modelEdits.js";
 import { joinLines, trimSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { analyse, defaultState, snapshotModel, type Candidate, type ModelObject, type ModelSnapshot } from "../import/analysis.js";
@@ -32,14 +32,18 @@ import type { BmoPartProposal, BmoSplitHint, FieldError, ImportFile, ImportObjec
 import { estimateTokens } from "./backend.js";
 import { DIGEST_FILE_BYTES, ENTRY, factLine, type DigestScope } from "./codeExcerpts.js";
 import type { LevelSetup } from "./importTasks.js";
-import { labelText, type LabelCandidate } from "./modelText.js";
+import { labelText, unlabelledRelationships, type LabelCandidate } from "./modelText.js";
 import { TEMPLATES } from "./prompts.js";
 import type { PartSelector, Planned } from "./runTask.js";
 import type { Size } from "./turns.js";
 import { sizeRefusal, type Covered, type ImportLevelInput, type ImportPartText } from "./tasks.js";
 
 const posix = path.posix;
-const dirOf = (rel: string): string => (posix.dirname(rel) === "." ? "" : posix.dirname(rel));
+/** The folder of a path, "" at the top. "/" is the top too: a path of a changed evidence file can be absolute, and a walk up has to end. */
+const dirOf = (rel: string): string => {
+  const d = posix.dirname(rel);
+  return d === "." || /^\/+$/.test(d) ? "" : d;
+};
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -508,6 +512,29 @@ function checkedOn(model: ModelView, merged: ImportFile | null, o: { labels: boo
 /** What the parts propose, put together, for the model as it is now. */
 export function mergedImport(parts: readonly MergePart[], ws: Workspace, setup: LevelSetup | null): { file: ImportFile; warnings: FieldError[] } {
   return mergeParts(parts, { workspace: ws, resolve: setup ? resolver(new LevelUnits(setup), ws).resolve : () => null });
+}
+
+/**
+ * The labels of relationships that still have none. A label someone wrote after a part was answered stays, and a relationship that is
+ * gone is not made again: both are said in a warning.
+ */
+export function labelsStillWanted(file: ImportFile, ws: Workspace): { file: ImportFile; warnings: FieldError[] } {
+  const open = new Set(unlabelledRelationships(ws).map((r) => r.id));
+  const now = buildIndex(ws).relationships;
+  const warnings: FieldError[] = [];
+  const relationships = file.relationships.filter((r) => {
+    if (r.id !== undefined && open.has(r.id)) return true;
+    const there = r.id === undefined ? undefined : now.get(r.id);
+    const name = `The relationship from "${r.source}" to "${r.target}"`;
+    warnings.push({
+      pointer: "",
+      message: there
+        ? `${name} has a label now, ${JSON.stringify(there.description)}, so the suggested one, ${JSON.stringify(r.description)}, is left out.`
+        : `${name} is no longer in the model, so its label is left out.`,
+    });
+    return false;
+  });
+  return { file: { ...file, relationships }, warnings };
 }
 
 /** A part's answer in short, for the page. */

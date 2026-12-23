@@ -53,7 +53,7 @@ import {
   type StoredTurn,
   type TurnAt,
 } from "../../assistant/conversations.js";
-import { mergedImport } from "../../assistant/importParts.js";
+import { labelsStillWanted, mergedImport } from "../../assistant/importParts.js";
 import { levelSetup } from "../../assistant/importTasks.js";
 import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
@@ -712,7 +712,10 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         project.workspace,
         setup,
       );
-      return { file, warnings: [...notes, ...warnings] };
+      if (task !== "suggest-labels") return { file, warnings: [...notes, ...warnings] };
+      const labels = labelsStillWanted(file, project.workspace);
+      if (!labels.file.relationships.length) throw new HttpError(409, "None of these relationships needs a label any more, so there is nothing to make a draft of.");
+      return { file: labels.file, warnings: [...warnings, ...labels.warnings] };
     })();
     const same = (of: (t: StoredTurn) => string | null | undefined): string | null => {
       const all = new Set(answered.map((t) => of(t) ?? null));
