@@ -25,6 +25,8 @@
  *   named like a secret and its value (`--api-key …`, also as the next item of a list), `-p` after `login`, the password in
  *   `curl -u user:…`, what follows the scheme in `Authorization: Bearer …`, and a Dockerfile's `ENV NAME …`;
  * - the `value:` under a key named like a secret, or beside `name: API_KEY`;
+ * - the value of a key that stands where another key has its value (`The login: token = …`) or in the marks of Markdown
+ *   (`**token**: …`), when it looks like one (`isValueText`): there the name is often a type or a word of a sentence;
  * - token-shaped strings (`TOKEN_SHAPES`: AWS keys, GitHub, Slack, `sk-` keys), JWTs, `Bearer` tokens, long hex
  *   strings that are assigned to a constant or sit next to a secret name, and long high-entropy runs.
  * A reference is not a value and stays: `$X`, `${X}`, `${{ secrets.X }}`.
@@ -49,7 +51,7 @@
  * Wave 33: `sentValues` lists what a choice let through, so that it can be taken out of an answer before that is stored.
  *
  * What it does not do: it cannot know that an ordinary word is a password (`password = "letmein"` is caught
- * by its key; `connect("db", "letmein")` is not), and it does not read binary files or images at all.
+ * by its key; `connect("db", "letmein")` and `The login: password = letmein` are not), and it does not read binary files or images at all.
  */
 
 import { cleanRel, type CodeSource } from "../core/codeFiles.js";
@@ -735,12 +737,28 @@ const INLINE_ASSIGN =
 const TIGHT_ASSIGN =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)()([A-Za-z_][A-Za-z0-9_.-]{0,80})(=)(?![=>~])(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|(?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|\\"[^"\\\n]*\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s,;&)}\]"'`]+)/g;
 /** Code that puts a text together (`"?token=" + token + "&"`): the quote behind the `=` ends a string there. */
-const JOINED = /^["'](?:\s*\+\s|\s*,\s|\s*%\s|\s*\)|;)/;
+const JOINED = /^["'`](?:\s*\+\s|\s*,\s|\s*%\s|\s*\)|;)/;
 /** `Authorization: Bearer …`: a key named like a secret, an auth scheme, and what it carries. */
 const AUTH_SCHEME =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)([A-Za-z_][A-Za-z0-9_.-]{0,80})(\s{0,4}[:=]\s{0,4}(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4})(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`\\,;]+)/gi;
 /** A scheme whose credential AUTH_SCHEME has masked, or that a reference follows. */
 const SCHEME_DONE = /^(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4}(?:•••|\$)/i;
+/**
+ * A key wherever it stands, for `maskOtherKeys`: also in the marks of Markdown (`**token**: …`, `**token:** …`). It ends in front of the
+ * value, so that a word there can be the next key.
+ */
+const ANY_KEY = /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)([A-Za-z_][A-Za-z0-9_.-]{0,80})(["'`]|\*{1,3})?([^\S\n]{0,20}(?::=|[:=])(?![=>~:])\*{0,3}[^\S\n]{0,20})/g;
+/** Its value: that of INLINE_ASSIGN, and one in quotes that are escaped or do not close. Of a long run only the start: `REST_OF_RUN` is the rest. */
+const ANY_VALUE =
+  /\$\{\{[^{}\n]{0,200}\}\}|(?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|\\"[^"\\\n]*\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|\\?["'`]?(?:\\(?!["'`])|[^\s,;&)}\]"'`\\]){1,100}/y;
+const REST_OF_RUN = /(?:\\(?!["'`])|[^\s,;&)}\]"'`\\])*/y;
+/** A call or an index (`getSession(…)`, `parts[1]`), which can go on in the next line. */
+const CALL = /^[A-Za-z_$][\w$.]*[([](?:[^\n]{0,200}[)\]]|(?:[^\n]{0,200},)?[^\S\n]{0,20}(?:\n|$))/;
+const PASSWORD_NAME = /pass(?:word|wd|phrase)$|pwd$|(?:^|[_.-])pass$/i;
+/** One word, or two that are joined: `hashed`, `re-entered`, `form.password`. */
+const WORDS = /^[A-Za-z]*(?:[-/'._][A-Za-z]+)?$/;
+/** A type that is named after the thing: `(session: ClientHttp2Session)`. */
+const TYPE_NAME = /^[A-Z]\w*(?:Token|Session|Cookie)(?:$|<)/;
 
 const unquote = (v: string): string => v.replace(/^(["'`])([\s\S]*)\1$/, "$2");
 const isSafe = (v: string): boolean => {
@@ -1547,6 +1565,54 @@ function maskHex(text: string, hit: HitFn): string {
   return t;
 }
 
+/**
+ * Whether `value` is a secret behind a `key` that `maskOtherKeys` found, and not a word, a type or a count, as in `the rule: token = one word`,
+ * `kind: TokenKind = "refresh"` and `limits: tokens = 128000`. A person chooses a password: 6 characters or more and no plain words, much as
+ * `secretLike` reads a sentence. A machine makes the others: 8 characters or more, with a letter and a digit.
+ */
+function isValueText(key: string, value: string): boolean {
+  const v = value.replace(/^[\\"'`*_]+/, "").replace(/[\\"'`*_.:?]{1,4}$/, "");
+  if (PASSWORD_NAME.test(key)) return v.length >= 6 && !WORDS.test(v);
+  return v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v) && !TYPE_NAME.test(v);
+}
+
+/**
+ * The keys no other rule reads, because each stands where another key has its value (`The login: token = …`, `note: "token: …"`) or in the
+ * marks of Markdown. The value is on the same line.
+ */
+function maskOtherKeys(text: string, hit: HitFn): string {
+  const line = lineFinder(text);
+  let out = "";
+  let done = 0;
+  ANY_KEY.lastIndex = 0;
+  for (let m = ANY_KEY.exec(text); m; m = ANY_KEY.exec(text)) {
+    const key = m[1]!;
+    const close = m[2] ?? "";
+    const sep = m[3]!;
+    if (!isSecretName(key) || !text.startsWith(close, m.index - close.length)) continue;
+    if (sep === "=" && !close) continue; // TIGHT_ASSIGN reads it
+    // No blank behind the ":": an ID, an address, an image or a path (`dir:session:x1`, `//session:80/v1`, `token-api:1.2.0-rc1`, `shop.token:run1`).
+    if (sep === ":" && !close && (/[:/@]/.test(text.charAt(m.index - 1)) || key.includes(".") || !isSecretOption(key))) continue;
+    const from = m.index + m[0].length;
+    ANY_VALUE.lastIndex = from;
+    let value = ANY_VALUE.exec(text)?.[0];
+    if (value === undefined || !isValueText(key, value) || isSafe(value) || JOINED.test(value)) continue;
+    const start = text.slice(from, from + 300);
+    if (CALL.test(start) || ENV_REF_AT.test(start)) continue;
+    if (!/["'`]$/.test(value)) {
+      REST_OF_RUN.lastIndex = from + value.length;
+      value += REST_OF_RUN.exec(text)![0]; // it matches nothing too
+    }
+    ANY_KEY.lastIndex = from + value.length;
+    if (!hit("key value", value, line(from), key)) continue;
+    // The quotes stay as they are, also one that does not close: the text behind them is then read as before.
+    const open = /^(?:\\?["'`])?/.exec(value)![0];
+    out += `${text.slice(done, from)}${open}${MASK}${value.length > open.length && value.endsWith(open) ? open : ""}`;
+    done = from + value.length;
+  }
+  return out + text.slice(done);
+}
+
 /** What `hit` treats as no value: text that is only masks, quotes, spaces and separators (a value masked already). */
 const ONLY_MASKS = new RegExp(`^(?:${MASK}|[\\s"'\`,;])*$`);
 
@@ -1634,12 +1700,12 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
       return `${line.slice(0, line.length - line.trimStart().length)}${MASK} (line hidden: it looked like it held a secret)`;
     })
     .join("\n");
-  // Behind all the others, so that it can only hide more: with its masks in the text they would find less.
-  const read = again ? t : maskNamedValues(t, onlyNames === false, hit).text;
+  // Behind all the others, so that they can only hide more: with their masks in the text the others would find less.
+  const read = maskOtherKeys(again ? t : maskNamedValues(t, onlyNames === false, hit).text, hit);
   // With those masks in it, the others may read the text another way: once more, so that a later pass finds nothing new.
-  const last = read === t ? null : redactUnsafe(read, policy, true);
+  const last = again || read === t ? null : redactUnsafe(read, policy, true);
+  t = last?.text ?? read;
   if (last) {
-    t = last.text;
     count += last.items.length;
     items.push(...last.items);
   }

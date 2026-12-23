@@ -468,6 +468,121 @@ describe("redactText: a name in a JSON object, and its value (OQ-COD-2)", () => 
   });
 });
 
+/** A secret that no rule knows by its shape: it is hidden for its name alone. */
+const S = "S3cret99x";
+/** [text, the text as it is shown]: the key stands where another key has its value, or in the marks of Markdown. */
+const OTHER_KEYS: [string, string][] = [
+  ["The login: token = abcDEF123456ghiJKL7890", "The login: token = •••"],
+  [`Staging database: password = ${S}`, "Staging database: password = •••"],
+  [`The login: password: ${S}`, "The login: password: •••"],
+  [`// The login: password = ${S}, as before`, "// The login: password = •••, as before"],
+  [`a: token: ${S}`, "a: token: •••"],
+  [`a: b: token = ${S}`, "a: b: token = •••"],
+  [`a: b: c: token = ${S}`, "a: b: c: token = •••"],
+  [`first = second = db_password = ${S}`, "first = second = db_password = •••"],
+  [`db:password = ${S}`, "db:password = •••"],
+  [`db:password: ${S}`, "db:password: •••"],
+  [`The login: password:${S}`, "The login: password:•••"],
+  [`Config::token = "${S}"`, 'Config::token = "•••"'],
+  [`The login:\ttoken\t=\t${S}`, "The login:\ttoken\t=\t•••"],
+  [`The login: token = ${S}\r\nnext: 1`, "The login: token = •••\r\nnext: 1"],
+  [`case 'a': token := ${S}`, "case 'a': token := •••"],
+  // In quotes: the value, the key, all of it.
+  [`The login: token = "${S}"`, 'The login: token = "•••"'],
+  [`The login: password: 'my ${S} too'`, "The login: password: '•••'"],
+  [`The login: token = \`${S}\`.`, "The login: token = `•••`."],
+  [`The login: token = "${S}`, 'The login: token = "•••'],
+  [`The login: "token": "${S}"`, 'The login: "token": "•••"'],
+  [`note: "password: ${S} and more"`, 'note: "password: ••• and more"'],
+  [`{"note": "The login: token = ${S}"}`, '{"note": "The login: token = •••"}'],
+  [`{"note": "The login: token = \\"${S}\\""}`, '{"note": "The login: token = \\"•••\\""}'],
+  [`{"note": "Say \\"login: token = ${S}\\" to it"}`, '{"note": "Say \\"login: token = •••\\" to it"}'],
+  ['const live: Token = "abcDEF123456";', 'const live: Token = "•••";'],
+  // Markdown: a list, bold, code.
+  [`- The login: token = ${S}`, "- The login: token = •••"],
+  [`- **The login:** token: ${S}`, "- **The login:** token: •••"],
+  [`The login: **token**: ${S}`, "The login: **token**: •••"],
+  [`The login: **token:** ${S}`, "The login: **token:** •••"],
+  [`The login: *token* = **${S}**`, "The login: *token* = •••"],
+  [`- **token**: ${S}`, "- **token**: •••"],
+  [`- **token:** ${S}`, "- **token:** •••"],
+  [`- \`API_KEY\`: \`${S}\``, "- `API_KEY`: `•••`"],
+  // A password is what a person chose; a long value goes as a whole.
+  ["The login: password = 47110815", "The login: password = •••"],
+  ["The login: password = Sup!er-Secret", "The login: password = •••"],
+  ["The login: password = correct-horse-battery", "The login: password = •••"],
+  ["The login: password = S3c(ret99x", "The login: password = •••"],
+  [`The login: password = ${"a1!".repeat(100)} x`, "The login: password = ••• x"],
+];
+
+describe("redactText: a key that stands where another key has its value", () => {
+  for (const [text, shown] of OTHER_KEYS) {
+    it(`masks the value alone: ${text.slice(0, 80).replace(/\n/g, " / ")}`, () => {
+      expect(redactText(text)).toMatchObject({ text: shown, count: 1 });
+      expect(secretIn(text)).not.toBeNull();
+      // Prompts are redacted twice, the second time behind other text.
+      expect(redactText(shown)).toMatchObject({ text: shown, items: [] });
+      expect(redactAgain(`12: ${shown}\nnote: ${shown}`).text).toBe(`12: ${shown}\nnote: ${shown}`);
+    });
+  }
+
+  it("keeps words, types, code, counts, references and IDs", () => {
+    for (const text of [
+      "the rule: token = one word per session",
+      "const t: Token = await load();",
+      'const kind: TokenKind = "refresh";',
+      "s: Session = getSession()",
+      "s: Session = requests.Session(app2, config)",
+      "s: Session = create_session2(app,\n  config)",
+      "on: (session: ClientHttp2Session) => void",
+      "on: (token: OAuth2Token<string>) => void",
+      "case x: password = readLine(3)",
+      "this.a = password = form.password;",
+      "limits: max_tokens = 128000",
+      "the header: token: checked, then kept",
+      "the policy: password: hashed.",
+      "the form: password: re-entered twice",
+      "the form: password: required",
+      'log: "a token = " + t1 + " and more";',
+      "log: `a token = ` + token12 + ` and more`;",
+      "x: token == 'abc12345'",
+      "the login: token = ${TOKEN_2024}",
+      "the login: token = <your-token-1234>",
+      "the login: token: process.env.API_TOKEN_2",
+      "url: http://session:8080/api/v1",
+      "url: http://token-service:8080/api/v1",
+      "image: token-service:2.1.0-alpine",
+      "fact: dir:session:oauth2-login",
+      'run = "shop.token:refresh_token1"',
+      '"PUT /api/people/:name/password": "hub.admin2"',
+      '"./lib/tokenize": "./lib/tokenize2.js"',
+    ])
+      expect(redactText(text), text).toEqual({ text, count: 0, items: [] });
+  });
+
+  it("reads one line at a time and keeps every line", () => {
+    for (const [text, shown] of [
+      [`The login:\ntoken = ${S}\nnext`, "The login:\ntoken = •••\nnext"],
+      [`The login:\n- **token** = ${S}\nnext`, "The login:\n- **token** = •••\nnext"],
+      ["The login: password:\n- form-123\nnext", "The login: password:\n- form-123\nnext"],
+    ] as const)
+      expect(redactText(text).text).toBe(shown);
+  });
+
+  it("hides no less of a line that the last check hides whole", () => {
+    expect(redactText(`note: "the token = ${S} and its other half"`).text).toBe("••• (line hidden: it looked like it held a secret)");
+  });
+
+  it("names the key and the line, and a choice to send the value as it is lets it through", () => {
+    const text = `The staging system.\nThe login: token = ${S}, for now.`;
+    expect(redactText(text).items).toEqual([{ line: 2, key: "token", kind: "key value" }]);
+    const spot = { file: "note", line: 2, key: "token" };
+    const scope = new RedactionScope({ sendAsIs: [spot] });
+    expect(withRedaction(scope, () => redactAgain(redactItem({ key: "note", kind: "note" }, text).text)).text).toBe(text);
+    expect(scope.report(new Set(["note"]), [])).toMatchObject({ masked: [], sentAsIs: [spot], unknown: [] });
+  });
+});
+
 describe("redactText: what is deliberately kept", () => {
   const KEPT = [
     "password: ${DB_PASSWORD}",
@@ -674,6 +789,14 @@ describe("no pattern is quadratic", () => {
     ["one long list item", "- --token" + "a".repeat(N) + " x"],
     ...["token:\n", "token:\n value:\n", "--token \\\n", "- --token\n", '"--token",\n', '(\n"--token",\n"a b",\n', "ENV TOKEN a\n"].map(lines),
     ["ENV and spaces", "ENV" + " ".repeat(N) + "TOKEN x"],
+    // A key where another key has its value.
+    ...["a: ", "x: token: ", "x: token := ", "x: token = a(", "(token:a(", "x: token: a1(,", "x: token: abc12345(", "x: password: a.", 'x: token = \\"', "x: token = `", "**token:** "].map(line),
+    ...["x: token: abc12345\n", "a:\n"].map(lines),
+    ["another key and spaces", "x: token" + " ".repeat(N) + "= a"],
+    ["another key and one long value", "x: token: a1" + "b".repeat(N)],
+    ["another key and one long word", "x: password: " + "a".repeat(N)],
+    ["other keys in one long text", 'x: "' + "token: a ".repeat(N / 9) + '"'],
+    ["another key and backslashes", "x: token = " + "\\".repeat(N)],
   ];
   for (const [name, text] of inputs) {
     it(`${name} is handled in well under 500 ms`, () => {
