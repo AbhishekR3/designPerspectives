@@ -2,7 +2,7 @@
 
 import { type Ref } from "react";
 import type { BmoRequest } from "../hooks/useBmo";
-import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs, Diagram } from "../types";
+import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
@@ -56,7 +56,6 @@ export function PreviewCard({
   preview,
   overId,
   canAdmin,
-  diagram,
   onSend,
   onDiscard,
   onReveal,
@@ -68,11 +67,11 @@ export function PreviewCard({
   headingRef,
   askAgain,
   split,
+  onPlanRest,
 }: {
   preview: BmoPreview;
   overId: string;
   canAdmin: boolean;
-  diagram: Diagram | null;
   onSend(): void;
   onDiscard(): void;
   onReveal(id: string): void;
@@ -87,6 +86,8 @@ export function PreviewCard({
   askAgain?: AskAgainWith;
   /** A split would help this question: plan its turns. */
   split?: { onPlan(): void };
+  /** A turn of a split whose waiting parts can be planned again: offered when this prompt is too large. */
+  onPlanRest?(): void;
 }) {
   const where = destinationText(preview) || "a test backend";
   const ask = preview.ask;
@@ -95,6 +96,8 @@ export function PreviewCard({
   const needed = hint?.level === "needed";
   const over = isTooLarge(preview);
   const reason = hint?.reason.replace(/\.$/, "");
+  const viewed = preview.scope.diagram ? `“${preview.scope.diagram.title}”` : "you are viewing";
+  const onePart = (preview.turn?.part?.of ?? 1) > 1;
   // A part's answer, and the parts' combination, have to be stored for the turns after them.
   const storedTurn = preview.turn && preview.turn.kind !== "ask";
   return (
@@ -140,7 +143,7 @@ export function PreviewCard({
       )}
       {ask?.context === "diagram" && (
         <p className="small" data-testid="bmo-chat-preview-context">
-          No object referred to: the diagram {diagram ? `“${diagram.title}”` : "you are viewing"} is sent.
+          No object referred to: {onePart ? `only this part's boxes of the diagram ${viewed} are sent.` : `the diagram ${viewed} is sent.`}
         </p>
       )}
       {ask?.context === "overview" && (
@@ -192,6 +195,11 @@ export function PreviewCard({
         <button onClick={onDiscard} data-testid="bmo-chat-discard">
           Discard
         </button>
+        {over && onPlanRest && (
+          <button type="button" className="small" onClick={onPlanRest} onKeyDown={noRepeat} data-testid="bmo-turns-card-plan-rest">
+            Plan the rest again
+          </button>
+        )}
         {!handoff && !(needed && over) && (
           <button
             className={needed ? undefined : "primary"}

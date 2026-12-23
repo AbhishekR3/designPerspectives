@@ -31,12 +31,15 @@ export function blocksOf(conv: Pick<BmoConversation, "turns">): ChatBlock[] {
 /** The turn a split waits for: its first unanswered part, else the turn that combines the answers, else none. */
 export const nextOfSplit = (b: SplitBlockData): BmoConversationTurn | null => b.parts.find((t) => t.state === "waiting") ?? (b.combine?.state === "waiting" ? b.combine : null);
 
-/** A part with an answer can be asked again only while the answers are not yet put together. */
-export const canAskAgain = (b: SplitBlockData, t: BmoConversationTurn): boolean => t.kind === "part" && t.state === "answered" && b.combine?.state === "waiting";
+/** An answered turn of a split can be asked again: a part until the answers are put together, the combined answer until another turn follows. */
+export const canAskAgain = (conv: Pick<BmoConversation, "turns">, b: SplitBlockData, t: BmoConversationTurn): boolean =>
+  t.state === "answered" && (t.kind === "combine" ? conv.turns.at(-1)?.n === t.n : t.kind === "part" && b.combine?.state === "waiting");
 
-/** Waiting parts can be planned again only for the last split, when one of them did not fit the model. */
-export const canPlanRest = (conv: Pick<BmoConversation, "turns">, b: SplitBlockData): boolean =>
-  conv.turns.at(-1)?.n === b.turns.at(-1)?.n && b.parts.some((t) => t.state === "waiting") && b.turns.some((t) => t.problem?.kind === "too-large");
+/** What waits of the last split can be planned again. */
+export const canPlanRest = (conv: Pick<BmoConversation, "turns">, b: SplitBlockData): boolean => conv.turns.at(-1)?.n === b.turns.at(-1)?.n && b.parts.some((t) => t.state === "waiting");
+
+/** Planning again is what to do next: a part did not fit the model, or the last preview of a turn failed or was too large. */
+export const planRestPressing = (b: SplitBlockData, previewFailed: boolean): boolean => previewFailed || b.parts.some((t) => t.problem?.kind === "too-large");
 
 /** What a turn is called. A split of one part has no number and nothing to combine. */
 export function turnTitle(t: Pick<BmoConversationTurn, "kind" | "split">): string {
@@ -85,7 +88,9 @@ function namesOfItem(item: BmoLeftOut, objectName: (id: string) => string | unde
 
 /** The left-out items that can be asked for and that a question of BMO's names, letter case ignored, as whole words. */
 export function namedLeftOut(unknown: string, leftOut: readonly BmoLeftOut[], objectName: (id: string) => string | undefined = () => undefined): BmoLeftOut[] {
-  return leftOut.filter((l) => l.include !== undefined && namesOfItem(l, objectName).some((n) => new RegExp(`(?<![\\p{L}\\p{N}_])${escape(n)}(?![\\p{L}\\p{N}_])`, "iu").test(unknown)));
+  const named = leftOut.filter((l) => l.include !== undefined && namesOfItem(l, objectName).some((n) => new RegExp(`(?<![\\p{L}\\p{N}_])${escape(n)}(?![\\p{L}\\p{N}_])`, "iu").test(unknown)));
+  // Several items can be asked for by one key: one button for it.
+  return named.filter((l, i) => named.findIndex((o) => o.include === l.include) === i);
 }
 
 export const tooManyRefs = (n: number, max: number): string | null => (n > max ? `A question can name at most ${max} objects; this one names ${n}. Remove some.` : null);

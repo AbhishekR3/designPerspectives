@@ -39,7 +39,7 @@ import { extOf, hiddenPath, localTarget, PICK_TEXT, realLocalFile } from "../cor
 import type { Workspace } from "../core/workspace.js";
 import { inlineMarkdown, inlineText, markdownBlocks, type MdInline } from "../shared/markdown.js";
 import { ATTACHMENT_TYPE_INFO, type AttachmentRef, type AttachmentType, type CommentThread, type Decision } from "../shared/types.js";
-import type { LeftOut, ListedAttachment, PackItem } from "./contextPack.js";
+import { LOCAL_FILE_KEY, type LeftOut, type ListedAttachment, type PackItem } from "./contextPack.js";
 import { allStickies, objectWords } from "./packNotes.js";
 import { deniedName, redactAttachmentText } from "./redact.js";
 
@@ -385,7 +385,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
         return;
       }
       // The file the person picked for this question (Wave 16b): its text masked, numbered and cut as a stored text file's.
-      const key = `attachment:local:${name}`;
+      const key = `${LOCAL_FILE_KEY}${name}`;
       const contentsOf = `the contents of the file ${q(name)} on the person's computer`;
       const r = redactAttachmentText(key, plainText(picked.text));
       pickedInfo = { path: f.local, name, bytes: picked.bytes, redactions: r.failed ? 0 : r.count, key: r.failed ? null : key };

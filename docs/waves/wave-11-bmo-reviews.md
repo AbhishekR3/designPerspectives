@@ -120,7 +120,7 @@ _The owner's words as written. Every question here is answered and applied. When
 
 **Analysis** [Fact]
 
-- A run over the size limit is refused until Wave 33 splits runs into turns.
+- A run over the size limit is refused: Wave 33 splits chat questions, imports and label suggestions only.
 
 **Proposed**
 

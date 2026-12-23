@@ -133,6 +133,9 @@ export interface PackBlockInput {
   separate?: boolean;
 }
 
+/** How the key of a file picked on the person's computer starts (`PackItem.key`): it is read for one run and never stored. */
+export const LOCAL_FILE_KEY = "attachment:local:";
+
 /** One thing left out of a pack, and why. Only `what` and `reason` are in the prompt; the rest is for the caller's own summaries and the splitter. */
 export interface LeftOut {
   what: string;
@@ -927,8 +930,10 @@ export function buildPack(i: PackInput): ContextPack {
     .update(out.map((b) => b.text).join("\n\n"), "utf-8")
     .digest("hex");
   const manifestTokens = estimateTokens(manifest.text);
-  // Only a drop for size can be asked for by key, and only where a request may do so. Earlier turns have no key a request can use.
-  const shownLeftOut = leftOut.map((l) => ({ what: l.what, reason: l.reason, ...(i.include && l.key && (l.by || l.cut) && l.block !== "earlier-conversation" ? { include: l.key } : {}) }));
+  // Only a drop for size can be asked for by key, and only where a request may do so. Earlier turns have no key a request can use,
+  // and a file picked for one run has none a stored turn could use later.
+  const askable = (l: LeftOut): boolean => !!i.include && !!l.key && (!!l.by || !!l.cut) && l.block !== "earlier-conversation" && !l.key.startsWith(LOCAL_FILE_KEY);
+  const shownLeftOut = leftOut.map((l) => ({ what: l.what, reason: l.reason, ...(askable(l) ? { include: l.key! } : {}) }));
   return {
     blocks: out,
     attachments: placedAll.filter((p) => p.item.sent).map((p) => p.item.sent!),

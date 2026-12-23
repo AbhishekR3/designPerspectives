@@ -717,18 +717,31 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task first and send the hash it returned.');
     let release = () => {};
+    let clear = () => {};
     try {
       release = chats.reserve(c, b);
       const { asked, s, plan } = await prepare(c, b, ["hash"]);
       const w = who(c);
       const dest = destinationOf(s, ctx.bmoBackend);
+      // The command backend writes the prompt's files in the handoff folder, as the handoff does; nobody needs them after the run.
+      if (asked.chat && commandRoute(s))
+        clear = () => {
+          let hash: string;
+          try {
+            ({ hash } = preview(plan.task, plan.inputs, plan.context));
+          } catch {
+            return; // a prompt that cannot be built was not written either; the run says why
+          }
+          clearFolder(hash);
+        };
       const result = await chats.storing(c, asked, plan, { hash, dest }, (onImportPart) =>
         runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, hash),
       );
-      // The command backend wrote the prompt's files in the handoff folder, as the handoff does.
-      if (asked.chat && commandRoute(s)) clearFolder(preview(plan.task, plan.inputs, plan.context).hash);
+      clear();
       return c.json(result satisfies BmoRunResult);
     } catch (e) {
+      // Another run goes on in the folder, or nothing was written: the files there are not this run's.
+      if (!(e instanceof StalePreview) && !(e instanceof BmoError && e.kind === "busy")) clear();
       return fail(c, e);
     } finally {
       release();

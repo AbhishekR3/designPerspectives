@@ -23,6 +23,9 @@ import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { CHECKLIST_RULES } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
+import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
+import { parseSettings } from "../../src/assistant/settings.js";
+import { planSplit } from "../../src/assistant/turns.js";
 import { createApp } from "../../src/server/app.js";
 import { createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
@@ -66,6 +69,9 @@ const BASE_BUDGET = {
   routeSearchCommon: 820, // measured 269 to 271 ms: GET /api/code/search for "run"
   routeSearchGit: 360, // measured 118 to 120 ms: the same at ref:<commit> (that version's code loaded per request)
   routeKeyCode: 250, // measured 2 to 3 ms: GET /api/code/key for one component; the 250 ms floor
+  // Wave 33a, same machine, 2026-12-22, three runs: the split of a question that names 50 components of model M, each with a
+  // folder of 25 files, in a window of 32,000 tokens (14 turns). 4x, not 3x: dp itself gives up at 10 s, so this must stay well under.
+  planSplit: 6_000, // measured 1,479 to 1,486 ms
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -402,5 +408,30 @@ describe("code tree: 200 folders, 5,000 files in three languages", () => {
     expect(files.length).toBe(5000);
     const ev = await timed("scan", BUDGET.scan, () => scanRepo(new DiskCode(root), defaultIntake()));
     expect(ev.facts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a question that names 50 objects of model M, with their code (Wave 33a)", () => {
+  it("is planned into turns that cover all 50", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    largeCodeTree(root, CODE_SIZE);
+    const ids = Array.from({ length: 50 }, (_, i) => `s${String(Math.floor(i / 10) + 1).padStart(2, "0")}-c${String((i % 10) + 1).padStart(2, "0")}-k01`);
+    new Project(root).edit((ws, sc) => {
+      for (const [i, id] of ids.entries()) updateElement(ws, sc, id, { codePaths: [`pkg${String(Math.floor(i / 10)).padStart(2, "0")}/mod${String(i % 10).padStart(2, "0")}`] });
+    });
+    const project = new Project(root, null);
+    const disk = new DiskCode(project.codeRoot);
+    const env = { project, drafts: new Drafts(project), disk, view: { src: project, ref: "main", code: disk } };
+    const settings = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 32_000 } }).settings!;
+    const question = { task: "ask" as const, text: "How do these parts work together?", refs: ids };
+
+    const plan = await timedBest("M plan a split of 50 objects", BUDGET.planSplit, () => planSplit(env, question, planOptionsOf(settings)));
+    console.info(`SCALE M split: ${plan.parts.length} parts, ${plan.parts.map((p) => p.estTokens).join(" ")} tokens`);
+    expect(plan.parts.length).toBeGreaterThan(1);
+    expect(plan.parts.flatMap((p) => p.covers.map((u) => u.id))).toEqual(ids);
+    // The code folder was part of what was measured.
+    const first = planTask(env, plan.parts[0]!.selectors, planOptionsOf(settings));
+    expect(previewOf(first, settings, destinationOf(settings, null)).files.length).toBeGreaterThan(0);
   });
 });

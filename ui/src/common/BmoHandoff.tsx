@@ -150,7 +150,8 @@ export function BmoHandoffSteps({
                 <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
               </div>
               <div className="row wrap">
-                <button className="primary" onClick={() => void read()} disabled={busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+                {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
+                <button className="primary" onClick={() => busy === null && void read()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
                   Read the answer
                 </button>
               </div>
@@ -182,7 +183,7 @@ export function BmoHandoffSteps({
                 data-testid={t("paste")}
               />
             </label>
-            <button onClick={() => void read()} disabled={busy !== null || (app === "agent" && !pasted.trim())} data-testid={t("paste-check")}>
+            <button onClick={() => busy === null && void read()} disabled={app === "agent" && !pasted.trim()} aria-disabled={busy !== null || undefined} data-testid={t("paste-check")}>
               Check
             </button>
           </details>

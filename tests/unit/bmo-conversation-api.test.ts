@@ -2,18 +2,23 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BmoError, type Backend, type BmoRequest } from "../../src/assistant/backend.js";
 import { withCommandLock } from "../../src/assistant/commandBackend.js";
-import { NOT_STORED_AS_IS } from "../../src/assistant/conversations.js";
+import { ConversationStore, NOT_STORED_AS_IS, reserveTurn } from "../../src/assistant/conversations.js";
 import { citedAnswer, fakeBackend, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { EARLIER_ANSWERS } from "../../src/assistant/prompts.js";
+import { parseSettings, windowTarget } from "../../src/assistant/settings.js";
+import { windowKey } from "../../src/assistant/contextWindow.js";
 import { removePermission } from "../../src/core/roles.js";
+import { addUser, readUsers, removeUser, usersPath, writeUsers, hashPassword } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import type { AppOptions } from "../../src/server/app.js";
 import type { BmoConversation, BmoConversationTurn, BmoPreview } from "../../src/shared/types.js";
-import { Client, client, demoDir, ok, ROLE_USERS, tmpDir, writeTestUsers, type Res, type TestUser } from "./helpers.js";
+import { Client, client, demoDir, ok, ROLE_USERS, TEST_HASH, testPassword, tmpDir, writeAcceptedSettings, writeTestUsers, type Res, type TestUser } from "./helpers.js";
 import { put, stubOpener } from "./openerFixture.js";
 
 const LIST = "/api/bmo/conversations";
@@ -344,6 +349,19 @@ describe("a question split into turns", () => {
     expect(textUnder(dir, ".dp")).not.toContain(notes);
   });
 
+  it("a file on this computer that does not fit is listed, and never as one to ask again with: no later turn has the file", async () => {
+    const { c } = await start(8192, { opener: stubOpener() });
+    const notes = put(tmpDir(), "on-call.md", "Page the payments lead first, then the platform lead.\n".repeat(400));
+    const here = c.from("127.0.0.1");
+    await ok(here.post("/api/elements/api-application/attachments", { add: [{ local: notes }] }));
+    const pv = await preview(here, { ...SMALL, conversation: "new", localFile: notes });
+    const left = pv.pack!.leftOut.filter((l) => l.what.startsWith('the contents of the file "on-call.md"'));
+    expect(left).toHaveLength(1);
+    expect(left[0]).not.toHaveProperty("include");
+    expect(pv.pack!.leftOut.some((l) => l.include)).toBe(true);
+    await refused(here.post("/api/bmo/preview", { ...SMALL, conversation: "new", localFile: notes, include: ["attachment:local:on-call.md"] }), 422, /is not something this question reads/);
+  });
+
   it("can be asked at the end of a conversation, whose earlier turns every part then has", async () => {
     const { c } = await start();
     const id = (await send(c, { ...SMALL, conversation: "new" })).conversation.conversation;
@@ -511,6 +529,31 @@ describe("too long for the model", () => {
     answer = answering;
     await send(c, body);
     expect((await open(c, id)).turns[0]).not.toHaveProperty("problem");
+  });
+
+  it("a run the person cancelled leaves no problem on its turn", async () => {
+    let arrived!: () => void;
+    const waiting = new Promise<void>((r) => (arrived = r));
+    const backend: Backend = {
+      id: "waits",
+      run: (req) =>
+        new Promise((_, reject) => {
+          req.signal!.addEventListener("abort", () => reject(new BmoError("backend", "The run was cancelled.")));
+          arrived();
+        }),
+    };
+    const { c } = await start(8192, { bmoBackend: backend });
+    const { id } = await split(c);
+    const body = { conversation: id, turn: 1 };
+    const { hash } = await preview(c, body);
+    const stop = new AbortController();
+    const run = c.app.request("/api/bmo/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, hash }), signal: stop.signal });
+    await waiting;
+    stop.abort();
+    expect((await run).status).toBe(502);
+    const turn = (await open(c, id)).turns[0]!;
+    expect(turn.state).toBe("waiting");
+    expect(turn).not.toHaveProperty("problem");
   });
 
   it("is not planned again once another question follows", async () => {
@@ -931,5 +974,261 @@ describe("where nothing can be stored", () => {
     await refused(c.post("/api/bmo/preview", { conversation: id, turn: 1 }), 409, /LLM use is off/);
     expect((await open(c, id)).turns.length).toBeGreaterThan(1);
     expect(await ok(c.delete(`${LIST}/${id}`))).toEqual({ ok: true });
+  });
+});
+
+/** Shows and sends every turn of a split in order, and checks what each left in the stored conversation. `received` gives what the backend got for the last run. */
+async function everyTurn(c: Client, conv: BmoConversation, before: (turn: BmoConversationTurn) => void, received: (pv: BmoPreview) => void): Promise<void> {
+  const hashes: string[] = [];
+  for (const t of conv.turns) {
+    const body = { conversation: conv.id, turn: t.n };
+    before(t);
+    const pv = await preview(c, body);
+    const run = await ok(c.post("/api/bmo/run", { ...body, hash: pv.hash }));
+    expect(run.conversation, `turn ${t.n}`).toEqual({ stored: true, conversation: conv.id, turn: t.n });
+    received(pv);
+    hashes.push(pv.hash);
+  }
+  expect(new Set(hashes).size).toBe(conv.turns.length);
+  const done = await open(c, conv.id);
+  expect(done.next).toBeNull();
+  expect(done.turns.map((t) => [t.state, t.hash])).toEqual(hashes.map((h) => ["answered", h]));
+  for (const t of done.turns) expect(t.answer!.shown.length, `turn ${t.n}`).toBeGreaterThan(0);
+  const last = done.turns.at(-1)!;
+  expect(last.kind).toBe("combine");
+  expect(last.answer!.shown.map((s) => [s.cites[0]!.kind, s.cites[0]!.ok])).toEqual(partsOf(done).map(() => ["answer", true]));
+}
+
+describe("a split question over each route that calls a model", () => {
+  it("over the person's own command: each turn gets exactly its previewed prompt, up to one combined answer", async () => {
+    const dir = demoDir();
+    const [seen, reply] = [path.join(tmpDir(), "stdin.txt"), path.join(tmpDir(), "reply.json")];
+    // The program keeps what it was given and prints the answer the test put there for this turn.
+    const js = `const fs=require("fs");let i="";process.stdin.on("data",d=>i+=d);process.stdin.on("end",()=>{fs.writeFileSync(${JSON.stringify(seen)},i);process.stdout.write(fs.readFileSync(${JSON.stringify(reply)},"utf-8"));});`;
+    const settings = { enabled: true, backend: "command", command: { argv: [process.execPath, "-e", js] } };
+    const key = windowKey(windowTarget(parseSettings(settings).settings!))!;
+    writeAcceptedSettings(dir, { ...settings, contextWindows: { [key]: 8192 } });
+    const c = client(dir);
+    const conv = await split(c);
+    expect(partsOf(conv).length).toBeGreaterThan(1);
+    const answers = (t: BmoConversationTurn): string =>
+      t.kind === "combine"
+        ? citedAnswer(partsOf(conv).map((p) => ({ text: `Part ${p.split!.index} holds.`, cites: [{ kind: "answer", ref: `${p.split!.index}.1` }] })))
+        : citedAnswer([{ text: "This object takes requests.", cites: [{ kind: "model", ref: covered([t])[0]! }] }]);
+    await everyTurn(
+      c,
+      conv,
+      (t) => fs.writeFileSync(reply, answers(t)),
+      (pv) => {
+        expect(pv.destination.provider).toBe("command");
+        const stdin = fs.readFileSync(seen, "utf-8");
+        expect(stdin.endsWith(`## Instructions\n\n${pv.system.trimEnd()}\n\n## Material\n\n${pv.user.trimEnd()}\n`), stdin.slice(0, 300)).toBe(true);
+        fs.rmSync(seen);
+      },
+    );
+    expect((await open(c, conv.id)).turns.map((t) => t.provider)).toEqual(conv.turns.map(() => "command"));
+  });
+
+  it("a command that fails leaves nothing of a conversation in the shared folder, and nothing of another run is touched", async () => {
+    const dir = demoDir();
+    const bmo = path.join(dir, "architecture", "import", "handoff", "bmo");
+    const seen = path.join(tmpDir(), "files.json");
+    // The program notes which files dp wrote for it, and fails.
+    const js = `const fs=require("fs");process.stdin.resume();process.stdin.on("end",()=>{fs.writeFileSync(${JSON.stringify(seen)},JSON.stringify(fs.readdirSync(${JSON.stringify(bmo)})));process.exit(3);});`;
+    writeAcceptedSettings(dir, { enabled: true, backend: "command", command: { argv: [process.execPath, "-e", js] } });
+    const c = client(dir);
+    const body = { ...SMALL, conversation: "new" };
+    const { hash } = await preview(c, body);
+    expect((await c.post("/api/bmo/run", { ...body, hash })).status).toBe(502);
+    expect(JSON.parse(fs.readFileSync(seen, "utf-8"))).toContain("prompt.md");
+    expect(fs.readdirSync(bmo)).toEqual([]);
+
+    // Outside a conversation the files stay, as before; refused because another command runs, a chat removes nothing either.
+    expect((await c.post("/api/bmo/run", { ...SMALL, hash })).status).toBe(502);
+    expect(fs.readdirSync(bmo)).toContain("prompt.md");
+    await withCommandLock(dir, async () => refused(c.post("/api/bmo/run", { ...body, hash }), 409, /command/));
+    expect(fs.readdirSync(bmo)).toContain("prompt.md");
+  });
+
+  it("over the person's own command, a turn whose prompt cannot be built is refused with its reason", async () => {
+    const dir = demoDir();
+    // Every statement is held back (it cites nothing that was sent), so the combine turn has none to use.
+    const js = `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write(${JSON.stringify(citedAnswer([{ text: "The API stores cards.", cites: [{ kind: "model", ref: "no-such-object" }] }]))}));`;
+    const settings = { enabled: true, backend: "command", command: { argv: [process.execPath, "-e", js] } };
+    writeAcceptedSettings(dir, { ...settings, contextWindows: { [windowKey(windowTarget(parseSettings(settings).settings!))!]: 8192 } });
+    const c = client(dir);
+    const conv = await split(c);
+    for (const t of partsOf(conv)) await send(c, { conversation: conv.id, turn: t.n });
+    const combine = { conversation: conv.id, turn: conv.turns.at(-1)!.n };
+    const why = (await c.post("/api/bmo/preview", combine)).json().detail;
+    expect(why).toMatch(/statement/);
+    await refused(c.post("/api/bmo/run", { ...combine, hash: "0".repeat(64) }), 422, why);
+  });
+
+  it("over an Ollama server: each turn sends exactly its previewed prompt, up to one combined answer", async () => {
+    const calls: { url: string; messages: { role: string; content: string }[] }[] = [];
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        const { messages } = JSON.parse(body);
+        calls.push({ url: req.url!, messages });
+        const content = answering({ system: messages[0].content, user: messages[1].content } as BmoRequest);
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ model: "m", message: { role: "assistant", content }, done: true, done_reason: "stop" }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const dir = demoDir();
+      writeSettingsFile(dir, 8192);
+      const file = path.join(dir, ".dp", "bmo.json");
+      const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf-8")), endpoint }));
+      const c = client(dir);
+      const conv = await split(c);
+      expect(partsOf(conv).length).toBeGreaterThan(1);
+      let sent = 0;
+      await everyTurn(
+        c,
+        conv,
+        () => {},
+        (pv) => {
+          expect(calls).toHaveLength(++sent);
+          expect(calls.at(-1)).toEqual({
+            url: "/api/chat",
+            messages: [
+              { role: "system", content: pv.system },
+              { role: "user", content: pv.user },
+            ],
+          });
+        },
+      );
+      expect((await open(c, conv.id)).turns.map((t) => [t.provider, t.model])).toEqual(conv.turns.map(() => ["ollama", "m"]));
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+});
+
+describe("accounts made before each account was given an ID", () => {
+  it("the 0.6.0 users file opens unchanged, and only an account added now gets an ID, which no response shows", async () => {
+    const dir = demoDir();
+    const file = usersPath(dir);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.copyFileSync(path.resolve("tests", "fixtures", "compat", "0.6.0", "users", "users.json"), file);
+    // Only the hashes are replaced, so that the test can sign in.
+    writeUsers(
+      file,
+      readUsers(file)!.map((u) => ({ ...u, password: hashPassword(testPassword(u.name), TEST_HASH) })),
+    );
+    const before = fs.readFileSync(file, "utf-8");
+    const old = readUsers(file)!.map((u) => u.name);
+    const c = client(dir);
+    const arch = await c.as("architect");
+    for (const name of old) await ok((await c.as(name)).get("/api/state"));
+    await ok(arch.get("/api/people"));
+    expect(fs.readFileSync(file, "utf-8")).toBe(before);
+    expect(readUsers(file)!.filter((u) => u.id !== undefined)).toEqual([]);
+
+    const added = await arch.post("/api/people", { name: "kim", role: "engineer" });
+    expect(added.status, added.text).toBe(200);
+    const ids = readUsers(file)!.map((u) => u.id);
+    expect(ids.slice(0, -1)).toEqual(old.map(() => undefined));
+    const id = ids.at(-1)!;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    const kim = await c.as("kim", added.json().password);
+    const responses = [
+      added,
+      await arch.get("/api/people"),
+      await kim.get("/api/state"),
+      await arch.patch("/api/people/kim", { role: "viewer" }),
+      await arch.put("/api/people/kim/hub", { hub: ["credentials"] }),
+      await arch.post("/api/people/kim/password"),
+    ];
+    for (const [i, r] of responses.entries()) {
+      expect(r.status, `${i}: ${r.text}`).toBe(200);
+      expect(r.text, String(i)).not.toContain(id);
+    }
+    expect(readUsers(file)!.at(-1)!.id).toBe(id);
+  });
+});
+
+describe("refusals while something else happens to a conversation", () => {
+  /** Resolves once a request holds that turn (sign-in off), which it does while it plans. */
+  async function taken(dir: string, id: string, n: number | "next"): Promise<void> {
+    for (;;) {
+      try {
+        reserveTurn(dir, "local", id, n)();
+      } catch {
+        return;
+      }
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+
+  it("a store that cannot be used refuses a plan in words, and a run still answers but says it was not stored", async () => {
+    const { c, dir, backend } = await start();
+    fs.mkdirSync(path.join(dir, ".dp", "bmo"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".dp", "bmo", "conversations"), "not a folder");
+    const why = (await ok(c.get(LIST))).problem as string;
+    expect(why).toMatch(/conversations/);
+    await refused(c.post(LIST, WIDE), 422, why);
+    const run = await send(c, { ...SMALL, conversation: "new" });
+    expect(run.answer.shown).toHaveLength(1);
+    expect(run.conversation).toEqual({ stored: false, reason: why });
+    expect(backend.calls).toHaveLength(1);
+  });
+
+  it("a question planned into a conversation that was deleted meanwhile is refused", async () => {
+    const { c, dir } = await start();
+    const id = (await send(c, { ...SMALL, conversation: "new" })).conversation.conversation as string;
+    const plan = c.post(LIST, { ...WIDE, conversation: id });
+    await taken(dir, id, "next");
+    await ok(c.delete(`${LIST}/${id}`));
+    await refused(plan, 404, GONE.detail);
+    expect((await ok(c.get(LIST))).conversations).toEqual([]);
+  });
+
+  it("planning the rest again for a conversation that was deleted meanwhile is refused", async () => {
+    const { c, dir } = await start();
+    const { id } = await split(c);
+    const plan = c.post(`${LIST}/${id}/plan`, {});
+    await taken(dir, id, 1);
+    await ok(c.delete(`${LIST}/${id}`));
+    await refused(plan, 404, GONE.detail);
+    expect((await ok(c.get(LIST))).conversations).toEqual([]);
+  });
+
+  it("planning the rest again is refused when the waiting turns were changed meanwhile, and leaves them as they were", async () => {
+    const { c, dir } = await start();
+    const { id } = await split(c);
+    const plan = c.post(`${LIST}/${id}/plan`, {});
+    await taken(dir, id, 1);
+    // Another dp on the same folder notes a failed try on the first part.
+    const problem = { kind: "backend" as const, at: "2026-12-22T10:00:00.000Z" };
+    new ConversationStore({ projectRoot: dir, owner: "local" }).update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === 1 ? { ...t, problem } : t)) }));
+    await refused(plan, 409, "The conversation changed meanwhile. Open it again.");
+    expect((await open(c, id)).turns[0]!.problem).toEqual(problem);
+  });
+
+  it("planning the rest again is refused when none of the named objects is left and no part has an answer", async () => {
+    const { c } = await start();
+    const { id, turns } = await split(c);
+    for (const x of TWELVE) await ok(c.delete(`/api/elements/${x}`));
+    await refused(c.post(`${LIST}/${id}/plan`, {}), 422, "Nothing of this question is left to ask about.");
+    expect(kinds(await open(c, id))).toEqual(kinds({ turns } as BmoConversation));
+  });
+
+  it("a split is not stored for an account that was removed and added again under the same name while it was planned", async () => {
+    const { c, dir } = await start(8192, { users: true });
+    const eng = await c.as("engineer");
+    const plan = eng.post(LIST, WIDE);
+    // The second plan is refused because the first one is being made, so the first has read whose it is.
+    await refused(eng.post(LIST, WIDE), 409, /being planned in this project/);
+    removeUser(usersPath(dir), "engineer");
+    addUser(usersPath(dir), "engineer", "engineer", "another-password", TEST_HASH);
+    expect((await plan).status).toBe(401);
+    expect(textUnder(dir, ".dp", "bmo", "conversations")).not.toContain(QUESTION);
   });
 });
