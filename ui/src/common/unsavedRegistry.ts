@@ -1,3 +1,4 @@
+import { importPlace } from "../pages/importRoute";
 import { confirmDialog } from "./dialogs";
 
 /**
@@ -17,7 +18,7 @@ import { confirmDialog } from "./dialogs";
  *   another selection, diagram or model version.
  * - `page:<name>`: a page over the diagram or a page of the server (`page:decisions`, `page:import`,
  *   `page:credentials`); left when the page closes or shows something else (on the Decisions page: another decision,
- *   or a new one started), and `page:decisions` also when the version changes.
+ *   or a new one started; in the guided import: another question), and `page:decisions` also when the version changes.
  * - `version`: what belongs to the model version on screen whatever is selected (the notes to BMO in an import
  *   draft's review); left by another version.
  * - `dialog`: a modal dialog; left by its own close, by every browser move, and by an in-app move to another diagram,
@@ -99,8 +100,10 @@ export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): L
   if (otherVersion || otherDiagram || from.selection !== to.selection) out.push("selection");
   if (otherVersion) out.push("version");
   const page = pageScope(from.page);
-  if (page && (from.page !== to.page || (otherVersion && page === "page:decisions"))) out.push(page);
-  if (by === "browser" || otherVersion || otherDiagram || from.page !== to.page) out.push("dialog");
+  // The Import page is one place, whatever level its address names (`importPlace`).
+  const otherPage = importPlace(from.page) !== importPlace(to.page);
+  if (page && (otherPage || (otherVersion && page === "page:decisions"))) out.push(page);
+  if (by === "browser" || otherVersion || otherDiagram || otherPage) out.push("dialog");
   return out;
 }
 

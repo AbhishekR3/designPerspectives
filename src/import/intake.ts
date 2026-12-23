@@ -12,6 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "../core/modelEdits.js";
 import { atomicWrite, isObj, stableJson, type Obj } from "../core/util.js";
+import { fill } from "./interviewFamilies.js";
+import { TEXTS } from "./interviewTexts.js";
 import type { Intake, IntakeDepth, IntakeError, IntakeSettings, KnownService } from "../shared/types.js";
 
 export type { Intake, IntakeError, IntakeSettings };
@@ -284,7 +286,35 @@ export function intakeData(i: Intake): Obj {
 
 export const intakePath = (projectDir: string): string => path.join(importDir(projectDir), "intake.json");
 
-/** The intake of a project folder: defaults when there is no file; `errors` when the file is not valid JSON or fails the checks. */
+/**
+ * Why the file at `file` cannot be read although something is there (no read permission, a folder by that name, a link that
+ * leads nowhere), or null: it can be read, or nothing is there. `readIntake` takes such a file for none, so without this
+ * question a save would write a fresh one over it and lose every closed path.
+ */
+export function unreadableFile(file: string): string | null {
+  const reason = (e: unknown): string => (e instanceof Error && "code" in e && typeof e.code === "string" ? (REASONS[e.code] ?? e.code) : "it cannot be read");
+  try {
+    fs.lstatSync(file);
+  } catch (e) {
+    return e instanceof Error && "code" in e && e.code === "ENOENT" ? null : reason(e);
+  }
+  try {
+    if (!fs.statSync(file).isFile()) return "it is not a file";
+    fs.accessSync(file, fs.constants.R_OK);
+    return null;
+  } catch (e) {
+    return reason(e);
+  }
+}
+const REASONS: Readonly<Record<string, string>> = {
+  EACCES: "dp has no permission to read it",
+  EPERM: "dp has no permission to read it",
+  ENOENT: "it is a link to a file that is not there",
+  ENOTDIR: "a folder above it is a file",
+  ELOOP: "it is a link to itself",
+};
+
+/** The intake of a project folder: defaults when there is no file (or none that can be read: ask `unreadableFile`); `errors` when the file is not valid JSON or fails the checks. */
 export function readIntake(projectDir: string): { intake: Intake; errors: IntakeError[] } {
   let text: string;
   try {
@@ -337,10 +367,23 @@ export function intakeLoosened(old: Intake, next: Intake): string[] {
   return out;
 }
 
-/** Check and write the intake (atomic, stable key order). Throws a `ModelError` listing the field errors. */
+/** Why someone without `import.final` may not save an intake that loosens (`intakeLoosened`). */
+export const loosenedText = (loosened: readonly string[]): string =>
+  `Loosening what the scan and BMO may open needs \`import.final\`: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask someone who holds it for the rest.`;
+
+/** The field errors of an intake in one sentence. */
+export const intakeErrorText = (errors: readonly IntakeError[]): string => errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ");
+
+/**
+ * Check and write the intake (atomic, stable key order). Throws a `ModelError` listing the field errors, or when the file that
+ * is there cannot be read: what it closes is not known then, so it is not written over. A file that can be read and has
+ * problems is replaced: that is how a person mends it on the page.
+ */
 export function writeIntake(projectDir: string, intake: unknown): Intake {
   const { intake: clean, errors } = parseIntake(intake);
-  if (errors.length) throw new ModelError(`The intake is not valid: ${errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
+  if (errors.length) throw new ModelError(`The intake is not valid: ${intakeErrorText(errors)}`);
+  const reason = unreadableFile(intakePath(projectDir));
+  if (reason) throw new ModelError(fill(TEXTS.unreadable, { file: "intake.json", reason }));
   atomicWrite(intakePath(projectDir), stableJson(intakeData(clean)));
   return clean;
 }

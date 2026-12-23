@@ -10,8 +10,9 @@
  * `problems()` and never written over. The single `checklist.json` of an earlier dp is read as it is until the
  * first change, which splits it into item files (recordFiles.ts).
  *
- * An item comes from a person, from a starter list (`STARTERS`, shipped here) or from the `questions` and
- * `assumptions` of an import file (`addFromImport`, called by the importer). A starter item may carry a rule
+ * An item comes from a person, from a starter list (`STARTERS`, shipped here), from the `questions` and
+ * `assumptions` of an import file (`addFromImport`, called by the importer) or from the import interview (`syncInterview`:
+ * the questions nobody could answer yet). A starter item may carry a rule
  * that dp checks itself (checklistRules.ts): such an item is never ticked by hand; it shows as done while the
  * rule passes, and a person may only skip it.
  *
@@ -36,6 +37,7 @@ import {
   type CommentTarget,
   type UnreadableFile,
 } from "../shared/types.js";
+import { sha1 } from "./codeFiles.js";
 import { cleanTarget } from "./comments.js";
 import { ModelError } from "./modelEdits.js";
 import { NotFound } from "./project.js";
@@ -52,6 +54,8 @@ export const MAX_ITEMS = 2000;
 export const DEFAULT_SECTION = "My items";
 /** The section the questions and assumptions of import files go to. */
 export const BMO_SECTION = "Questions from BMO";
+/** The section the questions of the import interview go to that a person answered with "I don't know". */
+export const INTERVIEW_SECTION = "Import interview";
 
 const GONE = "That checklist item no longer exists. It may have been deleted by someone else.";
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
@@ -426,8 +430,44 @@ export class ChecklistStore {
    * and never counts its text as typed by a person. A key that is there in any status is not added again; `gone` removes the
    * item of a key only while it is open with nothing written on it. Throws when the checklist cannot be written or is full.
    */
-  syncInterview(_add: readonly { key: string; text: string; target?: CommentTarget }[], _gone: readonly string[], _author: string): { added: number; removed: number } {
-    throw new Error("not built yet");
+  syncInterview(add: readonly { key: string; text: string; target?: CommentTarget }[], gone: readonly string[], author: string): { added: number; removed: number } {
+    if (!add.length && !gone.length) return { added: 0, removed: 0 };
+    this.files.load();
+    this.files.refuse();
+    const starterOf = (key: string) => `interview:${sha1(key).slice(0, 16)}`;
+    const leaves = new Set(gone.map(starterOf));
+    const old = this.files.records().filter((i) => i.starter !== undefined && leaves.has(i.starter) && i.status === "open" && !i.answer);
+    const oldIds = new Set(old.map((i) => i.id));
+    const have = new Set(
+      this.files
+        .records()
+        .filter((i) => !oldIds.has(i.id))
+        .map((i) => i.starter),
+    );
+    const at = this.time();
+    // Everything is made before anything is written: a target or a text that is not valid, or a full checklist, changes nothing.
+    const fresh: Omit<ChecklistItem, "id">[] = [];
+    for (const q of add) {
+      const starter = starterOf(q.key);
+      if (have.has(starter)) continue;
+      have.add(starter);
+      fresh.push({
+        kind: "question",
+        section: INTERVIEW_SECTION,
+        text: cleanItemText(q.text.slice(0, TEXT_MAX)),
+        status: "open",
+        source: "starter",
+        starter,
+        ...(q.target ? { target: cleanTarget(q.target) } : {}),
+        author: cleanName(author),
+        at,
+      });
+    }
+    if (fresh.length) this.room(fresh.length - old.length);
+    for (const i of old) this.files.delete(i.id);
+    const ids = this.files.freshIds(fresh.length, at);
+    fresh.forEach((item, n) => this.files.put({ id: ids[n]!, ...item }));
+    return { added: fresh.length, removed: old.length };
   }
 
   /**

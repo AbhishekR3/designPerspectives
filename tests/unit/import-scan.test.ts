@@ -248,6 +248,14 @@ describe("scan: C1 evidence", () => {
     expect(ev.facts.find((f) => f.name === "o1.ingest.sentry.io")?.system).toBe("Sentry");
     expect(names("external-host")).toEqual(["config.example.env:hooks.acme.io"]);
     expect(names("webhook-route")).toEqual(["src/routes.ts:/webhooks/stripe", "src/routes.ts:/internal/webhook-retry"]);
+    // A file, a package, a label and a test are no address of this system.
+    const none = repo({
+      "a.ts": 'import x from "webhooks/stripe";\nconst y = require("hooks/webhook");\nimport "./webhook/a";\n',
+      "b.ts": 'const p = "src/webhook/stripe.ts", q = "github.com/acme/webhooks", r = "routes.ts:/webhooks/a";\n',
+      "tests/a.test.ts": 'call("/webhooks/stripe");\n',
+      "urls.py": 'path("webhooks/stripe/", h)\npath("/webhook/<int:id>", h)\npath("/webhook/{id:int}/x", h)\npath("/webhook/:id", h)\npath("/webhook.php", h)\n',
+    });
+    expect(scan(none).facts.flatMap((f) => (f.kind === "webhook-route" ? [f.name] : []))).toEqual(["webhooks/stripe/", "/webhook/<int:id>", "/webhook/{id:int}/x", "/webhook/:id", "/webhook.php"]);
     expect(names("codeowner")).toEqual(["docs/CODEOWNERS:@acme/platform", "docs/CODEOWNERS:dev@acme.io", "docs/CODEOWNERS:@acme/api"]);
     expect(ev.facts.find((f) => f.name === "DB_PASSWORD")?.detail).toBe("secret-like name, value not kept");
     expect(ev.notParsed).toEqual([]);
@@ -415,8 +423,8 @@ describe("scan: folders deeper than the component depth", () => {
       "src/acme/shop/orders",
       "src/acme/shop/pay",
     ]);
-    // One that is shallow enough is a candidate, as before.
-    expect(c3({ ...py("shop/orders", "a", "b"), ...py("shop/tests", "test_a", "test_b") })).toEqual(["shop/orders", "shop/tests"]);
+    // One that is shallow enough is left out by its name (interview-scan.test.ts).
+    expect(c3({ ...py("shop/orders", "a", "b"), ...py("shop/tests", "test_a", "test_b") })).toEqual(["shop/orders"]);
     expect(c3({ "tests/Acme.Shop.Tests/Orders/ATests.cs": "class ATests {}\n", "tests/Acme.Shop.Tests/Orders/BTests.cs": "class BTests {}\n" })).toEqual([]);
   });
   it("counts from the nearest container", () => {

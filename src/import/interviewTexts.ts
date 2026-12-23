@@ -20,6 +20,7 @@ export const TEXTS = {
   waitsForContainers: "dp looks inside the containers of the model, and none of them has code yet. Apply a C2 draft with one first.",
   sameCode: "It has the same code as {name}: dp asks about it there.",
   levelFinal: "{level} is final. Reopen it on the Import page to change it.",
+  levelOff: "You chose less detail in step 1. Change that answer to go this deep.",
   nameFirst: "Give the system a name first (step 1).",
   whichSystem: "Say first which system this code belongs to (step 1).",
   scanFirst: "Scan again first: dp has not looked for the parts of {container} yet.",
@@ -30,6 +31,8 @@ export const TEXTS = {
   // ---- a save
   /** `file`: interview.json or intake.json. */
   unreadable: "architecture/import/{file} cannot be read, so dp does not write over it: {reason}. Fix or remove that file, then try again.",
+  /** The page still scans: that is the way out of a scan result dp cannot use. */
+  noPlan: "dp could not make the questions from this scan: {reason}. Scan again. The answers so far are kept.",
   intakeErrors: "The intake has problems, so answers are not saved: {errors}.",
   noSuchCard: "This question is not in the interview any more. Reload the page.",
   changeInModel: "This is in the model already. Change it there.",
@@ -57,3 +60,45 @@ export const TEXTS = {
   // ---- the hub
   noModel: "The folder “{folder}” holds no model to use. Choose a folder that has architecture/workspace.json, or another way to start.",
 } as const;
+
+/** The title of a section. */
+export const SECTION_TITLES = {
+  about: "About the system",
+  c1: "People and systems",
+  c2: "Containers",
+  c3: "Components",
+  inside: "Inside {container}",
+} as const;
+
+/** What dp saw, one line each (`InterviewCard.saw`). A thing dp cannot name better stands with the name the scan gave it. */
+export const SAW = {
+  "service-dependency": "The package {name}",
+  "service-host": "The address {name}",
+  "external-host": "The address {name}",
+  "env-var": "The setting {name}",
+  "webhook-route": "The address {name} in the code",
+  dockerfile: "A Dockerfile",
+  "compose-service": "The service {name} of a compose file",
+  datastore: "The service {name} of a compose file",
+  queue: "The service {name} of a compose file",
+  "k8s-workload": "The workload {name} of a Kubernetes file",
+  "package-entry": "The package {name}, which something starts",
+  "python-script": "The command {name}",
+  "serverless-function": "The function {name}",
+  "component-dir": "The folder {name}",
+  setting: "{variable} gives {a} the address of {b}",
+  starts: "{a} starts after {b}",
+  import: "The first import of {b} in {a}",
+  owner: "{pattern} belongs to {owner}",
+  rootName: "A part with no name of its own: dp calls it {name}",
+  // ---- what intake.json holds already, on the cards that only add to it
+  closed: "Closed already: {name}",
+  leftOut: "Left out already: {name}",
+  term: "There already: {term}, {means}",
+  more: "{n} more",
+} as const;
+
+/** The headings of the second list of packages (`InterviewOption.group`). */
+export const ASIDE = { dev: "Used only for development", indirect: "Pulled in by another package" } as const;
+/** Why a folder was left out of the components, beside its name. */
+export const SKIPPED = "{files}, left out because of the name {segment}";

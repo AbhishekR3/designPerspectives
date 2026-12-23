@@ -1042,9 +1042,19 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   const template = templateFor(sel.task, sel);
   const effect = EFFECT[sel.task];
   const sizes = sizesOf(task, opts);
+  // Built on the first use and once: it reads the intake and the ignore list. With a problem there is none, and `importToDraft` leaves the key code out.
+  let mainGate: CodeGate | null | undefined;
+  const gateOfMain = (): CodeGate | null => {
+    if (mainGate === undefined) {
+      const g = searchGate({ project: env.project, view: { code: withoutOwnFolders(env.project, env.disk) } });
+      mainGate = "problem" in g ? null : g;
+    }
+    return mainGate;
+  };
   const mainContext = (r: RedactionScope = redaction): TaskContext => ({
     model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions },
     code: withoutOwnFolders(env.project, env.disk),
+    gate: gateOfMain(),
     variant,
     ...sizes,
     redaction: r,

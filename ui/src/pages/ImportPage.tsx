@@ -1,7 +1,8 @@
 /**
- * Import code (COD-02): a page over the diagram. Scan the code, see what is decided and what is left, answer
- * what the code cannot say, then bring one level at a time into the model as a draft (your own coding agent, an
- * import file, or BMO). Nothing here changes the main model: every way ends as a draft that is reviewed first.
+ * Import code (COD-02): a page over the diagram. The way in is the guided import (COD-17, `ImportInterview`), which this page
+ * also shows, by its address. Below it, folded, the same steps by hand: scan the code, see what is decided and what is left,
+ * answer what the code cannot say, then bring one level at a time into the model as a draft (your own coding agent, an import
+ * file, or BMO). Nothing here changes the main model: every way ends as a draft that is reviewed first.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -10,29 +11,32 @@ import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { useBmoStatus } from "../hooks/useBmo";
-import type { ChecklistApi } from "../hooks/useChecklist";
-import { CODE_COVERAGE, type Analysis, type AppState, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
+import { storage } from "../preferences";
+import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { ImportIntake } from "./ImportIntake";
+import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { canFinalizeImport } from "./importPermissions";
+import { importPagePath, interviewPath, type ImportLevelId, type ImportRoute } from "./importRoute";
+import { addBackAnswer, FOLDERS_CARD, rejectedText, waitingText } from "./interviewText";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
 const MAX_DESCRIPTION = 60 * 1024;
 const bytesOf = (s: string) => new TextEncoder().encode(s).length;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-interface Props {
-  state: AppState;
-  refresh(): Promise<unknown>;
+/** Whether the manual steps were open when this browser last left them. */
+const ADVANCED_KEY = "dp.importAdvanced";
+const NO_LLM = "no LLM";
+const NEEDS_LLM = "needs an LLM";
+
+type Props = Omit<InterviewPageProps, "route"> & {
+  route: ImportRoute;
   onClose(): void;
-  /** Open an import draft (closes the page). */
-  onOpenDraft(draftId: string): void;
-  /** The checklist (REC-05): BMO's questions land on it, and the import list is one of its starters. */
-  checklist: ChecklistApi;
-  /** Close this page and open the checklist card. */
-  onOpenChecklist(): void;
-}
+};
+type AppState = Props["state"];
+type ChecklistApi = Props["checklist"];
 
 /** A line about the checklist: add the import list when it is not all on it yet, and the way to open it. */
 function ChecklistBlock({ checklist, onOpen }: { checklist: ChecklistApi; onOpen(): void }) {
@@ -61,17 +65,26 @@ function ChecklistBlock({ checklist, onOpen }: { checklist: ChecklistApi; onOpen
   );
 }
 
-function Section({ id, title, intro, children }: { id: string; title: string; intro?: ReactNode; children: ReactNode }) {
+/** `badge`: whether the step needs an LLM. */
+function Section({ id, title, badge, intro, children }: { id: string; title: string; badge?: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <section className="import-sec" aria-labelledby={`import-h-${id}`} data-testid={`import-section-${id}`}>
-      <h2 id={`import-h-${id}`}>{title}</h2>
+      <div className="row wrap">
+        <h2 id={`import-h-${id}`}>{title}</h2>
+        {badge && <span className="pill-badge">{badge}</span>}
+      </div>
       {intro && <p className="muted small import-intro">{intro}</p>}
       {children}
     </section>
   );
 }
 
-export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, onOpenChecklist }: Props) {
+/** The page of an address: the guided import, or the Import page itself. */
+export function ImportPage({ route, onClose, ...rest }: Props) {
+  return route.view === "interview" ? <ImportInterview {...rest} route={route} /> : <ImportHome {...rest} route={route} onClose={onClose} />;
+}
+
+function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
   const [overview, setOverview] = useState<ImportOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -133,6 +146,16 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
   const analysis = overview?.analysis ?? null;
   const ev = overview?.evidence ?? null;
 
+  // The manual steps: folded, unless the address names a level or this browser left them open.
+  const [advanced, setAdvanced] = useState(() => route.level !== null || storage.get(ADVANCED_KEY) === "1");
+  const bring = useRef<HTMLDivElement>(null);
+  const loaded = overview !== null;
+  const atFirst = useRef(route.level);
+  // An address with a level opens the page there, once: picking a level on the page changes the address too.
+  useEffect(() => {
+    if (loaded && atFirst.current !== null) bring.current?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+
   return (
     <div className="page import-page" data-testid="import-page">
       <header className="page-head">
@@ -154,44 +177,20 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
             Your role cannot scan or import here. You can read what is on this page.
           </p>
         )}
-        {overview && <ChecklistBlock checklist={checklist} onOpen={onOpenChecklist} />}
         {overview && (
           <>
-            <Section id="scan" title="What the scan found" intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
+            <Section id="guide" title="Guided import" badge={NO_LLM} intro="dp reads the code, shows what it found and asks you about the rest. Your answers become a draft that you review.">
               <div className="row wrap">
-                <button className="primary" onClick={() => void scan()} disabled={!canImport || scanning} aria-busy={scanning} data-testid="import-scan">
-                  {ev ? "Scan again" : "Run scan"}
+                <button className="primary" onClick={() => void go(interviewPath())} data-testid="import-guide">
+                  Guide me
                 </button>
-                {!ev && <span className="muted small">The code has not been scanned yet.</span>}
+                <span className="small" data-testid="import-questions">
+                  {overview.interview?.problem ?? (ev && overview.interview ? waitingText(overview.interview) : "Scan the code to get the questions.")}
+                </span>
               </div>
-              {ev && analysis && <ScanResult overview={overview} analysis={analysis} />}
             </Section>
 
-            {analysis && (
-              <Section id="ready" title="How much is left" intro="Done means decided in the model or ignored. Finalizing a level says you are happy with it.">
-                <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
-                <Candidates overview={overview} analysis={analysis} canIgnore={canFinal} act={act} />
-              </Section>
-            )}
-
-            <Section id="about" title="About this system" intro="Answers the code cannot give. They go into every prompt, so they are worth a minute.">
-              <ImportIntake key={JSON.stringify(overview.intake)} intake={overview.intake} storedErrors={overview.intakeErrors} disabled={!canImport} onSaved={() => void load()} />
-            </Section>
-
-            <Section id="bring" title="Bring in a level" intro="Pick a level. It becomes a draft you review item by item; nothing reaches the main model until you apply it.">
-              <BringIn parts={parts} state={state} bmoUsable={!!bmo?.canRun.ok} example={example} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
-              {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
-            </Section>
-
-            <Section id="describe" title="From a description" intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
-              <Describe disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
-            </Section>
-
-            <Section id="labels" title="Better labels" intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
-              <Labels parts={parts} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
-            </Section>
-
-            <Section id="drafts" title="Import drafts">
+            <Section id="drafts" title="Import drafts" badge={NO_LLM}>
               {overview.importDrafts.length === 0 ? (
                 <p className="empty-note" data-testid="import-drafts-empty">
                   No import drafts yet.
@@ -217,6 +216,72 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
                 </ul>
               )}
             </Section>
+            <ChecklistBlock checklist={checklist} onOpen={onOpenChecklist} />
+
+            {/* A native fold: what is in it stays mounted, so an import in parts keeps going while it is closed. */}
+            <details
+              className="import-advanced"
+              open={advanced}
+              onToggle={(e) => {
+                const open = e.currentTarget.open;
+                // The browser reports the first state too: only a person's own press is remembered.
+                if (open === advanced) return;
+                setAdvanced(open);
+                storage.set(ADVANCED_KEY, open ? "1" : "0");
+              }}
+              data-testid="import-advanced"
+            >
+              <summary>Advanced: the scan, the readiness report and the manual steps</summary>
+              <div className="import-advanced-body">
+                <Section id="scan" title="What the scan found" badge={NO_LLM} intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
+                  <div className="row wrap">
+                    <button className="primary" onClick={() => void scan()} disabled={!canImport || scanning} aria-busy={scanning} data-testid="import-scan">
+                      {ev ? "Scan again" : "Run scan"}
+                    </button>
+                    {!ev && <span className="muted small">The code has not been scanned yet.</span>}
+                  </div>
+                  {ev && analysis && <ScanResult overview={overview} analysis={analysis} />}
+                </Section>
+
+                {analysis && (
+                  <Section id="ready" title="How much is left" badge={NO_LLM} intro="Done means decided in the model or ignored. Finalizing a level says you are happy with it.">
+                    <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
+                    <Candidates overview={overview} analysis={analysis} canIgnore={canFinal} act={act} />
+                    <SkippedFolders overview={overview} canImport={canImport} scanning={scanning} onScan={() => void scan()} onChanged={() => void load()} />
+                  </Section>
+                )}
+
+                <Section id="about" title="About this system" badge={NO_LLM} intro="Answers the code cannot give. They go into every prompt, so they are worth a minute.">
+                  <ImportIntake key={JSON.stringify(overview.intake)} intake={overview.intake} storedErrors={overview.intakeErrors} disabled={!canImport} onSaved={() => void load()} />
+                </Section>
+
+                <div ref={bring}>
+                  <Section id="bring" title="Bring in a level" intro="Pick a level. It becomes a draft you review item by item; nothing reaches the main model until you apply it.">
+                    <BringIn
+                      parts={parts}
+                      state={state}
+                      bmoUsable={!!bmo?.canRun.ok}
+                      example={example}
+                      disabled={!canImport}
+                      onDraft={drafted}
+                      onOpenDraft={onOpenDraft}
+                      level={route.level ?? "c1"}
+                      container={route.container}
+                      onPick={(level, container) => void go(importPagePath({ view: "page", level, container }), { replace: true })}
+                    />
+                    {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
+                  </Section>
+                </div>
+
+                <Section id="describe" title="From a description" badge={NEEDS_LLM} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
+                  <Describe disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+                </Section>
+
+                <Section id="labels" title="Better labels" badge={NEEDS_LLM} intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
+                  <Labels parts={parts} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+                </Section>
+              </div>
+            </details>
           </>
         )}
       </div>
@@ -291,14 +356,6 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
           </ul>
         </details>
       )}
-      <details className="import-details" data-testid="scan-cannot-see">
-        <summary>What the scan cannot see</summary>
-        <ul>
-          {analysis.cannotSee.map((t, i) => (
-            <li key={i}>{t}</li>
-          ))}
-        </ul>
-      </details>
     </div>
   );
 }
@@ -373,6 +430,20 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
         {overview.bmoSize &&
           ` BMO would read about ${t.tokens.toLocaleString()} tokens in ${plural(t.passes, "pass", "passes")}${overview.bmoSize.cost === null ? "" : `, about ${overview.bmoSize.cost.toFixed(4)} for the input`}.`}
       </p>
+      <details className="import-details" data-testid="scan-cannot-see">
+        <summary>What the scan cannot see</summary>
+        <ul>
+          {analysis.cannotSee.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      </details>
+      {overview.rejected.length > 0 && (
+        <p className="small" data-testid="readiness-rejected">
+          You rejected {plural(overview.rejected.length, "candidate")}, so {overview.rejected.length === 1 ? "it counts" : "they count"} as decided and stay out of the model when a level is final:{" "}
+          {rejectedText(overview.rejected)}.
+        </p>
+      )}
       {t.intakeUnanswered.length > 0 && (
         <p className="small" data-testid="readiness-unanswered">
           Not answered yet in “About this system”: {t.intakeUnanswered.join(", ")}.
@@ -399,6 +470,9 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
           </ul>
         ) : (
           <p className="muted small">No rule asked for step by step.</p>
+        )}
+        {analysis.recommendation.mode === "step-by-step" && (
+          <p className="muted small">In a very large repository, bring in C2 for all containers first, then C3 only for the containers you choose.</p>
         )}
       </div>
     </div>
@@ -491,6 +565,70 @@ function Candidates({ overview, analysis, canIgnore, act }: { overview: ImportOv
   );
 }
 
+/** Folders the scan left out of the components by name, each with a way back: the same answer as in the guided import. */
+function SkippedFolders({ overview, canImport, scanning, onScan, onChanged }: { overview: ImportOverview; canImport: boolean; scanning: boolean; onScan(): void; onChanged(): void }) {
+  const folders = overview.evidence?.skippedComponents ?? [];
+  const total = overview.evidence?.skippedComponentsTotal ?? folders.length;
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  if (folders.length === 0) return null;
+  const addBack = async (path: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { sections } = await api.interview();
+      const answer = addBackAnswer(
+        sections?.flatMap((s) => s.cards).find((c) => c.id === FOLDERS_CARD),
+        path,
+      );
+      if (!answer) return notify.error("dp could not add this folder back. Scan again, then try once more.");
+      await api.interviewSave({ answers: { [FOLDERS_CARD]: answer } });
+      setAdded((x) => new Set([...x, path]));
+      onChanged();
+    } catch (e) {
+      notify.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="import-details" data-testid="skipped-folders">
+      <summary>Folders left out of the components ({total})</summary>
+      <p className="muted small">dp leaves these out by name. Their files still count as evidence.</p>
+      {folders.some((f) => added.has(f.path)) && (
+        <p className="row wrap small" role="status" data-testid="skipped-rescan">
+          <span>Scan again to see the folders you added back.</span>
+          <button className="tiny" onClick={onScan} disabled={scanning} aria-busy={scanning}>
+            Scan again
+          </button>
+        </p>
+      )}
+      <ul className="import-list">
+        {folders.map((f) => (
+          <li key={f.path}>
+            <span>
+              <code>{f.path}</code>{" "}
+              <span className="muted small">
+                · named “{f.segment}”, {plural(f.files, "file")}
+              </span>
+            </span>
+            {added.has(f.path) ? (
+              <span className="muted small">Added back</span>
+            ) : (
+              canImport && (
+                <button className="tiny" onClick={() => void addBack(f.path)} aria-disabled={busy || undefined} aria-label={`Add back ${f.path}`} data-testid={`add-back-${f.path}`}>
+                  Add back
+                </button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+      {total > folders.length && <p className="muted small">{total - folders.length} more are not listed.</p>}
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------- 4. bring in a level
 
 type Tab = "handoff" | "paste" | "bmo";
@@ -504,6 +642,9 @@ function BringIn({
   disabled,
   onDraft,
   onOpenDraft,
+  level,
+  container,
+  onPick,
 }: {
   parts: PartsProps;
   state: AppState;
@@ -512,14 +653,17 @@ function BringIn({
   disabled: boolean;
   onDraft(r: ImportDraftResult): void;
   onOpenDraft(id: string): void;
+  /** The level and the container of the address, so a link can open the page at one of them. */
+  level: ImportLevelId;
+  container: string | null;
+  onPick(level: ImportLevelId, container: string | null): void;
 }) {
   const [tab, setTab] = useState<Tab>("handoff");
-  const [level, setLevel] = useState<"c1" | "c2" | "c3">("c1");
   const containers = state.elements.filter((e) => e.kind === "container");
-  const [container, setContainer] = useState("");
   const [sheet, setSheet] = useState(false);
   const needsContainer = level === "c3";
-  const chosen = container || containers[0]?.id || "";
+  // A container the address names and the model does not have (any more): the first one.
+  const chosen = (container && containers.some((c) => c.id === container) ? container : containers[0]?.id) ?? "";
   const request: HandoffRequest = { task: "import-level", level, ...(needsContainer && chosen ? { container: chosen } : {}) };
   const partsRef = useRef<ImportPartsHandle>(null);
   // C1 is asked in one request; C3 needs its container.
@@ -534,7 +678,7 @@ function BringIn({
       <div className="row wrap">
         <label className="field inline">
           <span>Level</span>
-          <select value={level} onChange={(e) => setLevel(e.target.value as "c1" | "c2" | "c3")} disabled={disabled} data-testid="bring-level">
+          <select value={level} onChange={(e) => onPick(e.target.value as ImportLevelId, null)} disabled={disabled} data-testid="bring-level">
             <option value="c1">C1 System context</option>
             <option value="c2">C2 Containers</option>
             <option value="c3">C3 Components</option>
@@ -543,7 +687,7 @@ function BringIn({
         {needsContainer && (
           <label className="field inline">
             <span>Container</span>
-            <select value={chosen} onChange={(e) => setContainer(e.target.value)} disabled={disabled} data-testid="bring-container">
+            <select value={chosen} onChange={(e) => onPick("c3", e.target.value)} disabled={disabled} data-testid="bring-container">
               {containers.length === 0 && <option value="">No containers yet</option>}
               {containers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -564,13 +708,20 @@ function BringIn({
       <div role="tabpanel" className="import-panel">
         {tab === "handoff" && (
           <>
+            <span className="pill-badge import-badge">{NEEDS_LLM}: your own agent or chat app</span>
             <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={onDraft} idPrefix="bring" />
             {splitOf && <SplitByAgent disabled={disabled} onSplit={() => partsRef.current?.plan("handoff")} />}
           </>
         )}
-        {tab === "paste" && <PastePanel example={example} disabled={disabled} onDraft={onDraft} />}
+        {tab === "paste" && (
+          <>
+            <span className="pill-badge import-badge">{NO_LLM}</span>
+            <PastePanel example={example} disabled={disabled} onDraft={onDraft} />
+          </>
+        )}
         {tab === "bmo" && (
           <div data-testid="bmo-panel">
+            <span className="pill-badge import-badge">{NEEDS_LLM}</span>
             <p className="muted small">BMO reads the files the scan found for this level and writes an import file. You see exactly what is sent before it goes.</p>
             <button className="primary" onClick={() => setSheet(true)} disabled={needsContainer && !chosen} data-testid="bmo-import-level">
               Ask BMO to import {level.toUpperCase()}

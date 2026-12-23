@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import type { BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { PNG } from "../unit/attachmentFiles.js";
-import { callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, uploadAs, waitUntil, type Server } from "./fixtures.js";
+import { callAs, expect, node, openAdvanced, openDiagram, ROLE_USERS, signIn, test, uploadAs, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const json = (v: unknown) => JSON.stringify(v);
@@ -104,6 +104,7 @@ test.describe("no LLM connected (the defaults)", () => {
   test("a task with a handoff points to it", async ({ page }) => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("describe-text").fill("A web shop with a payments service.");
     await page.getByTestId("describe-bmo").click();
     await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
@@ -351,6 +352,7 @@ test.describe("with the fake backend", () => {
   test("describe a system in words: a draft to review", async ({ page, server }) => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("describe-text").fill("Customers pay through the Ledger Service, which writes to the database.");
     await page.getByTestId("describe-bmo").click();
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
@@ -366,6 +368,7 @@ test.describe("with the fake backend", () => {
   test("ask BMO for a level: the files that would be sent are listed first", async ({ page, server }) => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("import-scan").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
     await page.getByTestId("bring-level").selectOption("c2");
@@ -387,6 +390,7 @@ test.describe("with the fake backend", () => {
       Promise.resolve({ text: json({ schemaVersion: 1, level: "c2", objects: [{ id: "Bad Id", type: "container", name: "X" }], relationships: [] }) });
     await page.getByTestId("breadcrumb").waitFor();
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("describe-text").fill("Anything.");
     await page.getByTestId("describe-bmo").click();
     await page.getByTestId("bmo-send").click();
@@ -489,6 +493,7 @@ test.describe("roles with the fake backend", () => {
 
     // The Import page is read-only for a viewer, but BMO's button explains instead of failing.
     await page.evaluate((k) => (window.location.hash = `#/d/${k}?p=import`), KEY);
+    await openAdvanced(page);
     await page.getByTestId("describe-text").fill("A web shop.");
     await page.getByTestId("describe-bmo").click();
     await expect(page.getByTestId("bmo-explainer-reason")).toContainText("This task makes a draft");

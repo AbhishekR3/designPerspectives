@@ -8,7 +8,7 @@ import { Drafts } from "../../src/core/drafts.js";
 import { listFlows } from "../../src/core/flows.js";
 import { buildIndex, elementSummary, relationshipSummary, updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
-import { ImportRejected, importToDraft } from "../../src/import/importer.js";
+import { ImportRejected, importToDraft, type ImportOptions } from "../../src/import/importer.js";
 import { foldApplied, ledgerPath, pendingPath, readLedger, settleLedger } from "../../src/import/lastImport.js";
 import { readReview, setDecision } from "../../src/import/review.js";
 import type { ImportFile } from "../../src/shared/types.js";
@@ -207,6 +207,59 @@ describe("importToDraft", () => {
     f.objects[0]!.owner = "Platform team";
     const { report } = run(s, f, "Again");
     expect(report.kept.find((k) => k.field === "owner")).toMatchObject({ id: "ledger-service", reason: "not-empty" });
+  });
+});
+
+describe("what the interview asks of the importer", () => {
+  const owned = (owner: string, description = "Said by a person."): ImportFile => ({
+    schemaVersion: 1,
+    level: "c2",
+    source: { kind: "hand" },
+    objects: [{ id: "database", type: "container", name: "Database", parent: "internet-banking-system", owner, description }],
+    relationships: [],
+  });
+  const answered = new Map([["database", new Set(["owner"])]]);
+  const go = (s: ReturnType<typeof setup>, file: ImportFile, opts: Partial<ImportOptions> = {}) => importToDraft(s.drafts, file, { title: "Answers", author: "Importer", date: DATE, ...opts });
+
+  it("writes an answered field over main's once: a value a person sets afterwards stays, and a new answer counts again", () => {
+    const s = setup();
+    const owner = () => elementSummary(buildIndex(s.main.workspace), "database").owner;
+    expect(owner()).toBe("Database Operations team");
+    const first = go(s, owned("Data team"), { replaceFields: answered });
+    expect(first.report.updated).toMatchObject([{ id: "database", fields: ["owner"] }]);
+    // Only the answered field: the description was filled already, and nobody answered for it.
+    expect(first.report.kept).toMatchObject([{ id: "database", field: "description", reason: "not-empty" }]);
+    applyAccepted(s, first.draftId);
+    expect(owner()).toBe("Data team");
+    s.main.edit((ws, sc) => updateElement(ws, sc, "database", { owner: "Night shift" }));
+    const spent = go(s, owned("Data team"), { replaceFields: answered });
+    expect(spent.report.kept.map((k) => [k.field, k.reason])).toContainEqual(["owner", "your-edit"]);
+    s.drafts.remove(spent.draftId);
+    expect(go(s, owned("Day shift"), { replaceFields: answered }).report.updated).toMatchObject([{ id: "database", fields: ["owner"] }]);
+  });
+
+  it("without the answered fields a filled value is kept, as ever", () => {
+    const s = setup();
+    expect(go(s, owned("Data team")).report.updated).toEqual([]);
+  });
+
+  it("keeps no draft, ledger, review or import file when nothing changed or when the last step fails", () => {
+    const s = setup();
+    const before = filesOf(s.main.dir);
+    // The folder for what an import keeps is made with the first one; it holds only its .gitignore afterwards.
+    const left = () => Object.fromEntries(Object.entries(filesOf(s.main.dir)).filter(([f]) => f !== "import/.gitignore"));
+    expect(() => go(s, owned("Data team"), { refuseUnchanged: "Nothing is new." })).toThrow("Nothing is new.");
+    expect(left()).toEqual(before);
+    let seen = "";
+    const fail = (id: string) => {
+      seen = id;
+      expect(readReview(s.main.dir, id)).not.toBeNull();
+      throw new Error("no room left");
+    };
+    expect(() => go(s, sampleImport(), { finish: fail })).toThrow("no room left");
+    expect(seen).toBe("answers");
+    expect(s.drafts.list()).toEqual([]);
+    expect(left()).toEqual(before);
   });
 });
 

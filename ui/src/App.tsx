@@ -23,6 +23,7 @@ import { BmoChat, type BmoChatSeed } from "./common/BmoChat";
 import { mentionTargets } from "./common/bmoChatText";
 import { useBmoChatLog, type BmoRequest } from "./hooks/useBmo";
 import { ImportPage } from "./pages/ImportPage";
+import { importRoute, interviewPath } from "./pages/importRoute";
 import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
@@ -182,7 +183,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const referenceShown = !isExport() || inSnapshot("/reference");
   const referenceOpen = page === "reference" && referenceShown;
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
-  const importOpen = page === "import";
+  /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
+  const importAt = importRoute(page);
+  const importOpen = importAt !== null;
   const { recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -492,19 +495,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || page === "import" || referenceOpen || accessOpen });
+      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || page === "import" || referenceOpen });
+      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || page === "import" || accessOpen });
+      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
@@ -526,6 +529,21 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       setSelection(null);
       setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen });
     });
+  /**
+   * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
+   * once an answer is stored): no question is asked, and nothing moves while there is unsaved work.
+   */
+  const openImportAt = (next: string, o: { replace?: boolean; app?: boolean } = {}): Promise<boolean> => {
+    const to = { page: next, selection: null };
+    const go = () => {
+      setSelection(null);
+      setPage(next, { replace: o.replace ?? false });
+    };
+    if (!o.app) return move(to, go);
+    if (!mayMove(to)) return Promise.resolve(false);
+    go();
+    return Promise.resolve(true);
+  };
   /** From the import page or a BMO result: open an import draft with its changes shown. */
   const openImportDraft = (id: string) =>
     void move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
@@ -620,9 +638,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
+    const at = importRoute(page);
     const name =
-      page === "import"
-        ? "Import code"
+      at !== null
+        ? at.view === "interview"
+          ? "Guided import"
+          : "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
           : page === "access"
@@ -920,6 +941,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       key={draftId}
       draftId={draftId}
       canEdit={state.can.editThis}
+      me={state.me?.name ?? null}
       version={state.version}
       onPick={pickReviewItem}
       onChanged={() =>
@@ -1559,7 +1581,19 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 </Toasts>
               </div>
 
-              {importOpen && !exportView && <ImportPage state={panelState} refresh={refresh} onClose={closePage} onOpenDraft={openImportDraft} checklist={checklist} onOpenChecklist={openChecklist} />}
+              {importAt && !exportView && (
+                <ImportPage
+                  route={importAt}
+                  go={openImportAt}
+                  state={panelState}
+                  refresh={refresh}
+                  onClose={closePage}
+                  onOpenDraft={openImportDraft}
+                  checklist={checklist}
+                  onOpenChecklist={openChecklist}
+                  onOpenFile={openFileViewOnly}
+                />
+              )}
               {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
               {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
@@ -1859,8 +1893,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               draftId={modal.draftId}
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
+              guided={state.can.import}
               onClose={() => setModal(null)}
-              onApplied={(r, accepted) => {
+              onApplied={(r, accepted, next) => {
                 setModal(null);
                 if (r.kept) {
                   // An import draft with items that are not accepted stays open, with only those items left in it.
@@ -1871,7 +1906,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   return;
                 }
                 notify.success(`Applied "${modal.title}" to the main model.`);
-                void switchVersion("main", null);
+                void switchVersion("main", null).then(() => (next ? openImportAt(interviewPath(next)) : undefined));
               }}
             />
           )}

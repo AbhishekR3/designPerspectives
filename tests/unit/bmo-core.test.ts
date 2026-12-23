@@ -11,7 +11,7 @@ import { createElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { deepClone } from "../../src/core/util.js";
 import { defaultIntake, intakePath, type Intake } from "../../src/import/intake.js";
-import { IMPORT_SCHEMA } from "../../src/import/schema.js";
+import { BMO_IMPORT_SCHEMA } from "../../src/import/schema.js";
 import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { BmoError, promptHash, type Backend } from "../../src/assistant/backend.js";
 import { buildDigest } from "../../src/assistant/codeExcerpts.js";
@@ -113,7 +113,7 @@ describe("prompts", () => {
   it("import prompts carry the schema, the rules and the level order; the handoff variant may read the repository", () => {
     const { dir, project, ctx } = setup();
     const direct = preview(TASKS["import-level"], levelInputs(dir, project), ctx);
-    expect(direct.system).toContain(JSON.stringify(IMPORT_SCHEMA, null, 2).split("\n")[1]);
+    expect(direct.system).toContain(JSON.stringify(BMO_IMPORT_SCHEMA, null, 2).split("\n")[1]);
     expect(direct.system).toContain('Never "Uses"');
     expect(direct.system).toMatch(/NAMES only/);
     expect(direct.system).toMatch(/C1 \(system context\), then C2 \(containers\), then C3/);
@@ -412,7 +412,7 @@ describe("the handoff", () => {
     expect(fa["prompt.md"]).toContain(pa.system.trimEnd());
     expect(fa["prompt.md"]).toContain(pa.user.trimEnd());
     expect(fa["prompt.md"]).not.toMatch(/20\d\d-\d\d-\d\d/);
-    expect(JSON.parse(fa["schema.json"]!)).toEqual(IMPORT_SCHEMA);
+    expect(JSON.parse(fa["schema.json"]!)).toEqual(BMO_IMPORT_SCHEMA);
     expect(JSON.parse(fa["feedback.json"]!)).toEqual([{ id: null, text: "The ledger belongs to finance." }]);
     expect(fa["evidence-digest.md"]).toBe(levelInputs(a.dir, a.project).digest.text);
     writeHandoff(a.dir, TASKS["import-level"], pa);

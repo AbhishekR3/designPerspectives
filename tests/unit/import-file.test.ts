@@ -7,7 +7,7 @@ import { Project } from "../../src/core/project.js";
 import { checkImport } from "../../src/import/checks.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, MAX_OBJECTS, parseImportFile } from "../../src/import/schema.js";
 import { secretLike } from "../../src/shared/secretFields.js";
-import type { FieldError, ImportFile } from "../../src/shared/types.js";
+import { KEY_CODE_MAX, type FieldError, type ImportFile } from "../../src/shared/types.js";
 import { demoDir } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
 
@@ -53,6 +53,9 @@ describe("parseImportFile", () => {
     ["tag value type", (f) => (f.objects[0].tags = { Risk: 1 }), "/objects/0/tags/Risk", /Must be text/],
     ["pointer escaping", (f) => (f.objects[0].tags = { "a/b~c": 1 }), "/objects/0/tags/a~1b~0c", /Must be text/],
     ["confidence", (f) => (f.relationships[0].confidence = "sure"), "/relationships/0/confidence", /Must be one of: high, medium, low/],
+    ["key code with no path", (f) => (f.objects[0].keyCode = [{ name: "pay" }]), "/objects/0/keyCode/0/path", /"path" is required/],
+    ["key code line", (f) => (f.objects[0].keyCode = [{ path: "a.ts", line: 0 }]), "/objects/0/keyCode/0/line", /at least 1/],
+    ["too much key code", (f) => (f.objects[0].keyCode = Array.from({ length: KEY_CODE_MAX + 1 }, (_, i) => ({ path: `a${i}.ts` }))), "/objects/0/keyCode", /At most 12 items/],
     ["connector kind", (f) => (f.relationships[0].kind = "rpc"), "/relationships/0/kind", /Must be one of: sync-api/],
     ["decision status", (f) => (f.decisions[0].status = "accepted"), "/decisions/0/status", /Must be "proposed"/],
     ["flow step field", (f) => (f.flows[0].steps[0].rel = "x"), "/flows/0/steps/0/rel", /Unknown field "rel"/],
@@ -132,6 +135,7 @@ describe("parseImportFile and IMPORT_SCHEMA agree", () => {
     const file = sampleImport() as any;
     // Complete: every optional field present somewhere.
     file.objects[0].external = undefined;
+    file.objects[0].keyCode = [{ path: "sample_code/payments/controller.ts", name: "PaymentController", line: 1, note: "Starts here" }];
     file.objects.push({
       id: "auditor",
       type: "person",

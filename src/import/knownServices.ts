@@ -406,6 +406,41 @@ export function imageName(image: string): string {
   return s;
 }
 
+/**
+ * Images that serve a developer's machine and are not part of a system: mail catchers, database browsers, stand-ins for a cloud
+ * or an API, browsers for tests. As in `match.image`: the whole name, or what stands behind a "/". One that ends in "/" is a
+ * publisher, for all its images.
+ */
+export const DEV_ONLY_IMAGES: readonly string[] = [
+  "adminer",
+  "amazon/dynamodb-local",
+  "azure-storage/azurite",
+  "fsouza/fake-gcs-server",
+  "kafdrop",
+  "kafka-ui",
+  "localstack",
+  "localstack-pro",
+  "mailcatcher",
+  "maildev",
+  "mailhog",
+  "mailpit",
+  "minio/mc",
+  "mockserver",
+  "mongo-express",
+  "pgadmin4",
+  "phpmyadmin",
+  "redis-commander",
+  "redisinsight",
+  "seleniarm/",
+  "selenium/",
+  "smtp4dev",
+  "stripe-mock",
+  "wiremock",
+];
+
+/** Whether an image (as `imageName` gives it) is one of DEV_ONLY_IMAGES. */
+export const isDevOnlyImage = (image: string): boolean => DEV_ONLY_IMAGES.some((x) => (x.endsWith("/") ? `/${image}`.includes(`/${x}`) : image === x || image.endsWith(`/${x}`)));
+
 export function normalisePypi(name: string): string {
   return name
     .trim()

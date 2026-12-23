@@ -416,6 +416,8 @@ describe("roles", () => {
   const ROUTES: [method: "POST" | "PUT", url: string, body: unknown, kind: "import" | "review" | "final"][] = [
     ["POST", "/api/import/scan", {}, "import"],
     ["PUT", "/api/import/intake", {}, "import"],
+    ["PUT", "/api/import/interview/answers", {}, "import"],
+    ["POST", "/api/import/interview/build", { section: "c1" }, "import"],
     ["POST", "/api/import/check", { text: "{}" }, "import"],
     ["POST", "/api/import/file", { text: "{}" }, "import"],
     ["POST", "/api/import/handoff", { task: "suggest-labels" }, "import"],

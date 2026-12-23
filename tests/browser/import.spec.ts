@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { callAs, expect, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
+import { callAs, expect, openAdvanced, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 const user = (note: string) => [{ kind: "user" as const, note }];
@@ -48,6 +48,7 @@ const openImport = async (page: Page) => {
   await page.getByTestId("breadcrumb").waitFor();
   await page.getByTestId("open-import").click();
   await expect(page.getByTestId("import-page")).toBeVisible();
+  await openAdvanced(page);
 };
 
 const mainIds = async (server: Server) => {
@@ -80,6 +81,9 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("readiness-table")).toBeVisible();
     await expect(page.getByTestId("level-row-c2")).toContainText("C2 Containers");
     await expect(page.getByTestId("readiness-totals")).toContainText("decided");
+    // What is left is counted in things, never in a share or in time.
+    await expect(page.getByTestId("readiness")).not.toContainText("%");
+    await expect(page.getByTestId("readiness")).not.toContainText(/\bmin(ute)?s?\b/);
     await expect(page.getByTestId("recommendation")).toContainText("one level at a time");
     await expect(page.getByTestId("recommendation-rules")).toContainText("container candidates");
     await page.getByTestId("finalize-c1").click();
@@ -280,6 +284,7 @@ test.describe("the import page", () => {
 
     // A file chosen from disk replaces the text.
     await page.getByTestId("open-import").click();
+    await openAdvanced(page);
     await page.getByTestId("tab-paste").click();
     const file = path.join(server.root, "mine.json");
     fs.writeFileSync(file, json(importFile()));
@@ -312,6 +317,7 @@ test.describe("roles", () => {
     // The page itself, opened by its address, only reads.
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import"));
     await expect(page.getByTestId("import-readonly")).toBeVisible();
+    await openAdvanced(page);
     await expect(page.getByTestId("import-scan")).toBeDisabled();
     await expect(page.getByTestId("finalize-c1")).toHaveCount(0);
   });

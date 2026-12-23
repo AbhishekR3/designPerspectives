@@ -39,8 +39,33 @@ describe("dp scan", () => {
     expect(r.stdout).toMatch(/^Total /m);
     expect(fs.existsSync(path.join(importDir(dir), "evidence.json"))).toBe(true);
     expect(fs.existsSync(path.join(importDir(dir), "analysis.json"))).toBe(true);
+    // What BMO would read is said only to someone who connected an LLM (COD-17).
+    expect(r.stdout).not.toContain("BMO would read");
+    fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".dp", "bmo.json"), JSON.stringify({ enabled: true, contextWindows: { handoff: 200_000 } }));
+    expect(dp("scan", dir, "--plan").stdout).toMatch(/^BMO would read about \d+ tokens in \d+ pass(es)?\.$/m);
     // Without --plan the table is left out.
     expect(dp("scan", dir).stdout).not.toContain("Recommendation:");
+  });
+
+  it("says how many questions the interview has, or why its answers cannot be read", () => {
+    const dir = demoDir();
+    const r = dp("scan", dir);
+    expect(r.status, r.stderr).toBe(0);
+    const n = Number(/^(\d+) questions?; open the Import page \(dp serve\)\.$/m.exec(r.stdout)?.[1]);
+    expect(n).toBeGreaterThan(5);
+    const { interview } = JSON.parse(dp("scan", dir, "--json").stdout);
+    expect(Object.keys(interview)).toEqual(["questions", "levels"]);
+    expect(interview.questions).toBe(n);
+    expect(Object.keys(interview.levels).sort()).toEqual(["about", "c1", "c2", "c3"]);
+    expect(interview.levels.about.left).toBeGreaterThan(0);
+
+    fs.writeFileSync(path.join(importDir(dir), "interview.json"), "{ no json");
+    const bad = dp("scan", dir);
+    expect(bad.status, bad.stderr).toBe(0); // the scan itself needs no answer
+    expect(bad.stdout).toMatch(/^! architecture\/import\/interview\.json cannot be read, so dp does not write over it: /m);
+    expect(bad.stdout).not.toMatch(/questions?; open/);
+    expect(fs.readFileSync(path.join(importDir(dir), "interview.json"), "utf-8")).toBe("{ no json");
   });
 
   it("says how many imports match several files, so they are not counted", () => {
@@ -164,6 +189,24 @@ describe("dp import", () => {
     expect(dp("import", path.join(tmpDir(), "missing.json"), dir, "--check").status).toBe(1);
     expect(dp("import", undefined as unknown as string).status).toBe(1);
     expect(draftIds(dir)).toEqual([]);
+  });
+
+  it("--check says which key code dp does not take, and never whether a closed file is there", () => {
+    const dir = demoDir();
+    fs.mkdirSync(importDir(dir), { recursive: true });
+    fs.writeFileSync(path.join(importDir(dir), "intake.json"), JSON.stringify({ schemaVersion: 1, mustNotOpen: ["sample_code/payments/controller.ts"] }));
+    const f = c2();
+    const check = (p: string) => {
+      f.objects[0]!.evidence = [];
+      f.objects[0]!.keyCode = [{ path: p }];
+      const r = dp("import", fileOf(f), dir, "--check");
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      return r.stdout.split("\n").filter((l) => l.includes("keyCode"));
+    };
+    const [closed, missing] = [check("sample_code/payments/controller.ts"), check("sample_code/payments/none.ts")];
+    expect(closed).toHaveLength(1);
+    expect(missing).toHaveLength(1);
+    expect(closed[0]).not.toMatch(/not there|does not exist|no such/i);
   });
 
   it("prints the words of the file with what a terminal acts on as spaces", () => {

@@ -1666,7 +1666,7 @@ export interface HubInfo {
   readOnly: boolean;
 }
 
-/** `POST /api/hub/projects` (body `{id, name?, path?, template?, adopt?, onlyPeopleIAdd?}`): the new project's ID. */
+/** `POST /api/hub/projects` (body `{id, name?, path?, template?, from?, adopt?, expectModel?, brought?, onlyPeopleIAdd?}`): the new project's ID. */
 export interface NewProjectAnswer {
   id: string;
   /** Set when the body asked for "only people I add" (SEC-05): the creator's role in the new project (one that holds
@@ -2528,7 +2528,7 @@ export interface ImportOverview {
   state: { ignore: string[]; levels: Record<ScanLevel, boolean> };
   handoff: HandoffManifest | null;
   importDrafts: ImportDraftSummary[];
-  /** The questions of the interview (null before the first scan, or when the plan cannot be made). */
+  /** The questions of the interview (null before the first scan). */
   interview: InterviewSummary | null;
   /** Candidates rejected in the interview: shown beside Finalize. */
   rejected: InterviewRejected[];
@@ -2719,8 +2719,10 @@ export interface InterviewSection {
   pages: InterviewPage[];
   cards: InterviewCard[];
   counts: InterviewCounts;
-  /** Answered cards a build would write now. */
+  /** Answered cards a build has something to do with: what they say is not in the model yet. 0 unless the section is `open`. */
   ready: number;
+  /** With `ready` 0 in an open section of a level: why a build would give nothing, one sentence. */
+  idle?: string;
   /** Why this section cannot be built now, one sentence. */
   blocked?: string;
   /** The open draft made from this section. */
@@ -2755,9 +2757,9 @@ export interface InterviewRejected {
 
 /** `GET /api/import/interview`. */
 export interface InterviewResponse {
-  /** null before the first scan. */
+  /** null before the first scan, and when dp cannot make the questions from it (`problem` says so). */
   sections: InterviewSection[] | null;
-  /** Why nothing can be saved or built (interview.json or intake.json cannot be read), one sentence. */
+  /** Why nothing can be saved or built (interview.json or intake.json cannot be read, or the questions cannot be made), one sentence. */
   problem: string | null;
   /** Why a new scan would show more, one sentence for a "Scan again" button. It never blocks by itself (`InterviewSection.blocked` does). */
   rescan: string | null;

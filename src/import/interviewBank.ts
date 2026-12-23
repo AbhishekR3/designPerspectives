@@ -26,7 +26,7 @@ export const FLOOR = 6;
 export type Need =
   /** A sign of a web part: a published port, a webhook route, a k8s workload, a serverless function, or Customers ticked. */
   | "web"
-  /** Two or more containers: candidates not ignored, and containers of the own system on main. */
+  /** Two or more containers that do something, so no databases and queues: candidates not ignored, and containers of the own system on main. */
   | "containers"
   /** The section's container has two or more component folders. */
   | "folders"
@@ -70,13 +70,14 @@ export type Met =
  * What the rows (or the one named thing) of an answer become.
  * - `objects`: an object per row, named by `name`; `line` says which way the line goes, from the object's side: `out` = own end to
  *   the new object, `in` = new object to the own end, `way` = the row's `way`. The own end is the own system (C1), the part picked
- *   in `by` (C2: no part, no line) or the section's container (C3).
+ *   in `by` (C2: no part, no line) or the section's container (C3). `about`: the description when the person gives none, as a store
+ *   the scan finds gets one from its kind (`{kind}`: the label of the row's kind), so that nobody is asked what a database does.
  * - `lines`: a line per row, from `from` to `to`.
  * - `key-code`: added to the key code of the section's container; `technology`: added to its technology.
  * - `layer`: one component with every ticked folder; `files`: a component per ticked file.
  */
 export type Becomes =
-  | { kind: "objects"; type: ImportObjectType; external?: true; archType?: string; line?: "out" | "in" | "way"; label?: string }
+  | { kind: "objects"; type: ImportObjectType; external?: true; archType?: string; line?: "out" | "in" | "way"; label?: string; about?: string }
   | { kind: "lines"; label?: string }
   | { kind: "key-code" }
   | { kind: "technology" }
@@ -247,7 +248,7 @@ const C2: readonly StandingQuestion[] = [
       ),
       none("No"),
     ],
-    becomes: { kind: "objects", type: "container", line: "out" },
+    becomes: { kind: "objects", type: "container", line: "out", about: "{kind}" },
   },
   {
     key: "calls",
@@ -315,7 +316,7 @@ const C2: readonly StandingQuestion[] = [
     question: "Where does it keep the files it receives or makes?",
     why: "dp found no file storage.",
     choices: [some("Here", rows("Places", name("Name"), TECHNOLOGY, by("Used by"))), none("It keeps no files")],
-    becomes: { kind: "objects", type: "container", archType: "storage", line: "out", label: "Stores files in" },
+    becomes: { kind: "objects", type: "container", archType: "storage", line: "out", label: "Stores files in", about: "File storage" },
   },
   {
     key: "tools",
@@ -336,7 +337,15 @@ const C2: readonly StandingQuestion[] = [
     question: "Does it get settings or passwords from a store outside the code?",
     why: "Without it the system does not start, so it belongs on the diagram.",
     choices: [some("Yes, this", rows("Stores", name("Name"), TECHNOLOGY, by("Used by"))), none("No")],
-    becomes: { kind: "objects", type: "container", archType: "service", line: "out", label: "Reads settings from" },
+    becomes: { kind: "objects", type: "container", archType: "service", line: "out", label: "Reads settings from", about: "Keeps settings and passwords" },
+  },
+  // Without a condition, for the project with one container on main, all of it here and its file storage found.
+  {
+    key: "copies",
+    question: "Is its data copied to another place: a backup, a second database, a data warehouse?",
+    why: "A copy is usually set up outside the code, and other people may read it.",
+    choices: [some("Yes, here", rows("Places", name("Name"), TECHNOLOGY, by("Copied from"))), none("No, or it has no data")],
+    becomes: { kind: "objects", type: "container", archType: "storage", line: "out", label: "Copies its data to", about: "Holds a copy of the data" },
   },
 ];
 
@@ -432,7 +441,7 @@ const C3: readonly StandingQuestion[] = [
       ),
       none("Nothing that needs a box"),
     ],
-    becomes: { kind: "objects", type: "container", line: "out" },
+    becomes: { kind: "objects", type: "container", line: "out", about: "{kind}" },
   },
   {
     key: "rules",

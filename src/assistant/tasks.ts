@@ -19,11 +19,11 @@
  * known, else the settings' budget plus room for the rest), for a run, a handoff written and the CLI.
  */
 
-import type { CodeSource } from "../core/codeFiles.js";
+import type { CodeGate, CodeSource } from "../core/codeFiles.js";
 import { buildIndex, elementSummary } from "../core/modelEdits.js";
 import { intakeData, type Intake } from "../import/intake.js";
 import { checkImport, type ModelView } from "../import/checks.js";
-import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
+import { parseImportFile, pointer, schemaErrors, BMO_IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
 import type {
@@ -77,6 +77,8 @@ export interface TaskContext {
   model: ModelView;
   /** Where code paths and file evidence are checked; null: not checked (a warning says so). */
   code: CodeSource | null;
+  /** The file gate over `code`, for the key code of an import file (COD-15); none: a warning says that it was not checked. */
+  gate?: CodeGate | null;
   /** "direct" (default): the backend gets only this prompt. "handoff": a person's own coding agent runs it. */
   variant?: Variant;
   /** A run whose prompt is larger than this (estimated tokens) is refused as too large (`sizeRefusal`). */
@@ -495,7 +497,7 @@ function validateImport(taskId: TaskId, raw: string, ctx: TaskContext, rules: (f
   );
   if (file.promptVersion !== undefined && file.promptVersion !== PROMPT_VERSION)
     warnings.push({ pointer: "/promptVersion", message: `Written for prompt ${file.promptVersion}; this is prompt ${PROMPT_VERSION}.` });
-  const check = checkImport(file, ctx.model, ctx.code);
+  const check = checkImport(file, ctx.model, ctx.code, ctx.gate ?? null);
   errs.push(...check.errors);
   warnings.push(...check.warnings);
   if (errs.length) return fail(taskId, "import-file", errs);
@@ -1099,7 +1101,7 @@ export function getTask(id: string): Task<TaskInputs[TaskId]> {
 
 /** The JSON Schema an answer must follow (handed to backends that enforce one; the handoff writes it as schema.json), unless the built prompt has its own (`BuiltPrompt.schema`). */
 export function answerSchema(output: TaskOutput): object | undefined {
-  return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
+  return output === "import-file" ? BMO_IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
 }
 
 // ------------------------------------------------------------------ the size of a prompt

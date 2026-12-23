@@ -14,13 +14,30 @@
 
 import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, type CodeGate, type CodeSource } from "../core/codeFiles.js";
-import { buildIndex, CATALOG_KEY, CHILD_KIND, cleanPaths, CODE_KEY, getJson, getProps, isCleanId, ModelError, slugify, technologyCatalog, type Index } from "../core/modelEdits.js";
+import { checkKeyCode, keyCodeListText } from "../core/keyCode.js";
+import {
+  buildIndex,
+  CATALOG_KEY,
+  CHILD_KIND,
+  cleanKeyCode,
+  cleanPaths,
+  CODE_KEY,
+  getJson,
+  getProps,
+  isCleanId,
+  ModelError,
+  slugify,
+  storedCodePaths,
+  storedKeyCode,
+  technologyCatalog,
+  type Index,
+} from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { ImportReader } from "../core/importReader.js";
 import { trimEndSlashes } from "../core/util.js";
 import type { Kind, Workspace } from "../core/workspace.js";
-import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType } from "../shared/types.js";
+import type { Decision, FieldError, ImportCheck, ImportEvidence, ImportFile, ImportObjectType, KeyCodeCheck, KeyCodeEntry } from "../shared/types.js";
 import { secretIn } from "../assistant/redact.js";
 import { pointer } from "./schema.js";
 import { compileGlob, globMatches } from "./globs.js";
@@ -122,7 +139,7 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
  * `file` with a warning (COD-15); with no gate every entry stays and a warning says that they were not checked. `importToDraft`
  * always gives one, so nothing reaches a draft unchecked.
  */
-export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, _gate: CodeGate | null = null): ImportCheck {
+export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, gate: CodeGate | null = null): ImportCheck {
   const errors: FieldError[] = [];
   const warnings: FieldError[] = [];
   const err = (p: string, message: string) => errors.push({ pointer: p, message });
@@ -222,8 +239,10 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
 
   // ---- code paths
   let noCodeWarned = false;
-  const checkPaths = (at: string, paths: string[] | undefined) => {
+  /** `stored`: what the model's own element or relationship has already: a file may repeat it, whatever became of the folder (`dp check` says that). */
+  const checkPaths = (at: string, paths: string[] | undefined, stored: readonly string[]) => {
     (paths ?? []).forEach((p, j) => {
+      if (stored.includes(p)) return;
       const pp = pointer(pointer(at, "codePaths"), j);
       let clean: string;
       try {
@@ -241,8 +260,36 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
       if (clean !== "." && !code!.kind(clean)) err(pp, `"${p}" does not exist in ${code!.label}.`);
     });
   };
-  file.objects.forEach((o, i) => checkPaths(pointer("/objects", i), o.codePaths));
-  file.relationships.forEach((r, i) => checkPaths(pointer("/relationships", i), r.codePaths));
+  file.objects.forEach((o, i) => checkPaths(pointer("/objects", i), o.codePaths, storedCodePaths(idx.elements.get(o.id))));
+  file.relationships.forEach((r, i) => checkPaths(pointer("/relationships", i), r.codePaths, storedCodePaths(r.id === undefined ? undefined : idx.relationships.get(r.id))));
+
+  // ---- key code: the rules of the model, then whether each new entry is found (COD-15)
+  file.objects.forEach((o, i) => {
+    if (!o.keyCode?.length) return;
+    const at = pointer(pointer("/objects", i), "keyCode");
+    const kind = KIND_OF[o.type];
+    if (kind !== "container" && kind !== "component") return err(at, "Only containers and components have key code.");
+    const el = idx.elements.get(o.id);
+    const stored = storedKeyCode(el);
+    const codePaths = o.codePaths ?? storedCodePaths(el);
+    let entries: KeyCodeEntry[];
+    try {
+      entries = cleanKeyCode(o.keyCode, stored, codePaths);
+    } catch (e) {
+      if (e instanceof ModelError) return err(at, e.message);
+      throw e;
+    }
+    // What the model has already stays: the file only repeats it, and leaving it out would take it from the element.
+    const fresh = entries.filter((x) => !stored.some((s) => s.path === x.path && s.name === x.name));
+    if (!code || !gate) {
+      if (fresh.length) warn(at, "The key code was not checked against the code.");
+      return;
+    }
+    const lost = new Map<KeyCodeEntry, KeyCodeCheck>();
+    for (const c of checkKeyCode(code, gate, { codePaths, keyCode: fresh })) if (c.status !== "ok" && c.status !== "moved") lost.set(c.entry, c);
+    for (const [x, c] of lost) warn(pointer(at, entries.indexOf(x)), `Left out of the key code: ${keyCodeListText([x])}. ${c.text}`);
+    if (lost.size) o.keyCode = entries.filter((x) => !lost.has(x));
+  });
 
   // ---- relationships
   const elementExists = (id: string) => kindOf(id) !== null;

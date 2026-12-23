@@ -7,9 +7,18 @@ import type { CodeSource } from "../core/codeFiles.js";
 import type { Drafts } from "../core/drafts.js";
 import { ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
-import type { InterviewBuildResult } from "../shared/types.js";
+import type { FieldError, ImportReport, InterviewBuildResult, InterviewSection, ReviewItem } from "../shared/types.js";
+import { importFileFrom, type InterviewBuild } from "./fromInterview.js";
+import { ImportRejected, importToDraft, type ImportResult } from "./importer.js";
+import { loadInterview, type LoadedInterview } from "./importStatus.js";
+import type { InterviewInputs, InterviewPlan } from "./interview.js";
+import { fill } from "./interviewFamilies.js";
+import { writeInterview } from "./interviewState.js";
+import { TEXTS } from "./interviewTexts.js";
+import { readReview } from "./review.js";
+import { parseImportFile, pointer } from "./schema.js";
 
-/** Not built: the HTTP status and what the answer holds besides `detail` (409: `draftId`, `title`; 422: `errors`, `warnings`). */
+/** Not built: the HTTP status and what the answer holds besides `detail` (409: `draftId`, `title`; 422: `errors`, `warnings`, `held`). */
 export class InterviewBuildRefused extends ModelError {
   constructor(
     message: string,
@@ -32,6 +41,107 @@ export interface InterviewBuildOptions {
 }
 
 /** Refused while the section's last draft is open; a discarded or an applied one counts as none (`InterviewFile.drafts`). */
-export function buildInterviewDraft(_project: Project, _drafts: Drafts, _code: CodeSource, _o: InterviewBuildOptions): InterviewBuildResult {
-  throw new Error("not built yet");
+export function buildInterviewDraft(project: Project, drafts: Drafts, code: CodeSource, o: InterviewBuildOptions): InterviewBuildResult {
+  return buildFromLoaded(drafts, code, loadInterview(project, drafts), o);
+}
+
+/** The build, from a plan that is there. */
+export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInterview, o: InterviewBuildOptions): InterviewBuildResult {
+  const { plan, inputs, section } = open(l, o.section);
+  const b = importFileFrom(plan, inputs, section.id, o.by);
+  const held = b.held.length ? { held: b.held } : {};
+  if (!b.file.objects.length && !b.file.relationships.length) throw new InterviewBuildRefused(TEXTS.nothingReady, 422, held);
+  // The file goes through the same reader as one from outside, so no limit of the format is passed here in silence.
+  const { file, errors } = parseImportFile(JSON.stringify(b.file));
+  if (!file) throw refusedBy(errors, [], b);
+
+  const root = drafts.main.root;
+  const title = freeTitle(drafts, section);
+  let made: ImportResult;
+  try {
+    made = importToDraft(drafts, file, {
+      title,
+      ...(o.author === undefined ? {} : { author: o.author }),
+      date: o.now.slice(0, 10),
+      code,
+      evidence: inputs.evidence,
+      seeds: b.seeds,
+      replaceFields: b.replace,
+      refuseUnchanged: TEXTS.nothingNew,
+      finish: (draftId) => writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: { draftId, at: o.now } }, made: { ...l.file.made, ...b.made } }),
+    });
+  } catch (e) {
+    if (e instanceof ImportRejected) throw refusedBy(e.errors, e.warnings, b);
+    if (e instanceof ModelError) throw new InterviewBuildRefused(e.message, 422, held);
+    throw e;
+  }
+
+  const items = Object.values(readReview(drafts.main.dir, made.draftId)?.items ?? {});
+  const accepted = items.filter((x) => x.decision === "accepted");
+  return {
+    ...made,
+    section: section.id,
+    title,
+    accepted: accepted.length,
+    pending: items.length - accepted.length,
+    unchecked: accepted.filter((x) => x.level === "unverified").map(nameIn(b, inputs)),
+    unchanged: unchangedCards(b, new Set(items.map((x) => x.pointer)), made.report),
+    held: b.held,
+  };
+}
+
+/** The section to build, or why it cannot be built now. */
+function open(l: LoadedInterview, id: string): { plan: InterviewPlan; inputs: InterviewInputs; section: InterviewSection } {
+  const { plan, inputs } = l;
+  const no = (why: string): InterviewBuildRefused => new InterviewBuildRefused(why, 422);
+  if (l.problem) throw no(l.problem);
+  if (!plan || !inputs) throw no(TEXTS.noScan);
+  if (id === "about") throw no(TEXTS.aboutHasNoDraft);
+  const section = plan.sections.find((s) => s.id === id);
+  // `c3` only asks which containers to look inside.
+  if (!section?.level || (section.level === "c3" && !section.container)) throw no(section?.waiting ?? TEXTS.noSuchCard);
+  const draft = Object.hasOwn(inputs.openDrafts, id) ? inputs.openDrafts[id] : undefined;
+  if (draft) throw new InterviewBuildRefused(fill(TEXTS.draftOpen, { title: draft.title }), 409, { ...draft });
+  if (section.state !== "open") throw no(section.waiting ?? TEXTS.nothingReady);
+  if (section.blocked) throw no(section.blocked);
+  if (!section.ready) throw no(section.idle ?? TEXTS.nothingReady);
+  return { plan, inputs, section };
+}
+
+/** What to call an item of the review in a list: a line with its two ends, since many have the same label. */
+function nameIn(b: InterviewBuild, i: InterviewInputs): (item: ReviewItem) => string {
+  const names = new Map([...i.model.elements, ...b.file.objects].map((o) => [o.id, o.name]));
+  const lines = new Map(b.file.relationships.map((l, n) => [pointer("/relationships", n), `${names.get(l.source) ?? l.source} → ${names.get(l.target) ?? l.target}: ${l.description}`]));
+  return (item) => lines.get(item.pointer) ?? item.name;
+}
+
+/** The errors of the file, each with the card it comes from. */
+function refusedBy(errors: readonly FieldError[], warnings: readonly FieldError[], b: InterviewBuild): InterviewBuildRefused {
+  const withCard = (e: FieldError) => {
+    const card = b.seeds.get(e.pointer.split("/").slice(0, 3).join("/"))?.cards[0];
+    return card === undefined ? e : { ...e, card };
+  };
+  return new InterviewBuildRefused(new ImportRejected([...errors]).message, 422, {
+    errors: errors.map(withCard),
+    warnings: warnings.map(withCard),
+    ...(b.held.length ? { held: b.held } : {}),
+  });
+}
+
+/** "Import C1 (interview)", with a number behind it when a draft has that title already. */
+function freeTitle(drafts: Drafts, section: InterviewSection): string {
+  const what = section.level!.toUpperCase();
+  const title = `Import ${section.container ? `${what} ${section.container.name}` : what} (interview)`;
+  const taken = new Set(drafts.list().map((d) => d.title));
+  let n = 1;
+  while (taken.has(n === 1 ? title : `${title} (${n})`)) n++;
+  return n === 1 ? title : `${title} (${n})`;
+}
+
+/** The cards that changed nothing: the model has what they say. One whose value was kept from the model is in `report.kept`, with the reason. */
+function unchangedCards(b: InterviewBuild, changed: ReadonlySet<string>, report: ImportReport): string[] {
+  const kept = new Set(report.kept.map((k) => k.id));
+  const ids = new Map<string, string | undefined>([...b.file.objects.map((x, n) => [`/objects/${n}`, x.id] as const), ...b.file.relationships.map((x, n) => [`/relationships/${n}`, x.id] as const)]);
+  const did = new Set([...b.seeds].flatMap(([at, s]) => (changed.has(at) || kept.has(ids.get(at) ?? "") ? s.cards : [])));
+  return [...new Set([...b.seeds.values()].flatMap((s) => s.cards))].filter((c) => !did.has(c)).sort();
 }

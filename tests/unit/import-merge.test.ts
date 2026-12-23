@@ -74,6 +74,26 @@ describe("objects", () => {
     expect(messages(r)).toEqual(['Parts 1 and 2 give "orders-service" different values of the tag group "Risk": "Low" of part 1 is kept, "High" is left out.']);
   });
 
+  it("key code comes after the code paths, the first part's is kept whole, and what lies outside the merged code paths is left out", () => {
+    const pay = { path: "services/orders/pay.ts", name: "pay" };
+    const other = { path: "services/pay/main.ts" };
+    const kept = merge(
+      importFile("c2", [{ ...orders, codePaths: ["services/orders"], keyCode: [pay] }]),
+      importFile("c2", [{ ...orders, codePaths: ["services/orders"], keyCode: [{ path: "services/orders/run.ts" }] }]),
+    );
+    expect(kept.file.objects[0]!.keyCode).toEqual([pay]);
+    expect(Object.keys(kept.file.objects[0]!).slice(-4, -2)).toEqual(["codePaths", "keyCode"]);
+    expect(messages(kept)).toEqual([
+      'Parts 1 and 2 give different values for "keyCode" of "orders-service": "services/orders/pay.ts: pay" of part 1 is kept, "services/orders/run.ts" of part 2 is left out.',
+    ]);
+    const { codePaths: _c, ...open } = orders;
+    const outside = merge(importFile("c2", [{ ...orders, codePaths: ["./services/orders"] }]), importFile("c2", [{ ...open, keyCode: [pay, other] }]));
+    expect(outside.file.objects[0]!.keyCode).toEqual([pay]);
+    expect(outside.warnings).toEqual([{ pointer: "/objects/0/keyCode", message: expect.stringContaining("is not inside the code paths") }]);
+    expect(outside.warnings[0]!.message).toContain("(part 2)");
+    expect(parseImportFile(JSON.stringify(outside.file)).errors).toEqual([]);
+  });
+
   it("evidence is joined without repeats, up to what the schema takes", () => {
     const proof = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ kind: "file" as const, path: `f${from + i}.ts` }));
     const joined = merge(importFile("c2", [{ ...orders, evidence: proof(0, 3) }]), importFile("c2", [{ ...orders, evidence: proof(2, 3) }]));

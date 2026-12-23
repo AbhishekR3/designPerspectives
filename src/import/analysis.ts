@@ -13,10 +13,12 @@
  * - C2: a container with the same name (or id) as the candidate, or one that maps the candidate's folder;
  * - C3: a component that maps the folder (same folder, above or below it), or one with the folder's name that maps no code
  *   itself and sits in the container the folder belongs to: `orders/models` in the model does not decide `billing/models`;
- * - C4: a file under some element's code path.
+ * - C4: a file under some element's code path ("." is every file).
  * or the candidate is in the ignore list: an entry is a candidate id (`c1:system:Stripe`) or a glob of paths
  * (a candidate is ignored when all of its paths match), or a person rejected it in the interview (`outcomes`).
  * That order counts: ignored, then matched on main, then rejected.
+ *
+ * What the intake closes now is left out first (`openOnly`), so closing a path after a scan counts at once.
  *
  * Every candidate decided does not mean the model is complete: `cannotSee` says what the scan cannot see.
  *
@@ -31,6 +33,7 @@ import { buildIndex, CODE_KEY, getJson, ModelError, slugify } from "../core/mode
 import type { Kind, Workspace } from "../core/workspace.js";
 import { atomicWrite, isObj, stableJson, trimEndSlashes } from "../core/util.js";
 import { compileGlob, globMatches } from "./globs.js";
+import { openOnly } from "./openOnly.js";
 import { LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, type Intake } from "./intake.js";
@@ -233,7 +236,8 @@ export function intakeUnanswered(intake: Intake): string[] {
   return INTAKE_QUESTIONS.filter(([, get]) => get(intake) === "").map(([name]) => name);
 }
 
-export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake, state: AnalyseState): Analysis {
+export function analyse(scanned: Evidence, model: ModelSnapshot, intake: Intake, state: AnalyseState): Analysis {
+  const evidence = openOnly(scanned, intake);
   const st = intake.settings;
   const ignoreIds = new Set(state.ignore);
   const ignoreGlobs = state.ignore.filter((g) => !/^c[1-4]:/.test(g)).map((g) => compileGlob(g));
@@ -247,12 +251,18 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
 
   const els = model.elements;
   const ofKind = (...k: Kind[]) => els.filter((e) => k.includes(e.kind));
-  const decide = (c: Candidate, matcher: ModelObject | undefined) => {
+  const byId = new Map(els.map((e) => [e.id, e]));
+  /** `named`: a line of the model names it, which decides it too. */
+  const decide = (c: Candidate, matcher: ModelObject | undefined, named = false) => {
+    const said = state.outcomes && Object.hasOwn(state.outcomes, c.id) ? state.outcomes[c.id] : undefined;
+    // What the build wrote down is sure; the matcher goes by names and folders.
+    const became = typeof said === "object" ? byId.get(said.element) : undefined;
+    const on = became ?? matcher;
     if (ignoreIds.has(c.id) || (c.paths.length > 0 && c.paths.every(pathIgnored))) c.status = "ignored";
-    else if (matcher) {
+    else if (on || named) {
       c.status = "accepted";
-      c.matchedBy = matcher.id;
-    }
+      if (on) c.matchedBy = on.id;
+    } else if (said === "rejected") c.status = "rejected";
   };
   const fresh = (level: Level, kind: string, name: string, id: string, facts: Fact[], paths = facts.map((f) => f.path)): Candidate => ({
     id,
@@ -309,8 +319,8 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
     decide(
       c,
       c1els.find((e) => slug(e.id) === slug(route) || textOf(e).includes(r)),
+      relText.some((t) => t.includes(r)),
     );
-    if (c.status === "left" && relText.some((t) => t.includes(r))) c.status = "accepted";
     c1.push(c);
   }
   for (const c of c1) c.bytes = bytesOf(c.paths);
@@ -360,10 +370,12 @@ export function analyse(evidence: Evidence, model: ModelSnapshot, intake: Intake
   const unmapped: string[] = [];
   let mapped = 0;
   let ignoredFiles = 0;
+  // "." covers every file (a one-file script is one container with it); the matchers above ignore it, as it says nothing about one candidate.
   const allPaths = els.flatMap((e) => e.codePaths);
+  const everything = allPaths.includes(".");
   for (const f of [...c4].sort((a, b) => cmp(a.path, b.path))) {
     if (pathIgnored(f.path)) ignoredFiles++;
-    else if (allPaths.some((p) => covers(p, f.path))) mapped++;
+    else if (everything || allPaths.some((p) => covers(p, f.path))) mapped++;
     else unmapped.push(f.path);
   }
 

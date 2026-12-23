@@ -10,6 +10,7 @@ import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
+import { acceptedText, acceptedUnchecked, answeredText } from "./importReviewText";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
 
@@ -62,6 +63,16 @@ function WasLabel({ item }: { item: ReviewItem }) {
   );
 }
 
+/** What an accepted item rests on when dp could not check it, and who gave the answer it comes from. */
+function AcceptedLine({ item, me }: { item: ReviewItem; me: string | null }) {
+  const lines = [acceptedUnchecked(item) ? acceptedText(item.by, me) : null, answeredText(item)].filter((x) => x !== null);
+  return lines.length === 0 ? null : (
+    <div className="muted small review-accepted" data-testid="review-accepted">
+      {lines.join(". ")}
+    </div>
+  );
+}
+
 function CheckLine({ c }: { c: ReviewCheck }) {
   return (
     <li className={c.ok ? "ok" : "bad"} data-testid={`review-check-${c.rule}`}>
@@ -84,6 +95,8 @@ interface Props {
   draftId: string;
   /** May the signed-in person change this draft (its reviewer)? Without it the block is read-only. */
   canEdit: boolean;
+  /** The signed-in person's name, or null without sign-in. */
+  me: string | null;
   /** The model's version: the review is read again when it changes. */
   version: number | string;
   /** Show an item on the diagram (`object:<id>` and `relationship:<id>` keys). */
@@ -92,7 +105,7 @@ interface Props {
   onChanged(): Promise<void>;
 }
 
-export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: Props) {
+export function ImportReview({ draftId, canEdit, me, version, onPick, onChanged }: Props) {
   const [data, setData] = useState<ImportReviewResponse | null>(null);
   const [none, setNone] = useState(false);
   /** The draft was made by an import, but its review file is missing or unreadable (the server refuses to apply it until it is made again). */
@@ -153,6 +166,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
   const { review } = data;
   const c = counts(review);
   const low = data.lowConfidenceKeys;
+  const unchecked = Object.entries(review.items).filter(([, it]) => acceptedUnchecked(it));
   const at = Math.min(index, Math.max(0, low.length - 1));
   const key = low[at];
   const item = key ? review.items[key] : undefined;
@@ -288,6 +302,22 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
         </div>
       )}
 
+      {unchecked.length > 0 && (
+        <details className="import-details" data-testid="review-unchecked">
+          <summary>Accepted, but dp could not check ({unchecked.length})</summary>
+          <ul className="review-all">
+            {unchecked.map(([k, it]) => (
+              <li key={k}>
+                <button className="link" onClick={() => onPick(k, it)} title="Show it on the diagram">
+                  {it.name}
+                </button>
+                <AcceptedLine item={it} me={me} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {canEdit && (
         <FeedbackBox
           keep={`${draftId}|draft`}
@@ -314,6 +344,7 @@ export function ImportReview({ draftId, canEdit, version, onPick, onChanged }: P
                 {it.by ? ` by ${it.by}` : ""}
               </span>
               <WasLabel item={it} />
+              <AcceptedLine item={it} me={me} />
               {canEdit && (
                 <span className="row">
                   {it.decision !== "accepted" && (

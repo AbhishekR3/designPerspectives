@@ -9,8 +9,9 @@
  * The review level is computed here from what the tool can check, never taken from the file's `confidence`:
  * - verified: a cited scan fact is in evidence.json (its path is still there) and is about the item (its name or
  *   system is the item's name or ID, or its file is under one of the item's code paths); a `user` note that is
- *   found in text a person typed (the intake, the feedback on the item or the draft, the description of a
- *   describe-to-model draft: never the import file itself, which a model or a paste wrote); a manifest
+ *   found in text a person typed (the free-text answers of the intake, the feedback on the item or the draft, the
+ *   description of a describe-to-model draft, what they typed on the item's own interview cards: never the import file
+ *   itself, which a model or a paste wrote); a manifest
  *   the scan found (package.json, Dockerfile, compose file, ...) sits at a code path the item maps; the scan
  *   found a known service with the item's name; for a relationship between two components with mapped code,
  *   an import from one's code to the other's. A flow is as verified as its least verified step.
@@ -33,7 +34,8 @@
  * Decisions: `acceptAll` accepts only verified and partly verified items; an unverified one is accepted
  * only by `setDecision` on that item, recorded with who did it. Rejecting resets the item's change in the
  * draft with what depends on it (`Drafts.revertUnits`); items that this takes out with it are marked rejected
- * too. On apply, everything not accepted stays in the draft: the hooks registered at the end of this file
+ * too. An item the interview made (COD-17) is accepted as the review is written: a person answered its card
+ * (`ReviewSeed`). On apply, everything not accepted stays in the draft: the hooks registered at the end of this file
  * give `Drafts.apply` the items to hold, so a client cannot apply a held item by calling apply directly. A draft
  * that has an import file but no readable review is not applied at all (`verifyAgain(..., null)` makes the review
  * again with every item pending).
@@ -68,7 +70,9 @@ import {
   type ReviewRule,
   type ReviewState,
 } from "../shared/types.js";
-import { ensureImportGitignore } from "./intake.js";
+import { ensureImportGitignore, readIntake } from "./intake.js";
+import { family } from "./interviewFamilies.js";
+import { interviewPath, readInterview, takenIntake } from "./interviewState.js";
 import { importDir, importFilePath, pendingPath, reviewPath, sourceTextPath } from "./lastImport.js";
 import { readEvidence, type Evidence, type Fact } from "./scan.js";
 
@@ -404,6 +408,9 @@ export function subjectIn(key: string, pointer: string, file: ImportFile, v: Dra
 
 // ------------------------------------------------------------------ the state file
 
+/** The texts of a stored list; anything else in it is left out. */
+const textsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+
 function cleanCheck(v: unknown): ReviewCheck | null {
   if (!isObj(v) || !RULES.includes(v.rule as ReviewRule) || typeof v.ok !== "boolean") return null;
   const c: ReviewCheck = { rule: v.rule as ReviewRule, ok: v.ok };
@@ -445,6 +452,10 @@ export function readReview(modelDir: string, draftId: string): ReviewState | nul
       decision: v.decision as ReviewDecision,
     };
     if (typeof v.by === "string" && v.by) item.by = v.by;
+    for (const k of ["cards", "typed", "answeredBy"] as const) {
+      const texts = textsOf(v[k]);
+      if (texts.length) item[k] = texts;
+    }
     if (typeof v.feedback === "string" && v.feedback) item.feedback = v.feedback;
     if (typeof v.oldDescription === "string") item.oldDescription = v.oldDescription;
     items[key] = item;
@@ -478,6 +489,9 @@ export function reviewText(s: ReviewState): string {
       })),
       decision: i.decision,
       ...(i.by ? { by: i.by } : {}),
+      ...(i.cards?.length ? { cards: i.cards } : {}),
+      ...(i.typed?.length ? { typed: i.typed } : {}),
+      ...(i.answeredBy?.length ? { answeredBy: i.answeredBy } : {}),
       ...(i.feedback ? { feedback: i.feedback } : {}),
       ...(i.oldDescription !== undefined ? { oldDescription: i.oldDescription } : {}),
     };
@@ -537,18 +551,46 @@ interface Loaded {
   typed: string[];
 }
 
-/** Every string value in a parsed JSON value. */
-function stringsIn(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) stringsIn(x, out);
-  else if (isObj(v)) for (const x of Object.values(v)) stringsIn(x, out);
-  return out;
+/** The places of `about:runtime` ("In a cloud"): dp's own words, which an answer of the interview puts before a colon. */
+const RUNTIME_PLACES: readonly string[] = family("about:runtime").choices.map((c) => c.label);
+
+/** What a person typed of a runtime: without dp's own words in front, and nothing when it is only those. */
+function typedRuntime(runtime: string): string {
+  const place = RUNTIME_PLACES.find((p) => runtime === p || runtime.startsWith(`${p}: `));
+  return place === undefined ? runtime : runtime.slice(place.length + 2);
+}
+
+/**
+ * The answers of the intake that are free text: system.name, system.purpose, audience, ownership, runtime, glossary and
+ * scope.otherRepos. Never the services, the paths or the settings: those are choices, not statements. A text dp or the
+ * repository wrote, and a person only took (`takenIntake`), is not theirs. When interview.json cannot be read, dp cannot tell
+ * which those are, so nothing of the intake counts.
+ */
+function typedIntake(projectDir: string): string[] {
+  const { intake } = readIntake(projectDir);
+  let taken: ReadonlySet<string> = new Set();
+  if (fs.existsSync(interviewPath(projectDir))) {
+    const { file, problem } = readInterview(projectDir);
+    if (problem !== null) return [];
+    taken = takenIntake(file);
+  }
+  const fields: [string, string[]][] = [
+    ["system.name", [intake.system.name]],
+    ["system.purpose", [intake.system.purpose]],
+    ["audience", [intake.audience]],
+    ["ownership", [intake.ownership]],
+    ["runtime", [typedRuntime(intake.runtime)]],
+    ["glossary", intake.glossary.flatMap((g) => [g.term, g.means])],
+    ["scope.otherRepos", intake.scope.otherRepos],
+  ];
+  return fields.flatMap(([field, texts]) => (taken.has(field) ? [] : texts.filter(Boolean)));
 }
 
 /**
  * The text a `user` note can be found in: what a person typed and the server holds, never what the import file
- * says about itself: the intake's values, the description of a describe-to-model draft (`files/<id>.source.txt`),
- * the draft-wide feedback, and the answers and items people wrote on the checklist (never a BMO item's own text). The feedback of one item is added when that item is checked.
+ * says about itself: the intake's free-text answers, the description of a describe-to-model draft (`files/<id>.source.txt`),
+ * the draft-wide feedback, and the answers and items people wrote on the checklist (never a BMO item's own text). The feedback of one item,
+ * and what was typed on its interview cards, are added when that item is checked.
  */
 function typedTexts(modelDir: string, draftId: string, state: ReviewState): string[] {
   let source: string | null = null;
@@ -565,12 +607,7 @@ function typedTexts(modelDir: string, draftId: string, state: ReviewState): stri
  * description a describe-to-model draft is made from), the draft-wide feedback, the checklist. The BMO evaluation uses it.
  */
 export function typedTextsAt(modelDir: string, sourceText: string | null, draftFeedback: string | null = null): string[] {
-  const out: string[] = [];
-  try {
-    stringsIn(JSON.parse(fs.readFileSync(path.join(importDir(modelDir), "intake.json"), "utf-8")), out);
-  } catch {
-    // No intake (or not readable): nothing to find notes in.
-  }
+  const out = typedIntake(path.dirname(modelDir));
   if (sourceText) out.push(sourceText);
   if (draftFeedback) out.push(draftFeedback);
   // What people wrote on the checklist: answers, corrections, notes, and the items they typed (REC-05).
@@ -617,7 +654,8 @@ function recheck(l: Loaded, keys: string[] | null): void {
       cache.set(key, item.level);
       return item.level;
     }
-    const { level, checks } = reviewLevel(subject, l.evidence, l.code, item.feedback ? [...l.typed, item.feedback] : l.typed, imports);
+    const own = [...(item.typed ?? []), ...(item.feedback ? [item.feedback] : [])];
+    const { level, checks } = reviewLevel(subject, l.evidence, l.code, own.length ? [...l.typed, ...own] : l.typed, imports);
     if (keys === null || keys.includes(key)) Object.assign(item, { name: subject.name, level, checks });
     cache.set(key, level);
     return level;
@@ -645,7 +683,8 @@ function liveItems(drafts: Drafts, draftId: string, state: ReviewState): Map<str
 
 /**
  * Write the review of a new import draft (called by `importToDraft`): the import file is kept as
- * `files/<draftId>.json`, each origin becomes a pending item, and every level is computed.
+ * `files/<draftId>.json`, each origin becomes a pending item, and every level is computed. Then the items of `opts.seeds` are
+ * accepted, in the same write: a person answered their cards. One of "Approve all of these" that dp could not check waits.
  */
 export function createReview(drafts: Drafts, draftId: string, file: ImportFile, origins: ImportOrigin[], opts: ReviewOptions = {}): ReviewState {
   const dir = drafts.main.dir;
@@ -654,7 +693,8 @@ export function createReview(drafts: Drafts, draftId: string, file: ImportFile, 
   atomicWrite(importFilePath(dir, draftId), text);
   if (opts.sourceText) atomicWrite(sourceTextPath(dir, draftId), opts.sourceText);
   const items: Record<string, ReviewItem> = {};
-  for (const o of origins)
+  for (const o of origins) {
+    const seed = opts.seeds?.get(o.pointer);
     items[o.key] ??= {
       kind: o.kind,
       name: "",
@@ -662,8 +702,10 @@ export function createReview(drafts: Drafts, draftId: string, file: ImportFile, 
       level: "unverified",
       checks: [],
       decision: "pending",
+      ...(seed ? { cards: seed.cards, typed: seed.typed, answeredBy: seed.answeredBy } : {}),
       ...(o.oldDescription !== undefined ? { oldDescription: o.oldDescription } : {}),
     };
+  }
   const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
   recheck(
     {
@@ -676,6 +718,12 @@ export function createReview(drafts: Drafts, draftId: string, file: ImportFile, 
     },
     null,
   );
+  for (const item of Object.values(items)) {
+    const seed = opts.seeds?.get(item.pointer);
+    if (!seed || (seed.all && item.level === "unverified")) continue;
+    item.decision = "accepted";
+    if (seed.by) item.by = seed.by;
+  }
   writeReview(dir, draftId, state);
   return state;
 }

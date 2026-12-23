@@ -18,7 +18,7 @@
  */
 
 import { ARCH_TYPES, CONNECTOR_KINDS } from "../core/modelEdits.js";
-import { IMPORT_CONFIDENCE, IMPORT_LEVELS, IMPORT_OBJECT_TYPES, IMPORT_SOURCES, type FieldError, type ImportFile } from "../shared/types.js";
+import { IMPORT_CONFIDENCE, IMPORT_LEVELS, IMPORT_OBJECT_TYPES, IMPORT_SOURCES, KEY_CODE_MAX, type FieldError, type ImportFile } from "../shared/types.js";
 
 export const IMPORT_SCHEMA_VERSION = 1;
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -82,6 +82,19 @@ const evidence: Schema = {
 
 const technologies = list(text(200, 1), 50);
 const codePaths = list(text(1000, 1), 200);
+/** Key code (COD-15): the bounds of `cleanKeyCode`, which checks.ts runs on it as well. */
+const keyCode: Schema = {
+  ...list(
+    {
+      type: "object",
+      properties: { path: text(1000, 1), name: text(120, 1), line: { type: "integer", minimum: 1 }, note: text(200) },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    KEY_CODE_MAX,
+  ),
+  description: "Containers and components: the files to open first, and names in them. Each file lies inside the object's code paths.",
+};
 const evidenceList: Schema = { type: "array", items: { $ref: "#/$defs/evidence" }, maxItems: 20 };
 const confidence: Schema = { enum: [...IMPORT_CONFIDENCE], description: "The writer's own confidence. Shown in review, never used to decide anything." };
 
@@ -105,6 +118,7 @@ const object: Schema = {
       maxProperties: 50,
     },
     codePaths,
+    keyCode,
     evidence: evidenceList,
     confidence,
   },
@@ -208,7 +222,10 @@ export const IMPORT_SCHEMA: Schema = {
  * The schema as BMO's prompts print it (prompts.ts, tasks.ts). It is `IMPORT_SCHEMA` without `keyCode`, so a prompt of Wave 15a
  * has the same bytes as before; Wave 15b raises the template versions once and removes it.
  */
-export const BMO_IMPORT_SCHEMA: Schema = IMPORT_SCHEMA;
+export const BMO_IMPORT_SCHEMA: Schema = (() => {
+  const { keyCode: _keyCode, ...properties } = object.properties as Record<string, Schema>;
+  return { ...IMPORT_SCHEMA, $defs: { evidence, object: { ...object, properties }, relationship, flow, decision } };
+})();
 
 // ------------------------------------------------------------------ reading
 

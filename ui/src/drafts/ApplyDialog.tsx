@@ -4,15 +4,30 @@ import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
-import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, ReviewState } from "../types";
+import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
+import { goOnText, nextSection } from "../pages/interviewText";
 import { ChangeList } from "./ChangeList";
 import { SummaryChips } from "./DraftList";
+
+/** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
+const partOf = (draftId: string): Promise<string | null> =>
+  api.interview().then(
+    (r) => r.sections?.find((s) => s.draft?.draftId === draftId)?.id ?? null,
+    () => null,
+  );
+/** What the guided import asks about next, now that the draft of `part` is in the main model. */
+const partAfter = (part: string): Promise<InterviewSection | null> =>
+  api.interview().then(
+    (r) => nextSection(r.sections ?? [], part),
+    () => null,
+  );
 
 /** Confirm applying a draft: what main will get, and conflicts that stop it. */
 export function ApplyDialog({
   draftId,
   title,
   branch,
+  guided = false,
   onClose,
   onApplied,
   beforeApply,
@@ -20,15 +35,23 @@ export function ApplyDialog({
   draftId: string;
   title: string;
   branch?: string;
+  /** The person may answer in the guided import: after a draft of it, the dialog offers its next part. */
+  guided?: boolean;
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
-  onApplied(r: ApplyResponse, acceptedItems: number | null): void;
+  /** `next`: the part of the guided import the person goes on with. */
+  onApplied(r: ApplyResponse, acceptedItems: number | null, next?: string): void;
 }) {
   const [preview, setPreview] = useState<ApplyPreviewResponse | null>(null);
   const [deleteThreads, setDeleteThreads] = useState(true);
-  // The answer of an apply that dealt with comment threads: shown until the person closes it (then the app is told).
-  const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string> } | null>(null);
+  // The answer of an apply that dealt with comment threads, or after which the guided import goes on: shown until the person closes it (then the app is told).
+  const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string>; next: InterviewSection | null } | null>(null);
+  const part = useRef<Promise<string | null> | null>(null);
+  // Asked while the draft is there: once it is applied, nothing says which part it was made from.
+  useEffect(() => {
+    part.current = guided ? partOf(draftId) : null;
+  }, [guided, draftId]);
   // An import draft with items that are not accepted: how many are accepted (read from its review).
   const [review, setReview] = useState<ReviewState | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -76,8 +99,10 @@ export function ApplyDialog({
     try {
       const mine = (preview?.threads ?? []).filter((t) => t.mayDelete);
       const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
-      if (r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length) {
-        setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])) });
+      const from = r.kept ? null : ((await part.current) ?? null);
+      const next = from ? await partAfter(from) : null;
+      if (next || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length) {
+        setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])), next });
         return;
       }
       onApplied(r, accepted);
@@ -129,11 +154,17 @@ export function ApplyDialog({
             </>
           )}
         </div>
+        {result.next && <p>The draft is in the main model. The guided import can go on from here.</p>}
         <div className="modal-actions">
           <span className="spacer" />
-          <button className="primary" onClick={() => onApplied(result.r, result.accepted)} data-testid="apply-result-done">
+          <button className={result.next ? undefined : "primary"} onClick={() => onApplied(result.r, result.accepted)} data-testid="apply-result-done">
             Done
           </button>
+          {result.next && (
+            <button className="primary" onClick={() => onApplied(result.r, result.accepted, result.next!.id)} data-testid="apply-go-on">
+              {goOnText(result.next)}
+            </button>
+          )}
         </div>
       </Modal>
     );

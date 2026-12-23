@@ -1,7 +1,7 @@
 /** Stage P5: nothing spills, overlaps or is cut off at the usual window sizes, with long names. Geometry, not pixels. */
 import { type Locator, type Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { clickEmptyCanvas, expect, node, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
+import { clickEmptyCanvas, expect, node, openAdvanced, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
 
 type Box = { x: number; y: number; width: number; height: number };
 const SIZES = [
@@ -529,6 +529,7 @@ for (const size of SIZES) {
     test("the import page: sections, tables and the paste box fit", async ({ page }) => {
       await page.getByTestId("breadcrumb").waitFor();
       await byId(page, "open-import").click();
+      await openAdvanced(page);
       await byId(page, "import-scan").click();
       await expect(byId(page, "readiness-table")).toBeVisible();
       await byId(page, "tab-paste").click();

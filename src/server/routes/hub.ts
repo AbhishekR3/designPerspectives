@@ -24,6 +24,7 @@ import type {
   HistoryList,
   HomeNotices,
   HomeSummary,
+  HubFoldersAnswer,
   HubInfo,
   AttentionItem,
   SharedUsage,
@@ -60,6 +61,8 @@ export interface HubCtx {
   sync?(projects: readonly string[]): void;
   /** Hub: catalog changes copied into projects, newest first. */
   updates?(): CatalogUpdate[];
+  /** Hub: the folders in it a new project can start from (HUB-01). It reads the disk: only after `needAdmin`. */
+  folders?(): HubFoldersAnswer;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
   now(): number;
 }
@@ -192,6 +195,17 @@ export function registerHub(app: Hono, hub: HubCtx): void {
     syncVisible(hub, c);
     return c.json(hubInfo(hub, c));
   });
+
+  /**
+   * The folders inside the hub a new project can use, for "How do you want to start?" (HUB-01): names only, for a person with
+   * `hub.admin`, asked before the disk is read. A single project has none, so the route is a hub's.
+   */
+  const { folders } = hub;
+  if (folders)
+    app.get("/api/hub/folders", (c) => {
+      needAdmin(hub, c);
+      return c.json(folders() satisfies HubFoldersAnswer);
+    });
 
   app.get("/api/home", (c) => {
     const projects: HomeProject[] = visibleEntries(hub, c).map((e) => ({

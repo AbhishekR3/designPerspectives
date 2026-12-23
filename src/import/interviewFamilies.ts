@@ -8,10 +8,10 @@
  * are in interviewBank.ts and use the same `ChoiceSpec` and `FieldSpec`.
  *
  * Texts are plain, never Markdown. `{x}` is filled by `fill`; which values a family gets is in its `variants` comment. A number
- * never stands alone in a text: `{files}` and `{packages}` are phrases made by `counted` ("1 source file", "14 source files").
+ * never stands alone in a text: `{files}`, `{packages}` and `{imports}` are phrases made by `counted` ("1 source file", "14 source files").
  */
 
-import type { InterviewColumn, InterviewLevel, InterviewOption, InterviewStep, ScanEcosystem } from "../shared/types.js";
+import type { InterviewCard, InterviewChoice, InterviewColumn, InterviewField, InterviewLevel, InterviewOption, InterviewStep, ScanEcosystem } from "../shared/types.js";
 import { slugify } from "../core/modelEdits.js";
 import { SCAN_ECOSYSTEMS } from "../shared/types.js";
 import { standing, type StandingQuestion } from "./interviewBank.js";
@@ -80,6 +80,8 @@ export interface Wording {
   choices: readonly string[];
   /** Other labels for choices of the family. The key keeps its meaning. */
   labels?: Readonly<Record<string, string>>;
+  /** The family's fields stand on this choice, not on the card: dp proposes to write nothing, so there is nothing of it to check. */
+  fieldsOn?: string;
 }
 
 export interface CardFamily {
@@ -200,7 +202,7 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "parts", step: 2, title: "Parts inside", page: "Is each of these folders a component?" },
     { id: "lines", step: 2, title: "Lines between the parts", page: "Is each of these a real connection?" },
     { id: "owners", step: 2, title: "Owners", page: "Who owns each of these?" },
-    { id: "files", step: 2, title: "Files to open first", page: "Which files should a reader of each of these open first?" },
+    { id: "files", step: 2, title: "Files to open first", page: "Which files should a reader of each of these open first?", rows: true },
     STANDING_GROUP,
     ...LEVEL_END,
   ],
@@ -251,7 +253,7 @@ export const CALLS_LABEL = "Calls";
 /** The prefilled label of a line in from a webhook's caller. */
 export const WEBHOOK_LABEL = "Sends events to";
 /** "Starts after" in a compose file is taken for a call only when the other service is one of these (`archType`): nobody waits for a database without using it. */
-export const BACKED_START_KINDS: ReadonlySet<string> = new Set(["database", "cache", "queue"]);
+export const BACKED_START_KINDS: ReadonlySet<string> = new Set(["database", "cache", "queue", "storage"]);
 
 /** Folder names that are layers, not features, compared in lower case. Two or more beside each other make a `c3:layers` card. */
 export const LAYER_NAMES: ReadonlySet<string> = new Set([
@@ -933,12 +935,14 @@ const C2: readonly CardFamily[] = [
         why: "dp found {name} in {file}, and nothing there says that it runs on its own.",
         choices: ["same", "yes", "library"],
         labels: { same: "The same part", yes: "Two parts" },
+        fieldsOn: "yes",
       },
       dev: {
         question: "{what} looks like a local test tool. Leave it out?",
         why: "It is in {file}. Tools for a developer's machine are usually not on the diagram.",
         choices: ["no", "yes"],
         labels: { no: "Leave it out", yes: "No, it is a part of the system" },
+        fieldsOn: "yes",
       },
     },
     // `provider` only on a database, a cache, a queue, a search engine or a file storage.
@@ -1193,8 +1197,8 @@ const C3: readonly CardFamily[] = [
     group: "lines",
     basis: "approximate",
     backed: "always",
-    // {a} {b} {files} ("2 files", the ones that import it) {file} (the first)
-    variants: { only: { question: "Does {a} call {b}?", why: "dp found the import by its pattern in {files} of {a}, first in {file}.", choices: ["yes", "no", "turn"] } },
+    // {a} {b} {imports} ("2 imports": a file that imports two files of the folder counts twice) {file} (the first)
+    variants: { only: { question: "Does {a} call {b}?", why: "dp reads imports by their pattern. It found {imports} of {b} in {a}, first in {file}.", choices: ["yes", "no", "turn"] } },
     fields: [LABEL],
     choices: LINE_CHOICES,
     checklist: true,
@@ -1249,7 +1253,10 @@ const ANY: readonly CardFamily[] = [
     basis: "person",
     backed: "never",
     // {name}. `technology` only at C2 and C3 where it is empty; `description` only where it is empty.
-    variants: { only: { question: "In one sentence, what does {name} do?", why: "A box with no description helps only the people who know it already.", choices: ["set"] } },
+    variants: {
+      only: { question: "In one sentence, what does {name} do?", why: "A box with no description helps only the people who know it already.", choices: ["set"] },
+      technology: { question: "What is {name} built with?", why: "The technology stands on the box, below the name.", choices: ["set"] },
+    },
     fields: [DESCRIPTION, TECHNOLOGY],
     choices: [{ key: "set", label: "Save", writes: ["value"] }],
     checklist: false,
@@ -1296,7 +1303,7 @@ const BY_KEY = new Map<FamilyKey, CardFamily>([...ABOUT, ...C1, ...C2, ...C3, ..
 export const FAMILIES: readonly CardFamily[] = FAMILY_KEYS.map((k) => BY_KEY.get(k)!);
 export const family = (key: FamilyKey): CardFamily => BY_KEY.get(key)!;
 
-/** "1 source file", "14 source files": a count with its word, for `{files}` and `{packages}`. English adds an s to every word used here. */
+/** "1 source file", "14 source files": a count with its word, for `{files}`, `{packages}` and `{imports}`. English adds an s to every word used here. */
 export const counted = (n: number, word: string): string => `${n} ${n === 1 ? word : `${word}s`}`;
 
 /** A new element's ID from its base (dp's own name for it): its slug, at most 78 characters, and still a slug after the cut, so that "-2" fits behind it. */
@@ -1431,6 +1438,15 @@ export function choiceOf(cardId: string, choice: string): ChoiceSpec | null {
 
 /** The answer writes to a draft, so the fingerprint is held against it and a build can use it. */
 export const writesDraft = (cardId: string, choice: string): boolean => (choiceOf(cardId, choice)?.writes ?? []).some((w) => w === "object" || w === "line" || w === "value");
+
+/**
+ * The fields of an answer, as they have to be filled: the card's own, then the choice's. A choice that writes nothing ("No line",
+ * "Leave them out") needs none of the card's own: nobody has to say what passes along a line that is not there.
+ */
+export function fieldsAsked(card: Pick<InterviewCard, "id" | "fields">, choice: InterviewChoice): InterviewField[] {
+  const nothing = choiceOf(card.id, choice.key)?.writes.length === 0;
+  return [...(nothing ? card.fields.map(({ required: _required, ...f }) => f as InterviewField) : card.fields), ...(choice.fields ?? [])];
+}
 
 /** "I don't know" puts the question on the checklist. */
 export const onChecklist = (cardId: string): boolean => familyOf(cardId)?.family.checklist ?? false;

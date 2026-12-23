@@ -152,7 +152,11 @@ describe('"only people I add" (SEC-05)', () => {
     const before = usersText(dir);
     const hubBefore = fs.readFileSync(path.join(dir, HUB_FILE), "utf-8");
     const arch = await hubClient(dir).as("architect");
-    const r = await arch.post("/api/hub/projects", { id: "legacy", adopt: true, onlyPeopleIAdd: true });
+    // The folder's own accepted roles have to be confirmed first (Wave 15a).
+    const brings = await arch.post("/api/hub/projects", { id: "legacy", adopt: true, onlyPeopleIAdd: true });
+    expect(brings.status).toBe(409);
+    expect(brings.json()).toMatchObject({ brought: true, roles: ["Architect loses `people.manage`."] });
+    const r = await arch.post("/api/hub/projects", { id: "legacy", adopt: true, onlyPeopleIAdd: true, brought: brings.json().hash });
     expect(r.status).toBe(422);
     expect(r.json().detail).toContain("people.manage");
     expect(usersText(dir)).toBe(before);

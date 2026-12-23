@@ -67,6 +67,11 @@ import type {
   ImportExample,
   ImportOverview,
   ImportReviewResponse,
+  InterviewBuildResult,
+  InterviewFilesAnswer,
+  InterviewResponse,
+  InterviewSave,
+  InterviewSaveResult,
   ReviewActionResult,
   ScanLevel,
   ChecklistItem,
@@ -471,6 +476,12 @@ export const api = {
   importHandoffResult: (text?: string) => request<ImportDraftResult>("POST", "/import/handoff/result", text === undefined ? {} : { text }),
   importIgnore: (path: string, remove = false) => request<ImportOverview>("POST", "/import/ignore", { path, ...(remove ? { remove: true } : {}) }),
   importLevel: (level: ScanLevel, final: boolean) => request<ImportOverview>("POST", `/import/levels/${level}`, { final }),
+  // The guided import (COD-17): always about the main model. The files and the search are for the card's own key code field.
+  interview: () => request<InterviewResponse>("GET", "/import/interview", undefined, { main: true }),
+  interviewSave: (body: InterviewSave) => request<InterviewSaveResult>("PUT", "/import/interview/answers", body, { main: true }),
+  interviewBuild: (section: string) => request<InterviewBuildResult>("POST", "/import/interview/build", { section }, { main: true }),
+  interviewFiles: (card: string) => request<InterviewFilesAnswer>("GET", `/import/interview/files?card=${enc(card)}`, undefined, { main: true }),
+  interviewSearch: (card: string, q: string) => request<CodeSearchResult>("GET", `/import/interview/search?card=${enc(card)}&q=${enc(q)}`, undefined, { main: true }),
   importReview: () => request<ImportReviewResponse>("GET", "/import/review"),
   /** One review item: `key` is `object:<id>`, `relationship:<id>`, ... (the ":" stays as it is in the path). */
   reviewItem: (key: string, body: { action: "verify" | "accept" | "reject" | "pending" | "feedback"; text?: string }) =>

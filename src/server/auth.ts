@@ -29,6 +29,8 @@
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
  *   Removing a stored file is decided on main whatever version the request shows (STORE_ROUTES): it needs `edit` there.
  * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again).
+ * - `import`: a draft made from the interview's answers (Wave 15a) accepts what people answered, so its route also needs
+ *   `draft.create` and `draft.edit`; an answer that loosens what may be opened needs `import.final` (routes/import.ts asks again).
  * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
  * A refusal names the missing permission ("You need `draft.apply` here: ...").
  *
@@ -256,6 +258,10 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/import/review/feedback": "edit",
   "POST /api/import/ignore": "import.final",
   "POST /api/import/levels/:level": "import.final",
+  // Wave 15a: the guided interview. An answer that loosens what may be opened needs `import.final` too, and a build makes a draft
+  // and accepts what people answered, so its handler also asks for `draft.create` and `draft.edit` (routes/import.ts)
+  "PUT /api/import/interview/answers": "import",
+  "POST /api/import/interview/build": "import",
   // routes/bmo.ts: the settings are the hub permission `bmo.settings`; a run is `bmo.run` (a task that writes needs its draft right too)
   "PUT /api/bmo/settings": "bmo.settings",
   // Wave 25a: the project's "not a secret" list and the Test per route are BMO settings too

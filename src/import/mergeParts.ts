@@ -11,15 +11,17 @@
  *   relationship counts on its own, as the importer writes two: a half that is there already is not written again.
  * - Whatever names an object that no part proposes and the model does not have is left out (an earlier part was asked again since), and
  *   so is a relationship between an object and what is inside it (its end was a candidate, which has no place yet).
+ * - Key code lies inside the code paths of its object, as a model asks: an entry of a part whose code paths were not the ones kept is left out.
  * - Flows and decisions are the same by title, and name the relationships as they are called in the merged file.
  *
  * Pure: it reads the model and changes nothing. The caller checks the result (`checkImport`), as any import file.
  */
 
-import { buildIndex, type Index } from "../core/modelEdits.js";
+import { keyCodeListText } from "../core/keyCode.js";
+import { buildIndex, normpath, pathsCover, storedCodePaths, storedKeyCode, type Index } from "../core/modelEdits.js";
 import { lineBreaksAsSpaces, trimSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
-import type { FieldError, ImportDecision, ImportEvidence, ImportFile, ImportFlow, ImportObject, ImportRelationship } from "../shared/types.js";
+import type { FieldError, ImportDecision, ImportEvidence, ImportFile, ImportFlow, ImportObject, ImportRelationship, KeyCodeEntry } from "../shared/types.js";
 import { planRelationships, resolveRelRef, type PlannedRel } from "./checks.js";
 import { MAX_OBJECTS, MAX_RELATIONSHIPS, pointer } from "./schema.js";
 
@@ -43,7 +45,7 @@ export const isCandidateId = (id: string): boolean => /^c[23]:/.test(id);
 const MAX_EVIDENCE = 20;
 const MAX_LISTED = { flows: 200, decisions: 200, ignore: 2000, questions: 200, assumptions: 200 } as const;
 
-const OBJECT_FIELDS = ["type", "name", "external", "parent", "description", "technologies", "archType", "owner", "codePaths", "confidence"] as const;
+const OBJECT_FIELDS = ["type", "name", "external", "parent", "description", "technologies", "archType", "owner", "codePaths", "keyCode", "confidence"] as const;
 const REL_FIELDS = ["description", "technologies", "kind", "viaDescription", "codePaths", "confidence"] as const;
 
 /** A merged object or relationship, and which part gave each of its fields. */
@@ -81,7 +83,8 @@ const legKey = (l: Leg): string => `${pairKey(l)}\u0000${l.description.trim().to
 const SHOWN = 100;
 /** A value as a warning quotes it. */
 function quoted(v: unknown): string {
-  const chars = [...lineBreaksAsSpaces(Array.isArray(v) ? v.join(", ") : String(v))];
+  const list = Array.isArray(v) ? (typeof v[0] === "object" ? keyCodeListText(v) : v.join(", ")) : String(v);
+  const chars = [...lineBreaksAsSpaces(list)];
   return JSON.stringify(chars.length > SHOWN ? `${chars.slice(0, SHOWN - 1).join("")}…` : chars.join(""));
 }
 
@@ -250,6 +253,26 @@ class Merger {
     if (own !== undefined || this.#known(id)) return own ?? id;
     for (const { objects } of this.#renamed.values()) if (objects.has(id)) return objects.get(id)!;
     return id;
+  }
+
+  /** Key code outside the code paths the merged object has (another part's were kept): a file with it would be refused. */
+  dropKeyCodeOutside(): void {
+    // As `cleanPaths` and `cleanKeyCode` write them: a part may have written "./api".
+    const clean = (p: string) => normpath(p.trim().replace(/\\/g, "/"));
+    for (const k of this.#objects) {
+      const o = k.value;
+      if (!o.keyCode?.length) continue;
+      const el = this.#idx.elements.get(o.id);
+      const paths = (o.codePaths?.length ? o.codePaths : storedCodePaths(el)).map(clean);
+      const stored = storedKeyCode(el);
+      const inside = (x: KeyCodeEntry) => !paths.length || pathsCover(paths, clean(x.path)) || stored.some((s) => s.path === clean(x.path) && s.name === x.name);
+      const outside = o.keyCode.filter((x) => !inside(x));
+      if (!outside.length) continue;
+      this.#warn(`The key code ${quoted(outside)} of "${o.id}" (part ${k.from.get("keyCode")}) is left out: it is not inside the code paths ${quoted(paths)}.`, k, "keyCode");
+      const left = o.keyCode.filter(inside);
+      if (left.length) o.keyCode = left;
+      else delete o.keyCode;
+    }
   }
 
   /** Two objects of different parts that map the same code: perhaps one thing under two names. dp cannot tell, so it says so. */
@@ -524,8 +547,8 @@ class Merger {
 }
 
 /** The fields in the schema's order, so the file does not depend on the order each part wrote them in. */
-function objectInOrder({ id, type, name, external, parent, description, technologies, archType, owner, tags, codePaths, evidence, confidence }: ImportObject): ImportObject {
-  return defined({ id, type, name, external, parent, description, technologies, archType, owner, tags, codePaths, evidence, confidence });
+function objectInOrder({ id, type, name, external, parent, description, technologies, archType, owner, tags, codePaths, keyCode, evidence, confidence }: ImportObject): ImportObject {
+  return defined({ id, type, name, external, parent, description, technologies, archType, owner, tags, codePaths, keyCode, evidence, confidence });
 }
 function relationshipInOrder({ id, source, target, description, technologies, kind, via, viaDescription, codePaths, evidence, confidence }: ImportRelationship): ImportRelationship {
   return defined({ id, source, target, description, technologies, kind, via, viaDescription, codePaths, evidence, confidence });
@@ -539,6 +562,7 @@ export function mergeParts(parts: readonly MergePart[], on: MergeOn): { file: Im
   const m = new Merger(on);
   for (const p of inOrder) m.addObjects(p);
   m.dropOrphans();
+  m.dropKeyCodeOutside();
   m.sayShared();
   for (const p of inOrder) m.addRelationships(p);
   return m.result(inOrder);

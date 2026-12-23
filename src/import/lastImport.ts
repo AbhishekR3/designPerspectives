@@ -29,19 +29,25 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getJson, getProps, OWNER_KEY, ARCH_KEY, CODE_KEY, KIND_KEY, splitTech, TAG_PREFIX, buildIndex } from "../core/modelEdits.js";
+import { getJson, getProps, OWNER_KEY, ARCH_KEY, CODE_KEY, KIND_KEY, splitTech, storedKeyCode, TAG_PREFIX, buildIndex } from "../core/modelEdits.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import type { Element, Kind, Relationship, Workspace } from "../core/workspace.js";
+import type { KeyCodeEntry } from "../shared/types.js";
 
 export const IMPORT_DIR = "import";
 export const LEDGER_FILE = "ledger.json";
 export const PENDING_DIR = "pending";
 
-/** A field's canonical value: text, a flag, or a list (technologies, code paths). */
+/** A field's canonical value: text, a flag, or a list (technologies, code paths, key code). */
 export type LedgerValue = string | boolean | string[];
 /** Field name → value. Element fields: name, description, external, technologies, archType, owner,
- *  `tag:<Group>`, codePaths. Relationship fields: description, technologies, kind, codePaths. */
+ *  `tag:<Group>`, codePaths, keyCode. Relationship fields: description, technologies, kind, codePaths. */
 export type LedgerEntry = Record<string, LedgerValue>;
+
+/** Key code as a ledger value: one JSON string per entry with its fields in a fixed order, so it compares like any other list. */
+export const keyCodeField = (entries: readonly KeyCodeEntry[]): string[] => entries.map(({ path, name, line, note }) => JSON.stringify({ path, name, line, note }));
+/** The entries `keyCodeField` wrote. */
+export const keyCodeOf = (value: readonly string[]): KeyCodeEntry[] => value.map((v) => JSON.parse(v) as KeyCodeEntry);
 
 export interface Ledger {
   version: 1;
@@ -139,6 +145,7 @@ export function elementFields(el: Element, kind: Kind): LedgerEntry {
   out.owner = props[OWNER_KEY] ?? "";
   for (const [k, v] of Object.entries(props)) if (k.startsWith(TAG_PREFIX)) out[`tag:${k.slice(TAG_PREFIX.length)}`] = v;
   out.codePaths = getJson<string>(el, CODE_KEY).map(String);
+  if (kind === "container" || kind === "component") out.keyCode = keyCodeField(storedKeyCode(el));
   return out;
 }
 
@@ -147,8 +154,9 @@ export function relationshipFields(r: Relationship): LedgerEntry {
   return { description: r.description || "", technologies: splitTech(r.technology), kind: getProps(r)[KIND_KEY] ?? "", codePaths: getJson<string>(r, CODE_KEY).map(String) };
 }
 
+const LIST_FIELDS: ReadonlySet<string> = new Set(["technologies", "codePaths", "keyCode"]);
 /** A tag field missing on the element is empty (""), like any unset text field. */
-export const fieldOf = (entry: LedgerEntry, field: string): LedgerValue => entry[field] ?? (field === "external" ? false : field === "technologies" || field === "codePaths" ? [] : "");
+export const fieldOf = (entry: LedgerEntry, field: string): LedgerValue => entry[field] ?? (field === "external" ? false : LIST_FIELDS.has(field) ? [] : "");
 
 // ------------------------------------------------------------------ pending ledgers and settling
 
