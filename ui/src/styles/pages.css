@@ -810,9 +810,18 @@
 .bmo-chat-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.bmo-chat-about {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 60px;
 }
 .bmo-chat-log {
   flex: 1;
@@ -937,6 +946,120 @@
 }
 .bmo-chat-keys {
   margin: 0;
+}
+
+/* Turns and conversations (BmoTurns.tsx) */
+.bmo-turns-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.bmo-turns-parts {
+  display: flex;
+  flex-direction: column;
+}
+.bmo-turns-parts > summary {
+  cursor: pointer;
+}
+.bmo-turns-parts .bmo-msg {
+  margin-top: var(--space-2);
+}
+.bmo-chat-log .bmo-turns-plan {
+  margin: 0;
+}
+.bmo-turns-plan p {
+  margin: 0 0 var(--space-2);
+}
+.bmo-turns-rows {
+  margin: 0 0 var(--space-2);
+  padding-left: 20px;
+  font-size: 12px;
+}
+.bmo-turns-rows li {
+  margin-bottom: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.bmo-turns-rows li > span {
+  display: block;
+}
+.bmo-turns-needed {
+  margin-bottom: var(--space-2);
+}
+.bmo-turns-needed p {
+  margin: 0 0 var(--space-2);
+}
+.bmo-turns-failed {
+  color: var(--amber);
+}
+.bmo-turns-title {
+  margin: 0 0 var(--space-1);
+}
+.bmo-turns-heading {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+}
+.bmo-turns-heading:focus-visible,
+.bmo-conv-panel h3:focus-visible,
+.bmo-statement:focus {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+.bmo-include {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.bmo-turns-unknown {
+  display: block;
+}
+.bmo-cite-part {
+  display: block;
+  margin: var(--space-1) 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line-strong);
+}
+.bmo-conv-panel {
+  position: absolute;
+  z-index: var(--z-pop-menu);
+  top: 100%;
+  left: var(--space-2);
+  right: var(--space-2);
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+}
+.bmo-conv-panel h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+}
+.bmo-conv-panel p {
+  margin: 0 0 var(--space-2);
+}
+.bmo-conv-panel ul {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+.bmo-conv-panel li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.bmo-conv-panel li > .bmo-conv-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+.bmo-conv-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* The checklist card (REC-05): it takes the place of the BMO chat (same position and size), and only one is open at a time. */

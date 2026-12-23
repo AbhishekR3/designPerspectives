@@ -7,24 +7,27 @@
  * be sent (the objects, the file excerpts, the size, where it goes, the full prompt); Enter again or Send sends it with
  * the preview's hash. Editing the message, or anything else the request is made of, discards the preview.
  *
- * The conversation lives in this tab only (`useBmoChatLog`, owned by App). Answers are shown as simple Markdown made of
- * React elements, never as HTML (`Markdown.tsx`, links off: a URL BMO writes never becomes a link, COD-10).
+ * Wave 33: a question and its answer are a turn of a conversation the server keeps (private to the person); a question too
+ * large for one prompt is planned as several turns, each previewed and sent on its own (BmoTurns.tsx). What the server does
+ * not keep (commands, an answer it could not store) stays in this tab (`useBmoChatLog`, owned by App). Answers are shown as
+ * simple Markdown made of React elements, never as HTML (`Markdown.tsx`, links off: a URL BMO writes never becomes a link, COD-10).
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
-import { BmoLocalFilePick } from "./BmoLocalFile";
-import { useBmoStatus, type BmoChatLog, type BmoRequest } from "../hooks/useBmo";
-import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoCommandResult, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
-import { BmoHandoffSteps } from "./BmoHandoff";
+import { useBmoConversations, useBmoStatus, type BmoChatLog, type BmoChatMessage, type BmoRequest } from "../hooks/useBmo";
+import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoConversationTurn, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
 import { llmMode } from "./bmoConnect";
-import { isTooLarge, RequestSize } from "./RequestSize";
+import { isTooLarge } from "./RequestSize";
 import { ConnectLlm } from "./ConnectLlm";
-import { BmoAnswer, chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { CommandShown, destinationText, Explainer, kb, MaskedValues, PreviewMeta } from "./BmoSheet";
+import { BmoAnswer } from "./BmoAnswer";
+import { Explainer, type AskAgainWith } from "./BmoSheet";
+import { CommandResult, noRepeat, PreviewCard } from "./BmoPreviewCard";
+import { ChatMessage, ConversationMenu, RefChips, TurnLog } from "./BmoTurns";
+import { tooManyRefs, turnTitle } from "./bmoTurnsText";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
-import { errorMessage } from "./notify";
+import { errorMessage, notify } from "./notify";
 
 /** Text to put in the input when the chat is opened from an object ("Ask BMO about this"); `n` changes for each request. */
 export interface BmoChatSeed {
@@ -69,20 +72,45 @@ type Phase =
   | { name: "previewing"; key: string }
   | { name: "preview"; key: string; preview: BmoPreview; body: BmoRequest; cancelled?: boolean }
   | { name: "running"; preview: BmoPreview }
+  | { name: "planning" }
   | { name: "error"; key: string; detail: string }
   | { name: "refused"; detail: string };
 
+/** What a preview is about when it is not the text in the box. */
+type Target =
+  /** A stored turn of the conversation. */
+  | { kind: "turn"; conversation: string; n: number; again?: true; title: string; turn: BmoConversationTurn }
+  /** An answered question once more, with more included: the box keeps what the person typed. */
+  | { kind: "again"; question: string; refs: string[]; diagram?: string; lens: string; include: string[] };
+
+/** The choices made for one run; they belong to one question or turn (`of`), and another starts without them. */
+interface Choices {
+  of: string;
+  asIs?: BmoSendAsIs;
+  localPick: string | null;
+  include: string[];
+}
+const NO_CHOICES: Choices = { of: "", localPick: null, include: [] };
+
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const statusOf = (e: unknown): number | null => (e instanceof ApiError ? e.status : null);
+const GONE = "There is no such conversation.";
+const usageText = (r: BmoRunResult): string => {
+  const usage = r.usage
+    ? [r.usage.inputTokens && `${r.usage.inputTokens.toLocaleString()} tokens in`, r.usage.outputTokens && `${r.usage.outputTokens.toLocaleString()} out`].filter(Boolean).join(", ")
+    : "";
+  return [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ");
+};
 
 export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onAskHelp, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
+  const conversations = useBmoConversations();
+  const { conversation } = log;
   // Wave 25a: with your own agent or chat app chosen, each message goes through the handoff steps instead of a direct send.
   const [, chose] = useState(0);
   const [showConnect, setShowConnect] = useState(false);
-  const [asIs, setAsIs] = useState<BmoSendAsIs | undefined>(undefined);
-  // One file on this computer picked for this question only (covered by the hash); sent or discarded, it is forgotten.
-  const [localPick, setLocalPick] = useState<string | null>(null);
+  const [choices, setChoices] = useState<Choices>(NO_CHOICES);
+  const [target, setTarget] = useState<Target | null>(null);
   const mode = status ? llmMode(status) : null;
   const handoff = mode === "handoff";
   const blocked = status && mode !== "direct" && mode !== "handoff" ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
@@ -92,16 +120,23 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
   const [active, setActive] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Where the keyboard goes once what it is meant for is drawn: a preview's heading, never Send.
+  const focusOn = useRef<"heading" | "next" | "input" | null>(null);
   const pendingCaret = useRef<number | null>(null);
   const abort = useRef<AbortController | null>(null);
   const listEnd = useRef<HTMLDivElement>(null);
   const uid = useId();
   const listId = `${uid}-mentions`;
+  const overId = useId();
+  const refsOverId = useId();
 
   const targets = useMemo(() => mentionTargets(state.elements, state.relationships), [state.elements, state.relationships]);
+  const nameOf = useCallback((id: string) => targets.find((t) => t.id === id)?.name, [targets]);
   const resolved = useMemo(() => resolveMentions(text, picks, targets), [text, picks, targets]);
-  const refs = resolved.refs.slice(0, BMO_ASK_LIMITS.refs);
+  // Only for a talk that cannot be stored: the server fills the earlier turns of a stored conversation itself.
   const history = useMemo(
     () =>
       historyToSend(
@@ -110,21 +145,31 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       ),
     [log.messages],
   );
-  const body: BmoRequest = useMemo(
-    () => ({
-      task: "ask",
-      text: text.trim(),
-      refs,
-      ...(diagram ? { diagram: diagram.key } : {}),
-      lens: lens.id,
-      ...(history.length ? { history } : {}),
+  const storable = !conversations.list?.problem;
+
+  const choicesOf = !target ? `text ${diagram?.key ?? ""} ${text}` : target.kind === "turn" ? `turn ${target.conversation} ${target.n} ${target.again ?? ""}` : `again ${target.question}`;
+  const mine = choices.of === choicesOf ? choices : NO_CHOICES;
+  const choose = (c: Partial<Choices>) => setChoices({ ...mine, ...c, of: choicesOf });
+
+  const body: BmoRequest = useMemo(() => {
+    const run = {
       ...(handoff ? { route: "handoff" as const } : {}),
-      ...(asIs ? { sendAsIs: asIs } : {}),
-      ...(localPick ? { localFile: localPick } : {}),
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs is derived from `resolved`; its contents are what matter
-    [text, resolved, diagram?.key, lens.id, history, handoff, asIs, localPick],
-  );
+      ...(mine.asIs ? { sendAsIs: mine.asIs } : {}),
+      ...(mine.localPick ? { localFile: mine.localPick } : {}),
+    };
+    if (target?.kind === "turn") return { task: "ask", conversation: target.conversation, turn: target.n, ...(target.again ? { again: true as const } : {}), ...run };
+    const q = target ?? { question: text.trim(), refs: resolved.refs, diagram: diagram?.key, lens: lens.id, include: mine.include };
+    return {
+      task: "ask",
+      text: q.question,
+      refs: q.refs,
+      ...(q.diagram ? { diagram: q.diagram } : {}),
+      lens: q.lens,
+      ...(q.include.length ? { include: q.include } : {}),
+      ...(storable ? { conversation: log.id ?? "new" } : history.length ? { history } : {}),
+      ...run,
+    };
+  }, [target, text, resolved, diagram?.key, lens.id, mine, handoff, storable, log.id, history]);
   const key = useMemo(() => JSON.stringify(body), [body]);
   const previewShown = phase.name === "preview" && phase.key === key ? phase : null;
 
@@ -164,10 +209,49 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   // In braces: scrollIntoView returns a promise in newer browsers, and an effect may return only a cleanup function.
   useEffect(() => {
     listEnd.current?.scrollIntoView?.({ block: "nearest" });
-  }, [log.messages.length, phase.name]);
+  }, [log.messages.length, conversation?.updated, phase.name]);
   useEffect(() => {
     if (status) input.current?.focus();
   }, [status]);
+  useEffect(() => {
+    const want = focusOn.current;
+    if (want === "heading" && previewShown && heading.current) heading.current.focus();
+    else if (want === "next" && phase.name === "idle") {
+      const next = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="bmo-turns-next"]') ?? [])].at(-1);
+      (next ?? input.current)?.focus();
+    } else if (want === "input" && phase.name === "idle") input.current?.focus();
+    else return;
+    focusOn.current = null;
+  });
+
+  /** Read the stored conversation again: the server is the truth for it. */
+  const reload = useCallback(
+    async (id: string): Promise<boolean> => {
+      try {
+        log.setConversation(await api.bmoConversation(id));
+        return true;
+      } catch (e) {
+        if (statusOf(e) === 404) log.forget();
+        return false;
+      }
+    },
+    [log.setConversation, log.forget], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Reopening the chat: another tab may have gone on with the conversation, or a run finished after it was closed.
+  useEffect(() => {
+    if (log.id) void reload(log.id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A picked file belongs to the diagram it was offered on.
+  useEffect(() => {
+    setChoices((c) => ({ ...c, localPick: null }));
+  }, [diagram?.key]);
+
+  /** Back to the box, whatever was previewed. */
+  const settle = () => {
+    setTarget(null);
+    setPhase({ name: "idle" });
+  };
 
   const pick = (t: MentionTarget) => {
     if (!mention) return;
@@ -178,48 +262,139 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     input.current?.focus();
   };
 
-  const preview = useCallback(() => {
-    if (!body.text) return;
+  const tooMany = tooManyRefs(resolved.refs.length, BMO_ASK_LIMITS.refs);
+
+  /** The conversation is gone (deleted in another tab): say so and let the question start a new one. */
+  const gone = (e: unknown): boolean => {
+    if (statusOf(e) !== 404 || errorMessage(e) !== GONE) return false;
+    log.forget();
+    void conversations.reload();
+    setTarget(null);
+    return true;
+  };
+
+  const preview = () => {
+    if (body.task === "ask" && body.turn === undefined && (!body.text || (!target && tooMany))) return;
     const k = key;
+    const turn = target?.kind === "turn" ? target : null;
     setPhase({ name: "previewing", key: k });
     api.bmoPreview({ ...body }).then(
       (p) => setPhase((ph) => (ph.name === "previewing" && ph.key === k ? { name: "preview", key: k, preview: p, body } : ph)),
       (e) => {
-        if (e instanceof ApiError && (e.status === 403 || e.status === 409)) setPhase({ name: "refused", detail: e.message });
+        focusOn.current = null;
+        if (gone(e)) setPhase({ name: "error", key: "", detail: errorMessage(e) });
+        else if (turn) {
+          // The turn may have been answered or planned anew meanwhile.
+          setTarget(null);
+          setPhase({ name: "error", key: "", detail: errorMessage(e) });
+          void reload(turn.conversation);
+        } else if (statusOf(e) === 403 || statusOf(e) === 409) setPhase({ name: "refused", detail: errorMessage(e) });
         else setPhase({ name: "error", key: k, detail: errorMessage(e) });
       },
     );
-  }, [body, key]);
+  };
 
-  // A "send as it is" choice changes the prompt: the preview is built again at once, so the new hash is the one shown.
+  // A choice, a turn or an included item changes the prompt: the preview is built at once, so the new hash is the one shown.
   const rePreview = useRef(false);
+  const [asked, setAsked] = useState(0);
+  const askPreview = () => {
+    rePreview.current = true;
+    setAsked((n) => n + 1);
+  };
   useEffect(() => {
     if (rePreview.current) {
       rePreview.current = false;
       preview();
     }
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A choice belongs to one question: another text starts without it.
-  useEffect(() => {
-    setAsIs(undefined);
-    setLocalPick(null);
-  }, [text]);
+  }, [key, asked]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const chooseLocal = (p: string | null) => {
-    rePreview.current = true;
-    setLocalPick(p);
+    choose({ localPick: p });
+    askPreview();
   };
   // A refused preview with a picked file (too large, gone, not text...): drop the pick and build the preview again.
   const dropLocalPick = () => {
     setPhase({ name: "idle" });
     chooseLocal(null);
   };
-  // A pick belongs to the scope it was offered in: another diagram starts without it.
-  useEffect(() => {
-    setLocalPick(null);
-  }, [diagram?.key]);
   const chooseAsIs = (c: BmoSendAsIs | undefined) => {
-    rePreview.current = true;
-    setAsIs(c);
+    choose({ asIs: c });
+    askPreview();
+  };
+
+  const previewTurn = (turn: BmoConversationTurn, again?: true) => {
+    if (!conversation) return;
+    // Nothing chosen for an earlier run of this turn comes back with it.
+    setChoices(NO_CHOICES);
+    setTarget({ kind: "turn", conversation: conversation.id, n: turn.n, ...(again ? { again } : {}), title: turnTitle(turn), turn });
+    focusOn.current = "heading";
+    askPreview();
+  };
+  /** The same question as a stored turn's, with one more left-out item. */
+  const askAgainOf = (turn: BmoConversationTurn): AskAgainWith => ({
+    included: turn.include ?? [],
+    onInclude: (item) => {
+      if (phase.name === "running" || phase.name === "planning") return;
+      setChoices(NO_CHOICES);
+      setTarget({
+        kind: "again",
+        question: turn.question,
+        refs: turn.refs ?? [],
+        ...(turn.diagram ? { diagram: turn.diagram } : {}),
+        lens: turn.lens ?? lens.id,
+        include: [...(turn.include ?? []), item],
+      });
+      focusOn.current = "heading";
+      askPreview();
+    },
+  });
+  const previewAskAgain: AskAgainWith =
+    target?.kind === "turn"
+      ? askAgainOf(target.turn)
+      : {
+          included: target ? target.include : mine.include,
+          onInclude: (item) => {
+            if (target) setTarget({ ...target, include: [...target.include, item] });
+            else choose({ include: [...mine.include, item] });
+            focusOn.current = "heading";
+            askPreview();
+          },
+        };
+
+  /** Plan turns (nothing is sent by it): a question split, or what still waits of the last split once more. */
+  const plan = async (make: (signal: AbortSignal) => ReturnType<typeof api.bmoPlanTurns>, fromBox: boolean) => {
+    if (phase.name === "planning" || phase.name === "running") return;
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setPhase({ name: "planning" });
+    try {
+      log.setConversation(await make(ctl.signal));
+      if (fromBox) {
+        setText("");
+        setPicks([]);
+      }
+      setTarget(null);
+      setPhase({ name: "idle" });
+      focusOn.current = "next";
+      void conversations.reload();
+    } catch (e) {
+      gone(e);
+      setTarget(null);
+      setPhase({ name: "error", key: "", detail: isAbort(e) ? "Planning was cancelled. Nothing was stored." : errorMessage(e) });
+      focusOn.current = "input";
+      if (log.id) void reload(log.id);
+    } finally {
+      abort.current = null;
+    }
+  };
+  const planSplit = (of: BmoRequest) => {
+    const { sendAsIs: _asIs, localFile: _local, history: _history, conversation: id, ...question } = of;
+    void plan((signal) => api.bmoPlanTurns({ ...question, task: "ask", ...(id && id !== "new" ? { conversation: id } : {}) }, signal), !target);
+  };
+  const planRest = () => {
+    if (!log.id) return;
+    const id = log.id;
+    void plan((signal) => api.bmoPlanRest(id, handoff ? { route: "handoff" } : {}, signal), false);
   };
 
   // Without an LLM (or for a line that starts with "/" and a command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
@@ -231,6 +406,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       log.add({ role: "you", text: l, computed: true });
       setText("");
       setPicks([]);
+      setTarget(null);
       setPhase({ name: "idle" });
       try {
         const r = await api.bmoCommand(l);
@@ -240,7 +416,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         setPhase({ name: "error", key: "", detail: errorMessage(e) });
       }
     },
-    [log],
+    [log.add], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const askDp = () => {
     const q = text.trim();
@@ -253,62 +429,98 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     } else void runCommand(`help ${q}`);
   };
 
-  const addAnswer = useCallback(
-    (r: BmoRunResult) => {
-      if (r.output !== "text") return;
-      const usage = r.usage
-        ? [r.usage.inputTokens && `${r.usage.inputTokens.toLocaleString()} tokens in`, r.usage.outputTokens && `${r.usage.outputTokens.toLocaleString()} out`].filter(Boolean).join(", ")
-        : "";
-      log.add({ role: "bmo", text: r.text, answer: r.answer, model: r.model, meta: [r.model, usage, r.estCost ? `about ${r.estCost.total.toFixed(4)}` : ""].filter(Boolean).join(" · ") });
-    },
-    [log],
-  );
+  const addAnswer = (r: BmoRunResult, more: Partial<BmoChatMessage> = {}) => {
+    if (r.output !== "text") return;
+    log.add({ role: "bmo", text: r.text, answer: r.answer, model: r.model, meta: usageText(r), ...more });
+  };
 
-  const send = useCallback(
-    async (p: { preview: BmoPreview; body: BmoRequest }) => {
-      const ctl = new AbortController();
-      abort.current = ctl;
-      const kept = { text, picks };
-      const names = (p.preview.ask?.objects ?? []).map((o) => ({ id: o.id, name: o.name }));
-      const mine = log.add({ role: "you", text: p.body.text ?? "", refs: names });
+  /**
+   * An answer of a run or of a handoff. Stored, the conversation is read again and shown (what the server masks or does not
+   * keep is remembered for this tab); not stored, it stays in this tab and says why. `question`: the message put up while waiting.
+   */
+  const take = async (r: BmoRunResult, hash: string, question: number | null) => {
+    if (r.output !== "text") return;
+    const stored = r.conversation;
+    const turn = target?.kind === "turn" ? target : null;
+    if (stored?.stored) {
+      log.setExtra(hash, { answer: r.answer, meta: usageText(r) });
+      log.keepId(stored.conversation);
+      if (await reload(stored.conversation)) {
+        if (question !== null) log.remove(question);
+      } else addAnswer(r);
+    } else {
+      addAnswer(r, { ...(stored ? { notStored: stored.reason } : {}), ...(turn ? { title: turn.title } : {}) });
+      if (turn) await reload(turn.conversation);
+    }
+    void conversations.reload();
+    setTarget(null);
+    setPhase({ name: "idle" });
+    focusOn.current = turn ? (turn.turn.kind === "combine" ? "input" : "next") : null;
+  };
+
+  const questionMessage = (p: { preview: BmoPreview; body: BmoRequest }) =>
+    log.add({ role: "you", text: p.body.text ?? "", refs: (p.preview.ask?.objects ?? []).map((o) => ({ id: o.id, name: o.name })) });
+
+  const send = async (p: { preview: BmoPreview; body: BmoRequest }) => {
+    if (phase.name === "running") return;
+    const ctl = new AbortController();
+    abort.current = ctl;
+    const turn = target?.kind === "turn" ? target : null;
+    const fromBox = !target;
+    const kept = { text, picks, choices };
+    const question = turn ? null : questionMessage(p);
+    // A choice is for the run it was shown with: the same words typed again start without it.
+    setChoices(NO_CHOICES);
+    if (fromBox) {
       setText("");
       setPicks([]);
-      setAsIs(undefined);
-      setLocalPick(null);
-      setPhase({ name: "running", preview: p.preview });
-      try {
-        const r: BmoRunResult = await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal);
-        addAnswer(r);
-        setPhase({ name: "idle" });
-      } catch (e) {
-        // Not answered: the message goes back into the input, so it can be previewed and sent again.
-        log.remove(mine);
+    }
+    setPhase({ name: "running", preview: p.preview });
+    try {
+      await take(await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal), p.preview.hash, question);
+    } catch (e) {
+      // Not answered: the message goes back into the input, so it can be previewed and sent again.
+      if (question !== null) log.remove(question);
+      if (fromBox) {
         setText(kept.text);
         setPicks(kept.picks);
         pendingCaret.current = kept.text.length;
-        if (isAbort(e)) setPhase({ name: "error", key: "", detail: "Cancelled. Your message is back in the box; nothing was changed." });
-        else if (e instanceof ApiError && e.status === 409 && /not the one that was shown/.test(e.message))
-          setPhase({ name: "error", key: "", detail: "The model changed since the preview. Press Enter to see the new preview." });
-        else setPhase({ name: "error", key: "", detail: errorMessage(e) });
-      } finally {
-        abort.current = null;
       }
-    },
-    [text, picks, log, addAnswer],
-  );
+      setTarget(null);
+      const stale = e instanceof ApiError && e.status === 409 && e.data?.stale === true;
+      const window = e instanceof ApiError && e.status === 413 && typeof e.data?.suggestedWindow === "number" ? e.data.suggestedWindow : null;
+      const detail = isAbort(e)
+        ? fromBox
+          ? "Cancelled. Your message is back in the box; nothing was changed."
+          : "Cancelled. Nothing was changed."
+        : stale
+          ? `The model changed since the preview. ${fromBox ? "Press Enter" : "Preview it again"} to see the new preview.`
+          : `${errorMessage(e)}${window ? ` A context window of ${window.toLocaleString("en-US")} tokens may fit this model.` : ""}`;
+      gone(e);
+      setPhase({ name: "error", key: "", detail });
+      // The turn keeps what went wrong with it.
+      if (turn) await reload(turn.conversation);
+      focusOn.current = turn ? "next" : "input";
+    } finally {
+      abort.current = null;
+    }
+  };
   /** A handoff answer that passed the checks: the question and the answer join the conversation (the same as a direct send). */
-  const takeHandoff = useCallback(
-    (p: { preview: BmoPreview; body: BmoRequest }, r: BmoRunResult) => {
-      log.add({ role: "you", text: p.body.text ?? "", refs: (p.preview.ask?.objects ?? []).map((o) => ({ id: o.id, name: o.name })) });
-      addAnswer(r);
+  const takeHandoff = (p: { preview: BmoPreview; body: BmoRequest }, r: BmoRunResult) => {
+    const question = target?.kind === "turn" ? null : questionMessage(p);
+    setChoices(NO_CHOICES);
+    if (!target) {
       setText("");
       setPicks([]);
-      setAsIs(undefined);
-      setLocalPick(null);
-      setPhase({ name: "idle" });
-    },
-    [log, addAnswer],
-  );
+    }
+    void take(r, p.preview.hash, question);
+  };
+
+  const running = phase.name === "running";
+  const planning = phase.name === "planning";
+  const waiting = running || planning;
+  const needed = !target && previewShown?.preview.split?.level === "needed";
+  const boxPreview = !!previewShown && !target && !asCommand;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (popupOpen) {
@@ -333,15 +545,21 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     if (e.key === "Escape" && previewShown) {
       e.preventDefault();
       e.stopPropagation();
-      setPhase({ name: "idle" });
+      settle();
       return;
     }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (phase.name === "running" || phase.name === "previewing") return;
+      // A held Enter would send the preview it has only just asked for.
+      if (e.repeat || waiting || phase.name === "previewing") return;
       if (asCommand) void runCommand(text);
-      else if (previewShown) {
-        if (!handoff && !isTooLarge(previewShown.preview)) void send(previewShown);
+      else if (target) {
+        // What is previewed is not the text in the box: Enter asks for the text's own preview.
+        if (!text.trim()) return;
+        setTarget(null);
+        askPreview();
+      } else if (previewShown) {
+        if (!handoff && !needed && !isTooLarge(previewShown.preview)) void send(previewShown);
       } else preview();
     }
   };
@@ -349,28 +567,109 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const syncCaret = () => setCaret(input.current?.selectionStart ?? 0);
   const warnings = resolved.tokens.filter((t) => t.status === "ambiguous" || t.status === "unknown");
   const chips = resolved.refs.map((id) => targets.find((t) => t.id === id)!).filter(Boolean);
-  const running = phase.name === "running";
-  const overId = useId();
-  const tooLarge = !!previewShown && !asCommand && isTooLarge(previewShown.preview);
+  const tooLarge = boxPreview && isTooLarge(previewShown!.preview);
+  const refused = !asCommand && !!tooMany;
   // Kept focusable (`aria-disabled`): while the preview is built, and when there is one that nothing sends.
-  const submitOff = phase.name === "previewing" || tooLarge || (!!previewShown && !asCommand && handoff);
+  const submitOff = phase.name === "previewing" || tooLarge || refused || (boxPreview && (handoff || needed));
+  const handlers = { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc };
+  const empty = log.messages.length === 0 && !conversation;
+  const last = conversations.list?.conversations[0];
+  const open = async (id: string) => {
+    try {
+      const c = await api.bmoConversation(id);
+      log.clear();
+      log.setConversation(c);
+      settle();
+      focusOn.current = "input";
+    } catch (e) {
+      setPhase({ name: "error", key: "", detail: errorMessage(e) });
+      void conversations.reload();
+    }
+  };
+  const remove = async (id: string) => {
+    try {
+      await api.bmoDeleteConversation(id);
+      if (id === log.id) {
+        log.clear();
+        settle();
+      }
+    } catch (e) {
+      notify.error(errorMessage(e));
+    }
+    await conversations.reload();
+  };
+
+  const localMessage = (m: BmoChatMessage) => (
+    <ChatMessage key={m.id} role={m.role}>
+      {m.title && (
+        <p className="bmo-turns-title">
+          <strong>{m.title}</strong>
+        </p>
+      )}
+      {m.role === "bmo" ? (
+        m.command ? (
+          <CommandResult result={m.command} handlers={handlers} />
+        ) : m.answer ? (
+          <BmoAnswer answer={m.answer} model={m.model} {...handlers} />
+        ) : (
+          <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
+        )
+      ) : (
+        <p className="bmo-msg-text">{m.text}</p>
+      )}
+      <RefChips refs={m.refs ?? []} onReveal={onReveal} />
+      {m.meta && <p className="muted small">{m.meta}</p>}
+      {m.notStored && (
+        <p className="muted small" data-testid="bmo-turns-not-stored">
+          Not stored: {m.notStored}
+        </p>
+      )}
+    </ChatMessage>
+  );
+  const lastN = conversation?.turns.at(-1)?.n ?? 0;
 
   return (
-    <section className="float bmo-chat" role="region" aria-label="Ask BMO" data-testid="bmo-chat">
+    <section ref={root} className="float bmo-chat" role="region" aria-label="Ask BMO" data-testid="bmo-chat">
       <header className="bmo-chat-head">
         <strong>Ask BMO</strong>
-        <span className="muted small">about {diagram ? `“${diagram.title}”` : "the model"}</span>
-        <span className="grow" />
-        <button className="ghost tiny" onClick={log.clear} disabled={!log.messages.length || running} title="Forget this conversation (it is kept only in this tab)" data-testid="bmo-chat-clear">
-          Clear
+        <span className="muted small bmo-chat-about">about {diagram ? `“${diagram.title}”` : "the model"}</span>
+        <ConversationMenu
+          list={conversations.list}
+          error={conversations.error}
+          currentId={log.id}
+          busy={waiting}
+          onShow={() => void conversations.reload()}
+          onOpen={(id) => void open(id)}
+          onDelete={remove}
+        />
+        <button
+          className="ghost tiny"
+          onClick={() => {
+            log.clear();
+            settle();
+            input.current?.focus();
+          }}
+          disabled={empty || waiting}
+          title="Start a new conversation"
+          data-testid="bmo-chat-clear"
+        >
+          New
         </button>
-        <button className="ghost tiny" onClick={onClose} aria-label="Close the chat" title="Close (the conversation stays until you clear it or reload)" data-testid="bmo-chat-close">
+        <button className="ghost tiny" onClick={onClose} aria-label="Close the chat" title="Close the chat" data-testid="bmo-chat-close">
           ✕
         </button>
       </header>
 
       <div className="bmo-chat-log" role="log" aria-live="polite" aria-label="Conversation with BMO" data-testid="bmo-chat-log">
-        {log.messages.length === 0 && (
+        {empty && !log.fresh && !log.id && last && (
+          <p className="small bmo-conv-last" data-testid="bmo-conv-last">
+            Your last conversation: {last.title}.{" "}
+            <button type="button" className="small" onClick={() => void open(last.id)} data-testid="bmo-conv-last-open">
+              Open it
+            </button>
+          </p>
+        )}
+        {empty && (
           <p className="muted small bmo-chat-hint">
             {blocked
               ? "No LLM is on, so BMO answers with its commands. Anything else you type is searched."
@@ -378,44 +677,38 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             Commands: <code data-testid="bmo-command-hint">{blocked ? COMMAND_HINT : SLASH_HINT}</code>
           </p>
         )}
-        {log.messages.map((m) => (
-          <div key={m.id} className={`bmo-msg ${m.role}`} data-testid="bmo-chat-message" data-role={m.role}>
-            {m.role === "bmo" ? (
-              m.command ? (
-                <CommandResult result={m.command} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} />
-              ) : m.answer ? (
-                <BmoAnswer
-                  answer={m.answer}
-                  model={m.model}
-                  onReveal={onReveal}
-                  onOpenFile={onOpenFile}
-                  onOpenDecision={onOpenDecision}
-                  onOpenComment={onOpenComment}
-                  onOpenSticky={onOpenSticky}
-                  onOpenDoc={onOpenDoc}
-                />
-              ) : (
-                <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
-              )
-            ) : (
-              <p className="bmo-msg-text">{m.text}</p>
-            )}
-            {m.refs && m.refs.length > 0 && (
-              <div className="bmo-chat-chips">
-                {m.refs.map((r) => (
-                  <button key={r.id} className="chip bmo-ref" onClick={() => onReveal(r.id)} title="Show it on the diagram" data-testid={`bmo-chat-msg-ref-${r.id}`}>
-                    {r.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            {m.meta && <p className="muted small">{m.meta}</p>}
-          </div>
-        ))}
+        {conversation ? (
+          <>
+            {log.messages.filter((m) => m.after === 0).map(localMessage)}
+            <TurnLog
+              conversation={conversation}
+              extras={log.extras}
+              handlers={handlers}
+              nameOf={nameOf}
+              busy={waiting || phase.name === "previewing"}
+              canAdmin={status?.canAdmin ?? false}
+              askAgain={askAgainOf}
+              onPreviewTurn={previewTurn}
+              onPlanRest={planRest}
+              after={(from, to) => log.messages.filter((m) => m.after >= from && m.after <= to).map(localMessage)}
+            />
+            {log.messages.filter((m) => m.after > lastN).map(localMessage)}
+          </>
+        ) : (
+          log.messages.map(localMessage)
+        )}
         {running && (
           <p role="status" className="bmo-running" data-testid="bmo-chat-running">
             <span className="spinner" aria-hidden="true" /> BMO is working…
             <button className="ghost tiny" onClick={() => abort.current?.abort()} data-testid="bmo-chat-cancel">
+              Cancel
+            </button>
+          </p>
+        )}
+        {planning && (
+          <p role="status" className="bmo-running" data-testid="bmo-turns-planning">
+            <span className="spinner" aria-hidden="true" /> Planning the turns…
+            <button className="ghost tiny" onClick={() => abort.current?.abort()} data-testid="bmo-turns-cancel">
               Cancel
             </button>
           </p>
@@ -441,19 +734,18 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       {status && mode !== "connect" && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
         <div className="bmo-chat-card">
           <Explainer status={status} reason={blocked ?? (phase.name === "refused" ? phase.detail : "")} />
-          {phase.name === "refused" && asIs && (
+          {phase.name === "refused" && mine.asIs && (
             <button
               onClick={() => {
-                setAsIs(undefined);
                 setPhase({ name: "idle" });
-                rePreview.current = true;
+                chooseAsIs(undefined);
               }}
               data-testid="bmo-clear-as-is"
             >
               Clear the choice and preview again
             </button>
           )}
-          {phase.name === "refused" && localPick && (
+          {phase.name === "refused" && mine.localPick && (
             <button onClick={dropLocalPick} data-testid="bmo-local-clear">
               Do not use the picked file, and preview again
             </button>
@@ -470,12 +762,19 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               canAdmin={status.canAdmin}
               diagram={diagram}
               onSend={() => void send(previewShown)}
-              onDiscard={() => setPhase({ name: "idle" })}
+              onDiscard={() => {
+                settle();
+                input.current?.focus();
+              }}
               onReveal={onReveal}
               onSendAsIs={chooseAsIs}
-              localPick={localPick}
+              localPick={mine.localPick}
               onPickLocal={chooseLocal}
               handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview } : undefined}
+              title={target?.kind === "turn" ? target.title : target || mine.include.length ? "Ask again" : undefined}
+              headingRef={heading}
+              askAgain={previewAskAgain}
+              split={target?.kind !== "turn" && previewShown.preview.split ? { onPlan: () => planSplit(previewShown.body) } : undefined}
             />
           )}
           {phase.name === "previewing" && phase.key === key && !asCommand && (
@@ -488,10 +787,15 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               {phase.detail}
             </p>
           )}
-          {phase.name === "error" && phase.key === key && localPick && (
+          {phase.name === "error" && phase.key === key && mine.localPick && (
             <button className="small" onClick={dropLocalPick} data-testid="bmo-local-clear">
               Do not use the picked file, and preview again
             </button>
+          )}
+          {conversation?.turns.some((t) => t.state === "waiting") && !!text.trim() && !asCommand && (
+            <p className="muted small" data-testid="bmo-turns-waiting-note">
+              The turns still waiting stay in this conversation.
+            </p>
           )}
           {(chips.length > 0 || warnings.length > 0) && (
             <div className="bmo-chat-chips" data-testid="bmo-chat-chips">
@@ -518,8 +822,12 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
                   [{w.token}] {w.status === "ambiguous" ? "is ambiguous" : "not found"}
                 </span>
               ))}
-              {resolved.refs.length > BMO_ASK_LIMITS.refs && <span className="muted small">Only the first {BMO_ASK_LIMITS.refs} objects are attached.</span>}
             </div>
+          )}
+          {refused && (
+            <p className="error-text small" role="alert" id={refsOverId} data-testid="bmo-turns-refs-over">
+              {tooMany}
+            </p>
           )}
           <div className="bmo-chat-input">
             {popupOpen && (
@@ -554,17 +862,20 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               maxLength={BMO_ASK_LIMITS.questionChars}
               placeholder={blocked ? "find, help, show, notes, decisions about… or any words to search" : "Ask about the model… type [ to refer to an object"}
               aria-label="Message to BMO"
-              aria-describedby={tooLarge ? overId : undefined}
+              aria-describedby={tooLarge ? overId : refused ? refsOverId : undefined}
               aria-autocomplete="list"
               aria-haspopup="listbox"
               aria-controls={popupOpen ? listId : undefined}
               aria-activedescendant={popupOpen ? `${listId}-${active}` : undefined}
-              disabled={running}
+              disabled={waiting}
               onChange={(e) => {
                 setText(e.target.value);
                 setCaret(e.target.selectionStart ?? e.target.value.length);
                 setPicks((p) => keepPicks(e.target.value, p));
-                if (phase.name !== "idle" && phase.name !== "running") setPhase({ name: "idle" });
+                if (!target) setChoices(NO_CHOICES);
+                else if (phase.name === "error") settle();
+                // A preview of a turn is not about this text, so typing leaves it.
+                if (phase.name !== "idle" && !target) setPhase({ name: "idle" });
               }}
               onKeyDown={onKeyDown}
               onKeyUp={syncCaret}
@@ -573,22 +884,26 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               data-testid="bmo-chat-input"
             />
             <button
-              className={previewShown && !asCommand ? "primary" : undefined}
-              disabled={!text.trim() || running}
+              className={boxPreview && !needed ? "primary" : undefined}
+              disabled={!text.trim() || waiting}
               aria-disabled={submitOff || undefined}
-              aria-describedby={tooLarge ? overId : undefined}
+              aria-describedby={tooLarge ? overId : refused ? refsOverId : undefined}
+              onKeyDown={noRepeat}
               onClick={() => {
                 if (submitOff) return;
                 if (asCommand) void runCommand(text);
-                else if (previewShown) void send(previewShown);
-                else preview();
+                else if (boxPreview) void send(previewShown!);
+                else if (target) {
+                  setTarget(null);
+                  askPreview();
+                } else preview();
               }}
               data-testid="bmo-chat-submit"
             >
-              {asCommand ? "Run" : previewShown ? (handoff ? "Previewed" : "Send") : "Preview"}
+              {asCommand ? "Run" : boxPreview ? (handoff || needed ? "Previewed" : "Send") : "Preview"}
             </button>
             <button
-              disabled={!text.trim() || running}
+              disabled={!text.trim() || waiting}
               onClick={askDp}
               title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
               data-testid="bmo-ask-dp"
@@ -601,9 +916,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
               : tooLarge
                 ? "Too large to send · editing the message discards this preview · Esc discards it"
-                : previewShown
-                  ? "Enter sends · editing the message discards this preview · Esc discards it"
-                  : "Enter previews what will be sent · Shift+Enter: new line"}
+                : needed
+                  ? "Plan the turns in the card above · editing the message discards this preview"
+                  : boxPreview
+                    ? "Enter sends · editing the message discards this preview · Esc discards it"
+                    : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}
@@ -613,157 +930,3 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
 
 /** A reason that is only "LLM use is off" or "connect one": the chat then works with its commands, so no explainer blocks it. */
 const isLlmOff = (reason: string) => reason.startsWith(NEEDS_LLM) || /^LLM use is off/.test(reason);
-
-/** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
-function CommandResult({ result, handlers }: { result: BmoCommandResult; handlers: ChipHandlers }) {
-  return (
-    <div className="bmo-command" data-testid="bmo-command-result" data-command={result.command} data-found={result.found}>
-      {result.searchedInstead && (
-        <p className="small" data-testid="bmo-searched-instead">
-          Searched; no LLM is on.
-        </p>
-      )}
-      <ul className="bmo-command-lines">
-        {result.lines.map((l, i) => {
-          const go = l.chip ? chipAction(l.chip.target, handlers) : null;
-          return (
-            <li key={i} data-testid={`bmo-command-line-${i}`}>
-              <span>{l.text}</span>
-              {l.chip &&
-                (go ? (
-                  <>
-                    {" "}
-                    <button type="button" className="chip bmo-cite" onClick={go} title={chipTitle(l.chip.target)} data-testid="bmo-command-chip" data-cite-to={l.chip.target.to}>
-                      {l.chip.label}
-                    </button>
-                  </>
-                ) : (
-                  <span className="bmo-cite plain"> {l.chip.label}</span>
-                ))}
-            </li>
-          );
-        })}
-      </ul>
-      <p className="muted small" data-testid="bmo-computed-note">
-        computed by dp, no LLM
-      </p>
-    </div>
-  );
-}
-
-function PreviewCard({
-  preview,
-  overId,
-  canAdmin,
-  diagram,
-  onSend,
-  onDiscard,
-  onReveal,
-  onSendAsIs,
-  localPick,
-  onPickLocal,
-  handoff,
-}: {
-  preview: BmoPreview;
-  overId: string;
-  canAdmin: boolean;
-  diagram: Diagram | null;
-  onSend(): void;
-  onDiscard(): void;
-  onReveal(id: string): void;
-  onSendAsIs(choice: BmoSendAsIs | undefined): void;
-  localPick: string | null;
-  onPickLocal(path: string | null): void;
-  /** Your own agent or chat app: the handoff steps replace Send. */
-  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void };
-}) {
-  const where = destinationText(preview) || "a test backend";
-  const ask = preview.ask;
-  const bytes = preview.files.reduce((n, f) => n + f.bytes, 0);
-  return (
-    <div className="bmo-chat-card" data-testid="bmo-chat-preview">
-      <p className="bmo-chat-card-title">
-        <strong>{handoff ? "Ready to write" : "Ready to send"}</strong> <span className="muted small">to {where}</span>
-      </p>
-      <CommandShown preview={preview} />
-      <PreviewMeta preview={preview} />
-      {ask && ask.objects.length > 0 && (
-        <div className="bmo-chat-chips" data-testid="bmo-chat-preview-objects">
-          <span className="muted small">With the details of</span>
-          {ask.objects.map((o) => (
-            <button key={o.id} className="chip bmo-ref" onClick={() => onReveal(o.id)} data-testid={`bmo-chat-preview-object-${o.id}`}>
-              {o.name}
-            </button>
-          ))}
-        </div>
-      )}
-      {ask?.context === "diagram" && (
-        <p className="small" data-testid="bmo-chat-preview-context">
-          No object referred to: the diagram {diagram ? `“${diagram.title}”` : "you are viewing"} is sent.
-        </p>
-      )}
-      {ask?.context === "overview" && (
-        <p className="small" data-testid="bmo-chat-preview-context">
-          No object referred to: a short overview of the model (its systems and containers) is sent.
-        </p>
-      )}
-      <BmoLocalFilePick files={preview.pickableLocalFiles ?? []} picked={localPick} read={preview.localFile} onPick={onPickLocal} />
-      {ask && ask.history.given > 0 && <p className="small muted">{plural(ask.history.sent, "earlier message")} sent for context.</p>}
-      {preview.files.length > 0 ? (
-        <details className="small" data-testid="bmo-chat-preview-files">
-          <summary>
-            {plural(preview.files.length, "file excerpt")} ({kb(bytes)}), values that looked secret hidden
-          </summary>
-          <ul className="bmo-chat-files">
-            {preview.files.map((f) => (
-              <li key={f.path}>
-                <code>{f.path}</code>{" "}
-                <span className="muted">
-                  {kb(f.bytes)}
-                  {f.redactions ? `, ${plural(f.redactions, "value")} hidden` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : (
-        <p className="small muted">No file excerpts.</p>
-      )}
-      {ask && ask.trimmed.length > 0 && (
-        <ul className="small muted bmo-chat-trimmed" data-testid="bmo-chat-trimmed">
-          {ask.trimmed.map((t) => (
-            <li key={t}>{t}</li>
-          ))}
-        </ul>
-      )}
-      <MaskedValues preview={preview} onChange={onSendAsIs} />
-      <RequestSize preview={preview} canAdmin={canAdmin} handoff={!!handoff} testId="bmo-chat-size" overId={overId}>
-        {preview.estCost && ` Estimated cost about ${preview.estCost.total.toFixed(4)} for the input.`}
-      </RequestSize>
-      <details className="bmo-prompt small" data-testid="bmo-chat-prompt">
-        <summary>Show the full prompt</summary>
-        <pre className="bmo-text">{preview.system}</pre>
-        <pre className="bmo-text" data-testid="bmo-chat-prompt-user">
-          {preview.user}
-        </pre>
-      </details>
-      <div className="row">
-        <button onClick={onDiscard} data-testid="bmo-chat-discard">
-          Discard
-        </button>
-        {!handoff && (
-          <button
-            className="primary"
-            onClick={isTooLarge(preview) ? undefined : onSend}
-            aria-disabled={isTooLarge(preview) || undefined}
-            aria-describedby={isTooLarge(preview) ? overId : undefined}
-            data-testid="bmo-chat-send"
-          >
-            Send
-          </button>
-        )}
-      </div>
-      {handoff && <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} />}
-    </div>
-  );
-}

@@ -3044,6 +3044,8 @@ export const LLM_OFF = "LLM use is off in the BMO settings.";
 export interface BmoStaleFailure {
   detail: string;
   stale: true;
+  /** The answer read back says itself that it is for another prompt (Wave 33): nothing changed since the preview. */
+  otherPrompt?: true;
 }
 
 // ------------------------------------------------------------------ system testing mode (RUN-06)

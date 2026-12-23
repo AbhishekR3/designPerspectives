@@ -693,8 +693,8 @@ describe("a turn handed to the person's own agent", () => {
     const tag = await write(c, dir, NEW);
     for (const other of ["0123456789ab", tag.slice(0, 11), 7, null]) {
       result(dir, tagged(ANSWER, other));
-      await refused(read(c, NEW), 409, /is for another prompt/, { stale: true });
-      await refused(read(c, { ...NEW, reply: tagged(ANSWER, other) }), 409, /is for another prompt/, { stale: true });
+      await refused(read(c, NEW), 409, /is for another prompt/, { stale: true, otherPrompt: true });
+      await refused(read(c, { ...NEW, reply: tagged(ANSWER, other) }), 409, /is for another prompt/, { stale: true, otherPrompt: true });
     }
     expect(files(dir)).toContain("prompt.md");
     expect((await ok(c.get(LIST))).conversations).toEqual([]);

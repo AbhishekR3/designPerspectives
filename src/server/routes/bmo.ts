@@ -678,7 +678,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const from = json === undefined ? "The answer in result.json" : "This reply";
       if (tagged.tag === "wrong")
         return c.json(
-          { detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`, stale: true } satisfies BmoStaleFailure,
+          {
+            detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`,
+            stale: true,
+            otherPrompt: true,
+          } satisfies BmoStaleFailure,
           409,
         );
       if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined)

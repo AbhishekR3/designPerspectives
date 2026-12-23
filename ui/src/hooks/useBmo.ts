@@ -1,9 +1,9 @@
-/** BMO from the UI (COD-02): the status of BMO, one run (preview what would be sent, send it, show the result), and the chat's conversation. */
+/** BMO from the UI (COD-02): the status of BMO, one run (preview what would be sent, send it, show the result), and the chat with its stored conversations. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import type { BmoSendAsIs, BmoCitedAnswer, BmoCommandResult, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
+import type { BmoSendAsIs, BmoCitedAnswer, BmoCommandResult, BmoConversation, BmoConversationList, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
 
 /** What a BMO task is asked to work on: only these selectors are sent; the server builds the prompt and picks the model. */
 export interface BmoRequest {
@@ -27,13 +27,23 @@ export interface BmoRequest {
   route?: "handoff";
   /** Wave 25a: values masked in the preview that the person chose to send as they are (the hash covers the choice). */
   sendAsIs?: BmoSendAsIs;
+  /** ask (Wave 33): "new" or a stored conversation's ID; the server then fills the earlier turns. */
+  conversation?: string;
+  /** ask: a stored turn of that conversation; the question and what it is about are then the stored ones. */
+  turn?: number;
+  /** ask: an answered part once more. */
+  again?: true;
+  /** ask: left-out items that must be in the prompt (`BmoLeftOut.include`). */
+  include?: string[];
 }
 
-/** One line of the chat: the person's message, BMO's answer, or a note that is not part of the conversation (never sent back). */
+/** One line of the chat that is not (or not yet) a stored turn: a message, BMO's answer, or a note that is never sent back. */
 export interface BmoChatMessage {
   id: number;
   role: "you" | "bmo" | "note";
   text: string;
+  /** The highest turn of the conversation when this was added: it is shown after that turn. */
+  after: number;
   /** BMO's answer after the citation check; older messages have only `text`. */
   answer?: BmoCitedAnswer;
   /** The model that wrote the answer. */
@@ -42,28 +52,87 @@ export interface BmoChatMessage {
   refs?: { id: string; name: string }[];
   /** BMO's answer: the model and the tokens used. */
   meta?: string;
+  /** "Part 2 of 3", for an answer of a turn that could not be stored. */
+  title?: string;
+  /** Why the server did not store this answer: it stays in this tab only. */
+  notStored?: string;
   /** A fixed command's result (computed, no LLM); such messages never go back to BMO as history. */
   command?: BmoCommandResult;
   computed?: boolean;
 }
 
+/** What a run told this tab about a stored turn that the stored copy does not keep (its values unmasked, its tokens). */
+export interface BmoTurnExtra {
+  answer: BmoCitedAnswer;
+  meta: string;
+}
+
 /**
- * The chat's conversation, kept only in this browser tab's memory (App owns it, so closing and opening the chat keeps it;
- * a reload or "Clear" forgets it). Nothing of it is stored on the server; earlier turns go back only as a question's selectors.
+ * The chat on screen: the conversation the server holds (when there is one) and what only this tab has. App owns it, so closing
+ * and opening the chat keeps it; a reload or "New" forgets the tab's part. App is mounted anew for another project and after a
+ * sign-in, so nothing of this shows in another project or to another person.
  */
 export function useBmoChatLog() {
   const [messages, setMessages] = useState<BmoChatMessage[]>([]);
+  // The ID is kept apart: a run can be stored while reading the conversation back fails.
+  const [id, setId] = useState<string | null>(null);
+  const [conversation, setConversationState] = useState<BmoConversation | null>(null);
+  /** By the hash of the prompt the turn was answered from: turn numbers change when the rest is planned again. */
+  const [extras, setExtras] = useState<ReadonlyMap<string, BmoTurnExtra>>(new Map());
+  /** "New" was pressed: the offer to open the last conversation is not repeated. */
+  const [fresh, setFresh] = useState(false);
   const seq = useRef(0);
-  const add = useCallback((m: Omit<BmoChatMessage, "id">): number => {
-    const id = ++seq.current;
-    setMessages((ms) => [...ms, { ...m, id }]);
-    return id;
+  const last = useRef(0);
+  const add = useCallback((m: Omit<BmoChatMessage, "id" | "after">): number => {
+    const n = ++seq.current;
+    setMessages((ms) => [...ms, { ...m, id: n, after: last.current }]);
+    return n;
   }, []);
-  const remove = useCallback((id: number) => setMessages((ms) => ms.filter((m) => m.id !== id)), []);
-  const clear = useCallback(() => setMessages([]), []);
-  return { messages, add, remove, clear };
+  const remove = useCallback((n: number) => setMessages((ms) => ms.filter((m) => m.id !== n)), []);
+  const setConversation = useCallback((c: BmoConversation) => {
+    last.current = c.turns.at(-1)?.n ?? 0;
+    setId(c.id);
+    setConversationState(c);
+  }, []);
+  const keepId = useCallback((v: string) => setId(v), []);
+  const setExtra = useCallback((hash: string, e: BmoTurnExtra) => setExtras((m) => new Map(m).set(hash, e)), []);
+  /** Drop the stored conversation (deleted or gone), keeping what only this tab has. */
+  const forget = useCallback(() => {
+    last.current = 0;
+    setId(null);
+    setConversationState(null);
+    setMessages((ms) => ms.map((m) => ({ ...m, after: 0 })));
+  }, []);
+  /** Start empty: another conversation is about to be opened, or a new one. */
+  const clear = useCallback(() => {
+    last.current = 0;
+    setId(null);
+    setConversationState(null);
+    setMessages([]);
+    setExtras(new Map());
+    setFresh(true);
+  }, []);
+  return { messages, add, remove, id, keepId, conversation, setConversation, forget, clear, extras, setExtra, fresh };
 }
 export type BmoChatLog = ReturnType<typeof useBmoChatLog>;
+
+/** The person's own stored conversations of this project; null until read (or when they cannot be read). */
+export function useBmoConversations() {
+  const [list, setList] = useState<BmoConversationList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      setList(await api.bmoConversations());
+      setError(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { list, error, reload };
+}
 
 export function useBmoStatus(): { status: BmoStatus | null; error: string | null; reload(): void } {
   const [status, setStatus] = useState<BmoStatus | null>(null);
