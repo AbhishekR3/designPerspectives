@@ -10,7 +10,7 @@ import { llmMode } from "../common/bmoConnect";
 import { BmoProposal } from "../common/BmoProposal";
 import { BmoSheet } from "../common/BmoSheet";
 import { confirmDialog } from "../common/dialogs";
-import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, type PartsOf } from "../common/importPartsText";
+import { answeredCount, asksToPlanAgain, coversWords, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, type PartsOf } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { useBmoConversations } from "../hooks/useBmo";
@@ -152,12 +152,15 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
       danger: true,
     });
     if (!yes) return;
+    const at = latest.current;
     try {
       await api.bmoDeleteConversation(c.id);
+      setConv((was) => (was?.id === c.id ? null : was));
+      // Something else was opened or planned while it was deleted: that keeps the page and the keyboard.
+      if (at !== latest.current) return void conversations.reload();
       if (conv?.id === c.id) {
         latest.current++;
         reset();
-        setConv(null);
       }
     } catch (e) {
       // The import is still there, and the keyboard is still on its Delete button.
@@ -194,9 +197,12 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
       setError(isAbort(e) ? "Planning was cancelled. Nothing was stored." : inParts(errorMessage(e)));
       focusOn.current = again ? "card" : "list";
       if (again) void read(again, at);
+    } finally {
+      if (abort.current === ctl) {
+        abort.current = null;
+        setPlanning(false);
+      }
     }
-    abort.current = null;
-    setPlanning(false);
     void conversations.reload();
   };
   useImperativeHandle(ref, () => ({ plan: (by) => void runPlan(by, null) }));
@@ -342,13 +348,14 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           <ol className="import-parts-rows">
             {conv.turns.map((t) => {
               const stale = outdatedWords(conv.turns, t);
+              const covers = coversWords(t);
               return (
                 <li key={t.n} data-testid="parts-row" data-state={t.state}>
                   <div className="small">
                     <strong>{partTitle(t)}</strong> <span className={t.problem && t.state === "waiting" ? "bmo-turns-failed" : "muted"}>· {partStateWords(t)}</span>
                     {t.estTokens !== undefined && <span className="muted"> · about {t.estTokens.toLocaleString("en-US")} tokens</span>}
                   </div>
-                  {t.split?.covers && <div className="small">Covers {t.split.covers.map((c) => c.name).join(", ")}</div>}
+                  {covers && <div className="small">{covers}</div>}
                   {t.split?.short && t.state === "waiting" && <div className="muted small">Some material of this part does not fit and is left out; its preview lists it.</div>}
                   {stale && (
                     <p className="warn-note small" data-testid="parts-outdated">

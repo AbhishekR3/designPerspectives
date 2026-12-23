@@ -271,7 +271,7 @@ class Merger {
       this.#proposed ??= this.#objects.map((k) => k.value);
       const found = this.#on.resolve(end, this.#proposed);
       if (found !== null && this.#known(found)) return { id: found };
-      return { why: `no part proposes an object for the candidate ${quoted(end)}, and the model has none` };
+      return { why: `dp finds no object for the candidate ${quoted(end)}, in the answers of the parts or in the model` };
     }
     return { why: `${quoted(end)} is neither in the answers of the parts nor in the model` };
   }
@@ -318,12 +318,15 @@ class Merger {
       for (const [i, t] of there.entries()) {
         if (!t) continue;
         const { kept } = t;
-        if (r.id !== undefined && kept.value.id !== undefined && r.id !== kept.value.id)
+        if (r.id !== undefined && kept.value.id !== undefined && r.id !== kept.value.id) {
           this.#warn(
             `"${kept.value.id}" (part ${kept.part}) and "${r.id}" (part ${index}) would be the same relationship, ${quoted(r.description)} from "${r.source}" to "${r.target}": the one of part ${index} is left out.`,
             kept,
           );
-        else if (r.id !== undefined && kept.value.via === undefined) byId.set((kept.value.id = r.id), kept);
+          // Two relationships of the model: what is said of the one is not true of the other.
+          continue;
+        }
+        if (r.id !== undefined && kept.value.via === undefined) byId.set((kept.value.id = r.id), kept);
         if (r.via === undefined && kept.value.via === undefined) this.#join(kept, r, ["technologies", "kind", "codePaths", "confidence"], index, what);
         else this.#sayLost(kept, r, index, mine[i]!);
         this.#joinEvidence(kept, r.evidence, i ? `the relationship from "${r.via}" to "${r.target}"` : what);

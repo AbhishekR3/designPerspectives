@@ -30,7 +30,7 @@ import { applyImport } from "../import/importer.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
 import { pointer } from "../import/schema.js";
-import type { BmoPartProposal, BmoSplitHint, FieldError, ImportFile, ImportObject, ImportRelationship } from "../shared/types.js";
+import type { BmoPartProposal, BmoSplitHint, FieldError, ImportEvidence, ImportFile, ImportObject, ImportRelationship } from "../shared/types.js";
 import { estimateTokens } from "./backend.js";
 import { DIGEST_FILE_BYTES, ENTRY, factLine, type DigestScope } from "./codeExcerpts.js";
 import type { LevelSetup } from "./importTasks.js";
@@ -107,6 +107,13 @@ export class LevelUnits {
   readonly #byFact = new Map<string, string>();
   readonly #byFile = new Map<string, Set<string>>();
   readonly #byFolder = new Map<string, Set<string>>();
+  /** The folders that hold a candidate's own code, and the candidates of such a folder. */
+  readonly #code = new Map<string, string[]>();
+  readonly #byCode = new Map<string, Set<string>>();
+  /** At C2 the lines of each file that name a candidate, in order. */
+  readonly #lines = new Map<string, { line: number; id: string }[]>();
+  /** The known product each candidate runs ("PostgreSQL"), for those that alone run it. */
+  readonly #products = new Map<string, string>();
   readonly #owners = new Map<string, Owner>();
   #sizes: Map<string, UnitSize> | null = null;
   #bytes: Map<string, number> | null = null;
@@ -125,6 +132,21 @@ export class LevelUnits {
       this.#names.set(c.id, c.name);
       for (const d of dirs) add(this.#byFolder, d, c.id);
     }
+    const facts = new Map(setup.evidence.facts.map((f) => [f.id, f]));
+    const runs = new Map<string, Set<string>>();
+    for (const c of all) {
+      const own = c.factIds.map((id) => facts.get(id)!);
+      const code = setup.level === "c3" ? c.paths : [...new Set(own.filter((f) => !DEPLOYED.has(f.kind) && this.#byFile.get(f.path)!.size === 1).map((f) => dirOf(f.path)))].filter(Boolean);
+      this.#code.set(c.id, code);
+      for (const d of code) add(this.#byCode, d, c.id);
+      if (setup.level === "c3") continue;
+      for (const f of own) {
+        this.#lines.set(f.path, [...(this.#lines.get(f.path) ?? []), { line: f.line ?? 0, id: c.id }]);
+        if (f.system) add(runs, slugify(f.system), c.id);
+      }
+    }
+    for (const list of this.#lines.values()) list.sort((a, b) => a.line - b.line || cmp(a.id, b.id));
+    for (const [product, ids] of runs) if (ids.size === 1) this.#products.set([...ids][0]!, product);
     const first = (c: Candidate) => this.folders.get(c.id)![0] ?? "";
     this.units = all
       .filter((c) => !this.#ignored.has(c.id))
@@ -132,14 +154,48 @@ export class LevelUnits {
       .map((c) => ({ id: c.id, name: c.name }));
   }
 
+  /**
+   * The folders with a candidate's own code: at C3 the folder it is, at C2 those of its package and its Dockerfile. The folder of a
+   * file that several candidates share, or that only says how something runs (a compose file), is not where its code is.
+   */
+  codeFolders(id: string): readonly string[] {
+    return this.#code.get(id) ?? [];
+  }
+
   /** The folders that say which object a candidate became: those it alone has, and the one it is named after (a Dockerfile's). */
   ownFolders(id: string): string[] {
-    return (this.folders.get(id) ?? []).filter((d) => this.#byFolder.get(d)!.size === 1 || this.#names.get(id) === d);
+    return this.codeFolders(id).filter((d) => this.#byCode.get(d)!.size === 1 || this.#names.get(id) === d);
   }
 
   /** Whether a folder is that of another candidate than `id`. */
   isAnothers(folder: string, id: string): boolean {
-    return [...(this.#byFolder.get(folder) ?? [])].some((other) => other !== id);
+    return [...(this.#byCode.get(folder) ?? [])].some((other) => other !== id);
+  }
+
+  /** The known product a candidate alone runs, as a slug. */
+  productOf(id: string): string | undefined {
+    return this.#products.get(id);
+  }
+
+  /**
+   * The candidates that evidence names: by a fact of the scan, by a file that only one of them has, or by the lines of a file of
+   * several, such as a compose file (lines inside a service are that service's). Ignored ones are not listed.
+   */
+  citedBy(evidence: readonly ImportEvidence[]): Set<string> {
+    const out = new Set<string>();
+    const add = (id: string | undefined) => void (id === undefined || this.#ignored.has(id) || out.add(id));
+    for (const e of evidence) {
+      if (e.kind === "scan") add(this.#byFact.get(e.fact));
+      if (e.kind !== "file") continue;
+      const at = this.#lines.get(cleanRel(e.path) ?? "") ?? [];
+      if (at.every((x) => x.id === at[0]!.id)) add(at[0]?.id);
+      else if (e.lines) {
+        const [from, to] = e.lines;
+        const inside = at.filter((x) => x.line >= from && x.line <= to);
+        for (const x of inside.length ? inside : at.filter((y) => y.line < from).slice(-1)) add(x.id);
+      }
+    }
+    return out;
   }
 
   /** Whose a file is: of the candidates whose facts name it, else of the closest folder above it that is a candidate's. */
@@ -240,6 +296,8 @@ export class LevelUnits {
   }
 }
 
+/** The kinds of facts that say how something is run, and not where its code is. */
+const DEPLOYED: ReadonlySet<string> = new Set(["compose-service", "datastore", "queue", "k8s-workload"]);
 /** The rest, as a unit is named in the sizes (no candidate has an empty ID). */
 const REST = "";
 /** A file whose size the scan did not write down. */
@@ -383,50 +441,71 @@ interface Known {
   id: string;
   name: string;
   codePaths: readonly string[];
+  /** The candidates its evidence names. */
+  cites: ReadonlySet<string>;
 }
 
 /**
- * Finds the object a candidate became, in the model with the objects the parts propose. An object that has the candidate's name, or
- * maps a folder of its own (`ownFolders`), is taken before what the analysis would take (`matchedBy`: also a folder
- * above or below), so two candidates with neighbouring folders are not taken for one object. `sure`: only the first of the two.
- * At C3 a candidate is its folder, and folders often have the same last name ("api"): a component that maps the folder of another
- * candidate is not taken for its name.
+ * Finds the object a candidate became, in the model with the objects the parts propose. In this order:
+ *
+ * 1. its name (C2), or a folder of its own (`ownFolders`); at C3 the folder first, as folders often have the same last name ("api"),
+ *    and a component that maps the folder of another candidate is not taken for its name;
+ * 2. its evidence (`citedBy`): a database of a compose file has no folder, and is seldom called what its service is ("db"). Not an
+ *    object that is another candidate, which only names this one as its neighbour, and not when it could be several;
+ * 3. (`resolve` only) the product it alone runs, and the closest folder above its code, or the only one below it.
+ *
+ * `sure`: only the first two. What cannot be told is not guessed: a line that is left out is named in a warning, one to the wrong
+ * object is not.
  */
 export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; sure: Resolve } {
   const { setup } = level;
   const model = snapshotModel(ws);
-  const kind = setup.level === "c3" ? "component" : "container";
-  const here = (o: ModelObject): boolean => o.kind === kind && (kind === "container" || o.parent === setup.container?.id);
-  let last: { objects: readonly ImportObject[]; all: ModelObject[]; analysed: Map<string, string | null> | null } | null = null;
+  const c3 = setup.level === "c3";
+  const kind = c3 ? "component" : "container";
+  const here = (o: ModelObject): boolean => o.kind === kind && (!c3 || o.parent === setup.container?.id);
+  const none: ReadonlySet<string> = new Set();
+  const keyOf = (id: string): string => id.slice(id.indexOf(":") + 1);
+  let last: { objects: readonly ImportObject[]; all: Known[]; named: Map<string, Known>; mapped: Map<string, Known>; taken: Set<Known> | null } | null = null;
   const together = (objects: readonly ImportObject[]) => {
     if (last?.objects === objects) return last;
-    const byId = new Map(model.elements.filter(here).map((o) => [o.id, o]));
+    const byId = new Map<string, Known>(model.elements.filter(here).map((o) => [o.id, { id: o.id, name: o.name, codePaths: o.codePaths, cites: none }]));
     for (const o of objects) {
       const was = byId.get(o.id);
-      const made: ModelObject = {
-        id: o.id,
-        name: o.name,
-        kind: KIND_OF[o.type],
-        parent: o.parent ?? null,
-        external: o.external === true,
-        description: "",
-        technology: "",
-        codePaths: was?.codePaths.length ? was.codePaths : (o.codePaths ?? []),
-      };
-      if (here(made)) byId.set(o.id, made);
+      if (KIND_OF[o.type] !== kind || (c3 && o.parent !== setup.container?.id)) continue;
+      byId.set(o.id, { id: o.id, name: o.name, codePaths: was?.codePaths.length ? was.codePaths : (o.codePaths ?? []), cites: level.citedBy(o.evidence ?? []) });
     }
-    return (last = { objects, all: [...byId.values()], analysed: null });
+    const all = [...byId.values()];
+    const [named, mapped] = [new Map<string, Known>(), new Map<string, Known>()];
+    const first = (m: Map<string, Known>, k: string, o: Known) => void (m.has(k) || m.set(k, o));
+    for (const o of all) {
+      for (const k of c3 ? [slugify(o.name)] : [slugify(o.id), slugify(o.name)]) first(named, k, o);
+      for (const p of o.codePaths) first(mapped, trimSlashes(p), o);
+    }
+    return (last = { objects, all, named, mapped, taken: null });
   };
+  type Together = ReturnType<typeof together>;
   const mapsAnother = (o: Known, id: string): boolean => o.codePaths.some((p) => level.isAnothers(trimSlashes(p), id));
+  const byFolder = (t: Together, id: string): Known | undefined => {
+    const dirs = new Set(level.ownFolders(id));
+    if (dirs.size < 2) return t.mapped.get([...dirs][0] ?? "\u0000");
+    return t.all.find((o) => o.codePaths.some((p) => dirs.has(trimSlashes(p))));
+  };
+  const byName = (t: Together, id: string): Known | undefined => {
+    const key = keyOf(id);
+    if (!c3) return t.named.get(key);
+    const names = [slugify(posix.basename(key)), slugify(key)];
+    return t.all.find((o) => names.includes(slugify(o.name)) && !mapsAnother(o, id));
+  };
+  const plain = (t: Together, id: string): Known | undefined => (c3 ? byFolder(t, id) : (byName(t, id) ?? byFolder(t, id)));
+  const byEvidence = (t: Together, id: string): Known | undefined => {
+    const taken = (t.taken ??= new Set(level.units.flatMap((u) => plain(t, u.id) ?? [])));
+    const citing = t.all.filter((o) => o.cites.has(id) && !taken.has(o) && !mapsAnother(o, id) && [...o.cites].every((x) => x === id || plain(t, x)));
+    const only = citing.filter((o) => o.cites.size === 1);
+    return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
+  };
   const sure: Resolve = (id, objects) => {
-    const { all } = together(objects);
-    const key = id.slice(id.indexOf(":") + 1);
-    const dirs = level.ownFolders(id);
-    const named = (o: Known): boolean => (setup.level === "c3" ? [slugify(posix.basename(key)), slugify(key)].includes(slugify(o.name)) : slugify(o.id) === key || slugify(o.name) === key);
-    const maps = (o: Known): boolean => o.codePaths.some((p) => dirs.includes(trimSlashes(p)));
-    // A component is its folder first (many have the same name, such as "api"), a container its name.
-    const [first, then] = setup.level === "c3" ? [maps, (o: Known) => named(o) && !mapsAnother(o, id)] : [named, maps];
-    return (all.find(first) ?? all.find(then))?.id ?? null;
+    const t = together(objects);
+    return (plain(t, id) ?? byEvidence(t, id) ?? (c3 ? byName(t, id) : undefined))?.id ?? null;
   };
   return {
     sure,
@@ -434,10 +513,16 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
       const found = sure(id, objects);
       if (found !== null) return found;
       const t = together(objects);
-      // The analysis also goes by the name, which `sure` did with more care: at C3 only a folder above or below is left to find.
-      if (setup.level === "c3") return t.all.find((o) => o.codePaths.some((p) => related(p, id.slice(id.indexOf(":") + 1))))?.id ?? null;
-      t.analysed ??= new Map(candidatesOf(setup, { elements: t.all, relationships: [] }, []).map((c) => [c.id, c.matchedBy ?? null]));
-      return t.analysed.get(id) ?? null;
+      const runs = t.named.get(level.productOf(id) ?? "");
+      if (runs) return runs.id;
+      for (const dir of level.codeFolders(id)) {
+        const near = t.all.flatMap((o) => o.codePaths.filter((p) => related(p, dir)).map((p) => ({ o, length: trimSlashes(p).length })));
+        const above = near.filter((x) => x.length <= dir.length).sort((a, b) => b.length - a.length);
+        const below = new Set(near.map((x) => x.o));
+        const found = above[0]?.o ?? (below.size === 1 ? near[0]!.o : undefined);
+        if (found) return found.id;
+      }
+      return null;
     },
   };
 }
@@ -483,7 +568,9 @@ export function importPart(u: ImportUnits, part: PartSelector, covers: Covered[]
   const { level } = u;
   const labels = !level;
   const { resolve, sure } = level ? resolver(level, model.workspace) : { resolve: () => null, sure: () => null };
-  const merged = earlier.length ? mergeParts(earlier, { workspace: model.workspace, resolve }).file : null;
+  const before = earlier.length ? mergeParts(earlier, { workspace: model.workspace, resolve }).file : null;
+  // As in the draft: one label someone wrote meanwhile must not refuse the parts that come after.
+  const merged = before && labels ? labelsStillWanted(before, model.workspace).file : before;
   const objects = merged?.objects ?? [];
   const waiting = labels ? [] : others.filter((c) => c.id === oneLine(c.id, MAX_REF) && sure(c.id, objects) === null);
   const plan: ImportPartPlan = { covers, model: checkedOn(model, merged, { labels, stand: waiting.map((c) => c.id), inside: level?.setup.container?.id }) };
@@ -537,22 +624,29 @@ export function mergedImport(parts: readonly MergePart[], ws: Workspace, setup: 
 }
 
 /**
- * The labels of relationships that still have none. A label someone wrote after a part was answered stays, and a relationship that is
- * gone is not made again: both are said in a warning.
+ * The labels of relationships that still have none. A label someone wrote after a part was answered stays, a label that another
+ * relationship between the same two has by now is not given twice (it would refuse the draft of all parts), and a relationship that
+ * is gone is not made again: each is said in a warning.
  */
 export function labelsStillWanted(file: ImportFile, ws: Workspace): { file: ImportFile; warnings: FieldError[] } {
   const open = new Set(unlabelledRelationships(ws).map((r) => r.id));
   const now = buildIndex(ws).relationships;
   const warnings: FieldError[] = [];
+  const wordsOf = (from: string, to: string, label: string | null | undefined): string => JSON.stringify([from, to, (label ?? "").trim()]);
+  const said = new Map([...now.values()].map((r) => [wordsOf(r.sourceId, r.destinationId, r.description), r.id]));
   const relationships = file.relationships.filter((r) => {
-    if (r.id !== undefined && open.has(r.id)) return true;
+    const twin = said.get(wordsOf(r.source, r.target, r.description));
+    const wanted = r.id !== undefined && open.has(r.id);
+    if (wanted && (twin === undefined || twin === r.id)) return true;
     const there = r.id === undefined ? undefined : now.get(r.id);
     const name = `The relationship from "${r.source}" to "${r.target}"`;
     warnings.push({
       pointer: "",
-      message: there
-        ? `${name} has a label now, ${JSON.stringify(there.description)}, so the suggested one, ${JSON.stringify(r.description)}, is left out.`
-        : `${name} is no longer in the model, so its label is left out.`,
+      message: wanted
+        ? `The label ${JSON.stringify(r.description)} for "${r.id}" is left out: "${twin}", from "${r.source}" to "${r.target}" too, has it now.`
+        : there
+          ? `${name} has a label now, ${JSON.stringify(there.description)}, so the suggested one, ${JSON.stringify(r.description)}, is left out.`
+          : `${name} is no longer in the model, so its label is left out.`,
     });
     return false;
   });

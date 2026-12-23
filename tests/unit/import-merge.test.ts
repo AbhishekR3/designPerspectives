@@ -156,7 +156,7 @@ describe("relationships", () => {
     const r = merge(importFile("c2", [orders], [rel("orders-service", "c2:stock", "Reserves goods in")]), importFile("c2", []));
     expect(r.file.relationships).toEqual([]);
     expect(messages(r)).toEqual([
-      'The relationship "Reserves goods in" from "orders-service" to "c2:stock" (part 1) is left out: no part proposes an object for the candidate "c2:stock", and the model has none.',
+      'The relationship "Reserves goods in" from "orders-service" to "c2:stock" (part 1) is left out: dp finds no object for the candidate "c2:stock", in the answers of the parts or in the model.',
     ]);
   });
 
@@ -258,6 +258,14 @@ describe("relationships", () => {
     const r = merge(importFile("c2", [], [rel("customer", "web-app", "Shops with", { id })]), importFile("c2", [], [rel("customer", "web-app", "Buys from", { id, technologies: ["HTTPS"] })]));
     expect(r.file.relationships).toEqual([rel("customer", "web-app", "Shops with", { id, technologies: ["HTTPS"] })]);
     expect(messages(r)).toEqual([expect.stringMatching(/different values for "description" of "customer--web-app"/)]);
+  });
+
+  it("labels: two relationships of the model that get one label: the second is left out, and says nothing about the first", () => {
+    const [one, two] = ["customer--web-app", "customer--web-app-2"];
+    const more = { technologies: ["Kafka"], codePaths: ["web/events"], evidence: [{ kind: "file" as const, path: "web/events/send.ts" }] };
+    const r = merge(importFile("c2", [], [rel("customer", "web-app", "Shops with", { id: one })]), importFile("c2", [], [rel("customer", "web-app", "Shops with", { id: two, ...more })]));
+    expect(r.file.relationships).toEqual([rel("customer", "web-app", "Shops with", { id: one })]);
+    expect(messages(r)).toEqual([expect.stringMatching(/^"customer--web-app" \(part 1\) and "customer--web-app-2" \(part 2\) would be the same relationship.* the one of part 2 is left out\.$/)]);
   });
 });
 

@@ -444,6 +444,61 @@ describe("what a candidate became", () => {
   });
 });
 
+describe("what a service of a compose file became", () => {
+  const COMPOSE = `services:
+  orders:
+    build: ./orders
+    depends_on: [db]
+  payments:
+    build: ./payments
+    depends_on: [db, cache]
+  db:
+    image: postgres:16
+    volumes: [data:/var]
+  cache:
+    image: redis:7
+`;
+  /** The shop with its compose file at this path. */
+  function composed(at: string) {
+    const env = envOf(shopDir({ services: ["orders", "payments"], files: { "docker-compose.yml": "services:\n", [at]: COMPOSE } }));
+    const units = new LevelUnits(levelSetup(env.project, env.disk, { level: "c2" }));
+    const lines = (from: number, to: number) => [{ kind: "file" as const, path: at, lines: [from, to] as [number, number] }];
+    const fact = (name: string) => [{ kind: "scan" as const, fact: units.setup.evidence.facts.find((f) => f.name === name && f.path === at)!.id }];
+    const store = (name: string, evidence: ReturnType<typeof lines> | ReturnType<typeof fact> = []) => serviceObject(name, { name, codePaths: undefined, evidence });
+    return { ...resolver(units, env.project.workspace), lines, fact, store };
+  }
+
+  for (const at of ["docker-compose.yml", "services/docker-compose.yml"]) {
+    it(`${at}: a database with a name of its own is found by the lines or the scan fact it cites`, () => {
+      const { sure, resolve, lines, fact, store } = composed(at);
+      const payments = serviceObject("payments", { name: "Payment Handler", evidence: lines(5, 7) });
+      const objects = [payments, store("Orders Database", lines(9, 10)), store("Session Store", fact("cache"))];
+      expect([sure("c2:db", objects), sure("c2:cache", objects)]).toEqual(["Orders Database-service", "Session Store-service"]);
+      expect([resolve("c2:payments", objects), resolve("c2:orders", objects)]).toEqual(["payments-service", "orders"]);
+    });
+
+    it(`${at}: with no object for the database, no service is taken for it, whatever it cites`, () => {
+      const { resolve, lines, fact, store } = composed(at);
+      const payments = serviceObject("payments", { evidence: [...fact("payments"), ...fact("db")] });
+      expect(resolve("c2:db", [payments])).toBeNull();
+      expect(resolve("c2:db", [serviceObject("payments", { evidence: lines(8, 8) })])).toBeNull();
+      // Two that could be it, and one that may as well be another service.
+      expect(resolve("c2:db", [store("Orders Database", fact("db")), store("Payments Database", fact("db"))])).toBeNull();
+      expect(resolve("c2:db", [store("Somewhere", [...fact("payments"), ...fact("db")])])).toBeNull();
+      // Named after the one product it runs.
+      expect(resolve("c2:db", [payments, store("PostgreSQL")])).toBe("PostgreSQL-service");
+    });
+  }
+
+  it("of several objects on folders below a candidate's, none is taken; the closest one above is", () => {
+    const { resolve } = composed("docker-compose.yml");
+    const at = (id: string, ...codePaths: string[]) => serviceObject(id, { name: `The ${id}`, codePaths, evidence: [] });
+    expect(resolve("c2:payments", [at("api", "services/payments/api"), at("worker", "services/payments/worker")])).toBeNull();
+    expect(resolve("c2:payments", [at("api", "services/payments/api")])).toBe("api-service");
+    expect(resolve("c2:payments", [at("all", "services"), at("api", "services/payments/api")])).toBe("all-service");
+  });
+});
+
 describe("labels in parts", () => {
   /** The shop with this many relationships that need a label. */
   function unlabelled(n: number, long = 0): BmoEnv {

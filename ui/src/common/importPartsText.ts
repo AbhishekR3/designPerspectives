@@ -21,6 +21,14 @@ export function partTitle(t: Pick<BmoConversationTurn, "n" | "split">): string {
   return `Part ${t.split?.index ?? t.n} of ${t.split?.of ?? t.n}`;
 }
 
+/** What a part covers, in words; null for a list the server did not give. */
+export function coversWords(t: Pick<BmoConversationTurn, "split" | "state">): string | null {
+  const covers = t.split?.covers;
+  if (!covers) return null;
+  if (covers.length) return `Covers ${covers.map((c) => c.name).join(", ")}`;
+  return t.state === "answered" ? "Covers no candidate of the scan as it is now. Its answer counts." : "Covers what belongs to no candidate, such as a README.";
+}
+
 export function partStateWords(t: Pick<BmoConversationTurn, "state" | "problem">): string {
   if (t.state === "answered") return "answered";
   return t.problem ? `could not be answered: ${problemWords(t.problem)}` : "waiting";

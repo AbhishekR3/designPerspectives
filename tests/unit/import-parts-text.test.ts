@@ -2,7 +2,20 @@
 
 import { describe, expect, it } from "vitest";
 import type { BmoConversationTurn } from "../../src/shared/types.js";
-import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, splitReason } from "../../ui/src/common/importPartsText.js";
+import {
+  answeredCount,
+  asksToPlanAgain,
+  coversWords,
+  draftLabel,
+  endName,
+  inParts,
+  isPartsOf,
+  outdatedWords,
+  partStateWords,
+  partTitle,
+  sendsParts,
+  splitReason,
+} from "../../ui/src/common/importPartsText.js";
 
 const turn = (n: number, more: Partial<BmoConversationTurn> = {}): BmoConversationTurn => ({ n, kind: "part", state: "waiting", question: "", split: { group: 1, index: n, of: 3 }, ...more });
 
@@ -33,6 +46,20 @@ describe("the Import page's parts", () => {
     expect(draftLabel(3, 5, false)).toBe("Make the draft from 3 of 5 parts");
     expect(draftLabel(5, 5, false)).toBe("Make the draft");
     expect(draftLabel(1, 2, true)).toBe("Make another draft from 1 of 2 parts");
+  });
+
+  it("says what a part covers, also one with no candidate", () => {
+    const covering = (covers: { id: string; name: string }[] | undefined, state: "waiting" | "answered" = "waiting") =>
+      coversWords({ state, split: { group: 1, index: 1, of: 2, ...(covers ? { covers } : {}) } });
+    expect(
+      covering([
+        { id: "c2:a", name: "a" },
+        { id: "c2:b", name: "b" },
+      ]),
+    ).toBe("Covers a, b");
+    expect(covering([])).toBe("Covers what belongs to no candidate, such as a README.");
+    expect(covering([], "answered")).toBe("Covers no candidate of the scan as it is now. Its answer counts.");
+    expect(covering(undefined)).toBeNull();
   });
 
   it("says which earlier part was asked again", () => {

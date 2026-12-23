@@ -75,6 +75,7 @@ import {
   type BmoTurnRef,
   type FieldError,
   type ImportDraftResult,
+  type ImportFile,
 } from "../../shared/types.js";
 import { SIGN_IN, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -200,6 +201,9 @@ function splitToPlan(conv: StoredConversation, version: string): Split {
   const { part: _part, ...question } = first.selectors;
   return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns, ...(conv.draft ? { draft: conv.draft } : {}) };
 }
+
+/** Whether an import file changes anything of a model. */
+const proposes = (f: ImportFile): boolean => [f.objects, f.relationships, f.flows, f.decisions].some((list) => !!list?.length);
 
 /** What a part covers: the IDs `planSplit` takes. The object itself (`rest`) is the question's one object. */
 const unitsOf = ({ selectors: { part, refs } }: StoredTurn): string[] => [...(part!.rest ? (refs ?? []) : []), ...part!.ids];
@@ -714,7 +718,14 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       );
       if (task !== "suggest-labels") {
         const there = withoutGonePaths(file, disk);
-        return { file: there.file, warnings: [...notes, ...warnings, ...there.warnings] };
+        const all = [...notes, ...warnings, ...there.warnings];
+        // An answer may hold only questions, which the checklist gets. A draft with no change in it is not one to report as ready.
+        if (!proposes(there.file)) {
+          if (answered.some((t) => proposes(t.file!)))
+            throw new ImportRejected([{ pointer: "", message: "Nothing that the parts propose fits the model as it is now, so there is nothing to make a draft of. The warnings say why." }], all);
+          if (!there.file.questions?.length && !there.file.assumptions?.length) throw new HttpError(409, "The answers of the parts propose nothing, so there is nothing to make a draft of.");
+        }
+        return { file: there.file, warnings: all };
       }
       const labels = labelsStillWanted(file, project.workspace);
       if (!labels.file.relationships.length) throw new HttpError(409, "None of these relationships needs a label any more, so there is nothing to make a draft of.");

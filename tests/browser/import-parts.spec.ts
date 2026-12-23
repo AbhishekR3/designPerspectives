@@ -285,6 +285,26 @@ test("the keyboard is not lost or moved away: a closed preview, a sent part, the
   await expect(page.getByTestId("parts-removed")).toBeFocused();
 });
 
+test("an import deleted while other parts are planned does not leave the page planning", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  await plan(page);
+  const letDelete = await hold(page, "**/api/bmo/conversations/*", (route) => route.continue());
+  await page.getByTestId("parts-delete").click();
+  await confirmDialog(page);
+  const letPlan = await hold(page, "**/api/bmo/conversations", (route) => route.continue());
+  await openSheet(page);
+  await page.getByTestId("bmo-split").click();
+  await expect(page.getByTestId("parts-cancel")).toBeFocused();
+  await letDelete();
+  await expect(page.getByTestId("parts-planning")).toBeVisible();
+  await letPlan();
+  await expect(card(page)).toContainText("0 answered");
+  await expect(page.getByTestId("parts-planning")).toHaveCount(0);
+  await expect(page.locator('[data-focus="next"]')).toBeFocused();
+  await expect(page.getByTestId("parts-item")).toHaveCount(1);
+});
+
 test("planning can be cancelled", async ({ page, server }) => {
   useShop(server);
   await openImport(page);

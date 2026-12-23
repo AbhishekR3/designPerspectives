@@ -30,7 +30,7 @@ import type { ContextPack, LeftOut } from "./contextPack.js";
 import { TEMPLATES, type BlockName } from "./prompts.js";
 import { importHintOf, measureImport } from "./importParts.js";
 import { askFiles, PART_FILE_SHARE, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
-import { partText, preview, sizeRefusal } from "./tasks.js";
+import { partText, preview, sizeRefusal, type ImportLevelInput } from "./tasks.js";
 
 /**
  * Units into groups of at most `capacity` tokens, in the order given, each group as full as its next unit allows. A unit is
@@ -242,6 +242,8 @@ const TOO_MANY = (n: number, by: PartSelector["by"]): string =>
 interface Splitting {
   /** The units to place, in order. */
   ids: readonly string[];
+  /** The first grouping, where it is not worked out from the sizes: one part that has no unit. */
+  groups?: readonly (readonly string[])[];
   size(ids: readonly string[]): Size;
   /**
    * One part as it would be sent. `est`: its prompt, undefined when it cannot be built. `loses`: it leaves out material that a
@@ -272,7 +274,7 @@ function* packed(s: Splitting): Generator<undefined, { ids: readonly string[]; e
   };
   const most = BMO_CONVERSATION_LIMITS.parts;
   let parts: { ids: readonly string[]; estTokens: number; short: boolean }[] = [];
-  let queue: (readonly string[])[] = groups(ids, size);
+  let queue: (readonly string[])[] = s.groups ? [...s.groups] : groups(ids, size);
   yield;
   /** The parts are as many as they may be, so what does not fit is left out of them and listed. */
   let full = false;
@@ -448,6 +450,12 @@ const IMPORT_WORDS = {
   },
 } as const;
 
+/** Whether a part of a level has anything of the code to show. */
+function hasMaterial(p: Planned): boolean {
+  const { facts, edges, attachments } = (p.inputs as ImportLevelInput).digest;
+  return facts.shown + facts.leftOut + edges.shown + attachments.length > 0;
+}
+
 /** The parts of a level or of a list of labels. Their answers are put together by dp, so there is no turn that combines them, and no part alone. */
 function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   const question = kept(sel);
@@ -463,7 +471,14 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
   const all = u.units.map((x) => x.id);
   const units = u.units.map(({ id, name }) => ({ id, name }));
   const ids = all.filter((id) => !covered?.has(id));
-  if (covered && !ids.length) return { parts: [], question, units };
+  // Every candidate has its answer or has left. What belongs to none (a README) is still to be asked about when no answered part had it.
+  const restOnly =
+    !!covered &&
+    !ids.length &&
+    !!u.level &&
+    !o.restAnswered &&
+    hasMaterial(planTask(env, { ...question, part: { by: u.by, ids: [], rest: true, others: all, index: 1, of: 1 } }, { ...opts, importUnits: u }));
+  if (covered && !ids.length && !restOnly) return { parts: [], question, units };
   const { estTokens } = preview(one.task, one.inputs, one.context);
   yield;
   if (!covered && !importHintOf(one, estTokens)) throw sizeRefusal(one.task, estTokens, one.context) ?? new BmoError("refused", words.fits);
@@ -479,6 +494,7 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
   const first = o.first ?? 1;
   const parts = yield* packed({
     ids,
+    ...(restOnly ? { groups: [[]] } : {}),
     size: (g) => {
       inTime();
       return m.size(g, carriesRest(g));
@@ -490,7 +506,7 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
       return { est, tooLarge: sizeRefusal(p.task, est, p.context), loses: m.loses(p, g, carriesRest(g)), short: m.short(p, g, carriesRest(g)) };
     },
     first,
-    nameOf: (id) => nameOf.get(id)!,
+    nameOf: (id) => nameOf.get(id) ?? "What belongs to no candidate",
     tooMany: (n) => `This would need more than ${most} parts (${n} were planned). ${words.many}`,
     failed: "A part could not be built.",
   });

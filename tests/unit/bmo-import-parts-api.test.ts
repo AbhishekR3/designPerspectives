@@ -361,7 +361,7 @@ describe("the draft of some of the parts", () => {
     await send(c, { conversation: id, turn: 1 });
     const part = await draft(c, id);
     expect(part.warnings.length).toBeGreaterThan(0);
-    for (const w of part.warnings) expect(w.message).toMatch(/no part proposes an object for the candidate "c2:/);
+    for (const w of part.warnings) expect(w.message).toMatch(/dp finds no object for the candidate "c2:/);
     expect((await open(c, id)).draft).toMatchObject({ id: part.draftId, parts: [1] });
     expect((await drafts(c))[0].description).toContain(`from 1 part of ${turns.length} (1)`);
     await sendAll(c, id);
@@ -423,7 +423,46 @@ describe("the draft of some of the parts", () => {
   });
 });
 
+describe("a draft with nothing in it", () => {
+  it("is not made when nothing the parts propose fits any more: refused, with why", async () => {
+    const { c, dir } = start();
+    const { id } = await split(c, C3);
+    await sendAll(c, id);
+    envOf(dir).project.edit((ws) => deleteElement(ws, "orders"));
+    const r = await c.post(`${LIST}/${id}/draft`, {});
+    expect([r.status, r.json().errors]).toEqual([422, [{ pointer: "", message: expect.stringMatching(/^Nothing that the parts propose fits the model as it is now/) }]]);
+    expect(r.json().warnings.length).toBeGreaterThan(FOLDERS.length);
+    expect(await drafts(c)).toEqual([]);
+  });
+
+  it("is made for the questions of parts that propose nothing else, and not for parts that say nothing", async () => {
+    let more: Partial<ImportFile> = {};
+    const { c } = start({ answer: () => JSON.stringify(importFile("c2", [], [], more)) });
+    const { id } = await split(c);
+    await send(c, { conversation: id, turn: 1 });
+    await refused(c.post(`${LIST}/${id}/draft`, {}), 409, "The answers of the parts propose nothing, so there is nothing to make a draft of.");
+    expect(await drafts(c)).toEqual([]);
+    more = { questions: ["Who runs the stock service?"] };
+    await send(c, { conversation: id, turn: 2 });
+    expect((await draft(c, id)).checklistAdded).toBe(1);
+  });
+});
+
 describe("planning again", () => {
+  it("what belongs to no candidate gets a part of its own when the candidates of its part all left before it was sent", async () => {
+    const { c, dir, backend } = start({ answer: (req) => (namesIn(req).length ? answering(req) : JSON.stringify(importFile("c3", [], []))) });
+    const { id, turns } = await split(c, C3);
+    for (const t of turns.slice(1)) await send(c, { conversation: id, turn: t.n });
+    writeAll(dir, { "architecture/import/ignore.json": JSON.stringify({ ignore: coveredIds([turns[0]!]) }) });
+    const now = await plan(c, id);
+    expect(now.turns.map((t) => [t.state, t.split!.covers!.length > 0])).toEqual([...turns.slice(1).map(() => ["answered", true]), ["waiting", false]]);
+    await send(c, { conversation: id, turn: now.next! });
+    const { user } = backend.calls.at(-1)!;
+    expect(user).toContain("services/orders/src/server.ts");
+    expect(block(user, "part")).toContain("(none)");
+    await refused(c.post(`${LIST}/${id}/plan`, {}), 409, /nothing to plan again/);
+  });
+
   it("after a new scan: the answers stay, a new service gets a part, and one that is gone is no longer covered", async () => {
     const { c, dir } = start();
     const first = await split(c);
@@ -541,6 +580,19 @@ describe("relationship labels in parts", () => {
     expect(lines).toHaveLength(129);
     expect(lines.filter((l) => l.endsWith(": Books totals in"))).toHaveLength(1);
     expect(lines.filter((l) => l.includes(": Posts the totals of"))).toHaveLength(128);
+  });
+
+  it("a suggested label that another relationship of the two has by now is left out alone: the other parts and the draft go on", async () => {
+    const dir = jobs(130);
+    const { c } = start({ dir, window: 16_384 });
+    const { id, turns } = await split(c, LABELS);
+    await send(c, { conversation: id, turn: 1 });
+    const wanted = turns[0]!.split!.covers![0]!.id;
+    const mine = await ok(c.post("/api/relationships", { sourceId: "job-000", destinationId: "orders", description: "Posts the totals of job-000 to" }));
+    await sendAll(c, id);
+    const made = await draft(c, id);
+    expect(made.warnings.map((w) => w.message)).toEqual([`The label "Posts the totals of job-000 to" for "${wanted}" is left out: "${mine.id}", from "job-000" to "orders" too, has it now.`]);
+    expect((await drawn(c, made.draftId)).lines.filter((l) => l.includes(": Posts the totals of"))).toHaveLength(130);
   });
 
   it("with no relationship left that needs a label there is no draft", async () => {
