@@ -26,7 +26,7 @@ import { BmoError, estimateTokens } from "./backend.js";
 import { tooLargeText } from "./contextWindow.js";
 import type { ContextPack, LeftOut } from "./contextPack.js";
 import { TEMPLATES, type BlockName } from "./prompts.js";
-import { askFiles, PART_FILE_SHARE, planTask, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import { askFiles, PART_FILE_SHARE, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { partText, sizeRefusal } from "./tasks.js";
 
 /**
@@ -60,11 +60,16 @@ export function splitHint(_env: BmoEnv, sel: Selectors, _opts: PlanOptions, plan
 export interface SplitPlan {
   /** `short`: the part still leaves out material of its units for its size (its preview lists it). */
   parts: { selectors: Selectors; covers: { id: string; name: string }[]; estTokens: number; short?: true }[];
+  /** The question the parts were made from, without objects that are gone (what the turn that combines the answers is stored with). */
+  question: Selectors;
 }
 
 export interface SplitOptions {
-  /** Only these units (their IDs), such as the ones no answered part covers yet; one that the question no longer has is passed over. */
-  only?: string[];
+  /**
+   * The question was split before, and the parts that have an answer cover these units (their IDs). Every other unit the question
+   * has now is planned, a new one too; there may be none left, and then no parts.
+   */
+  answered?: string[];
   /** The number of the first part planned (default 1), when parts before it are kept. */
   first?: number;
   /** When to stop planning (ms since the epoch): a refusal in words instead of a server that hangs. */
@@ -226,6 +231,8 @@ function halves(ids: readonly string[], tokens: (ids: readonly string[]) => numb
 const TOO_MANY = (n: number, by: PartSelector["by"]): string =>
   `This question would need more than ${BMO_CONVERSATION_LIMITS.parts} turns (${n} were planned). ${by === "refs" ? "Name fewer objects" : "Name the objects you mean in the question"}, pick a lens that shows less, or use a model with a larger context window.`;
 
+const ONE_LEFT = "Only one object of this question is left to ask about, so there is nothing to split. Ask the question again.";
+
 /** The selectors a part is made from: what a conversation keeps of the question's. */
 function kept(sel: Selectors): Selectors {
   const out: Selectors = { task: sel.task };
@@ -264,6 +271,14 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
       throw new BmoError("refused", "Planning the turns took too long. Name fewer objects in the question, or ask about a smaller part of the model.");
   };
   const question = kept(sel);
+  const covered = o.answered ? new Set(o.answered) : null;
+  if (covered && question.refs) {
+    const named = question.refs.length;
+    question.refs = refsLeft(env, question.refs);
+    const open = question.refs.filter((id) => !covered.has(id));
+    if (!question.refs.length || (named > 1 && !open.length)) return { parts: [], question };
+    if (named > 1 && question.refs.length === 1) throw new BmoError("refused", ONE_LEFT);
+  }
   // The earlier turns take room in every part: they are measured and built with, and given again with each preview.
   const history = sel.history ? { history: sel.history } : {};
   const first = o.first ?? 1;
@@ -271,11 +286,15 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
   const one = planTask(env, { ...question, ...history }, opts);
   yield;
   const u = one.units;
+  if (!u && covered) {
+    // The one object has no children any more: its own part has its answer, or it is all there is to ask about.
+    if (question.refs?.every((id) => covered.has(id))) return { parts: [], question };
+    throw new BmoError("refused", ONE_LEFT);
+  }
   if (!u) throw new BmoError("refused", "This question cannot be split into turns: it names no two objects, no object with parts of its own, and no diagram with several boxes is in view.");
-  if (!o.only && !splitHintOf(one)) throw new BmoError("refused", "This question fits in one turn with all of its material, so there is nothing to split.");
-  const wanted = o.only ? new Set(o.only) : null;
-  const ids = u.units.map((x) => x.id).filter((id) => !wanted || wanted.has(id));
-  if (!ids.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
+  if (!covered && !splitHintOf(one)) throw new BmoError("refused", "This question fits in one turn with all of its material, so there is nothing to split.");
+  const ids = u.units.map((x) => x.id).filter((id) => !covered?.has(id));
+  if (!ids.length) return { parts: [], question };
 
   const alone = u.units.find((x) => x.alone)?.id;
   const partOf = (group: readonly string[], index: number, of: number): PartSelector => {
@@ -347,6 +366,7 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
   const of = first - 1 + parts.length;
   const nameOf = new Map(u.units.map((x) => [x.id, x.name]));
   return {
+    question,
     parts: parts.map((p, n) => ({
       selectors: { ...question, part: partOf(p.ids, first + n, of) },
       covers: p.ids.map((id) => ({ id, name: nameOf.get(id)! })),

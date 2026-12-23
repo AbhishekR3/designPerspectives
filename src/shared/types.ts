@@ -2777,6 +2777,8 @@ export const BMO_CONVERSATION_LIMITS = {
   turns: 200,
   /** Bytes of one conversation's file. */
   bytes: 2_000_000,
+  /** Bytes from which it takes no new question: what is left is for the answers of one that was split into turns. */
+  fullBytes: 1_000_000,
   /** Parts one request may be split into (the combine turn not counted). */
   parts: 20,
   /** Left-out items one "ask again" may name (the `include` selector). */

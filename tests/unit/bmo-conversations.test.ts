@@ -21,7 +21,7 @@ import {
 } from "../../src/assistant/conversations.js";
 import { buildWithRedaction, redactItem, RedactionScope, type SentValues } from "../../src/assistant/redact.js";
 import { addUser, changeUser, initUsers, parseUsers, readUsers, removeUser, setPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
-import { BMO_CONVERSATION_LIMITS, type BmoCheckedCite, type BmoCitedAnswer } from "../../src/shared/types.js";
+import { BMO_ASK_LIMITS, BMO_CONVERSATION_LIMITS, type BmoCheckedCite, type BmoCitedAnswer } from "../../src/shared/types.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { Client, client, demoDir, ok, ROLE_USERS, TEST_HASH, tmpDir, writeTestUsers } from "./helpers.js";
 
@@ -510,6 +510,19 @@ describe("what is shown and what goes back to BMO", () => {
     // Every turn of a split gets what stood before it, whatever its other parts answered.
     for (const n of [3, 4, 5]) expect(earlierTurns(talk([...first, ...parts, combine()]), n), String(n)).toEqual(one);
     expect(earlierTurns(talk(first), 1)).toEqual([]);
+  });
+
+  it("earlier turns: parts too long for one turn get an equal share each, and an empty combined answer stands for nothing", () => {
+    const long = (c: string) => answer(c.repeat(1900), { shown: Array.from({ length: 3 }, (_, i) => ({ ...answer("").shown[0]!, index: i, text: c.repeat(1900) })) });
+    const parts = [part(3, 1, long("a")), part(4, 2, answer("Short.")), { ...part(5, 3, long("c")), n: 5 }];
+    const said = earlierTurns(talk(parts))[1]!.text;
+    expect(said.length).toBeLessThanOrEqual(BMO_ASK_LIMITS.turnChars);
+    expect(said).toContain("Short.");
+    const [a, c] = ["a", "c"].map((x) => said.split(x).length - 1) as [number, number];
+    expect(Math.abs(a - c)).toBeLessThan(10);
+    expect(a + c).toBeGreaterThan(BMO_ASK_LIMITS.turnChars - 100);
+    expect(said.split("…")).toHaveLength(3);
+    expect(earlierTurns(talk([part(3, 1, answer("P1")), part(4, 2, answer("P2")), combine(answer("", { shown: [] }))]))[1]!.text).toBe("P1\nP2");
   });
 
   it("a title is the start of the question on one line, masked before it is cut", () => {

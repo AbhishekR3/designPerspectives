@@ -174,9 +174,11 @@ describe.each(KINDS)("a split by %s", (by, sel) => {
       // The part says what it covers, and what the others do.
       const said = block(pv.user, "part")!;
       expect(said).toContain(`This is part ${n + 1} of ${parts.length}.`);
-      const [mine, others] = said.split("The other parts cover:") as [string, string];
+      const [mine, others] = said.split("The other parts cover") as [string, string];
       for (const c of p.covers) expect(mine).toContain(`(${c.id})`);
-      for (const c of parts.flatMap((o) => (o === p ? [] : o.covers))) expect(others).toContain(`(${c.id})`);
+      // The object's own part does not list what it contains again: its text does.
+      if (p.selectors.part!.rest) expect(others).toMatch(/^ the rest of what the object contains\.\n/);
+      else for (const c of parts.flatMap((o) => (o === p ? [] : o.covers))) expect(others).toContain(`(${c.id})`);
       // Several units together lose nothing for their size: a loss would have made the part smaller.
       if (p.covers.length > 1) expect(lostOf(plan)).toEqual([]);
     }
@@ -261,14 +263,14 @@ describe("the parts of a question", () => {
 
   it("the parts left to answer are planned again alone, numbered after the ones kept", () => {
     const before = planSplit(demo, REFS, optionsOf(8192)).parts;
-    const only = coveredIds(before.slice(1));
-    const { parts } = planSplit(demo, REFS, optionsOf(6144), { only: [...only, "gone-since"], first: 2 });
-    expect(coveredIds(parts)).toEqual(only);
+    const answered = coveredIds(before.slice(0, 1));
+    const { parts } = planSplit(demo, REFS, optionsOf(6144), { answered, first: 2 });
+    expect(coveredIds(parts)).toEqual(coveredIds(before.slice(1)));
     expect(parts.map((p) => p.selectors.part!.index)).toEqual(parts.map((_, n) => n + 2));
     expect(new Set(parts.map((p) => p.selectors.part!.of))).toEqual(new Set([parts.length + 1]));
     // The kept part's objects are still named as another part's.
     expect(parts[0]!.selectors.part!.others).toEqual(expect.arrayContaining(before[0]!.covers.map((c) => c.id)));
-    expect(errorOf(() => planSplit(demo, REFS, optionsOf(8192), { only: ["gone-since"] })).message).toBe("Nothing of this question is left to ask about.");
+    expect(planSplit(demo, REFS, optionsOf(8192), { answered: TWELVE }).parts).toEqual([]);
   });
 
   it("stops at the deadline with a refusal in words", () => {

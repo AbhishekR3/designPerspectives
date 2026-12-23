@@ -6,8 +6,9 @@
  *   GET    /api/bmo/conversations/:id       one of them; a BmoConversation, or 404
  *   POST   /api/bmo/conversations           {task: "ask", ...selectors, conversation?, route?}: plans the turns of a question and
  *                                           stores them, in a new conversation or at the end of one; 201 with the BmoConversation
- *   POST   /api/bmo/conversations/:id/plan  {route?}: plans what still waits of the last split again (a model with another context
- *                                           window, say); the parts that have an answer keep it; a BmoConversation
+ *   POST   /api/bmo/conversations/:id/plan  {route?}: plans again what no answered part of the last split covers (another context
+ *                                           window, or objects that came or went); the parts that have an answer keep it, and
+ *                                           with nothing left they are all there is; a BmoConversation
  *   DELETE /api/bmo/conversations/:id       {ok: true}, or 404
  *
  * - **Whose.** Every read and write goes through a store made for the caller's own account (`ownerOf`), in the project's own
@@ -16,8 +17,8 @@
  *   request that brings its own is refused). It is stored with its answer, after the run; a preview stores nothing.
  * - **A turn** (`conversation` with `turn`): the selectors are the stored ones. The request may add what is for one run only: a
  *   "send as it is" choice and a file on the person's computer. Everything after that (the rights, the prompt, the hash) is as
- *   for any other request, on the selectors found here. `again: true` asks a part once more that has an answer the person cannot
- *   use, while the turn that combines the parts still waits: the new answer takes the old one's place.
+ *   for any other request, on the selectors found here. `again: true` asks a turn of a split once more that has an answer the
+ *   person cannot use, while nothing rests on it (`canAskAgain`): the new answer takes the old one's place.
  * - **One sender.** A turn is taken before anything is read for its run and given back at the end (`reserve`), so a second tab
  *   is refused before a second prompt goes out. A plan takes the turns it replaces in the same way.
  * - **After the run** the answer is always given to the person; `conversation` in the result says where it was stored, or why not.
@@ -30,6 +31,8 @@ import {
   answerToStore,
   ConversationStore,
   earlierTurns,
+  fullProblem,
+  leftOutToStore,
   NOT_STORED_AS_IS,
   ownerOf,
   publicConversation,
@@ -118,8 +121,12 @@ const onVersion = (turn: StoredTurn, version: string): void => {
 /** The turns of a turn's split. */
 const splitOf = (conv: StoredConversation, turn: StoredTurn): StoredTurn[] => conv.turns.filter((t) => t.split && t.split.group === turn.split?.group);
 
-/** A part that has its answer can be asked again until the answers were put together: later turns rest on that answer, not on the part's. */
-const canAskAgain = (conv: StoredConversation, turn: StoredTurn): boolean => turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting");
+/**
+ * A turn of a split that has its answer can be asked again while nothing rests on that answer: a part until the answers were put
+ * together, the turn that combines them until another question follows.
+ */
+const canAskAgain = (conv: StoredConversation, turn: StoredTurn): boolean =>
+  turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting");
 
 /**
  * The other turns of a split that a run of this one rests on, each with the time of its answer: the parts for the turn that
@@ -158,21 +165,24 @@ function splitToPlan(conv: StoredConversation, version: string): Split {
   return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns };
 }
 
-/** What the parts that wait cover: the IDs `planSplit` takes. The object itself (`rest`) is the question's one object. */
-const unitsOf = (s: Split): string[] => s.waiting.flatMap(({ selectors: { part } }) => [...(part!.rest ? (s.question.refs ?? []) : []), ...part!.ids]);
+/** What a part covers: the IDs `planSplit` takes. The object itself (`rest`) is the question's one object. */
+const unitsOf = ({ selectors: { part, refs } }: StoredTurn): string[] => [...(part!.rest ? (refs ?? []) : []), ...part!.ids];
 
 /**
  * The turns of a split, from number `group` on: the parts that have an answer (`kept`, numbered again), the parts planned now,
  * and the turn that combines them when there are two or more.
  */
-function turnsOf(plan: SplitPlan, o: { group: number; question: Selectors; kept?: StoredTurn[]; version: string }): StoredTurn[] {
+function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; version: string }): StoredTurn[] {
   const kept = o.kept ?? [];
   const of = kept.length + plan.parts.length;
+  // What the parts cover together is what a kept one is told about the others when it is asked again.
+  const all = [...kept.flatMap(unitsOf), ...plan.parts.flatMap((p) => p.covers.map((u) => u.id))];
   const place = (index: number) => ({ n: o.group + index - 1, split: { group: o.group, index, of } });
   const turns: StoredTurn[] = [
     ...kept.map((t, i): StoredTurn => {
       const { n, split } = place(i + 1);
-      return { ...t, n, split: { ...t.split, ...split }, selectors: { ...t.selectors, part: { ...t.selectors.part!, index: split.index, of } } };
+      const own = new Set(unitsOf(t));
+      return { ...t, n, split: { ...t.split, ...split }, selectors: { ...t.selectors, part: { ...t.selectors.part!, others: all.filter((id) => !own.has(id)), index: split.index, of } } };
     }),
     ...plan.parts.map((p, i): StoredTurn => {
       const { n, split } = place(kept.length + i + 1);
@@ -188,7 +198,7 @@ function turnsOf(plan: SplitPlan, o: { group: number; question: Selectors; kept?
       };
     }),
   ];
-  if (of > 1) turns.push({ n: o.group + of, kind: "combine", state: "waiting", selectors: o.question, split: { group: o.group, of }, version: o.version });
+  if (of > 1) turns.push({ n: o.group + of, kind: "combine", state: "waiting", selectors: plan.question, split: { group: o.group, of }, version: o.version });
   return turns;
 }
 
@@ -221,6 +231,8 @@ export function chatsOf(ctx: Ctx): Chats {
     const chat = { ...storeFor(c), turn: null, rests: "", version: ctx.sel().ref };
     if (b.conversation === NEW) return { selectors, chat: { ...chat, id: null } };
     const conv = conversationOf(chat.store, b.conversation);
+    const full = fullProblem(conv);
+    if (full) throw new HttpError(422, full);
     const history = earlierTurns(conv);
     return { selectors: { ...selectors, conversation: conv.id, ...(history.length ? { history } : {}) }, chat: { ...chat, id: conv.id } };
   };
@@ -246,7 +258,8 @@ export function chatsOf(ctx: Ctx): Chats {
     if (turn.kind === "combine" && selectors.localFile !== undefined) throw new HttpError(422, '"localFile" is not taken here: this turn puts the answers of the parts together and reads no file.');
     if (turn.state === "answered") {
       if (!b.again) throw new HttpError(409, "This turn has its answer already. Open the conversation again to see it.");
-      if (!canAskAgain(conv, turn)) throw new HttpError(409, "Only a part can be asked again, and only until the answers of the parts are put together. Ask the question again instead.");
+      if (!canAskAgain(conv, turn))
+        throw new HttpError(409, "A part can be asked again until the answers of the parts are put together, and the combined answer until another question follows. Ask the question again instead.");
     }
     const version = ctx.sel().ref;
     onVersion(turn, version);
@@ -282,7 +295,7 @@ export function chatsOf(ctx: Ctx): Chats {
         version: chat.version,
         limits: plan.context.limits ?? null,
         // A key with such a value in it names nothing once it is masked, so that item cannot be asked for again.
-        leftOut: (plan.pack?.info.leftOut ?? []).map((l) => ({
+        leftOut: leftOutToStore(plan.pack?.info.leftOut ?? []).map((l) => ({
           what: clean(l.what),
           reason: clean(l.reason),
           ...(l.include !== undefined && clean(l.include) === l.include ? { include: l.include } : {}),
@@ -303,7 +316,15 @@ export function chatsOf(ctx: Ctx): Chats {
         }
         const was = conv.turns.find((t) => t.n === n);
         // In this dp the turn itself is taken (`reserve`): another dp on the same folder can have changed it, or a turn it rests on was answered.
-        if (was?.state !== turn.state || was.at !== turn.at || was.kind !== turn.kind || was.split?.of !== turn.split?.of || restsOn(conv, turn) !== chat.rests) throw new BmoError("refused", CHANGED);
+        if (
+          was?.state !== turn.state ||
+          was.at !== turn.at ||
+          was.kind !== turn.kind ||
+          was.split?.of !== turn.split?.of ||
+          restsOn(conv, turn) !== chat.rests ||
+          (was.state === "answered" && !canAskAgain(conv, was))
+        )
+          throw new BmoError("refused", CHANGED);
         const { problem: _problem, split, ...rest } = was;
         const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
         const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
@@ -385,7 +406,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
    * Plan the turns of a question (`handoff`: for the person's own agent). Others are answered between two prompts, and a request
    * that was given up meanwhile stops there: nothing of it is stored.
    */
-  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: { only?: string[]; first?: number } = {}): Promise<SplitPlan> => {
+  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: { answered?: string[]; first?: number } = {}): Promise<SplitPlan> => {
     const { signal } = c.req.raw; // read before the planning: the server watches the connection from then on
     const { options } = await p.ready(c, selectors, handoff ? { write: true } : undefined);
     const pause = async (ms: number) => {
@@ -458,8 +479,8 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
         const conv =
           id === null
-            ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, question, version }) })
-            : store.update(id, (was) => ({ ...was, version, turns: [...was.turns, ...turnsOf(made, { group: nextN(was), question, version })] }));
+            ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, version }) })
+            : store.update(id, (was) => ({ ...was, version, turns: [...was.turns, ...turnsOf(made, { group: nextN(was), version })] }));
         if (!conv) throw new HttpError(404, NO_CONVERSATION);
         return publicConversation(conv);
       } finally {
@@ -485,11 +506,12 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         // No turn of the split is being sent (a part may be asked again), nor a question after it, and none can be until this is done.
         for (const n of [...split.turns.map((t) => t.n), "next" as const]) held.push(reserveTurn(ctx.project.root, owner, id, n));
         const history = earlierTurns(conv, split.group);
-        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, { only: unitsOf(split), first: split.answered.length + 1 });
+        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, { answered: split.answered.flatMap(unitsOf), first: split.answered.length + 1 });
+        if (!made.parts.length && !split.answered.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
         const next = store.update(id, (was) => {
           const now = splitToPlan(was, version);
           if (JSON.stringify(now.waiting) !== JSON.stringify(split.waiting)) throw new HttpError(409, CHANGED);
-          return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, question: now.question, kept: now.answered, version })] };
+          return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, kept: now.answered, version })] };
         });
         if (!next) throw new HttpError(404, NO_CONVERSATION);
         return publicConversation(next);

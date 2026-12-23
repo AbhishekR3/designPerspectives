@@ -1410,6 +1410,8 @@ function askUnits(
   d: Diagram | null,
   text: (id: string, alone: boolean) => string,
   boxes: (ids: readonly string[]) => string,
+  /** What a stored part was made of: one object is left of several that were named, and it stays a named one. */
+  by?: PartSelector["by"],
 ): Omit<AskUnits, "room" | "codeCap"> | undefined {
   const idx = buildIndex(src.workspace);
   const memo = new Map<string, number>();
@@ -1419,7 +1421,7 @@ function askUnits(
     memo.set(key, n);
     return n;
   };
-  if (refs.length > 1) {
+  if (refs.length > 1 || (by === "refs" && refs.length)) {
     const units = refs.map((id) => ({ id, name: nameOf(src, id) }));
     const known = new Set(refs);
     return { by: "refs", units, owners: (id) => (known.has(id) ? [id] : []), coreTokens: (ids) => ids.reduce((n, id) => n + size(id, false), 0) };
@@ -1453,7 +1455,16 @@ function nameOf(src: ModelSource, id: string): string {
   return `${name(s.sourceId)} → ${name(s.destinationId)}${s.description ? `: ${s.description}` : ""}`;
 }
 
-/** What a stored part covers, checked against the question as it is now: a child or a box that is gone makes the plan of turns old. */
+/** The objects a question names that this version of the model still has. */
+export function refsLeft(env: BmoEnv, refs: readonly string[]): string[] {
+  const idx = buildIndex(env.view.src.workspace);
+  return refs.filter((id) => idx.elements.has(id) || idx.relationships.has(id));
+}
+
+/**
+ * What a stored part covers, checked against the question as it is now. A child or a box that is gone makes the plan of turns old,
+ * and so does a new one: no part would cover it, and nobody would say so.
+ */
 function partCovers(p: PartSelector, u: Pick<AskUnits, "by" | "units"> | undefined): { covers: Covered[]; others: Covered[] } {
   const old = (what: string) => new ModelError(`${what} The model changed since this question was split: plan the turns again.`);
   if (!u || u.by !== p.by) throw old("This question cannot be split the way it was.");
@@ -1462,6 +1473,9 @@ function partCovers(p: PartSelector, u: Pick<AskUnits, "by" | "units"> | undefin
   const ids = [...(p.rest && alone ? [alone.id] : []), ...p.ids];
   const gone = ids.find((id) => !byId.has(id) || (byId.get(id)!.alone && !p.rest));
   if (gone !== undefined) throw old(`This part of the question covers "${gone}", which the question no longer has.`);
+  const known = new Set([...ids, ...p.others]);
+  const added = u.units.find((x) => !known.has(x.id));
+  if (added) throw old(`No part of this question covers "${added.name}", which is new.`);
   return { covers: [...new Set(ids)].map((id) => byId.get(id)!), others: p.others.filter((id) => byId.has(id) && !ids.includes(id)).map((id) => byId.get(id)!) };
 }
 
@@ -1587,12 +1601,13 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
   const lens = sel.lens ? lensOf(src, sel.lens) : ARCHITECT;
   const sections = lens.visibleSections;
   const idx = buildIndex(src.workspace);
-  const refs = sel.refs ?? [];
+  // A part of a question about several objects needs its own ones only (`partCovers`): another part's may be gone by now.
+  const refs = sel.part?.by === "refs" ? refsLeft(env, sel.refs ?? []) : (sel.refs ?? []);
   for (const id of refs) if (!idx.elements.has(id) && !idx.relationships.has(id)) throw new ModelError(`There is no element or relationship "${id}" in this version of the model.`);
   const d = sel.diagram ? diagramFor(env, sel.diagram) : null;
   const shown = { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions };
   const text = (id: string, alone: boolean) => (idx.elements.has(id) ? askElementText(src, id, sections, alone) : askRelationshipText(src, id, sections));
-  const split = askUnits(src, refs, d, text, (ids) => diagramText(narrowTo(d!, ids).diagram, shown, src.workspace));
+  const split = askUnits(src, refs, d, text, (ids) => diagramText(narrowTo(d!, ids).diagram, shown, src.workspace), sel.part?.by);
   const part = sel.part ? { by: sel.part.by, ...partCovers(sel.part, split) } : null;
   // The objects this prompt is about: the ones referred to, or a part's.
   const subjects = !refs.length ? [] : part ? part.covers.map((c) => c.id) : refs;

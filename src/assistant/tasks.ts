@@ -858,6 +858,19 @@ const firstLine = (s: string): string => s.split("\n", 1)[0]!.slice(0, 200);
 /** An object in the part block: its name and ID, one line. */
 const coveredLine = (c: Covered): string => `- ${JSON.stringify(c.name.replace(/\s+/g, " ").trim().slice(0, 100))} (${c.id})${c.alone ? ", the object itself, without what it contains" : ""}`;
 
+/** The part block names at most this many objects of other parts: the rest is counted. */
+const OTHERS_NAMED = 40;
+
+/** What the other parts cover, for the part block: a list that is no longer than it helps, as every part carries it. */
+function othersLines(p: AskPart): string[] {
+  if (!p.others.length) return [];
+  const rule = "Answer only for what this part covers. The others are answered on their own: do not guess about them.";
+  // The object's own text names what it contains.
+  if (p.covers.some((c) => c.alone)) return ["The other parts cover the rest of what the object contains.", rule];
+  const more = p.others.length - OTHERS_NAMED;
+  return ["The other parts cover:", ...p.others.slice(0, OTHERS_NAMED).map(coveredLine), ...(more > 0 ? [`- and ${more} more`] : []), rule];
+}
+
 /** The part block (Wave 33), written by dp: which part this is, what it covers and what the others do. */
 export function partText(p: AskPart): string {
   return (
@@ -868,7 +881,7 @@ export function partText(p: AskPart): string {
         : `dp wrote this block. The question needs more material than fits in one request, so it was split. This is part ${p.index} of ${p.of}.`,
       "This part covers:",
       ...p.covers.map(coveredLine),
-      ...(p.others.length ? ["The other parts cover:", ...p.others.map(coveredLine), "Answer only for what this part covers. The others are answered on their own: do not guess about them."] : []),
+      ...othersLines(p),
     ].join("\n") + "\n"
   );
 }

@@ -86,6 +86,8 @@ const REL = FOLDERS.join("/");
 const TITLE_MAX = 80;
 /** Entries of an owner's folder looked at (dp keeps `kept` files): a folder someone filled cannot keep the server busy. */
 const LOOK_MAX = 1000;
+/** Left-out items stored with one answer: a question about large folders leaves out over a thousand files. */
+const LEFT_OUT_KEPT = 100;
 
 // ------------------------------------------------------------------ whose
 
@@ -868,6 +870,19 @@ export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCite
 
 // ------------------------------------------------------------------ titles and earlier turns
 
+/** Of the items a prompt left out, what is stored with its answer: the first ones, then how many more there were. */
+export function leftOutToStore(leftOut: readonly BmoLeftOut[]): BmoLeftOut[] {
+  const more = leftOut.length - LEFT_OUT_KEPT;
+  return more > 0 ? [...leftOut.slice(0, LEFT_OUT_KEPT), { what: `${more} more`, reason: "not listed here" }] : [...leftOut];
+}
+
+/** Why a conversation takes no further question, or null. Asked before the run: an answer that is paid for should find room. */
+export function fullProblem(c: StoredConversation): string | null {
+  const next = "Start a new conversation for the next question.";
+  if (c.turns.length >= LIMITS.turns) return `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. ${next}`;
+  return Buffer.byteLength(JSON.stringify(c)) > LIMITS.fullBytes ? `This conversation is full: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one, and the next answers need room. ${next}` : null;
+}
+
 /** The title of a conversation that starts with `question`: its first words on one line, masked before they are cut (a cut secret is not recognised). */
 export function titleOf(question: string): string {
   const line = terminalLine(masked(question)).replace(/\s+/g, " ").trim();
@@ -878,6 +893,19 @@ export function titleOf(question: string): string {
         .join("")
         .trimEnd()}…`
     : line || "Conversation";
+}
+
+/** Texts that go into one turn of `max` characters together: each gets an equal share, and what a short one leaves goes to the others. A cut one ends in "…". */
+function shared(texts: readonly string[], max: number): string[] {
+  const out = [...texts];
+  let room = max - (texts.length - 1); // the line breaks between them
+  let open = texts.length;
+  for (const { s, i } of texts.map((s, i) => ({ s, i })).sort((a, b) => a.s.length - b.s.length || a.i - b.i)) {
+    const share = Math.max(1, Math.floor(room / open--));
+    if (s.length > share) out[i] = `${s.slice(0, share - 1).trimEnd()}…`;
+    room -= out[i]!.length;
+  }
+  return out;
 }
 
 /**
@@ -895,9 +923,15 @@ export function earlierTurns(c: StoredConversation, beforeGroupOf?: number): Bmo
     if (start >= end || seen.has(start)) continue;
     seen.add(start);
     const answered = c.turns.filter((x) => (x.split?.group ?? x.n) === start && x.answer);
-    const combined = answered.find((x) => x.kind === "combine");
-    const answers = (combined ? [combined] : answered).map((x) => historyText(x.answer!)).filter(Boolean);
     if (!answered.length) continue;
+    const texts = (kind: "combine" | "other") =>
+      answered
+        .filter((x) => (x.kind === "combine") === (kind === "combine"))
+        .map((x) => historyText(x.answer!))
+        .filter(Boolean);
+    // A combined answer that has nothing to show stands for nothing: the parts' answers do.
+    const combined = texts("combine");
+    const answers = combined.length ? combined : shared(texts("other"), BMO_ASK_LIMITS.turnChars);
     out.push({ role: "you", text: t.selectors.text ?? "" }, { role: "bmo", text: answers.join("\n") });
   }
   return historyToSend(out, BMO_ASK_LIMITS);

@@ -305,8 +305,25 @@ describe("a question split into turns", () => {
     expect(conv.turns[0]!.answer!.shown).toHaveLength(1);
     expect(kinds(conv)).toEqual(["part:answered", "part:waiting", "part:waiting", "combine:waiting"]);
     for (const turn of [2, 3, 4]) await send(c, { conversation: id, turn });
-    for (const turn of [1, 4]) await refused(c.post("/api/bmo/preview", { conversation: id, turn, again: true }), 409, /Only a part can be asked again/);
+    await refused(c.post("/api/bmo/preview", { conversation: id, turn: 1, again: true }), 409, /A part can be asked again until the answers of the parts are put together/);
     await refused(c.post("/api/bmo/preview", { ...SMALL, conversation: id, again: true }), 422, /again/);
+  });
+
+  it("a combined answer of no use can be asked again until another question follows, which has the parts' answers meanwhile", async () => {
+    let good = false;
+    const useless = citedAnswer([{ text: "It all holds.", cites: [{ kind: "answer", ref: "9.9" }] }]);
+    const { c } = await start(16_384, { answer: (req) => (!good && block(req.user, EARLIER_ANSWERS) ? useless : answering(req)) });
+    const { id, turns } = await split(c, { ...WIDE, refs: ["web-application", "api-application", "database", "payments-service", ...TWELVE] });
+    for (const t of turns) await send(c, { conversation: id, turn: t.n });
+    const combine = { conversation: id, turn: turns.length };
+    expect((await open(c, id)).turns.at(-1)!.answer!.shown).toEqual([]);
+    expect(block((await preview(c, { ...SMALL, conversation: id })).user, "earlier-conversation")).toContain("This object takes requests.");
+    good = true;
+    await refused(c.post("/api/bmo/preview", combine), 409, /has its answer already/);
+    expect((await send(c, { ...combine, again: true })).conversation).toEqual({ stored: true, ...combine });
+    expect((await open(c, id)).turns.at(-1)!.answer!.shown).not.toEqual([]);
+    await send(c, { ...SMALL, conversation: id });
+    await refused(c.post("/api/bmo/preview", { ...combine, again: true }), 409, /the combined answer until another question follows/);
   });
 
   it("a part may be sent before another, and a file on this computer may go with one run of it", async () => {
@@ -351,6 +368,93 @@ describe("a question split into turns", () => {
     expect((await send(onDraft, body)).conversation).toMatchObject({ stored: true });
     const main = await split(c);
     await refused(onDraft.post("/api/bmo/preview", { conversation: main.id, turn: 1 }), 409, /planned on the main model/);
+  });
+});
+
+describe("the model changed after the split", () => {
+  const CHILDREN = { task: "ask", text: QUESTION, refs: ["payments-service"], lens: "architect" };
+  const remove = (c: Client, ids: string[]) => Promise.all(ids.map((id) => ok(c.delete(`/api/elements/${id}`))));
+  const plan = (c: Client, id: string): Promise<BmoConversation> => ok(c.post(`${LIST}/${id}/plan`, {}));
+
+  it("parts whose objects are all gone go away, and the answers there are can be combined", async () => {
+    const { c } = await start(6144);
+    const { id, turns } = await split(c, CHILDREN);
+    const last = turns.at(-2)!;
+    for (const t of turns.slice(0, -2)) await send(c, { conversation: id, turn: t.n });
+    await remove(c, covered([last]));
+    await refused(c.post("/api/bmo/preview", { conversation: id, turn: last.n }), 422, /which the question no longer has.*plan the turns again/);
+    const conv = await plan(c, id);
+    expect(kinds(conv)).toEqual([...turns.slice(0, -2).map(() => "part:answered"), "combine:waiting"]);
+    expect(partsOf(conv).map((t) => [t.split!.index, t.split!.of])).toEqual(turns.slice(0, -2).map((_, i) => [i + 1, turns.length - 2]));
+    expect((await send(c, { conversation: id, turn: conv.turns.at(-1)!.n })).conversation).toMatchObject({ stored: true });
+  });
+
+  it("a new child is in no part until the turns are planned again, and that is said", async () => {
+    const { c } = await start(6144);
+    const { id } = await split(c, CHILDREN);
+    await send(c, { conversation: id, turn: 1 });
+    const { id: added } = await ok(c.post("/api/elements", { kind: "component", parentId: "payments-service", name: "Refund Ledger", description: "Writes refunds." }));
+    await refused(c.post("/api/bmo/preview", { conversation: id, turn: 2 }), 422, /No part of this question covers "Refund Ledger", which is new\..*plan the turns again/);
+    const conv = await plan(c, id);
+    expect(covered(partsOf(conv))).toContain(added);
+    expect(conv.turns[0]!.state).toBe("answered");
+    // The kept part knows of it too, when it is asked again.
+    await preview(c, { conversation: id, turn: 1, again: true });
+    for (const t of conv.turns.slice(1)) await send(c, { conversation: id, turn: t.n });
+    expect((await open(c, id)).next).toBeNull();
+  });
+
+  it("one of several named objects that is gone stops its own part only, and planning again leaves it out", async () => {
+    const { c } = await start();
+    const { id, turns } = await split(c);
+    const gone = covered([turns[2]!])[0]!;
+    await send(c, { conversation: id, turn: 1 });
+    await remove(c, [gone]);
+    await send(c, { conversation: id, turn: 2 });
+    await refused(c.post("/api/bmo/preview", { conversation: id, turn: 3 }), 422, /which the question no longer has/);
+    const conv = await plan(c, id);
+    expect(covered(partsOf(conv))).toEqual(TWELVE.filter((x) => x !== gone));
+    for (const t of conv.turns.slice(2)) await send(c, { conversation: id, turn: t.n });
+    expect((await open(c, id)).next).toBeNull();
+  });
+
+  it("when only one object is left to ask about there is nothing to split", async () => {
+    const { c } = await start(6144);
+    const { id, turns } = await split(c, CHILDREN);
+    await remove(
+      c,
+      covered(partsOf({ turns } as BmoConversation)).filter((x) => x !== "payments-service"),
+    );
+    await refused(c.post(`${LIST}/${id}/plan`, {}), 422, /Only one object of this question is left to ask about/);
+    expect(kinds(await open(c, id))).toEqual(kinds({ turns } as BmoConversation));
+  });
+});
+
+describe("how large a conversation gets", () => {
+  it("an answer keeps the first hundred left-out items and says how many more there were", async () => {
+    const { c, dir } = await start(0);
+    fs.mkdirSync(path.join(dir, "sample_code", "many"));
+    for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(dir, "sample_code", "many", `f${String(i).padStart(3, "0")}.ts`), `export const a${i} = ${i};\n`);
+    await ok(c.patch("/api/elements/api-application", { codePaths: ["sample_code/many"] }));
+    const { conversation } = await send(c, { ...SMALL, conversation: "new" });
+    const { leftOut } = (await open(c, conversation.conversation)).turns[0]!;
+    expect(leftOut).toHaveLength(101);
+    expect(leftOut!.at(-1)).toEqual({ what: expect.stringMatching(/^\d+ more$/), reason: "not listed here" });
+  });
+
+  it("a full one takes no further question, and says so before anything is sent", async () => {
+    const { c, backend } = await start(0, { answer: () => citedAnswer(Array.from({ length: 30 }, (_, i) => ({ text: `${i} ${"word ".repeat(100)}`.trim() }))) });
+    let id = "new";
+    let full: Res | null = null;
+    for (let n = 0; n < 60 && !full; n++) {
+      const r = await c.post("/api/bmo/preview", { ...SMALL, text: `${n} ${"why ".repeat(900)}`, conversation: id });
+      if (r.status !== 200) full = r;
+      else id = (await send(c, { ...SMALL, text: `${n} ${"why ".repeat(900)}`, conversation: id })).conversation.conversation;
+    }
+    expect([full?.status, full?.json().detail]).toEqual([422, expect.stringMatching(/^This conversation is full: .* Start a new conversation/)]);
+    const sent = backend.calls.length;
+    await refused(c.post(LIST, { ...WIDE, conversation: id }), 422, /This conversation is full/);
+    expect(backend.calls).toHaveLength(sent);
   });
 });
 
