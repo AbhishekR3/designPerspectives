@@ -46,6 +46,8 @@
  * or in a deny-listed name is never let through (`protectedPath`), and `redactText`, `secretIn` and the export's checks
  * are never under a scope: an import file or a decision holding a secret is still refused.
  *
+ * Wave 33: `sentValues` lists what a choice let through, so that it can be taken out of an answer before that is stored.
+ *
  * What it does not do: it cannot know that an ordinary word is a password (`password = "letmein"` is caught
  * by its key; `connect("db", "letmein")` is not), and it does not read binary files or images at all.
  */
@@ -285,6 +287,82 @@ export function canonicalSendAsIs(v: BmoSendAsIs): BmoSendAsIs {
   return out;
 }
 
+/**
+ * The values a person's "send as it is" choice let through, for one use: taking them out of an answer before it is stored
+ * (`answerToStore` in conversations.ts, Wave 33). In memory only: never shown, written or logged. `complete` false: dp cannot
+ * list every one of them, so nothing the run gave may be stored.
+ */
+export interface SentValues {
+  values: string[];
+  complete: boolean;
+}
+
+/** Shorter values are not looked for in other text: they would be found all over it. */
+const SENT_MIN = 4;
+/** One unbroken value: no blank, quote or sign that stands between several values or in code (`=` only as the padding at its end). */
+const ONE_VALUE = /^[^\s"'`\\,;:=&|<>(){}[\]]+={0,3}$/;
+/** The first and last line of a key block. */
+const PEM_LINE = /-----(?:BEGIN|END)[^-\n]{0,60}-----/g;
+/** What can stand behind a value on its line and is no part of it. */
+const BEHIND_VALUE = new Set([" ", "\t", "\r", ",", ";", ")", "]", "}"]);
+
+/** A line of a value without what stands behind it, and without its quotes. */
+function bareValue(line: string): string {
+  let end = line.length;
+  while (end > 0 && BEHIND_VALUE.has(line[end - 1]!)) end--;
+  const v = line.slice(0, end).trim();
+  return (/^(\\?["'`])(.*)\1$/.exec(v)?.[2] ?? v.replace(/^(?:"{1,3}|'{1,3}|`)/, "").replace(/(?:"{1,3}|'{1,3}|`)$/, "")).trim();
+}
+
+/** The text a base64 value stands for (a Kubernetes secret, `Basic` credentials: a model reads it), or null when it is none. */
+function base64Text(v: string): string | null {
+  if (v.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) return null;
+  const t = Buffer.from(v, "base64").toString("utf-8");
+  return t && !t.includes("\ufffd") && /^(?:\s|[^\p{C}])+$/u.test(t) ? t.trim() : null;
+}
+
+/** `user:password`, as an address and `Basic` credentials hold it: the password, and a user name so long that it is a token; each as written and decoded. */
+function credentialParts(pair: string): string[] | null {
+  const colon = pair.indexOf(":");
+  const user = colon < 0 ? pair : pair.slice(0, colon);
+  const password = colon < 0 ? "" : pair.slice(colon + 1);
+  const parts = [password, ...(password === "" || user.length >= 16 ? [user] : [])].filter(Boolean);
+  if (!parts.length || parts.some((x) => x.length < SENT_MIN)) return null;
+  return parts.flatMap((x) => {
+    try {
+      return [x, decodeURIComponent(x)];
+    } catch {
+      return [x]; // a "%" that encodes nothing
+    }
+  });
+}
+
+/**
+ * The texts that give away `value`, which a rule of kind `kind` found and a choice let through; null when that cannot be told.
+ * A rule often takes more than the secret (the rest of a line, a call, a comment behind it), and an answer repeats only the
+ * secret: so each line must be one unbroken value, with or without quotes. A passphrase of several words, a connection string or
+ * an expression is not, nor is a value too short to be looked for.
+ */
+function sentParts(kind: string, value: string): string[] | null {
+  if (kind === "secret-looking line") return null;
+  if (kind === "url credentials" || kind === "connection string") return credentialParts(value);
+  if (kind === "webhook url") return [value, ...value.split(/[/?&=]/).filter((x) => x.length >= 16)];
+  const key = value.includes("-----BEGIN");
+  const out: string[] = [];
+  for (const line of key ? value.replace(PEM_LINE, "\n").split(/\\r|\\n|\n/) : value.split("\n")) {
+    const v = bareValue(line);
+    if (!v) continue;
+    if (v.length < SENT_MIN || !ONE_VALUE.test(v)) return null;
+    out.push(v);
+    const plain = key ? null : base64Text(v);
+    if (plain === null) continue;
+    const inside = plain.includes(":") ? credentialParts(plain) : plain.length >= SENT_MIN && ONE_VALUE.test(plain) ? [plain] : null;
+    if (!inside) return null;
+    out.push(...inside);
+  }
+  return out;
+}
+
 /** What one prompt's build masked and let through, for the preview (only what the prompt holds). */
 export interface MaskReport {
   masked: BmoMaskedItem[];
@@ -298,7 +376,8 @@ export interface MaskReport {
  * The redaction of one prompt's build (Wave 25a): the person's "send as it is" choice and the project's "not a secret" list,
  * and what each attributed redaction masked or let through. The values let through are kept in memory for this build only
  * (so the later passes over the assembled text, which must change nothing, let the same values through), in a private
- * field: never shown, never written, never part of a report. Everything else is masked as before.
+ * field: never shown, never written, never part of a report (`sentValues` gives those of the choice, only to hide them in an
+ * answer that is stored). Everything else is masked as before.
  */
 export class RedactionScope {
   readonly sendAsIs: BmoSendAsIs | null;
@@ -307,6 +386,9 @@ export class RedactionScope {
   /** The lines of the values let through in this build, each with how the first place holding it went out: in memory only. */
   #passed = new Map<string, Passed>();
   #hits = new Map<string, Hit>();
+  /** What the choice let through in any build of this scope (`sentValues`), and whether one of them could not be taken apart. */
+  #sent = new Set<string>();
+  #sentUnknown = false;
   /** The state before the first build of this scope (what reading the plan's inputs left), restored at the start of every build. */
   #base: { passed: Map<string, Passed>; hits: Map<string, Hit> } | null = null;
 
@@ -360,6 +442,24 @@ export class RedactionScope {
     }
   }
 
+  /** `numbered`: the value comes from an excerpt, whose lines start with their number. */
+  #noteSent(kind: string, value: string, numbered: boolean): void {
+    const parts = sentParts(kind, numbered ? value.replace(/\n\d+: /g, "\n") : value);
+    if (parts) for (const p of parts) this.#sent.add(p);
+    else this.#sentUnknown = true;
+  }
+
+  /**
+   * What the "send as it is" choice let through, in every build of this scope so far (more than one build may have let through is
+   * harmless: more is then hidden). `complete` is false when dp cannot list it all: the choice "all" (the later passes over the
+   * assembled text let everything through and record nothing), a value that cannot be told from the text around it
+   * (`sentParts`), or a choice whose prompt was not built yet. A value the project's "not a secret" list let through is none.
+   */
+  sentValues(): SentValues {
+    if (this.sendAsIs === null) return { values: [], complete: true };
+    return { values: [...this.#sent], complete: this.sendAsIs !== "all" && !this.#sentUnknown && this.#base !== null };
+  }
+
   #strip(line: string): string {
     let out = line;
     // Short parts are not taken out of other lines: removing one or two characters could hide a real secret from the check.
@@ -398,6 +498,7 @@ export class RedactionScope {
         const hit: Hit = { file: at.file, line: at.line, ...(item.key !== undefined ? { key: item.key } : {}), kind: item.kind, via: src.via, status, ...(entry ? { entry } : {}) };
         this.#hits.set(JSON.stringify([hit.via, hit.file, hit.line, hit.key ?? null, hit.kind]), hit);
         if (status !== "masked") this.#pass(value, entry ? { status, entry } : { status });
+        if (status === "sent") this.#noteSent(item.kind, value, src.lineOf !== undefined);
         return status === "masked";
       },
       strip: (line) => (closed ? line : this.#strip(line)),

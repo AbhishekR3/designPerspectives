@@ -69,6 +69,7 @@ import {
   type EvalFixture,
 } from "./assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
+import { removeConversationsOfPerson } from "./assistant/conversations.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
@@ -1879,14 +1880,17 @@ function usersCommands(p: Command): void {
 
   users
     .command("remove")
-    .description("Remove a user (not the last one who can manage a project or the hub). Signs that user out.")
+    .description("Remove a user (not the last one who can manage a project or the hub) and their stored BMO conversations. Signs that user out.")
     .argument("<name>", "User name.")
     .argument("[path]", "Project folder.", ".")
     .addOption(fileOpt())
     .action((name: string, dir: string, o: { users?: string }) =>
       run(() => {
-        const gone = removeUser(fileOf(dir, o), name, scopesOf(dir));
+        const file = fileOf(dir, o);
+        const gone = removeUser(file, name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
+        const places = servedProjects(dir).map((p) => ({ name: p.id ?? p.root, root: p.root }));
+        for (const f of removeConversationsOfPerson(places, gone, file)) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
       }),
     );
 

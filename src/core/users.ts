@@ -1,7 +1,7 @@
 /**
  * Users for the optional sign-in (Stage P4) and who holds which role where (SEC-04, SEC-05).
  *
- *   <project or hub>/.dp/users.json   { "users": [ { "name", "role", "password", "projects"?, "hub"? } ] }   (mode 0600, never committed)
+ *   <project or hub>/.dp/users.json   { "users": [ { "name", "role", "password", "id"?, "projects"?, "hub"? } ] }   (mode 0600, never committed)
  *
  * - `role`: the person's role id everywhere (a slug: the presets "architect", "engineer" and "viewer", or a role a project
  *   defines in its `architecture/roles.json`, src/core/roles.ts). A role a project does not define counts as no access there.
@@ -11,6 +11,9 @@
  * - `hub`: the hub permissions the person holds directly (hub.admin, credentials, bmo.settings). An entry without the field
  *   (every entry dp 0.6.0 wrote) derives them: a hub-wide "architect" holds all three, any other role none. dp writes `hub`
  *   only once a person's hub permissions are changed (`setHubPermissions`), so a 0.6.0 file is written back byte for byte.
+ * - `id`: 16 random bytes as hex, given to each account when it is made (Wave 33) and never changed, so what is kept for a person
+ *   (their BMO conversations) is not reached by someone added later under the same name. It is no secret, but no route or command
+ *   shows it. An account made before has none and gets none on a later write, so an old file is written back byte for byte.
  *
  * Sign-in is on only when this file exists. `password` is a scrypt hash in one string:
  * `scrypt$<N>$<r>$<p>$<salt>$<hash>` (salt and hash in base64url). The cost parameters are part
@@ -50,6 +53,8 @@ export interface UserEntry {
   role: Role;
   /** The scrypt hash string (see the file header). */
   password: string;
+  /** What tells this account from a later one of the same name (`newAccountId`); absent for an account made before Wave 33. Never shown. */
+  id?: string;
   /** In a hub: a different role id in some projects, by project ID (HUB-07); "none": no access at all (SEC-05). */
   projects?: Record<string, ProjectRole>;
   /** The hub permissions held directly, in the order of HUB_PERMISSIONS; absent: derived from `role` (`hubPermissionsOf`). */
@@ -73,6 +78,10 @@ const isProjectRole = (r: unknown): r is ProjectRole => r === NO_ACCESS || isRol
 /** The hub permissions a person holds: their `hub` list, or for an entry without one (written before Wave 26) all three
  *  for a hub-wide "architect" and none for any other role. */
 export const hubPermissionsOf = (u: Pick<UserEntry, "role" | "hub">): HubPermission[] => (u.hub ? [...u.hub] : u.role === "architect" ? [...HUB_PERMISSIONS] : []);
+
+const ACCOUNT_ID_RE = /^[0-9a-f]{32}$/;
+/** A new account's ID: 16 random bytes as hex. */
+const newAccountId = (): string => crypto.randomBytes(16).toString("hex");
 
 /** Hub permissions in the canonical order, without repeats. */
 const canonicalHub = (list: readonly HubPermission[]): HubPermission[] => HUB_PERMISSIONS.filter((p) => list.includes(p));
@@ -199,16 +208,23 @@ export function parseUsers(text: string, file = USERS_FILE): UserEntry[] {
     throw bad('expected an object with a "users" list.');
   }
   const seen = new Set<string>();
+  const ids = new Set<string>();
   return (doc as { users: unknown[] }).users.map((u, i) => {
     const at = `user ${i + 1}`;
     if (!u || typeof u !== "object" || Array.isArray(u)) throw bad(`${at} is not an object.`);
-    const { name, role, password, projects, hub } = u as Record<string, unknown>;
+    const { name, role, password, id, projects, hub } = u as Record<string, unknown>;
     if (typeof name !== "string" || !NAME_RE.test(name)) throw bad(`${at} has no valid "name" (1 to 40 letters, digits, dots, dashes or underscores).`);
     if (!isRoleId(role)) throw bad(`"${name}" has no valid "role" (a role id such as ${ROLES.join(", ")}).`);
     if (typeof password !== "string" || !parseHash(password)) throw bad(`"${name}" has no valid "password" hash (create users with \`dp users\`).`);
     if (seen.has(name.toLowerCase())) throw bad(`the name "${name}" is used twice (names are compared without case).`);
     seen.add(name.toLowerCase());
     const entry: UserEntry = { name, role, password };
+    if (id !== undefined) {
+      if (typeof id !== "string" || !ACCOUNT_ID_RE.test(id)) throw bad(`"${name}" has an "id" that dp did not write (32 digits 0 to 9 and a to f); remove it if you copied the entry by hand.`);
+      if (ids.has(id)) throw bad(`"${name}" has the "id" of another user; remove it if you copied the entry by hand.`);
+      ids.add(id);
+      entry.id = id;
+    }
     if (projects !== undefined) {
       if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw bad(`"${name}" has "projects" that is not an object of project ID → role.`);
       const map: Record<string, ProjectRole> = {};
@@ -241,8 +257,8 @@ export function readUsers(file: string): UserEntry[] | null {
   return parseUsers(text, file);
 }
 
-/** Write the file atomically, readable by its owner only. Keys in a fixed order; `projects` only when there are some,
- *  `hub` only when the entry holds its own list (an entry without one keeps the 0.6.0 shape). */
+/** Write the file atomically, readable by its owner only. Keys in a fixed order; `id` only when the entry has one, `projects`
+ *  only when there are some, `hub` only when the entry holds its own list (an entry without them keeps the 0.6.0 shape). */
 export function writeUsers(file: string, users: UserEntry[]): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const doc = {
@@ -250,6 +266,7 @@ export function writeUsers(file: string, users: UserEntry[]): void {
       name: u.name,
       role: u.role,
       password: u.password,
+      ...(u.id ? { id: u.id } : {}),
       ...(u.projects && Object.keys(u.projects).length ? { projects: u.projects } : {}),
       ...(u.hub ? { hub: canonicalHub(u.hub) } : {}),
     })),
@@ -359,8 +376,8 @@ function firstFileProblem(what: string, users: readonly UserEntry[], scopes: rea
   return parts.join(" ");
 }
 
-/** Create the file with the users architect, engineer and viewer (the presets), each with a random password. The user
- *  "architect" also holds the three hub permissions (derived from the role, so the file keeps the 0.6.0 shape).
+/** Create the file with the users architect, engineer and viewer (the presets), each with a random password and an account ID.
+ *  The user "architect" also holds the three hub permissions (derived from the role, so no `hub` list is written).
  *  `scopes`: the roles each served project uses (default: the presets); refused when the file would leave a project with
  *  nobody who can manage it (roles saved while sign-in was off can take `people.manage` from the architect). */
 export function initUsers(file: string, params?: HashParams, scopes?: readonly RoleScope[]): NewPassword[] {
@@ -371,7 +388,7 @@ export function initUsers(file: string, params?: HashParams, scopes?: readonly R
   if (why) throw new UsersError(why);
   writeUsers(
     file,
-    made.map((m) => ({ name: m.name, role: m.role, password: hashPassword(m.password, params) })),
+    made.map((m) => ({ name: m.name, role: m.role, password: hashPassword(m.password, params), id: newAccountId() })),
   );
   return made;
 }
@@ -396,7 +413,7 @@ export function addUser(
   const users = readUsers(file);
   const list = users ?? [];
   if (findUser(list, name) >= 0) throw new UsersError(`A user named "${list[findUser(list, name)]!.name}" already exists.`);
-  const entry: UserEntry = { name, role: r, password: "" };
+  const entry: UserEntry = { name, role: r, password: "", id: newAccountId() };
   if (more.projects && Object.keys(more.projects).length) {
     const map: Record<string, ProjectRole> = {};
     for (const [project, pr] of Object.entries(more.projects)) {
