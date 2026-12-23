@@ -9,11 +9,11 @@ import { isTestFile } from "../core/codeReader.js";
 import { languageName, languageOf } from "../core/fileTypes.js";
 import { slugify } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
-import type { AnalysisCandidate, ComposePart, EvidenceAdditions, InterviewOffer, KnownService, ReadmeText, ScanPackage } from "../shared/types.js";
+import type { AnalysisCandidate, ComposePart, EvidenceAdditions, ImportLineExample, InterviewOffer, KnownService, ReadmeText, ScanPackage } from "../shared/types.js";
 import type { ModelObject } from "./analysis.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewModel, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
-import { cardIds, nameSlug, readsBack, type FamilyKey } from "./interviewFamilies.js";
-import { INFRA_CATEGORIES, matchService, serviceNamed } from "./knownServices.js";
+import { cardIds, NAME_CHARS, nameSlug, readsBack, type FamilyKey } from "./interviewFamilies.js";
+import { INFRA_CATEGORIES, matchService, serviceNamed, storeType } from "./knownServices.js";
 import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
 
@@ -62,6 +62,40 @@ export function pathIndex<T>(all: readonly T[], pathsOf: (t: T) => readonly stri
 
 /** A file a reader may open first: `__init__.py` mostly says only that its folder is a package. */
 export const isReadable = (file: string): boolean => lastName(file) !== "__init__.py";
+
+/**
+ * What the component of each of these files is called: the file's name without its ending, with its folder or its path behind it
+ * when that is needed to tell two apart. A component of main that has this very file is the same thing, so the name may stay.
+ */
+export function fileTitles(files: readonly string[], container: Pick<InterviewObject, "codePaths"> | undefined, components: readonly InterviewObject[]): Map<string, string> {
+  const stem = (f: string): string => {
+    const base = lastName(f);
+    const dot = base.lastIndexOf(".");
+    return dot > 0 ? base.slice(0, dot) : base;
+  };
+  const below = (f: string): string => {
+    const [root] = (container?.codePaths ?? [])
+      .map(cleanPath)
+      .filter((r) => r !== TOP && f.startsWith(`${r}/`))
+      .sort((a, b) => b.length - a.length);
+    return root === undefined ? f : f.slice(root.length + 1);
+  };
+  const forms: ((f: string) => string)[] = [stem, (f) => (dirOf(f) === TOP ? stem(f) : `${stem(f)} (${lastName(dirOf(f))})`), (f) => `${stem(f)} (${below(f)})`];
+  const counts = forms.map((form) => {
+    const n = new Map<string, number>();
+    for (const f of files) n.set(nameSlug(form(f)), (n.get(nameSlug(form(f))) ?? 0) + 1);
+    return n;
+  });
+  const onMain = new Map<string, InterviewObject>();
+  for (const c of components) if (!onMain.has(nameSlug(c.name))) onMain.set(nameSlug(c.name), c);
+  const free = (f: string, name: string): boolean => onMain.get(nameSlug(name))?.codePaths.includes(f) ?? true;
+  return new Map(
+    files.map((f) => {
+      const name = forms.find((form, n) => counts[n]!.get(nameSlug(form(f))) === 1 && free(f, form(f))) ?? forms[2]!;
+      return [f, name(f).slice(0, NAME_CHARS)];
+    }),
+  );
+}
 
 /** The source files, tests aside, and what lies in each folder. */
 export interface Sources {
@@ -129,6 +163,7 @@ export interface ScannedPart {
   facts: Fact[];
   /** Where its code is: the folder of its Dockerfile, package, script or serverless file, else the one its compose service is built from. null: a ready-made image or a k8s workload. */
   folder: string | null;
+  /** What its compose service runs, else its Kubernetes workload. */
   image: string | null;
   /** It is a service of a compose file that is not only for a developer's machine. */
   service: boolean;
@@ -138,7 +173,7 @@ export interface ScannedPart {
   weak: boolean;
 }
 
-/** Compose services with the same code (`c2:shared`). */
+/** Compose services and Kubernetes workloads with the same code (`c2:shared`). */
 export interface SharedCode {
   /** The folder, or `image:<image>`. */
   what: string;
@@ -159,8 +194,8 @@ export interface EvidenceIndex {
   shared: readonly SharedCode[];
   /** The component folders, by path. */
   folders: ReadonlyMap<string, Fact>;
-  /** Where the first import from one component folder to another stands, by `<from>\u0000<to>`. */
-  examples: ReadonlyMap<string, { path: string; line: number }>;
+  /** Where the first import from one component folder to another stands and what it says there, by `<from>\u0000<to>`. */
+  examples: ReadonlyMap<string, { path: string; line: number; spec?: string }>;
   readmes: ReadonlyMap<string, ReadmeText>;
   packages: ReadonlyMap<string, ScanPackage[]>;
 }
@@ -175,6 +210,28 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
+}
+
+/**
+ * The parts that run the same code: compose services built from one folder, and parts that run one image that is not a database
+ * or a queue (two of those are two databases, from one ready-made image). A part is in one group: that of the image when it has
+ * all of the folder's parts and more, else that of the folder.
+ */
+function sharedCode(parts: Iterable<ScannedPart>, runs: ReadonlyMap<string, string>): SharedCode[] {
+  const [folders, images] = [new Map<string, ScannedPart[]>(), new Map<string, ScannedPart[]>()];
+  for (const p of parts) {
+    if (p.service && p.folder !== null) push(folders, p.folder, p);
+    const image = runs.get(p.id) ?? (p.service && p.folder === null ? p.image : null);
+    if (image && !p.facts.some((f) => f.kind === "datastore" || f.kind === "queue") && !isInfra(matchService("image", image))) push(images, image, p);
+  }
+  const groups: SharedCode[] = [...folders].flatMap(([what, list]) => (list.length > 1 ? [{ what, parts: list }] : []));
+  for (const [image, list] of [...images].sort((a, b) => cmp(a[0], b[0]))) {
+    const wider = groups.filter((g) => g.parts.length < list.length && g.parts.every((p) => list.includes(p)));
+    for (const g of wider) groups.splice(groups.indexOf(g), 1);
+    const free = list.filter((p) => !groups.some((g) => g.parts.includes(p)));
+    if (free.length > 1) groups.push({ what: `image:${image}`, parts: free });
+  }
+  return groups.sort((a, b) => cmp(a.what, b.what));
 }
 
 const byPlace = (a: Pick<Fact, "path" | "line">, b: Pick<Fact, "path" | "line">): number => cmp(a.path, b.path) || (a.line ?? 0) - (b.line ?? 0);
@@ -200,30 +257,27 @@ export function evidenceIndex(ev: Evidence): EvidenceIndex {
   for (const map of [systems, hosts, variables, webhooks, c2]) for (const list of map.values()) list.sort((a, b) => byPlace(a, b) || cmp(a.id, b.id));
 
   const services = new Map<string, ComposePart>(more.composeParts.map((p) => [`${p.path}\u0000${p.name}`, p]));
+  const workloads = new Map(more.workloads.flatMap((w) => (w.image ? [[`${w.path}\u0000${w.name}`, w.image] as const] : [])));
+  /** The image of a part's Kubernetes workload, by its ID. */
+  const runs = new Map<string, string>();
   const parts = new Map<string, ScannedPart>();
   for (const [id, facts] of [...c2].sort((a, b) => cmp(a[0], b[0]))) {
     const composed = facts.map((f) => services.get(`${f.path}\u0000${f.name}`));
     const real = composed.filter((p) => p && !p.devOnly) as ComposePart[];
     const named = [...real, ...(composed.filter(Boolean) as ComposePart[])];
     const started = STARTED_BY.flatMap((kind) => facts.find((f) => f.kind === kind) ?? [])[0];
+    const run = facts.flatMap((f) => (f.kind === "k8s-workload" ? (workloads.get(`${f.path}\u0000${f.name}`) ?? []) : []))[0];
+    if (run !== undefined) runs.set(id, run);
     parts.set(id, {
       id,
       key: id.slice(3),
       facts,
       folder: started ? dirOf(started.path) : (named.find((p) => p.folder !== undefined)?.folder ?? null),
-      image: named.find((p) => p.image)?.image ?? null,
+      image: named.find((p) => p.image)?.image ?? run ?? null,
       service: real.length > 0,
       devOnly: composed.every((p) => p?.devOnly !== undefined),
       weak: facts.every((f) => WEAK.has(f.kind)),
     });
-  }
-
-  const sharing = new Map<string, ScannedPart[]>();
-  for (const p of parts.values()) {
-    if (!p.service) continue;
-    // A database is run from a ready-made image too, and two of them are two databases.
-    if (p.folder !== null) push(sharing, p.folder, p);
-    else if (p.image && !p.facts.some((f) => f.kind === "datastore" || f.kind === "queue")) push(sharing, `image:${p.image}`, p);
   }
 
   const readmes = new Map<string, ReadmeText>();
@@ -238,12 +292,9 @@ export function evidenceIndex(ev: Evidence): EvidenceIndex {
     variables,
     webhooks,
     parts,
-    shared: [...sharing]
-      .filter(([, list]) => list.length > 1)
-      .map(([what, list]) => ({ what, parts: list }))
-      .sort((a, b) => cmp(a.what, b.what)),
+    shared: sharedCode(parts.values(), runs),
     folders,
-    examples: new Map(more.importExamples.map(([from, to, file, line]) => [`${from}\u0000${to}`, { path: file, line }])),
+    examples: new Map(more.importExamples.map(([from, to, file, line, spec]) => [`${from}\u0000${to}`, { path: file, line, ...(spec && { spec }) }])),
     readmes,
     packages,
   };
@@ -298,9 +349,13 @@ export interface Ground {
   /** The product of a part: of a database or a queue as the scan told it, else of its ready-made image. */
   product(p: ScannedPart): KnownService | null;
   service(system: string): KnownService | null;
+  /** `storeType` with the services the project added. */
+  storeType(technologies: readonly string[]): string | undefined;
   owner(folder: string): OwnerMatch | null;
   /** By the container of the main model they belong to. */
   inside: ReadonlyMap<string, Inside>;
+  /** Elements of main that stored answers are about by their own ID (`el:shop~about`). They keep it, whatever made them. */
+  byOwnId: ReadonlySet<string>;
 }
 
 /** What lies in one container of the main model. */
@@ -310,6 +365,8 @@ export interface Inside {
   /** The source files, tests aside, by path. */
   files: string[];
   imports: [from: string, to: string, count: number][];
+  /** `EvidenceAdditions.fileImports`: those of the files in no component folder. */
+  fileImports: ImportLineExample[];
 }
 
 function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelIndex): Map<string, Inside> {
@@ -318,7 +375,7 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
     const id = model.homeOf(rel)?.id;
     if (id === undefined) return null;
     let there = out.get(id);
-    if (!there) out.set(id, (there = { folders: [], files: [], imports: [] }));
+    if (!there) out.set(id, (there = { folders: [], files: [], imports: [], fileImports: [] }));
     return there;
   };
   for (const f of [...ev.folders.keys()].sort(cmp)) of(f)?.folders.push(f);
@@ -327,8 +384,14 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
     const from = of(edge[0]);
     if (from && from === of(edge[1])) from.imports.push(edge);
   }
+  for (const edge of ev.more.fileImports) {
+    const from = of(edge[0]);
+    if (from && from === of(edge[1])) from.fileImports.push(edge);
+  }
   return out;
 }
+
+const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
 
 /** Remembers what a look-up gave: a card is made up to three times for one plan. */
 function remember<T>(make: (key: string) => T): (key: string) => T {
@@ -356,8 +419,10 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
       return system ? service(system) : p.image ? ofImage(p.image) : null;
     },
     service,
+    storeType: (technologies) => storeType(technologies, i.intake.services),
     inside: insideOf(ev, i.open.imports, model),
     owner: remember((folder) => (ev.more.ownerRules.length ? ownersOf(ev.more.ownerRules, folder) : null)),
+    byOwnId: new Set(Object.keys(i.file.answers).flatMap(idsNamed)),
   };
 }
 

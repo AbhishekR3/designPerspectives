@@ -25,6 +25,7 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
@@ -33,7 +34,7 @@ import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
 import { cleanRel } from "../../core/codeFiles.js";
 import { noCodeToSearch, pathsOf, searchCode, searchQuery } from "../../core/codeSearch.js";
 import { ownFolderTest, withoutOwnFolders } from "../../core/codeView.js";
-import { keyCodeHints } from "../../core/keyCode.js";
+import { KEY_CODE_HINTS_MAX, keyCodeHints } from "../../core/keyCode.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { projectCodeGate, searchGate } from "../../assistant/fileGate.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
@@ -59,6 +60,7 @@ import {
 } from "../../import/importStatus.js";
 import { buildInterviewDraft, InterviewBuildRefused } from "../../import/interviewBuild.js";
 import { readInterview } from "../../import/interviewState.js";
+import { standingOf } from "../../import/interviewFamilies.js";
 import { TEXTS } from "../../import/interviewTexts.js";
 import { openOnly } from "../../import/openOnly.js";
 import { parseImportFile } from "../../import/schema.js";
@@ -79,11 +81,13 @@ import type {
   InterviewFilesAnswer,
   InterviewResponse,
   InterviewSaveResult,
+  KeyCodeHint,
   ReviewActionResult,
   ReviewDecision,
   ReviewState,
 } from "../../shared/types.js";
 import { decide } from "../auth.js";
+import { canOpenHere } from "../openLocal.js";
 import { body, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 
 const ITEM_ACTIONS = ["verify", "accept", "reject", "pending", "feedback"] as const;
@@ -221,7 +225,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     project.reloadIfChanged();
     try {
       const mayLoosen = decide("import.final", ctx.who(c), "main", null) === null;
-      return c.json(saveInterview(project, drafts, b, { who: by(c), now: now(), mayLoosen }) satisfies InterviewSaveResult);
+      return c.json(saveInterview(project, drafts, b, { who: by(c), now: now(), mayLoosen, ...(canOpenHere(ctx.opener, c) && { home: os.homedir() }) }) satisfies InterviewSaveResult);
     } catch (e) {
       if (e instanceof InterviewRefused) return c.json({ detail: e.message, errors: e.errors }, e.status);
       throw e;
@@ -254,9 +258,9 @@ export function registerImport(app: Hono, ctx: Ctx): void {
    * The key code field of the card a request names, with the code and the gate to look through. 404 for a card that is not in
    * the plan and for one that asks for no files (a card in the model has no fields any more).
    */
-  const keyCodeCard = (c: Context): { card: string; field: KeyCodeField; source: CodeSource; gate: CodeGate } => {
+  const keyCodeCard = (c: Context): { card: string; field: KeyCodeField; source: CodeSource; gate: CodeGate; mains: Map<string, string> } => {
     const id = c.req.query("card") ?? "";
-    const { plan } = interview();
+    const { plan, inputs } = interview();
     if (!plan) throw new HttpError(404, TEXTS.noScan);
     const card = plan.sections.flatMap((s) => s.cards).find((x) => x.id === id);
     if (!card) throw new HttpError(404, TEXTS.noSuchCard);
@@ -265,18 +269,31 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const source = code();
     const gate = searchGate({ project, view: { code: source } });
     if ("problem" in gate) throw new HttpError(422, `The code cannot be searched: ${gate.problem}`);
-    return { card: id, field, source, gate };
+    // "Where does a run start": the main file of a package, with the package.json that names it.
+    const mains = new Map<string, string>();
+    if (standingOf(id)?.key === "start")
+      for (const f of inputs?.open.facts ?? []) {
+        const main = f.kind === "package-entry" ? /(?:^|; )main=([^;]+)/.exec(f.detail ?? "")?.[1] : undefined;
+        if (main) mains.set(path.posix.join(path.posix.dirname(f.path), main), f.path);
+      }
+    return { card: id, field, source, gate, mains };
   };
 
   app.get("/api/import/interview/files", (c) => {
-    const { card, field, source, gate } = keyCodeCard(c);
+    const { card, field, source, gate, mains } = keyCodeCard(c);
     // One memo for both, so the disk is asked once for the real path of each file.
     const answer = withRealpathMemo((): InterviewFilesAnswer => {
       const { hints, cut } = keyCodeHints(source, gate, { name: field.name, codePaths: field.paths, keyCode: [] });
       const listed = source.hasRoot ? pathsOf(source, { id: card, paths: field.paths }).paths : [];
       // A name `cleanRel` would change is judged by the gate as another file (readGated in codeSearch.ts), and no answer could name it.
       const open = listed.filter((p) => cleanRel(p) === p && gate.allows(p));
-      return { hints, cut, files: open.slice(0, INTERVIEW_FILES_MAX), more: Math.max(0, open.length - INTERVIEW_FILES_MAX) };
+      const first = open.filter((p) => mains.has(p)).map((p): KeyCodeHint => ({ path: p, signal: "entry", why: `Named as the main file in ${mains.get(p)!}.` }));
+      return {
+        hints: [...first, ...hints.filter((h) => !mains.has(h.path))].slice(0, KEY_CODE_HINTS_MAX),
+        cut,
+        files: open.slice(0, INTERVIEW_FILES_MAX),
+        more: Math.max(0, open.length - INTERVIEW_FILES_MAX),
+      };
     });
     return c.json(answer);
   });

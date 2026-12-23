@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Modal } from "../panels/formParts";
 
 /**
@@ -75,6 +75,9 @@ function DialogView({ req }: { req: Request }) {
   };
   const confirm = () => canConfirm && finish(true);
   const startOnCancel = req.kind === "confirm" && !!req.startOnCancel;
+  // The focus starts on a button, below the message: without this a screen reader says the title and the button only.
+  const messageId = useId();
+  const message = req.kind === "confirm" ? req.message : undefined;
 
   // Enter confirms from anywhere in the dialog, except on a button (which then does its own thing).
   useEffect(() => {
@@ -89,8 +92,12 @@ function DialogView({ req }: { req: Request }) {
   });
 
   return (
-    <Modal title={req.title} onClose={() => finish(false)} testId="dialog">
-      {req.kind === "confirm" && req.message && <p className="dialog-message">{req.message}</p>}
+    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={message ? messageId : undefined}>
+      {message && (
+        <p className="dialog-message" id={messageId}>
+          {message}
+        </p>
+      )}
       {req.kind === "confirm" &&
         req.lists?.map((l) => (
           <section className="dialog-list" key={l.title}>

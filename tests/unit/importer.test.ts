@@ -184,6 +184,22 @@ describe("importToDraft", () => {
     expect(run(s, c1, "People").report.notInImport).toEqual([]);
   });
 
+  it("a file about one container does not list the components of another one", () => {
+    const s = setup();
+    const inside = (container: string, ...names: string[]): ImportFile => ({
+      schemaVersion: 1,
+      level: "c3",
+      objects: names.map((n) => ({ id: `${container}-${n}`, type: "component", name: `${n} of ${container}`, parent: container })),
+      relationships: [{ source: `${container}-${names[0]}`, target: `${container}-${names[1]}`, description: `Asks ${container}` }],
+    });
+    applyAccepted(s, run(s, inside("api-application", "rates", "limits"), "One").draftId);
+    expect(run(s, inside("database", "tables", "views"), "Other").report.notInImport).toEqual([]);
+    const again = inside("api-application", "rates", "limits");
+    again.objects = [{ ...again.objects[0]!, description: "Knows the rates." }];
+    again.relationships = [];
+    expect(run(s, again, "Smaller").report.notInImport.map((x) => x.what)).toEqual(["element", "relationship"]);
+  });
+
   it("a discarded import draft leaves nothing in the ledger; an open one stays pending", () => {
     const s = setup();
     const first = run(s, sampleImport());

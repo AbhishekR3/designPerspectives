@@ -31,7 +31,10 @@ export const setting = (name: string, path: string, line = 1, detail?: string): 
 export const webhook = (route: string, path: string, line = 1): Piece => fact("c1", "webhook-route", route, path, { line });
 export const dockerfile = (name: string, path: string): Piece => fact("c2", "dockerfile", name, path);
 export const startedPackage = (name: string, path: string): Piece => fact("c2", "package-entry", name, path);
-export const workload = (name: string, path: string, detail = "kind=Deployment"): Piece => fact("c2", "k8s-workload", name, path, { detail });
+export const workload = (name: string, path: string, detail = "kind=Deployment", image?: string): Piece => ({
+  ...fact("c2", "k8s-workload", name, path, { detail, line: 4 }),
+  workloads: [{ path, line: 4, name, kind: detail.slice(5), ...(image ? { image } : {}) }],
+});
 
 const STORES: Record<string, [kind: string, system: string]> = {
   postgres: ["datastore", "PostgreSQL"],
@@ -80,6 +83,8 @@ export function scanOf(pieces: readonly Piece[], intake: Intake = defaultIntake(
     readmes: all((p) => p.readmes),
     skippedComponents: all((p) => p.skippedComponents),
     importExamples: all((p) => p.importExamples),
+    fileImports: all((p) => p.fileImports),
+    workloads: all((p) => p.workloads),
   };
 }
 

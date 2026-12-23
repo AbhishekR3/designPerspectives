@@ -65,6 +65,16 @@ test.describe("the import page", () => {
     await openImport(page);
     await expect(page.getByTestId("import-section-scan")).toContainText("The code has not been scanned yet.");
 
+    // Each step says whether it needs an LLM, always in the same words.
+    const badge = (id: string) => page.getByTestId(`import-section-${id}`).locator(".pill-badge").first();
+    for (const id of ["guide", "drafts", "scan", "about"]) await expect(badge(id), id).toHaveText("no LLM");
+    for (const id of ["describe", "labels"]) await expect(badge(id), id).toHaveText("needs an LLM");
+    const way = page.getByTestId("bring-in").locator(".import-badge");
+    await page.getByTestId("tab-handoff").click();
+    await expect(way).toHaveText("needs an LLM: your own agent or chat app");
+    await page.getByTestId("tab-paste").click();
+    await expect(way).toHaveText("no LLM");
+
     // 1. The scan: counts per level, the limits and the "not parsed" list collapsed, what it cannot see.
     await page.getByTestId("import-scan").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
@@ -80,12 +90,14 @@ test.describe("the import page", () => {
     // 2. The readiness table, the totals and the recommendation with the rules that fired.
     await expect(page.getByTestId("readiness-table")).toBeVisible();
     await expect(page.getByTestId("level-row-c2")).toContainText("C2 Containers");
-    await expect(page.getByTestId("readiness-totals")).toContainText("decided");
+    await expect(page.getByTestId("readiness-totals")).toContainText(/\bcandidates? decided;/);
     // What is left is counted in things, never in a share or in time.
     await expect(page.getByTestId("readiness")).not.toContainText("%");
     await expect(page.getByTestId("readiness")).not.toContainText(/\bmin(ute)?s?\b/);
     await expect(page.getByTestId("recommendation")).toContainText("one level at a time");
     await expect(page.getByTestId("recommendation-rules")).toContainText("container candidates");
+    await expect(page.getByTestId("recommendation")).toContainText("In a very large repository, bring in C2 for all containers first, then C3 only for the containers you choose.");
+    await expect(badge("ready")).toHaveText("no LLM");
     await page.getByTestId("finalize-c1").click();
     await expect(page.getByTestId("finalize-refused")).toBeVisible();
     await expect(page.getByTestId("finalize-unmet")).not.toBeEmpty();
@@ -329,6 +341,9 @@ test.describe("roles", () => {
     await expect(page.getByTestId("scan-result")).toBeVisible();
     await expect(page.getByTestId("finalize-c1")).toHaveCount(0);
     await expect(page.getByTestId("ignore-input")).toHaveCount(0);
+    // Which permission is missing is said in its own words, not by its name.
+    await expect(page.getByTestId("ignore-locked")).toHaveText(/^Your role cannot change the ignore list\. That needs the permission “[^”]+”\.$/);
+    await expect(page.getByTestId("ignore-locked")).not.toContainText("import.final");
     await page.getByTestId("tab-paste").click();
     await page.getByTestId("paste-text").fill(json(importFile()));
     await page.getByTestId("paste-create").click();

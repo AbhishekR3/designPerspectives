@@ -399,6 +399,8 @@ export const api = {
   updateFlow: (key: string, body: object) => request("PUT", `/flows/${enc(key)}`, body),
   deleteFlow: (key: string) => request("DELETE", `/flows/${enc(key)}`),
   changes: () => request<ChangeSet>("GET", "/changes"),
+  /** What a draft changes, whatever version is shown. */
+  draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).

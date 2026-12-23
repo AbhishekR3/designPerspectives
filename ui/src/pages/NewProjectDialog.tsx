@@ -92,6 +92,8 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
   // "Only people I add" (SEC-05): with sign-in on, everyone else gets no access in the new project.
   const [only, setOnly] = useState(false);
   const [made, setMade] = useState<NewProjectAnswer | null>(null);
+  /** How often Create was pressed with something missing: what is missing is said each time. */
+  const [refused, setRefused] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const radios = useRef(new Map<StartId, HTMLInputElement>());
 
@@ -142,7 +144,9 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
   }
 
   const create = () => {
-    if (busy || missing) return;
+    if (busy) return;
+    if (missing) return setRefused((n) => n + 1);
+    setRefused(0);
     setBusy(true);
     setErr(null);
     createProject(start, newProjectBody(form), api.addProject, confirmDialog)
@@ -253,12 +257,17 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
             <button type="button" className="ghost" onClick={onClose}>
               Cancel
             </button>
-            {/* While it works it keeps the focus (`aria-disabled`), so the answer finds the person where they were. */}
+            {/* What is missing stands beside the button already: this says it aloud. */}
+            {missing && refused > 0 && (
+              <span role="alert" className="sr-only" key={refused} data-testid="project-new-refused">
+                {missing}
+              </span>
+            )}
+            {/* Never `disabled`: it keeps the focus while it works, and with something missing a press says what. */}
             <button
               type="submit"
               className="primary"
-              disabled={missing !== null}
-              aria-disabled={busy || undefined}
+              aria-disabled={busy || missing !== null || undefined}
               aria-busy={busy || undefined}
               aria-describedby={missing ? `${uid}-missing` : undefined}
               data-testid="project-new-create"

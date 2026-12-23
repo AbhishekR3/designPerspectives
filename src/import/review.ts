@@ -175,10 +175,30 @@ function searchable(code: CodeSource, rel: string): string | null {
   return masked.failed ? null : masked.text;
 }
 
+/**
+ * What the items of one review share: the reader of their imports, and the files behind the code paths of a component. Each line of
+ * a component asks for all of its files, and a folder of thousands can have hundreds of lines, so they are looked up once.
+ */
+interface SharedCode {
+  imports: ImportReader;
+  filesOf: (paths: readonly string[]) => ReturnType<typeof filesBehind>;
+}
+
+function sharedCode(code: CodeSource): SharedCode {
+  const kept = new Map<string, ReturnType<typeof filesBehind>>();
+  const filesOf: SharedCode["filesOf"] = (paths) => {
+    const key = paths.join("\u0000");
+    let found = kept.get(key);
+    if (!found) kept.set(key, (found = filesBehind(code, paths, END_FILES_MAX)));
+    return found;
+  };
+  return { imports: new ImportReader(code), filesOf };
+}
+
 /** An import from the code of `sourcePaths` to the code of `targetPaths`, or null; undefined when either has no file of its own, or when dp cannot tell. */
-function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>, imports: ImportReader): ImportEdge | null | undefined {
-  const a = filesBehind(code, edge.sourcePaths, END_FILES_MAX);
-  const b = filesBehind(code, edge.targetPaths, END_FILES_MAX);
+function importEdge(edge: NonNullable<ReviewSubject["edge"]>, { imports, filesOf }: SharedCode): ImportEdge | null | undefined {
+  const a = filesOf(edge.sourcePaths);
+  const b = filesOf(edge.targetPaths);
   const from = new Set(a.files);
   if (b.files.every((f) => from.has(f))) return undefined;
   const found = imports.between([...a.files].sort(), b.files);
@@ -189,14 +209,14 @@ function importEdge(code: CodeSource, edge: NonNullable<ReviewSubject["edge"]>, 
  * The review level of one item, and every check made for it (see the header for the rules). `evidence`: the
  * scan results (null: none yet, so cited scan facts cannot be checked, which does not count against the item).
  * `typed`: text a person really typed and the server holds (intake, feedback, the description); a `user` note
- * counts only when it is found in it. `imports`: a reader over `code`, shared by the items of one review.
+ * counts only when it is found in it. `shared`: made of `code`, for all items of one review.
  */
 export function reviewLevel(
   item: ReviewSubject,
   evidence: Evidence | null,
   code: CodeSource,
   typed: string[] = [],
-  imports: ImportReader = new ImportReader(code),
+  shared: SharedCode = sharedCode(code),
 ): { level: ReviewLevel; checks: ReviewCheck[] } {
   const checks: ReviewCheck[] = [];
   const check = (c: ReviewCheck) => checks.push(c);
@@ -310,7 +330,7 @@ export function reviewLevel(
   }
 
   if (item.edge && code.hasRoot) {
-    const found = importEdge(code, item.edge, imports);
+    const found = importEdge(item.edge, shared);
     if (found) {
       check({ rule: "import-edge", ok: true, path: found.from, note: `${found.from} imports ${found.to}` });
       verified = true;
@@ -644,7 +664,7 @@ function viewOf(drafts: Drafts, draftId: string): DraftView {
 /** Compute the level and checks of `keys` (all items when null), relationships before the flows that use them. */
 function recheck(l: Loaded, keys: string[] | null): void {
   const cache = new Map<string, ReviewLevel | null>();
-  const imports = new ImportReader(l.code);
+  const shared = sharedCode(l.code);
   const levelOf = (key: string): ReviewLevel | null => {
     if (cache.has(key)) return cache.get(key)!;
     const item = l.state.items[key];
@@ -655,7 +675,7 @@ function recheck(l: Loaded, keys: string[] | null): void {
       return item.level;
     }
     const own = [...(item.typed ?? []), ...(item.feedback ? [item.feedback] : [])];
-    const { level, checks } = reviewLevel(subject, l.evidence, l.code, own.length ? [...l.typed, ...own] : l.typed, imports);
+    const { level, checks } = reviewLevel(subject, l.evidence, l.code, own.length ? [...l.typed, ...own] : l.typed, shared);
     if (keys === null || keys.includes(key)) Object.assign(item, { name: subject.name, level, checks });
     cache.set(key, level);
     return level;

@@ -272,6 +272,7 @@ export function Modal({
   children,
   wide = false,
   testId,
+  describedBy,
 }: {
   title: string;
   onClose(): void;
@@ -280,6 +281,8 @@ export function Modal({
   children: React.ReactNode;
   wide?: boolean;
   testId?: string;
+  /** The ID of the text to read out with the title, where the focus starts below it. */
+  describedBy?: string;
 }) {
   const titleId = useId();
   const close = () => {
@@ -290,7 +293,7 @@ export function Modal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={box} data-testid={testId}>
+      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} tabIndex={-1} ref={box} data-testid={testId}>
         <div className="modal-head">
           <h2 id={titleId} data-testid={testId ? `${testId}-title` : undefined}>
             {title}

@@ -340,6 +340,34 @@ describe("review state", () => {
     expect(r.items["relationship:ledger-runner--ledger-api"]!.checks).toContainEqual(expect.objectContaining({ rule: "import-edge", ok: false }));
   });
 
+  it("walks the code of a component once for its level, however many lines it has", () => {
+    const s = setup();
+    const names = Array.from({ length: 12 }, (_, n) => `part${n}`);
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(s.dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(s.dir, rel), text);
+    };
+    write("src/core/base.ts", "export const base = 1;\n");
+    for (const n of names) write(`src/${n}/a.ts`, 'import { base } from "../core/base";\nexport const a = base;\n');
+    const file: ImportFile = {
+      schemaVersion: 1,
+      level: "c3",
+      objects: ["core", ...names].map((n) => ({ id: `x-${n}`, type: "component", name: `The ${n}`, parent: "payments-service", codePaths: [`src/${n}`] })),
+      relationships: names.map((n) => ({ source: `x-${n}`, target: "x-core", description: "Calls" })),
+    };
+    /** How often the folder that every line leads to is listed while the draft is made. */
+    const listed = (lines: number): number => {
+      const list = vi.spyOn(DiskCode.prototype, "list");
+      const { draftId } = importToDraft(s.drafts, { ...file, relationships: file.relationships.slice(0, lines) }, { title: `${lines} lines`, evidence: null });
+      const calls = list.mock.calls.filter(([rel]) => rel === "src/core").length;
+      list.mockRestore();
+      const levels = Object.entries(readReview(s.main.dir, draftId)!.items).flatMap(([k, i]) => (k.startsWith("relationship:") ? [i.level] : []));
+      expect(levels).toEqual(Array.from({ length: lines }, () => "verified"));
+      return calls;
+    };
+    expect(listed(12)).toBe(listed(1));
+  });
+
   it("feedback is stored as written, per item and for the draft, and has a maximum length", () => {
     const s = setup();
     const id = run(s, sampleImport());

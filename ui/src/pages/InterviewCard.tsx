@@ -1,0 +1,328 @@
+/** One question of the guided import (COD-17) on a page of its own: the proposal, the answers with their keys, a note and files. */
+
+import { useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { Icon } from "../common/icons";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
+import type { InterviewFailure } from "../hooks/useInterview";
+import { DONT_KNOW, type FilledCard, type FilledField, type InterviewPage, type InterviewSection, type InterviewValue } from "../types";
+import { interviewPath } from "./importRoute";
+import { ChoicePicture } from "./InterviewPicture";
+import { GroupPanel } from "./InterviewGroup";
+import {
+  Alarm,
+  CardFields,
+  focusField,
+  Foot,
+  goOn,
+  NO_DRAFTS,
+  NoteAndFiles,
+  pageAt,
+  Position,
+  Question,
+  ReadAnswer,
+  Refused,
+  Saw,
+  showRefused,
+  useHeadFocus,
+  useKeys,
+  useTold,
+  when,
+  type View,
+} from "./InterviewParts";
+import {
+  answerOf,
+  byWhom,
+  cardIn,
+  choiceLabel,
+  choiceOf,
+  DONT_KNOW_LABEL,
+  draftOf,
+  emptyText,
+  enterDoes,
+  enterKept,
+  fieldProblems,
+  fieldsWith,
+  firstProblem,
+  groupDraft,
+  hasFields,
+  hasUnsaved,
+  isLeft,
+  keysText,
+  missing,
+  optionsText,
+  proposalText,
+  withField,
+  type CardDraft,
+} from "./interviewText";
+
+const NO_PROBLEMS: Readonly<Record<string, string>> = {};
+
+export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: number; card: FilledCard }) {
+  const { iv, section, busy, locked } = v;
+  const id = useId();
+  const head = useHeadFocus();
+  const box = useRef<HTMLElement>(null);
+  const base = useMemo(() => draftOf(card), [card]);
+  const [draft, setDraft] = useState(base);
+  const latest = useRef(draft);
+  latest.current = draft;
+  /** An empty field the page found itself, and the sentence for it. */
+  const [wrong, setWrong] = useState(NO_PROBLEMS);
+  const [told, tell] = useTold();
+  /** What was asked of the server last: "Try again" asks the same again. */
+  const [tried, setTried] = useState<"answer" | "remove">("answer");
+  // The card was read again (after a save, or because someone else answered it): what is typed here and not saved stays.
+  const [seen, setSeen] = useState(card);
+  if (seen !== card) {
+    const before = draftOf(seen);
+    setSeen(card);
+    if (!hasUnsaved(seen, draft, before)) setDraft({ ...base, choice: draft.choice === before.choice ? base.choice : draft.choice });
+  }
+
+  const readOnly = locked || card.state === "inModel";
+  const unsaved = !readOnly && hasUnsaved(card, draft, base);
+  const settled = !isLeft(card);
+  const enter = enterDoes(card, draft, unsaved, locked);
+  const choice = choiceOf(card, draft.choice);
+  const failed = iv.failed?.at === card.id ? iv.failed : null;
+  const problems = useMemo(() => ({ ...(failed ? fieldProblems(failed.errors, card.id) : {}), ...wrong }), [failed, card.id, wrong]);
+  const clear = () => {
+    if (failed) iv.clearFailed();
+    setWrong(NO_PROBLEMS);
+    tell(null);
+  };
+  useUnsavedGuard(unsaved, {
+    scope: "page:import",
+    message: "This question has text that is not saved.",
+    onDiscard: () => {
+      setDraft(base);
+      clear();
+    },
+  });
+
+  // Also while a save runs: what is typed then is kept, and is not saved yet (`settle`).
+  const change = (d: CardDraft) => {
+    clear();
+    setDraft(d);
+  };
+  // "I don't know" writes nothing, so a value typed after it asks for another answer.
+  const setField = (key: string, x: InterviewValue | undefined, pending?: string) => change({ ...withField(draft, key, x, pending), choice: draft.choice === DONT_KNOW ? null : draft.choice });
+
+  /** Stored: the page and the guard know it before anything moves. False: more was typed after the press. */
+  const settle = (now: InterviewSection, sent: CardDraft): boolean => {
+    const c = now.cards.find((x) => x.id === card.id);
+    if (!c) return true;
+    const stored = draftOf(c);
+    if (latest.current !== sent && hasUnsaved(cardIn(now, c), latest.current, stored)) return false;
+    flushSync(() => setDraft(stored));
+    return true;
+  };
+  const refused = (f: InterviewFailure) => {
+    const field = firstProblem(f.errors, [card.id])?.field;
+    if (!field || !focusField(box.current, field)) showRefused(box.current);
+  };
+  const store = (d: CardDraft, next: (now: InterviewSection) => void) => {
+    if (d.choice === null || busy || readOnly) return;
+    const empty = missing(card, d);
+    if (empty) {
+      const text = emptyText(empty.label);
+      flushSync(() => {
+        v.hush();
+        setWrong({ [empty.key]: text });
+        tell(text);
+      });
+      focusField(box.current, empty.key);
+      return;
+    }
+    setWrong(NO_PROBLEMS);
+    tell(null);
+    setTried("answer");
+    v.save({
+      body: { answers: { [card.id]: answerOf(card, { ...d, choice: d.choice }) } },
+      at: card.id,
+      answers: 1,
+      on: box,
+      settle: (now) => settle(now, d),
+      next,
+      refused,
+    });
+  };
+  const submit = (d: CardDraft) => store(d, (now) => goOn(v, now, page.id));
+  const remove = () => {
+    if (busy) return;
+    setTried("remove");
+    v.save({
+      body: { answers: { [card.id]: null } },
+      at: card.id,
+      answers: 1,
+      said: "Your answer is taken away.",
+      on: box,
+      settle: (now) => settle(now, draft),
+      next: () => head.current?.focus(),
+      refused,
+    });
+  };
+  const choose = (key: string) => {
+    if (busy || readOnly) return;
+    if (settled && key === card.answer?.choice && !unsaved && !hasFields(choiceOf(card, key))) return step(1);
+    const next = { ...draft, choice: key };
+    if (hasFields(choiceOf(card, key))) {
+      flushSync(() => change(next));
+      // Looked for among the answer's own fields: the card may have one with the same key.
+      focusField(box.current?.querySelector(".iv-choice-fields") ?? null, choiceOf(card, key)!.fields![0]!.key);
+      return;
+    }
+    change(next);
+    submit(next);
+  };
+  const step = (d: -1 | 1) => {
+    // From where the questions stand then: an answer can add one between.
+    if (v.hold(() => v.keys.current?.act({ do: d === 1 ? "next" : "previous" }))) return;
+    const to = (now: InterviewSection) => {
+      const i = now.pages.findIndex((p) => p.id === page.id);
+      void v.go(interviewPath(now.id, pageAt(now, (i < 0 ? at : i) + d)), { replace: true });
+    };
+    // Changed text on an answered question is saved on the way; an open one asks, because it has no answer to save it with.
+    if (unsaved && settled && draft.choice !== null && !busy) store(draft, to);
+    else to(section);
+  };
+  useKeys(v.keys, {
+    state: { view: "card", locked: readOnly, choices: card.choices.length, enter },
+    act: (a) => {
+      if (a.do === "choose") choose(card.choices[a.index]!.key);
+      else if (a.do === "dont-know") choose(DONT_KNOW);
+      else if (a.do === "save") submit(draft);
+      else step(a.do === "next" ? 1 : -1);
+    },
+  });
+
+  /** The answer that has to be given again, where the question still offers it. */
+  const was = card.state === "changed" && card.answer ? choiceLabel(card, card.answer.choice) : null;
+  const canSave = draft.choice !== null && (hasFields(choice) || (settled && (unsaved || draft.choice !== base.choice)));
+  const noFields = card.fields.length === 0 && card.choices.every((c) => !hasFields(c));
+  const [noteOpen] = useState(noFields || !!base.note || base.files.length > 0);
+  const typed = unsaved && draft.choice === null && (Object.keys(draft.values).length > 0 || !!draft.pending);
+  const proposes = card.fields.some((f) => proposalText({ fields: [f] }) !== "");
+  const mine = readOnly ? null : groupDraft(card, draft);
+  /** Text here that "Approve all of these" does not take: it stays, and so does the person. */
+  const kept = unsaved && !mine;
+  const fields = (list: readonly FilledField[]) => <CardFields card={card} fields={list} draft={draft} problems={problems} onField={setField} onOpenFile={v.onOpenFile} />;
+  const saveButton = canSave && (
+    <button type="button" className="primary" onClick={() => submit(draft)} aria-disabled={busy || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
+      Save and go on
+    </button>
+  );
+
+  return (
+    <article className="iv-card" ref={box} data-testid="iv-card" data-card={card.id} data-state={card.state}>
+      <Position id={`${id}-p`} section={section} page={page} at={at} />
+      <h2 className="iv-question" tabIndex={-1} ref={head} aria-describedby={`${id}-p`} data-testid="iv-question">
+        <Question card={card} />
+      </h2>
+      {card.basis === "bmo" && <span className="pill-badge iv-pill">BMO suggests</span>}
+      {card.why && <p className="muted">{card.why}</p>}
+      {card.note && (
+        <p className={card.state === "changed" ? "warn-note" : "small"} data-testid="iv-card-note">
+          {card.note}
+          {was && ` Your answer was “${was}”.`}
+        </p>
+      )}
+      <Saw card={card} onOpenFile={v.onOpenFile} />
+      {readOnly ? (
+        <ReadAnswer card={card} onOpenFile={v.onOpenFile} />
+      ) : (
+        <>
+          {card.fields.length > 0 && (
+            <div className="iv-fields">
+              {proposes && <p className="muted small">dp would write this. Change what is wrong.</p>}
+              {fields(card.fields)}
+            </div>
+          )}
+          <div className="iv-choices" role="group" aria-label="Answers">
+            {card.choices.map((c, i) => (
+              <div key={c.key} className="iv-choice-slot">
+                <button
+                  type="button"
+                  className={`iv-choice${draft.choice === c.key ? " on" : ""}`}
+                  aria-pressed={draft.choice === c.key}
+                  aria-disabled={busy || undefined}
+                  onClick={() => choose(c.key)}
+                  data-testid={`iv-choice-${c.key}`}
+                >
+                  <kbd aria-hidden="true">{i + 1}</kbd>
+                  <ChoicePicture card={card.id} choice={c.key} />
+                  <ChoiceText choice={c} open={draft.choice === c.key} />
+                  {draft.choice === c.key && <Icon name="check" size={14} />}
+                </button>
+                {draft.choice === c.key && hasFields(c) && (
+                  <div className="iv-fields iv-choice-fields" data-testid="iv-choice-fields">
+                    {fields(c.fields!)}
+                    <div className="row">{saveButton}</div>
+                  </div>
+                )}
+              </div>
+            ))}
+            <div className="iv-choice-slot">
+              <button
+                type="button"
+                className={`iv-choice iv-unknown${draft.choice === DONT_KNOW ? " on" : ""}`}
+                aria-pressed={draft.choice === DONT_KNOW}
+                aria-disabled={busy || undefined}
+                onClick={() => choose(DONT_KNOW)}
+                data-testid="iv-choice-dont-know"
+              >
+                <kbd aria-hidden="true">0</kbd>
+                <span>{DONT_KNOW_LABEL}</span>
+                {draft.choice === DONT_KNOW && <Icon name="check" size={14} />}
+              </button>
+            </div>
+          </div>
+          <div role="status" className="iv-typed">
+            {typed && <p className="small">Pick an answer to save what you typed.</p>}
+          </div>
+          <Alarm told={told} />
+          <details className="import-details" open={noteOpen} data-testid="iv-note-fold">
+            <summary>{base.note || base.files.length > 0 ? "Your note and files" : "Add a note or a file"}</summary>
+            <NoteAndFiles draft={draft} onChange={change} onOpenFile={v.onOpenFile} />
+          </details>
+          {failed && <Refused failed={failed} cards={[card.id]} onRetry={tried === "remove" ? remove : draft.choice === null ? undefined : () => submit(draft)} />}
+          {!hasFields(choice) && saveButton && <div className="row">{saveButton}</div>}
+          {card.answer && card.state !== "changed" && (
+            <p className="muted small row wrap" data-testid="iv-answered">
+              <span>{byWhom("Answered", card.answer.by, when(card.answer.at))}</span>
+              <button type="button" className="tiny" onClick={remove} aria-disabled={busy || undefined} data-testid="iv-remove">
+                Take my answer away
+              </button>
+            </p>
+          )}
+        </>
+      )}
+      <Foot onStep={step}>
+        <span className="muted small" data-testid="iv-keys">
+          {keysText(enter, readOnly ? 0 : card.choices.length, !readOnly && fieldsWith(card, draft.choice).some(enterKept))}
+        </span>
+      </Foot>
+      <GroupPanel
+        v={v}
+        group={page.group}
+        page={page.id}
+        drafts={mine ? { [card.id]: mine } : NO_DRAFTS}
+        settle={(now) => kept || settle(now, draft)}
+        next={(now) => (kept ? head.current?.focus() : goOn(v, now, page.id))}
+      />
+    </article>
+  );
+}
+
+/** An answer in words. One that asks for more says so ("…") until it is picked, and names what there is to tick. */
+function ChoiceText({ choice, open }: { choice: FilledCard["choices"][number]; open: boolean }) {
+  const hint = choice.hint ?? (open ? null : optionsText(choice));
+  return (
+    <span>
+      {choice.label}
+      {!open && hasFields(choice) && "…"}
+      {hint && <span className="muted small iv-hint">{hint}</span>}
+    </span>
+  );
+}

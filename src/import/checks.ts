@@ -132,14 +132,17 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) strings(x, pointer(at, k), out);
 }
 
+const NONE_SETTLED: ReadonlySet<string> = new Set();
+
 /**
  * Check an import file (already through `parseImportFile`) against a model version and the code.
  * `code`: where code paths are looked up (null or no root: paths are not checked, and a warning says so).
  * `gate`: the file gate over that code (`projectCodeGate`), for `keyCode`: an entry `checkKeyCode` does not find is left out of
  * `file` with a warning (COD-15); with no gate every entry stays and a warning says that they were not checked. `importToDraft`
  * always gives one, so nothing reaches a draft unchecked.
+ * `settled`: see `importEdges`.
  */
-export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, gate: CodeGate | null = null): ImportCheck {
+export function checkImport(file: ImportFile, model: ModelView, code: CodeSource | null, gate: CodeGate | null = null, settled: ReadonlySet<string> = NONE_SETTLED): ImportCheck {
   const errors: FieldError[] = [];
   const warnings: FieldError[] = [];
   const err = (p: string, message: string) => errors.push({ pointer: p, message });
@@ -388,7 +391,7 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
   }
 
   // ---- import edges between mapped components
-  if (hasCode) importEdges(file, idx, code!, planned, fileObj, warn);
+  if (hasCode) importEdges(file, idx, code!, planned, fileObj, settled, warn);
 
   return { errors, warnings };
 }
@@ -397,9 +400,10 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
  * Claimed relationships between two components whose code is mapped, checked against the imports in that
  * code: a claimed one with no import is a warning (it may be a call that is not an import), unless dp cannot
  * tell whether there is one, and imports between components of the file with no relationship either way are
- * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full.
+ * listed. Reads at most END_FILES_MAX files per component; one with more counts as not read in full. Nothing is said of a
+ * `settled` pair (`<ID>\u0000<ID>`): a person was asked about its imports and answered.
  */
-function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, warn: (p: string, m: string) => void): void {
+function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: PlannedRel[], fileObj: Map<string, number>, settled: ReadonlySet<string>, warn: (p: string, m: string) => void): void {
   const pathsOf = new Map<string, string[]>();
   /** The components with more files than are read. */
   const more = new Set<string>();
@@ -453,6 +457,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const owned = (id: string): string[] => [...owner].flatMap(([f, o]) => (o.id === id ? [f] : []));
   for (const p of planned) {
     if (p.leg !== "main" || !pathsOf.has(p.source) || !pathsOf.has(p.target) || more.has(p.source) || more.has(p.target)) continue;
+    if (settled.has(`${p.source}\u0000${p.target}`)) continue;
     if (!edges.has(`${p.source}\u0000${p.target}`) && reader.between(owned(p.source), owned(p.target)) === null) {
       warn(p.pointer, `No import from the code of "${nameOf(p.source)}" to the code of "${nameOf(p.target)}" was found; check the relationship and its direction.`);
     }
@@ -460,7 +465,7 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
   const claimed = new Set(planned.map((p) => `${p.source}\u0000${p.target}`));
   for (const r of idx.relationships.values()) claimed.add(`${r.sourceId}\u0000${r.destinationId}`);
   for (const [k, found] of [...edges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    if (claimed.has(k)) continue;
+    if (claimed.has(k) || settled.has(k)) continue;
     const [a, b] = k.split("\u0000") as [string, string];
     const at = fileObj.has(a) ? pointer("/objects", fileObj.get(a)!) : fileObj.has(b) ? pointer("/objects", fileObj.get(b)!) : null;
     if (!at) continue;

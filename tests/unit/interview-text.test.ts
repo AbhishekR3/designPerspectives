@@ -14,6 +14,7 @@ import {
   canBuild,
   canGrow,
   cardNames,
+  changedBy,
   cardsOf,
   cardsText,
   choiceLabel,
@@ -27,13 +28,18 @@ import {
   fieldProblems,
   fieldValue,
   FILES_MAX,
+  firstProblem,
   goOnText,
+  groupDraft,
   groupText,
   growText,
   hasUnsaved,
+  homePathText,
   interviewKey,
   isEmptyValue,
   keysText,
+  leftText,
+  levelsLeft,
   missing,
   newOptions,
   nextOpen,
@@ -47,6 +53,7 @@ import {
   placeIn,
   positionText,
   prefillOf,
+  problemsByCard,
   problemUnder,
   proposalText,
   rejectedText,
@@ -57,6 +64,10 @@ import {
   stateWords,
   valueLines,
   waitingText,
+  withField,
+  withoutCard,
+  withPending,
+  wouldText,
   type CardDraft,
   type EnterDoes,
   type KeyPress,
@@ -169,11 +180,19 @@ describe("where an address leads", () => {
     expect(nextOpen(x, "b")).toBe("a");
   });
 
-  it("nextSection: the next part that is open and has something left", () => {
-    const all = [section([answered("a")], { id: "c1" }), section([], { id: "c2", state: "waiting" }), section([answered("b")], { id: "c3" }), section([card("d")], { id: "c3:api" })];
-    expect(nextSection(all, "c1")?.id).toBe("c3:api");
-    expect(nextSection(all, "c3:api")).toBeNull();
-    expect(nextSection(all, "gone")).toBeNull();
+  it("nextSection: the next open part with something left, then the ones before it, then the same one again", () => {
+    const open = (id: string) => section([card(`${id}:x`)], { id });
+    const done = (id: string) => section([answered(`${id}:x`)], { id });
+    const waits = (id: string) => section([], { id, state: "waiting" });
+    expect(nextSection([done("c1"), waits("c2"), done("c3"), open("c3:api")], "c1")?.id).toBe("c3:api");
+    // Forward first, so one description left in a part does not hold the next level back.
+    expect(nextSection([open("c1"), open("c2")], "c1")?.id).toBe("c2");
+    // The last container is applied and an earlier one is open.
+    expect(nextSection([done("c1"), done("c2"), done("c3"), open("c3:api"), open("c3:jobs")], "c3:jobs")?.id).toBe("c3:api");
+    // Nothing else is open: the part itself, for the questions its own draft brought.
+    expect(nextSection([done("c1"), done("c2"), open("c3:jobs")], "c3:jobs")?.id).toBe("c3:jobs");
+    expect(nextSection([done("c1"), done("c2")], "c2")).toBeNull();
+    expect(nextSection([open("c1")], "gone")).toBeNull();
   });
 
   it("goOnText names the level or the container", () => {
@@ -191,8 +210,8 @@ describe("counts in words", () => {
     expect(positionText(6, 23)).toBe("Question 7 of 23");
     expect(growText(23)).toBe("23 questions so far; some answers add more.");
     expect(growText(1)).toBe("1 question so far; some answers add more.");
-    expect(standingText(6)).toBe("6 standing questions added because the scan found little to ask about.");
-    expect(standingText(1)).toBe("1 standing question added because the scan found little to ask about.");
+    expect(standingText(6)).toBe("6 general questions added, because the scan found little to ask about.");
+    expect(standingText(1)).toBe("1 general question added, because the scan found little to ask about.");
     expect(standingText(0)).toBeNull();
   });
 
@@ -206,6 +225,8 @@ describe("counts in words", () => {
     const opens = [{ key: "each", label: "Each", opens: true as const }];
     expect(canGrow({ cards: [card("a"), card("b", { choices: opens })] })).toBe(true);
     expect(canGrow({ cards: [card("a"), card("b", { choices: opens, state: "inModel" })] })).toBe(false);
+    // Nothing is said of more questions once every one is answered.
+    expect(canGrow({ cards: [card("a", { state: "answered" }), card("b", { choices: opens, state: "answered" })] })).toBe(false);
   });
 
   it("a part in the list of parts", () => {
@@ -243,12 +264,24 @@ describe("counts in words", () => {
     expect(buildText({ level: "c2" }, [c1, { level: "c2", state: "open" }])).toMatch(/apply it\.$/);
   });
 
-  it("the line on the Import page leaves out what has nothing left", () => {
+  it("the line on the Import page names the one level that waits, or each with its number", () => {
     const levels = { about: counts({ left: 4 }), c1: counts({ left: 12 }), c2: counts({ left: 7 }), c3: counts({}) };
-    const s = (questions: number, l = levels): InterviewSummary => ({ questions, levels: l, problem: null });
+    const none = { about: counts({}), c1: counts({}), c2: counts({}), c3: counts({}) };
+    const s = (questions: number, l: InterviewSummary["levels"] = levels): InterviewSummary => ({ questions, levels: l, problem: null });
     expect(waitingText(s(23))).toBe("23 questions waiting: About 4, C1 12, C2 7");
-    expect(waitingText(s(1, { ...levels, c1: counts({}), c2: counts({}), about: counts({ left: 1 }) }))).toBe("1 question waiting: About 1");
+    expect(waitingText(s(7, { ...none, c3: counts({ left: 7 }) }))).toBe("7 questions waiting in C3");
+    expect(waitingText(s(1, { ...none, about: counts({ left: 1 }) }))).toBe("1 question waiting in About");
     expect(waitingText(s(0))).toBe("Every question dp has now is answered.");
+  });
+
+  it("the candidates of the levels in scope only: not the source files, not the questions about the system", () => {
+    const level = (id: string, candidates: number, undecided: number, inScope = true) => ({ level: id, candidates, undecided, inScope }) as never;
+    const levels = [level("c1", 0, 0), level("c2", 2, 1), level("c3", 9, 9, false), level("c4", 400, 400)];
+    expect(levelsLeft(levels)).toEqual({ candidates: 2, undecided: 1 });
+    expect(leftText({ candidates: 2, undecided: 1 })).toBe("1 of 2 candidates decided");
+    expect(leftText({ candidates: 14, undecided: 0 })).toBe("All 14 candidates decided");
+    expect(leftText({ candidates: 1, undecided: 0 })).toBe("The one candidate is decided");
+    expect(leftText({ candidates: 0, undecided: 0 })).toBe("No candidates to decide");
   });
 
   it("a save", () => {
@@ -285,14 +318,107 @@ describe("counts in words", () => {
     ]);
   });
 
-  it("the rejected ones, by level and at most so many", () => {
+  it("an answered card says what was typed, not only which answer: the name that will be there, the rows, the ticks", () => {
+    const part = card("p", {
+      name: "src/events",
+      choices: [
+        { key: "yes", label: "Yes, add it" },
+        { key: "rename", label: "Yes, under another name", fields: [text("name", "Events", { required: true })] },
+        { key: "no", label: "No" },
+      ],
+      fields: [text("technology", "TypeScript")],
+    });
+    const now = (choice: string, values?: InterviewAnswer["values"]) => stateWords({ ...part, state: "answered", answer: answer(choice, values ? { values } : {}) });
+    expect(now("rename", { name: "Orders" })).toBe("Yes, under another name: Orders");
+    // The name dp gives it is not the folder's.
+    expect(now("yes", { technology: "TypeScript" })).toBe("Yes, add it: Events");
+    expect(now("no")).toBe("No");
+    // Before the answer, the same name stands in the list beside "Approve all of these".
+    expect(wouldText(part)).toBe("Events · TypeScript");
+    expect(wouldText({ ...part, name: "Events" })).toBe("TypeScript");
+
+    const some = card("s", {
+      choices: [
+        { key: "some", label: "These", fields: [{ key: "r", label: "R", kind: "rows", max: 9, columns: [{ key: "name", label: "Name", max: 99 }] }] },
+        { key: "none", label: "None" },
+      ],
+    });
+    const rows = (...names: string[]) => stateWords({ ...some, state: "answered", answer: answer("some", { values: { r: names.map((name) => ({ name })) } }) });
+    expect(rows("SAP")).toBe("These: SAP");
+    expect(rows("SAP", "Mail", "Old files", "Print", "Fax")).toBe("These: SAP, Mail, Old files and 2 more");
+    expect(rows("x".repeat(200))).toBe(`These: ${"x".repeat(59)}…`);
+    // A row in short is what it names, or the two ends of a line: its other columns stand on the question's own page.
+    const wide = card("w", {
+      choices: [
+        {
+          key: "some",
+          label: "These",
+          fields: [
+            {
+              key: "r",
+              label: "R",
+              kind: "rows",
+              max: 9,
+              columns: [
+                { key: "name", label: "Part", max: 99 },
+                { key: "path", label: "File", max: 99 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const parts: Record<string, string>[] = [{ name: "Reader", path: "report.py" }, { name: "Total" }];
+    expect(stateWords({ ...wide, state: "answered", answer: answer("some", { values: { r: parts } }) })).toBe("Reader, Total");
+    const ends = [
+      { id: "a", label: "Reader" },
+      { id: "b", label: "Total" },
+    ];
+    const lines = card("l", {
+      choices: [
+        {
+          key: "some",
+          label: "These",
+          fields: [
+            {
+              key: "r",
+              label: "R",
+              kind: "rows",
+              max: 9,
+              columns: [
+                { key: "from", label: "From", max: 99, options: ends },
+                { key: "to", label: "To", max: 99, options: ends },
+                { key: "what", label: "What passes", max: 99 },
+              ],
+            },
+          ],
+        },
+        { key: "none", label: "None" },
+      ],
+    });
+    expect(stateWords({ ...lines, state: "answered", answer: answer("some", { values: { r: [{ from: "b", to: "a", what: "Asks for the rows from" }] } }) })).toBe("These: Total → Reader");
+    // What follows a ";" is about the rest, not about what is named here.
+    const ticked = card("t", {
+      choices: [
+        { key: "some", label: "The ticked ones; the others are libraries", fields: [ticks()] },
+        { key: "none", label: "None" },
+      ],
+    });
+    expect(stateWords({ ...ticked, state: "answered", answer: answer("some", { values: { t: { yes: ["a"], no: ["b", "c"] } } }) })).toBe("The ticked ones: L a");
+    // The only answer there is ("Save") says nothing: the value does.
+    const only = card("n", { choices: [{ key: "set", label: "Save" }], fields: [text("name", "ferry")] });
+    expect(stateWords({ ...only, state: "answered", answer: answer("set", { values: { name: "Island Ferries" } }) })).toBe("Island Ferries");
+    expect(stateWords({ ...only, state: "answered", answer: answer("set", { values: { name: "" } }) })).toBe("answered");
+  });
+
+  it("the rejected ones, by level, with who rejected them, and at most so many", () => {
     const r = [
-      { level: "c2", name: "Old job" },
-      { level: "c3", name: "helpers" },
-      { level: "c2", name: "Mail relay" },
+      { level: "c2", name: "Old job", by: "Ann" },
+      { level: "c3", name: "helpers", by: null },
+      { level: "c2", name: "Mail relay", by: "Ben" },
     ] as const;
-    expect(rejectedText(r)).toBe("C2: Old job, Mail relay; C3: helpers");
-    expect(rejectedText(r, 1)).toBe("C2: Old job, and 2 more");
+    expect(rejectedText(r)).toBe("C2: Old job (Ann), Mail relay (Ben); C3: helpers");
+    expect(rejectedText(r, 1)).toBe("C2: Old job (Ann), and 2 more");
   });
 });
 
@@ -407,6 +533,54 @@ describe("a card's draft", () => {
     expect(hasUnsaved(withFields, { ...base, files: [{ code: "a.ts" }] }, base)).toBe(true);
   });
 
+  it("hasUnsaved: the order in which boxes were ticked says nothing", () => {
+    const c = card("t", { fields: [ticks()] });
+    const base = { ...NONE, choice: "yes", values: { t: { yes: ["a", "new:Zed", "b"], no: ["c"] } } };
+    expect(hasUnsaved(c, { ...base, values: { t: { yes: ["b", "a", "new:Zed"], no: [] } } }, base)).toBe(false);
+    expect(hasUnsaved(c, { ...base, values: { t: { yes: ["b", "a"], no: [] } } }, base)).toBe(true);
+  });
+
+  it("changedBy: another answer counts too, and what was set back does not", () => {
+    const base = draftOf(withFields);
+    expect(changedBy(withFields, { ...base, choice: "no" })).toBe(true);
+    expect(changedBy(withFields, { ...base, note: "x" })).toBe(true);
+    expect(changedBy(withFields, { ...base, values: { d: "dp's words" } })).toBe(false);
+  });
+
+  it("what is typed or picked and not added yet is part of the answer: asked about, checked and saved", () => {
+    const code: FilledField = { key: "code", label: "Files", kind: "keyCode", name: "API", paths: ["api"], max: 2, required: true };
+    const c = card("a", {
+      choices: [
+        { key: "some", label: "These", fields: [ticks({ typed: "Another one", required: true }), code] },
+        { key: "none", label: "None" },
+      ],
+    });
+    const d: CardDraft = { ...NONE, choice: "some", values: { t: { yes: ["a"], no: [] } }, pending: { t: " Auditors ", code: "api/run.ts" } };
+    expect(hasUnsaved(c, { ...NONE, pending: { t: "Auditors" } }, NONE)).toBe(true);
+    expect(hasUnsaved(c, { ...NONE, pending: { t: "  " } }, NONE)).toBe(false);
+    expect(missing(c, { ...NONE, choice: "some", pending: { t: "Auditors" } })?.key).toBe("code");
+    expect(missing(c, { ...d, values: {} })).toBeNull();
+    expect(answerOf(c, { ...d, choice: "some" }).values).toEqual({ t: { yes: ["a", "new:Auditors"], no: ["b", "c"] }, code: [{ path: "api/run.ts" }] });
+    expect(pageBody([c], { a: d }, false).count).toBe(1);
+    // Not twice, not over the limit, and nothing is left pending after it.
+    expect(withPending(c, { ...d, values: { t: { yes: ["new:Auditors"], no: [] }, code: [{ path: "api/run.ts" }] } })).toMatchObject({
+      values: { t: { yes: ["new:Auditors"], no: [] }, code: [{ path: "api/run.ts" }] },
+    });
+    const full = [{ path: "a.ts" }, { path: "b.ts" }];
+    expect(withPending(c, { ...d, values: { code: full } }).values.code).toEqual(full);
+    expect(withPending(c, d).pending).toBeUndefined();
+    expect(withPending(c, NONE)).toBe(NONE);
+  });
+
+  it("withField: a value, the add box of a field, or both at once", () => {
+    const typed = withField(NONE, "t", undefined, "Aud");
+    expect(typed).toEqual({ ...NONE, pending: { t: "Aud" } });
+    expect(withField(typed, "code", undefined, "a.ts").pending).toEqual({ t: "Aud", code: "a.ts" });
+    expect(withField(typed, "t", { yes: ["new:Aud"], no: [] }, "")).toEqual({ ...NONE, values: { t: { yes: ["new:Aud"], no: [] } } });
+    // A change of the value alone leaves the box as it is.
+    expect(withField(typed, "t", { yes: ["a"], no: [] })).toEqual({ ...NONE, values: { t: { yes: ["a"], no: [] } }, pending: { t: "Aud" } });
+  });
+
   it("missing: the first empty field that is needed; the card's own only for its first answer", () => {
     expect(missing(withFields, NONE)).toBeNull();
     expect(missing(withFields, { ...NONE, choice: "yes" })?.key).toBe("who");
@@ -438,11 +612,18 @@ describe("a card's draft", () => {
       ["c", "What about c?"],
       ["d", "What about d?"],
     ]);
+    // A general question about a container is not the container, also when it is the only one in the list.
+    expect(cardNames([card("c3:ask:api:missing", { name: "api" })]).get("c3:ask:api:missing")).toBe("What about c3:ask:api:missing?");
   });
 
   it("byWhom leaves the name out where nobody is signed in", () => {
     expect(byWhom("Answered", "anna", "1/2/2026")).toBe("Answered by anna, 1/2/2026");
     expect(byWhom("Answered", null, "1/2/2026")).toBe("Answered 1/2/2026");
+  });
+
+  it("the dialog for a file outside the code says what happens to a home folder", () => {
+    expect(homePathText(true)).toMatch(/dp writes your home folder as ~\//);
+    expect(homePathText(false)).toMatch(/as you type it.*Start it with ~\//);
   });
 
   it("choiceLabel", () => {
@@ -494,9 +675,49 @@ describe("several cards at once", () => {
     ]);
   });
 
+  it("Approve all of these takes the question on screen as it stands there, and dp's first answer only where dp backs it", () => {
+    const backed = card("b", { fields: [text("d", "dp's words")] });
+    const bare = card("u", { backed: false });
+    // Nothing touched: like every other one.
+    expect(groupDraft(backed, NONE)).toBeNull();
+    // Text typed on a proposal of dp: that proposal, with the text.
+    expect(groupDraft(backed, { ...NONE, values: { d: "mine" } })).toEqual({ ...NONE, choice: "yes", values: { d: "mine" } });
+    // An answer picked and not saved is the answer, whether dp backs the card or not.
+    expect(groupDraft(backed, { ...NONE, choice: "no" })?.choice).toBe("no");
+    expect(groupDraft(bare, { ...NONE, choice: "no" })?.choice).toBe("no");
+    // A note on one dp cannot back is no answer: it stays open.
+    expect(groupDraft(bare, { ...NONE, note: "only scripts" })).toBeNull();
+    expect(pageBody([bare, backed], {}, true)).toMatchObject({ body: { approve: { b: "of-b" } }, own: 1 });
+    // One to look at again, and one answered "I don't know", are not approved with the rest.
+    expect(groupDraft(card("c", { state: "changed", answer: answer("yes") }), { ...NONE, note: "x" })).toBeNull();
+    const unknown = answered("k", DONT_KNOW);
+    expect(groupDraft(unknown, { ...draftOf(unknown), choice: null, note: "x" })).toBeNull();
+  });
+
   it("the cards of a page keep its order and leave out what is not there", () => {
     const s = section(cards);
     expect(cardsOf(s, rows("r", "done", "gone", "backed")).map((c) => c.id)).toEqual(["done", "backed"]);
+  });
+
+  it("a row with ticks: what is ticked already is part of the answer, and what was seen and left is sent too", () => {
+    const parts = ticks({ key: "parts", label: "Parts", options: options("api", "web"), value: ["api"], required: true });
+    const c = card("c2:touch:mail", {
+      backed: false,
+      choices: [
+        { key: "parts", label: "These parts", fields: [parts, text("label")] },
+        { key: "none", label: "None of them directly" },
+      ],
+    });
+    const picked: CardDraft = { ...NONE, choice: "parts" };
+    expect(pageBody([c], { [c.id]: picked }, false)).toMatchObject({ body: { answers: { [c.id]: { choice: "parts", values: { parts: { yes: ["api"], no: ["web"] } } } } }, count: 1, wrong: [] });
+    // Ticks alone say which answer is meant, and none ticked is said at the row.
+    const none = withField(picked, "parts", { yes: [], no: ["api", "web"] });
+    expect(pageBody([c], { [c.id]: none }, false).wrong).toEqual([{ card: c.id, field: "parts", message: emptyText("Parts") }]);
+    const both = answerOf(c, { ...picked, choice: "parts", values: { parts: { yes: ["api", "web"], no: [] } } });
+    const stored = { ...c, state: "answered" as const, answer: answer("parts", { values: both.values! }) };
+    expect(stateWords(stored)).toContain("These parts: L api, L web");
+    expect(changedBy(stored, draftOf(stored))).toBe(false);
+    expect(changedBy(stored, withField(draftOf(stored), "parts", { yes: ["web"], no: ["api"] }))).toBe(true);
   });
 });
 
@@ -550,6 +771,49 @@ describe("where a refusal stands", () => {
   });
 });
 
+describe("a refusal, card by card", () => {
+  const failed = {
+    at: "rows:lines",
+    message: 'Say what passes, not "Uses". This looks like it holds a secret value.',
+    errors: [
+      { pointer: "/answers/c1:b/values/label", message: 'Say what passes, not "Uses".' },
+      { pointer: "/answers/c1:c~1d/note", message: "This looks like it holds a secret value." },
+      { pointer: "/answers/c1:e/values/rows/1/to", message: "Same ends." },
+    ],
+  };
+  const ids = ["c1:a", "c1:b", "c1:c/d", "c1:e"];
+
+  it("goes to the first card of the page it names, at the field, or at the answer where it names no field", () => {
+    expect(firstProblem(failed.errors, ids)).toEqual({ card: "c1:b", field: "label" });
+    expect(firstProblem(failed.errors, ["c1:e", "c1:b"])).toEqual({ card: "c1:e", field: "rows" });
+    expect(firstProblem(failed.errors, ["c1:c/d"])).toEqual({ card: "c1:c/d", field: null });
+    expect(firstProblem([{ pointer: "", message: "The network is down." }], ids)).toBeNull();
+  });
+
+  it("names the card of each problem, once", () => {
+    const twice = [...failed.errors, { pointer: "/answers/c1:e/values/rows/2/to", message: "Same ends." }];
+    expect(problemsByCard(twice, ids)).toEqual({
+      cards: [
+        { card: "c1:b", message: 'Say what passes, not "Uses".' },
+        { card: "c1:c/d", message: "This looks like it holds a secret value." },
+        { card: "c1:e", message: "Same ends." },
+      ],
+      rest: [],
+    });
+    expect(problemsByCard([{ pointer: "/context/c1", message: "too long" }], ids)).toEqual({ cards: [], rest: ["too long"] });
+  });
+
+  it("ends for a card a person changes, and stays for the others", () => {
+    const next = withoutCard(failed, "c1:b")!;
+    expect(next.errors.map((e) => e.pointer)).toEqual(["/answers/c1:c~1d/note", "/answers/c1:e/values/rows/1/to"]);
+    expect(next.message).toBe("This looks like it holds a secret value. Same ends.");
+    expect(withoutCard(failed, "c1:a")).toBe(failed);
+    expect(withoutCard({ ...failed, errors: failed.errors.slice(0, 1) }, "c1:b")).toBeNull();
+    // It names no card (the network): the next change ends it.
+    expect(withoutCard({ ...failed, errors: [] }, "c1:b")).toBeNull();
+  });
+});
+
 describe("enterDoes", () => {
   const withFields = card("a", {
     choices: [
@@ -581,33 +845,41 @@ describe("enterDoes", () => {
     expect(keysText("save", 1)).toBe("Enter: save · 1: pick · 0: I don't know · ← →: other questions");
     expect(keysText(null, 2)).toBe("1 to 2: pick · 0: I don't know · ← →: other questions");
     expect(keysText("next", 0)).toBe("Enter: go on · ← →: other questions");
+    // In a list, a tick or a large text box Enter alone does not save.
+    expect(keysText("save", 2, true)).toBe("Enter: save · Ctrl/Cmd+Enter: save from any field · 1 to 2: pick · 0: I don't know · ← →: other questions");
+    expect(keysText("next", 2, true)).not.toMatch(/Ctrl/);
   });
 });
 
 describe("interviewKey", () => {
-  const press = (key: string, target: KeyTarget = "page", more: Partial<KeyPress> = {}): KeyPress => ({ key, mod: false, alt: false, shift: false, repeat: false, skip: false, target, ...more });
+  const press = (key: string, target: KeyTarget = "question", more: Partial<KeyPress> = {}): KeyPress => ({ key, mod: false, alt: false, shift: false, repeat: false, skip: false, target, ...more });
   const state = (more: Partial<KeyState> = {}): KeyState => ({ view: "card", busy: false, dialog: false, locked: false, choices: 3, enter: "first", ...more });
   const act = (e: KeyPress, s: KeyState = state()) => interviewKey(e, s).action;
-  const TARGETS: KeyTarget[] = ["page", "button", "input", "area", "select", "radio"];
+  const TARGETS: KeyTarget[] = ["question", "answer", "input", "tick", "radio", "area", "select", "button", "page"];
 
   it("Enter, by what has the focus and what it does on the card", () => {
     const table = TARGETS.map((t) => [t, ...(["first", "save", "next", null] as EnterDoes[]).map((enter) => act(press("Enter", t), state({ enter }))?.do ?? "-")]);
     expect(table).toEqual([
-      ["page", "choose", "save", "next", "-"],
-      ["button", "-", "-", "-", "-"],
+      ["question", "choose", "save", "next", "-"],
+      // The browser presses the answer the focus is on.
+      ["answer", "-", "-", "-", "-"],
+      // A one-line text saves as in any form; every other control keeps Enter for itself.
       ["input", "choose", "save", "next", "-"],
+      ["tick", "-", "-", "-", "-"],
+      ["radio", "-", "-", "-", "-"],
       ["area", "-", "-", "-", "-"],
       ["select", "-", "-", "-", "-"],
-      ["radio", "choose", "save", "next", "-"],
+      ["button", "-", "-", "-", "-"],
+      ["page", "-", "-", "-", "-"],
     ]);
     expect(act(press("Enter"))).toEqual({ do: "choose", index: 0 });
     // A page of rows and a part's page have no answer for a plain Enter.
     expect([act(press("Enter"), state({ view: "rows", enter: null })), act(press("Enter"), state({ view: "section", enter: null }))]).toEqual([null, null]);
-    expect(act(press("Enter", "page", { alt: true }))).toBeNull();
+    expect(act(press("Enter", "question", { alt: true }))).toBeNull();
   });
 
   it("a held Enter answers once, and so does one while a save runs", () => {
-    for (const t of ["page", "button", "input", "radio"] as KeyTarget[]) {
+    for (const t of ["question", "answer", "button", "input", "tick", "radio", "page"] as KeyTarget[]) {
       expect(interviewKey(press("Enter", t, { repeat: true }), state()), t).toEqual({ action: null, prevent: true, keep: true });
       expect(interviewKey(press("Enter", t), state({ busy: true })), t).toEqual({ action: null, prevent: true, keep: true });
     }
@@ -615,38 +887,41 @@ describe("interviewKey", () => {
     for (const t of ["area", "select"] as KeyTarget[]) expect(interviewKey(press("Enter", t, { repeat: true }), state()), t).toEqual({ action: null, prevent: false, keep: false });
   });
 
-  it("Ctrl or Cmd with Enter saves from a text, never from elsewhere, and only where something can be saved", () => {
+  it("Ctrl or Cmd with Enter saves from every field, never from elsewhere, and only where something can be saved", () => {
     const mod = { mod: true };
     const table = TARGETS.map((t) => [t, ...(["first", "save", "next", null] as EnterDoes[]).map((enter) => act(press("Enter", t, mod), state({ enter }))?.do ?? "-")]);
     expect(table).toEqual([
-      ["page", "-", "-", "-", "-"],
-      ["button", "-", "-", "-", "-"],
+      ["question", "-", "-", "-", "-"],
+      ["answer", "-", "-", "-", "-"],
       ["input", "choose", "save", "-", "-"],
+      ["tick", "choose", "save", "-", "-"],
+      ["radio", "choose", "save", "-", "-"],
       ["area", "choose", "save", "-", "-"],
-      ["select", "-", "-", "-", "-"],
-      ["radio", "-", "-", "-", "-"],
+      ["select", "choose", "save", "-", "-"],
+      ["button", "-", "-", "-", "-"],
+      ["page", "-", "-", "-", "-"],
     ]);
     expect(act(press("Enter", "input", mod), state({ view: "rows", enter: null }))).toEqual({ do: "save" });
     expect(interviewKey(press("Enter", "area", mod), state({ view: "section", enter: null }))).toEqual({ action: null, prevent: true, keep: true });
     expect(act(press("Enter", "area", mod), state({ view: "rows", enter: null, locked: true }))).toBeNull();
   });
 
-  it("the digits pick an answer on the page, and stay digits in a text", () => {
+  it("the digits pick an answer while the focus is on the question or on an answer, and nowhere else", () => {
     const digits = ["0", "1", "2", "3", "4", "5", "9"];
     const of = (t: KeyTarget, s = state()) => digits.map((k) => act(press(k, t), s)).map((a) => (a === null ? "-" : a.do === "choose" ? a.index : a.do));
-    for (const t of ["page", "button", "radio"] as KeyTarget[]) expect(of(t), t).toEqual(["dont-know", 0, 1, 2, "-", "-", "-"]);
-    for (const t of ["input", "area", "select"] as KeyTarget[]) expect(of(t), t).toEqual(digits.map(() => "-"));
-    expect(of("page", state({ choices: 4 }))[4]).toBe(3);
+    for (const t of ["question", "answer"] as KeyTarget[]) expect(of(t), t).toEqual(["dont-know", 0, 1, 2, "-", "-", "-"]);
+    for (const t of TARGETS.filter((x) => x !== "question" && x !== "answer")) expect(of(t), t).toEqual(digits.map(() => "-"));
+    expect(of("question", state({ choices: 4 }))[4]).toBe(3);
     // Not on a page of rows, not where nothing can be answered, not while a save runs.
-    for (const s of [state({ view: "rows" }), state({ view: "section" }), state({ locked: true }), state({ busy: true })]) expect(of("page", s)).toEqual(digits.map(() => "-"));
+    for (const s of [state({ view: "rows" }), state({ view: "section" }), state({ locked: true }), state({ busy: true })]) expect(of("question", s)).toEqual(digits.map(() => "-"));
     // A French keyboard types its digits with Shift.
-    expect(act(press("1", "page", { shift: true }))).toEqual({ do: "choose", index: 0 });
-    for (const more of [{ mod: true }, { alt: true }, { repeat: true }]) expect(act(press("1", "page", more))).toBeNull();
+    expect(act(press("1", "question", { shift: true }))).toEqual({ do: "choose", index: 0 });
+    for (const more of [{ mod: true }, { alt: true }, { repeat: true }]) expect(act(press("1", "question", more))).toBeNull();
   });
 
   it("the arrows walk the questions, but not in a text, a list or a set of radios", () => {
     const of = (t: KeyTarget, s = state()) => ["ArrowLeft", "ArrowRight"].map((k) => act(press(k, t), s)?.do ?? "-");
-    for (const t of ["page", "button"] as KeyTarget[]) expect(of(t), t).toEqual(["previous", "next"]);
+    for (const t of ["question", "answer", "tick", "button", "page"] as KeyTarget[]) expect(of(t), t).toEqual(["previous", "next"]);
     for (const t of ["input", "area", "select", "radio"] as KeyTarget[]) expect(of(t), t).toEqual(["-", "-"]);
     expect(of("page", state({ view: "rows" }))).toEqual(["previous", "next"]);
     expect(of("page", state({ locked: true }))).toEqual(["previous", "next"]);
@@ -671,7 +946,7 @@ describe("interviewKey", () => {
   it("leaves every key to an open dialog, and to whoever took it already", () => {
     for (const key of ["Enter", "1", "0", "ArrowRight", "Delete"]) {
       expect(interviewKey(press(key), state({ dialog: true })), key).toEqual({ action: null, prevent: false, keep: false });
-      expect(interviewKey(press(key, "page", { skip: true }), state()).action, key).toBeNull();
+      expect(interviewKey(press(key, "question", { skip: true }), state()).action, key).toBeNull();
     }
   });
 });

@@ -209,13 +209,19 @@ function addProblem(dir: string, p: string): string | null {
   const real = realLoose(root);
   const ci = caseInsensitiveDisk(dir);
   const seen = new Set<string>();
-  /** The first link below `at` (itself included) that leads out, relative to the project folder. */
+  /** What is wrong with the first link below `at` (itself included) that leads out, or with the first folder that cannot be looked through. */
   const leadsOut = (at: string): string | null => {
     const to = realLoose(path.join(root, at));
-    if (!inside(real, to, ci)) return at;
+    if (!inside(real, to, ci)) return `holds "${at}" as a link that leads out of the folder`;
     if (seen.has(to) || kindAt(to) !== "dir") return null;
     seen.add(to);
-    for (const e of fs.readdirSync(to, { withFileTypes: true })) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(to, { withFileTypes: true });
+    } catch {
+      return `holds "${at}", which dp cannot read`;
+    }
+    for (const e of entries) {
       const out = e.isDirectory() || e.isSymbolicLink() ? leadsOut(`${at}/${e.name}`) : null;
       if (out) return out;
     }
@@ -223,7 +229,7 @@ function addProblem(dir: string, p: string): string | null {
   };
   for (const f of DP_FOLDERS) {
     const out = leadsOut(f);
-    if (out) return `holds "${out}" as a link that leads out of the folder`;
+    if (out) return out;
     if (kindAt(path.join(root, f)) === "other") return `holds "${f}" as a file, where dp needs a folder`;
   }
   return kindAt(path.join(root, ARCH_DIR, WORKSPACE_FILE)) === "dir" ? `holds "${ARCH_DIR}/${WORKSPACE_FILE}" as a folder, where dp needs a file` : null;

@@ -43,6 +43,12 @@ export function importPagePath(r: ImportRoute): string {
   return ["import", ...(r.level ? [r.level, ...(r.level === "c3" && r.container ? [r.container] : [])] : [])].join("/");
 }
 
+/**
+ * An address with a level opens the Import page at "Bring in a level", also when the page is on screen already. `picked`: the
+ * address the page made itself when a level was picked on it, where nothing is to move.
+ */
+export const opensAtLevel = (r: Extract<ImportRoute, { view: "page" }>, picked: string | null): boolean => r.level !== null && importPagePath(r) !== picked;
+
 /** The address of a part of the guided import, or of one of its questions. */
 export const interviewPath = (section: string | null = null, page: string | null = null): string => importPagePath({ view: "interview", section, page });
 

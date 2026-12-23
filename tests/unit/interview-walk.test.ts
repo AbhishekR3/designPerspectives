@@ -10,12 +10,17 @@ function walk(name: string, seed: number, life: number): { problems: string[]; b
   const repo = { ...REPOS[name]! };
   const w = new Walk(tmpDir(), repo);
   const r = wander(w, repo, seed, { life });
-  return { ...r, files: modelFiles(w.dir) };
+  // An item of the checklist has an ID and a time of its own.
+  const files = Object.fromEntries(Object.entries(modelFiles(w.dir)).filter(([file]) => !file.startsWith("checklist/")));
+  return { ...r, files };
 }
+
+/** Two seeds for each repository, and others for the next one: with the same numbers all of them would be answered alike. */
+const seedsOf = (name: string, from: number): number[] => [from, from + NAMES.length].map((n) => n + NAMES.indexOf(name));
 
 describe("a person who answers at random", () => {
   it.each(NAMES)("reaches the end in %s", (name) => {
-    for (const seed of [1, 2]) {
+    for (const seed of seedsOf(name, 1)) {
       const r = walk(name, seed, 0);
       expect(r.problems, `seed ${seed}`).toEqual([]);
       expect(r.builds, `seed ${seed}`).toBeGreaterThan(0);
@@ -25,7 +30,13 @@ describe("a person who answers at random", () => {
   });
 
   it.each(NAMES)("reaches it while main and the code change under them in %s", (name) => {
-    for (const seed of [11, 12]) expect(walk(name, seed, 8).problems, `seed ${seed}`).toEqual([]);
+    for (const seed of seedsOf(name, 101)) expect(walk(name, seed, 8).problems, `seed ${seed}`).toEqual([]);
+  });
+
+  it("picks in a later list what was typed in an earlier answer", () => {
+    // Without these the walks would say nothing about typed parts.
+    const picks = NAMES.slice(0, 4).flatMap((name) => walk(name, seedsOf(name, 1)[0]!, 0).files["import/interview.json"]!.match(/"card:[^"#]+#[^"]+"/g) ?? []);
+    expect(picks.length).toBeGreaterThan(10);
   });
 
   it("takes the same way twice, to the same files", () => {

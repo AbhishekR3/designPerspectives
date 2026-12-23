@@ -99,13 +99,16 @@ interface Props {
   me: string | null;
   /** The model's version: the review is read again when it changes. */
   version: number | string;
+  /** The draft was just opened from a page that is gone now: the review takes the focus once it is there, and says so (`onFocused`). */
+  takeFocus?: boolean;
+  onFocused?(): void;
   /** Show an item on the diagram (`object:<id>` and `relationship:<id>` keys). */
   onPick(key: string, item: ReviewItem): void;
   /** Reload the model after a decision (a reject changes the draft). */
   onChanged(): Promise<void>;
 }
 
-export function ImportReview({ draftId, canEdit, me, version, onPick, onChanged }: Props) {
+export function ImportReview({ draftId, canEdit, me, version, takeFocus = false, onFocused, onPick, onChanged }: Props) {
   const [data, setData] = useState<ImportReviewResponse | null>(null);
   const [none, setNone] = useState(false);
   /** The draft was made by an import, but its review file is missing or unreadable (the server refuses to apply it until it is made again). */
@@ -133,11 +136,25 @@ export function ImportReview({ draftId, canEdit, me, version, onPick, onChanged 
     void load();
   }, [load, draftId, version]);
 
+  const head = useRef<HTMLHeadingElement>(null);
+  const there = data !== null || lost !== null || none || error !== null;
+  useEffect(() => {
+    if (!takeFocus || !there) return;
+    head.current?.focus();
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it is there: the callback is a new function on every render
+  }, [takeFocus, there]);
+  const title = (
+    <h3 className="panel-subtitle" tabIndex={-1} ref={head} data-testid="review-title">
+      Review import
+    </h3>
+  );
+
   if (none) return null;
   if (lost && !data) {
     return (
       <section className="import-review" data-testid="import-review-lost" aria-label="Review import">
-        <h3 className="panel-subtitle">Review import</h3>
+        {title}
         <p className="small" role="alert">
           {lost}
         </p>
@@ -197,7 +214,7 @@ export function ImportReview({ draftId, canEdit, me, version, onPick, onChanged 
 
   return (
     <section className="import-review" data-testid="import-review" aria-label="Review import">
-      <h3 className="panel-subtitle">Review import</h3>
+      {title}
       <p className="small" data-testid="review-counts">
         <span data-testid="review-count-verified">{c.verified} verified</span> · <span data-testid="review-count-partly">{c.partly} partly verified</span> ·{" "}
         <span data-testid="review-count-unverified">{c.unverified} unverified</span>

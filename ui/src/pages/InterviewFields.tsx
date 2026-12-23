@@ -1,19 +1,20 @@
 /**
  * The fields of the guided import (COD-17), one component per kind of field and none per kind of question: a new question needs
- * no change here. Each is controlled: it shows `value` (`fieldValue`) and hands back the whole new value.
+ * no change here. Each is controlled: it shows `value` (`fieldValue`) and hands back the whole new value. What is typed or picked
+ * and not added yet ("add your own", "One of its files") is the parent's too (`pending`): it is asked about and saved like the rest.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import { CopyButton } from "../common/CopyButton";
-import { ReferenceLocalButton } from "../common/LocalFiles";
+import { ReferenceLocalButton, useLocalFiles } from "../common/LocalFiles";
 import { errorMessage } from "../common/notify";
 import { plural } from "../common/plural";
 import { CodePicker } from "../panels/CodePickers";
 import { keyCodeLabel, linePin, sameEntry } from "../panels/keyCodeText";
 import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
-import { blankRow, FILES_MAX, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
+import { blankRow, FILES_MAX, homePathText, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
 
 type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
 export type OpenFile = (path: string, lines?: { from: number; to: number }) => void;
@@ -21,7 +22,10 @@ export type OpenFile = (path: string, lines?: { from: number; to: number }) => v
 export interface FieldProps {
   field: FilledField;
   value: InterviewValue;
-  onChange(value: InterviewValue): void;
+  /** The new value; undefined: it stays, and only `pending` changes. */
+  onChange(value: InterviewValue | undefined, pending?: string): void;
+  /** What stands in the field's own "add" box. */
+  pending: string;
   /** The card, for its own files and search (`keyCode`). */
   card: string;
   /** What the row is about, on a page of rows: the field's label alone would be the same on each row. */
@@ -40,6 +44,8 @@ const NO_OPTIONS: ReadonlySet<string> = new Set();
 
 /** Enter here belongs to the small form it is in, never to the card around it. */
 const ownEnter = (e: KeyboardEvent) => e.key === "Enter" && e.stopPropagation();
+/** A press on "Add" leaves the focus in the box beside it: the box empties, so the button is off before the click is over. */
+const keepBox = (e: MouseEvent) => e.preventDefault();
 
 export function FieldView(p: FieldProps) {
   const f = p.field;
@@ -138,7 +144,7 @@ function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Prop
       {proposed !== null && (
         <p className="iv-offer small">
           <span className="muted">dp proposes “{proposed}”</span>
-          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`Use what dp proposes for ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
+          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`Use it: what dp proposes for ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
             Use it
           </button>
         </p>
@@ -148,7 +154,7 @@ function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Prop
           <span>
             “{o.text}”{o.path && <> · {<PathLink path={o.path} line={o.line} onOpenFile={onOpenFile} />}</>}
           </span>
-          <button type="button" className="tiny" onClick={() => onChange(o.text)} aria-label={`Use “${o.text}” for ${nameOf(f.label, of)}`}>
+          <button type="button" className="tiny" onClick={() => onChange(o.text)} aria-label={`Use this: “${o.text}” for ${nameOf(f.label, of)}`}>
             Use this
           </button>
         </p>
@@ -294,10 +300,10 @@ function PickInput({ field: f, value, onChange, of, problems }: Props<"pick">) {
 
 const matches = (o: InterviewOption, q: string): boolean => !q || o.label.toLowerCase().includes(q) || !!o.detail?.toLowerCase().includes(q);
 
-function FilterBox({ q, setQ, shown, total }: { q: string; setQ(v: string): void; shown: number; total: number }) {
+function FilterBox({ q, setQ, shown, total, of }: { q: string; setQ(v: string): void; shown: number; total: number; of?: string }) {
   return (
     <div className="row iv-filter">
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={ownEnter} placeholder="Filter" aria-label="Filter the list" data-testid="iv-filter" />
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={ownEnter} placeholder="Filter" aria-label={nameOf("Filter the list", of)} data-testid="iv-filter" />
       <span className="muted small" role="status">
         {q.trim() ? `${shown} of ${total}` : ""}
       </span>
@@ -318,23 +324,22 @@ function TickGroup({ title, count, open, children }: { title: string; count: num
   );
 }
 
-function TicksInput({ field: f, value, onChange, of, problems, fresh = NO_OPTIONS }: Props<"ticks">) {
+function TicksInput({ field: f, value, onChange, pending, of, problems, fresh = NO_OPTIONS }: Props<"ticks">) {
   const id = useId();
   const v = value as InterviewTicks;
   const [q, setQ] = useState("");
-  const [typing, setTyping] = useState("");
   const on = useMemo(() => new Set(v.yes), [v.yes]);
   const words = q.trim().toLowerCase();
   const shown = f.options.filter((o) => matches(o, words));
   const typed = v.yes.filter((x) => x.startsWith(TYPED));
   const problem = problemUnder(problems, f.key);
-  const set = (yes: string[]) => onChange({ yes, no: v.no.filter((x) => !yes.includes(x)) });
+  const ticked = (yes: string[]): InterviewTicks => ({ yes, no: v.no.filter((x) => !yes.includes(x)) });
+  const set = (yes: string[]) => onChange(ticked(yes));
   const toggle = (x: string) => set(on.has(x) ? v.yes.filter((y) => y !== x) : [...v.yes, x]);
+  // Not when the box loses the focus: a new line above the button that is being pressed moves it away, and the press is lost.
   const add = () => {
-    const t = TYPED + typing.trim();
-    if (t === TYPED) return;
-    if (!on.has(t)) set([...v.yes, t]);
-    setTyping("");
+    const t = TYPED + pending.trim();
+    if (t !== TYPED) onChange(on.has(t) ? undefined : ticked([...v.yes, t]), "");
   };
   const box = (o: InterviewOption) => (
     <label key={o.id} className="check iv-tick">
@@ -352,10 +357,10 @@ function TicksInput({ field: f, value, onChange, of, problems, fresh = NO_OPTION
         <LabelText field={f} />
       </legend>
       <Hint id={`${id}-h`} text={f.hint} />
-      {f.options.length >= FILTER_FROM && <FilterBox q={q} setQ={setQ} shown={shown.length} total={f.options.length} />}
+      {f.options.length >= FILTER_FROM && <FilterBox q={q} setQ={setQ} shown={shown.length} total={f.options.length} of={of} />}
       {f.options.length > 5 && (
         <div className="row small">
-          <button type="button" className="tiny" onClick={() => set([...new Set([...v.yes, ...shown.map((o) => o.id)])])}>
+          <button type="button" className="tiny" onClick={() => set([...new Set([...v.yes, ...shown.map((o) => o.id)])])} aria-label={of && `Tick all${words ? " shown" : ""}: ${nameOf(f.label, of)}`}>
             Tick all{words ? " shown" : ""}
           </button>
           <button
@@ -365,6 +370,7 @@ function TicksInput({ field: f, value, onChange, of, problems, fresh = NO_OPTION
               const off = new Set(shown.map((o) => o.id));
               set(v.yes.filter((x) => !off.has(x)));
             }}
+            aria-label={of && `Tick none${words ? " shown" : ""}: ${nameOf(f.label, of)}`}
           >
             Tick none{words ? " shown" : ""}
           </button>
@@ -395,21 +401,20 @@ function TicksInput({ field: f, value, onChange, of, problems, fresh = NO_OPTION
         <div className="row iv-add">
           <input
             type="text"
-            value={typing}
+            value={pending}
             maxLength={f.max}
             placeholder={f.typed}
-            aria-label={f.typed}
-            onChange={(e) => setTyping(e.target.value)}
-            onBlur={add}
+            aria-label={nameOf(f.typed, of)}
+            onChange={(e) => onChange(undefined, e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || !typing.trim() || e.nativeEvent.isComposing) return;
+              if (e.key !== "Enter" || e.ctrlKey || e.metaKey || !pending.trim() || e.nativeEvent.isComposing) return;
               e.preventDefault();
               e.stopPropagation();
               add();
             }}
             data-testid={`iv-add-${f.key}`}
           />
-          <button type="button" onClick={add} disabled={!typing.trim()}>
+          <button type="button" onMouseDown={keepBox} onClick={add} aria-disabled={!pending.trim() || undefined}>
             Add
           </button>
         </div>
@@ -425,6 +430,8 @@ function EachInput({ field: f, value, onChange, problems }: Props<"each">) {
   const id = useId();
   const v = value as RowValue;
   const [q, setQ] = useState("");
+  /** Picked for all of them, and applied by its button: an arrow key on the list alone changes no row. */
+  const [forAll, setForAll] = useState("");
   const words = q.trim().toLowerCase();
   const shown = f.items.filter((o) => matches(o, words));
   const problem = problems[f.key];
@@ -436,19 +443,24 @@ function EachInput({ field: f, value, onChange, problems }: Props<"each">) {
       <Hint id={`${id}-h`} text={f.hint} />
       {f.items.length >= FILTER_FROM && <FilterBox q={q} setQ={setQ} shown={shown.length} total={f.items.length} />}
       {shown.length > 3 && (
-        <label className="field inline small">
-          <span>{words ? "All shown" : "All of them"}</span>
-          <select
-            value=""
-            onChange={(e) => {
-              if (e.target.value) onChange({ ...v, ...Object.fromEntries(shown.map((i) => [i.id, e.target.value])) });
-            }}
-            data-testid="iv-each-all"
+        <div className="row small iv-each-all">
+          <label className="field inline">
+            <span>{words ? "All shown" : "All of them"}</span>
+            <select value={forAll} onChange={(e) => setForAll(e.target.value)} data-testid="iv-each-all">
+              <option value="">Choose…</option>
+              <Options options={f.options} />
+            </select>
+          </label>
+          <button
+            type="button"
+            className="tiny"
+            onClick={() => forAll && onChange({ ...v, ...Object.fromEntries(shown.map((i) => [i.id, forAll])) })}
+            aria-disabled={!forAll || undefined}
+            data-testid="iv-each-set"
           >
-            <option value="">Choose…</option>
-            <Options options={f.options} />
-          </select>
-        </label>
+            {words ? "Set all shown" : "Set all"}
+          </button>
+        </div>
       )}
       <ul className="iv-each">
         {shown.map((i) => (
@@ -571,12 +583,11 @@ function RowsInput({ field: f, value, onChange, of, problems }: Props<"rows">) {
 // ---------------------------------------------------------------- key code
 
 /** Files, and names in them. The suggestions are asked for once the field is on screen: they read the code, so no page asks ahead. */
-function KeyCodeInput({ field: f, value, onChange, card, of, problems, onOpenFile }: Props<"keyCode">) {
+function KeyCodeInput({ field: f, value, onChange, pending, card, of, problems, onOpenFile }: Props<"keyCode">) {
   const id = useId();
   const entries = value as KeyCodeEntry[];
   const [got, setGot] = useState<InterviewFilesAnswer | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [pick, setPick] = useState("");
   useEffect(() => {
     let live = true;
     setGot(null);
@@ -597,6 +608,8 @@ function KeyCodeInput({ field: f, value, onChange, card, of, problems, onOpenFil
   const problem = problems[f.key];
   const hints = (got?.hints ?? []).filter((h) => !has({ path: h.path }));
   const files = (got?.files ?? []).filter((p) => !has({ path: p }));
+  /** Picked and not added yet: it counts when the answer is saved. */
+  const pick = files.includes(pending) ? pending : "";
   return (
     <fieldset className="iv-field key-code" aria-label={of && nameOf(f.label, of)} aria-describedby={describedBy(f.hint && `${id}-h`, problem && `${id}-p`)} data-testid={`iv-field-${f.key}`}>
       <legend>
@@ -636,7 +649,7 @@ function KeyCodeInput({ field: f, value, onChange, card, of, problems, onOpenFil
             <li key={h.path} className="key-code-main">
               <PathLink path={h.path} onOpenFile={onOpenFile} />
               <span className="muted small">{h.why}</span>
-              <button type="button" className="tiny" onClick={() => add({ path: h.path })} aria-label={`Take ${h.path}`} data-testid={`iv-take-${h.path}`}>
+              <button type="button" className="tiny" onClick={() => add({ path: h.path })} aria-label={`Take it: ${h.path}`} data-testid={`iv-take-${h.path}`}>
                 Take it
               </button>
             </li>
@@ -647,7 +660,7 @@ function KeyCodeInput({ field: f, value, onChange, card, of, problems, onOpenFil
         <div className="row wrap">
           <label className="field iv-grow" htmlFor={`${id}-f`}>
             <span>One of its files</span>
-            <select id={`${id}-f`} value={pick} onChange={(e) => setPick(e.target.value)} data-testid="iv-file-pick">
+            <select id={`${id}-f`} value={pick} onChange={(e) => onChange(undefined, e.target.value)} data-testid="iv-file-pick">
               <option value="">Choose a file</option>
               {files.map((p) => (
                 <option key={p} value={p}>
@@ -656,15 +669,7 @@ function KeyCodeInput({ field: f, value, onChange, card, of, problems, onOpenFil
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            disabled={!pick}
-            onClick={() => {
-              add({ path: pick });
-              setPick("");
-            }}
-            data-testid="iv-file-add"
-          >
+          <button type="button" disabled={!pick} onClick={() => onChange([...entries, { path: pick }], "")} data-testid="iv-file-add">
             Add
           </button>
           {got && got.more > 0 && <span className="muted small">{plural(got.more, "more file")} not listed: search for a name in them.</span>}
@@ -699,7 +704,7 @@ function NameSearch({ card, has, onAdd, onOpenFile }: { card: string; has(e: Key
     has(e) ? (
       <span className="muted small">Taken</span>
     ) : (
-      <button type="button" className="tiny" onClick={() => onAdd(e)} aria-label={`Take ${label}`}>
+      <button type="button" className="tiny" onClick={() => onAdd(e)} aria-label={`Take it: ${label}`}>
         Take it
       </button>
     );
@@ -768,6 +773,7 @@ const sameRef = (a: InterviewFileRef, b: InterviewFileRef): boolean => JSON.stri
 /** Files a person names beside an answer or a part: a path in the code, or a path on their computer that dp stores as text and never opens here. */
 export function FileRefs({ files, onChange, onOpenFile }: { files: readonly InterviewFileRef[]; onChange: ((files: InterviewFileRef[]) => void) | null; onOpenFile: OpenFile }) {
   const [picking, setPicking] = useState(false);
+  const { canOpen } = useLocalFiles();
   const add = (f: InterviewFileRef) => {
     if (!files.some((x) => sameRef(x, f))) onChange?.([...files, f]);
   };
@@ -806,6 +812,7 @@ export function FileRefs({ files, onChange, onOpenFile }: { files: readonly Inte
                 add(f);
                 return true;
               }}
+              note={homePathText(canOpen)}
             />
           </div>
         ) : (

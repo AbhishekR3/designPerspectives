@@ -77,10 +77,10 @@ export function hubFolders(dir: string, refused: (p: string) => string | null, l
     const taken = listed.map((p) => realLoose(path.resolve(hub, p)));
     const found: { rel: string; code: boolean; model: ReturnType<typeof modelFile> }[] = [];
     const look = (rel: string, deeper: boolean): void => {
-      if (refused(rel) !== null) return;
       const abs = path.join(hub, rel);
       const real = realLoose(abs);
-      if (taken.some((t) => insideFolder(t, real))) return;
+      // What is listed already is not looked at again.
+      if (taken.some((t) => insideFolder(t, real)) || refused(rel) !== null) return;
       const entries = entriesOf(abs);
       if (!entries) return;
       const model = modelFile(hubReal, abs);

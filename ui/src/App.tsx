@@ -16,6 +16,7 @@ import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
+import { draftDiagram } from "./drafts/draftDiagram";
 import { DraftDialog, DraftList, VersionStrip } from "./drafts/DraftList";
 import { ImportReview } from "./drafts/ImportReview";
 import { BmoSheet } from "./common/BmoSheet";
@@ -545,11 +546,23 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     go();
     return Promise.resolve(true);
   };
-  /** From the import page or a BMO result: open an import draft with its changes shown. */
+  /** The import draft that was just opened, until its review has taken the focus. */
+  const [reviewFocus, setReviewFocus] = useState<string | null>(null);
+  /**
+   * From the import page or a BMO result: open an import draft with its changes shown, at the diagram that holds what it adds. The
+   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next.
+   */
   const openImportDraft = (id: string) =>
     void move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
-      setPage(null, { replace: true });
-      void switchVersion(`draft:${id}`, "base");
+      void api
+        .draftChanges(id)
+        .then(draftDiagram, () => null)
+        .then((key) => {
+          setPage(null, { replace: true });
+          if (!rightOpen) toggleRight();
+          setReviewFocus(id);
+          return switchVersion(`draft:${id}`, "base", { key });
+        });
     });
   /** From the decisions page: show an element or relationship (by its source) on its diagram. */
   const revealFromPage = (id: string) => {
@@ -963,6 +976,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       canEdit={state.can.editThis}
       me={state.me?.name ?? null}
       version={state.version}
+      // Once the diagram is there too: another level can put the review in another place of the panel.
+      takeFocus={reviewFocus === draftId && diagram?.key === key}
+      onFocused={() => setReviewFocus(null)}
       onPick={pickReviewItem}
       onChanged={() =>
         refresh().then(

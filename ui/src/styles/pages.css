@@ -696,7 +696,7 @@
   outline-offset: 5px;
   border-radius: var(--radius-sm);
 }
-.iv-pill {
+.iv-page .iv-pill {
   align-self: flex-start;
   justify-self: start;
   margin-left: 0;
@@ -747,6 +747,14 @@
 .iv-grow {
   flex: 1;
   min-width: 180px;
+}
+/* A button beside a field with its label above stands on the line of the field. */
+.iv-field .row:has(> .iv-grow) {
+  align-items: flex-end;
+}
+.iv-page .key-code-search {
+  display: grid;
+  gap: var(--space-2);
 }
 /* Targets of at least 24px (WCAG 2.2, 2.5.8). */
 .iv-page button.tiny {
@@ -801,6 +809,10 @@
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--space-3);
 }
+/* A field left alone on its line takes all of it: "What passes" under the two ends. */
+.iv-row-fields > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .iv-add-row {
   align-self: flex-start;
 }
@@ -820,6 +832,12 @@
   background: #142a31;
   border-color: var(--accent);
 }
+/* The answers start on one line, whatever the width of a digit. */
+.iv-choice > kbd {
+  flex: none;
+  min-width: 20px;
+  text-align: center;
+}
 /* The picked answer has a mark too: colour alone does not say it. */
 .iv-choice > svg {
   flex: none;
@@ -837,6 +855,16 @@
 }
 .iv-choice .iv-hint {
   display: block;
+}
+/* The drawings say what the words beside them say: they stay quiet, and in the picked answer they take its colour. */
+.iv-picture {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+  line-height: 0;
+}
+.iv-choice.on .iv-picture {
+  color: var(--accent);
 }
 .iv-unknown {
   color: var(--muted);
@@ -883,8 +911,15 @@
 .iv-list li {
   min-height: 24px;
 }
+/* How each stands, beside its name: short for most, a few words where the answer holds some. A long question takes the room that is left. */
+.iv-list li > :first-child {
+  flex: 1 1 0;
+}
 .iv-list li > :last-child {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 55%;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .iv-again {
   color: var(--amber);
@@ -915,11 +950,23 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Wide enough for "Sends payment requests to", the longest label dp proposes. */
 .iv-td-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
   gap: var(--space-3);
   min-width: 0;
+}
+/* A list of boxes or of rows needs the width: under the short fields, in as many columns as there is room for. */
+.iv-td-fields > .iv-field-slot:not([data-kind="text"], [data-kind="pick"]) {
+  grid-column: 1 / -1;
+}
+:is(.iv-td-fields, .iv-td-wide) .iv-tick-list {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+:is(.iv-td-fields, .iv-td-wide) .iv-tick-list > details {
+  grid-column: 1 / -1;
 }
 .iv-tr.read .iv-td-fields {
   grid-column: 2 / 4;
@@ -962,6 +1009,7 @@
 :where(:root[data-narrow]) .iv-body {
   display: block;
   overflow-y: auto;
+  scroll-padding: var(--space-5) 0 88px; /* here it scrolls, not .iv-main: the same room for the bar at the bottom */
 }
 :where(:root[data-narrow]) .iv-main {
   overflow: visible;

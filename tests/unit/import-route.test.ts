@@ -1,7 +1,7 @@
 /** The addresses of the Import page and of the guided import (COD-17, ui/src/pages/importRoute.ts): what each shows, round trips of IDs with a slash, a colon, an arrow or a percent sign, and which of them count as another place for the question about unsaved work (`leaves` in unsavedRegistry.ts). */
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { importPagePath, importPlace, importRoute, interviewPath, type ImportRoute } from "../../ui/src/pages/importRoute.js";
+import { importPagePath, importPlace, importRoute, interviewPath, opensAtLevel, type ImportRoute } from "../../ui/src/pages/importRoute.js";
 
 interface Place {
   hub: string | null;
@@ -87,6 +87,19 @@ describe("importPagePath", () => {
     expect(interviewPath("c3:a/b%", "x")).toBe("import/interview/c3:a%2Fb%25/x");
     // No part, so no question either.
     expect(interviewPath(null, "x")).toBe("import/interview");
+  });
+});
+
+describe("an address with a level", () => {
+  const page = (p: string) => importRoute(p) as Extract<ImportRoute, { view: "page" }>;
+  it("opens the page there, but not when the page wrote the address itself", () => {
+    expect(opensAtLevel(page("import/c2"), null)).toBe(true);
+    expect(opensAtLevel(page("import/c3/web-app"), null)).toBe(true);
+    expect(opensAtLevel(page("import"), null)).toBe(false);
+    // A level picked on the page.
+    expect(opensAtLevel(page("import/c2"), "import/c2")).toBe(false);
+    // Another address typed after that.
+    expect(opensAtLevel(page("import/c3/web-app"), "import/c3/api")).toBe(true);
   });
 });
 

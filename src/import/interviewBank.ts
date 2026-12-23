@@ -2,7 +2,8 @@
  * The standing questions of the interview (COD-17): what no scan can find, asked in the same words for every project. The floor
  * adds them where the scan found little (`FLOOR`), and the ones marked `always` are asked in any case. Each has a condition, so a
  * script is not asked about gateways and a container without folders is not asked about layers. The order matters: the floor takes
- * the first ones that hold, so each question is placed where some project reaches it (a test tries every state).
+ * the first ones that hold, so each question is placed where some project reaches it (a test tries every state). The page shows
+ * them in another order (`shownRank`): what makes things first, then the lines between them.
  *
  * Every question leads to something in the draft: `becomes` says what, and fromInterview.ts builds from it. The keys are part of
  * the format of `architecture/import/interview.json`. Data and small pure helpers only.
@@ -20,8 +21,9 @@ import type { ChoiceSpec, ColumnSpec, FieldSpec } from "./interviewFamilies.js";
 export const FLOOR = 6;
 
 /**
- * What must hold for a question to make sense. The plan (interview.ts) works each out from the scan, main and step 1, as if
- * nothing were answered in the section itself, so an answer never takes a question away.
+ * What must hold for a question to make sense. The plan (interview.ts) works each out twice: from the scan, main and step 1, as if
+ * nothing were answered in the section itself, which is all the floor goes by, so an answer never takes a question away; and with
+ * the answers, for the questions asked in any case, so a part a person typed counts at once.
  */
 export type Need =
   /** A sign of a web part: a published port, a webhook route, a k8s workload, a serverless function, or Customers ticked. */
@@ -38,6 +40,13 @@ export type Need =
   | "part"
   /** It has two or more. */
   | "parts"
+  /**
+   * The section has two or more parts, and no line between two of them is on main, answered or offered by a card. The lines that the
+   * question itself gave do not count: its words must not change under the answer.
+   */
+  | "unlinked"
+  /** Step 1 names other repositories of the system. */
+  | "other-repos"
   /** Main has a database, a cache, a queue or a storage in the own system. */
   | "store"
   /** Main has an outside system. */
@@ -89,8 +98,10 @@ export interface StandingQuestion {
   /** `{container}` is filled at C3. */
   question: string;
   why: string;
-  /** Asked also above the floor. */
-  always?: true;
+  /** Other words while `when` holds with the answers. `{repos}`: the repositories named in step 1. */
+  instead?: { when: Need; question?: string; why?: string };
+  /** Asked also above the floor: when its conditions hold, or, for a list, when all of these do, whatever its conditions. */
+  always?: true | readonly Need[];
   /** All must hold. */
   needs?: readonly Need[];
   /** None may hold. */
@@ -169,7 +180,7 @@ const C1: readonly StandingQuestion[] = [
     key: "outside",
     always: true,
     question: "Which outside systems or services does it talk to that the code does not show?",
-    why: "dp knows only the packages and addresses that are in the files. Think of sign-in, maps, monitoring, analytics, a language model or a bank. Your own company's systems come next.",
+    why: "dp reads packages, and the addresses in settings and compose files, not the ones inside the code. Think of sign-in, maps, monitoring, analytics, a language model or a bank. Your own company's systems come next.",
     choices: [some("These", rows("Systems", name("System"), what("What passes between them"), WAY, ABOUT)), none("No others")],
     becomes: { kind: "objects", type: "system", external: true, line: "way" },
   },
@@ -254,8 +265,9 @@ const C2: readonly StandingQuestion[] = [
     key: "calls",
     always: true,
     needs: ["containers"],
-    question: "Which parts talk to each other in a way the code does not show?",
-    why: "An address that is set when the system starts is in no file, and a queue does not show who takes the messages.",
+    question: "Which parts talk to each other that dp did not ask about?",
+    instead: { when: "unlinked", question: "dp found no line between the parts. Which of them talk to each other?" },
+    why: "dp reads packages, and the addresses in settings and compose files, not the ones in Kubernetes files or inside the code. A queue does not show who takes the messages.",
     choices: [
       some(
         "These",
@@ -268,9 +280,11 @@ const C2: readonly StandingQuestion[] = [
   },
   {
     key: "elsewhere",
+    always: ["other-repos"],
     notWhen: ["whole-system"],
     question: "Which parts of this system live in another repository?",
     why: "They belong to the picture although dp cannot read them here.",
+    instead: { when: "other-repos", why: "You named other repositories of this system: {repos}. What runs from them belongs to the picture although dp cannot read it here." },
     choices: [some("These", rows("Parts", name("Name"), TECHNOLOGY, ABOUT), ["object"]), none("None")],
     becomes: { kind: "objects", type: "container" },
   },
@@ -410,10 +424,12 @@ const C3: readonly StandingQuestion[] = [
   },
   {
     key: "wiring",
+    always: ["unlinked"],
     needs: ["parts"],
     notWhen: ["layers-card"],
     question: "Which parts of {container} call each other in a way that imports do not show?",
     why: "Events, plugins and parts that are put together at the start leave no import.",
+    instead: { when: "unlinked", question: "dp found no line between the parts of {container}. Which of them call each other?" },
     choices: [some("These", line("From", "components", "To", "components", true), ["line"]), none("None")],
     becomes: { kind: "lines" },
   },
@@ -493,8 +509,10 @@ export const standing = (level: InterviewLevel, key: string): StandingQuestion |
 /**
  * The questions a level gets: the `always` ones that hold, the ones in `answered` (keys with a stored answer, "I don't know"
  * too) whatever their conditions, so no answer ever leaves the page in silence, then others in table order until `cards` (the
- * cards of steps 2 and 3 built with no answers) and they make `FLOOR`. `added` counts the ones that are not `always`: the page
- * says that the floor added them.
+ * cards of steps 2 and 3 built with no answers) and they make `FLOOR`. `needs` and `met`: as if nothing were answered. `now`:
+ * what holds with the answers. An `always` question that only holds by `now`, and one with a list, come on top: the floor does not
+ * count them, so neither an answer nor a missing line takes another question away. `added` counts the ones that are not `always`:
+ * the page says that the floor added them.
  */
 export function standingFor(
   level: InterviewLevel,
@@ -502,16 +520,43 @@ export function standingFor(
   needs: ReadonlySet<Need>,
   met: ReadonlySet<Met>,
   answered: ReadonlySet<string> = new Set(),
+  now: ReadonlySet<Need> = new Set(),
 ): { questions: StandingQuestion[]; added: number } {
-  const holds = new Set(STANDING[level].filter((q) => (q.needs ?? []).every((n) => needs.has(n)) && !(q.notWhen ?? []).some((m) => met.has(m))));
-  const take = new Set(STANDING[level].filter((q) => answered.has(q.key) || (q.always && holds.has(q))));
-  for (const q of holds) {
+  const holds = (q: StandingQuestion, has: ReadonlySet<Need>): boolean => (q.needs ?? []).every((n) => has.has(n)) && !(q.notWhen ?? []).some((m) => met.has(m));
+  const all = new Set([...needs, ...now]);
+  const always = new Set(STANDING[level].filter((q) => (q.always === true ? holds(q, all) : q.always?.every((n) => all.has(n)))));
+  const onTop = (q: StandingQuestion): boolean => Array.isArray(q.always) || (always.has(q) && !holds(q, needs));
+  const take = new Set(STANDING[level].filter((q) => !onTop(q) && (always.has(q) || answered.has(q.key))));
+  for (const q of STANDING[level]) {
     if (cards + take.size >= FLOOR) break;
-    take.add(q);
+    if (holds(q, needs)) take.add(q);
   }
-  const questions = STANDING[level].filter((q) => take.has(q));
-  return { questions, added: questions.filter((q) => !q.always).length };
+  const questions = STANDING[level].filter((q) => take.has(q) || always.has(q) || answered.has(q.key));
+  return { questions, added: questions.filter((q) => !always.has(q)).length };
 }
+
+/**
+ * Where a question stands on the page, beside the others of its group: what puts folders together, what makes things, first the
+ * questions that name nothing of before, then the lines, then the rest. So each finds what was typed earlier in its lists.
+ */
+export function shownRank(q: StandingQuestion): number {
+  const names = q.choices.some((c) => c.fields?.some((f) => f.kind === "rows" && f.columns.some((k) => k.fill)));
+  switch (q.becomes.kind) {
+    case "layer":
+      return 0;
+    case "files":
+      return 1;
+    case "objects":
+      return names ? 2 : 1;
+    case "lines":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+/** `PlannedCard.place` of a question: `shownRank`, then the order of the table. */
+export const shownAt = (level: InterviewLevel, q: StandingQuestion): number => shownRank(q) * 100 + STANDING[level].indexOf(q);
 
 /** The rows of an answer to a question that names things: its `rows`, or the one thing in `name`. */
 export function rowsOf(values: Readonly<Record<string, InterviewValue>> | undefined): Record<string, string>[] {

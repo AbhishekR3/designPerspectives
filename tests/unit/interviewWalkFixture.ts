@@ -14,6 +14,7 @@ import type { Element, Relationship, Workspace } from "../../src/core/workspace.
 import { loadInterview, reopenCards, saveInterview, scanProject } from "../../src/import/importStatus.js";
 import { buildInterviewDraft, InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import type { InterviewPlan } from "../../src/import/interview.js";
+import { cardIds, familyOf, rowCard } from "../../src/import/interviewFamilies.js";
 import { readInterview, type InterviewFile } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import { readImportFile, readReview, setDecision } from "../../src/import/review.js";
@@ -321,6 +322,12 @@ function textFor(key: string, max: number, c: Chance): string {
   return [...text].slice(0, Math.min(max, 200)).join("").trim();
 }
 
+/** One of a list. What people typed or ticked before is there with the parts dp found, and is picked as often. */
+function pickFrom<T extends { id: string }>(list: readonly T[], c: Chance): T {
+  const typed = list.filter((o) => o.id.includes("#"));
+  return c.one(typed.length && c.is(0.5) ? typed : list);
+}
+
 /** A value a person could give to a field. undefined: they leave it as dp shows it. */
 function valueFor(f: FilledField, c: Chance, at: Places): InterviewValue | undefined {
   switch (f.kind) {
@@ -333,7 +340,7 @@ function valueFor(f: FilledField, c: Chance, at: Places): InterviewValue | undef
     case "pick": {
       if (f.typed !== undefined && (!f.options.length || c.is(0.3))) return `new:${textFor("name", f.max ?? 200, c)}`;
       if (!f.options.length) return undefined;
-      return f.required && f.value === undefined ? c.one(f.options).id : c.is(0.5) ? c.one(f.options).id : undefined;
+      return (f.required && f.value === undefined) || c.is(0.5) ? pickFrom(f.options, c).id : undefined;
     }
     case "ticks": {
       const yes = c.some(f.options, f.required && f.typed === undefined ? 1 : 0).map((o) => o.id);
@@ -350,7 +357,7 @@ function valueFor(f: FilledField, c: Chance, at: Places): InterviewValue | undef
           if (k.options) {
             // No line from a thing to itself: the page says so at once.
             const left = k.key === "to" ? k.options.filter((o) => o.id !== row.from) : k.options;
-            if (left.length && (k.required || c.is(0.7))) row[k.key] = c.one(left).id;
+            if (left.length && (k.required || c.is(0.7))) row[k.key] = pickFrom(left, c).id;
           } else if (k.key === "path") {
             if (k.required || c.is(0.7)) row.path = c.one([...at.files, ...at.folders]);
           } else if (k.key === "paths")
@@ -403,8 +410,21 @@ const isLeft = (c: InterviewCard): boolean => c.state === "open" || c.state === 
 /** No card is asked more often than this: each answer can open others, but none of them in a circle. */
 const ASKED_MAX = 8;
 
-/** What must hold of every plan. */
-export function planProblems(p: InterviewPlan): string[] {
+/** The parts, stores and systems an answer picked that its field does not offer. */
+function goneFrom(card: FilledCard): string[] {
+  const fields = [...card.fields, ...(card.choices.find((x) => x.key === card.answer?.choice)?.fields ?? [])];
+  return fields.flatMap((f): string[] => {
+    const v = card.answer?.values?.[f.key];
+    const known = (options: readonly { id: string }[], id: string | undefined): string[] => (id && /^(el|card):/.test(id) && !options.some((o) => o.id === id) ? [id] : []);
+    if (f.kind === "pick") return known(f.options, v as string);
+    if (f.kind === "ticks") return ((v as { yes: string[] } | undefined)?.yes ?? []).flatMap((id) => known(f.options, id));
+    if (f.kind === "rows") return f.columns.flatMap((k) => (k.options ? ((v ?? []) as Record<string, string>[]).flatMap((row) => known(k.options!, row[k.key])) : []));
+    return [];
+  });
+}
+
+/** What must hold of every plan. `moved`: what an answer put on main, and somebody moved out of the section since. */
+export function planProblems(p: InterviewPlan, moved: (ref: string, section: InterviewSection) => boolean = () => false): string[] {
   const out: string[] = [];
   const all = p.sections.flatMap((s) => s.cards.map((c) => c.id));
   const twice = all.filter((id, n) => all.indexOf(id) !== n);
@@ -420,13 +440,42 @@ export function planProblems(p: InterviewPlan): string[] {
       if (c.after && !all.includes(c.after)) out.push(`${c.id} comes after ${c.after}, which is not there`);
       if (/\{\w+\}|undefined|\[object/.test(`${c.question} ${c.why} ${c.name ?? ""} ${c.choices.map((x) => x.label).join(" ")}`)) out.push(`${c.id} has a hole in its text: ${c.question}`);
       if (isLeft(c) && !c.choices.length) out.push(`${c.id} is open and has no answer to give`);
+      // Which containers are worth opening is asked anew only when there is a new one. What is picked can have its own question open again: then it waits for that.
+      const waits = (ref: string): boolean => ((x) => x !== undefined && x.state !== "answered" && x.state !== "inModel")(s.cards.find((x) => `card:${x.id}` === ref));
+      const picked = c.state === "answered" && s.state === "open" && c.id !== cardIds.choose ? goneFrom(filledCard(c, s.lists)).filter((ref) => !waits(ref) && !moved(ref, s)) : [];
+      if (picked.length) out.push(`${c.id} is answered with ${picked.join(", ")}, which the page does not offer`);
     }
-    // An outside system on main and a part of ours can have one name: then a line to each is asked about in the same words.
-    const ends = (id: string): string => [p.proposals.get(id)?.line?.from, p.proposals.get(id)?.line?.to].map((x) => x?.split(":")[0] ?? "").join();
-    const asked = s.cards.filter(isLeft).map((c) => `${c.question} ${ends(c.id)}`);
+    for (const [name, list] of Object.entries(s.lists)) {
+      const twice = list.map((o) => o.id).filter((id, n, all) => all.indexOf(id) !== n);
+      if (twice.length) out.push(`${s.id}: the list ${name} has ${twice.join(", ")} twice`);
+    }
+    // An outside system on main and a part of ours can have one name: then a line to each is asked about in the same words. So can a component and what it reads.
+    const ends = (id: string): string => [p.proposals.get(id)?.line?.from, p.proposals.get(id)?.line?.to, /:reads#/.test(id) ? "read" : undefined].map((x) => x?.split(":")[0] ?? "").join();
+    // Two parts that a person gave one name are one once the draft is made. Until then each has its questions.
+    const given = s.cards.flatMap((c) => (c.answer?.choice === "rename" ? [`${c.answer.values?.name as string}`] : []));
+    const twin = given.filter((x, n) => given.indexOf(x) !== n);
+    const asked = s.cards.filter((c) => isLeft(c) && !twin.some((name) => c.question.includes(name))).map((c) => `${c.question} ${ends(c.id)}`);
     for (const q of new Set(asked.filter((x, n) => asked.indexOf(x) !== n))) out.push(`${s.id} asks twice: ${q}`);
   }
   return out;
+}
+
+/** Answers a build leaves out for something nobody is asked about any more: they would wait for ever. */
+function waitsForNothing(p: InterviewPlan, held: readonly { card: string; why: string }[]): string[] {
+  const cards = new Map(p.sections.flatMap((s) => s.cards.map((c) => [c.id, filledCard(c, s.lists)] as const)));
+  const asks = [...cards.values()].some((c) => /^c(2:shared|3:layers):/.test(c.id) && c.state !== "answered" && c.state !== "inModel");
+  // A row or a card that is held says why itself: what is said about it waits with it.
+  const heldToo = new Set(held.map((h) => h.card));
+  return held.flatMap(({ card, why }) => {
+    const about = familyOf(card)?.parts.object ?? "";
+    if (!why.endsWith(TEXTS.held.replace("{name}", "")) || heldToo.has(rowCard(about) ?? about)) return [];
+    const { from = "", to = "" } = p.proposals.get(card)?.line ?? {};
+    const refs = [from, to, `card:${familyOf(card)?.parts.object ?? ""}`, ...(JSON.stringify(cards.get(card)?.answer?.values ?? {}).match(/card:[^"]+/g) ?? [])]
+      .filter((r) => r.startsWith("card:"))
+      .map((r) => r.slice(5));
+    const open = refs.some((r) => ((c) => (c ? c.state !== "answered" && c.state !== "inModel" : asks))(cards.get(r) ?? cards.get(r.split("#")[0]!)) || heldToo.has(rowCard(r) ?? ""));
+    return open ? [] : [`${card} waits for nothing: ${why}`];
+  });
 }
 
 /** What a person did to main by hand, and what must hold of it from then on. */
@@ -559,7 +608,8 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
   const end = () => ({ problems: [...new Set(problems)], builds, answers });
   for (;;) {
     const p = w.plan();
-    problems.push(...planProblems(p));
+    const inside = new Map(w.elements().flatMap((e) => (e.kind === "component" ? [[e.id, e.parent] as const] : [])));
+    problems.push(...planProblems(p, (ref, s) => ((at) => at !== undefined && at !== s.container?.id)(inside.get(w.file.made[ref.slice(5)] ?? ""))));
     const open = p.sections.filter((s) => s.state === "open");
     const todo = open.flatMap((s) => s.cards.filter(isLeft).map((x) => x.id));
     const at = placesOf(repo);
@@ -569,7 +619,13 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
       asked.set(id, (asked.get(id) ?? 0) + 1);
       if (asked.get(id)! > ASKED_MAX) return problems.push(`${id} is asked again and again: ${card.note}`), end(); // prettier-ignore
       // Without the name nothing can be built, and the page says so.
-      const a = id === "about:name" ? { choice: "set", of: card.of, values: { name: "Shop" } } : id === "about:own-system" ? { choice: "new", of: card.of } : randomAnswer(card, c, at);
+      const known: Record<string, InterviewAnswerInput> = {
+        "about:name": { choice: "set", of: card.of, values: { name: "Shop" } },
+        "about:own-system": { choice: "new", of: card.of },
+        // Most of what can go wrong is inside the containers.
+        ...(c.is(0.8) ? { "about:depth": { choice: "c3", of: card.of } } : {}),
+      };
+      const a = known[id] ?? randomAnswer(card, c, at);
       if (!a) return problems.push(`${id} has no answer that can be filled in`), end(); // prettier-ignore
       log(`${id} ${JSON.stringify(a)}`);
       try {
@@ -588,12 +644,14 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
       if (blocked) problems.push(`${blocked.id} stays blocked: ${blocked.blocked}`);
       break;
     }
+    const was = w.plan();
     const before = { ...w.file.made };
     const kindOf = (id: string) => w.elements().find((e) => e.id === id)?.kind;
     const kinds = new Map(w.elements().map((e) => [e.id, e.kind]));
     try {
       const r = w.build(section.id);
       builds++;
+      problems.push(...waitsForNothing(was, r.held));
       log(`BUILT ${section.id}: ${JSON.stringify(r.report)} held ${JSON.stringify(r.held)}`);
       if (happens(0.1)) {
         w.drafts.remove(r.draftId);
@@ -612,6 +670,7 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
         w.save({ answers: Object.fromEntries(cards.map((id) => [id, null])) });
         continue;
       }
+      problems.push(...waitsForNothing(was, (body.held ?? []) as { card: string; why: string }[]));
       asked.set(`held ${section.id}`, 1);
       continue;
     }
@@ -626,10 +685,10 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
     problems.push(...hand.problems());
     if (happens(0.6)) log(`BY HAND ${hand.change()}`);
     if (happens(0.4)) {
-      const was = marksOf(w.scan().plan());
+      const marks = marksOf(w.scan().plan());
       const what = changeCode(w, repo, c, builds);
       log(`CODE ${what}`);
-      if (what.startsWith("line ") && marksOf(w.plan()) !== was) problems.push(`${what} was only moved down, and the questions changed`);
+      if (what.startsWith("line ") && marksOf(w.plan()) !== marks) problems.push(`${what} was only moved down, and the questions changed`);
     }
   }
   problems.push(...w.check().errors.map((e) => `dp check: ${e}`));

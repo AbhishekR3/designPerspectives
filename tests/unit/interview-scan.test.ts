@@ -492,7 +492,7 @@ describe("folders left out of the components by name", () => {
     // Neither the tests nor the one file in orders/tests draw a line; the files themselves are still evidence.
     const edge = ev.imports.find(([from]) => from === "svc/orders")!;
     expect(ev.imports).toEqual([edge]);
-    expect(additionsOf(ev).importExamples).toEqual([["svc/orders", "svc/billing", "svc/orders/a.py", 1]]);
+    expect(additionsOf(ev).importExamples).toEqual([["svc/orders", "svc/billing", "svc/orders/a.py", 1, "a"]]);
     expect(ev.facts.some((f) => f.path === "svc/orders/tests/one.py")).toBe(true);
   });
   it("only count below the container root, and com/example is a package", () => {
@@ -549,8 +549,8 @@ describe("import examples", () => {
       "a/z.py": "from b import a\n",
     });
     expect(additionsOf(ev).importExamples).toEqual([
-      ["a", "b", "a/b.py", 3],
-      ["a", "c", "a/b.py", 2],
+      ["a", "b", "a/b.py", 3, "b"],
+      ["a", "c", "a/b.py", 2, "b"],
     ]);
     expect(ev.imports.map(([from, to]) => [from, to])).toEqual(additionsOf(ev).importExamples.map(([from, to]) => [from, to]));
   });

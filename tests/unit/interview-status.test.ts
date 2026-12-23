@@ -33,7 +33,7 @@ import {
 } from "../../src/import/importStatus.js";
 import { openOnly } from "../../src/import/openOnly.js";
 import { additionsOf, evidencePath, type Evidence, type Fact, type Level } from "../../src/import/scan.js";
-import { DONT_KNOW, REJECTED_IN_REVIEW, type InterviewCard, type InterviewSection } from "../../src/shared/types.js";
+import { DONT_KNOW, REJECTED_IN_REVIEW, type InterviewAnswer, type InterviewCard, type InterviewSection, type InterviewValue } from "../../src/shared/types.js";
 
 /** The plan and what the answers say, made by a test; null: the real ones. */
 const hand = vi.hoisted(() => ({ plan: null as null | ((i: any) => unknown), outcomes: null as null | ((file: any, open: any) => unknown) }));
@@ -95,7 +95,7 @@ function simplePlan(i: InterviewInputs): InterviewPlan {
   ];
   const counts = { total: 0, answered: 0, unknown: 0, left: 0, standing: 0, cards: { total: 0, left: 0 } };
   const section: InterviewSection = { id: "c1", level: "c1", title: "C1", state: "open", groups: [], pages: [], cards, lists: {}, counts, ready: 0 };
-  return { sections: [section], own: { id: null, name: "", sure: true }, proposals: new Map(), rescan: null, resume: null, dropped: [] };
+  return { sections: [section], own: { id: null, name: "", sure: true }, proposals: new Map(), listedAs: new Map(), rescan: null, resume: null, dropped: [] };
 }
 
 /** A project with a little code, scanned. */
@@ -459,6 +459,59 @@ describe("with the real plan", () => {
     expect(l.plan!.rescan).toBeNull();
     expect(cardsOf(l).get(cardIds.system("Foo"))?.state).toBe("answered");
     expect(l.plan!.dropped).toEqual([]);
+  });
+
+  it("what was said of a package known from now on, its line and its description, goes with it", () => {
+    const { dir, project, drafts, scan } = shop();
+    scan();
+    const packages = cardIds.packages(".");
+    const dep = cardIds.package("npm", "libfoo");
+    const say = (id: string, choice: string, values: Record<string, InterviewValue>, o = ANN) =>
+      saveInterview(project, drafts, { answers: { [id]: { choice, of: cardsOf(loadInterview(project, drafts)).get(id)!.of, values } } }, o);
+    say(packages, "some", { items: { yes: ["npm:libfoo"], no: [] } });
+    say(dep, "system", { name: "Foo", remember: { yes: ["yes"], no: [] } });
+    say(`${dep}~line`, "yes", { label: "Books parcels with", way: "both", owner: "vendor" }, { ...ANN, who: "Bob", now: LATER });
+    say(`${dep}~about`, "set", { description: "Prints the parcel labels." }, { ...ANN, who: "Bob", now: LATER });
+    scan();
+    const l = loadInterview(project, drafts);
+    const foo = cardIds.system("Foo");
+    const cards = cardsOf(l);
+    expect([foo, `${foo}~line`].map((id) => cards.get(id)?.state)).toEqual(["answered", "answered"]);
+    expect(cards.get(foo)!.answer).toMatchObject({ choice: "yes", values: { description: "Prints the parcel labels." } });
+    expect(l.file.answers[foo]!.taken).toBeUndefined();
+    expect(l.file.answers[`${foo}~line`]).toMatchObject({
+      choice: "yes",
+      values: { label: "Books parcels with", way: "both", owner: "vendor" },
+      by: "Bob",
+      at: LATER,
+      of: cards.get(`${foo}~line`)!.of,
+    });
+    expect(Object.keys(l.file.answers).filter((id) => id.startsWith(`${dep}~`))).toEqual([]);
+    // An answer that is there already stays, and another scan writes nothing.
+    const text = fs.readFileSync(interviewPath(dir), "utf-8");
+    scan();
+    expect(fs.readFileSync(interviewPath(dir), "utf-8")).toBe(text);
+  });
+
+  it("nothing is moved to a card that somebody answered", () => {
+    const line = (label: string) => ({ choice: "yes", values: { label, way: "out" }, by: "Ann", at: NOW });
+    const dep = cardIds.package("npm", "libfoo");
+    const foo = cardIds.system("Foo");
+    const { dir, project, drafts, scan } = shop();
+    scan();
+    const answers: Record<string, InterviewAnswer> = {
+      [dep]: { choice: "system", values: { name: "Foo", remember: { yes: ["yes"], no: [] } }, by: "Ann", at: NOW },
+      [`${dep}~line`]: line("Of the package"),
+      [`${dep}~about`]: { choice: "set", values: { description: "Of the package." }, by: "Ann", at: NOW },
+      [foo]: { choice: "yes", values: { description: "Of the system." }, by: "Ann", at: NOW },
+      [`${foo}~line`]: line("Of the system"),
+    };
+    writeInterview(dir, { ...emptyInterview(), answers });
+    writeIntake(dir, { ...readIntake(dir).intake, services: [{ match: { npm: ["libfoo"] }, system: "Foo", category: "other" }] });
+    const text = fs.readFileSync(interviewPath(dir), "utf-8");
+    scan();
+    expect(cardsOf(loadInterview(project, drafts)).get(foo)).toBeDefined();
+    expect(fs.readFileSync(interviewPath(dir), "utf-8")).toBe(text);
   });
 });
 

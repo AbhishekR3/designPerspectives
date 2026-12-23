@@ -11,10 +11,25 @@
  * never stands alone in a text: `{files}`, `{packages}` and `{imports}` are phrases made by `counted` ("1 source file", "14 source files").
  */
 
-import type { InterviewCard, InterviewChoice, InterviewColumn, InterviewField, InterviewLevel, InterviewOption, InterviewOptions, InterviewStep, ScanEcosystem } from "../shared/types.js";
-import { slugify } from "../core/modelEdits.js";
+import type {
+  ImportObjectType,
+  InterviewAnswer,
+  InterviewCard,
+  InterviewChoice,
+  InterviewColumn,
+  InterviewField,
+  InterviewLevel,
+  InterviewOption,
+  InterviewOptions,
+  InterviewStep,
+  InterviewTicks,
+  ScanEcosystem,
+} from "../shared/types.js";
+import { languageName, languageOf } from "../core/fileTypes.js";
+import { slugify, splitTech } from "../core/modelEdits.js";
+import { trimEndSlashes } from "../core/util.js";
 import { SCAN_ECOSYSTEMS } from "../shared/types.js";
-import { standing, type StandingQuestion } from "./interviewBank.js";
+import { rowsOf, standing, type StandingQuestion } from "./interviewBank.js";
 
 // ---------------------------------------------------------------- the shape
 
@@ -163,12 +178,16 @@ export interface GroupSpec {
 }
 
 const LEVEL_END: readonly GroupSpec[] = [
-  { id: "descriptions", step: 4, title: "Descriptions", page: "In one sentence, what does each of these do?", rows: true },
+  // Its rows ask for the description, the technology, or both.
+  { id: "descriptions", step: 4, title: "Descriptions", page: "In a few words, what is each of these?", rows: true },
   { id: "labels", step: 4, title: "Lines without a label", page: "What passes along each of these lines?", rows: true },
 ];
 const STANDING_GROUP: GroupSpec = { id: "standing", step: 3, title: "What the code cannot show", page: "What the code cannot show" };
 
-/** The groups of a section, in the order asked. The key is `about`, a level, or `choose` (section `c3`). */
+/**
+ * The groups of a section, in the order asked. The key is `about`, a level, or `choose` (section `c3`). A question that offers
+ * the parts, the stores or the systems comes after the ones that ask for them, since what a person types is offered at once.
+ */
 export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", readonly GroupSpec[]>> = {
   about: [
     { id: "system", step: 1, title: "The system", page: "The system" },
@@ -179,9 +198,9 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "hosts", step: 2, title: "Addresses dp does not know", page: "What is behind each of these addresses?" },
     { id: "settings", step: 2, title: "Settings that hold an address", page: "What does each of these settings point to?" },
     { id: "unknown", step: 3, title: "Packages dp does not know", page: "What does each of these packages talk to?" },
-    { id: "calls", step: 3, title: "Calls from outside", page: "Who calls each of these addresses?" },
     { id: "people", step: 3, title: "People", page: "Who are these people, and what do they do with the system?" },
     STANDING_GROUP,
+    { id: "calls", step: 3, title: "Calls from outside", page: "Who calls each of these addresses?" },
     { id: "lines", step: 4, title: "Lines to outside systems", page: "What passes between the system and each of these?", rows: true },
     ...LEVEL_END,
   ],
@@ -194,12 +213,15 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3", re
     { id: "owners", step: 2, title: "Owners", page: "Who owns each of these?" },
     { id: "gaps", step: 3, title: "Missing pieces", page: "Missing pieces" },
     STANDING_GROUP,
+    { id: "uses", step: 3, title: "Who uses which part", page: "Which parts does each of these people use directly?" },
+    { id: "touch", step: 4, title: "Parts and outside systems", page: "Which parts talk to each of these outside systems?", rows: true },
     ...LEVEL_END,
   ],
   choose: [{ id: "choose", step: 3, title: "Containers", page: "Containers" }],
   c3: [
     { id: "layers", step: 3, title: "Folders that look like layers", page: "Is each of these sets of folders one component?" },
     { id: "parts", step: 2, title: "Parts inside", page: "Is each of these folders a component?" },
+    { id: "more", step: 3, title: "Parts dp did not find", page: "Parts dp did not find" },
     { id: "lines", step: 2, title: "Lines between the parts", page: "Is each of these a real connection?" },
     { id: "owners", step: 2, title: "Owners", page: "Who owns each of these?" },
     { id: "files", step: 2, title: "Files to open first", page: "Which files should a reader of each of these open first?", rows: true },
@@ -358,6 +380,7 @@ export const FAMILY_KEYS = [
   "c2:line",
   "c2:from",
   "c2:uses",
+  "c2:touch",
   "c3:choose",
   "c3:layers",
   "c3:part",
@@ -523,7 +546,7 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:material",
     question: "Is there something else dp should know about: decisions, older diagrams, pages about the system?",
-    why: "Add it as a note or a file below. It is kept with the interview, for the next reader and for BMO. It is never evidence.",
+    why: "Add it as a note or a file below. It is kept with the interview, for the next reader and for BMO. dp never uses it as proof of anything.",
     fields: [],
     choices: [
       { key: "yes", label: "Yes, I added it below", writes: [] },
@@ -535,7 +558,7 @@ const ABOUT: readonly CardFamily[] = [
     key: "about:closed",
     group: "reading",
     question: "Is there anything dp and BMO must never open, such as secrets or customer data?",
-    why: "Files named like secrets are closed already. To take an entry away again, use Advanced: that needs the import.final permission.",
+    why: "Files named like secrets are closed already. To take an entry away again, use Advanced on the Import page.",
     fields: [],
     choices: [
       { key: "no", label: "Nothing else", writes: [] },
@@ -551,7 +574,7 @@ const ABOUT: readonly CardFamily[] = [
     key: "about:folders",
     group: "reading",
     question: "dp kept these folders out of the components because of their names. Is that right?",
-    why: "Tests, documents and examples are usually not parts of the system. Their files still count as evidence.",
+    why: "Tests, documents and examples are usually not parts of the system. dp still reads what is in them.",
     fields: [
       {
         key: "folders",
@@ -573,7 +596,7 @@ const ABOUT: readonly CardFamily[] = [
     key: "about:exclude",
     group: "reading",
     question: "Is there a folder dp should leave out completely?",
-    why: "For example an old copy, or someone else's code. dp then neither reads nor counts it. To take an entry away again, use Advanced.",
+    why: "For example an old copy, or someone else's code. dp then neither reads nor counts it. To take an entry away again, use Advanced on the Import page.",
     fields: [],
     choices: [
       { key: "no", label: "No", writes: [] },
@@ -759,7 +782,7 @@ const C1: readonly CardFamily[] = [
         fields: [{ key: "who", label: "Which one", kind: "pick", fill: "systems", typed: "Another one", max: NAME_CHARS, required: true }, LABEL],
       },
       { key: "ours", label: "Only our own parts", rejects: true, writes: [] },
-      { key: "no", label: "Nobody: it is not used", rejects: true, writes: [] },
+      { key: "no", label: "Nobody: it is not used, or it is no address", rejects: true, writes: [] },
     ],
     checklist: true,
     compare: "of",
@@ -926,7 +949,12 @@ const C2: readonly CardFamily[] = [
     backed: "some",
     // {name} {file} {other} {image}; {what}: the name, with the image in brackets when it has one
     variants: {
-      plain: { question: "Is {name} a part you deploy on its own?", why: "dp found it in {file}. It would become a container.", choices: ["yes", "rename", "library", "same"] },
+      plain: {
+        question: "Is {name} a part you deploy on its own?",
+        why: "dp found it in {file}. It would become a container.",
+        choices: ["yes", "rename", "library", "same"],
+        labels: { library: "No, it is not a part of its own" },
+      },
       // A compose service with a ready-made image and no build folder: a database, or someone else's program.
       image: {
         question: "Does {name} ({image}) belong to this system?",
@@ -935,7 +963,7 @@ const C2: readonly CardFamily[] = [
       },
       twin: {
         question: "{name} has the same folder as {other}. Are they the same part?",
-        why: "dp found {name} in {file}, and nothing there says that it runs on its own.",
+        why: "dp found {name} in {file}.",
         choices: ["same", "yes", "library"],
         labels: { same: "The same part", yes: "Two parts" },
         fieldsOn: "yes",
@@ -1088,14 +1116,47 @@ const C2: readonly CardFamily[] = [
     key: "c2:uses",
     id: "c2:uses:<model ID of a person>",
     level: "c2",
-    group: "gaps",
+    group: "uses",
     basis: "person",
     backed: "never",
     // {name}
-    variants: { only: { question: "Which parts does {name} use directly?", why: "The model says that they use the system, not where they come in.", choices: ["parts", "none"] } },
+    variants: { only: { question: "Which parts are used directly by {name}?", why: "The model says that they use the system, not where they come in.", choices: ["parts", "none"] } },
     fields: [],
     choices: [
       { key: "parts", label: "These parts", writes: ["line"], fields: [{ key: "parts", label: "Parts", kind: "ticks", fill: "containers", required: true }, LABEL] },
+      { key: "none", label: "None of them directly", writes: [] },
+    ],
+    checklist: true,
+    compare: "of",
+    reaches: true,
+  },
+  {
+    key: "c2:touch",
+    id: "c2:touch:<model ID of an outside system>",
+    level: "c2",
+    group: "touch",
+    basis: "person",
+    backed: "never",
+    // {name}. `back` only when the model has a line each way.
+    variants: {
+      only: {
+        question: "Which parts talk to {name}?",
+        why: "The model has a line between the system and {name}, but not which part it is. A part is ticked already when dp found a sign of {name} in its files.",
+        choices: ["parts", "none"],
+      },
+    },
+    fields: [],
+    choices: [
+      {
+        key: "parts",
+        label: "These parts",
+        writes: ["line"],
+        fields: [
+          { key: "parts", label: "Parts", kind: "ticks", fill: "containers", required: true },
+          LABEL,
+          { key: "back", label: "What passes the other way", kind: "text", max: LABEL_CHARS, hint: "Leave it empty when nothing does." },
+        ],
+      },
       { key: "none", label: "None of them directly", writes: [] },
     ],
     checklist: true,
@@ -1180,9 +1241,13 @@ const C3: readonly CardFamily[] = [
     group: "parts",
     basis: "heuristic",
     backed: "always",
-    // {name} (the folder) {files} {title} (the proposed name)
+    // {name} (the name dp would give it) {container} {folder} {files} {more} (those in folders below it that are no component; "" for none)
     variants: {
-      only: { question: "Is {name} a part of its own?", why: "It has {files}. dp would add it as the component {title}.", choices: ["yes", "rename", "part", "no"] },
+      only: {
+        question: "Is {name} a part of its own in {container}?",
+        why: "The folder {folder} has {files}{more}. dp takes each such folder for a part.",
+        choices: ["yes", "rename", "part", "no"],
+      },
     },
     fields: [TECHNOLOGY, DESCRIPTION],
     choices: [
@@ -1326,8 +1391,22 @@ export const idFrom = (base: string): string => slugify(base).slice(0, 78).repla
  */
 export const nameSlug = (name: string): string => (!/[^\x20-\x7e]/.test(name) && /[a-z0-9]/i.test(name) ? slugify(name) : name.replace(/\s+/g, " ").trim().toLowerCase());
 
-/** The key in `InterviewFile.made` of a row, by its name. */
-export const rowKey = (card: string, name: string): string => `${card}#${nameSlug(name)}`;
+/**
+ * The key in `InterviewFile.made` of a row, by its name. With `card:` in front it is what lists and lines call the thing, from the
+ * answer on. The marks that end a part of an ID do not stay in it: a name in another alphabet can hold them.
+ */
+export const rowKey = (card: string, name: string): string => `${card}#${nameSlug(name).replace(/[#/>~]/g, "-")}`;
+/** The same for a ticked file: its name depends on what else is ticked, so its path stands there. */
+export const fileKey = (card: string, file: string): string => `${card}#${file}`;
+
+/** What a `rowKey` or a `fileKey` says of the thing: "server" of "c3:ask:shop:missing#server". null for the ID of a card. */
+export const rowIn = (key: string): string | null => (/^c[123]:(?:ask:[^#]*|callers)#(.+)$/s.exec(key) ?? /^c3:layers:.*#([^#/]+)$/s.exec(key))?.[1] ?? null;
+
+/** The card whose row it is: "c3:ask:shop:missing" of the same. null for the ID of a card. */
+export const rowCard = (key: string): string | null => {
+  const row = rowIn(key);
+  return row === null ? null : key.slice(0, -row.length - 1);
+};
 
 // ---------------------------------------------------------------- card IDs
 
@@ -1349,6 +1428,7 @@ export const cardIds = {
   partLine: (from: string, to: string) => `c2:line:${from}>${to}`,
   from: (system: string) => `c2:from:${system}`,
   uses: (person: string) => `c2:uses:${person}`,
+  touch: (system: string) => `c2:touch:${system}`,
   choose: "c3:ask:choose",
   layers: (parent: string) => `c3:layers:${parent}`,
   component: (folder: string) => `c3:${folder}`,
@@ -1367,7 +1447,7 @@ export interface CardRef {
   family: CardFamily;
   /**
    * The parts of the ID: `object` (the card or `el:` ID before the suffix), `relationship`, `system`, `host`, `variable`, `root`,
-   * `ecosystem`, `name`, `route`, `person`, `shared`, `key`, `folder`, `from`, `to`, `parent`, `container`.
+   * `ecosystem`, `name`, `route`, `person`, `element`, `shared`, `key`, `folder`, `from`, `to`, `parent`, `container`.
    */
   parts: Readonly<Record<string, string>>;
 }
@@ -1425,6 +1505,7 @@ export function familyOf(cardId: string): CardRef | null {
       if (kind === "folder") return at("c2:folder", { folder: id });
       if (kind === "from") return at("c2:from", { system: id });
       if (kind === "uses") return at("c2:uses", { person: id });
+      if (kind === "touch") return at("c2:touch", { element: id });
       if (kind === "line") return ends("c2:line", id);
       return null;
     }
@@ -1461,6 +1542,76 @@ export function standingOf(cardId: string): StandingQuestion | null {
 export function choiceOf(cardId: string, choice: string): ChoiceSpec | null {
   const choices = standingOf(cardId)?.choices ?? familyOf(cardId)?.family.choices ?? [];
   return choices.find((c) => c.key === choice) ?? null;
+}
+
+/** What a file is built with, as the scan would say. Nothing for a folder: that one is asked about. */
+export function languagesOf(path: string): string[] {
+  const language = languageOf(path);
+  return language === null ? [] : [languageName(language)];
+}
+
+/** A thing a person typed in a row: a part like any other from the answer on. */
+export interface TypedThing {
+  /** `rowKey`. */
+  key: string;
+  row: Readonly<Record<string, string>>;
+  type: ImportObjectType;
+  external: boolean;
+  name: string;
+  description: string;
+  technologies: string[];
+  archType: string;
+  codePaths: string[];
+  /** An earlier row gives this name to a thing of another kind. One name is one thing, so this row makes none: the build says so. */
+  clash?: true;
+}
+
+/** The things an answer names in its rows, and in the one name of a question that asks for one. The plan offers them, and the build makes them. */
+export function typedThings(card: string, a: Pick<InterviewAnswer, "choice" | "values">): TypedThing[] {
+  const choice = choiceOf(card, a.choice);
+  const { family: of } = familyOf(card) ?? {};
+  if (!of || !choice?.writes.includes("object")) return [];
+  const b = standingOf(card)?.becomes;
+  const kinds = new Map((choice.fields ?? []).flatMap((f) => (f.kind === "rows" ? f.columns.flatMap((c) => (c.key === "kind" ? (c.options ?? []) : [])) : [])).map((o) => [o.id, o.label]));
+  const things = (type: ImportObjectType, more: (cell: (key: string) => string) => Partial<TypedThing> = () => ({})): TypedThing[] =>
+    rowsOf(a.values).flatMap((row) => {
+      const cell = (key: string): string => (row[key] ?? "").trim();
+      const name = cell("name");
+      const path = cell("path");
+      const one = {
+        key: rowKey(card, name),
+        row,
+        type,
+        external: false,
+        name,
+        description: cell("about"),
+        technologies: cell("technology") ? splitTech(cell("technology")) : languagesOf(path),
+        archType: "",
+        codePaths: path ? [path] : [],
+      };
+      return name ? [{ ...one, ...more(cell) }] : [];
+    });
+  if (of.key === "c1:callers") return things("system", () => ({ external: true }));
+  if (of.key === "c2:root" && a.choice === "several") return things("container");
+  if (of.key === "c3:layers" && a.choice === "feature") return things("component", (cell) => ({ codePaths: splitTech(cell("paths")).map(trimEndSlashes) }));
+  if (b?.kind === "layer") {
+    const folders = [...((a.values?.folders as InterviewTicks | undefined)?.yes ?? [])].sort();
+    return things("component", () => ({ codePaths: folders.flatMap((x) => familyOf(x.replace(/^card:/, ""))?.parts.folder ?? []) }));
+  }
+  if (b?.kind !== "objects") return [];
+  const named = new Map<string, ImportObjectType>();
+  return things(b.type, (cell) => {
+    const system = cell("kind") === "system";
+    return {
+      type: system ? "system" : b.type,
+      external: system || b.external === true,
+      description: cell("about") || (b.about && !system ? fill(b.about, { kind: kinds.get(cell("kind")) ?? "" }) : ""),
+      archType: b.archType ?? (system ? "" : cell("kind")),
+    };
+  }).map((t) => {
+    if (!named.has(t.key)) named.set(t.key, t.type);
+    return named.get(t.key) === t.type ? t : { ...t, clash: true };
+  });
 }
 
 /** The answer writes to a draft, so the fingerprint is held against it and a build can use it. */

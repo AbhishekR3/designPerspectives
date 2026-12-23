@@ -126,6 +126,8 @@ export interface ImportOptions {
   seeds?: ReadonlyMap<string, ReviewSeed>;
   /** Model or relationship ID to the fields a person answered for it: written over main's value. */
   replaceFields?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Pairs of components (`<ID>\u0000<ID>`) whose imports a person was asked about: no warning tells of them again. */
+  settled?: ReadonlySet<string>;
   /** Refuse with this sentence, and keep no draft, when nothing was created or updated. */
   refuseUnchanged?: string;
   /** Runs last of what can fail, inside the same `try`: when it throws, the draft goes too, and nothing is on the checklist. */
@@ -427,9 +429,13 @@ export function applyImport(
 function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledger): ImportReportItem[] {
   const kinds = new Set(LEVEL_KINDS[file.level]);
   const inFile = new Set([...file.objects.map((o) => o.id), ...Object.keys(written.elements)]);
+  // A C3 file is about the containers it has a component or a line of: the parts of another container are not missing from it.
+  const isPart = (id: string): boolean => idx.elements.has(id) && idx.kindOf(id) === "component";
+  const about = new Set([...inFile, ...file.relationships.flatMap((r) => [r.source, r.target])].filter(isPart).map((id) => idx.parentOf(id)));
+  const elsewhere = (ids: readonly string[]): boolean => file.level === "c3" && ids.filter(isPart).every((id) => !about.has(idx.parentOf(id)));
   const out: ImportReportItem[] = [];
   for (const id of Object.keys(ledger.elements).sort()) {
-    if (inFile.has(id) || !idx.elements.has(id) || !kinds.has(idx.kindOf(id))) continue;
+    if (inFile.has(id) || !idx.elements.has(id) || !kinds.has(idx.kindOf(id)) || elsewhere([id])) continue;
     out.push({ id, what: "element", name: idx.elements.get(id)!.name, fields: [] });
   }
   for (const id of Object.keys(ledger.relationships).sort()) {
@@ -437,7 +443,7 @@ function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledg
     if (!r || id in written.relationships) continue;
     const ends = [r.sourceId, r.destinationId].filter((e) => idx.elements.has(e)).map((e) => idx.kindOf(e));
     const deepest = ends.sort((a, b) => RANK[b] - RANK[a])[0];
-    if (file.level !== "all" && (!deepest || !kinds.has(deepest))) continue;
+    if (file.level !== "all" && (!deepest || !kinds.has(deepest) || elsewhere([r.sourceId, r.destinationId]))) continue;
     out.push({ id, what: "relationship", name: `${r.sourceId} → ${r.destinationId}: ${r.description || ""}`, fields: [] });
   }
   return out;
@@ -459,7 +465,7 @@ export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOpti
   const main = drafts.main;
   main.reloadIfChanged();
   const code = withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot));
-  const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null);
+  const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
   const date = opts.date ?? today();

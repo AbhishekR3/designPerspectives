@@ -195,6 +195,7 @@ export function loaded(s: Shop, sections: InterviewSection[], asked: readonly As
     sections,
     own: { sure: true, ...(own ?? { id: ours?.id ?? null, name: ours?.name ?? s.intake.system.name }) },
     proposals: new Map(asked.flatMap((a): [string, CardProposal][] => (a.proposal ? [[a.id, { base: "", now: {}, evidence: [], ...a.proposal }]] : []))),
+    listedAs: new Map(),
     rescan: null,
     resume: null,
     dropped: [],

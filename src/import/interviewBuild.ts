@@ -67,6 +67,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
       evidence: inputs.evidence,
       seeds: b.seeds,
       replaceFields: b.replace,
+      settled: b.settled,
       refuseUnchanged: TEXTS.nothingNew,
       finish: (draftId) => writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: { draftId, at: o.now } }, made: { ...l.file.made, ...b.made } }),
     });
@@ -91,6 +92,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
   const accepted = items.filter((x) => x.decision === "accepted");
   return {
     ...made,
+    warnings: made.warnings.map(forPerson(b)),
     section: section.id,
     title,
     accepted: accepted.length,
@@ -129,6 +131,14 @@ function nameIn(b: InterviewBuild, i: InterviewInputs): (item: ReviewItem) => st
 /** The cards that the entry of the file at a JSON pointer comes from. */
 const cardAt = (b: InterviewBuild, at: string): string[] | undefined => b.seeds.get(at.split("/").slice(0, 3).join("/"))?.cards;
 
+/** A warning for the person who answered: where it stands in a file they never see says nothing, the card it comes from does. */
+const forPerson =
+  (b: InterviewBuild) =>
+  (w: FieldError): FieldError & { card?: string } => {
+    const card = cardAt(b, w.pointer)?.[0];
+    return { pointer: "", message: w.message, ...(card !== undefined && { card }) };
+  };
+
 /** The errors of the file, each with the card it comes from. */
 function refusedBy(errors: readonly FieldError[], warnings: readonly FieldError[], b: InterviewBuild): InterviewBuildRefused {
   const withCard = (e: FieldError) => {
@@ -137,7 +147,7 @@ function refusedBy(errors: readonly FieldError[], warnings: readonly FieldError[
   };
   return new InterviewBuildRefused(new ImportRejected([...errors]).message, 422, {
     errors: errors.map(withCard),
-    warnings: warnings.map(withCard),
+    warnings: warnings.map(forPerson(b)),
     ...(b.held.length ? { held: b.held } : {}),
   });
 }

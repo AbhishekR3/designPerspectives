@@ -95,5 +95,9 @@ function filtered(evidence: Evidence, closes: readonly string[], includes: reado
   if (Array.isArray(evidence.readmes)) out.readmes = keep(evidence.readmes, at);
   if (Array.isArray(evidence.skippedComponents)) out.skippedComponents = keep(evidence.skippedComponents, (s) => component(s.path));
   if (Array.isArray(evidence.importExamples)) out.importExamples = keep(evidence.importExamples, ([from, to, rel]) => component(from) && component(to) && file(rel));
+  // An end is a component folder, which has source files right in it, or a file.
+  const end = (rel: string) => (had.has(rel) ? component(rel) : file(rel));
+  if (Array.isArray(evidence.fileImports)) out.fileImports = keep(evidence.fileImports, ([from, to, rel]) => end(from) && end(to) && file(rel));
+  if (Array.isArray(evidence.workloads)) out.workloads = keep(evidence.workloads, at);
   return dropped ? out : evidence;
 }

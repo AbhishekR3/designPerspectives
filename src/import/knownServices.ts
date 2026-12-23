@@ -18,6 +18,7 @@
  * An exact match beats a prefix match, then the longer entry wins.
  */
 
+import { slugify } from "../core/modelEdits.js";
 import type { KnownService } from "../shared/types.js";
 
 export type { KnownService };
@@ -388,12 +389,49 @@ export const KNOWN_SERVICES: KnownService[] = TABLE.map(([system, category, arch
   return e;
 }).sort((a, b) => cmp(a.system, b.system));
 
+/** The shape of a service on the diagram by its category alone: that of the first dp knows of the kind. */
+export const archTypeOf = (category: string): string | undefined => KNOWN_SERVICES.find((s) => s.category === category)?.archType;
+
 /** The service with this system name: an entry of the intake first, else the shipped list. */
 export const serviceNamed = (system: string, extra: readonly KnownService[] = []): KnownService | null =>
   extra.find((s) => s.system === system) ?? KNOWN_SERVICES.find((s) => s.system === system) ?? null;
 
 /** Whether a known service is a datastore or a queue (a C2 container by itself) rather than an external product. */
 export const INFRA_CATEGORIES = new Set(["cache", "database", "object-storage", "queue", "search"]);
+
+/** The `archType` of what only keeps things: nobody opens a database, and it calls nobody. */
+export const STORE_TYPES: ReadonlySet<string> = new Set(["cache", "database", "queue", "storage"]);
+
+/** Stores that no image and no package of the list stands for. A person types them as a technology; the scan never looks here. */
+const MORE_STORES: readonly [archType: string, names: string][] = [
+  ["database", "sqlite sql-server mssql oracle oracle-database db2 dynamodb firestore cosmos-db bigquery snowflake redshift rds aurora scylladb couchbase couchdb duckdb"],
+  ["queue", "sqs sns kinesis pub-sub cloud-pub-sub service-bus event-hubs eventbridge activemq pulsar redpanda"],
+  ["storage", "s3 cloud-storage blob-storage"],
+];
+
+/** A technology as a person may write it: "Apache Kafka 3.7", "postgres:16" and "Amazon S3" are `kafka`, `postgres` and `s3`. */
+const storeName = (technology: string): string => slugify(technology.trim().replace(/[\s:@-]v?\d[\w.]{0,20}$/i, "")).replace(/^(?:apache|amazon|aws|azure|google|microsoft)-/, "");
+
+const storeNames = (services: readonly KnownService[]): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const s of services) {
+    if (!INFRA_CATEGORIES.has(s.category) || !STORE_TYPES.has(s.archType ?? "")) continue;
+    for (const n of [s.system, ...(s.match.image ?? []).map((x) => x.slice(x.lastIndexOf("/") + 1))]) if (!out.has(storeName(n))) out.set(storeName(n), s.archType!);
+  }
+  return out;
+};
+let shippedStores: Map<string, string> | undefined;
+
+/**
+ * What a container with this technology is, when that is a database, a cache, a queue or a file storage; else undefined. Only the
+ * first technology counts: a part built with "Node.js, PostgreSQL" uses a database and is none.
+ */
+export function storeType(technologies: readonly string[], extra: readonly KnownService[] = []): string | undefined {
+  const name = storeName((technologies[0] ?? "").slice(0, 200));
+  if (!name) return undefined;
+  shippedStores ??= new Map([...MORE_STORES.flatMap(([type, names]) => names.split(" ").map((n) => [n, type] as const)), ...storeNames(KNOWN_SERVICES)]);
+  return storeNames(extra).get(name) ?? shippedStores.get(name);
+}
 
 /** `postgres:16` and `docker.io/library/postgres@sha256:...` as `postgres` / `docker.io/library/postgres`; lower case. */
 export function imageName(image: string): string {

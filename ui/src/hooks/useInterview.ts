@@ -8,6 +8,8 @@ import { flushSync } from "react-dom";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import { unsavedMessages } from "../common/unsavedRegistry";
+import type { Done } from "../pages/interviewSave";
+import { withoutCard } from "../pages/interviewText";
 import type { FieldError, InterviewBuildResult, InterviewResponse, InterviewSave, InterviewSaveResult } from "../types";
 
 /** A refused save, scan or build: the server's sentence, and the problems by field. */
@@ -26,20 +28,24 @@ export interface InterviewApi {
   loadError: string | null;
   busy: "scan" | "save" | "build" | null;
   failed: InterviewFailure | null;
-  clearFailed(): void;
+  /** The refusal is over. `card`: for this card, which a person changed; what it says of others stays. */
+  clearFailed(card?: string): void;
   load(): Promise<void>;
-  /** The answer, or null when it was refused (then `failed` says why). `at`: the card or the part, for `failed`. */
-  save(body: InterviewSave, at: string): Promise<InterviewSaveResult | null>;
+  /** `at`: the card, the page or the part, for `failed`. The answer comes also when the page is gone meanwhile. */
+  save(body: InterviewSave, at: string): Promise<Done<InterviewSaveResult, InterviewFailure>>;
   scan(at: string): Promise<boolean>;
+  /** What was made, or null when it was refused. The part already says that its draft is there when this answers. */
   build(section: string): Promise<InterviewBuildResult | null>;
 }
 
 function failureOf(e: unknown, at: string): InterviewFailure {
   const data = e instanceof ApiError ? e.data : null;
+  // A build with no problem of its own can still say which answers wait, and for what: that is why there is no draft.
+  const held = Array.isArray(data?.held) ? (data!.held as InterviewBuildResult["held"]).map((h) => ({ pointer: "", message: h.why, card: h.card })) : [];
   return {
     at,
     message: errorMessage(e),
-    errors: Array.isArray(data?.errors) ? (data!.errors as InterviewFailure["errors"]) : [],
+    errors: Array.isArray(data?.errors) ? (data!.errors as InterviewFailure["errors"]) : held,
     ...(typeof data?.draftId === "string" ? { draftId: data.draftId } : {}),
   };
 }
@@ -83,26 +89,31 @@ export function useInterview(version: string): InterviewApi {
   }, [load]);
 
   const change = useCallback(
-    async <T>(kind: NonNullable<InterviewApi["busy"]>, at: string, work: () => Promise<T>, done: (r: T) => InterviewResponse | null): Promise<T | null> => {
+    async <T>(kind: NonNullable<InterviewApi["busy"]>, at: string, work: () => Promise<T>, plan: (r: T) => InterviewResponse | null): Promise<Done<T, InterviewFailure>> => {
       while (running.current) await running.current.catch(() => undefined);
       const request = work();
       running.current = request;
       setBusy(kind);
       setFailed(null);
       try {
-        const r = await request;
+        const value = await request;
         ticket.current++;
-        if (!alive.current) return null;
-        const next = done(r);
+        const next = plan(value);
         // On screen before the caller goes on: what it does next (a move, the focus) needs the new questions there.
-        if (next) flushSync(() => setData(next));
-        return r;
+        if (next && alive.current)
+          flushSync(() => {
+            setData(next);
+            setLoadError(null);
+          });
+        return { ok: true, value };
       } catch (e) {
-        if (!alive.current) return null;
-        setFailed(failureOf(e, at));
-        // The server refused it: show what is there now (a question that changed since the page read it). What was typed stays.
-        if (e instanceof ApiError) void load();
-        return null;
+        const refused = failureOf(e, at);
+        if (alive.current) {
+          flushSync(() => setFailed(refused));
+          // The server refused it: show what is there now (a question that changed since the page read it). What was typed stays.
+          if (e instanceof ApiError) void load();
+        }
+        return { ok: false, failed: refused };
       } finally {
         running.current = null;
         if (alive.current) setBusy(null);
@@ -132,23 +143,28 @@ export function useInterview(version: string): InterviewApi {
         },
         (x) => x,
       );
-      return r !== null;
+      return r.ok;
     },
     [change],
   );
   const build = useCallback(
     async (section: string) => {
+      // The questions are read again before the button works again: a second press would find the draft of the first.
       const r = await change(
         "build",
         section,
-        () => api.interviewBuild(section),
-        () => null,
+        async () => {
+          const built = await api.interviewBuild(section);
+          return { built, plan: await api.interview().catch(() => null) };
+        },
+        (x) => x.plan,
       );
-      if (r) await load();
-      return r;
+      if (!r.ok) return null;
+      if (!r.value.plan && alive.current) await load();
+      return r.value.built;
     },
     [change, load],
   );
-  const clearFailed = useCallback(() => setFailed(null), []);
+  const clearFailed = useCallback((card?: string) => setFailed((f) => (f && card !== undefined ? withoutCard(f, card) : null)), []);
   return { data, loadError, busy, failed, clearFailed, load, save, scan, build };
 }

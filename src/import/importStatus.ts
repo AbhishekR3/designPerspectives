@@ -24,12 +24,13 @@ import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, 
 import { lowConfidence, readImportFile, readReview } from "./review.js";
 import { additionsOf, evidencePath, isStale, LEVELS, readEvidence, scanInputs, scanRepo, writeEvidence, type Evidence } from "./scan.js";
 import { interviewModel, interviewSummary, noQuestions, outcomesOf, planInterview, type InterviewInputs, type InterviewPlan } from "./interview.js";
-import { cardIds, familyOf, fill } from "./interviewFamilies.js";
+import { cardIds, familyOf, fill, NAME_CHARS, nameSlug } from "./interviewFamilies.js";
 import {
   foldersAddedBack,
   INTERVIEW_LIMITS,
   interviewText,
   mergeInterview,
+  movedToSystems,
   parseSave,
   readInterview,
   withRejected,
@@ -227,7 +228,7 @@ export function loadInterview(project: Project, drafts: Drafts): LoadedInterview
     (errors.length ? fill(TEXTS.intakeErrors, { errors: intakeErrorText(errors) }) : null);
   const evidence = storedEvidence(root);
   if (!evidence) return { problem, file, inputs: null, plan: null };
-  const onMain = containerRoots(project);
+  const onMain = containersOnMain(project).flat();
   const inputs: InterviewInputs = {
     evidence,
     ...analysed(project, drafts, evidence, intake, file),
@@ -238,6 +239,7 @@ export function loadInterview(project: Project, drafts: Drafts): LoadedInterview
     inputs: scanInputs(intake, onMain.length ? onMain.map((r) => r || ".") : additionsOf(evidence).inputs.roots, foldersAddedBack(file)),
     stale: isStale(evidence),
     rootName: path.basename(project.codeRoot),
+    ...givenName(project),
     openDrafts: openDrafts(drafts, file),
     ledger: readLedger(ledgerPath(project.dir)),
   };
@@ -248,6 +250,15 @@ export function loadInterview(project: Project, drafts: Drafts): LoadedInterview
     logError("The questions of the interview could not be made.", e);
     return { problem: problem ?? fill(TEXTS.noPlan, { reason: e instanceof Error ? lineBreaksAsSpaces(e.message) : String(e) }), file, inputs, plan: null };
   }
+}
+
+/** The project's name when a person gave it one: a project made without one is called what its folder is called. */
+function givenName(project: Project): { projectName?: string } {
+  const name = lineBreaksAsSpaces(project.workspace.name ?? "")
+    .trim()
+    .slice(0, NAME_CHARS);
+  const folders = [project.root, project.codeRoot].map((p) => nameSlug(path.basename(p)));
+  return name && ![...folders, "workspace"].includes(nameSlug(name)) ? { projectName: name } : {};
 }
 
 /** The sections whose last draft is still there: a draft that was applied or discarded is gone from the list. */
@@ -294,6 +305,8 @@ export interface SaveOptions {
   now: string;
   /** The person holds `import.final` (an answer that would loosen the intake is refused without it). */
   mayLoosen: boolean;
+  /** `MergeInput.home`: only for a request that may open files on this computer. To anyone else it would tell the account's name. */
+  home?: string;
 }
 
 /** How many problems a refusal lists. A person mends one at a time, and a body of 5 MB can hold a million. */
@@ -324,7 +337,7 @@ export function saveInterview(project: Project, drafts: Drafts, body: unknown, o
   if (l.problem) throw new InterviewRefused(l.problem, 422);
   if (!l.plan || !l.inputs) throw new InterviewRefused(TEXTS.noScan, 422);
   const { intake } = l.inputs;
-  const m: MergeInput = { plan: l.plan, intake, who: o.who, now: o.now, code: () => codeLook(project) };
+  const m: MergeInput = { plan: l.plan, intake, who: o.who, now: o.now, code: () => codeLook(project), ...(o.home !== undefined && { home: o.home }) };
   const r = mergeInterview(l.file, save, m);
   if (r.errors.length) refuse(r.errors);
   const loosened = o.mayLoosen ? [] : intakeLoosened(intake, r.intake);
@@ -435,14 +448,18 @@ export function buildOverview(project: Project, drafts: Drafts, llm: LlmSettings
   };
 }
 
-/** Source roots of the containers already in the model (the scan finds components below them). "": the whole code folder. A hidden one is not walked, and evidence.json does not name it. */
-function containerRoots(project: Project): string[] {
+/** The source roots of each container already in the model that has some, by ID (the scan finds components below them). "": the whole code folder. A hidden one is not walked, and evidence.json does not name it. */
+function containersOnMain(project: Project): string[][] {
   return snapshotModel(project.workspace)
     .elements.filter((e) => e.kind === "container")
-    .flatMap((e) => e.codePaths)
-    .map(trimSlashes)
-    .filter((p) => p && (p === "." || !isHidden(p)))
-    .map((p) => (p === "." ? "" : p));
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((e) =>
+      e.codePaths
+        .map(trimSlashes)
+        .filter((p) => p && (p === "." || !isHidden(p)))
+        .map((p) => (p === "." ? "" : p)),
+    )
+    .filter((paths) => paths.length);
 }
 
 /** Walk the code, write `evidence.json` and `analysis.json`. Refused with a ModelError while the intake file has errors. */
@@ -455,10 +472,14 @@ export function scanProject(project: Project, drafts: Drafts, code: CodeSource, 
   if (unreadable) throw new ModelError(`The intake cannot be read, so the scan is not run: ${unreadable}.`);
   project.reloadIfChanged();
   const addBack = foldersAddedBack(readInterview(project.root).file);
-  const evidence = scanRepo(code, intake, { containerRoots: containerRoots(project), addBack, ...(own ? { own } : {}) });
+  const containers = containersOnMain(project);
+  const evidence = scanRepo(code, intake, { containerRoots: containers.flat(), containers, addBack, ...(own ? { own } : {}) });
   writeEvidence(project.root, evidence);
   const analysis = currentAnalysis(project, drafts, intake)!.analysis;
   writeAnalysis(project.root, analysis);
+  const { problem, file, plan } = loadInterview(project, drafts);
+  const moved = problem || !plan ? file : movedToSystems(file, plan);
+  if (interviewText(moved) !== interviewText(file)) writeInterview(project.root, moved);
   return { evidence, analysis };
 }
 
@@ -520,11 +541,15 @@ export function analysisTable(a: Analysis, bmo: ImportOverview["bmoSize"] = null
       .trimEnd();
   const out = [line(head), line(w.map((n) => "-".repeat(n))), ...rows.map(line)];
   const t = a.totals;
-  const undecided = a.levels.filter((l) => l.inScope && l.level !== "c4").reduce((n, l) => n + l.undecided, 0) + t.intakeUnanswered.length;
+  // What the scan found: the questions about the system are no candidates, and have a line of their own below.
+  const scanned = a.levels.filter((l) => l.inScope && l.level !== "c4");
+  const found = scanned.reduce((n, l) => n + l.candidates, 0);
   out.push(
     "",
     `Total (C1 to C3 within the depth ${a.depth.toUpperCase()}, with the intake questions): ${t.candidates} candidates, ${t.decided} decided, ${t.left} left`,
-    ...(undecided === 0 ? [`All ${t.candidates} candidates decided; ${a.cannotSee.length} kind${a.cannotSee.length === 1 ? "" : "s"} of thing not counted.`] : []),
+    ...(found > 0 && scanned.every((l) => l.undecided === 0)
+      ? [`${found === 1 ? "The one candidate is" : `All ${found} candidates`} decided; ${a.cannotSee.length} kind${a.cannotSee.length === 1 ? "" : "s"} of thing not counted.`]
+      : []),
     ...(bmo
       ? [
           `BMO would read about ${t.tokens} tokens in ${t.passes} pass${t.passes === 1 ? "" : "es"}.${bmo.cost === null ? "" : ` That is about ${bmo.cost.toFixed(4)} in the price's currency (input only).`}`,

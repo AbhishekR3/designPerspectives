@@ -18,9 +18,9 @@ import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./I
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
-import { canFinalizeImport } from "./importPermissions";
-import { importPagePath, interviewPath, type ImportLevelId, type ImportRoute } from "./importRoute";
-import { addBackAnswer, cardIn, FOLDERS_CARD, rejectedText, waitingText } from "./interviewText";
+import { canFinalizeImport, needsText } from "./importPermissions";
+import { importPagePath, interviewPath, opensAtLevel, type ImportLevelId, type ImportRoute } from "./importRoute";
+import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText, waitingText } from "./interviewText";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
 const MAX_DESCRIPTION = 60 * 1024;
@@ -103,9 +103,11 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
       setLoadError(errorMessage(e));
     }
   }, []);
+  // A draft made elsewhere (a build of the guided import that ended after the person left it) changes no version of the model.
+  const drafts = state.drafts.map((d) => d.id).join(" ");
   useEffect(() => {
     void load();
-  }, [load, state.version]);
+  }, [load, state.version, drafts]);
   useEffect(() => {
     let live = true;
     api.importExample().then(
@@ -151,11 +153,23 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
   const [advanced, setAdvanced] = useState(() => route.level !== null || storage.get(ADVANCED_KEY) === "1");
   const bring = useRef<HTMLDivElement>(null);
   const loaded = overview !== null;
-  const atFirst = useRef(route.level);
-  // An address with a level opens the page there, once: picking a level on the page changes the address too.
+  /** The address the page made itself, when a level was picked on it. */
+  const picked = useRef<string | null>(null);
+  const [shown, setShown] = useState(0);
+  // An address with a level shows the page there, whether it was just opened or is on screen already.
   useEffect(() => {
-    if (loaded && atFirst.current !== null) bring.current?.scrollIntoView({ block: "start" });
-  }, [loaded]);
+    if (!loaded) return;
+    const opens = opensAtLevel(route, picked.current);
+    picked.current = null;
+    if (!opens) return;
+    setAdvanced(true);
+    setShown((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the address by its two values: the route is a new object for the same address
+  }, [loaded, route.level, route.container]);
+  // Once the fold is open on screen.
+  useEffect(() => {
+    if (shown > 0) bring.current?.scrollIntoView({ block: "start" });
+  }, [shown]);
 
   return (
     <div className="page import-page" data-testid="import-page">
@@ -247,7 +261,13 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 {analysis && (
                   <Section id="ready" title="How much is left" badge={NO_LLM} intro="Done means decided in the model or ignored. Finalizing a level says you are happy with it.">
                     <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
-                    <Candidates overview={overview} analysis={analysis} canIgnore={canFinal} act={act} />
+                    <Candidates
+                      overview={overview}
+                      analysis={analysis}
+                      canIgnore={canFinal}
+                      why={state.readOnlyServer ? "This server is read-only: the ignore list cannot be changed." : `Your role cannot change the ignore list.${needsText(state, "import.final")}`}
+                      act={act}
+                    />
                     <SkippedFolders overview={overview} canImport={canImport} scanning={scanning} onScan={() => void scan()} onChanged={() => void load()} />
                   </Section>
                 )}
@@ -268,7 +288,11 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                       onOpenDraft={onOpenDraft}
                       level={route.level ?? "c1"}
                       container={route.container}
-                      onPick={(level, container) => void go(importPagePath({ view: "page", level, container }), { replace: true })}
+                      onPick={(level, container) => {
+                        const to = importPagePath({ view: "page", level, container });
+                        picked.current = to;
+                        void go(to, { replace: true });
+                      }}
                     />
                     {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
                   </Section>
@@ -366,7 +390,6 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
 function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: ImportOverview; analysis: Analysis; canFinalize: boolean; onOverview(o: ImportOverview): void }) {
   const [refused, setRefused] = useState<{ level: ScanLevel; message: string; unmet: string[] } | null>(null);
   const t = analysis.totals;
-  const undecided = analysis.levels.filter((l) => l.inScope && l.level !== "c4").reduce((n, l) => n + l.undecided, 0) + t.intakeUnanswered.length;
   const finalize = async (level: ScanLevel, final: boolean) => {
     setRefused(null);
     try {
@@ -426,8 +449,7 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
         </div>
       )}
       <p data-testid="readiness-totals">
-        <strong>{undecided === 0 ? `All ${t.candidates} candidates decided` : `${t.candidates - undecided} of ${t.candidates} candidates decided`}</strong>; {plural(analysis.cannotSee.length, "kind")}{" "}
-        of thing not counted.
+        <strong>{leftText(levelsLeft(analysis.levels))}</strong>; {plural(analysis.cannotSee.length, "kind")} of thing not counted.
         {overview.bmoSize &&
           ` BMO would read about ${t.tokens.toLocaleString()} tokens in ${plural(t.passes, "pass", "passes")}${overview.bmoSize.cost === null ? "" : `, about ${overview.bmoSize.cost.toFixed(4)} for the input`}.`}
       </p>
@@ -441,8 +463,8 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
       </details>
       {overview.rejected.length > 0 && (
         <p className="small" data-testid="readiness-rejected">
-          You rejected {plural(overview.rejected.length, "candidate")}, so {overview.rejected.length === 1 ? "it counts" : "they count"} as decided and stay out of the model when a level is final:{" "}
-          {rejectedText(overview.rejected)}.
+          {plural(overview.rejected.length, "candidate was", "candidates were")} rejected, so {overview.rejected.length === 1 ? "it counts as decided and stays" : "they count as decided and stay"} out
+          of the model when a level is final: {rejectedText(overview.rejected)}.
         </p>
       )}
       {t.intakeUnanswered.length > 0 && (
@@ -481,7 +503,20 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
 }
 
 /** Candidates not decided yet, and the ignore list. */
-function Candidates({ overview, analysis, canIgnore, act }: { overview: ImportOverview; analysis: Analysis; canIgnore: boolean; act(fn: () => Promise<ImportOverview>): Promise<boolean> }) {
+function Candidates({
+  overview,
+  analysis,
+  canIgnore,
+  why,
+  act,
+}: {
+  overview: ImportOverview;
+  analysis: Analysis;
+  canIgnore: boolean;
+  /** Why not, where the ignore list cannot be changed. */
+  why: string;
+  act(fn: () => Promise<ImportOverview>): Promise<boolean>;
+}) {
   const [path, setPath] = useState("");
   const left = analysis.levels.flatMap((l) => l.items.filter((c) => c.status === "left"));
   const unmapped = analysis.levels.find((l) => l.level === "c4")?.unmapped ?? [];
@@ -560,7 +595,11 @@ function Candidates({ overview, analysis, canIgnore, act }: { overview: ImportOv
             </button>
           </form>
         )}
-        {!canIgnore && <p className="muted small">Your role cannot change the ignore list (it needs import.final).</p>}
+        {!canIgnore && (
+          <p className="muted small" data-testid="ignore-locked">
+            {why}
+          </p>
+        )}
       </details>
     </div>
   );

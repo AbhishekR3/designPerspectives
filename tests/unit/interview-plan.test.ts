@@ -90,7 +90,7 @@ describe("a script of one file that only its developers use", () => {
     const i = start(SHOP, ...DEVELOPER, container("clean", ["."]));
     const s = i.section("c3:clean");
     expect(i.plan().sections.map((x) => x.id)).toEqual(["about", "c1", "c2", "c3:clean"]);
-    expect(pageIds(s).map((p) => p.replace("c3:ask:clean:", ""))).toEqual(["missing", "start", "reads", "rules", "background", "framework"]);
+    expect(pageIds(s).map((p) => p.replace("c3:ask:clean:", ""))).toEqual(["missing", "background", "reads", "start", "rules", "framework"]);
     expect(size(s)).toEqual([6, 6, 5]);
     sound([s]);
   });
@@ -144,7 +144,7 @@ describe("the demo's sample code", () => {
     const { sections } = demo({ model: modelOf(SHOP, ...PEOPLE, ...OUTSIDE) });
     const c2 = of(sections, "c2");
     expect(size(c2)).toEqual([19, 19, 0]);
-    expect(Object.fromEntries(c2.groups.map((g) => [g.id, c2.cards.filter((c) => c.group === g.id).length]))).toEqual({ parts: 5, folders: 3, lines: 7, gaps: 2, standing: 2 });
+    expect(Object.fromEntries(c2.groups.map((g) => [g.id, c2.cards.filter((c) => c.group === g.id).length]))).toEqual({ parts: 5, folders: 3, lines: 7, standing: 2, uses: 2 });
     sound(sections);
     const inside = demo({ model: modelOf(SHOP, ...PEOPLE, ...OUTSIDE, container("api", ["api"])) }).sections;
     expect(size(of(inside, "c3:api"))).toEqual([6, 6, 5]);
@@ -160,7 +160,7 @@ describe("one container with twenty component folders", () => {
   it("is three pages of rows and one question, and one page more for a store and for an outside system", () => {
     const i = new Interview(pieces, { model: modelOf(SHOP, app) });
     const s = i.section("c3:app");
-    expect(pageIds(s)).toEqual(["rows:parts", "rows:lines", "rows:files", "c3:ask:app:missing"]);
+    expect(pageIds(s)).toEqual(["rows:parts", "c3:ask:app:missing", "rows:lines", "rows:files"]);
     expect(size(s)).toEqual([4, 20 + 19 + 20 + 1, 0]);
     expect(s.cards.find((c) => c.group === "lines")!.id).toBe("c3:line:src/feature20>src/feature19");
     i.model = modelOf(SHOP, app, container("db", [], { archType: "database" }), outside("stripe"));
@@ -215,7 +215,7 @@ describe("twelve services, three of them from one folder", () => {
       "test-tools": 2,
       lines: 3,
       owners: 1,
-      gaps: 2,
+      uses: 2,
       standing: 2,
     });
     expect(s.pages.find((p) => p.group === "lines")).toMatchObject({ id: "rows:lines", rows: true });

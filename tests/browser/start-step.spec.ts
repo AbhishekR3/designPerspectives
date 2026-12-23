@@ -85,6 +85,17 @@ test("the seven choices, each with its own words; a copy only where there is a p
   await expect(t(page, "missing")).toHaveText("Choose the folder that holds the model.");
   await expect(t(page, "create")).toBeDisabled();
   await expect(t(page, "create")).toHaveAccessibleDescription("Choose the folder that holds the model.");
+  // With something missing, Enter and the button say what, each time; nothing is made.
+  await t(page, "name").focus();
+  await page.keyboard.press("Enter");
+  await expect(t(page, "refused")).toHaveAttribute("role", "alert");
+  await expect(t(page, "refused")).toHaveText("Choose the folder that holds the model.");
+  await t(page, "refused").evaluate((e) => e.setAttribute("data-first", ""));
+  await t(page, "create").focus();
+  await page.keyboard.press("Enter");
+  await expect(t(page, "refused")).not.toHaveAttribute("data-first", "");
+  await expect(t(page, "create")).toBeFocused();
+  await expect(page.getByTestId("project-new-dialog")).toBeVisible();
   // It fits a small window, with the buttons in sight.
   await sizeTo(page, 600, 700);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -220,6 +231,8 @@ test("a folder that brings its own roles is asked about twice: the model, then w
   // The second question starts on Cancel, so an Enter still held down never says yes to it.
   await expect(dialog).toContainText("This folder brings its own settings");
   await expect(dialog).toContainText("Viewer gains edit.");
+  // The focus starts below the text, so a screen reader is given the text with the title.
+  await expect(dialog).toHaveAccessibleDescription(/\S/);
   await expect(dialog.getByTestId("dialog-cancel")).toBeFocused();
   await dialog.getByTestId("dialog-cancel").click();
   await expect(t(page, "error")).toContainText("nothing was changed");

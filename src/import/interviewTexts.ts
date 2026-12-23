@@ -57,6 +57,8 @@ export const TEXTS = {
   /** Two cards name things of different kinds alike (people and systems share one list of names). */
   nameTaken: "The name “{name}” is taken here by another kind of thing. Give one of them another name.",
   noLabel: "This line has no label yet.",
+  /** Two lines between the same two, both with one label, are one line. */
+  sameLabel: "There is a line with this label between the two already. Give this one another label.",
   draftOpen: "The draft “{title}” made from these answers is still open. Apply it or discard it first.",
   aboutHasNoDraft: "The answers of step 1 go into the C1 draft: build C1.",
   nothingReady: "There is no answer to make a draft of yet.",
@@ -95,8 +97,13 @@ export const SAW = {
   "component-dir": "The folder {name}",
   setting: "{variable} gives {a} the address of {b}",
   starts: "{a} starts after {b}",
-  import: "The first import of {b} in {a}",
+  /** {imports}: how many there are, "157 imports". The place beside it is that of the first one. */
+  import: "1 import of {b} in {a}",
+  imports: "{n} imports of {b} in {a}, the first here",
   owner: "{pattern} belongs to {owner}",
+  /** A line of the model that stops at the system itself (`c2:touch`). */
+  modelLine: "The line from {a} to {b}: {label}",
+  modelLineOnly: "The line from {a} to {b}",
   buildFile: "The build file of {name}",
   /** One that gives itself no name. */
   buildFileOnly: "A build file",

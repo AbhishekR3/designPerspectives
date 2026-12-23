@@ -13,7 +13,7 @@ import path from "node:path";
 import { secretIn } from "../assistant/redact.js";
 import { cleanRel } from "../core/codeFiles.js";
 import { cleanKeyCode, ModelError, slugify } from "../core/modelEdits.js";
-import { atomicWrite, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, stableJson } from "../core/util.js";
+import { atomicWrite, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, stableJson, trimEndSlashes } from "../core/util.js";
 import {
   DONT_KNOW,
   REJECTED_IN_REVIEW,
@@ -34,7 +34,7 @@ import {
   type InterviewValue,
   type KeyCodeEntry,
 } from "../shared/types.js";
-import { filledCard } from "../shared/interviewOptions.js";
+import { filledCard, picksNow } from "../shared/interviewOptions.js";
 import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
 import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
@@ -405,6 +405,8 @@ export interface MergeInput {
   now: string;
   /** Asked only when an answer names a path. `problem`: dp cannot tell which files are closed. Left out: paths are checked by their form alone. */
   code?: () => CodeLook | { problem: string };
+  /** The home folder of the account dp runs as: a path below it is stored with `~/`. Left out: paths are stored as typed. */
+  home?: string;
 }
 
 /** A package a person described to have it known in every scan: the next one finds `system` by it. */
@@ -438,6 +440,12 @@ function noneOf(card: FilledCard): Record<string, InterviewValue> {
   const lists = card.choices.flatMap((c) => c.fields ?? []).filter((f) => f.kind === "ticks");
   return record(lists.map((f): [string, InterviewValue] => [f.key, { yes: [], no: f.options.map((o) => o.id).sort(cmp) }]));
 }
+
+/** `~/…` for a path in the home folder: interview.json is committed, and the name of an account stands in the path. */
+const homeShort = (p: string, home: string | undefined): string => {
+  const above = `${trimEndSlashes(home ?? "")}/`;
+  return above !== "/" && p.startsWith(above) ? `~/${p.slice(above.length)}` : p;
+};
 
 /** Where an error of one answer goes. */
 type Err = (at: string, message: string) => void;
@@ -508,7 +516,7 @@ class Values {
       if (!name) err(pointer(fat, "name"), "The file needs a name.");
       this.secret(f.local, pointer(fat, "local"), err);
       this.secret(name, pointer(fat, "name"), err);
-      return [{ local: f.local, name }];
+      return [{ local: homeShort(f.local, this.m.home), name }];
     });
   }
 
@@ -840,7 +848,9 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     const stored = answers.get(card.id);
     const values: Record<string, InterviewValue> = {};
     const taken: Record<string, "scan" | "bmo"> = {};
-    const given = input.values ?? {};
+    // A page that was open while a part went into another one sends the name it had.
+    const chosen = there.card.choices.find((c) => c.key === input.choice);
+    const given = chosen && input.values ? picksNow(fieldsAsked(there.card, chosen), input.values, there.section.lists, m.plan.listedAs.get(there.section.id)!) : (input.values ?? {});
     const vat = pointer(at, "values");
     if (input.choice === DONT_KNOW) {
       if (Object.keys(given).length) no(vat, "“I don't know” takes no values.");
@@ -909,7 +919,7 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     }
     if (is) known.push(is);
     // The same answer to a card that is asked again is given anew: only its time tells the build so.
-    if (!stored || moved || card.state === "changed" || answered(stored) !== answered(made)) answers.set(card.id, made);
+    if (!stored || moved || card.state === "changed" || answered(there.card.answer ?? stored) !== answered(made)) answers.set(card.id, made);
   };
 
   for (const [id, input] of Object.entries(save.answers ?? {})) {
@@ -965,6 +975,48 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
   }
   const notes = closed.length ? [`dp leaves this out from now on: ${closed.join(", ")}. A new scan also leaves it out of the counts.`] : [];
   return { errors, file: { ...file, answers: record(answers), context: record(context) }, intake, skipped, notes, checklist, known };
+}
+
+/**
+ * The answers after a scan that knows a package by what a person said of it ("know this package in every scan"). Its question gives
+ * way to the one about the system, which has its answer already. What they said next, of the line and in words, moves to the cards of
+ * the system. An answer that somebody gave there stays. `plan`: made from that scan.
+ */
+export function movedToSystems(file: InterviewFile, plan: InterviewPlan): InterviewFile {
+  const cards = new Map(plan.sections.flatMap((s) => s.cards.map((c) => [c.id, c] as const)));
+  const answers = new Map(Object.entries(file.answers));
+  for (const [id, a] of Object.entries(file.answers)) {
+    const system = cards.has(id) ? undefined : knownBy(id, a)?.system;
+    if (!system) continue;
+    const to = cardIds.system(system);
+    const [line, about] = [answers.get(cardIds.line(id)), answers.get(cardIds.about(id))];
+    const asked = cards.get(cardIds.line(to));
+    if (asked && line && !answers.has(asked.id)) {
+      answers.set(asked.id, { ...line, of: asked.of });
+      answers.delete(cardIds.line(id));
+    }
+    const there = answers.get(to);
+    const description = textIn(about?.values?.description);
+    // On main the system's own card writes nothing any more, and "I don't know" is no text: both go to the card that asks for it.
+    const described = cards.get(cardIds.about(to));
+    if (described && about && !answers.has(described.id) && (!description || cards.get(to)?.state === "inModel")) {
+      answers.set(described.id, { ...about, of: described.of });
+      answers.delete(cardIds.about(id));
+      continue;
+    }
+    if (there?.choice !== "yes" || !description || (textIn(there.values?.description) && there.taken?.description !== "scan")) continue;
+    const { description: _scan, ...taken } = there.taken ?? {};
+    const { taken: _taken, ...rest } = there;
+    answers.set(to, {
+      ...rest,
+      values: { ...there.values, description },
+      ...(Object.keys(taken).length ? { taken } : {}),
+      ...(!there.note && about!.note ? { note: about!.note } : {}),
+      ...(!there.files && about!.files ? { files: about!.files } : {}),
+    });
+    answers.delete(cardIds.about(id));
+  }
+  return { ...file, answers: record(answers) };
 }
 
 /** The answers with these cards set to "rejected in the review": no card offers that choice, so each is asked again and never built. */

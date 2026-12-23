@@ -425,7 +425,7 @@ export class ChecklistStore {
   }
 
   /**
-   * Interview questions nobody could answer (COD-17): an open question per key, in dp's own words, under "Import interview".
+   * Interview questions nobody could answer (COD-17): an open question per key, in dp's own words with the names the scan found, under "Import interview".
    * `source` is "starter" and `starter` is `interview:<16 hex digits of the sha1 of the card's ID>`: an older dp knows that source
    * and never counts its text as typed by a person. A key that is there in any status is not added again; `gone` removes the
    * item of a key only while it is open with nothing written on it. Throws when the checklist cannot be written or is full.
@@ -434,7 +434,7 @@ export class ChecklistStore {
     if (!add.length && !gone.length) return { added: 0, removed: 0 };
     this.files.load();
     this.files.refuse();
-    const starterOf = (key: string) => `interview:${sha1(key).slice(0, 16)}`;
+    const starterOf = (key: string) => `${FROM_INTERVIEW}${sha1(key).slice(0, 16)}`;
     const leaves = new Set(gone.map(starterOf));
     const old = this.files.records().filter((i) => i.starter !== undefined && leaves.has(i.starter) && i.status === "open" && !i.answer);
     const oldIds = new Set(old.map((i) => i.id));
@@ -583,12 +583,20 @@ export function typedAnswers(root: string): string[] {
     .filter(Boolean);
 }
 
-/** The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. */
+/** The start of `starter` of an item that an "I don't know" of the interview made. */
+const FROM_INTERVIEW = "interview:";
+
+/**
+ * The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. Not those of the
+ * interview: their questions hold names from the repository (a folder's path), also of a folder that was closed since, and the
+ * prompt takes what stands here as said by the person.
+ */
 export function answerNotes(root: string): { id: string | null; text: string }[] {
   const items = readItems(root);
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
   const out: { id: string | null; text: string }[] = [];
   for (const i of items) {
+    if (i.starter?.startsWith(FROM_INTERVIEW)) continue;
     const id = i.target && i.target.type !== "diagram" ? i.target.id : null;
     if (i.answer) out.push({ id, text: `${label[i.kind]} "${i.text}": ${i.answer}` });
     // Not typed by the person, so never evidence; still worth telling BMO so it neither asks again nor doubts it.

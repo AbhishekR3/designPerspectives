@@ -26,9 +26,10 @@ import {
   type InterviewTicks,
   type InterviewValue,
   type KeyCodeEntry,
+  type LevelAnalysis,
 } from "../../../src/shared/types.js";
 import { filledCard } from "../../../src/shared/interviewOptions.js";
-import { keyCodeLabel } from "../panels/keyCodeText.js";
+import { keyCodeLabel, sameEntry } from "../panels/keyCodeText.js";
 
 /** The label of the answer every card takes too (the server's `DONT_KNOW_LABEL`; a test keeps them the same). */
 export const DONT_KNOW_LABEL = "I don't know";
@@ -114,10 +115,13 @@ export function nextOpen(section: Pick<InterviewSection, "pages" | "cards">, pag
   return null;
 }
 
-/** The part to go on with after a part's draft reached the main model: the next one that is open and has something left. */
+/**
+ * The part to go on with after a part's draft reached the main model: the next open one with something left, else one before it,
+ * else the same one again (its draft can bring new questions, but they never hold back the next level).
+ */
 export function nextSection(sections: readonly InterviewSection[], after: string): InterviewSection | null {
   const i = sections.findIndex((s) => s.id === after);
-  return i < 0 ? null : (sections.slice(i + 1).find((s) => s.state === "open" && s.counts.left > 0) ?? null);
+  return i < 0 ? null : ([...sections.slice(i + 1), ...sections.slice(0, i + 1)].find((s) => s.state === "open" && s.counts.left > 0) ?? null);
 }
 
 /** "Go on with the containers (C2)": the words of the link after a draft is applied. */
@@ -134,13 +138,13 @@ export const positionText = (at: number, total: number): string => `Question ${a
 export const cardsText = (c: InterviewSection["counts"], alone = false): string | null =>
   c.cards.total === c.total ? null : `${alone ? "The questions" : "They"} hold ${plural(c.cards.total, "single answer")}, ${c.cards.left === 0 ? "none" : c.cards.left} left.`;
 
-/** An answer that may still be given adds questions. */
-export const canGrow = (s: Pick<InterviewSection, "cards">): boolean => s.cards.some((c) => c.state !== "inModel" && c.choices.some((x) => x.opens));
+/** Something is still open, and an answer that may be given adds questions. */
+export const canGrow = (s: Pick<InterviewSection, "cards">): boolean => s.cards.some(isLeft) && s.cards.some((c) => c.state !== "inModel" && c.choices.some((x) => x.opens));
 
 export const growText = (total: number): string => `${plural(total, "question")} so far; some answers add more.`;
 
 /** Null when the floor added none. */
-export const standingText = (n: number): string | null => (n === 0 ? null : `${plural(n, "standing question")} added because the scan found little to ask about.`);
+export const standingText = (n: number): string | null => (n === 0 ? null : `${plural(n, "general question")} added, because the scan found little to ask about.`);
 
 export const doneOf = (c: InterviewSection["counts"]): number => c.answered + c.unknown;
 
@@ -170,11 +174,23 @@ export const buildText = (s: Pick<InterviewSection, "level">, sections: readonly
   }`;
 
 const SUMMARY_NAMES = { about: "About", c1: "C1", c2: "C2", c3: "C3" } as const;
-/** "23 questions waiting: About 4, C1 12, C2 7" on the Import page. */
+/** "23 questions waiting: About 4, C1 12, C2 7" on the Import page; "7 questions waiting in C3" where only one level has any. */
 export function waitingText(s: InterviewSummary): string {
   if (s.questions === 0) return "Every question dp has now is answered.";
-  const each = (Object.keys(SUMMARY_NAMES) as (keyof typeof SUMMARY_NAMES)[]).filter((k) => s.levels[k].left > 0).map((k) => `${SUMMARY_NAMES[k]} ${s.levels[k].left}`);
-  return `${plural(s.questions, "question")} waiting${each.length ? `: ${each.join(", ")}` : ""}`;
+  const left = (Object.keys(SUMMARY_NAMES) as (keyof typeof SUMMARY_NAMES)[]).filter((k) => s.levels[k].left > 0);
+  const where = left.length === 0 ? "" : left.length === 1 ? ` in ${SUMMARY_NAMES[left[0]!]}` : `: ${left.map((k) => `${SUMMARY_NAMES[k]} ${s.levels[k].left}`).join(", ")}`;
+  return `${plural(s.questions, "question")} waiting${where}`;
+}
+
+/** The candidates of the readiness table's levels: not the source files (C4), and not the questions about the system, which have a line of their own. */
+export function levelsLeft(levels: readonly Pick<LevelAnalysis, "level" | "inScope" | "candidates" | "undecided">[]): { candidates: number; undecided: number } {
+  const all = levels.filter((l) => l.inScope && l.level !== "c4");
+  return { candidates: all.reduce((n, l) => n + l.candidates, 0), undecided: all.reduce((n, l) => n + l.undecided, 0) };
+}
+export function leftText({ candidates, undecided }: { candidates: number; undecided: number }): string {
+  if (candidates === 0) return "No candidates to decide";
+  if (undecided > 0) return `${candidates - undecided} of ${plural(candidates, "candidate")} decided`;
+  return candidates === 1 ? "The one candidate is decided" : `All ${candidates} candidates decided`;
 }
 
 /** What the page says after a save. `before`, `now`: how many questions the part had and has. */
@@ -305,6 +321,13 @@ export function valueLines(f: FilledField, v: InterviewValue): string[] {
   return (c as KeyCodeEntry[]).map(keyCodeLabel);
 }
 const columnText = (c: InterviewColumn<InterviewOption[]>, v: string): string => (c.options ? optionLabel(c.options, v) : v);
+/** The same in short, for a list of questions: a row is what it names, or the two ends of a line. */
+function shortLines(f: FilledField, v: InterviewValue): string[] {
+  if (f.kind !== "rows" || !Array.isArray(v)) return valueLines(f, v);
+  const [a, b] = f.columns;
+  const shown = a?.options && b?.options ? [a, b] : f.columns.slice(0, 1);
+  return (cleanValue(f, v) as RowValue[]).map((r) => shown.map((c) => columnText(c, r[c.key] ?? "")).join(" → "));
+}
 
 // ---------------------------------------------------------------- a card's draft
 
@@ -314,6 +337,8 @@ export interface CardDraft {
   values: Readonly<Record<string, InterviewValue>>;
   note: string;
   files: readonly InterviewFileRef[];
+  /** Typed or picked for a field and not added to it yet ("add your own", "One of its files"), by field. It counts as part of the answer. */
+  pending?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -341,14 +366,58 @@ const allFields = (card: Pick<FilledCard, "choices" | "fields">): Map<string, Fi
   return out;
 };
 
+/** The draft after a change of one field: its value, what stands in its "add" box, or both. */
+export function withField(draft: CardDraft, key: string, value: InterviewValue | undefined, pending?: string): CardDraft {
+  const next = value === undefined ? draft : { ...draft, values: { ...draft.values, [key]: value } };
+  if (pending === undefined) return next;
+  const { [key]: _, ...others } = draft.pending ?? {};
+  const all = pending ? { ...others, [key]: pending } : others;
+  return { ...next, pending: Object.keys(all).length > 0 ? all : undefined };
+}
+
+/** The draft with what was typed or picked and not added yet, in its field: what is asked about, checked and saved. */
+export function withPending<T extends CardDraft>(card: Pick<FilledCard, "choices" | "fields">, draft: T): T {
+  if (!draft.pending) return draft;
+  const fields = allFields(card);
+  const values: Record<string, InterviewValue> = { ...draft.values };
+  for (const [key, x] of Object.entries(draft.pending)) {
+    const f = fields.get(key);
+    const text = x.trim();
+    if (!f || !text) continue;
+    const v = fieldValue(f, values);
+    if (f.kind === "ticks" && isTicks(v) && !v.yes.includes(TYPED + text)) values[key] = { ...v, yes: [...v.yes, TYPED + text] };
+    else if (f.kind === "keyCode") {
+      const has = v as KeyCodeEntry[];
+      if (has.length < f.max && !has.some((e) => sameEntry(e, { path: text }))) values[key] = [...has, { path: text }];
+    }
+  }
+  return { ...draft, values, pending: undefined };
+}
+
+/** Two values say the same. The order in which boxes were ticked says nothing. */
+function sameValue(f: FilledField, a: InterviewValue, b: InterviewValue): boolean {
+  const flat = (v: InterviewValue): string => {
+    const c = cleanValue(f, v);
+    return JSON.stringify(isTicks(c) ? [...c.yes].sort() : c);
+  };
+  return flat(a) === flat(b);
+}
+
 /** Text, ticks, a note or a file that differ from `base`: what a move would lose. A choice alone is no text. */
 export function hasUnsaved(card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft, base: CardDraft): boolean {
   if (draft.note.trim() !== base.note.trim() || JSON.stringify(draft.files) !== JSON.stringify(base.files)) return true;
   const fields = allFields(card);
-  return Object.keys(draft.values).some((k) => {
+  const { values } = withPending(card, draft);
+  return Object.keys(values).some((k) => {
     const f = fields.get(k);
-    return !!f && JSON.stringify(cleanValue(f, fieldValue(f, draft.values))) !== JSON.stringify(cleanValue(f, fieldValue(f, base.values)));
+    return !!f && !sameValue(f, fieldValue(f, values), fieldValue(f, base.values));
   });
+}
+
+/** Another answer, or text that is not saved: what a save of this card would change. */
+export function changedBy(card: Pick<FilledCard, "choices" | "fields" | "answer" | "state">, draft: CardDraft): boolean {
+  const base = draftOf(card);
+  return draft.choice !== base.choice || hasUnsaved(card, draft, base);
 }
 
 /**
@@ -359,12 +428,14 @@ export function missing(card: Pick<FilledCard, "choices" | "fields">, draft: Car
   const choice = choiceOf(card, draft.choice);
   if (!choice) return null;
   const asked = [...(choice === card.choices[0] ? card.fields : []), ...(choice.fields ?? [])];
-  return asked.find((f) => f.required && isEmptyValue(f, fieldValue(f, draft.values))) ?? null;
+  const { values } = withPending(card, draft);
+  return asked.find((f) => f.required && isEmptyValue(f, fieldValue(f, values))) ?? null;
 }
 
 /** The body for one card. "I don't know" takes no values; every other answer sends each value the page shows, dp's own too. */
 export function answerOf(card: FilledCard, draft: CardDraft & { choice: string }): InterviewAnswerInput {
-  const values = draft.choice === DONT_KNOW ? [] : fieldsWith(card, draft.choice).map((f) => [f.key, cleanValue(f, fieldValue(f, draft.values))] as const);
+  const all = withPending(card, draft).values;
+  const values = draft.choice === DONT_KNOW ? [] : fieldsWith(card, draft.choice).map((f) => [f.key, cleanValue(f, fieldValue(f, all))] as const);
   return {
     choice: draft.choice,
     ...(values.length ? { values: Object.fromEntries(values) } : {}),
@@ -404,10 +475,9 @@ export function pageBody(cards: readonly FilledCard[], drafts: Readonly<Record<s
   let own = 0;
   for (const c of cards) {
     const d = drafts[c.id];
-    const base = draftOf(c);
-    if (d && (d.choice !== base.choice || hasUnsaved(c, d, base))) {
+    if (d && changedBy(c, d)) {
       const empty = missing(c, d);
-      if (d.choice === null && base.choice !== null) answers[c.id] = null;
+      if (d.choice === null && draftOf(c).choice !== null) answers[c.id] = null;
       else if (d.choice === null) wrong.push({ card: c.id, field: null, message: "Pick an answer for this one." });
       else if (empty) wrong.push({ card: c.id, field: empty.key, message: emptyText(empty.label) });
       else answers[c.id] = answerOf(c, { ...d, choice: d.choice });
@@ -419,9 +489,48 @@ export function pageBody(cards: readonly FilledCard[], drafts: Readonly<Record<s
   return { body: { ...(given ? { answers } : {}), ...(taken ? { approve } : {}) }, count: given + taken, own, wrong };
 }
 
-/** How a card stands, for the lists. The label of the only answer there is ("Save") says nothing. */
-export function stateWords(c: Pick<FilledCard, "state" | "answer" | "choices">): string {
-  if (c.state === "answered") return (c.answer && c.choices.length > 1 && choiceLabel(c, c.answer.choice)) || "answered";
+/**
+ * What "Approve all of these" does with the card on screen: what stands there is the answer. dp's first answer is filled in only
+ * where dp backs the card; a note on another one is no answer, so it is left out. Null: nothing there that counts.
+ */
+export function groupDraft(card: FilledCard, draft: CardDraft): CardDraft | null {
+  if (!changedBy(card, draft)) return null;
+  if (draft.choice !== null) return draft;
+  const first = card.choices[0];
+  return card.state === "open" && card.backed && first ? { ...draft, choice: first.key } : null;
+}
+
+/** The name dp would give what it adds, where the card is not called that already: a folder becomes a part with a name of its own. */
+function proposedName(c: Pick<FilledCard, "fields" | "choices" | "name">): string | null {
+  if (c.fields.some((f) => f.key === "name")) return null;
+  const f = c.choices.flatMap((x) => x.fields ?? []).find((x) => x.key === "name" && x.kind === "text");
+  const name = f?.kind === "text" ? (f.value ?? "").trim() : "";
+  return name && name !== c.name ? name : null;
+}
+
+const LINE_MAX = 60;
+/** The first few lines of a value, cut: "SAP, Mail, Old files and 2 more". */
+function shortText(lines: readonly string[], max = 3): string {
+  const cut = lines.slice(0, max).map((l) => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX - 1)}…` : l));
+  return cut.join(", ") + (lines.length > max ? ` and ${lines.length - max} more` : "");
+}
+
+/** An answer in words: which one, and what was typed, picked or ticked with it. The label of the only answer there is ("Save") says nothing. */
+function answerWords(c: Pick<FilledCard, "answer" | "choices" | "fields" | "name">): string {
+  if (!c.answer) return "";
+  const choice = choiceOf(c, c.answer.choice);
+  const values = c.answer.values ?? {};
+  const only = c.choices.length === 1;
+  const lines = [...(only ? c.fields : []), ...(choice?.fields ?? [])].flatMap((f) => shortLines(f, fieldValue(f, values)));
+  const what = lines.length > 0 ? shortText(lines) : choice === c.choices[0] && !only ? (proposedName(c) ?? "") : "";
+  // "The ticked ones; the others are libraries": what is named after it are the ticked ones.
+  const label = only ? "" : (choiceLabel(c, c.answer.choice) ?? "");
+  return [what ? label.split(";")[0]! : label, what].filter(Boolean).join(": ");
+}
+
+/** How a card stands, for the lists. */
+export function stateWords(c: Pick<FilledCard, "state" | "answer" | "choices" | "fields" | "name">): string {
+  if (c.state === "answered") return answerWords(c) || "answered";
   return c.state === "open" ? "not answered" : c.state === "changed" ? "look at it again" : c.state === "unknown" ? DONT_KNOW_LABEL : "in the model";
 }
 /** How a page stands: its card, or how many of its rows are answered. */
@@ -432,7 +541,8 @@ export const pageWords = (cards: readonly FilledCard[], rows: boolean): string =
 export const proposalText = (card: Pick<FilledCard, "fields">): string => card.fields.flatMap((f) => (f.kind === "each" ? [] : valueLines(f, prefillOf(f)))).join(" · ");
 
 /** The same for a list of open cards, where one that dp would leave out, or has nothing to write for, says which answer it would take. */
-export const wouldText = (card: Pick<FilledCard, "fields" | "backed" | "choices">): string => proposalText(card) || (card.backed ? (card.choices[0]?.label ?? "") : "");
+export const wouldText = (card: Pick<FilledCard, "fields" | "backed" | "choices" | "name">): string =>
+  [proposedName(card), proposalText(card)].filter(Boolean).join(" · ") || (card.backed ? (card.choices[0]?.label ?? "") : "");
 
 /** The first options of an answer that asks to tick some: what they are is needed to pick the answer at all. Null where there are none. */
 export function optionsText(c: InterviewChoice<InterviewOption[]>, max = 8): string | null {
@@ -449,12 +559,23 @@ export function optionsText(c: InterviewChoice<InterviewOption[]>, max = 8): str
 /** The label of an answer, or null when the card does not offer it (any more): a card that is in the model has no choices. */
 export const choiceLabel = (card: Pick<FilledCard, "choices">, key: string): string | null => (key === DONT_KNOW ? DONT_KNOW_LABEL : (choiceOf(card, key)?.label ?? null));
 
+/** One of the general questions of a level. Inside a container it is named after the container, which says nothing in a list. */
+const isGeneral = (id: string): boolean => /^c\d:ask:/.test(id);
 /** What to call each card in a list: the name it is about, or its question where it has none or shares it ("api", six times). */
 export function cardNames(cards: readonly Pick<FilledCard, "id" | "name" | "question">[]): ReadonlyMap<string, string> {
   const times = new Map<string, number>();
   for (const c of cards) if (c.name) times.set(c.name, (times.get(c.name) ?? 0) + 1);
-  return new Map(cards.map((c) => [c.id, c.name && times.get(c.name) === 1 ? c.name : c.question]));
+  return new Map(cards.map((c) => [c.id, c.name && !isGeneral(c.id) && times.get(c.name) === 1 ? c.name : c.question]));
 }
+
+/**
+ * What becomes of the path of a file outside the code: the answers are committed, so a home folder would put a user name in git.
+ * dp can shorten it only where the page and the server are on the same computer (`canOpen`).
+ */
+export const homePathText = (canOpen: boolean): string =>
+  canOpen
+    ? "The path is saved in the project and committed with it. dp writes your home folder as ~/, so your user name stays out of it."
+    : "The path is saved in the project as you type it, and committed with it. Start it with ~/ instead of your home folder to leave your user name out.";
 
 /** "Answered by anna, 1/2/2026"; without a name where nobody is signed in. */
 export const byWhom = (what: string, by: string | null, when: string): string => (by ? `${what} by ${by}, ${when}` : `${what} ${when}`);
@@ -472,10 +593,10 @@ export function addBackAnswer(card: FilledCard | undefined, path: string): Inter
   return answerOf(card, { ...d, choice, values: { ...d.values, [f.key]: { ...(fieldValue(f, d.values) as RowValue), [item.id]: "back" } } });
 }
 
-/** "C2: Old job, Mail relay; C3: helpers": the rejected ones, for the line about finalizing. At most `max` names. */
-export function rejectedText(items: readonly Pick<InterviewRejected, "level" | "name">[], max = 20): string {
+/** "C2: Old job (Ann), Mail relay (Ben); C3: helpers": the rejected ones and who rejected them, for the line about finalizing. At most `max` names. */
+export function rejectedText(items: readonly Pick<InterviewRejected, "level" | "name" | "by">[], max = 20): string {
   const shown = items.slice(0, max);
-  const levels = [...new Set(shown.map((r) => r.level))].map((l) => `${l.toUpperCase()}: ${shown.flatMap((r) => (r.level === l ? [r.name] : [])).join(", ")}`);
+  const levels = [...new Set(shown.map((r) => r.level))].map((l) => `${l.toUpperCase()}: ${shown.flatMap((r) => (r.level === l ? [r.by ? `${r.name} (${r.by})` : r.name] : [])).join(", ")}`);
   return levels.join("; ") + (items.length > max ? `, and ${items.length - max} more` : "");
 }
 
@@ -508,10 +629,40 @@ export const ofCard = (errors: readonly FieldError[], card: string): FieldError[
   return errors.filter((e) => ids.some((id) => e.pointer === `/answers/${id}` || e.pointer.startsWith(`/answers/${id}/`)));
 };
 
+/** The first card, in the order of the page, that a refusal names, and the field; no field: the answer, the note or a file. */
+export function firstProblem(errors: readonly FieldError[], cards: readonly string[]): { card: string; field: string | null } | null {
+  const card = cards.find((c) => ofCard(errors, c).length > 0);
+  return card === undefined ? null : { card, field: Object.keys(fieldProblems(errors, card))[0]?.split("/")[0] ?? null };
+}
+
+/** A refusal card by card, each sentence once, and what names no card of the page. */
+export function problemsByCard(errors: readonly FieldError[], cards: readonly string[]): { cards: { card: string; message: string }[]; rest: string[] } {
+  const mine = cards.map((card) => ({ card, errors: ofCard(errors, card) }));
+  const named = new Set(mine.flatMap((c) => c.errors));
+  return {
+    cards: mine.flatMap(({ card, errors: e }) => [...new Set(e.map((x) => x.message))].map((message) => ({ card, message }))),
+    rest: [...new Set(errors.filter((e) => !named.has(e)).map((e) => e.message))],
+  };
+}
+
+/** A refusal once a person changed one of its cards: what it says of the others stays. Null: it is over. */
+export function withoutCard<T extends { message: string; errors: readonly FieldError[] }>(failed: T, card: string): T | null {
+  const gone = new Set(ofCard(failed.errors, card));
+  if (gone.size === 0 && failed.errors.length > 0) return failed;
+  const errors = failed.errors.filter((e) => !gone.has(e));
+  // The server's own sentence joins the problems the same way.
+  return errors.length === 0 ? null : { ...failed, errors, message: [...new Set(errors.map((e) => e.message))].slice(0, 5).join(" ") };
+}
+
 // ---------------------------------------------------------------- keys
 
-/** What the focus is on. `button`: also a link, a summary, or anything else Enter works by itself. */
-export type KeyTarget = "page" | "button" | "input" | "area" | "select" | "radio";
+/**
+ * What the focus is on. `question`: its heading, where every move puts the focus. `answer`: one of its answers. `tick`: a check
+ * box. `button`: any other button, a link or a summary. `page`: nothing of these.
+ */
+export type KeyTarget = "question" | "answer" | "tick" | "radio" | "input" | "area" | "select" | "button" | "page";
+/** A control that holds a value. */
+const FIELDS: ReadonlySet<KeyTarget> = new Set(["tick", "radio", "input", "area", "select"]);
 
 export interface KeyPress {
   key: string;
@@ -576,19 +727,21 @@ export function interviewKey(e: KeyPress, s: KeyState): KeyResult {
     if (e.repeat || s.busy) return e.target === "area" || e.target === "select" ? pass : act(null);
     if (e.alt) return pass;
     if (e.mod) {
-      // On a page of rows the answers are selects, so it saves from every control there.
-      if (e.target !== "area" && e.target !== "input" && s.view !== "rows") return pass;
+      // On a page of rows the answers are selects, so it saves from everywhere there.
+      if (!FIELDS.has(e.target) && s.view !== "rows") return pass;
       const saves = s.view === "rows" || (s.view === "card" && s.enter !== null && s.enter !== "next");
       return s.locked || !saves ? act(null) : act(s.view === "card" && s.enter === "first" ? { do: "choose", index: 0 } : { do: "save" });
     }
-    if (e.target === "button" || e.target === "area" || e.target === "select" || s.view !== "card" || s.enter === null) return pass;
+    // On the question itself, and in a one-line text as in any form. Never on another control: a stray Enter answers nothing.
+    if ((e.target !== "question" && e.target !== "input") || s.view !== "card" || s.enter === null) return pass;
     if (s.enter === "first") return act({ do: "choose", index: 0 });
     return act({ do: s.enter });
   }
   if (e.mod || e.alt || e.repeat || s.busy) return pass;
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shift && !typing && e.target !== "radio" && s.view !== "section") return act({ do: e.key === "ArrowLeft" ? "previous" : "next" });
-  // `key`, not `code`, and with Shift too: the digits of a French keyboard are typed with Shift.
-  if (/^[0-9]$/.test(e.key) && !typing && s.view === "card" && !s.locked) {
+  // Only on the question or one of its answers (WCAG 2.1.4). `key`, not `code`, and with Shift too: the digits of a French
+  // keyboard are typed with Shift.
+  if (/^[0-9]$/.test(e.key) && (e.target === "question" || e.target === "answer") && s.view === "card" && !s.locked) {
     const n = Number(e.key);
     if (n === 0) return act({ do: "dont-know" });
     if (n <= Math.min(s.choices, 4)) return act({ do: "choose", index: n - 1 });
@@ -596,13 +749,15 @@ export function interviewKey(e: KeyPress, s: KeyState): KeyResult {
   return pass;
 }
 
-/** The line under the answers. Enter is left out where it does nothing. `lines`: a field takes several lines, where Enter starts a new one. */
-export function keysText(enter: EnterDoes, choices: number, lines = false): string {
+/** The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save (`enterKept`). */
+export function keysText(enter: EnterDoes, choices: number, fields = false): string {
   const n = Math.min(choices, 4);
   return [
     ...(enter === "first" ? ["Enter: first answer"] : enter === "save" ? ["Enter: save"] : enter === "next" ? ["Enter: go on"] : []),
+    ...(fields && (enter === "first" || enter === "save") ? ["Ctrl/Cmd+Enter: save from any field"] : []),
     ...(n > 0 ? [`${n === 1 ? "1" : `1 to ${n}`}: pick`, `0: ${DONT_KNOW_LABEL}`] : []),
     "← →: other questions",
-    ...(lines && (enter === "first" || enter === "save") ? ["Ctrl/Cmd+Enter: save from a large text box"] : []),
   ].join(" · ");
 }
+/** Enter belongs to the field itself: a list, a check box, a text of several lines. */
+export const enterKept = (f: FilledField): boolean => f.kind !== "text" || (f.lines ?? 1) > 1;

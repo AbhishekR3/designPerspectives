@@ -5,12 +5,14 @@
  *
  * Two rules hold for every level:
  * - **A thing has one name in every line and list**: its card (`card:c2:api`), also once it is on main, else `el:<ID>`. So an
- *   answer that names it stands when its draft is applied.
+ *   answer that names it stands when its draft is applied. What a person typed in a row or ticked as a file is such a thing from
+ *   the answer on, under the key of its row (`card:c3:ask:shop:missing#server`), so every list below offers it. One that went into
+ *   another thing is that one (`SectionBuild.listedAs`).
  * - **What dp itself would leave out is no end of a line yet**: a local test tool, a part that looks like the same as another, a
  *   store you may run yourself. Its lines are asked once a person said that it stays, so no question rests on an open one.
  */
 
-import { pathsCover, slugify } from "../core/modelEdits.js";
+import { pathsCover, slugify, splitTech } from "../core/modelEdits.js";
 import {
   DONT_KNOW,
   type ImportEvidence,
@@ -27,8 +29,9 @@ import {
   type ScanPackage,
   type UnknownDependency,
 } from "../shared/types.js";
+import { optionsOf } from "../shared/interviewOptions.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
-import { rowsOf, type Met, type Need, type StandingQuestion } from "./interviewBank.js";
+import { shownAt, STANDING, type Met, type Need, type StandingQuestion } from "./interviewBank.js";
 import {
   ADDRESS_ENDINGS,
   BACKED_START_KINDS,
@@ -39,20 +42,24 @@ import {
   counted,
   EMPTY_NAMES,
   familyOf,
+  fileKey,
   FILES_SHOWN,
   fill,
   GROUPS,
+  languagesOf,
   LAYER_NAMES,
   MANIFESTS_MAX,
   nameSlug,
+  OTHER_CATEGORY,
   OTHER_SYSTEMS,
   OWN_ADDRESS_NAMES,
   PACKAGES_SHOWN,
   PEOPLE,
   readsBack,
-  rowKey,
+  rowCard,
   SKIPPED_SHOWN,
   STORE_NAME_STARTS,
+  typedThings,
   WEBHOOK_LABEL,
   writesDraft,
   type CategoryWords,
@@ -66,6 +73,7 @@ import {
   cleanPath,
   cmp,
   dirOf,
+  fileTitles,
   fingerprint,
   groundOf,
   isInfra,
@@ -80,10 +88,12 @@ import {
   TOP,
   upward,
   type Ground,
+  type Inside,
   type ScannedPart,
   type SharedCode,
 } from "./interviewGround.js";
 import { ASIDE, SAW, SKIPPED } from "./interviewTexts.js";
+import { archTypeOf, STORE_TYPES } from "./knownServices.js";
 import { skippedName, type Fact } from "./scan.js";
 
 export interface PlannedCard {
@@ -132,6 +142,8 @@ export interface SectionBuild {
   lists: SectionLists;
   /** An option that a stored answer picked is still there. */
   offers(ref: string): boolean;
+  /** The name the lists have for a picked thing today: another one when it went into something else since. Itself where dp knows of none. */
+  listedAs(ref: string): string;
   /** For the standing questions. */
   needs: ReadonlySet<Need>;
   met: ReadonlySet<Met>;
@@ -211,7 +223,7 @@ interface Make {
   intake?: string[];
   place?: Place;
   /** A standing question has its wording and its choices in the bank. */
-  standing?: { question: string; q: StandingQuestion };
+  standing?: { question: string; why: string; q: StandingQuestion };
 }
 
 const groupKey = (section: string): keyof typeof GROUPS => (section === "c3" ? "choose" : section.startsWith("c3:") ? "c3" : (section as "about" | "c1" | "c2"));
@@ -262,7 +274,7 @@ function make(section: string, m: Make): PlannedCard {
       return f === null ? [] : [fieldOf(spec, f ?? {}, options, all)];
     });
   // "Part of another one", where there is no other one: nobody could fill it in.
-  const optionsIn = (o: InterviewOptions): InterviewOption[] => (Array.isArray(o) ? o : all(o.list as OptionSource).filter((x) => x.id !== o.but));
+  const optionsIn = (o: InterviewOptions): InterviewOption[] => (Array.isArray(o) ? o : optionsOf(o, { [o.list]: all(o.list as OptionSource) }));
   const canBe = (f: InterviewField): boolean => !((f.kind === "pick" || f.kind === "ticks") && f.required && f.typed === undefined) || optionsIn(f.options).length > 0;
   const filled = m.words ?? {};
   const group = m.group ?? family.group;
@@ -272,7 +284,7 @@ function make(section: string, m: Make): PlannedCard {
       step: groupsOf(section).find((g) => g.id === group)!.step,
       group,
       question: m.standing ? m.standing.question : fill(wording!.question, filled),
-      why: m.standing ? m.standing.q.why : fill(wording!.why, filled),
+      why: m.standing ? m.standing.why : fill(wording!.why, filled),
       ...(m.name ? { name: m.name } : {}),
       saw: m.saw ?? [],
       basis: m.standing ? "standing" : family.basis,
@@ -388,12 +400,23 @@ interface Thing {
   category?: CategoryWords;
   archType?: string;
   place?: Place;
+  /** Of a thing a person typed or ticked, which has no card: the one with that answer. */
+  by?: string;
+  /** What stands for it in the ID of a line, when that is not its card. */
+  line?: string;
+  /** The description dp proposes when it has none: that of the kind of service a person picked. */
+  says?: string;
+  /** Nobody is asked what a system is built with. */
+  system?: true;
 }
 
 const onMain = (e: InterviewObject): PlannedCard["onMain"] => ({ id: e.id, name: e.name });
 
+/** The first of its code paths that is a folder with code. */
+const codeFolder = (g: Ground, e: InterviewObject): string | null => e.codePaths.find((p) => g.ev.sources.count(p) > 0) ?? null;
+
 /** A thing on main. `card`: the card it keeps. */
-function mainThing(e: InterviewObject, card: string | null, folder: string | null, more: Partial<Thing> = {}): Thing {
+function mainThing(g: Ground, e: InterviewObject, card: string | null, folder: string | null, more: Partial<Thing> = {}): Thing {
   return {
     ref: card === null ? `el:${e.id}` : `card:${card}`,
     card: card ?? cardIds.element(e.id),
@@ -404,9 +427,117 @@ function mainThing(e: InterviewObject, card: string | null, folder: string | nul
     paths: e.codePaths,
     description: e.description,
     technology: e.technologies.join(", "),
-    archType: e.archType,
+    archType: e.archType || (e.kind === "container" ? g.storeType(e.technologies) : undefined),
+    ...(e.kind === "softwareSystem" ? { system: true } : {}),
     ...more,
   };
+}
+
+// ---------------------------------------------------------------- what a person typed
+
+/** A thing a person typed or ticked in the answer of the card `by`. `key`: its key in `InterviewFile.made`. */
+function typedThing(g: Ground, by: string, key: string, t: Pick<Thing, "name"> & Partial<Thing>): Thing {
+  const paths = t.paths ?? [];
+  return {
+    ref: `card:${key}`,
+    card: key,
+    by,
+    el: null,
+    added: true,
+    folder: paths.map(cleanPath).find((p) => g.ev.sources.count(p) > 0) ?? null,
+    description: "",
+    technology: "",
+    ...(paths.length ? { place: { path: paths[0]! } } : {}),
+    ...t,
+    paths,
+  };
+}
+
+/**
+ * What the rows of an answer name, people aside: nothing of a deeper level can name those. Nor can anything have a line to our own
+ * system: a row with its name makes nothing, and the build says why.
+ */
+function typedIn(s: Scope, card: string): Thing[] {
+  const a = s.given(card);
+  if (!a || s.choice(card) === null) return [];
+  const ours = nameSlug(s.g.own.name);
+  return typedThings(card, a)
+    .filter((t) => t.type !== "person" && !t.clash && !(t.type === "system" && nameSlug(t.name) === ours))
+    .map((t) =>
+      typedThing(s.g, card, t.key, {
+        name: t.name,
+        description: t.description,
+        technology: t.technologies.join(", "),
+        ...(t.archType ? { archType: t.archType } : {}),
+        ...(t.type === "system" ? { system: true } : {}),
+        paths: t.codePaths,
+      }),
+    );
+}
+
+/** What the answers to the standing questions of a level name, in the order of the page. An answered question is always asked. */
+const typedStanding = (s: Scope, level: InterviewLevel, container?: string): Thing[] =>
+  [...STANDING[level]].sort((a, b) => shownAt(level, a) - shownAt(level, b)).flatMap((q) => typedIn(s, cardIds.standing(level, q.key, container)));
+
+/** Rows of two questions can name one thing: the one something was said of already keeps its name, else the first one does. */
+function saidFirst(s: Scope, typed: readonly Thing[]): Thing[] {
+  const said = (t: Thing): boolean => [cardIds.about, cardIds.owner, cardIds.files].some((id) => s.stored(id(t.card)) !== undefined);
+  return [...typed.filter(said), ...typed.filter((t) => !said(t))];
+}
+
+/**
+ * The typed things an earlier build put on main: there they keep the name of their row, also when somebody renamed the element or
+ * the row since. Only an element that answers are about by its own ID stays `el:<ID>`. Gives back the ones that are not on main.
+ */
+function typedOnMain(s: Scope, typed: readonly Thing[], things: Map<EndRef, Thing>, joined: Map<EndRef, string>, ...kinds: InterviewObject["kind"][]): Thing[] {
+  const { g } = s;
+  return saidFirst(s, typed).filter((t) => {
+    // The row can be another kind of thing by now than the one it made: then that one is not it.
+    const el = elementFor(g, t.card, ...kinds.filter((k) => (k === "softwareSystem") === (t.system === true)));
+    if (!el) return true;
+    const there = [...things.values()].find((x) => x.el?.id === el.id);
+    if (there || g.byOwnId.has(el.id)) {
+      const ref = there?.ref ?? `el:${el.id}`;
+      if (ref !== t.ref) joined.set(t.ref, ref);
+    } else things.set(t.ref, mainThing(g, el, t.card, codeFolder(g, el), { by: t.by!, ...(t.line === undefined ? {} : { line: t.line }), ...(t.place ? { place: t.place } : {}) }));
+    return false;
+  });
+}
+
+/**
+ * The name an element of main goes on under although a folder or a service has its code (`card`): that of the row or the ticked file
+ * that made it, or of what that card's own answer put its code into (`which`). Else everything answered about the thing before its
+ * draft would be asked again after it, as of another one. undefined: the card's own.
+ */
+function otherName(s: Scope, typed: readonly Thing[], ...kinds: InterviewObject["kind"][]): (card: string, e: InterviewObject, which: string) => string | undefined {
+  const { g } = s;
+  const rows = new Map<string, EndRef>();
+  for (const t of saidFirst(s, typed)) {
+    const el = elementFor(g, t.card, ...kinds);
+    if (el && !rows.has(el.id)) rows.set(el.id, t.ref);
+  }
+  return (card, e, which) => (own(g.i.file.made, card) === e.id ? undefined : (rows.get(e.id) ?? (which && onMainId(g, which) === e.id ? which : undefined)));
+}
+
+/** The other typed things. One name is one thing, as in the build: a name that is there already goes to that thing, and brings what it has not. */
+function typedBeside(typed: readonly Thing[], things: Map<EndRef, Thing>, joined: Map<EndRef, string>): void {
+  const key = (t: Thing): string => `${t.system ? "system" : ""}\u0000${nameSlug(t.name)}`;
+  const named = new Map<string, Thing>();
+  for (const t of things.values()) if (t.el?.kind !== "person" && !named.has(key(t))) named.set(key(t), t);
+  for (const t of typed) {
+    const there = named.get(key(t));
+    if (!there) {
+      things.set(t.ref, t);
+      named.set(key(t), t);
+      continue;
+    }
+    if (there.ref !== t.ref) joined.set(t.ref, there.ref);
+    if (!there.el) there.added = true;
+    if (!there.description.trim()) there.description = t.description;
+    if (!there.technology.trim()) there.technology = t.technology;
+    if (!there.archType && t.archType) there.archType = t.archType;
+    if (!there.el || !there.paths.length) there.paths = [...new Set([...there.paths, ...t.paths])];
+  }
 }
 
 const optionOf = (t: Thing): InterviewOption => ({ id: t.ref, label: t.name, ...(t.technology ? { detail: t.technology } : {}) });
@@ -419,7 +550,7 @@ function aboutCard(s: Scope, t: Thing, around = ""): PlannedCard[] {
   const id = cardIds.about(t.card);
   const noDescription = !t.description.trim();
   // A file or a folder has none.
-  const noTechnology = s.section !== "c1" && t.archType !== "storage" && !t.technology.trim();
+  const noTechnology = !t.system && t.archType !== "storage" && !t.technology.trim();
   const base = { id, words: { name: t.name }, name: t.name, ...(t.place ? { place: t.place } : {}) };
   if (!noDescription && !noTechnology) return t.el && s.stored(id) ? [make(s.section, { ...base, onMain: onMain(t.el) })] : [];
   const language = t.folder === null ? around : s.g.ev.sources.language(t.folder);
@@ -427,9 +558,9 @@ function aboutCard(s: Scope, t: Thing, around = ""): PlannedCard[] {
     make(s.section, {
       ...base,
       ...(noDescription ? {} : { variant: "technology" }),
-      ...(t.el ? {} : { after: t.card }),
+      ...(t.el ? {} : { after: t.by ?? t.card }),
       fields: {
-        description: noDescription ? { required: true, offers: offersOf(s.g.ev, t.folder) } : null,
+        description: noDescription ? { required: true, ...(t.says ? { value: t.says } : {}), offers: offersOf(s.g.ev, t.folder) } : null,
         technology: noTechnology ? { ...(noDescription ? {} : { required: true as const }), offers: language ? [{ text: language }] : [] } : null,
       },
       // An empty field is all this card can write, so main has nothing there: once it has, the field is gone, and so is this mark.
@@ -514,9 +645,7 @@ function categoriesFound(g: Ground): Set<string> {
   return new Set(found.flatMap((s) => (s ? [s.category] : [])));
 }
 
-/** The `archType` of what only keeps things: nobody opens a database, and it calls nobody. */
-const STORES: ReadonlySet<string> = new Set(["database", "cache", "queue", "storage"]);
-const isStore = (t: Pick<Thing, "archType">): boolean => STORES.has(t.archType ?? "");
+const isStore = (t: Pick<Thing, "archType">): boolean => STORE_TYPES.has(t.archType ?? "");
 /** What a level's things offer in a list: by name, the databases and queues after the parts that do something. */
 const thingOptions = (things: Iterable<Thing>): InterviewOption[] => {
   const all = [...things];
@@ -528,18 +657,23 @@ const thingOptions = (things: Iterable<Thing>): InterviewOption[] => {
   );
 };
 function listsOf(source: (name: OptionSource) => InterviewOption[]): SectionLists {
-  const made = new Map<OptionSource, { list: InterviewOption[]; ids: ReadonlySet<string> }>();
+  /** `askers`: the cards whose rows are in it. */
+  const made = new Map<OptionSource, { list: InterviewOption[]; ids: ReadonlySet<string>; askers: ReadonlySet<string> }>();
   const get = (name: OptionSource) => {
     let there = made.get(name);
     if (!there) {
       const list = source(name);
-      made.set(name, (there = { list, ids: new Set(list.map((o) => o.id)) }));
+      made.set(name, (there = { list, ids: new Set(list.map((o) => o.id)), askers: new Set(list.flatMap((o) => rowCard(o.id.replace(/^card:/, "")) ?? [])) }));
     }
     return there;
   };
   return {
     all: (name) => get(name).list,
-    named: (name, card) => ({ list: name, ...(get(name).ids.has(`card:${card}`) ? { but: `card:${card}` } : {}) }),
+    named: (name, card) => ({
+      list: name,
+      ...(get(name).ids.has(`card:${card}`) ? { but: `card:${card}` } : {}),
+      ...(get(name).askers.has(card) ? { rowsOf: `card:${card}` } : {}),
+    }),
   };
 }
 
@@ -561,7 +695,9 @@ function aboutSection(s: Scope): SectionBuild {
     const shown = list.length > 8 ? list.slice(0, 7) : list;
     return [...shown.map((t) => ({ text: t })), ...(shown.length < list.length ? [{ text: fill(SAW.more, { n: list.length - shown.length }) }] : [])];
   };
-  const topPackage = ev.packages.get(TOP)?.find((p) => p.name)?.name;
+  const topPackage = ev.packages.get(TOP)?.find((p) => p.name);
+  // The name a person gave the project says more than that of a package, which is offered beside it.
+  const namedByPackage = i.projectName && topPackage && topPackage.name !== i.projectName ? [{ text: topPackage.name!, path: topPackage.path }] : [];
   const owner = g.owner(TOP);
   const [how, where] = RUNTIMES.flatMap(([choice, t]) => (intake.runtime === t ? [[choice, ""]] : intake.runtime.startsWith(`${t}: `) ? [[choice, intake.runtime.slice(t.length + 2)]] : []))[0] ?? [];
 
@@ -586,7 +722,10 @@ function aboutSection(s: Scope): SectionBuild {
   );
   const card = (id: string, m: Omit<Make, "id"> = {}): PlannedCard => make("about", { id, lists, ...m });
   const cards = [
-    card("about:name", { fields: { name: { value: intake.system.name.trim() || topPackage || i.rootName } }, intake: text(intake.system.name) }),
+    card("about:name", {
+      fields: { name: { value: intake.system.name.trim() || i.projectName || topPackage?.name || i.rootName, ...(namedByPackage.length && { offers: namedByPackage }) } },
+      intake: text(intake.system.name),
+    }),
     card("about:purpose", { fields: { purpose: { value: intake.system.purpose.trim(), offers: offersOf(ev, TOP) } }, intake: text(intake.system.purpose) }),
     card("about:users"),
     card("about:repos", { fields: { "several.repos": { value: intake.scope.otherRepos.join("\n") } }, intake: intake.scope.otherRepos }),
@@ -605,7 +744,7 @@ function aboutSection(s: Scope): SectionBuild {
     card("about:exclude", { intake: intake.scope.exclude, saw: already(intake.scope.exclude.map((name) => fill(SAW.leftOut, { name }))) }),
   ];
   cards.forEach((c, rank) => (c.place = { rank }));
-  return { cards, lists, offers: (ref) => lists.all("own-systems").some((o) => o.id === ref), needs: new Set(), met: new Set() };
+  return { cards, lists, offers: (ref) => lists.all("own-systems").some((o) => o.id === ref), listedAs: (ref) => ref, needs: new Set(), met: new Set() };
 }
 
 // ---------------------------------------------------------------- C1
@@ -704,6 +843,8 @@ function c1Section(s: Scope): SectionBuild {
   const { ev, i, model } = g;
   const cards: PlannedCard[] = [];
   const things = new Map<EndRef, Thing>();
+  /** A typed thing, and the one of that name that was there. */
+  const joined = new Map<EndRef, string>();
   const claimed = new Set<string>();
   const main = (card: string) => elementFor(g, card, "softwareSystem", "person");
   const users = usersOf(i);
@@ -724,7 +865,9 @@ function c1Section(s: Scope): SectionBuild {
     sides.push(side);
   };
   const thing = (card: string, el: InterviewObject | null, name: string, description: string, place: Place): Thing =>
-    el ? mainThing(el, card, null, { place }) : { ref: `card:${card}`, card, name, el: null, added: s.choice(card) !== null, folder: null, paths: [], description, technology: "", place };
+    el
+      ? mainThing(g, el, card, null, { place })
+      : { ref: `card:${card}`, card, name, el: null, added: s.choice(card) !== null, folder: null, paths: [], description, technology: "", system: true, place };
 
   for (const [system, facts] of [...ev.systems].sort((a, b) => cmp(a[0], b[0]))) {
     const id = cardIds.system(system);
@@ -734,6 +877,8 @@ function c1Section(s: Scope): SectionBuild {
     const infra = isInfra(service) || [...ev.parts.values()].some((p) => !isIgnored(g, p.id) && g.product(p)?.system === system);
     const el = main(id);
     const place = facts[0]!;
+    // One a person described has a kind, and no shape of its own.
+    const shape = service?.archType ?? (service && i.intake.services.includes(service) ? archTypeOf(service.category) : undefined);
     cards.push(
       make("c1", {
         id,
@@ -745,7 +890,7 @@ function c1Section(s: Scope): SectionBuild {
         fields: { description: { value: known.description } },
         proposal: {
           base: system,
-          object: { type: "system", name: system, external: true, ...(service?.archType ? { archType: service.archType } : {}), technologies: [], codePaths: [] },
+          object: { type: "system", name: system, external: true, ...(shape ? { archType: shape } : {}), technologies: [], codePaths: [] },
           now: {},
           evidence: scanEvidence(facts),
         },
@@ -775,7 +920,12 @@ function c1Section(s: Scope): SectionBuild {
       }),
     );
     const choice = s.choice(id);
-    if (el || choice === "system" || choice === "team") put({ thing: thing(id, el, s.text(id, "name", name), "", at), team: choice === "team", evidence });
+    if (!el && choice !== "system" && choice !== "team") return;
+    // The kind of service a person picked for a package says as much as that of one dp knows.
+    const category = choice === "system" ? s.text(id, "category") : "";
+    const known = category && category !== OTHER_CATEGORY ? categoryWords(category) : null;
+    const t = thing(id, el, s.text(id, "name", name), "", at);
+    put({ thing: known ? { ...t, says: known.description } : t, ...(known ? { known } : {}), team: choice === "team", evidence });
   };
   for (const [host, facts] of [...ev.hosts].sort((a, b) => cmp(a[0], b[0]))) if (!isIgnored(g, cardIds.host(host))) asked(cardIds.host(host), { saw: sawFacts(facts) }, facts[0]!, host);
   for (const [name, facts] of addressSettings(g)) asked(cardIds.variable(name), { saw: sawFacts(facts) }, facts[0]!, name);
@@ -838,23 +988,33 @@ function c1Section(s: Scope): SectionBuild {
   }
 
   // ---- what every other card of the level can name
-  for (const e of i.model.elements) if (e.kind === "softwareSystem" && e.id !== g.own.id && !claimed.has(e.id)) things.set(`el:${e.id}`, mainThing(e, null, null));
+  const webhooks = [...ev.webhooks].sort((a, b) => cmp(a[0], b[0])).filter(([route]) => !isIgnored(g, cardIds.webhook(route)));
+  /** The caller a person typed on the card of an address. */
+  const callers = webhooks.flatMap(([route]) => {
+    const id = cardIds.webhook(route);
+    const who = s.choice(id) === "system" ? s.text(id, "who") : "";
+    return who.startsWith("new:") && who.slice(4).trim() ? [typedThing(g, id, id, { name: who.slice(4).trim(), system: true })] : [];
+  });
+  const typed = [...typedStanding(s, "c1"), ...(users.includes(OTHER_SYSTEMS) ? typedIn(s, "c1:callers") : []), ...callers];
+  const notThere = typedOnMain(s, typed, things, joined, "softwareSystem");
+  for (const t of things.values()) if (t.el) claimed.add(t.el.id);
+  for (const e of i.model.elements) if (e.kind === "softwareSystem" && e.id !== g.own.id && !claimed.has(e.id)) things.set(`el:${e.id}`, mainThing(g, e, null, null));
+  typedBeside(notThere, things, joined);
+  const end = endOf(g, things, joined);
   const lists = listsOf((source) => (source === "systems" ? thingOptions([...things.values()].filter((t) => t.el?.kind !== "person")) : []));
+  /** What dp takes for the caller by the name of the address. Never one a person only typed so far: a proposal does not rest on an answer beside it. */
+  const known = lists.all("systems").filter((o) => slugify(o.label) !== "element" && ((t) => t !== null && (t.el !== null || t.by === undefined))(end(o.id)));
 
   // ---- calls
-  for (const [route, facts] of [...ev.webhooks].sort((a, b) => cmp(a[0], b[0]))) {
+  for (const [route, facts] of webhooks) {
     const id = cardIds.webhook(route);
-    if (isIgnored(g, id)) continue;
     // Its caller can be on main without the line, so an answer that names one waits for the line.
     const a = s.stored(id);
     const caller = a?.choice === "system" ? callerOf(g.i.file, model.byId, id, textIn(a.values?.who) ?? "") : null;
     const line = caller && g.own.id !== null ? model.lines(caller.id, g.own.id)[0] : undefined;
     const named = a?.choice !== "system" && g.candidates.get(id)?.status === "accepted";
     const el = named ? main(id) : null;
-    const who = lists
-      .all("systems")
-      .filter((o) => slugify(o.label) !== "element" && says(route, o.label))
-      .sort((a, b) => b.label.length - a.label.length || cmp(a.id, b.id))[0]?.id;
+    const who = known.filter((o) => o.id !== `card:${id}` && says(route, o.label)).sort((a, b) => b.label.length - a.label.length || cmp(a.id, b.id))[0]?.id;
     cards.push(
       make("c1", {
         id,
@@ -901,26 +1061,29 @@ function c1Section(s: Scope): SectionBuild {
 
   // ---- descriptions and labels
   const ours = g.own.id === null ? undefined : model.byId.get(g.own.id);
+  // Step 1 asked what it is for, and a build writes that where main says nothing.
+  const purpose = ours && s.stored("about:purpose")?.choice === "set" && !s.stored(cardIds.about(cardIds.element(ours.id))) ? i.intake.system.purpose : "";
   const outside = [...things.values()].filter((t) => t.el?.kind !== "person");
-  for (const t of [...(ours ? [mainThing(ours, null, TOP)] : []), ...onceEach(s, outside, (x) => x, cardIds.about)]) cards.push(...aboutCard(s, t));
+  const itself = ours ? [mainThing(g, ours, null, TOP, { description: ours.description.trim() || purpose })] : [];
+  for (const t of [...itself, ...onceEach(s, outside, (x) => x, cardIds.about)]) cards.push(...aboutCard(s, t));
   for (const r of linesAt(g, ["person", "softwareSystem"], (a, b) => [a, b].every((e) => e.kind === "person" || e.kind === "softwareSystem"))) cards.push(...labelCard(s, r));
 
   const found = categoriesFound(g);
   const needs = new Set<Need>(hasWeb(g) ? ["web"] : []);
   const met = new Set<Met>();
   if (users.includes("staff")) met.add("staff");
-  if (users.includes(OTHER_SYSTEMS) || [...ev.webhooks.keys()].some((r) => !isIgnored(g, cardIds.webhook(r)))) met.add("callers");
+  if (users.includes(OTHER_SYSTEMS) || webhooks.length) met.add("callers");
   if (found.has("identity")) met.add("identity-found");
   if (found.has("email") || found.has("sms")) met.add("messages-found");
-  return { cards, lists, offers: stillThere(g, [...things.keys()], []), needs, met };
+  return { cards, lists, offers: stillThere(g, [...things.keys(), ...joined.keys()], []), listedAs: listedIn(end, []), needs, met };
 }
 
 // ---------------------------------------------------------------- C2
 
 const isContainer = (e: InterviewObject): boolean => e.kind === "container";
-/** `c2:api` as `api`, an element with no card as `el:<ID>`: what stands for it in the ID of a line. */
-const inLine = (card: string, level: "c2" | "c3"): string => (card.startsWith(`${level}:`) ? card.slice(3) : card);
-/** What a picked `el:` or `card:` is on main: the element, or what the card's answer became. */
+/** `c2:api` as `api`, a ticked file as its path, an element with no card as `el:<ID>`: what stands for it in the ID of a line. */
+const inLine = (t: Thing, level: "c2" | "c3"): string => t.line ?? (t.card.startsWith(`${level}:`) ? t.card.slice(3) : t.card);
+/** What a picked `el:` or `card:` is on main: the element, or what the card's answer became. Never our own system, which no list has. */
 function onMainId(g: Ground, ref: string): string | undefined {
   const id = ref.startsWith("el:") ? ref.slice(3) : own(g.i.file.made, ref.replace(/^card:/, ""));
   return id !== undefined && g.model.byId.has(id) ? id : undefined;
@@ -945,6 +1108,22 @@ function endOf(g: Ground, things: ReadonlyMap<EndRef, Thing>, joined: ReadonlyMa
     }
     return null;
   };
+}
+
+/** "worker is the same as api", with api put into worker since: the answer would lead back to itself. */
+function comesBack(joined: ReadonlyMap<EndRef, string>, which: string, ref: EndRef): boolean {
+  let at: string | undefined = which;
+  for (let n = 0; n < 10 && at !== undefined; n++) {
+    if (at === ref) return true;
+    at = joined.get(at as EndRef);
+  }
+  return false;
+}
+
+/** `SectionBuild.listedAs`. `gone`: the ones a person said are part of another, or dp takes for that. A pick of one of these is asked again, or waits. */
+function listedIn(end: (ref: string) => Thing | null, gone: readonly EndRef[]): (ref: string) => string {
+  const stay = new Set<string>(gone);
+  return (ref) => (stay.has(ref) ? ref : (end(ref)?.ref ?? ref));
 }
 
 /** The other part with the same folder that a Dockerfile or a package most likely belongs to, or null. */
@@ -976,6 +1155,8 @@ function c2Section(s: Scope): SectionBuild {
   };
 
   // ---- parts with the same code
+  /** Its code is not here. A compose service without a folder says so; the image of a Kubernetes workload only when dp knows the product. */
+  const readyMade = (p: ScannedPart): boolean => p.folder === null && (p.service || p.devOnly || g.product(p) !== null);
   const sharedBy = new Map<string, SharedCode>();
   /** Parts whose card waits for the answer to that question. */
   const hidden = new Set<string>();
@@ -993,7 +1174,7 @@ function c2Section(s: Scope): SectionBuild {
         id,
         variant: image ? "image" : group.what === TOP ? "top" : "folder",
         words: { list: listed(here.map(nameOf)), name: image ? group.what.slice(6) : group.what },
-        saw: sawFacts(here.flatMap((p) => p.facts.filter((f) => f.kind === "compose-service"))),
+        saw: sawFacts(here.flatMap((p) => p.facts.filter((f) => f.kind === "compose-service" || f.kind === "k8s-workload"))),
         fields: { "one.keep": { options: group.parts.map((p) => ({ id: serviceRef(p), label: nameOf(p) })), value: serviceRef(group.parts[0]!) } },
         items: group.parts.map((p) => p.id),
         place: { path: group.what },
@@ -1042,11 +1223,15 @@ function c2Section(s: Scope): SectionBuild {
 
   /** Two candidates can be one element (a Dockerfile and a package of the same folder): the first claims it. */
   const claimed = new Map<string, string>();
+  const root = cardIds.root;
+  const goesBy = otherName(s, [...typedIn(s, root), ...typedStanding(s, "c2")], "container");
   const claim = (e: InterviewObject, card: string, folder: string | null, more: Partial<Thing>): void => {
+    const other = goesBy(card, e, s.choice(card) === "same" ? s.text(card, "which") : "");
+    if (other !== undefined) return void joined.set(`card:${card}`, other);
     const first = claimed.get(e.id);
     if (first !== undefined) return void joined.set(`card:${card}`, `card:${first}`);
     claimed.set(e.id, card);
-    things.set(`card:${card}`, mainThing(e, card, folder, more));
+    things.set(`card:${card}`, mainThing(g, e, card, folder, more));
   };
   const onMainNow = parts.flatMap((p) => {
     const e = main(p.id);
@@ -1069,7 +1254,8 @@ function c2Section(s: Scope): SectionBuild {
       paths: [...w.codePaths, ...(p.folder === null ? [] : [p.folder])],
       description: s.text(p.id, "description", w.description),
       technology: s.text(p.id, "technology", w.technology),
-      ...(w.product ? { category: categoryWords(w.product.category), archType: w.product.archType } : {}),
+      ...(w.product ? { category: categoryWords(w.product.category) } : {}),
+      archType: w.product?.archType ?? g.storeType(splitTech(s.text(p.id, "technology", w.technology))),
       place: p.facts[0]!,
     });
   };
@@ -1093,17 +1279,17 @@ function c2Section(s: Scope): SectionBuild {
   );
   const codeOnMain = files.some((f) => byMain(f).length > 0);
   const rejected = (p: ScannedPart): boolean => ["no", "library", "same"].includes(s.choice(p.id) ?? "");
-  const root = cardIds.root;
   /** A person made a part of a folder already, so that question is behind them: asked now, it would take their answer away. */
   const folderAnswered = !s.stored(root) && Object.keys(i.file.answers).some((id) => familyOf(id)?.family.key === "c2:folder" && s.given(id)?.choice === "own");
-  /** Every part that may stay is a compose service with a ready-made image: nothing says how the code here is run. */
-  const bare = files.length > 0 && !folderAnswered && parts.every((p) => merged.has(p.id) || rejected(p) || (p.folder === null && (p.service || p.devOnly)));
+  /** Every part that may stay is a ready-made image: nothing says how the code here is run. */
+  const bare = files.length > 0 && !folderAnswered && parts.every((p) => merged.has(p.id) || rejected(p) || readyMade(p));
   const rootMain = main(root);
-  const typedRows = s.choice(root) === "several" ? rowsOf(s.given(root)?.values) : [];
-  const rowMain = (r: Record<string, string>) => main(rowKey(root, r.name ?? ""));
   const rootAsked = bare && !codeOnMain && !rootMain;
-  if (rootAsked || (bare && s.stored(root))) {
-    const done = rootMain || codeOnMain || (typedRows.length > 0 && typedRows.every(rowMain));
+  const rootShown = rootAsked || (bare && s.stored(root) !== undefined);
+  /** The programs a person typed there, for as long as the card stands or main has them. */
+  const programs = typedIn(s, root).filter((t) => rootShown || main(t.card));
+  if (rootShown) {
+    const done = rootMain || codeOnMain || (programs.length > 0 && programs.every((t) => main(t.card)));
     const technology = ev.sources.language(TOP);
     const filled = { value: g.own.name || i.rootName };
     const about = { offers: offersOf(ev, TOP) };
@@ -1146,11 +1332,6 @@ function c2Section(s: Scope): SectionBuild {
         description: s.text(root, "description"),
         technology: s.text(root, "technology", technology),
       });
-    for (const r of typedRows) {
-      const ref: EndRef = `card:${rowKey(root, r.name ?? "")}`;
-      if (r.name && !rowMain(r))
-        things.set(ref, { ref, card: "", name: r.name, el: null, added: true, folder: r.path ?? null, paths: r.path ? [r.path] : [], description: r.about ?? "", technology: r.technology ?? "" });
-    }
   }
 
   /** The folders with a card of their own (`c2:folder`), the top one aside. */
@@ -1240,7 +1421,7 @@ function c2Section(s: Scope): SectionBuild {
   for (const c of [...ownNow].sort((a, b) => cmp(b.id, a.id))) for (const path of c.codePaths) mainAt.set(cleanPath(path), c);
   const partsAt = new Map<string, ScannedPart[]>();
   for (const p of [...ev.parts.values()].sort((a, b) => cmp(a.id, b.id))) if (p.folder !== null) partsAt.set(p.folder, [...(partsAt.get(p.folder) ?? []), p]);
-  const rowAt = new Map(typedRows.flatMap((r) => (r.name && r.path && !rowMain(r) ? [[r.path, `card:${rowKey(root, r.name)}`] as const] : [])));
+  const programAt = new Map(programs.flatMap((t) => (t.paths[0] && !main(t.card) ? [[cleanPath(t.paths[0]), t.ref] as const] : [])));
   /**
    * What has the code of a folder: a part, by its ref, `after` the card that made it one; `ref` null where a person said it is no part
    * of the system; "waits" while that is open, `folder` when the open question is about the folder itself. undefined: nothing starts
@@ -1253,8 +1434,8 @@ function c2Section(s: Scope): SectionBuild {
       const id = cardIds.folder(dir);
       return s.choice(id) === "own" ? { ref: `card:${id}`, after: id } : { ref: null, folder: true };
     }
-    const row = rowAt.get(dir);
-    if (row) return { ref: row, after: root };
+    const program = programAt.get(dir);
+    if (program) return { ref: program, after: root };
     const there = (partsAt.get(dir) ?? []).filter((p) => !p.devOnly);
     const live = there.filter((p) => !isIgnored(g, p.id));
     if (live.some((p) => hidden.has(p.id))) return "waits";
@@ -1278,8 +1459,8 @@ function c2Section(s: Scope): SectionBuild {
         if (partsAt.has(dir) || mainAt.has(dir)) break;
       }
   /** How many could have a name: of two packages called "ui", each is proposed under its whole path, and so is one called "app". */
-  const taken = new Map<string, number>();
-  for (const name of [...parts.map(nameOf), ...askedFolders, ...nested.map(lastName)]) taken.set(nameSlug(name), (taken.get(nameSlug(name)) ?? 0) + 1);
+  const named = new Map<string, number>();
+  for (const name of [...parts.map(nameOf), ...askedFolders, ...nested.map(lastName)]) named.set(nameSlug(name), (named.get(nameSlug(name)) ?? 0) + 1);
   const back = new Set(i.inputs.addBack);
   for (const dir of nested) {
     const id = cardIds.folder(dir);
@@ -1296,7 +1477,7 @@ function c2Section(s: Scope): SectionBuild {
     // A part a person made of it stays one when what was around it left the scan.
     if (!settled && (!inside || inside === "waits" || left || (inside.folder && s.given(id)?.choice !== "own"))) continue;
     const short = lastName(dir);
-    const free = !saysNothing(dir) && taken.get(nameSlug(short)) === 1 && !ownNow.some((c) => c.id !== el?.id && nameSlug(c.name) === nameSlug(short));
+    const free = !saysNothing(dir) && named.get(nameSlug(short)) === 1 && !ownNow.some((c) => c.id !== el?.id && nameSlug(c.name) === nameSlug(short));
     askFolder(dir, free ? short : dir, mainAt.has(dir) ? [] : there, there.length, { ...(typeof inside === "object" ? inside : { ref: null }), packages: ev.packages.get(dir)! });
   }
 
@@ -1342,7 +1523,10 @@ function c2Section(s: Scope): SectionBuild {
         place: facts[0]!,
       });
   }
-  for (const c of model.containers) if (c.parent === g.own.id && !claimed.has(c.id)) things.set(`el:${c.id}`, mainThing(c, null, c.codePaths.find((p) => ev.sources.count(p) > 0) ?? null));
+  // ---- what a person typed, then the rest of main
+  const notThere = typedOnMain(s, [...programs, ...typedStanding(s, "c2")], things, joined, "container");
+  const taken = new Set([...things.values()].flatMap((t) => t.el?.id ?? []));
+  for (const c of model.containers) if (c.parent === g.own.id && !taken.has(c.id)) things.set(`el:${c.id}`, mainThing(g, c, null, codeFolder(g, c)));
 
   // ---- the parts nobody answered: a test tool and a second trace of the same part are no parts of the picture yet
   const kept = (id: string): boolean => things.has(`card:${id}`) || hidden.has(id) || open.some((p) => p.id === id);
@@ -1356,12 +1540,13 @@ function c2Section(s: Scope): SectionBuild {
   // An answer that names a part that is gone, or one that is itself the same as another, holds for neither: the part is open again.
   const names = stillThere(
     g,
-    [...things.keys(), ...parts.filter((p) => hidden.has(p.id) || merged.has(p.id) || open.includes(p)).map(serviceRef)],
+    [...things.keys(), ...joined.keys(), ...notThere.map((t) => t.ref), ...parts.filter((p) => hidden.has(p.id) || open.includes(p)).map(serviceRef)],
     same.map(({ p }) => serviceRef(p)),
   );
   for (const { p, which } of same)
-    if (names(which)) joined.set(serviceRef(p), which);
+    if (names(which) && !comesBack(joined, which, serviceRef(p))) joined.set(serviceRef(p), which);
     else addPart(p, false);
+  typedBeside(notThere, things, joined);
   const end = endOf(g, things, joined);
   const lists = listsOf((source) => (source === "containers" ? thingOptions(things.values()) : []));
   for (const card of later) cards.push(card());
@@ -1375,7 +1560,7 @@ function c2Section(s: Scope): SectionBuild {
     if (t && hidden.has(t.id)) continue;
     const first = p.facts.find((f) => f.kind === g.candidates.get(p.id)?.kind) ?? p.facts[0]!;
     const name = nameOf(p);
-    const variant = p.devOnly ? "dev" : t ? "twin" : p.folder === null && p.image ? "image" : "plain";
+    const variant = p.devOnly ? "dev" : t ? "twin" : readyMade(p) && p.image ? "image" : "plain";
     const shared = sharedBy.get(p.id) ?? (t && sharedBy.get(t.id));
     cards.push(
       make("c2", {
@@ -1416,12 +1601,20 @@ function c2Section(s: Scope): SectionBuild {
     );
   }
 
-  cards.push(...c2Lines(s, things, end, [...parts.filter((p) => hidden.has(p.id) || p.devOnly || joined.has(serviceRef(p)))]));
+  const places = placesOf(
+    g,
+    things,
+    end,
+    parts.filter((p) => hidden.has(p.id) || p.devOnly || joined.has(serviceRef(p))),
+    parts.filter((p) => hidden.has(p.id)),
+  );
+  const lines = c2Lines(s, places);
+  cards.push(...lines);
 
   // ---- owners
   const ours = g.own.id === null ? undefined : model.byId.get(g.own.id);
   const shown = ours?.shownOwner ?? i.intake.ownership;
-  for (const t of things.values()) if (t.card && !t.card.startsWith(`${root}#`)) cards.push(...ownerCard(s, t, shown));
+  for (const t of things.values()) cards.push(...ownerCard(s, t, shown));
 
   // ---- which part a person uses
   for (const p of model.people) {
@@ -1447,19 +1640,41 @@ function c2Section(s: Scope): SectionBuild {
     );
   }
 
+  /** What each line above goes to: a system of main, or null for another part. */
+  const goesTo = lines.map((c) => ((to) => (to.startsWith("el:") && model.byId.get(to.slice(3))?.kind === "softwareSystem" ? to.slice(3) : null))(c.proposal!.line!.to));
+  if (things.size) cards.push(...c2Touch(s, end, places, lists, new Set(goesTo)));
+
   // ---- descriptions and labels
-  const carded = [...things.values()].filter((t) => t.card);
-  for (const t of onceEach(s, carded, (x) => x, cardIds.about)) cards.push(...aboutCard(s, t));
+  for (const t of onceEach(s, things.values(), (x) => x, cardIds.about)) cards.push(...aboutCard(s, t));
   for (const r of linesAt(g, ["container"], (a, b) => ![a, b].some((e) => e.kind === "component") && [a, b].some(inOwn))) cards.push(...labelCard(s, r));
 
   const needs = new Set<Need>(hasWeb(g) ? ["web"] : []);
-  if ([...things.values()].filter((t) => !isStore(t)).length + hidden.size > 1) needs.add("containers");
+  const acting = [...things.values()].filter((t) => !isStore(t)).length + hidden.size;
+  const between = i.model.relationships.map((r) => [partOf(g, r.source), partOf(g, r.target)] as const).filter(([a, b]) => a !== null && b !== null && a !== b);
+  const typed = STANDING.c2.map((q) => cardIds.standing("c2", q.key)).flatMap((id) => (s.choice(id) === null ? [] : typedThings(id, s.given(id)!)));
+  // A store does nothing itself, but one that no line reaches stands alone: a Kubernetes file does not say who uses it. A typed
+  // row has a cell for that.
+  const reached = new Set([...lines.flatMap(({ proposal }) => [proposal!.line!.from, proposal!.line!.to]), ...between.flat().map((id) => `el:${id}`), ...typed.map((t) => `card:${t.key}`)].map(end));
+  if (acting > 1 || (acting && [...things.values()].some((t) => isStore(t) && !reached.has(t)))) {
+    needs.add("containers");
+    /** The part a typed row is used by has a line with it. */
+    if (!hidden.size && !goesTo.includes(null) && !between.length && !typed.some((t) => t.row.by)) needs.add("unlinked");
+  }
+  if (i.intake.scope.otherRepos.length) needs.add("other-repos");
   const met = new Set<Met>();
   if (sharedCards) met.add("shared-card");
   if (categoriesFound(g).has("object-storage")) met.add("storage-found");
   if (parts.some((p) => p.facts.some((f) => f.kind === "k8s-workload" && /\bkind=CronJob\b/.test(f.detail ?? "")))) met.add("schedule-found");
   if (s.stored("about:repos")?.choice === "whole") met.add("whole-system");
-  return { cards, lists, offers: names, needs, met };
+  const gone = [...same.map(({ p }) => p), ...open.filter((p) => twins.has(p.id))].map(serviceRef);
+  return { cards, lists, offers: names, listedAs: listedIn(end, gone), needs, met };
+}
+
+/** The container of our own system that an element of main is, or lies in. */
+function partOf(g: Ground, id: string): string | null {
+  const e = g.model.byId.get(id);
+  const c = e?.kind === "component" ? g.model.byId.get(e.parent ?? "") : e;
+  return c?.kind === "container" && c.parent === g.own.id ? c.id : null;
 }
 
 /** A line dp would draw between two parts, or from a part to a system. */
@@ -1474,41 +1689,20 @@ interface Found {
 
 const SIGN_ORDER = ["setting", "package", "starts"];
 
-/** `c2:line`: the links of the compose files, and the packages and addresses of a system in the folder of a part. `others`: parts that are no ends, whose code is still theirs. */
-function c2Lines(s: Scope, things: ReadonlyMap<EndRef, Thing>, end: (ref: string) => Thing | null, others: readonly ScannedPart[]): PlannedCard[] {
-  const { g } = s;
-  const { ev, model } = g;
-  const found = new Map<string, Found>();
-  const add = (a: Thing, b: Thing, to: string, sign: Found["signs"][number], http = false): void => {
-    const id = cardIds.partLine(inLine(a.card, "c2"), to);
-    if (!readsBack(id, "c2:line")) return;
-    let there = found.get(id);
-    if (!there) found.set(id, (there = { a, b, id, signs: [], http: false }));
-    there.signs.push(sign);
-    there.http ||= http;
-  };
-  const called = (name: string): Thing | null => end(`card:c2:${partKey(name)}`);
+/** Whose a line of the code or of a compose file is. */
+interface Places {
+  called(service: string): Thing | null;
+  /** In a compose file, a setting belongs to the service it stands under, not to the folder the file is in. */
+  setting(at: { path: string; line?: number }): { variable: string; service: string } | undefined;
+  parts(at: { path: string; line?: number }): Thing[];
+  /** It is that of a part whose own question is open. */
+  waits(at: { path: string; line?: number }): boolean;
+}
 
-  for (const l of ev.more.composeLinks) {
-    const [a, b] = [called(l.from), called(l.to)];
-    if (!a?.card || !b?.card || a === b) continue;
-    const starts = l.by === "depends_on";
-    const named = { a: a.name, b: b.name, file: l.path, variable: l.variable ?? "a setting" };
-    add(
-      a,
-      b,
-      inLine(b.card, "c2"),
-      {
-        variant: starts ? "starts" : "setting",
-        at: l,
-        text: fill(starts ? SAW.starts : SAW.setting, named),
-        words: named,
-        evidence: fileEvidence(l, l.to),
-        backed: !starts || BACKED_START_KINDS.has(b.archType ?? ""),
-      },
-      /^https?$/i.test(l.scheme ?? ""),
-    );
-  }
+/** `others`: parts that are no ends, whose code is still theirs. `waiting`: those of them that may be one with another. */
+function placesOf(g: Ground, things: ReadonlyMap<EndRef, Thing>, end: (ref: string) => Thing | null, others: readonly ScannedPart[], waiting: readonly ScannedPart[]): Places {
+  const { ev } = g;
+  const called = (name: string): Thing | null => end(`card:c2:${partKey(name)}`);
 
   // Whose code a file is: that of the part with the longest path above it. null: of a part that is no end of a line (yet).
   const owners = pathIndex<Thing | null>(
@@ -1540,16 +1734,64 @@ function c2Lines(s: Scope, things: ReadonlyMap<EndRef, Thing>, end: (ref: string
           ),
         )
       : -1;
-    const all = [...(mine >= theirs ? here.filter((t): t is Thing => t !== null) : []), ...(theirs >= mine ? more.map((x) => x.t) : [])];
-    return [...new Set(all)].filter((t) => t.card);
+    return [...new Set([...(mine >= theirs ? here.filter((t): t is Thing => t !== null) : []), ...(theirs >= mine ? more.map((x) => x.t) : [])])];
   };
-  /** In a compose file, a setting belongs to the service it stands under, not to the folder the file is in. */
   const settingAt = new Map<string, { variable: string; service: string }>();
   for (const [variable, facts] of ev.variables)
     for (const f of facts) {
       const service = /^compose service ([^;]+)/.exec(f.detail ?? "")?.[1];
       if (service) settingAt.set(`${f.path}\u0000${f.line ?? 0}`, { variable, service: service.trim() });
     }
+  const setting: Places["setting"] = (f) => settingAt.get(`${f.path}\u0000${f.line ?? 0}`);
+  const waitsFor = new Set(waiting.map((p) => p.id));
+  const waitsAt = pathIndex(
+    waiting.filter((p) => p.folder !== null),
+    (p) => [p.folder!],
+  );
+  return {
+    called,
+    setting,
+    parts: (f) => ((of) => (of ? [called(of.service)].filter((t): t is Thing => t !== null) : codeOf(f.path)))(setting(f)),
+    waits: (f) => ((of) => (of ? waitsFor.has(cardIds.part(partKey(of.service))) : !codeOf(f.path).length && waitsAt(f.path).length > 0))(setting(f)),
+  };
+}
+
+/** `c2:line`: the links of the compose files, and the packages and addresses of a system in the folder of a part. */
+function c2Lines(s: Scope, places: Places): PlannedCard[] {
+  const { g } = s;
+  const { ev, model } = g;
+  const found = new Map<string, Found>();
+  const add = (a: Thing, b: Thing, to: string, sign: Found["signs"][number], http = false): void => {
+    const from = inLine(a, "c2");
+    const id = cardIds.partLine(from, to);
+    // ">" stands between the two in the ID.
+    if (from.includes(">") || !readsBack(id, "c2:line")) return;
+    let there = found.get(id);
+    if (!there) found.set(id, (there = { a, b, id, signs: [], http: false }));
+    there.signs.push(sign);
+    there.http ||= http;
+  };
+
+  for (const l of ev.more.composeLinks) {
+    const [a, b] = [places.called(l.from), places.called(l.to)];
+    if (!a || !b || a === b) continue;
+    const starts = l.by === "depends_on";
+    const named = { a: a.name, b: b.name, file: l.path, variable: l.variable ?? "a setting" };
+    add(
+      a,
+      b,
+      inLine(b, "c2"),
+      {
+        variant: starts ? "starts" : "setting",
+        at: l,
+        text: fill(starts ? SAW.starts : SAW.setting, named),
+        words: named,
+        evidence: fileEvidence(l, l.to),
+        backed: !starts || BACKED_START_KINDS.has(b.archType ?? ""),
+      },
+      /^https?$/i.test(l.scheme ?? ""),
+    );
+  }
 
   /** The services that are one system on main, since a person gave them one name. */
   const oneOf = new Map<string, string[]>();
@@ -1559,17 +1801,17 @@ function c2Lines(s: Scope, things: ReadonlyMap<EndRef, Thing>, end: (ref: string
   }
   /** Their line is asked about once: on the card that has the answer already, else on the first. */
   const asksFor = (a: Thing, system: string, el: InterviewObject): string => {
-    const has = (x: string): boolean => s.stored(cardIds.partLine(inLine(a.card, "c2"), `system:${x}`)) !== undefined;
+    const has = (x: string): boolean => s.stored(cardIds.partLine(inLine(a, "c2"), `system:${x}`)) !== undefined;
     const all = oneOf.get(el.id)!;
     return `system:${has(system) ? system : (all.find(has) ?? all[0]!)}`;
   };
   for (const [system, facts] of ev.systems) {
     const el = elementFor(g, cardIds.system(system), "softwareSystem");
     if (!el) continue;
-    const b = mainThing(el, null, null);
+    const b = mainThing(g, el, null, null);
     for (const f of facts) {
-      const setting = settingAt.get(`${f.path}\u0000${f.line ?? 0}`);
-      const ends = setting ? [called(setting.service)].filter((t): t is Thing => t !== null && t.card !== "") : codeOf(f.path);
+      const setting = places.setting(f);
+      const ends = places.parts(f);
       for (const a of ends) {
         const named = { a: a.name, b: b.name, file: f.path, variable: setting?.variable ?? "" };
         add(a, b, asksFor(a, system, el), {
@@ -1617,6 +1859,88 @@ function c2Lines(s: Scope, things: ReadonlyMap<EndRef, Thing>, end: (ref: string
   });
 }
 
+/** What the scan found of each system of main: where the packages, addresses, settings and routes stand whose cards became it. By its ID. */
+function signsOf(g: Ground): Map<string, InterviewCard["saw"]> {
+  const { ev, i, model } = g;
+  const out = new Map<string, InterviewCard["saw"]>();
+  const add = (el: InterviewObject | null, saw: InterviewCard["saw"]): void => {
+    if (el?.kind === "softwareSystem") out.set(el.id, [...(out.get(el.id) ?? []), ...saw]);
+  };
+  const facts = (list: readonly Fact[]): InterviewCard["saw"] => list.map((f) => ({ text: factText(f), path: f.path, ...(f.line === undefined ? {} : { line: f.line }) }));
+  const main = (card: string) => elementFor(g, card, "softwareSystem");
+  for (const [name, list] of [...ev.systems].sort((a, b) => cmp(a[0], b[0]))) add(main(cardIds.system(name)), facts(list));
+  for (const [name, list] of [...ev.hosts].sort((a, b) => cmp(a[0], b[0]))) add(main(cardIds.host(name)), facts(list));
+  for (const [name, list] of addressSettings(g)) add(main(cardIds.variable(name)), facts(list));
+  for (const d of ev.more.unknownDependencies)
+    add(main(cardIds.package(d.ecosystem, d.name)), [{ text: fill(SAW["service-dependency"], { name: d.name }), path: d.path, ...(d.line ? { line: d.line } : {}) }]);
+  for (const [route, list] of [...ev.webhooks].sort((a, b) => cmp(a[0], b[0]))) {
+    const id = cardIds.webhook(route);
+    const a = own(i.file.answers, id);
+    add(a?.choice === "system" ? callerOf(i.file, model.byId, id, textIn(a.values?.who) ?? "") : main(id), facts(list));
+  }
+  return out;
+}
+
+/**
+ * `c2:touch`: a system of C1 that no line above goes to would stand alone on the container diagram. `asked`: the systems with
+ * such a line. A part is ticked where dp found a sign of the system in its code, or in its settings of a compose file.
+ */
+function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, lists: SectionLists, asked: ReadonlySet<string | null>): PlannedCard[] {
+  const { g } = s;
+  const { model } = g;
+  const ours = model.byId.get(g.own.id!)!;
+  const systems = g.i.model.elements.filter((e) => e.kind === "softwareSystem" && e.id !== ours.id).sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.id, b.id));
+  const signs = signsOf(g);
+  /** The first line of main between a part, or what is in it, and each system. */
+  const joined = new Map<string, string>();
+  for (const r of g.i.model.relationships)
+    for (const [here, there] of [
+      [r.source, r.target],
+      [r.target, r.source],
+    ] as const)
+      if (partOf(g, here) !== null && !joined.has(there)) joined.set(there, r.id);
+  return systems.flatMap((system, rank) => {
+    const id = cardIds.touch(system.id);
+    const [out, back] = [model.lines(ours.id, system.id), model.lines(system.id, ours.id)];
+    if ((!out.length && !back.length) || !readsBack(id, "c2:touch")) return [];
+    const a = s.stored(id);
+    const found = signs.get(system.id) ?? [];
+    const at = found.flatMap((x) => (x.path === undefined ? [] : [{ path: x.path, ...(x.line === undefined ? {} : { line: x.line }) }]));
+    const parts = [...new Set(at.flatMap(places.parts))].map((t) => t.ref).sort(cmp);
+    if (!a && (asked.has(system.id) || (!parts.length && at.some(places.waits)))) return [];
+    const labelOf = (list: readonly InterviewRel[]): string => list.map((r) => r.description).find(saysWhat) ?? "";
+    const [label, other] = [labelOf(out.length ? out : back), out.length && back.length ? labelOf(back) : null];
+    // What a person ticked is done once main has every line of it.
+    const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []).map((ref) => end(ref)?.el?.id ?? "") : null;
+    const ways = [out.length > 0, ...(other !== null && (textIn(a?.values?.back) ?? other).trim() ? [false] : [])];
+    const lines = picked?.flatMap((part) => ways.map((outward) => model.lines(outward ? part : system.id, outward ? system.id : part)[0]?.id)) ?? [joined.get(system.id)];
+    return [
+      make("c2", {
+        id,
+        words: { name: system.name },
+        name: system.name,
+        saw: [
+          ...[...out, ...back].map((r) => {
+            const [from, to] = r.source === ours.id ? [ours.name, system.name] : [system.name, ours.name];
+            return { text: saysWhat(r.description) ? fill(SAW.modelLine, { a: from, b: to, label: r.description.trim() }) : fill(SAW.modelLineOnly, { a: from, b: to }) };
+          }),
+          ...found,
+        ].slice(0, 8),
+        fields: {
+          "parts.parts": { value: parts },
+          "parts.label": label ? { value: label } : {},
+          "parts.back": other === null ? null : other ? { value: other } : {},
+        },
+        lists,
+        // The parts are picked on this card.
+        proposal: { base: "", line: { from: out.length ? `card:${id}` : `el:${system.id}`, to: out.length ? `el:${system.id}` : `card:${id}`, technologies: [] }, now: {}, evidence: [] },
+        ...(lines.length && lines.every((x) => x !== undefined) ? { onMain: { id: lines[0]! } } : {}),
+        place: { rank },
+      }),
+    ];
+  });
+}
+
 /** Those of `paths` that lie above `rel`. */
 const pathsAbove = (rel: string, paths: readonly string[]): { length: number }[] =>
   paths.flatMap((p) => (p === TOP ? [{ length: 0 }] : rel === p || rel.startsWith(`${p}/`) ? [{ length: p.length }] : []));
@@ -1652,7 +1976,7 @@ function chooseSection(s: Scope): SectionBuild {
   const ticks = ticksIn(s.stored(cardIds.choose)?.values?.containers);
   const known = new Set([...(ticks?.yes ?? []), ...(ticks?.no ?? [])]);
   const cards = offered.length > 1 ? [make("c3", { id: cardIds.choose, lists, items: list.map((o) => o.id).sort(cmp), fresh: list.filter((o) => !known.has(o.id)).length })] : [];
-  return { cards, lists, offers: (ref) => list.some((o) => o.id === ref), needs: new Set(), met: new Set() };
+  return { cards, lists, offers: (ref) => list.some((o) => o.id === ref), listedAs: (ref) => ref, needs: new Set(), met: new Set() };
 }
 
 /** "order_items" as "Order items". */
@@ -1726,12 +2050,34 @@ export function layerGroups(folders: Iterable<string>): Map<string, string[]> {
 
 const isAt = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
+/** The source files below each component folder that no deeper component holds, as words: a part covers them too, and its lines come from them. */
+function deeperFiles(inside: Inside): (folder: string) => string {
+  const isComponent = new Set(inside.folders);
+  const found = new Map<string, { files: number; folders: Set<string> }>();
+  for (const file of inside.files) {
+    const dir = dirOf(file);
+    if (isComponent.has(dir) || !isReadable(file)) continue;
+    for (const at of upward(dir)) {
+      if (!isComponent.has(at)) continue;
+      const there = found.get(at) ?? { files: 0, folders: new Set<string>() };
+      found.set(at, there);
+      there.files++;
+      there.folders.add(dir.slice(at.length + 1));
+      break;
+    }
+  }
+  return (folder) => {
+    const there = found.get(folder);
+    return there ? `, and ${there.files} more in ${there.folders.size === 1 ? "a folder" : "folders"} inside it (${listed([...there.folders].sort(cmp))})` : "";
+  };
+}
+
 function c3Section(s: Scope, containerId: string): SectionBuild {
   const { g } = s;
   const { ev, model } = g;
   const container = model.byId.get(containerId)!;
   const parent: EndRef = `el:${containerId}`;
-  const inside = g.inside.get(containerId) ?? { folders: [], files: [], imports: [] };
+  const inside: Inside = g.inside.get(containerId) ?? { folders: [], files: [], imports: [], fileImports: [] };
   const components = model.inside(containerId).filter((e) => e.kind === "component");
   const cards: PlannedCard[] = [];
   const things = new Map<EndRef, Thing>();
@@ -1744,9 +2090,12 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   // ---- folders a person said are the layers of one part
   const layers = cardIds.standing("c3", "layers", containerId);
   const ticked = new Set(s.choice(layers) === "some" ? (ticksIn(s.given(layers)?.values?.folders)?.yes ?? []) : []);
-  /** Folders with no card of their own: `to`: what they are part of, when that is known. */
+  const typed = typedStanding(s, "c3", containerId).filter((t) => familyOf(t.by!)?.parts.key !== "reads");
+  /** Folders with no card of their own. `to`: what they are part of, null where more than one thing has a piece of them. */
   const covered = new Map<string, string | null>();
-  for (const f of folders) if (ticked.has(refOf(f))) covered.set(f, null);
+  for (const f of folders) if (ticked.has(refOf(f))) covered.set(f, typed.find((t) => t.by === layers)?.ref ?? null);
+  /** Folders whose own card waits for the answer to a layers card. */
+  const waiting = new Set<string>();
   let layersCards = 0;
   const claimed = new Map<string, EndRef>();
   /** Folders whose card an answer to a layers card opened. */
@@ -1758,8 +2107,8 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
     if (!el && !s.stored(id) && list.some((f) => main(cardIds.component(f)))) continue;
     layersCards++;
     const language = ev.sources.language(list[0]!);
-    const rows = s.stored(id)?.choice === "feature" ? rowsOf(s.stored(id)!.values) : [];
-    const done = el ?? (rows.length > 0 && rows.every((r) => main(rowKey(id, r.name ?? ""))) ? {} : null);
+    const rows = s.stored(id)?.choice === "feature" ? typedThings(id, s.stored(id)!) : [];
+    const done = el ?? (rows.length > 0 && rows.every((r) => main(r.key)) ? {} : null);
     const card = make(s.section, {
       id,
       words: { list: listed(list.map(lastName)) },
@@ -1774,7 +2123,7 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
     const ref: EndRef = `card:${id}`;
     if (el) {
       claimed.set(el.id, ref);
-      things.set(ref, mainThing(el, id, null, { place: { path: list[0]! } }));
+      things.set(ref, mainThing(g, el, id, null, { place: { path: list[0]! } }));
     } else if (choice === "one" && holdsNow)
       things.set(ref, {
         ref,
@@ -1788,16 +2137,20 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
         technology: language,
         place: { path: list[0]! },
       });
+    if (choice === "feature" && holdsNow) typed.push(...typedIn(s, id));
     for (const f of list) {
       if (choice === "apart" || s.given(id)?.choice === DONT_KNOW) {
         if (s.used === "stored") after.set(f, id);
       } else if (things.has(ref)) covered.set(f, ref);
       else if (choice === "feature" && holdsNow) {
-        const row = rows.find((r) => (r.paths ?? "").split(",").some((p) => p.trim() && isAt(p.trim(), f)));
+        const has = rows.filter((r) => r.codePaths.some((p) => isAt(p, f)));
         // A folder no row covers is asked about on its own.
-        if (row) covered.set(f, null);
+        if (has.length) covered.set(f, has.length === 1 && pathsCover(has[0]!.codePaths, f) ? `card:${has[0]!.key}` : null);
         else after.set(f, id);
-      } else covered.set(f, null);
+      } else {
+        covered.set(f, null);
+        waiting.add(f);
+      }
     }
   }
 
@@ -1809,18 +2162,33 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
     const e = mainOf(f);
     return e ? [{ f, e, first: own(g.i.file.made, cardIds.component(f)) === e.id ? 0 : isNamed(e, lastName(f)) ? 1 : 2 }] : [];
   });
+  const goesBy = otherName(s, typed, "component");
   for (const { f, e } of onMainNow.sort((a, b) => a.first - b.first || cmp(a.f, b.f))) {
-    const first = claimed.get(e.id);
+    const id = cardIds.component(f);
+    const first = goesBy(id, e, s.choice(id) === "part" ? s.text(id, "which") : "") ?? claimed.get(e.id);
     if (first) joined.set(refOf(f), first);
     else {
       claimed.set(e.id, refOf(f));
-      things.set(refOf(f), mainThing(e, cardIds.component(f), f, { place: { path: f } }));
+      things.set(refOf(f), mainThing(g, e, cardIds.component(f), f, { place: { path: f } }));
     }
   }
-  for (const e of components) if (!claimed.has(e.id)) things.set(`el:${e.id}`, mainThing(e, null, e.codePaths.find((p) => ev.sources.count(p) > 0) ?? null));
+
+  // ---- what a person typed, the files they ticked, then the rest of main
+  const filesCard = cardIds.standing("c3", "files", containerId);
+  const readable = inside.files.filter(isReadable);
+  const readableNow = new Set(readable);
+  // One that is gone or closed since makes no part any more, unless main has it.
+  const isThere = (f: string): boolean => readableNow.has(f) || main(fileKey(filesCard, f)) !== null;
+  const tickedFiles = s.choice(filesCard) === "some" ? (ticksIn(s.given(filesCard)?.values?.files)?.yes ?? []).filter(isThere).sort(cmp) : [];
+  // Where nothing is answered yet, each file may be ticked: the lines between them are one page of rows from the start, or never.
+  const asParts = s.used === "widest" && !folders.length ? readable.slice(0, FILES_SHOWN) : tickedFiles;
+  for (const [f, name] of fileTitles(asParts, container, components)) typed.push(typedThing(g, filesCard, fileKey(filesCard, f), { name, technology: languagesOf(f).join(", "), paths: [f], line: f }));
+  const notThere = typedOnMain(s, typed, things, joined, "component");
+  const taken = new Set([...things.values()].flatMap((t) => t.el?.id ?? []));
+  for (const e of components) if (!taken.has(e.id)) things.set(`el:${e.id}`, mainThing(g, e, null, codeFolder(g, e)));
   for (const [f, to] of covered) {
     const e = to === null ? mainOf(f) : null;
-    const target = to ?? (e ? (claimed.get(e.id) ?? `el:${e.id}`) : null);
+    const target = to ?? (e ? `el:${e.id}` : null);
     if (target !== null) joined.set(refOf(f), target);
   }
   const add = (f: string, added: boolean): void => {
@@ -1848,13 +2216,26 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   }
   const names = stillThere(
     g,
-    [...things.keys(), ...[...covered.keys()].map(refOf)],
+    [...things.keys(), ...joined.keys(), ...notThere.map((t) => t.ref), ...[...covered.keys()].map(refOf)],
     part.map(({ f }) => refOf(f)),
   );
   for (const { f, which } of part)
-    if (names(which)) joined.set(refOf(f), which);
+    if (names(which) && !comesBack(joined, which, refOf(f))) joined.set(refOf(f), which);
     else add(f, false);
+  typedBeside(notThere, things, joined);
   const end = endOf(g, things, joined);
+
+  /** The stores and the systems a part can have a line to. `reads` adds some, and they are asked about here until main has them. */
+  const around = new Map<EndRef, Thing>();
+  const read = typedIn(s, cardIds.standing("c3", "reads", containerId));
+  const readNow = typedOnMain(s, read, around, joined, "container", "softwareSystem");
+  const readOnMain = [...around.values()];
+  // A system that C1 only proposes is in no draft of this level, so a line to it could not be built.
+  for (const e of g.i.model.elements)
+    if (((e.kind === "container" && e.parent === g.own.id) || (e.kind === "softwareSystem" && e.id !== g.own.id)) && !readOnMain.some((t) => t.el!.id === e.id))
+      around.set(`el:${e.id}`, mainThing(g, e, null, null));
+  typedBeside(readNow, around, joined);
+  const reach = endOf(g, new Map([...things, ...around]), joined);
 
   /** Folders that can still be put together: not on main, not part of another, and the ones that are ticked now. */
   const loose = folders.filter((f) => ticked.has(refOf(f)) || (things.get(refOf(f)) && !isMain.has(f)));
@@ -1866,25 +2247,21 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
         return loose.map((f) => ({ id: refOf(f), label: f }));
       case "files": {
         const kept = new Set(ticksIn(s.stored(cardIds.standing("c3", "files", containerId))?.values?.files)?.yes ?? []);
-        const files = inside.files.filter(isReadable);
-        return files.filter((f, n) => n < FILES_SHOWN || kept.has(f)).map((f) => ({ id: f, label: f }));
+        return readable.filter((f, n) => n < FILES_SHOWN || kept.has(f)).map((f) => ({ id: f, label: f }));
       }
       case "stores":
-        return model.containers
-          .filter((c) => c.parent === g.own.id && STORES.has(c.archType))
-          .map((c) => ({ id: `el:${c.id}`, label: c.name }))
-          .sort(byName);
-      // A system that C1 only proposes is in no draft of this level, so a line to it could not be built.
       case "systems":
-        return g.i.model.elements
-          .filter((e) => e.kind === "softwareSystem" && e.id !== g.own.id)
-          .map((e) => ({ id: `el:${e.id}`, label: e.name }))
+        return [...around.values()]
+          .filter((t) => (source === "systems" ? t.system : !t.system && isStore(t)))
+          .map((t) => ({ id: t.ref, label: t.name }))
           .sort(byName);
       default:
         return [];
     }
   });
 
+  /** What a folder holds besides its own files: the source files in folders below it that are no component, as words. */
+  const deeper = deeperFiles(inside);
   for (const f of shown) {
     const id = cardIds.component(f);
     const el = isMain.has(f) ? mainOf(f) : null;
@@ -1895,8 +2272,8 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
     cards.push(
       make(s.section, {
         id,
-        words: { name: f, files: counted(ev.sources.direct(f), "source file"), title: title(f).name },
-        name: f,
+        words: { name: title(f).name, container: container.name, folder: f, files: counted(ev.sources.direct(f), "source file"), more: deeper(f) },
+        name: title(f).name,
         saw: sawFacts(facts),
         ...(from && !el ? { after: from } : {}),
         fields: { technology: { value: language }, description: { value: offers[0]?.text ?? "", offers } },
@@ -1909,33 +2286,39 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   }
 
   // ---- lines, as the imports show them
-  const lines = new Map<string, { a: Thing; b: Thing; count: number; first: { path: string; line?: number; to: string } | null }>();
-  for (const [from, to, n] of inside.imports) {
-    const [a, b] = [end(refOf(from)), end(refOf(to))];
-    if (!a || !b || a === b) continue;
-    const [x, y] = [inLine(a.card, "c3"), inLine(b.card, "c3")];
+  const lines = new Map<string, { a: Thing; b: Thing; count: number; first: { path: string; line?: number; spec?: string; to: string } | null }>();
+  const imported = (a: Thing | null, b: Thing | null, n: number, at: { path: string; line?: number; spec?: string } | undefined, to: string): void => {
+    if (!a || !b || a === b) return;
+    const [x, y] = [inLine(a, "c3"), inLine(b, "c3")];
     // ">" stands between the two in the ID.
-    if (x.includes(">") || y.includes(">")) continue;
+    if (x.includes(">") || y.includes(">")) return;
     const id = cardIds.componentLine(x, y);
     let there = lines.get(id);
     if (!there) lines.set(id, (there = { a, b, count: 0, first: null }));
     there.count += n;
-    const at = ev.examples.get(`${from}\u0000${to}`);
     if (at && (!there.first || cmp(at.path, there.first.path) < 0)) there.first = { ...at, to };
-  }
+  };
+  for (const [from, to, n] of inside.imports) imported(end(refOf(from)), end(refOf(to)), n, ev.examples.get(`${from}\u0000${to}`), to);
+  // A file in no component folder is of the part with the longest path above it; where two have the same, nothing tells whose it is.
+  const partsAt = pathIndex([...things.values()], (t) => t.paths);
+  const isFolder = new Set(inside.folders);
+  const partAt = (rel: string): Thing | null => ((all) => (isFolder.has(rel) ? end(refOf(rel)) : all.length === 1 ? all[0]! : null))(partsAt(rel));
+  for (const [from, to, path, line, spec] of inside.fileImports) imported(partAt(from), partAt(to), 1, { path, line, ...(spec ? { spec } : {}) }, to);
   for (const [id, { a, b, count, first }] of lines)
     cards.push(
       make(s.section, {
         id,
         words: { a: a.name, b: b.name, imports: counted(count, "import"), file: first?.path ?? a.folder ?? a.name },
-        saw: first ? [{ text: fill(SAW.import, { a: a.name, b: b.name }), path: first.path, ...(first.line ? { line: first.line } : {}) }] : [],
+        saw: first ? [{ text: fill(count === 1 ? SAW.import : SAW.imports, { a: a.name, b: b.name, n: count }), path: first.path, ...(first.line ? { line: first.line } : {}) }] : [],
         fields: { label: { value: CALLS_LABEL } },
-        ...lineOf(s, id, a, b, first ? [fileEvidence(first, lastName(first.to))] : []),
+        ...lineOf(s, id, a, b, first ? [fileEvidence(first, first.spec ?? lastName(first.to))] : []),
         place: { rank: -count },
       }),
     );
 
   // ---- owners, the files to open first, descriptions, labels
+  // Once main has one of these, the level above asks about it, unless it was asked here.
+  for (const t of around.values()) if (t.by !== undefined && (!t.el || s.stored(cardIds.about(t.card)))) cards.push(...aboutCard(s, t));
   const described = new Set(onceEach(s, things.values(), (x) => x, cardIds.about));
   for (const t of things.values()) {
     cards.push(...ownerCard(s, t, container.shownOwner), ...(described.has(t) ? aboutCard(s, t, container.technology) : []));
@@ -1964,21 +2347,24 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   // ---- for the standing questions
   const needs = new Set<Need>();
   const met = new Set<Met>();
-  const readable = inside.files.filter(isReadable).length;
   if (loose.length > 1) needs.add("folders");
-  if (!folders.length && readable > 1) {
+  if (!folders.length && readable.length > 1) {
     needs.add("loose-files");
     met.add("loose-files");
   }
   if (inside.files.length > 1) needs.add("several-files");
-  const count = things.size + [...covered.values()].filter((to) => to === null).length;
+  const count = things.size + waiting.size;
   if (count > 0) needs.add("part");
   if (count > 1) needs.add("parts");
+  const onMainParts = components.map((e) => e.id);
+  if (things.size > 1 && !waiting.size && !lines.size && !onMainParts.some((a) => onMainParts.some((b) => a !== b && model.lines(a, b).length))) needs.add("unlinked");
   if (lists.all("stores").length) needs.add("store");
   if (lists.all("systems").length) needs.add("outside");
   if (layersCards) met.add("layers-card");
   if (container.keyCode.length && inside.files.length > 1) met.add("key-code");
-  return { cards, lists, offers: names, needs, met };
+  const offers = (ref: string): boolean => names(ref) || around.has(ref as EndRef);
+  const gone = part.map(({ f }) => refOf(f));
+  return { cards, lists, offers, listedAs: listedIn(reach, gone), needs, met };
 }
 
 // ---------------------------------------------------------------- one section
@@ -1997,19 +2383,27 @@ export function sectionCards(section: string, i: InterviewInputs, ownSystem: Own
   return inOrder(section, buildSection(section, groundOf(i, ownSystem), answers).cards);
 }
 
-/** The card of a standing question. `container`: at C3. */
-export function standingCard(section: string, q: StandingQuestion, build: SectionBuild, rank: number, container: InterviewObject | null): PlannedCard {
+/** A repository named in step 1 is a line of free text: its question shows as much of it. */
+const REPO_CHARS = 80;
+
+/** The card of a standing question. `build`: with the stored answers. `container`: at C3. */
+export function standingCard(section: string, q: StandingQuestion, build: SectionBuild, g: Ground, container: InterviewObject | null): PlannedCard {
   const level = section.slice(0, 2) as InterviewLevel;
   const id = cardIds.standing(level, q.key, container?.id);
   const name = container?.name ?? "";
+  const other = q.instead && build.needs.has(q.instead.when) ? q.instead : undefined;
+  const words = { container: name, repos: listed(g.i.intake.scope.otherRepos.map((r) => (r.length > REPO_CHARS ? `${r.slice(0, REPO_CHARS - 1).trimEnd()}…` : r))) };
+  // What makes the parts of a container comes before the lines between them.
+  const makesParts = level === "c3" && (["files", "layer"].includes(q.becomes.kind) || (q.becomes.kind === "objects" && q.becomes.type === "component"));
   return make(section, {
     id,
-    standing: { q, question: fill(q.question, { container: name }) },
+    ...(makesParts ? { group: "more" } : {}),
+    standing: { q, question: fill(other?.question ?? q.question, words), why: fill(other?.why ?? q.why, words) },
     ...(container ? { name } : {}),
     lists: build.lists,
     fields: container ? { "some.code": { name, paths: container.codePaths } } : {},
     proposal: q.choices.some((c) => writesDraft(id, c.key)) ? { base: "", ...(container ? { on: `el:${container.id}` as const } : {}), now: {}, evidence: [] } : null,
-    place: { rank },
+    place: { rank: shownAt(level, q) },
   });
 }
 

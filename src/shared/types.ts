@@ -2341,8 +2341,21 @@ export interface SkippedFolder {
   files: number;
 }
 
-/** Where an import edge can be seen: from folder, to folder, file, line. */
-export type ImportLineExample = [from: string, to: string, file: string, line: number];
+/**
+ * Where an import edge can be seen: from folder, to folder, file, line, and the import's own text as it stands in that line
+ * (at most 200 characters; left out when it looks like a secret, so evidence of an import quotes it only when it is there).
+ */
+export type ImportLineExample = [from: string, to: string, file: string, line: number, spec?: string];
+
+/** A workload of a Kubernetes file (Deployment, StatefulSet, CronJob) that is a fact, with what it runs. */
+export interface ScanWorkload {
+  path: string;
+  line: number;
+  name: string;
+  kind: string;
+  /** The image of its one container, without the tag, as for a compose service. */
+  image?: string;
+}
 
 /** What a scan was made with. `base`: sha1 of the scope, the closed paths and the scan settings. */
 export interface ScanInputs {
@@ -2363,6 +2376,12 @@ export interface EvidenceAdditions {
   readmes: ReadmeText[];
   skippedComponents: SkippedFolder[];
   importExamples: ImportLineExample[];
+  /**
+   * Imports between files of one container of which at least one lies in no component folder: a file stands for itself, one in
+   * a component folder for that folder. One entry per pair, the first file and line.
+   */
+  fileImports: ImportLineExample[];
+  workloads: ScanWorkload[];
 }
 
 /** What the import page needs of `evidence.json` (the facts themselves stay on the server). */
@@ -2565,10 +2584,11 @@ export interface InterviewOption {
 
 /**
  * The options of a field. A list that several cards can share is sent once, in `InterviewSection.lists`: the field names it, and
- * `but` is the option to leave out (the card's own thing), so a section grows with its cards and not with their square. Read it
- * through `optionsOf` or `filledCard` (interviewOptions.ts), on the server too.
+ * `but` is the option to leave out (the card's own thing), so a section grows with its cards and not with their square. `rowsOf`: what
+ * the rows of this card name is left out too, it is no answer to its own question. Read it through `optionsOf` or `filledCard`
+ * (interviewOptions.ts), on the server too.
  */
-export type InterviewOptions = InterviewOption[] | { list: string; but?: string };
+export type InterviewOptions = InterviewOption[] | { list: string; but?: string; rowsOf?: string };
 
 /** A text of the repository a person may take ("Use this"), with where it stands. */
 export interface InterviewOffer {

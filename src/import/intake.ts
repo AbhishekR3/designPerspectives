@@ -11,7 +11,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ModelError } from "../core/modelEdits.js";
-import { atomicWrite, isObj, stableJson, type Obj } from "../core/util.js";
+import { insideFolder } from "../core/projectRemoval.js";
+import { atomicWrite, isObj, realLoose, stableJson, type Obj } from "../core/util.js";
 import { fill } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
 import type { Intake, IntakeDepth, IntakeError, IntakeSettings, KnownService } from "../shared/types.js";
@@ -286,12 +287,24 @@ export function intakeData(i: Intake): Obj {
 
 export const intakePath = (projectDir: string): string => path.join(importDir(projectDir), "intake.json");
 
+const OUTSIDE = "it leads out of the project through a link";
+
 /**
- * Why the file at `file` cannot be read although something is there (no read permission, a folder by that name, a link that
- * leads nowhere), or null: it can be read, or nothing is there. `readIntake` takes such a file for none, so without this
- * question a save would write a fresh one over it and lose every closed path.
+ * Whether a file of `architecture/import/` is really somewhere outside its project. A repository can hold a link there, as the
+ * file or as a folder above it, that leads into another project of the hub or to any file of this computer: dp would show it to
+ * everyone who may open this project, and write into it.
+ */
+export function leavesProject(file: string): boolean {
+  return !insideFolder(realLoose(path.resolve(path.dirname(file), "..", "..")), realLoose(file));
+}
+
+/**
+ * Why a file of `architecture/import/` cannot be read although something is there (no read permission, a folder by that name, a
+ * link that leads nowhere), or must not be (`leavesProject`), or null: it can be read, or nothing is there. `readIntake` takes
+ * one that cannot be read for none, so without this question a save would write a fresh one over it and lose every closed path.
  */
 export function unreadableFile(file: string): string | null {
+  if (leavesProject(file)) return OUTSIDE;
   const reason = (e: unknown): string => (e instanceof Error && "code" in e && typeof e.code === "string" ? (REASONS[e.code] ?? e.code) : "it cannot be read");
   try {
     fs.lstatSync(file);
@@ -329,6 +342,8 @@ export function notJson(e: unknown, text: string): string {
 
 /** The intake of a project folder: defaults when there is no file (or none that can be read: ask `unreadableFile`); `errors` when the file is not valid JSON or fails the checks. */
 export function readIntake(projectDir: string): { intake: Intake; errors: IntakeError[] } {
+  // Not taken for none: what the project has closed is not known then.
+  if (leavesProject(intakePath(projectDir))) return { intake: defaultIntake(), errors: [{ path: "", message: `intake.json is not read: ${OUTSIDE}` }] };
   let text: string;
   try {
     text = fs.readFileSync(intakePath(projectDir), "utf-8");

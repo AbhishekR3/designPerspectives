@@ -5,6 +5,7 @@ import { containerOf } from "../../src/import/analysis.js";
 import { FLOOR, STANDING, standingFor, type Met, type Need } from "../../src/import/interviewBank.js";
 import { cardIds, choiceOf, familyOf, FAMILIES, fill, GROUPS, standingOf } from "../../src/import/interviewFamilies.js";
 import { evidenceIndex, pathIndex, sharedMark } from "../../src/import/interviewGround.js";
+import { HUB_PERMISSIONS, PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
 import type { FilledCard, InterviewLevel } from "../../src/shared/types.js";
 import {
   component,
@@ -103,9 +104,28 @@ describe("the table of families", () => {
   });
 });
 
+describe("the words of the questions", () => {
+  /** Every text a person can read in a table: what stands under these keys, however deep. */
+  const texts = (x: unknown, key = ""): string[] => {
+    if (typeof x === "string") return ["question", "why", "label", "hint", "note", "title", "page", "detail", "typed"].includes(key) ? [x] : [];
+    return x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => texts(v, Array.isArray(x) ? key : k)) : [];
+  };
+  it("are plain: no name of a permission, no Markdown, no word of dp's own files", () => {
+    const all = [FAMILIES, STANDING, GROUPS].flatMap((t) => texts(t));
+    expect(all.length).toBeGreaterThan(200);
+    // "import" and "open" are words of their own; a name with a dot is not.
+    const names = [...PROJECT_PERMISSIONS, ...HUB_PERMISSIONS].filter((p) => p.includes("."));
+    expect(all.filter((t) => names.some((p) => t.includes(p)) || /\*\*\w|`|\bevidence\b|\bcandidates?\b/i.test(t))).toEqual([]);
+  });
+});
+
 describe("the standing questions", () => {
   /** What can hold together at a level. */
-  const NEEDS: Record<InterviewLevel, Need[]> = { c1: ["web"], c2: ["web", "containers"], c3: ["folders", "loose-files", "several-files", "part", "parts", "store", "outside"] };
+  const NEEDS: Record<InterviewLevel, Need[]> = {
+    c1: ["web"],
+    c2: ["web", "containers", "unlinked", "other-repos"],
+    c3: ["folders", "loose-files", "several-files", "part", "parts", "unlinked", "store", "outside"],
+  };
   const MET: Record<InterviewLevel, Met[]> = {
     c1: ["staff", "callers", "identity-found", "messages-found"],
     c2: ["shared-card", "storage-found", "schedule-found", "whole-system"],
@@ -118,6 +138,8 @@ describe("the standing questions", () => {
   const cardsOf = (m: Set<Met>): number => Number(m.has("staff")) + Number(m.has("callers")) + Number(m.has("shared-card") || m.has("schedule-found"));
   const canBe = (level: InterviewLevel, cards: number, n: Set<Need>, m: Set<Met>): boolean =>
     cards >= cardsOf(m) &&
+    (!n.has("unlinked") || n.has(level === "c3" ? "parts" : "containers")) &&
+    !(n.has("other-repos") && m.has("whole-system")) &&
     (level !== "c3" ||
       ((!n.has("parts") || n.has("part")) &&
         (!n.has("folders") || (n.has("parts") && n.has("several-files"))) &&
@@ -134,7 +156,7 @@ describe("the standing questions", () => {
           if (!canBe(level, cards, n, m)) continue;
           const { questions, added } = standingFor(level, cards, n, m);
           expect(cards + questions.length, `${level} ${cards} ${[...n].join()} ${[...m].join()}`).toBeGreaterThanOrEqual(FLOOR);
-          expect(added).toBe(questions.filter((q) => !q.always).length);
+          expect(added).toBe(questions.filter((q) => !(q.always === true || q.always?.every((x) => n.has(x)))).length);
           if (cards >= FLOOR) expect(added).toBe(0);
           for (const q of questions) asked.add(q.key);
         }
@@ -528,10 +550,12 @@ describe("containers", () => {
     for (const id of ["c2:api", "c2:worker"]) expect(valueIn(i.card(id), "description")).toBeUndefined();
   });
 
-  it("lists what only keeps data last, and asks for more lines only when two parts could talk", () => {
+  it("lists what only keeps data last, and asks for more lines only when two parts could talk, or when nothing reaches a store", () => {
     const pieces = [service("db", 1, { image: "postgres" }), service("web", 2, { folder: "web" }), files("web/a.ts")];
-    const i = new Interview(pieces, withShop());
-    expect(i.find("c2:ask:calls")).toBeUndefined();
+    expect(new Interview([...pieces, link("web", "db", 3)], withShop()).find("c2:ask:calls")).toBeUndefined();
+    expect(new Interview(pieces.slice(1), withShop()).find("c2:ask:calls")).toBeUndefined();
+    expect(new Interview(pieces.slice(0, 1), withShop()).find("c2:ask:calls")).toBeUndefined();
+    expect(new Interview(pieces, withShop()).card("c2:ask:calls").question).toMatch(/^dp found no line between the parts/);
     const two = new Interview([...pieces, service("api", 3, { folder: "api" }), files("api/a.ts")], withShop());
     expect(two.find("c2:ask:calls")).toBeDefined();
     expect(optionsIn(two.card("c2:web"), "same.which")).toEqual(["card:c2:api", "card:c2:db"]);
@@ -704,7 +728,12 @@ describe("components", () => {
       "src/b/x/models": "Models (b/x/models)",
       "src/api": "Api",
     });
-    expect(i.card("c3:src/order_items").why).toBe("It has 2 source files. dp would add it as the component Order items.");
+    // Asked about under the name it would get, with the folder in the line below. The lists show the same name.
+    expect(i.card("c3:src/order_items")).toMatchObject({
+      name: "Order items",
+      question: "Is Order items a part of its own in app?",
+      why: "The folder src/order_items has 2 source files. dp takes each such folder for a part.",
+    });
     expect(proposal(i, "c3:src/order_items")).toMatchObject({ base: "order_items", object: { parent: "el:app", technologies: ["TypeScript"], codePaths: ["src/order_items"] } });
     // It has the name of the folder and no code of its own, so it is that component.
     expect(i.card("c3:src/api")).toMatchObject({ state: "inModel", modelId: "api" });

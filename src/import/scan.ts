@@ -19,8 +19,9 @@
  * - C4: `source-file` (every source file; mapped to a component by path prefix later).
  *
  * Beside the facts stand the lists the guided interview reads (Wave 15a, `EvidenceAdditions`): packages no known service matches,
- * what compose services start and name each other, who owns what, what manifests and READMEs say, and what was left out. They
- * are no facts because every C2 and C3 fact is a candidate.
+ * what compose services start and name each other, what a Kubernetes workload runs, who owns what, what manifests and READMEs
+ * say, what was left out, and the imports of files that lie in no component folder. They are no facts because every C2 and C3
+ * fact is a candidate.
  *
  * Readers are narrow, line-level readers (no YAML or TOML library). What a reader cannot parse is listed in
  * `notParsed`, never guessed. Secret VALUES never enter the evidence: only variable names and host names. A text that is kept
@@ -36,6 +37,7 @@ import { READER_VERSION } from "../core/codePatterns.js";
 import { entryPointIn, IMPORT_CHARS_MAX, isTestFile } from "../core/codeReader.js";
 import { isCodeFile, languageOf, packOf } from "../core/fileTypes.js";
 import { ImportReader, readsImports } from "../core/importReader.js";
+import { ModelError } from "../core/modelEdits.js";
 import { secretIn } from "../assistant/redact.js";
 import { atomicWrite, isHidden, isObj, ONE_LINE_BAD, stableJson, terminalLine, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { isSecretName, SECRET_FIELD } from "../shared/secretFields.js";
@@ -54,10 +56,11 @@ import {
   type ScanLevel,
   type ScanLimit,
   type ScanPackage,
+  type ScanWorkload,
   type SkippedFolder,
   type UnknownDependency,
 } from "../shared/types.js";
-import { COMPONENT_DEPTH_MAX, importDir, type Intake } from "./intake.js";
+import { COMPONENT_DEPTH_MAX, importDir, leavesProject, type Intake } from "./intake.js";
 import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
 import { imageName, INFRA_CATEGORIES, isDevOnlyImage, matchService, normalisePypi, type KnownService, type ServiceKind } from "./knownServices.js";
 import { isOwner, OWNER_PATTERN_MAX, readOwnerRules } from "./ownerRules.js";
@@ -125,6 +128,12 @@ export interface Evidence extends Partial<EvidenceAdditions> {
 export interface ScanOptions {
   /** Source roots of accepted containers (relative to the code root, "" for all of it); used for the components instead of the roots the scan found. */
   containerRoots?: string[];
+  /**
+   * The code paths of each accepted container (`containerRoots` holds them all, too): the files of one can lie under several
+   * roots, and `fileImports` tells only of imports inside one container. A tie goes to the first. Left out: each root is a
+   * container of its own.
+   */
+  containers?: string[][];
   /** Folders a person added back to the components although their name is on the skip list ("about:folders" in the interview). */
   addBack?: string[];
   /**
@@ -191,11 +200,17 @@ export const COMPONENT_SKIP_DIRS: ReadonlySet<string> = new Set([
   "doc",
   "examples",
   "example",
+  "script",
   "scripts",
+  "migration",
   "migrations",
+  "fixture",
   "fixtures",
+  "__fixtures__",
   "generated",
   "third_party",
+  "third-party",
+  "thirdparty",
 ]);
 /** `com/example/shop` is a package name, no example. */
 const PACKAGE_STARTS = new Set(["com", "org", "net", "io"]);
@@ -207,7 +222,17 @@ export function skippedName(folder: string): string | null {
 }
 
 /** At most this many entries per list of `EvidenceAdditions`; a list that is cut says so in `limits`. */
-const LIST_MAX = { unknownDependencies: 5_000, composeParts: 2_000, composeLinks: 5_000, ownerRules: 2_000, packages: 2_000, readmes: 500, skippedComponents: 1_000 } as const;
+const LIST_MAX = {
+  unknownDependencies: 5_000,
+  composeParts: 2_000,
+  composeLinks: 5_000,
+  ownerRules: 2_000,
+  packages: 2_000,
+  readmes: 500,
+  skippedComponents: 1_000,
+  fileImports: 5_000,
+  workloads: 2_000,
+} as const;
 /** How a list is called in `limits`. */
 const LIST_NAMES: Record<keyof typeof LIST_MAX, string> = {
   unknownDependencies: "packages dp does not know",
@@ -217,6 +242,8 @@ const LIST_NAMES: Record<keyof typeof LIST_MAX, string> = {
   packages: "package descriptions",
   readmes: "README files",
   skippedComponents: "folders left out by name",
+  fileImports: "imports of files in no component folder",
+  workloads: "Kubernetes workloads",
 };
 
 /** A file's language by the one table (fileTypes.ts), "dockerfile" or "other". */
@@ -616,10 +643,34 @@ function composeLinksOf(file: string, services: readonly ComposeService[]): Comp
   return [...out.values()];
 }
 
-/** Kubernetes workloads (Deployment, StatefulSet, CronJob) by line pattern: [kind, name, line]. */
-function readKubernetes(text: string): { workloads: [string, string, number][]; unnamed: number } | null {
+/**
+ * The image a workload runs, as its file has it, or "": that of the container with the workload's own name, else of the first
+ * one, which is the one Kubernetes itself takes when nobody says which. Never that of an init container, and nothing that a
+ * template or an alias fills in.
+ */
+function workloadImage(doc: string, workload: string): string {
+  const all = entriesOf(doc).filter((e) => !e.text.startsWith("{{"));
+  const key = all.findIndex((e) => e.text === "containers:");
+  const list = key < 0 ? [] : all.slice(key + 1);
+  const indent = list[0]?.indent ?? 0;
+  const containers: { name: string; image: string }[] = [];
+  let column = -1; // of the keys of the container being read
+  for (const e of list) {
+    const mark = e.indent === indent ? (/^-(?:\s+|$)/.exec(e.text)?.[0].length ?? 0) : 0;
+    if (e.indent < indent || (e.indent === indent && !mark)) break;
+    const at = e.indent + mark;
+    if (mark) containers.push({ name: "", image: "" });
+    if (mark || column < 0) column = e.text.length > mark ? at : -1;
+    const said = at === column ? /^(name|image):\s+([^\s*&{][^\s{]*)$/.exec(e.text.slice(mark)) : null;
+    if (said) containers[containers.length - 1]![said[1] as "name" | "image"] = unq(said[2]!);
+  }
+  return (containers.find((c) => c.name === workload) ?? containers[0])?.image ?? "";
+}
+
+/** Kubernetes workloads (Deployment, StatefulSet, CronJob) by line pattern: [kind, name, line, image]. */
+function readKubernetes(text: string): { workloads: [string, string, number, string][]; unnamed: number } | null {
   if (!/^apiVersion:/m.test(text) || !/^kind:/m.test(text)) return null;
-  const workloads: [string, string, number][] = [];
+  const workloads: [string, string, number, string][] = [];
   let unnamed = 0;
   let offset = 0;
   for (const doc of text.split(/^---[ \t]*$/m)) {
@@ -644,7 +695,7 @@ function readKubernetes(text: string): { workloads: [string, string, number][]; 
           }
         }
       }
-      if (name && !name.includes("{{")) workloads.push([kind[1]!, name, docLine(kind)]);
+      if (name && !name.includes("{{")) workloads.push([kind[1]!, name, docLine(kind), workloadImage(doc, name)]);
       else unnamed++;
     }
     offset += doc.split("\n").length - 1;
@@ -931,6 +982,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   // ---- what the interview reads
   const composeParts: ComposePart[] = [];
   const composeLinks: ComposeLink[] = [];
+  const workloads: ScanWorkload[] = [];
   const packages: ScanPackage[] = [];
   const readmes: ReadmeText[] = [];
   let ownerRules: OwnerRule[] = [];
@@ -1174,10 +1226,15 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       } else {
         const k8s = /^kind:/m.test(r.text) && /^apiVersion:/m.test(r.text) ? readKubernetes(r.text) : null;
         if (k8s) {
-          for (const [kind, said, line] of k8s.workloads) {
+          for (const [kind, said, line, runs] of k8s.workloads) {
             const workload = keptName(said);
-            if (workload) add({ level: "c2", kind: "k8s-workload", name: workload, path: rel, line, detail: `kind=${kind}` });
-            else bad(rel, `a workload ${NO_NAME} (line ${line})`);
+            if (!workload) {
+              bad(rel, `a workload ${NO_NAME} (line ${line})`);
+              continue;
+            }
+            add({ level: "c2", kind: "k8s-workload", name: workload, path: rel, line, detail: `kind=${kind}` });
+            const image = runs && keptText(runs);
+            workloads.push({ path: rel, line, name: workload, kind, ...(image && image !== NOT_KEPT && { image: plainImage(image) }) });
           }
           if (k8s.unnamed) bad(rel, `${k8s.unnamed} workload(s) without a plain metadata.name (a template?): not read`);
         }
@@ -1365,25 +1422,32 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   }
   // Each importing file counts once for a file it leads to, and once for a folder it names, however many files that reaches.
   const edgeCounts = new Map<string, number>();
-  /** Where each edge can be seen: the lowest file, then the lowest line. */
-  const seenAt = new Map<string, { file: string; line: number }>();
+  /** Where each edge can be seen: the lowest file, then the lowest line. `to`: the file it leads to there. */
+  type Seen = { file: string; line: number; to: string };
+  const seenAt = new Map<string, Seen>();
+  const see = (map: Map<string, Seen>, from: string, to: string, e: { from: string; to: string; line: number }): string => {
+    const edge = `${from}\u0000${to}`;
+    const seen = map.get(edge);
+    if (!seen || (cmp(e.from, seen.file) || e.line - seen.line) < 0) map.set(edge, { file: e.from, line: e.line, to: e.to });
+    return edge;
+  };
   let ambiguous: Evidence["ambiguous"] = { count: 0, imports: [] };
-  const importers = parsedSources
-    .filter((s) => owner(s.rel) && readsImports(s.rel))
+  const importing = parsedSources
+    .filter((s) => readsImports(s.rel))
     .map((s) => s.rel)
     .sort(cmp);
+  const importers = importing.filter((rel) => owner(rel));
+  // The walk's files are all that may be read, matched or named.
+  const walked = new Set(files);
+  const reader = new ImportReader(code, { files, allows: (f) => walked.has(f) });
   if (importers.length) {
-    // The walk's files are all that may be read, matched or named.
-    const walked = new Set(files);
-    const found = new ImportReader(code, { files, allows: (f) => walked.has(f) }).scan(importers);
+    const found = reader.scan(importers);
     const named = new Set<string>();
     for (const e of found.edges) {
       const from = owner(e.from);
       const to = owner(e.to);
       if (!from || !to || from === to) continue;
-      const edge = `${from}\u0000${to}`;
-      const seen = seenAt.get(edge);
-      if (!seen || (cmp(e.from, seen.file) || e.line - seen.line) < 0) seenAt.set(edge, { file: e.from, line: e.line });
+      const edge = see(seenAt, from, to, e);
       if (e.folder !== undefined) {
         const once = `${e.from}\u0000${e.folder}\u0000${to}`;
         if (named.has(once)) continue;
@@ -1400,10 +1464,33 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   }
   const imports: [string, string, number][] = [...edgeCounts].map(([k, n]) => [...k.split("\u0000"), n] as [string, string, number]).sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));
 
-  const importExamples = imports.map(([from, to]): ImportLineExample => {
-    const { file, line } = seenAt.get(`${from}\u0000${to}`)!; // set with the count
-    return [from, to, file, line];
+  // ---- the imports of the files in no component folder: a person can say that such a file is a part of its own
+  const groups = new Map<string, number>();
+  (options.containers?.length ? options.containers : containerRoots.map((r) => [r])).forEach((paths, n) => {
+    for (const p of paths.map(asFolder)) if (!groups.has(p)) groups.set(p, n);
   });
+  /** The container a file is in: the one with the longest code path above it. */
+  const groupOf = keep((at: string): number | undefined => groups.get(at) ?? (at ? groupOf(dirOf(at)) : undefined));
+  /** The source files that can be a part, tests aside, in a container. */
+  const parts = new Set(sources.filter((s) => !isTestFile(s.rel) && groupOf(s.rel) !== undefined).map((s) => s.rel));
+  const looseAt = new Map<string, Seen>();
+  const loose = importing.filter((rel) => parts.has(rel) && !owner(rel));
+  // Read once more for those in a component folder: what was found is kept.
+  if (parts.size)
+    for (const e of reader.scan([...importers.filter((rel) => parts.has(rel)), ...loose]).edges) {
+      const [from, to] = [owner(e.from), owner(e.to)];
+      if ((from && to) || !parts.has(e.to) || groupOf(e.from) !== groupOf(e.to)) continue;
+      see(looseAt, from ?? e.from, to ?? e.to, e);
+    }
+
+  const specs = specsOf(code, reader, [...seenAt.values(), ...looseAt.values()]);
+  const example = ([edge, seen]: [string, Seen]): ImportLineExample => {
+    const [from, to] = edge.split("\u0000") as [string, string];
+    const spec = specs.get(seen);
+    return spec ? [from, to, seen.file, seen.line, spec] : [from, to, seen.file, seen.line];
+  };
+  const byEnds = (a: ImportLineExample, b: ImportLineExample) => cmp(a[0], b[0]) || cmp(a[1], b[1]);
+  const importExamples = [...seenAt].map(example).sort(byEnds);
 
   // ---- the lists of the interview: sorted, and cut where the folders lie deepest
   function overLimit(list: keyof typeof LIST_MAX, n: number): void {
@@ -1457,6 +1544,14 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     readmes: listed("readmes", readmes, () => ""),
     skippedComponents: listed("skippedComponents", skippedComponents, () => ""),
     importExamples,
+    fileImports: listed(
+      "fileImports",
+      [...looseAt].map((e) => ({ path: e[1].file, line: e[1].line, e: example(e) })),
+      (x) => x.e.join("\u0000"),
+    )
+      .map((x) => x.e)
+      .sort(byEnds),
+    workloads: listed("workloads", workloads, (w) => w.name),
   };
 
   // ---- result, sorted
@@ -1496,19 +1591,21 @@ export function additionsOf(ev: Partial<EvidenceAdditions>): EvidenceAdditions {
     readmes: list(ev.readmes),
     skippedComponents: list(ev.skippedComponents),
     importExamples: list(ev.importExamples),
+    fileImports: list(ev.fileImports),
+    workloads: list(ev.workloads),
   };
 }
 
 /**
  * What a scan with this intake would be made with, to compare with `additionsOf(ev).inputs` ("" as the base: evidence of
- * before Wave 15a). `base` leaves out `services` and `secondsPerItem`: they change no fact a build rests on, so "Know it in
- * every scan" never asks for a new scan.
+ * before Wave 15a). `base` leaves out `services`, `secondsPerItem` and `scope.otherRepos`: they change no fact a build rests on,
+ * so "Know it in every scan" and the names of other repositories never ask for a new scan.
  */
 export function scanInputs(intake: Intake, roots: readonly string[], addBack: readonly string[]): ScanInputs {
   const settings: Partial<Intake["settings"]> = { ...intake.settings };
   delete settings.secondsPerItem;
   const base = createHash("sha1")
-    .update(stableJson({ scope: intake.scope, mustNotOpen: intake.mustNotOpen, settings }))
+    .update(stableJson({ scope: { include: intake.scope.include, exclude: intake.scope.exclude }, mustNotOpen: intake.mustNotOpen, settings }))
     .digest("hex");
   const sorted = (l: readonly string[]) => [...new Set(l)].sort(cmp);
   return { base, roots: sorted(roots), addBack: sorted(addBack) };
@@ -1518,8 +1615,10 @@ export function scanInputs(intake: Intake, roots: readonly string[], addBack: re
 
 export const evidencePath = (projectDir: string): string => path.join(importDir(projectDir), "evidence.json");
 
-/** Write `architecture/import/evidence.json` (atomic, stable formatting). */
+/** Write `architecture/import/evidence.json` (atomic, stable formatting). Never outside the project, where a link can lead. */
 export function writeEvidence(projectDir: string, ev: Evidence): void {
+  if (leavesProject(evidencePath(projectDir)))
+    throw new ModelError("architecture/import/evidence.json leads out of the project through a link, so dp does not write the scan there. Remove that link, then scan again.");
   atomicWrite(evidencePath(projectDir), stableJson(ev));
 }
 
@@ -1529,6 +1628,36 @@ export function writeEvidence(projectDir: string, ev: Evidence): void {
  */
 export function storedSpec(spec: string): string {
   return spec.length > IMPORT_CHARS_MAX || spec.includes("://") || spec.includes("@") || ONE_LINE_BAD.test(spec) || secretIn(spec) !== null ? "" : spec;
+}
+
+/**
+ * The part of an import's text that stands in its line: a name of a list stands there without the start it shares
+ * ("orders.models" is `models` in `from orders import models`). "" for one that a committed file must not repeat.
+ */
+function quoteIn(line: string, spec: string): string {
+  for (let i = 0; i < spec.length; i++) {
+    if (i > 0 && /[\w$]/.test(spec[i - 1]!)) continue; // only whole names
+    const text = spec.slice(i);
+    if (line.includes(text)) return text.length > IMPORT_CHARS_MAX || text.includes("://") || ONE_LINE_BAD.test(text) || secretIn(text) !== null ? "" : text;
+  }
+  return "";
+}
+
+/** What the import at each place says, as it stands in that line. A place with nothing to quote is left out. */
+function specsOf<T extends { file: string; line: number; to: string }>(code: CodeSource, reader: ImportReader, places: readonly T[]): Map<T, string> {
+  const inFile = new Map<string, T[]>();
+  for (const p of places) inFile.set(p.file, [...(inFile.get(p.file) ?? []), p]);
+  const out = new Map<T, string>();
+  for (const [file, seen] of inFile) {
+    const lines = (code.read(file) ?? "").split("\n");
+    for (const p of seen) {
+      // The first import that leads to the file is the one whose line was kept.
+      const [spec] = reader.textsTo(file, p.to);
+      const quote = spec === undefined ? "" : quoteIn(lines[p.line - 1] ?? "", spec);
+      if (quote) out.set(p, quote);
+    }
+  }
+  return out;
 }
 
 /** The parts that evidence of both versions has. */
@@ -1546,6 +1675,7 @@ const ENTRIES: readonly (readonly [list: string, texts: readonly string[], maybe
   packages: "path ecosystem | name description",
   readmes: "path text |",
   skippedComponents: "path segment root |",
+  workloads: "path name kind | image",
 }).map(([list, said]) => {
   const [texts, maybe] = said.split("|").map((part) => part.split(" ").filter(Boolean));
   return [list, texts!, maybe!];
@@ -1561,12 +1691,15 @@ function hasStoredParts(data: unknown): data is StoredParts {
   /** Something else than a list counts as none (`additionsOf`). */
   const each = (list: unknown, ok: (x: unknown) => boolean): boolean => !Array.isArray(list) || list.every(ok);
   const tuple = (texts: number) => (x: unknown) => Array.isArray(x) && x.length === texts + 1 && x.slice(0, texts).every(text) && typeof x[texts] === "number";
+  /** The last one, the import's own text, may be missing. */
+  const example = (x: unknown) => Array.isArray(x) && tuple(3)(x.slice(0, 4)) && (x.length === 4 || (x.length === 5 && text(x[4])));
   return (
     ENTRIES.every(([list, texts, maybe]) => each(data[list], (x) => isObj(x) && texts.every((k) => text(x[k])) && maybe.every((k) => x[k] === undefined || text(x[k])))) &&
     each(data.facts, (f) => LEVELS.includes((f as Fact).level)) &&
     each(data.ownerRules, (r) => Array.isArray((r as OwnerRule).owners) && (r as OwnerRule).owners.every(text)) &&
     each(data.imports, tuple(2)) &&
-    each(data.importExamples, tuple(3)) &&
+    each(data.importExamples, example) &&
+    each(data.fileImports, example) &&
     Array.isArray(data.files.sizes) &&
     each(data.files.sizes, tuple(1)) &&
     Array.isArray(data.files.skipped)
@@ -1582,6 +1715,7 @@ const isAmbiguous = (v: unknown): v is Evidence["ambiguous"] =>
 /** The stored evidence, or null if there is none (or it is not evidence of version 1 or 2). Version 1 gets `reader: 0`, so it is stale. */
 export function readEvidence(projectDir: string): Evidence | null {
   try {
+    if (leavesProject(evidencePath(projectDir))) return null;
     const data: unknown = JSON.parse(fs.readFileSync(evidencePath(projectDir), "utf-8"));
     if (!hasStoredParts(data)) return null;
     if (data.schemaVersion === 1) return { ...data, schemaVersion: 2, reader: 0, ambiguous: { count: 0, imports: [] } };

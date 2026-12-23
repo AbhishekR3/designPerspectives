@@ -84,7 +84,7 @@ const cardOf = (id: string, more: Partial<InterviewCard>): InterviewCard => ({
 });
 const planOf = (...cards: InterviewCard[]): LoadedInterview => {
   const section = { id: "c3:api", level: "c3", title: "Api", state: "open", groups: [], pages: [], cards, ready: 0 } as unknown as InterviewSection;
-  const plan = { sections: [section], rescan: null, resume: null, dropped: [], own: { id: null, name: "", sure: true }, proposals: new Map() };
+  const plan = { sections: [section], rescan: null, resume: null, dropped: [], own: { id: null, name: "", sure: true }, proposals: new Map(), listedAs: new Map() };
   return { problem: null, file: emptyInterview(), inputs: null, plan };
 };
 

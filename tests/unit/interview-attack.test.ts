@@ -455,13 +455,18 @@ describe("stored files changed by hand", () => {
       const before = tree(away);
       const page = await c.get(PAGE);
       expect(page.status).toBe(200);
-      expect(page.json().problem, name).toContain("it is a link");
+      expect(page.json().problem, name).toContain("it leads out of the project through a link");
       const others = [await answerOwner(c), await c.post(`${PAGE}/build`, { section: "c1" }), await c.get("/api/import"), await c.post("/api/import/scan")];
       expect(others.slice(0, 2).map((r) => r.status)).toEqual([422, 422]);
       for (const r of [page, ...others]) expect(r.text.includes("zqxsecret"), `${name}: ${r.text.slice(0, 300)}`).toBe(false);
       expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
       expect(tree(away)).toEqual(before);
     }
+    // One that stays in the project is refused as well: a save would put a file in its place.
+    const { dir, c } = await scanned(shop);
+    write(path.join(dir, "kept.json"), JSON.stringify({ schemaVersion: 1, answers: {} }));
+    fs.symlinkSync(path.join(dir, "kept.json"), path.join(importDir(dir), "interview.json"));
+    expect((await ok(c.get(PAGE))).problem).toContain("it is a link");
   });
 
   it("no message about a file that is no JSON repeats what is in it: interview.json, and intake.json also as a link out of the project", async () => {
@@ -476,7 +481,7 @@ describe("stored files changed by hand", () => {
       const { dir, c } = await scanned(shop);
       change(path.join(importDir(dir), what.split(",")[0]!));
       const page = await c.get(PAGE);
-      expect(page.json().problem, what).toContain("not valid JSON");
+      expect(page.json().problem, what).toContain(what.endsWith("a link") ? "it leads out of the project through a link" : "not valid JSON");
       for (const r of [page, await answerOwner(c), await c.post(`${PAGE}/build`, { section: "c1" }), await c.get("/api/import"), await c.post("/api/import/scan")])
         expect(/zqx|ghp_/.test(r.text), `${what}: ${r.text.slice(0, 300)}`).toBe(false);
     }

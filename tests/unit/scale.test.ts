@@ -85,6 +85,7 @@ const BASE_BUDGET = {
   interviewPlan: 250, // measured 63 to 77 ms: 1,500 cards, half of the containers deleted by hand; the 250 ms floor
   interviewSave: 570, // measured 186 to 194 ms: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
   interviewBuild: 390, // measured 106 to 129 ms: the draft of C2 with 100 containers and their lines
+  interviewBuildFiles: 1_250, // measured 416 to 418 ms, four runs: 201 parts of one container, 200 of them with a line to a folder of 2,000 files (8,710 ms when each line looked those files up again)
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -553,4 +554,25 @@ describe("the import interview about a repository of 100 services", () => {
     },
     TIMEOUT,
   );
+});
+
+describe("the import interview about one container with a folder of 2,000 files that 200 others import", () => {
+  it("builds the draft of its parts within the budget", { timeout: TIMEOUT }, async () => {
+    const repo: Repo = { "package.json": JSON.stringify({ name: "one", scripts: { start: "node ." } }) };
+    for (let n = 0; n < 2_000; n++) repo[`core/f${n}.ts`] = `export const x${n} = ${n};\n`;
+    for (let n = 0; n < 200; n++) for (const f of ["a", "b"]) repo[`part${n}/${f}.ts`] = `import { x${n} } from "../core/f${n}";\nexport const y = x${n};\n`;
+    const w = new Walk(tmp(), repo).begin();
+    w.approve("c1");
+    w.bring("c1");
+    w.approve("c2");
+    w.bring("c2");
+    w.approve("c3:one");
+    const draftId = await timedBest("build: 201 parts of one container, 200 lines to a folder of 2,000 files", BUDGET.interviewBuildFiles, () => {
+      for (const d of w.drafts.list()) w.drafts.remove(d.id);
+      return w.build("c3:one").draftId;
+    });
+    const items = Object.values(w.review(draftId));
+    expect(items).toHaveLength(401);
+    expect(items.filter((i) => i.kind === "relationship").map((i) => i.level)).toEqual(Array.from({ length: 200 }, () => "verified"));
+  });
 });
