@@ -29,7 +29,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult, type HandoffTask } from "../../assistant/importTasks.js";
 import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
 import { cleanRel } from "../../core/codeFiles.js";
 import { noCodeToSearch, pathsOf, searchCode, searchQuery } from "../../core/codeSearch.js";
@@ -142,15 +142,21 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     }
   };
 
-  /** Make the draft from a parsed import file; `title` null: a free default. */
-  const makeDraft = (c: Context, file: ImportFile, title: string | null, description: string, sourceText?: string): ImportDraftResult => {
+  /**
+   * Make the draft from a parsed import file; `title` null: a free default. `from`: the file is the answer to a handoff of this
+   * task. It is then handled as the answer of a direct run (`makeImportDraft` in runTask.ts): the draft says that BMO made it,
+   * whatever the answer says of itself, and suggested labels replace the ones that are there (COD-02).
+   */
+  const makeDraft = (c: Context, given: ImportFile, title: string | null, description: string, sourceText?: string, from?: { task: HandoffTask }): ImportDraftResult => {
     project.reloadIfChanged();
+    const file: ImportFile = from ? { ...given, source: { kind: "bmo", backend: "handoff" } } : given;
     const extra = containerWarnings(file);
     const r = importToDraft(drafts, file, {
       title: title?.trim() || freeTitle(`Import ${file.level === "all" ? "(all levels)" : file.level.toUpperCase()}`),
       description,
       author: author(c),
       ...(sourceText ? { sourceText } : {}),
+      ...(from?.task === "suggest-labels" ? { replaceDescriptions: true } : {}),
     });
     return { draftId: r.draftId, report: r.report, warnings: [...r.warnings, ...extra], checklistAdded: r.checklistAdded };
   };
@@ -359,7 +365,8 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });
     if (result.output !== "import-file") throw new ModelError("This handoff does not make an import file.");
     try {
-      const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", task === "describe-to-model" ? readHandoffDescription(project.root) : undefined);
+      const said = task === "describe-to-model" ? readHandoffDescription(project.root) : undefined;
+      const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", said, { task });
       return c.json(notes.length ? { ...made, pasteNotes: notes } : made);
     } catch (e) {
       if (e instanceof ImportRejected) return rejected(c, e, { pasteBack: pasteBackText(task, e.errors) });

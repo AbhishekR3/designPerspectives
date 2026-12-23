@@ -6,12 +6,14 @@ import { Drafts, registerDraftHooks } from "../../src/core/drafts.js";
 import { buildIndex, createRelationship } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { ImportRejected, importToDraft } from "../../src/import/importer.js";
-import { readReview, rebuildReview, reviewHooks, setDecision } from "../../src/import/review.js";
+import { importDir } from "../../src/import/intake.js";
+import { readImportFile, readReview, rebuildReview, reviewHooks, setDecision } from "../../src/import/review.js";
 import { reviewPath } from "../../src/import/lastImport.js";
 import { parseImportFile } from "../../src/import/schema.js";
 import type { ImportFile, ImportRelationship } from "../../src/shared/types.js";
 import { client, demoDir, ok } from "./helpers.js";
 import fs from "node:fs";
+import path from "node:path";
 
 const DATE = "2026-12-18";
 const SIGN_IN = "sign-in-controller--security-component";
@@ -154,5 +156,72 @@ describe("through BMO (makeImportDraft sets the option for suggest-labels only)"
     expect(review.items[`relationship:${SIGN_IN}`]).toMatchObject({ oldDescription: "Uses", decision: "pending" });
     const main = await ok(c.get("/api/state"));
     expect(main.relationships.find((r: { id: string }) => r.id === SIGN_IN).description).toBe("Uses");
+  });
+});
+
+describe("through the Import page's handoff (the answer of a person's own coding agent)", () => {
+  /** Writes the handoff of a task and gives back its result as the agent leaves it: result.json in the handoff folder. */
+  const asked = async (dir: string, request: object) => {
+    const c = client(dir);
+    await ok(c.post("/api/import/handoff", request));
+    return (file: ImportFile) => {
+      fs.writeFileSync(path.join(importDir(dir), "handoff", "result.json"), JSON.stringify(file));
+      return c.post("/api/import/handoff/result", {});
+    };
+  };
+  const modelDir = (dir: string) => path.join(dir, "architecture");
+  const labelsIn = (dir: string, draftId: string) => {
+    const draft = new Drafts(new Project(dir)).get(draftId);
+    return [SIGN_IN, RESET].map((id) => descIn(draft, id));
+  };
+
+  it('a new label replaces "Uses" in the draft, as in a direct run, and the review shows the old one', async () => {
+    const dir = demoDir();
+    const answer = await asked(dir, { task: "suggest-labels" });
+    const made = await ok(answer(NEW_LABELS()));
+    expect(made.report.kept).toEqual([]);
+    expect(labelsIn(dir, made.draftId)).toEqual(["Checks sign-in credentials with", "Hashes new passwords with"]);
+    expect(readReview(modelDir(dir), made.draftId)!.items[`relationship:${SIGN_IN}`]).toMatchObject({ oldDescription: "Uses", decision: "pending" });
+    expect(descIn(new Project(dir), SIGN_IN)).toBe("Uses"); // main untouched until applied
+  });
+
+  it("a label a person wrote stays: it is not asked about, and an answer that names it all the same makes no draft", async () => {
+    const dir = demoDir();
+    const write = (id: string, label: string) =>
+      new Project(dir).edit((ws) => {
+        buildIndex(ws).rel(id).description = label;
+      });
+    write(RESET, "Hashes with");
+    const answer = await asked(dir, { task: "suggest-labels" });
+    const made = await ok(answer(labels(rel(SIGN_IN, "Checks sign-in credentials with"))));
+    expect(labelsIn(dir, made.draftId)).toEqual(["Checks sign-in credentials with", "Hashes with"]);
+    // Written while the agent was at work.
+    write(SIGN_IN, "Signs people in with");
+    const late = await answer(NEW_LABELS());
+    expect([late.status, late.json().errors.map((e: { message: string }) => e.message)]).toEqual([
+      422,
+      [`"${SIGN_IN}" is not one of the relationships asked about.`, `"${RESET}" is not one of the relationships asked about.`],
+    ]);
+    expect(new Drafts(new Project(dir)).list()).toHaveLength(1);
+  });
+
+  it("only for suggest-labels: the answer to another task keeps the label of the model, and so does the same file pasted under Import", async () => {
+    const dir = demoDir();
+    const answer = await asked(dir, { task: "describe-to-model", text: "The sign-in controller checks sign-in credentials." });
+    for (const res of [await answer(NEW_LABELS()), await client(dir).post("/api/import/file", { text: JSON.stringify(NEW_LABELS()) })]) {
+      const made = await ok(Promise.resolve(res));
+      expect(made.report.kept.map((k: { reason: string }) => k.reason)).toEqual(["not-empty", "not-empty"]);
+      expect(labelsIn(dir, made.draftId)).toEqual(["Uses", "Uses"]);
+    }
+  });
+
+  it("the draft says where the answer came from, whatever the answer says of itself; a file a person brings in keeps its own words", async () => {
+    const dir = demoDir();
+    const file: ImportFile = { ...NEW_LABELS(), source: { kind: "hand", model: "a person, honestly" } };
+    const answer = await asked(dir, { task: "suggest-labels" });
+    const made = await ok(answer(file));
+    expect(readImportFile(modelDir(dir), made.draftId)!.source).toEqual({ kind: "bmo", backend: "handoff" });
+    const brought = await ok(client(dir).post("/api/import/file", { text: JSON.stringify(file) }));
+    expect(readImportFile(modelDir(dir), brought.draftId)!.source).toEqual(file.source);
   });
 });
