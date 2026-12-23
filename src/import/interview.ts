@@ -16,6 +16,7 @@ import {
   DONT_KNOW,
   REJECTED_IN_REVIEW,
   type Analysis,
+  type ChecklistItem,
   type ImportEvidence,
   type ImportObjectType,
   type InterviewAnswer,
@@ -25,6 +26,7 @@ import {
   type InterviewDropped,
   type InterviewEnd,
   type InterviewField,
+  type InterviewFromBmo,
   type InterviewLevel,
   type InterviewOption,
   type InterviewOptions,
@@ -112,6 +114,31 @@ export interface InterviewInputs {
   openDrafts: Readonly<Record<string, { draftId: string; title: string }>>;
   /** What imports put on main so far (ledger.json), so that a build tells what a person deleted from what never got there. Left out: nothing is known of it. */
   ledger?: Ledger;
+  /**
+   * What is there of BMO (Wave 15b): by section ID, what only BMO found and nobody has answered yet, and BMO's questions and
+   * assumptions on the checklist, in its order. dp's own cards, lists, groups and pages are the same with it and without it.
+   */
+  bmo?: { found: Readonly<Record<string, readonly BmoFound[]>>; questions: readonly ChecklistItem[] };
+}
+
+/** Something only BMO found, as `suggest` (assistant/interviewSuggest.ts) hands it over. The plan makes the card. One that is answered is made from its answer (`InterviewAnswer.bmo`) and is not in here. */
+export interface BmoFound {
+  /** `bmoIds.object` or `bmoIds.line`: one that `readBmoId` reads. */
+  id: string;
+  bmo: InterviewFromBmo;
+  /** BMO's values for the fields of "yes": `name`, `description` and `technology` of an object, `label` and `technology` of a line. */
+  values: Readonly<Record<string, string>>;
+  unsure?: true;
+  /** Of a line: what its ends are called in the question. */
+  ends?: { from: string; to: string };
+}
+
+/**
+ * The cards of a section that open only after another answer (the line of a host that is not a thing yet, the parts of an unanswered
+ * `c2:shared`), with their proposals, by section ID: what BMO says about one of them waits for it and is nothing dp did not find.
+ */
+export function laterCards(_i: InterviewInputs): ReadonlyMap<string, readonly PlannedCard[]> {
+  return new Map(); // not built yet
 }
 
 // ---------------------------------------------------------------- what a card would write

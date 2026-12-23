@@ -30,6 +30,7 @@ import {
   type InterviewOption,
   type InterviewSave,
   type InterviewSection,
+  type InterviewSuggestion,
   type InterviewTicks,
   type InterviewValue,
   type KeyCodeEntry,
@@ -407,6 +408,8 @@ export interface MergeInput {
   code?: () => CodeLook | { problem: string };
   /** The home folder of the account dp runs as: a path below it is stored with `~/`. Left out: paths are stored as typed. */
   home?: string;
+  /** What BMO suggests now (`InterviewBmo.suggestions`): a text that is one of them is BMO's, not typed (`taken`). */
+  suggestions?: readonly InterviewSuggestion[];
 }
 
 /** A package a person described to have it known in every scan: the next one finds `system` by it. */

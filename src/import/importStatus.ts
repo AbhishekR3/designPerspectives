@@ -19,7 +19,19 @@ import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { checkProject } from "../core/cliReports.js";
 import { leftWords } from "../shared/interviewWords.js";
-import type { Analysis, EvidenceSummary, FieldError, ImportDraftSummary, ImportOverview, InterviewResponse, InterviewSaveResult, ReviewDecision, ReviewLevel, ScanLevel } from "../shared/types.js";
+import type {
+  Analysis,
+  EvidenceSummary,
+  FieldError,
+  ImportDraftSummary,
+  ImportOverview,
+  InterviewBmo,
+  InterviewResponse,
+  InterviewSaveResult,
+  ReviewDecision,
+  ReviewLevel,
+  ScanLevel,
+} from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState, type InterviewOutcome } from "./analysis.js";
 import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, readIntake, unreadableFile, writeIntake, type Intake } from "./intake.js";
 import { lowConfidence, readImportFile, readReview } from "./review.js";
@@ -211,6 +223,8 @@ export interface LoadedInterview {
   /** null before the first scan. */
   inputs: InterviewInputs | null;
   plan: InterviewPlan | null;
+  /** What is there of BMO (Wave 15b). Left out while there is nothing. */
+  bmo?: InterviewBmo;
 }
 
 /**
