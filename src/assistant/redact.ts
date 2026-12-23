@@ -541,8 +541,8 @@ const MYSQL_P = /(^|[ \t])(-p)([^\s-]\S{0,200})/g;
 const MYSQL_WORD = /\bmysql(?:dump|admin|sh)?\b/i;
 /** `("password", "value")`, `.put("password", "value")`, `headers["x-api-key"] = "value"`. */
 const KEYED_VALUE = /(["'])([A-Za-z_][A-Za-z0-9_.-]{0,80})\1(\s{0,4}(?:,|\]\s{0,4}:?=|\)\s{0,4}=)\s{0,4})("(?:[^"\\\n]|\\.){0,500}"|'(?:[^'\\\n]|\\.){0,500}')/g;
-/** What stands behind a quoted text that is a key. */
-const KEY_BEHIND = /^\s{0,8}:/;
+/** What stands behind a quoted text that is a key: a colon, also behind a short comment. */
+const KEY_BEHIND = /^\s{0,8}(?:\/\*[^*]{0,50}\*\/\s{0,8})?:/;
 /** The last word of a key whose value can be the secret that another member of the object names: `value`, `defaultValue`; not `dataType`. */
 const VALUE_WORDS = new Set([
   "value",
@@ -570,8 +570,12 @@ const NAME = /^[A-Za-z_/][A-Za-z0-9_./-]{0,80}$/;
 /** What stands for no value. */
 const NO_VALUE = /^(?:true|false|null|none|nil|undefined|\{\s*\}|\[\s*\])?$/i;
 const isNothing = (v: string): boolean => isSafe(v) || NO_VALUE.test(v.trim());
-/** A key in a text, with what gives it a value: `value: x`, `--value=x`, `<value>x`, `{"value": …`, `put("value", "x")`. */
-const KEY_IN_TEXT = /(?<!\w)([A-Za-z_][\w.-]{0,80})(?![\w.-])(?:[^\w:=>]{0,8}[:=>]|["'`]\s{0,4},\s{0,4}["'`])/g;
+/** A word of a text that can be a key. */
+const KEY_IN_TEXT = /[A-Za-z_][\w.-]*/g;
+/** What stands behind a word in plain words: nothing, or a blank and the next word; not `value: x`, `value[0]=x`, `"value" x` or `value 5`. */
+const PROSE_BEHIND = /^(?:'s)?[.,;)]?(?:$| (?![\s\d=:"'`[{<>$%&|\\/-]))/;
+/** A quote as other formats write it. */
+const QUOTE_WRITTEN = /\\+u0022|%22|&(?:quot|#34|#x22);/gi;
 /** The tokens of a text that is JSON; the key of a member with its colon. */
 const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]|[^\s{}[\]:,"]+/g;
 const NUMBER = /\d[\w.]*/y;
@@ -1097,7 +1101,7 @@ const hashy = (name: string): boolean => wordsOf(name).some((w) => HASHY.has(w))
 
 /** Whether the value of `key` can be the secret that another member of its object names. */
 function isValueKey(key: string): boolean {
-  const words = key.length <= 80 ? wordsOf(key).filter((w) => !/^\d+$/.test(w)) : [];
+  const words = wordsOf(key.slice(-80)).filter((w) => !/^\d+$/.test(w));
   const last = words.at(-1)?.replace(/\d+$/, "");
   if (!last) return false;
   return VALUE_WORDS.has(last) || VALUE_WORDS.has(words.slice(-2).join("")) || last.endsWith("value") || (words[0] === "value" && !ABOUT_VALUE.has(last));
@@ -1283,7 +1287,8 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string
           const key = text.slice(i + 1, end - 1);
           i = colon + 1;
           const v = behindBlanks(i);
-          if (isValueKey(key)) {
+          // A key that is masked stood behind a name: its value can be the secret as well.
+          if (key === MASK || isValueKey(key)) {
             object.value = { object, first: parts.length, end: parts.length, data: text[v] === "{" && /data$/i.test(key) };
             values.push(object.value);
             inValue++;
@@ -1365,11 +1370,21 @@ function maskNamedValues(text: string, hit: HitFn): { text: string; rest: string
   return { text: out + text.slice(done), rest: rest + text.slice(done) };
 }
 
+/** Whether the text of a member gives a value itself: `--value x`, `value = x`, `<value>x`, JSON in JSON. A word for a value, or for a secret, in plain words does not. */
+function givesValue(member: string): boolean {
+  const text = member.replace(QUOTE_WRITTEN, '"');
+  for (const { 0: word, index } of text.matchAll(KEY_IN_TEXT)) {
+    const end = index + word.length;
+    if ((isValueKey(word) || isSecretName(word.slice(-80))) && (/[-$<]/.test(text.charAt(index - 1)) || !PROSE_BEHIND.test(text.slice(end, end + 5) + (text.length > end + 5 ? "x" : "")))) return true;
+  }
+  return false;
+}
+
 /**
  * Whether a name in `text` is only a name, as in `[{"name": "credentials", "kind": "table"}]`: the text is JSON as a whole, and
  * holds no value that a name could be about. Such a value is what stands under a key for values (`isValueKey`), in a list that is
- * no member (a row of a table), and in a text that gives one itself (`"--value=x"`, JSON in JSON). Any other text is none: what
- * a line of code, a comment or a cut file says cannot be told from here.
+ * no member (a row of a table), and in a text that gives one itself (`givesValue`). Any other text is none: what a line of code,
+ * a comment or a cut file says cannot be told from here.
  */
 function isPlainData(text: string): boolean {
   try {
@@ -1388,13 +1403,13 @@ function isPlainData(text: string): boolean {
     else if (token === "}" || token === "]") open.pop();
     else {
       const word = quoted ? (JSON.parse(quoted) as string) : token;
+      if (quoted && !isNothing(word) && givesValue(word)) return false;
       if (isKey) {
         if (top!.value) return false;
         valueKey = isValueKey(word);
         continue;
       }
       if (top && (top.value || (top.list ? top.row : valueKey)) && !isNothing(word)) return false;
-      if (quoted) for (const [, key] of word.replaceAll("&quot;", '"').matchAll(KEY_IN_TEXT)) if (isValueKey(key!)) return false;
     }
   }
   return true;
@@ -1447,15 +1462,14 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   t = maskDsn(t, hit);
   t = redactLines(t, hit);
   t = maskXml(t, hit);
+  const before = t;
   /** Whether a name with another key behind it is only a name. A text that was redacted before was judged then, when it was whole. */
   let onlyNames: boolean | null = again || null;
-  let rest = "";
-  if (!again) ({ text: t, rest } = maskNamedValues(t, hit));
   const at2 = lineFinder(t);
   t = t.replace(KEYED_VALUE, (m, q: string, key: string, sep: string, value: string, off: number, all: string) => {
     if (!isSecretName(key) || isSafe(value)) return m;
     // `{"name": "credentials", "kind": "table"}`: a name in a list and the next key, no name and its value.
-    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 9)) && (onlyNames ??= isPlainData(rest))) return m;
+    if (sep.trim() === "," && KEY_BEHIND.test(all.slice(off + m.length, off + m.length + 80)) && (onlyNames ??= isPlainData(maskNamedValues(before, () => true).rest))) return m;
     if (!hit("key value", value, at2(off + m.length - value.length), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   });
@@ -1511,6 +1525,15 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
       return `${line.slice(0, line.length - line.trimStart().length)}${MASK} (line hidden: it looked like it held a secret)`;
     })
     .join("\n");
+  // Behind all the others, so that it can only hide more: with its masks in the text they would find less.
+  const read = again ? t : maskNamedValues(t, hit).text;
+  // With those masks in it, the others may read the text another way: once more, so that a later pass finds nothing new.
+  const last = read === t ? null : redactUnsafe(read, policy, true);
+  if (last) {
+    t = last.text;
+    count += last.items.length;
+    items.push(...last.items);
+  }
   // Line numbers of the redacted text must be the file's own: a rule that joined or split lines is a failure.
   if (t.split("\n").length !== text.split("\n").length) throw new Error("redaction changed the number of lines");
   return { text: t, count, items };

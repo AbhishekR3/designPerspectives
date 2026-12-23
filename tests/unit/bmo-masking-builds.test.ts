@@ -220,7 +220,7 @@ describe("a file that is cut in the middle of an object named like a secret (OQ-
     const pv = await ok(c.post("/api/bmo/preview", { ...ASK, refs: [A], route: "handoff" }));
     expect(pv.user).toContain('2:   { "name": "credentials", "kind": "table" },');
     // A list with a value nobody can place: the text counts as one that may hold a secret, and says so.
-    expect(pv.user).toContain('2:   { "name": "credentials", "•••": "table" },');
+    expect(pv.user).toContain('2:   { "name": "credentials", "•••": "•••" },');
     expect(pv.masked).toEqual([expect.objectContaining({ file: "sample_code/tables/b.json", line: 2, key: "credentials" })]);
   });
   it("does not refuse the run: the next file is not read as part of it", async () => {
