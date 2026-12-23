@@ -4,7 +4,7 @@
  * a prompt. The rules are in bmoTurnsText.ts.
  */
 
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { BmoConversation, BmoConversationList, BmoConversationSummary, BmoConversationTurn } from "../types";
 import type { BmoTurnExtra } from "../hooks/useBmo";
 import { BmoAnswer, type ChipHandlers } from "./BmoAnswer";
@@ -170,7 +170,7 @@ function TurnAnswer({ turn, block, title, ...p }: { turn: BmoConversationTurn; b
   );
 }
 
-function Covers({ covers }: { covers: { id: string; name: string }[] }) {
+function Covers({ covers, of }: { covers: { id: string; name: string }[]; of: string }) {
   const [all, setAll] = useState(false);
   const shown = all ? covers : covers.slice(0, COVERS_SHOWN);
   const more = covers.length - COVERS_SHOWN;
@@ -180,7 +180,15 @@ function Covers({ covers }: { covers: { id: string; name: string }[] }) {
       {more > 0 && (
         <>
           {" "}
-          <button type="button" className="ghost tiny" aria-expanded={all} onClick={() => setAll((a) => !a)} data-testid="bmo-turns-more">
+          <button
+            type="button"
+            className="ghost tiny"
+            aria-expanded={all}
+            // Several parts have this button: the name says which one.
+            aria-label={`${all ? "show fewer" : `and ${more} more`} in ${of}`}
+            onClick={() => setAll((a) => !a)}
+            data-testid="bmo-turns-more"
+          >
             {all ? "show fewer" : `and ${more} more`}
           </button>
         </>
@@ -208,7 +216,7 @@ function PlanCard({ block, ...p }: { block: SplitBlockData } & TurnLogProps) {
               <strong>{turnTitle(t)}</strong> <span className={t.problem && t.state === "waiting" ? "bmo-turns-failed" : "muted"}>· {stateWords(block, t)}</span>
               {t.estTokens !== undefined && <span className="muted"> · about {t.estTokens.toLocaleString("en-US")} tokens</span>}
             </span>
-            {t.split?.covers && <Covers covers={t.split.covers} />}
+            {t.split?.covers && <Covers covers={t.split.covers} of={turnTitle(t)} />}
             {t.split?.short && t.state === "waiting" && <span className="muted">Some material of this part does not fit and is left out; its preview lists it.</span>}
           </li>
         ))}
@@ -273,16 +281,30 @@ export function ConversationMenu({
     setOpen(false);
     if (why === "escape") button.current?.focus();
   });
+  const panel = useRef<HTMLDivElement>(null);
+  // Never taller than the chat has room for: the chat clips what reaches below it, at 200% zoom most of the list.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const chat = el?.closest(".bmo-chat");
+    if (el && chat) el.style.maxHeight = `min(60vh, ${Math.floor(chat.getBoundingClientRect().bottom - el.getBoundingClientRect().top) - 8}px)`;
+  });
   const remove = async (c: BmoConversationSummary) => {
     setConfirming(true);
     const yes = await confirmDialog({ title: `Delete the conversation "${c.title}"?`, message: "Its questions and answers are removed.", confirmLabel: "Delete", danger: true });
     if (yes) await onDelete(c.id);
     setConfirming(false);
-    // The deleted row is gone with the button that had the focus.
-    window.setTimeout(() => heading.current?.focus(), 0);
+    // Kept, the dialog gives the focus back to the row's button. Deleted, the row is gone with it.
+    if (yes) window.setTimeout(() => heading.current?.focus(), 0);
   };
   return (
-    <span ref={ref} className="bmo-conv">
+    <span
+      ref={ref}
+      className="bmo-conv"
+      // The panel covers the log: it does not stay open over what the keyboard has moved on to.
+      onBlur={(e) => {
+        if (open && !confirming && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <button
         ref={button}
         type="button"
@@ -297,7 +319,7 @@ export function ConversationMenu({
         Conversations
       </button>
       {open && (
-        <div className="float bmo-conv-panel" role="group" aria-label="Your conversations" data-testid="bmo-conv-panel">
+        <div ref={panel} className="float bmo-conv-panel" role="group" aria-label="Your conversations" data-testid="bmo-conv-panel">
           <h3 ref={heading} tabIndex={-1}>
             Your conversations
           </h3>

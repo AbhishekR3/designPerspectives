@@ -6,6 +6,7 @@ import type { Page, Route } from "@playwright/test";
 import { BmoError, type BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { EARLIER_ANSWERS } from "../../src/assistant/prompts.js";
+import { BMO_CONVERSATION_LIMITS } from "../../src/shared/types.js";
 import { confirmDialog, expect, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
@@ -278,13 +279,34 @@ test.describe("with your own agent or chat app", () => {
     await page.getByText("or paste the answer here").click();
     const reply = citedAnswer([{ text: "This object takes requests.", cites: [{ kind: "model", ref: "sign-in-controller" }] }]);
     await page.getByTestId("bmo-chat-paste").fill(reply.replace("{", '{"dp": "000000000000", '));
-    await page.getByTestId("bmo-chat-paste-check").click();
+    await page.getByTestId("bmo-chat-paste-check").press("Enter");
     await expect(page.getByTestId("bmo-chat-handoff-problems")).toContainText("for another prompt");
+    await expect(page.getByTestId("bmo-chat-paste-check")).toBeFocused();
     await expect(page.getByTestId("bmo-chat-handoff-problems")).not.toContainText("changed since the preview");
+    // Read the answer, with no file written by the agent: the keyboard stays on the button.
+    await page.getByTestId("bmo-chat-paste").fill("");
+    await page.getByTestId("bmo-chat-handoff-read").press("Enter");
+    await expect(page.getByTestId("bmo-chat-handoff-problems")).toBeVisible();
+    await expect(page.getByTestId("bmo-chat-handoff-read")).toBeFocused();
     await page.getByTestId("bmo-chat-paste").fill(reply);
     await page.getByTestId("bmo-chat-paste-check").click();
     await expect(page.getByTestId("bmo-turns-answer-title")).toHaveText("Part 1 of 3");
     await expect(nextButton(page)).toBeFocused();
+  });
+});
+
+test.describe("a whole question through your own agent", () => {
+  test.use({ bmoFake: null });
+
+  test("the button beside the box says why it sends nothing", async ({ page, server }) => {
+    fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
+    fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), JSON.stringify({ enabled: true, backend: "handoff" }));
+    await page.evaluate(() => window.localStorage.setItem("dp.bmoConnect", "handoff"));
+    await page.reload();
+    await openChat(page);
+    await ask(page, "How does [Sign In Controller] work?");
+    await expect(page.getByTestId("bmo-chat-submit")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("bmo-chat-submit")).toHaveAccessibleDescription(/^Write the files in the card above/);
   });
 });
 
@@ -422,4 +444,114 @@ test("an answer that could not be read back once is not shown twice, and a faile
   await expect(page.locator(".bmo-turns-block")).toHaveCount(1);
   await expect(messages).toHaveCount(2);
   await expect(page.getByTestId("bmo-statement")).toHaveCount(1);
+});
+
+test("the keyboard is not lost while planning or waiting for an answer, and a held Enter cancels nothing", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  await ask(page, QUESTION);
+  const planned = await hold(page, "**/api/bmo/conversations", (route) => route.continue());
+  await page.getByTestId("bmo-turns-plan-turns").press("Enter");
+  await expect(page.getByTestId("bmo-turns-cancel")).toBeFocused();
+  await planned();
+  await expect(nextButton(page)).toBeFocused();
+
+  await nextButton(page).press("Enter");
+  await expect(heading(page)).toBeFocused();
+  const run = await hold(page, "**/api/bmo/run", (route) => route.continue());
+  await page.getByTestId("bmo-chat-send").focus();
+  await page.keyboard.down("Enter");
+  await expect(page.getByTestId("bmo-chat-cancel")).toBeFocused();
+  // The same key, still held, repeats.
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(page.getByTestId("bmo-chat-running")).toBeVisible();
+  await run();
+  await expect(nextButton(page)).toBeFocused();
+
+  // A question of its own: the box has the keyboard again after the answer, and after a choice that rebuilds the preview.
+  await ask(page, "How does [Sign In Controller] work?");
+  await page.getByTestId("bmo-send-all-as-is").press("Space");
+  await expect(card(page)).toBeVisible();
+  await expect(input(page)).toBeFocused();
+  await page.getByTestId("bmo-send-all-as-is").press("Space");
+  await expect(card(page)).toBeVisible();
+  const plain = await hold(page, "**/api/bmo/run", (route) => route.continue());
+  await page.getByTestId("bmo-chat-send").press("Enter");
+  await expect(page.getByTestId("bmo-chat-cancel")).toBeFocused();
+  await plain();
+  await expect(input(page)).toBeFocused();
+});
+
+test("the list of conversations closes when the keyboard leaves it, fits a low window, and gives the focus back", async ({ page }) => {
+  await openChat(page);
+  // Enough conversations for a list that is taller than the chat.
+  await page.route("**/api/bmo/conversations", (route) =>
+    route.fulfill({
+      json: {
+        conversations: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, title: `Conversation ${i}`, updated: "2026-01-01T00:00:00.000Z", turns: 1, waiting: 0 })),
+        skipped: 0,
+        problem: null,
+      },
+    }),
+  );
+  await sizeTo(page, 640, 360);
+  const toggle = page.getByTestId("bmo-conv-toggle");
+  const panel = page.getByTestId("bmo-conv-panel");
+  await toggle.press("Enter");
+  await expect(page.getByTestId("bmo-conv-item")).toHaveCount(12);
+  const chat = (await page.getByTestId("bmo-chat").boundingBox())!;
+  const box = (await panel.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(chat.y + chat.height);
+
+  await page.getByTestId("bmo-conv-delete").first().press("Enter");
+  await page.getByTestId("dialog-cancel").press("Enter");
+  await expect(page.getByTestId("bmo-conv-delete").first()).toBeFocused();
+
+  // A conversation that cannot be read: the list is closed, so the box takes the keyboard.
+  await page.getByTestId("bmo-conv-open").first().press("Enter");
+  await expect(page.getByTestId("bmo-chat-error")).toBeVisible();
+  await expect(input(page)).toBeFocused();
+
+  await toggle.press("Enter");
+  await expect(panel).toBeVisible();
+  await page.getByTestId("bmo-conv-delete").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("bmo-chat-clear").or(page.getByTestId("bmo-chat-close")).and(page.locator(":focus"))).toHaveCount(1);
+  await expect(panel).toHaveCount(0);
+});
+
+test("the small buttons of a plan and of what was left out say which part and why", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  // A part that covers eight objects, and more left-out items than a question can take in.
+  await page.route("**/api/bmo/conversations", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    const conversation = await response.json();
+    conversation.turns[0].split.covers = Array.from({ length: 8 }, (_, i) => ({ id: `x${i}`, name: `Object ${i}` }));
+    await route.fulfill({ response, json: conversation });
+  });
+  await plan(page);
+  await expect(page.getByRole("button", { name: "and 2 more in Part 1 of 3" })).toBeVisible();
+  await page.getByTestId("bmo-turns-more").press("Enter");
+  await expect(page.getByRole("button", { name: "show fewer in Part 1 of 3" })).toHaveAttribute("aria-expanded", "true");
+
+  await page.getByTestId("bmo-chat-clear").click();
+  await page.route("**/api/bmo/preview", async (route) => {
+    const { include: _include, ...body } = route.request().postDataJSON() as { include?: string[] };
+    const response = await route.fetch({ postData: JSON.stringify(body) });
+    const preview = await response.json();
+    preview.pack.leftOut = Array.from({ length: BMO_CONVERSATION_LIMITS.include + 1 }, (_, i) => ({ what: `item ${i}`, reason: "no room", include: `file:${i}` }));
+    await route.fulfill({ response, json: preview });
+  });
+  await ask(page, "What does [API Application] do?");
+  for (let i = 0; i < BMO_CONVERSATION_LIMITS.include; i++) {
+    await page.getByTestId("bmo-left-out").locator("summary").click();
+    await page.getByTestId("bmo-turns-include").first().press("Enter");
+    await expect(heading(page)).toBeFocused();
+  }
+  await page.getByTestId("bmo-left-out").locator("summary").click();
+  await expect(page.getByTestId("bmo-turns-include")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("bmo-turns-include")).toHaveAccessibleDescription(`At most ${BMO_CONVERSATION_LIMITS.include} left-out items can be included.`);
 });

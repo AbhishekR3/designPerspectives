@@ -129,8 +129,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  // Where the keyboard goes once what it is meant for is drawn: a preview's heading, never Send.
-  const focusOn = useRef<"heading" | "next" | "input" | null>(null);
+  // Where the keyboard goes once what it is meant for is drawn: a preview's heading, never Send. "cancel" and "lost" move it
+  // only when the control that had it is gone (or can no longer be used), so it is not taken from what the person went to.
+  const focusOn = useRef<"heading" | "next" | "input" | "cancel" | "lost" | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const keysId = useId();
   const pendingCaret = useRef<number | null>(null);
   const abort = useRef<AbortController | null>(null);
   const listEnd = useRef<HTMLDivElement>(null);
@@ -221,7 +224,13 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   }, [status]);
   useEffect(() => {
     const want = focusOn.current;
-    if (want === "heading" && previewShown && heading.current) heading.current.focus();
+    const at = document.activeElement;
+    const lost = !at || at === document.body || at.matches(":disabled");
+    if (want === "cancel" && (phase.name === "running" || phase.name === "planning")) {
+      if (lost) cancel.current?.focus();
+    } else if (want === "lost" && (previewShown || phase.name === "idle" || phase.name === "error" || phase.name === "refused")) {
+      if (lost) input.current?.focus();
+    } else if (want === "heading" && previewShown && heading.current) heading.current.focus();
     else if (want === "next" && (phase.name === "idle" || phase.name === "error")) {
       const next = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="bmo-turns-next"]') ?? [])].at(-1);
       (next ?? input.current)?.focus();
@@ -299,7 +308,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       },
       (e) => {
         if (at !== latest.current) return;
-        focusOn.current = null;
+        // The card that held the button may be gone.
+        focusOn.current = "lost";
         if (split) setUnfit(split);
         if (gone(e, body.conversation)) setPhase({ name: "error", key: "", detail: errorMessage(e) });
         else if (turn) {
@@ -327,7 +337,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     }
   }, [key, asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** The card goes while it is built again, with the control that was used: a titled card takes the keyboard at its heading. */
+  const rebuilt = () => (focusOn.current = target || mine.include.length ? "heading" : "lost");
   const chooseLocal = (p: string | null) => {
+    rebuilt();
     choose({ localPick: p });
     askPreview();
   };
@@ -337,6 +350,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     chooseLocal(null);
   };
   const chooseAsIs = (c: BmoSendAsIs | undefined) => {
+    rebuilt();
     choose({ asIs: c });
     askPreview();
   };
@@ -388,6 +402,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     const ctl = new AbortController();
     abort.current = ctl;
     setPhase({ name: "planning" });
+    focusOn.current = "cancel";
     try {
       log.setConversation(await make(ctl.signal));
       if (fromBox) {
@@ -488,7 +503,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     void conversations.reload();
     setTarget(null);
     setPhase({ name: "idle" });
-    focusOn.current = turn ? (turn.turn.kind === "combine" ? "input" : "next") : null;
+    focusOn.current = turn ? (turn.turn.kind === "combine" ? "input" : "next") : "lost";
   };
 
   const questionMessage = (p: { preview: BmoPreview; body: BmoRequest }) =>
@@ -510,6 +525,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setPicks([]);
     }
     setPhase({ name: "running", preview: p.preview });
+    focusOn.current = "cancel";
     try {
       await take(await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal), p.preview.hash, question);
     } catch (e) {
@@ -627,6 +643,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     } catch (e) {
       if (at !== latest.current) return;
       setOpening(false);
+      // The list is closed, and the row that was pressed with it.
+      focusOn.current = "input";
       setPhase({ name: "error", key: "", detail: errorMessage(e) });
       void conversations.reload();
     }
@@ -752,7 +770,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         {running && (
           <p role="status" className="bmo-running" data-testid="bmo-chat-running">
             <span className="spinner" aria-hidden="true" /> BMO is working…
-            <button className="ghost tiny" onClick={() => abort.current?.abort()} data-testid="bmo-chat-cancel">
+            <button ref={cancel} className="ghost tiny" onClick={() => abort.current?.abort()} onKeyDown={noRepeat} data-testid="bmo-chat-cancel">
               Cancel
             </button>
           </p>
@@ -760,7 +778,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         {planning && (
           <p role="status" className="bmo-running" data-testid="bmo-turns-planning">
             <span className="spinner" aria-hidden="true" /> Planning the turns…
-            <button className="ghost tiny" onClick={() => abort.current?.abort()} data-testid="bmo-turns-cancel">
+            <button ref={cancel} className="ghost tiny" onClick={() => abort.current?.abort()} onKeyDown={noRepeat} data-testid="bmo-turns-cancel">
               Cancel
             </button>
           </p>
@@ -942,7 +960,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               className={boxPreview && !needed ? "primary" : undefined}
               disabled={!text.trim() || waiting}
               aria-disabled={submitOff || undefined}
-              aria-describedby={tooLarge ? overId : refused ? refsOverId : undefined}
+              aria-describedby={tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}
               onKeyDown={noRepeat}
               onClick={() => {
                 if (submitOff) return;
@@ -966,16 +984,18 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               Ask about dp
             </button>
           </div>
-          <p className="muted small bmo-chat-keys">
+          <p id={keysId} className="muted small bmo-chat-keys">
             {asCommand
               ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
               : tooLarge
                 ? "Too large to send · editing the message discards this preview · Esc discards it"
                 : needed
                   ? "Plan the turns in the card above · editing the message discards this preview"
-                  : boxPreview
-                    ? "Enter sends · editing the message discards this preview · Esc discards it"
-                    : "Enter previews what will be sent · Shift+Enter: new line"}
+                  : boxPreview && handoff
+                    ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
+                    : boxPreview
+                      ? "Enter sends · editing the message discards this preview · Esc discards it"
+                      : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}

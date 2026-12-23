@@ -4,7 +4,7 @@
  * says why instead (and points to the handoff for the tasks that have one).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { keyCodeLabel } from "../panels/keyCodeText";
 import { BmoLocalFilePick } from "./BmoLocalFile";
@@ -741,6 +741,7 @@ export interface AskAgainWith {
 
 /** "Ask again with <what> included": only for an item that was left out for its size. */
 export function IncludeButton({ item, askAgain }: { item: BmoLeftOut; askAgain: AskAgainWith }) {
+  const fullId = useId();
   const key = item.include;
   if (key === undefined || askAgain.included.includes(key)) return null;
   const full = askAgain.included.length >= BMO_CONVERSATION_LIMITS.include;
@@ -750,12 +751,18 @@ export function IncludeButton({ item, askAgain }: { item: BmoLeftOut; askAgain: 
         type="button"
         className="ghost tiny bmo-include"
         aria-disabled={full || askAgain.busy || undefined}
+        aria-describedby={full ? fullId : undefined}
         onClick={() => !full && !askAgain.busy && askAgain.onInclude(key)}
         data-testid="bmo-turns-include"
       >
         Ask again with {item.what} included
       </button>
-      {full && <span className="muted"> At most {BMO_CONVERSATION_LIMITS.include} left-out items can be included.</span>}
+      {full && (
+        <span id={fullId} className="muted">
+          {" "}
+          At most {BMO_CONVERSATION_LIMITS.include} left-out items can be included.
+        </span>
+      )}
     </>
   );
 }
